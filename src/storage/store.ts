@@ -45,6 +45,7 @@ export class Store {
   onRotation?: (rotation: ContextRotation) => void;
   onContextEnd?: (peerId:string) => void;
   onCooperationChange?: (peerIds:string[]) => void;
+  onPeerReady?: (peer:Peer) => void;
   onDeliveryObserved?: (message:Message) => void;
   constructor(filename: string) {
     const {DatabaseSync}=createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
@@ -55,7 +56,9 @@ export class Store {
     this.transaction(()=>repairPeerRecovery(this.db));
   }
 
-  close(): void { this.db.close(); }
+  close(): void { if(this.db.isOpen)this.db.close(); }
+                                           
+  seal():void{this.close();}
   private decode<T>(kind:string,id:string,raw:string):T|undefined{
     const stage='record:'+kind+':'+id;
     try{const value=JSON.parse(raw) as T;this.faults.recovered(stage);return value;}
@@ -83,9 +86,9 @@ export class Store {
                                     
     if(cooperationIds?.length)this.onCooperationChange?.([...new Set(cooperationIds)]);
   }
-  restartResult(requestId:string):{response?:unknown;error?:{code:string;message:string;uncertain?:boolean}}|undefined{
-    const row=statement(this.db,"SELECT data FROM events WHERE type='codex.restart.result' AND json_extract(data,'$.requestId')=? ORDER BY seq DESC LIMIT 1").get(requestId);
-    return row?JSON.parse(row.data as string):undefined;
+  restartRequest(requestId:string):{type:string;response?:unknown;error?:{code:string;message:string;uncertain?:boolean}}|undefined{
+    const row=statement(this.db,"SELECT type,data FROM events WHERE type IN ('codex.restart.requested','codex.restart.result') AND json_valid(data) AND json_extract(data,'$.requestId')=? ORDER BY seq DESC LIMIT 1").get(requestId);
+    return row?{...JSON.parse(row.data as string),type:row.type}:undefined;
   }
   events(after = 0, limit = 100): Row[] { return statement(this.db,'SELECT * FROM events WHERE seq>? ORDER BY seq LIMIT ?').all(after,limit).flatMap(row=>{const data=this.decode('event',String(row.seq),String(row.data));return data===undefined?[]:[{...row,data}];}); }
                                                 
@@ -96,6 +99,12 @@ export class Store {
   }
   setting<T>(key: string): T | undefined { const r=statement(this.db,'SELECT value FROM settings WHERE key=?').get(key);if(!r)return;try{return JSON.parse(r.value as string) as T;}catch{throw new BridgeError('record_invalid','状态记录无法解析：'+key);} }
   setSetting(key: string, value: unknown): void { statement(this.db,'INSERT INTO settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at').run(key,JSON.stringify(value),Date.now()); }
+  ongoingCodexRecycles():string[]{
+    return statement(this.db,`SELECT json_extract(value,'$.peerId') AS id FROM settings
+      WHERE key>='managedRecovery:' AND key<'managedRecovery;' AND json_extract(value,'$.state')<>'closed'
+      AND json_extract(value,'$.recycle.phase') IS NOT NULL`).all().map(row=>String(row.id));
+  }
+  retireFinalForwarding():void { statement(this.db,"DELETE FROM settings WHERE key LIKE 'codexFinalForward:%' OR key LIKE 'codexFinalForwardStreak:%'").run(); }
   warnHookContext(contextKey:string|undefined,sessionId:string,event:string,reason:string,peerId?:string):void{
     const key=contextKey??'session:'+sessionId,signature=JSON.stringify([sessionId,reason,peerId]),seen=this.hookContextWarnings.get(key)??new Set<string>();if(seen.has(signature))return;
     this.event('hook.context.unverified',{sessionId,event,reason,...(contextKey?{context_key:contextKey}:{}),...(peerId?{peerId}:{})});seen.add(signature);this.hookContextWarnings.set(key,seen);
@@ -138,7 +147,11 @@ export class Store {
                                                
     peer.stateSince=previous?.state===peer.state&&previous.sessionId===peer.sessionId?previous.stateSince??Date.now():Date.now();
     statement(this.db,'INSERT INTO peers(id,host,session_id,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET host=excluded.host,session_id=excluded.session_id,data=excluded.data').run(peer.id,peer.host,peer.sessionId,JSON.stringify(peer));
-    if(previous&&(previous.state!==peer.state||previous.sessionId!==peer.sessionId||previous.enabled!==peer.enabled))this.onCooperationChange?.([peer.id]);return peer;
+    if(previous&&(previous.state!==peer.state||previous.sessionId!==peer.sessionId||previous.enabled!==peer.enabled)){
+      this.onCooperationChange?.([peer.id]);
+      if(peer.state==='ready'&&(previous.state!=='ready'||previous.sessionId!==peer.sessionId))this.onPeerReady?.(peer);
+    }
+    return peer;
   }
   updatePeer(id: string, patch: Partial<Peer>): Peer { const previous=this.peer(id),peer=this.savePeer({...previous,...patch,id,updatedAt:Date.now()});if(peer.state!==previous.state)this.event('peer.state',{peerId:id,state:peer.state});return peer; }
 
@@ -387,6 +400,9 @@ export class Store {
   deliveryIssueFacts(pairId:string,recipient:string):MessageFacts[]{
     return deliveryIssueRows(this.db,pairId,recipient).map(factsFrom);
   }
+  recycleDeliveryFacts(pairId:string,recipient:string):MessageFacts[]{
+    return statement(this.db,'SELECT '+factColumns+" FROM messages WHERE pair_id=? AND recipient=? AND state IN ('accepted','held','sending','runtimeQueued','unknown') ORDER BY rowid").all(pairId,recipient).map(factsFrom);
+  }
   lastMessageFacts(pairId:string,sender:string):MessageFacts|undefined{const row=statement(this.db,'SELECT '+factColumns+' FROM messages WHERE pair_id=? AND sender=? ORDER BY rowid DESC LIMIT 1').get(pairId,sender);return row?factsFrom(row):undefined;}
   hasQueuedMessages(pairId:string,recipient:string):boolean{return!!statement(this.db,"SELECT 1 FROM messages WHERE pair_id=? AND recipient=? AND state IN ('accepted','sending','runtimeQueued') LIMIT 1").get(pairId,recipient);}
   adoptReplyContract(peerId:string,source:'mcp'|'mod'):void{
@@ -460,6 +476,7 @@ export class Store {
   }
   pending(peerId?: string): Message[] {return statement(this.db,'SELECT '+joinedMessageFields+" FROM messages m JOIN pairs p ON p.id=m.pair_id AND p.archived=0 AND p.paused=0 WHERE m.state='accepted'"+(peerId?' AND m.recipient=?':'')+' ORDER BY m.rowid').all(...(peerId?[peerId]:[])).map(messageFrom);}
   pendingFacts(peerId?:string):PendingMessageFacts[]{return statement(this.db,"SELECT m.id,m.pair_id,m.recipient,m.attempts FROM messages m JOIN pairs p ON p.id=m.pair_id AND p.archived=0 AND p.paused=0 WHERE m.state='accepted'"+(peerId?' AND m.recipient=?':'')+' ORDER BY m.rowid').all(...(peerId?[peerId]:[])).map(row=>({id:row.id as string,pairId:row.pair_id as string,to:row.recipient as string,attempts:row.attempts as number}));}
+  pendingRecipients():string[]{return statement(this.db,"SELECT DISTINCT m.recipient FROM messages m JOIN pairs p ON p.id=m.pair_id AND p.archived=0 AND p.paused=0 WHERE m.state='accepted'").all().map(row=>row.recipient as string);}
   firstPendingId(peerId:string):string|undefined{return statement(this.db,"SELECT m.id FROM messages m JOIN pairs p ON p.id=m.pair_id AND p.archived=0 AND p.paused=0 WHERE m.state='accepted' AND m.recipient=? ORDER BY m.rowid LIMIT 1").get(peerId)?.id as string|undefined;}
                                         
   pendingMessage(facts:PendingMessageFacts):Message|undefined{const row=statement(this.db,'SELECT '+joinedMessageFields+" FROM messages m JOIN pairs p ON p.id=m.pair_id AND p.archived=0 AND p.paused=0 WHERE m.state='accepted' AND m.id=? AND m.pair_id=? AND m.recipient=? AND m.attempts=?").get(facts.id,facts.pairId,facts.to,facts.attempts);return row?messageFrom(row):undefined;}
@@ -480,6 +497,11 @@ export class Store {
     statement(this.db,'UPDATE messages SET state=?,evidence=?,error=?,updated_at=? WHERE id=?').run(state,evidence??null,error??null,Date.now(),id);
     this.event('message.state',{messageId:id,state,evidence,error},[message.from,message.to]);
     if(state==='contextObserved'||state==='responded')this.onDeliveryObserved?.({...message,state,updatedAt:Date.now()});
+  }
+                                        
+  interruptedDeliverySnapshot():{pairs:readonly Pair[];sending:ReadonlyMap<string,number>}{
+    const pairs=this.pairs(),sending=new Map(pairs.flatMap(pair=>[pair.codex,pair.claude].map(id=>[id,this.deliveryCounts(pair.id,id).sending] as const)));
+    return{pairs,sending};
   }
   recover(): void {for(const row of statement(this.db,"SELECT id,sender,recipient FROM messages WHERE state='sending'").all())this.faults.sync('message_recover:'+row.id,()=>this.transaction(()=>{if(memberEnabled(this,this.peer(row.sender as string))&&memberEnabled(this,this.peer(row.recipient as string)))this.transition(row.id as string,'unknown',undefined,'协调器在提交确认完成前退出，需要核对目标历史');}));}
 }

@@ -3,6 +3,16 @@ const named=h=>h?.name?`「${h.name}」`:'';
 const held=h=>h?.held_unsent?`，${h.held_unsent} 条消息在等`:'';
 const uncertain=h=>h?.uncertain?`；${h.uncertain} 条消息结果不明，不会自动重发`:'';
 const step=h=>h?.user_step?`（${h.user_step}）`:'';
+                                                                           
+const QUIET_HOLDS=new Set(['session_busy','subagent_active']);
+                                                    
+export const hostingHoldText=h=>h?.held_unsent&&h.delivery_hold?.status&&!QUIET_HOLDS.has(h.delivery_hold.code)?`${h.held_unsent} 条消息在等：${h.delivery_hold.status}`:undefined;
+                                                                                           
+                                                                  
+const PERMISSION_BAR_STATES=new Set(['pending','restore_pending','restoring']);
+export const permissionChangeText=member=>{const change=member?.permission_change;return change?.status_text&&PERMISSION_BAR_STATES.has(change.state)&&change.restore_available!==false?change.status_text:undefined;};
+                                                                    
+export const permissionRecheckText=member=>{const change=member?.permission_change;return change?.recheck_via_open&&change.status_text?change.status_text:undefined;};
 const POLICY_PART={filesystem:'文件',network:'网络',approval:'审批方式',reviewer:'审批人'};
 const BLOCK_REASON={
   policy_unrepresentable:'原来的权限没法安全套用',policy_verification_failed:'恢复后的权限核对没通过',
@@ -11,6 +21,9 @@ const BLOCK_REASON={
   session_conflict:'同一会话正开在别处，需要先选用哪一个',session_not_found:'原配置目录里找不到这个会话',profile_version_unsupported:'这个版本的 Codex 读不了原会话的格式',
   bootstrap_policy_unsupported:'这个 Codex 版本不支持 nxbridge 启动时用的严格权限，为免权限变宽先不启动',
   policy_unknown_unstartable:'读不到原来的权限，而最严格的权限下 Codex 起不来',
+  takeover_profile_unverified:'模型设置和记录的不一样，又没法确认是在打开的窗口里改的',
+  restart_profile_changed:'会话记录里的会话设置（如协作模式、指令、模型服务或目录）和 nxbridge 记录的不一样',
+  restart_profile_unverified:'原会话记录暂时没法完整核对',
 };
                                       
 export function policyText(policy){
@@ -46,7 +59,7 @@ export function hostingModel(h){
   if(!h?.phase)return '';
   const p=h.policy;
   return [`hosting pref=${h.preference??'unknown'} phase=${h.phase}${h.verifying===true?' (verifying policy, delivery held)':''}`,h.session_id?`session ${h.session_id}`:'',h.cwd?`cwd ${h.cwd}`:'',
-    h.wake_capable===false?'no wake (picks up only on user input in that window)':'',h.held_unsent?`${h.held_unsent} held`:'',h.uncertain?`${h.uncertain} uncertain (never resend)`:'',
+    h.wake_capable===false?(h.preference==='bg'||h.phase==='background'?'no wake (bg session not attached; delivers after nxbridge reattaches it)':'no wake (picks up only on user input in that window)'):'',h.held_unsent?`${h.held_unsent} held${h.delivery_hold?.model?': '+h.delivery_hold.model:''}`:'',h.uncertain?`${h.uncertain} uncertain (never resend)`:'',
     p?`policy ${p.source}${p.unknown?.length?' unknown='+p.unknown.join('/'):''}${p.narrowed?.length?' narrowed='+p.narrowed.length:''}`:'',
     h.reason?`reason ${h.reason}`:'',h.holder?.pid?`holder ${h.holder.mode??'?'} pid ${h.holder.pid}`:'',h.user_step?`user step \`${h.user_step}\``:'',
     h.phase==='window_closed'?'next send asks user: continue in bg / wait for window / new / unpair (never adopt yourself)':''].filter(Boolean).join(', ');

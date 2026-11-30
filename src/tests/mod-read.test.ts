@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { createHmac,randomBytes,randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { temporaryDirectory } from './support/temporary.js';
@@ -12,13 +12,14 @@ import {ensureHome} from '../ipc/home.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import { windowKey } from '../integration/hooks/session-bindings.js';
 import { openModReadReceipt, bindModReadReceipt } from '../integration/mod/mod-read-receipt.js';
-import { ModReadServer, type ModReadTransport } from '../integration/mod/mod-read-server.js';
+import { FETCH_BLOCKED_PORTS, ModReadServer, type ModReadTransport } from '../integration/mod/mod-read-server.js';
 import { acknowledgeRuntimeNotice } from '../broker/health/runtime-monitor.js';
 import { Store } from '../storage/store.js';
 import { Broker, type Adapters } from '../broker/coordinator.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {type Actor} from '../types.js';
 import { ForegroundHealth } from '../broker/health/foreground-health.js';
+import type http from 'node:http';
 
 async function window(home:string,configHome:string,pid:number){
   mkdirSync(path.join(configHome,'sessions'),{recursive:true});
@@ -32,6 +33,75 @@ function request(transport:ModReadTransport,operation:'status'|'monitor',change:
   return{body:JSON.stringify({operation,...change}),headers:{'Content-Type':'application/json','X-Nxbridge-Id':transport.id,Authorization:'Bearer '+transport.secret}};
 }
 const send=(transport:ModReadTransport,input:ReturnType<typeof request>)=>fetch(transport.url,{method:'POST',...input});
+
+test('HTTP 禁用端口表与当前 Node Fetch 一致，核验不发出网络请求',async()=>{
+  const noNetwork=new Error('只核对端口，不建立连接'),blocked:number[]=[];
+  const options:RequestInit&{dispatcher:{dispatch():never}}={
+    dispatcher:{dispatch(){throw noNetwork;}}
+  };
+  for(let port=1;port<=65535;port++){
+    try{await fetch('http://127.0.0.1:'+port+'/',options);assert.fail('核验请求不能建立连接');}
+    catch(error){
+      const cause=(error as Error).cause;
+      if(cause===noNetwork)continue;
+      assert.equal((cause as Error)?.message,'bad port','端口 '+port);
+      blocked.push(port);
+    }
+  }
+  assert.deepEqual([...FETCH_BLOCKED_PORTS].sort((a,b)=>a-b),blocked);
+});
+
+test('监听建立后出现接收错误会留下诊断，后续能力读取仍可继续',async t=>{
+  const temp=temporaryDirectory(),server=new ModReadServer(temp.directory,async()=>({ok:true}));
+  t.after(async()=>{await server.close();await temp.cleanup();});
+  const transport=await server.open({} as any,{host:'claude',sessionId:'session',callId:'call',binding:{key:'window',epoch:'epoch'}},'native');
+  const stderr=t.mock.method(process.stderr,'write',()=>true);
+  (server as any).server.emit('error',Object.assign(new Error('接收句柄不足'),{code:'EMFILE'}));
+  assert.ok(stderr.mock.calls.some(call=>String(call.arguments[0]).includes('接收句柄不足')));
+  assert.deepEqual(await(await send(transport,request(transport,'status'))).json(),{ok:true});
+});
+
+test('系统分配 Fetch 禁用端口时先关闭监听，再签发可读取的本机能力',async t=>{
+  const temp=temporaryDirectory(),server=new ModReadServer(temp.directory,async()=>({ok:true}));
+  t.after(async()=>{await server.close();await temp.cleanup();});
+  const opening=server.open({} as any,{host:'claude',sessionId:'session',callId:'call',binding:{key:'window',epoch:'epoch'}},'native');
+  const listener=(server as any).server as http.Server,address=listener.address.bind(listener);
+  let firstBinding=true,bindings=0,closedBeforeCapability=false;
+  t.mock.method(listener,'address',()=>{
+    const actual=address();
+    return firstBinding&&actual&&typeof actual==='object'?{...actual,port:6000}:actual;
+  });
+  listener.on('listening',()=>bindings++);
+  listener.once('close',()=>{firstBinding=false;closedBeforeCapability=true;});
+  const transport=await opening;
+  assert.ok(bindings>=2);assert.equal(closedBeforeCapability,true);
+  assert.notEqual(new URL(transport.url).port,'6000');
+  assert.deepEqual(await(await send(transport,request(transport,'status'))).json(),{ok:true});
+});
+
+test('交接排空禁止 Mod 新读取及已取票的提交，回滚保留原连接能力',async t=>{
+  const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge');await ensureHome(home);
+  let paused=false,reads=0,writes=0;
+  const server=new ModReadServer(home,async()=>({reads:++reads}),async(_input,_actor,_receipt,_epoch,admit)=>{admit();return{writes:++writes};},()=>paused);
+  t.after(async()=>{await server.close();await temp.cleanup();});
+  const current=await window(home,path.join(temp.directory,'claude'),101),transport=await server.open(current.receipt,current.actor,'native');
+  const post=async(input:unknown)=>{
+    const channel=transport.write!,body=JSON.stringify(input),mac=createHmac('sha256',Buffer.from(channel.secret,'hex')).update(body).digest('hex');
+    const reply=await fetch(channel.url,{method:'POST',body,headers:{'Content-Type':'application/json','X-Nxbridge-Id':channel.id,Authorization:'HMAC '+mac}});
+    return{status:reply.status,...JSON.parse((await reply.json() as {body:string}).body)};
+  };
+  const nonce=randomBytes(32).toString('hex');
+  const first=await post({phase:'prepare',nonce,operation:'state',bytes:50});assert.equal(first.ready,true);
+  paused=true;
+  const read=await send(transport,request(transport,'status'));assert.equal(read.status,401);await read.text();
+  const commit=await post({phase:'commit',nonce,ticket:first.ticket,input:{operation:'state'}});assert.equal(commit.admitted,false);
+  assert.equal((await post({phase:'prepare',nonce,operation:'state',bytes:50})).admitted,false);
+  assert.equal(reads,0);assert.equal(writes,0);
+  paused=false;
+  assert.deepEqual(await (await send(transport,request(transport,'status'))).json(),{reads:1});
+  const second=await post({phase:'prepare',nonce,operation:'state',bytes:50});
+  assert.deepEqual((await post({phase:'commit',nonce,ticket:second.ticket,input:{operation:'state'}})).value,{writes:1});
+});
 
 test('Mod 等待读取凭据时切换对话会取消旧发送，长正文证据通过现有发送进程的标准输入传递',async()=>{
   const native=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-control.js')).href);native.setModVersion(undefined);
@@ -50,6 +120,38 @@ test('Mod 等待读取凭据时切换对话会取消旧发送，长正文证据�
   const sent=calls.find(c=>c.operation==='send')!;assert.equal(sent.args.at(-1),'-');assert.equal(sent.options.timeoutMs,135000);
   assert.deepEqual({message:sent.input.message,auto_reply_to:sent.input.auto_reply_to,auto_reply_text:sent.input.auto_reply_text},payload);
   assert.equal(sent.input.sessionId,'after');assert.equal(calls.filter(c=>c.operation==='send').length,1);
+});
+
+test('Stop 建议的总截止时间涵盖凭据准备；准备晚到后不会再启动提交进程',async()=>{
+  const native=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-control.js')).href);native.setModVersion(undefined);
+  let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;}),calls:{operation:string;timeout?:number}[]=[];
+  const sdk={session:{id:async()=>'deadline-session',cwd:async()=>'/project'},env:{get:async()=>undefined},plugin:{root:'/plugin'},
+    clock:{sleep:(ms:number,options:{signal:AbortSignal})=>sleep(ms,undefined,options)},process:{run:async(args:string[],options:any)=>{
+      const input=JSON.parse(args.at(-1)!);calls.push({operation:input.operation,timeout:options?.timeoutMs});
+      if(input.operation==='control-open')await gate;
+      return{exitCode:0,stdout:JSON.stringify({credential:{id:'a'.repeat(64),secret:'b'.repeat(64)}})};
+    }}};
+  const started=performance.now();
+  await assert.rejects(native.call(sdk,'turn-stop-check',{turn_id:'turn',stop_hook_active:false,deadline_at:Date.now()+80}),/deadline/);
+  assert.ok(performance.now()-started<1000);assert.equal(calls.length,1);assert.equal(calls[0]?.operation,'control-open');
+  assert.ok(calls[0]!.timeout!>0&&calls[0]!.timeout!<=80);
+  release();await new Promise(resolve=>setImmediate(resolve));assert.equal(calls.length,1,'准备的迟到结果不能转为业务提交');
+});
+
+test('Stop 已报告超时后即使墙钟仍在截止前，迟到凭据也不能启动业务进程',async()=>{
+  const native=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-control.js')).href);native.setModVersion(undefined);
+  let entered!:()=>void,release!:()=>void,expire!:()=>void;
+  const started=new Promise<void>(resolve=>entered=resolve),credentials=new Promise<void>(resolve=>release=resolve),timer=new Promise<void>(resolve=>expire=resolve),calls:string[]=[];
+  const sdk={session:{id:async()=>'cancelled-stop',cwd:async()=>'/project'},env:{get:async()=>undefined},plugin:{root:'/plugin'},
+    clock:{sleep:()=>timer},process:{run:async(args:string[])=>{
+      const operation=JSON.parse(args.at(-1)!).operation;calls.push(operation);
+      if(operation==='control-open'){entered();await credentials;}
+      return{exitCode:0,stdout:JSON.stringify({credential:{id:'a'.repeat(64),secret:'b'.repeat(64)}})};
+    }}};
+                                          
+  const pending=native.call(sdk,'turn-stop-check',{turn_id:'turn',stop_hook_active:false,deadline_at:Date.now()+60000});
+  await started;expire();await assert.rejects(pending,/deadline/);release();await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,['control-open']);
 });
 
 test('去重与事务合并保持同序列状态和通知等价，每次响应前保存精确进展，重启不变',async t=>{

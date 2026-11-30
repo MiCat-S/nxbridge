@@ -45,9 +45,11 @@ test('真实进程与端点探测分别核验代次、死亡和套接字，不�
   assert.deepEqual(await probeProcesses([{pid:child.pid!,procStart:native.startedAt},{pid:child.pid!,procStart:'wrong-generation'},{pid:child.pid!,procStart:''}]),['alive','dead','unknown']);
   assert.equal((await probePeerRuntime(peer,endpoint)).state,'reachable');
   await new Promise<void>(resolve=>server.close(()=>resolve()));listening=false;
-  const transport=await probePeerRuntime(peer,endpoint);assert.equal(transport.state,'blocked');assert.match(transport.reasons.join(),/inbox endpoint unreachable/);
+  const transport=await probePeerRuntime(peer,endpoint);assert.equal(transport.state,'blocked');assert.equal(transport.nativeState,'alive');
+  if(process.platform==='win32')assert.match(transport.reasons.join(),/inbox endpoint unreachable/);
+  else{assert.equal(transport.deliveryIssue,'claude_inbox_missing');assert.match(transport.reasons.join(),/inbox socket pathname missing/);}
   const exit=once(child,'exit');child.kill();await exit;
-  const dead=await probePeerRuntime(peer,endpoint);assert.match(dead.reasons.join(),/native host exited or PID generation changed/);
+  const dead=await probePeerRuntime(peer,endpoint);assert.match(dead.reasons.join(),/native host exited or PID generation changed/);assert.equal(dead.deliveryIssue,undefined);
   const ws=new WebSocketServer({host:'127.0.0.1',port:0});await once(ws,'listening');
   const wsAddress=`ws://127.0.0.1:${(ws.address() as net.AddressInfo).port}`;assert.equal(await probeAppServer(wsAddress),true);
   for(const socket of ws.clients)socket.terminate();await new Promise<void>(resolve=>ws.close(()=>resolve()));assert.equal(await probeAppServer(wsAddress),false);
@@ -61,6 +63,21 @@ test('正常双向发信回执由 nxbridge 承接投递，结构字段仍保留�
     assert.deepEqual({persisted:sent.persisted,status:sent.status,delivery_state:sent.delivery_state,read_confirmed:sent.read_confirmed,message:sent.message},
       {persisted:true,status:'queued',delivery_state:'accepted',read_confirmed:false,message:'handed to nxbridge; it delivers + reports problems itself (routine, not user news)'});
   }
+});
+
+test('专用 App Server 和共享 daemon 的实际地址缺失都明确报告，存活连接不能掩盖断开的入口',{skip:process.platform==='win32'},async t=>{
+  const directory=temporary(t),native=await processIdentity(process.pid),address='unix://'+path.join(directory,'missing-native.sock');
+  const peer={id:'codex-window',host:'codex',sessionId:'codex-window',cwd:directory,name:'Codex',owner:'user',state:'busy',parentId:null,updatedAt:Date.now(),permission:'prompting',kind:'root'} satisfies Peer;
+  for(const daemon of [false,true]){
+    const endpoint={...registration('codex',peer.sessionId).endpoint,mode:daemon?'embedded' as const:'app-server' as const,address,pid:native.pid,procStart:native.startedAt,active:true,seenAt:Date.now(),peerId:peer.id,...(daemon?{daemon:{address}}:{})};
+    const missing=await probePeerRuntime(peer,endpoint,undefined,async()=>true);
+    assert.equal(missing.state,'blocked');assert.equal(missing.nativeState,'alive');assert.equal(missing.deliveryIssue,'codex_socket_target_missing');
+    const changed=await probePeerRuntime(peer,{...endpoint,procStart:'different-generation'},undefined,async()=>true);
+    assert.equal(changed.deliveryIssue,undefined);
+  }
+  const f=fixture(t),incident=f.broker.incidents.failed(f.x,f.store.endpoint(f.x.id),new BridgeError('codex_socket_target_missing','原生入口缺失'));
+  assert.match(incident.userText,/这个 Codex 窗口.*消息发不进去.*会话本身正常/);
+  assert.match(incident.action!.text,/codex --no-daemon resume x/);assert.equal(incident.action!.owner,'user');
 });
 
 test('发送结果区分保存、受阻、unknown 和上下文证据；同调用不产生第二条任务',async t=>{

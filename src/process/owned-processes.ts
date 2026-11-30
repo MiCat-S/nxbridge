@@ -32,6 +32,8 @@ export interface OwnedProcessRecord {
 const normalize=(home:string)=>process.platform==='win32'?path.resolve(home).toLowerCase():path.resolve(home);
 const linuxBootId=(()=>{if(process.platform!=='linux')return;try{return readFileSync('/proc/sys/kernel/random/boot_id','utf8').trim()||undefined;}catch{return;}})();
 export const currentLinuxBootId=():string|undefined=>linuxBootId;
+export const isCurrentLinuxBoot=(bootId?:string):boolean=>!!linuxBootId&&bootId===linuxBootId;
+export const predatesLinuxBoot=(bootId?:string):boolean=>!!(bootId&&linuxBootId&&bootId!==linuxBootId);
 const defaultProcessRegistryRoot=()=>process.platform==='win32'?path.join(process.env.LOCALAPPDATA??path.join(homedir(),'AppData','Local'),'nxbridge','processes'):path.join(process.env.XDG_STATE_HOME??path.join(homedir(),'.local','state'),'nxbridge','processes');
 export function processRegistryRoot():string{return path.resolve(process.env.NXBRIDGE_PROCESS_REGISTRY??defaultProcessRegistryRoot());}
 export function processRegistryDirectory(home:string):string{return path.join(processRegistryRoot(),createHash('sha256').update(normalize(home)).digest('hex').slice(0,24));}
@@ -43,6 +45,11 @@ const filename=(record:Pick<OwnedProcessRecord,'home'|'id'>)=>{
 };
 function currentRecord(record:OwnedProcessRecord):OwnedProcessRecord|undefined{
   try{return JSON.parse(readFileSync(filename(record),'utf8'));}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error;}
+}
+                                  
+function sameStopAuthority(a:OwnedProcessRecord,b:OwnedProcessRecord):boolean{
+  return a.id===b.id&&normalize(a.home)===normalize(b.home)&&a.identity.pid===b.identity.pid&&a.identity.startedAt===b.identity.startedAt&&
+    a.windowsJob===b.windowsJob&&a.posixGroup===b.posixGroup&&a.windowsHolder?.pid===b.windowsHolder?.pid&&a.windowsHolder?.startedAt===b.windowsHolder?.startedAt;
 }
 const prepared=new Map<string,Promise<void>>();
 export async function prepareProcessRegistry(home:string):Promise<void>{
@@ -84,6 +91,17 @@ export function completeOwnedContainer(record:OwnedProcessRecord):void{
 }
 const retiredCompletionFile=(record:Pick<OwnedProcessRecord,'id'>)=>path.join(processRegistryRoot(),'retired',record.id+'.done');
 export const ownedContainerComplete=(record:OwnedProcessRecord)=>!!record.completionFile&&(existsSync(record.completionFile)||existsSync(retiredCompletionFile(record)));
+                                        
+export async function ownedContainerRetirementReady(record:OwnedProcessRecord):Promise<boolean>{
+  if(!ownedContainerComplete(record))return false;
+  if(process.platform==='win32'&&record.windowsJob){
+    try{return (await readWindowsJobMembers(record.windowsJob,record.identity)).length===0;}
+                                                 
+    catch{return false;}
+  }
+  if(record.posixGroup&&!isCurrentLinuxBoot(record.bootId)&&!predatesLinuxBoot(record.bootId))return await ownedGroupState(record.identity)==='dead';
+  return true;
+}
                                      
 function predatesBoot(record:OwnedProcessRecord):boolean{
   if(process.platform==='linux'&&record.bootId&&linuxBootId)return record.bootId!==linuxBootId;
@@ -93,11 +111,15 @@ function predatesBoot(record:OwnedProcessRecord):boolean{
   return Number.isFinite(started)&&started<boot-tolerance;
 }
                                                           
-export function ownedRecordPredatesBoot(record:OwnedProcessRecord):boolean{return process.platform==='linux'?!!(record.bootId&&linuxBootId&&record.bootId!==linuxBootId):predatesBoot(record);}
-async function unknownContainerState(record:OwnedProcessRecord):Promise<ProcessState>{
-  if(ownedContainerComplete(record))return'dead';
-  if(predatesBoot(record)&&await ownedProcessState(record.identity)==='dead'&&(!record.native||await ownedProcessState(record.native)==='dead')){completeOwnedContainer(record);return'dead';}
-  return'unknown';
+export function ownedRecordPredatesBoot(record:OwnedProcessRecord):boolean{return process.platform==='linux'?predatesLinuxBoot(record.bootId):predatesBoot(record);}
+                                                  
+export function ownedRecordMatchesGeneration(record:OwnedProcessRecord,identity:OwnedIdentity):boolean{
+  return record.identity.pid===identity.pid&&record.identity.startedAt===identity.startedAt&&
+    (process.platform!=='linux'||!ownedRecordPredatesBoot(record));
+}
+function unknownContainerState(record:OwnedProcessRecord):ProcessState{
+                                               
+  return ownedContainerComplete(record)?'dead':'unknown';
 }
                                              
 export async function declareOwnedNative(record:OwnedProcessRecord,identity:OwnedIdentity):Promise<void>{
@@ -178,10 +200,27 @@ export function migrateRetiredCompletions(home:string):void{
     if(record.completionFile!==target&&existsSync(target))atomicJson(file,{...record,completionFile:target});
   }
 }
+const retirementChanged=()=>new BridgeError('process_record_changed','进程的停止权限已经改变，保留进程。');
+function retirementRecord(record:OwnedProcessRecord,beforeRetire?:()=>void):OwnedProcessRecord|undefined{
+                                  
+  try{beforeRetire?.();}
+  catch(error){if(!currentRecord(record))return;throw error;}
+  const live=currentRecord(record);if(!live)return;
+  if(live.releasedToUser&&(beforeRetire||!record.releasedToUser)||!sameStopAuthority(live,record))throw retirementChanged();
+  return live;
+}
+                                 
+export function retireOwnedProcessRecord(record:OwnedProcessRecord,reason='dead-generation',beforeRetire?:()=>void):boolean{
+  const live=retirementRecord(record,beforeRetire);if(!live)return false;
+  forgetOwnedProcess(live,reason);return true;
+}
                                             
-export async function retireDeadOwnedProcess(record:OwnedProcessRecord,reason='dead-generation'):Promise<void>{
-  if(record.windowsHolder)await stopWindowsProcess(record.windowsHolder,3000);
-  forgetOwnedProcess(record,reason);
+export async function retireDeadOwnedProcess(record:OwnedProcessRecord,reason='dead-generation',beforeSignal?:()=>void):Promise<boolean>{
+  if(record.windowsHolder)await stopWindowsProcess(record.windowsHolder,3000,{beforeSignal:()=>{
+    const live=retirementRecord(record,beforeSignal);if(!live)return false;
+    if(live.releasedToUser)throw retirementChanged();
+  }});
+  return retireOwnedProcessRecord(record,reason,beforeSignal);
 }
 export async function ownedRecordState(record:OwnedProcessRecord):Promise<ProcessState>{
   if(ownedContainerComplete(record))return'dead';
@@ -193,31 +232,36 @@ export async function ownedRecordState(record:OwnedProcessRecord):Promise<Proces
   if(record.posixGroup){const state=await ownedGroupState(record.identity);if(state==='dead')completeOwnedContainer(record);return state==='unknown'?unknownContainerState(record):state;}
   return ownedProcessState(record.identity);
 }
-export async function releaseOwnedProcess(record:OwnedProcessRecord):Promise<void>{
+export async function releaseOwnedProcess(record:OwnedProcessRecord,beforeSignal?:()=>void):Promise<void>{
   const current=currentRecord(record);
                                              
   if(!current)return;
                                            
-                                             
-  if(current.id!==record.id||normalize(current.home)!==normalize(record.home)||current.identity.pid!==record.identity.pid||current.identity.startedAt!==record.identity.startedAt||current.windowsJob!==record.windowsJob||current.posixGroup!==record.posixGroup||current.windowsHolder?.pid!==record.windowsHolder?.pid||current.windowsHolder?.startedAt!==record.windowsHolder?.startedAt){
+  if(!sameStopAuthority(current,record)){
     throw new BridgeError('process_record_changed',`进程归属记录已经变化或无法核验，未停止（${record.role}；停止权限已经改变）。`);
   }
   record=current;
   if(record.releasedToUser)throw new BridgeError('process_owned_by_user','该进程已经交给用户窗口，未停止。');
-  if(process.platform==='linux'&&ownedRecordPredatesBoot(record)){completeOwnedContainer(record);await retireDeadOwnedProcess(record,'previous-boot');return;}
-  if((record.windowsJob||record.posixGroup)&&predatesBoot(record)&&await ownedRecordState(record)==='dead'){await retireDeadOwnedProcess(record,'previous-boot');return;}
+  const guard=beforeSignal&&(()=>{
+    beforeSignal();
+    const live=currentRecord(record);
+    if(!live||live.releasedToUser||!sameStopAuthority(live,record))
+      throw new BridgeError('process_record_changed','进程的停止权限已经改变，保留进程。');
+  });
+  if(process.platform==='linux'&&ownedRecordPredatesBoot(record)){guard?.();completeOwnedContainer(record);await retireDeadOwnedProcess(record,'previous-boot',beforeSignal);return;}
+  if((record.windowsJob||record.posixGroup)&&predatesBoot(record)&&await ownedRecordState(record)==='dead'){await retireDeadOwnedProcess(record,'previous-boot',beforeSignal);return;}
   if(record.windowsJob){
-    if(!ownedContainerComplete(record))try{await stopWindowsJob(record.windowsJob,record.identity);completeOwnedContainer(record);}
+    if(!ownedContainerComplete(record))try{await stopWindowsJob(record.windowsJob,record.identity,undefined,guard);completeOwnedContainer(record);}
     catch(error){
       if(!ownedContainerComplete(record)){
-        if((error as {stderr?:string}).stderr?.includes('job_holder_missing')){await stopOwnedProcess(record.identity);throw new BridgeError('process_identity_unknown','Job 持有进程已丢失；只回收登记的精确代次，缺少整组结束凭据，保留记录。');}
+        if((error as {stderr?:string}).stderr?.includes('job_holder_missing')){await stopOwnedProcess(record.identity,{beforeSignal:guard});throw new BridgeError('process_identity_unknown','Job 持有进程已丢失；只回收登记的精确代次，缺少整组结束凭据，保留记录。');}
         throw error;
       }
     }
   }
-  else if(record.posixGroup){if(!ownedContainerComplete(record)){await stopOwnedGroup(record.identity);completeOwnedContainer(record);}}
-  else await stopOwnedProcess(record.identity);
-  await retireDeadOwnedProcess(record,'owned-release');
+  else if(record.posixGroup){if(!ownedContainerComplete(record)){await stopOwnedGroup(record.identity,undefined,guard);completeOwnedContainer(record);}}
+  else await stopOwnedProcess(record.identity,{beforeSignal:guard});
+  await retireDeadOwnedProcess(record,'owned-release',beforeSignal);
 }
 export function transferOwnedPeerToUser(home:string,peerId:string):void{
   for(const record of ownedProcesses(home).records.filter(value=>value.peerId===peerId)){

@@ -2,10 +2,12 @@ import type { RpcClient } from '../../ipc/rpc.js';
 import {BridgeError} from '../../shared/errors.js';
 import type { CodexThread } from './adapter.js';
 import { codexThreadUnmaterialized } from './codex-thread-state.js';
+import { timeCodexRestart } from './codex-restart-timing.js';
 
 const capabilities=new WeakMap<RpcClient,Set<string>>();
 const threadCapabilities=new WeakMap<RpcClient,Set<string>>();
 const pending=new WeakMap<RpcClient,Map<string,Promise<CodexThread>>>();
+const observedThreads=new WeakMap<RpcClient,Map<string,CodexThread>>();
 const unsupported=(error:unknown)=>/method not found|unknown (?:method|variant)|not supported|unsupported|unrecognized.*method/i.test(String((error as Error)?.message??error))||String((error as {code?:unknown})?.code)==='-32601';
 const unavailable=(rpc:RpcClient,method:string,threadId:string)=>capabilities.get(rpc)?.has(method)||threadCapabilities.get(rpc)?.has(method+'|'+threadId);
 function rememberUnsupported(rpc:RpcClient,method:string,threadId:string,error:unknown):void{
@@ -13,16 +15,54 @@ function rememberUnsupported(rpc:RpcClient,method:string,threadId:string,error:u
   let values=map.get(rpc);if(!values){values=new Set();map.set(rpc,values);}values.add(global?method:method+'|'+threadId);
 }
 
+                                     
+export async function catalogCodexThreads(rpc:RpcClient,ids:ReadonlySet<string>,options:{independent?:boolean;ancestorThreadId?:string;onComplete?:()=>void}={}):Promise<Map<string,CodexThread>>{
+  const threads=new Map<string,CodexThread>(),deadline=performance.now()+5000;
+  if(!ids.size)return threads;
+  let pages=0;
+                                          
+                                           
+  const scopes=options.ancestorThreadId&&!(ids.size===1&&ids.has(options.ancestorThreadId))?[options.ancestorThreadId,undefined]:[undefined];
+  for(const ancestorThreadId of scopes){
+    if(threads.size===ids.size)break;
+    let cursor:string|undefined;
+    const cursors=new Set<string>();
+    while(pages++<10){
+      const timeout=Math.ceil(deadline-performance.now());if(timeout<=0)break;
+                                             
+      const page=await rpc.request('thread/list',{limit:100,modelProviders:[],sourceKinds:['cli','vscode','exec','appServer','subAgent','subAgentReview','subAgentCompact','subAgentThreadSpawn','subAgentOther','unknown'],useStateDbOnly:true,...(ancestorThreadId?{ancestorThreadId}:{}),...(cursor?{cursor}:{})},{timeout});
+      if(!Array.isArray(page.data))break;
+      for(const thread of page.data)if(typeof thread?.id==='string'&&ids.has(thread.id)&&typeof thread.cwd==='string')threads.set(thread.id,thread);
+      if(page.nextCursor==null){if(!ancestorThreadId)options.onComplete?.();break;}
+      if(threads.size===ids.size)break;
+      if(typeof page.nextCursor!=='string'||!page.nextCursor||cursors.has(page.nextCursor))break;
+      cursor=page.nextCursor;cursors.add(cursor!);
+    }
+  }
+                                                        
+  for(const id of ids)if(!options.independent&&!threads.has(id)){
+    const observed=observedThreads.get(rpc)?.get(id);
+    if(observed)threads.set(id,{...observed,status:undefined});
+  }
+  return threads;
+}
+
+export function observeCodexThreadIdentity(rpc:RpcClient,thread:CodexThread):void{
+  let observed=observedThreads.get(rpc);if(!observed){observed=new Map();observedThreads.set(rpc,observed);}
+  observed.set(thread.id,thread);
+  if(observed.size>256)observed.delete(observed.keys().next().value!);
+}
+
                                              
 export function readCodexThread(rpc:RpcClient,threadId:string,options:{turnId?:string;timeout?:number;progress?:boolean}={}):Promise<CodexThread>{
   let reads=pending.get(rpc);if(!reads){reads=new Map();pending.set(rpc,reads);}
   const key=threadId+'|'+(options.turnId??'')+'|'+!!options.progress,active=reads.get(key);if(active)return active;
   const work=(async()=>{
-    const {thread}=await rpc.request('thread/read',{threadId,includeTurns:false},{timeout:options.timeout??5000});
+    const {thread}=await timeCodexRestart('native_thread_read',()=>rpc.request('thread/read',{threadId,includeTurns:false},{timeout:options.timeout??5000}));
     if(thread?.id!==threadId)throw new BridgeError('session_changed','原生证据返回了不同的线程。');
     if(unavailable(rpc,'thread/turns/list',threadId))return{...thread,turns:[],...(options.progress?{progressEvidence:false}:{})};
     try{
-      const page=await rpc.request('thread/turns/list',{threadId,limit:options.turnId?16:1,sortDirection:'desc',itemsView:'summary'},{timeout:options.timeout??5000});
+      const page=await timeCodexRestart('native_turn_summary',()=>rpc.request('thread/turns/list',{threadId,limit:options.turnId?16:1,sortDirection:'desc',itemsView:'summary'},{timeout:options.timeout??5000}));
                                            
       const value={...thread,turns:[...(page.data??[])].reverse()};
       return options.progress?await readProgress(rpc,value,options.timeout):value;

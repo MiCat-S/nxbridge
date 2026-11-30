@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { HostLaunch } from '../host-launch.js';
 import {runCli} from '../../process/host-command.js';
-import { codexArguments, codexDedicatedEndpointArguments, type ProcessIdentity } from '../../process/process.js';
+import { codexArguments, codexDedicatedEndpointArguments, processIdentity, type ProcessIdentity } from '../../process/process.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
 import { proveUnixCodexSocket } from '../../ipc/unix-socket.js';
 
@@ -38,9 +38,19 @@ export async function requireDedicatedCodex(launch:HostLaunch,home?:string):Prom
   if(!work){work=runCli('codex',['--no-daemon','app-server','--help'],{launch,home,timeout:8000}).then(help=>({authenticatedWebsocket:/--ws-auth\b/.test(help)&&/--ws-token-file\b/.test(help)}),error=>{capabilities.delete(key);if(/(?:unexpected argument|unrecognized (?:option|argument)|unknown option).{0,30}--no-daemon/i.test(String(error)))throw new BridgeError('dedicated_mode_unsupported','所选 Codex 不支持专用 App Server；请在原窗口恢复同一会话，并用 nxbridge status 核对。');throw error;});capabilities.set(key,work);}
   return work;
 }
-export async function verifyDedicatedCodex(endpoint:string,native:ProcessIdentity):Promise<void>{
+export async function verifyDedicatedCodexArguments(endpoint:string,native:ProcessIdentity):Promise<void>{
   const args=await codexArguments(native),subcommand=args.indexOf('app-server');
   if(subcommand<0||!args.slice(0,subcommand).includes('--no-daemon')||!codexDedicatedEndpointArguments(args,endpoint))throw new BridgeError('shared_backend','原生 App Server 没有可核验的专用模式，未授权停止共享后台。');
+}
+                                   
+export async function verifyCodexNativeGeneration({pid,procStart}:{pid?:number;procStart?:string}):Promise<ProcessIdentity>{
+  if(!pid||!procStart)throw new BridgeError('unowned_runtime','没法确认后台 Codex 是不是原来那个进程。');
+  const native=await processIdentity(pid);
+  if(native.startedAt!==procStart||!/^codex(?:\.exe)?$/i.test(native.name))throw new BridgeError('unowned_runtime','没法确认后台 Codex 服务是不是原来那个进程。');
+  return native;
+}
+export async function verifyDedicatedCodex(endpoint:string,native:ProcessIdentity):Promise<void>{
+  await verifyDedicatedCodexArguments(endpoint,native);
   if(endpoint.startsWith('unix://')){
     const filename=path.resolve(endpoint.slice(7));let stat;
     try{stat=lstatSync(filename);}catch(error){

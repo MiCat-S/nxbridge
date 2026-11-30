@@ -2,7 +2,7 @@ import {lifecycle} from './support/broker-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync,writeFileSync } from 'node:fs';
 import { temporaryDirectory, temporary } from './support/temporary.js';
 import { registration } from './support/registration.js';
 import { FakeAdapter } from './support/fake-adapter.js';
@@ -14,7 +14,14 @@ import { beginNativeLaunch, bindNativeLaunch, captureNativeProcess, failNativeLa
 
 test('后台意图登记后权限关闭或提交守卫拒绝均立即结算，不留下每分钟重试的无身份意图',async t=>{
   const home=temporary(t),store=new Store(':memory:'),peer=store.placeholder('claude',home),adapter=new ClaudeAdapter(DEFAULT_CONFIG,home);t.after(()=>{adapter.close();store.close();});
-  const launch={host:'claude',executable:{command:process.execPath,prefix:[]},configHome:home,cwd:home,env:{...process.env},method:'pin',notes:[],environment:{source:'test',dropped:[],replaced:[],inheritedLoopbackProxy:[]}};
+  const program=path.join(home,'claude.cjs');
+  writeFileSync(program,`
+    const args=process.argv.slice(2);
+    const option=args.find(value=>value.startsWith('--')&&value!=='--messaging-socket-path');
+    if(option)console.error("error: unknown option '"+option+"'");
+    process.exitCode=1;
+  `,'utf8');
+  const launch={host:'claude',executable:{command:process.execPath,prefix:[program]},configHome:home,cwd:home,env:{...process.env},method:'pin',notes:[],environment:{source:'test',dropped:[],replaced:[],inheritedLoopbackProxy:[]}};
   let intent=await beginNativeLaunch(home,peer,home);adapter.setEnabled(peer,undefined,false);
   await assert.rejects((adapter as any).submitLaunch(peer,intent,launch,[]),{code:'member_disabled'});assert.equal(nativeOwnership(home,peer.id)?.phase,'failed');
   adapter.setEnabled(peer,undefined,true);intent=await beginNativeLaunch(home,peer,home);
@@ -43,7 +50,12 @@ test('原生启动回执先于 PID 时持久绑定；前台、错误 handle 和�
   assert.equal(failNativeLaunch(intent,Object.assign(new Error('明确拒绝'),{exitCode:1,cause:{stdout:''}})),true);assert.equal(nativeOwnership(home,peer.id)?.phase,'failed');saveNativeOwnership(intent);
   assert.throws(()=>nativeLaunchHandle('后台命令已返回，但没有可核验 handle'),{code:'claude_launch_unverified'});
   assert.equal(nativeLaunchHandle('backgrounded · abc00001 (idle — send a prompt to start)'),'abc00001');
+  assert.equal(nativeLaunchHandle('backgrounded · abc00001\r\n  claude agents             list sessions\r\n  claude attach abc00001    open in this terminal\r\n'),'abc00001');
   assert.throws(()=>nativeLaunchHandle('backgrounded · abc00001oops (idle)'),{code:'claude_launch_unverified'});
+  const ambiguous='backgrounded · abc00001\nbackgrounded · abc00002 (idle)';
+  assert.throws(()=>nativeLaunchHandle(ambiguous),{code:'claude_launch_unverified'});
+  assert.equal(failNativeLaunch(intent,Object.assign(new Error('返回多个后台回执'),{exitCode:1,cause:{stdout:ambiguous}})),false);
+  assert.equal(nativeOwnership(home,peer.id)?.phase,'intent');assert.equal(nativeOwnership(home,peer.id)?.handle,undefined);
   const launched={...intent,handle:nativeLaunchHandle('backgrounded · abc00001 · 临时后台 (idle)')};saveNativeOwnership(launched);
   const agent={id:'abc00001',sessionId:'abc00001-0000-4000-8000-000000000001',kind:'background'};
   await assert.rejects(bindNativeLaunch(launched,{...agent,kind:'foreground'}),{code:'claude_launch_unverified'});

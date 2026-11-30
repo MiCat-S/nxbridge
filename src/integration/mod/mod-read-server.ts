@@ -12,12 +12,14 @@ export type ModReadOperation='status'|'monitor';
 export interface ModReadTransport {url:string;id:string;secret:string;bindingEpoch:string;write?:ModReadTransport}
 interface Capability {transport:ModReadTransport;receipt:ModReadReceipt;actor:Actor;endpointEpoch:string;inflight:Set<ModReadOperation>;prepared:Map<string,{until:number;nonce:string;operation:string}>}
 const requestSchema=z.object({operation:z.enum(['status','monitor']),nativeHealth:nativeHealthSchema.optional()}).strict();
-export const MOD_WRITE_OPERATIONS=['state','prompt','register','recovery','observe','tip-agent','tip-sync','ref-capture'] as const;
+export const MOD_WRITE_OPERATIONS=['state','prompt','register','recovery','observe','tip-agent','tip-sync','ref-capture','turn-stop-check','turn-completed'] as const;
 const writeSchema=z.object({operation:z.enum(MOD_WRITE_OPERATIONS)}).passthrough();
 const token=z.string().regex(/^[a-f0-9]{64}$/);
 const writeEnvelope=z.discriminatedUnion('phase',[z.object({phase:z.literal('prepare'),nonce:token,operation:z.enum(MOD_WRITE_OPERATIONS),bytes:z.number().int().nonnegative().max(2*1024*1024-256)}).strict(),z.object({phase:z.literal('commit'),nonce:token,ticket:token,input:writeSchema}).strict()]);
 const sign=(secret:string,body:string)=>createHmac('sha256',Buffer.from(secret,'hex')).update(body).digest('hex');
 const denied=()=>Object.assign(new Error('Mod 只读通道不可用。'),{code:'mod_read_unavailable'});
+                                                   
+export const FETCH_BLOCKED_PORTS:ReadonlySet<number>=new Set([1,7,9,11,13,15,17,19,20,21,22,23,25,37,42,43,53,69,77,79,87,95,101,102,103,104,109,110,111,113,115,117,119,123,135,137,139,143,161,179,389,427,465,512,513,514,515,526,530,531,532,540,548,554,556,563,587,601,636,989,990,993,995,1719,1720,1723,2049,3659,4045,4190,5060,5061,6000,6566,6665,6666,6667,6668,6669,6679,6697,10080]);
 
                                         
 export class ModReadServer {
@@ -28,15 +30,16 @@ export class ModReadServer {
   private writes=new Map<string,Capability>();
   private pendingWrites=new Set<Promise<unknown>>();
   private pruning:Promise<void>;
-  constructor(home:string,private read:(actor:Actor,operation:ModReadOperation,receipt:ModReadReceipt,endpointEpoch:string,health?:TurnHealth)=>Promise<unknown>,private write?:(input:Record<string,unknown>,actor:Actor,receipt:ModReadReceipt,endpointEpoch:string,admit:()=>void)=>Promise<unknown>){
+  constructor(home:string,private read:(actor:Actor,operation:ModReadOperation,receipt:ModReadReceipt,endpointEpoch:string,health?:TurnHealth)=>Promise<unknown>,private write?:(input:Record<string,unknown>,actor:Actor,receipt:ModReadReceipt,endpointEpoch:string,admit:()=>void)=>Promise<unknown>,private paused=()=>false){
     this.pruning=pruneModReadReceipts(home).catch(error=>{process.stderr.write('nxbridge 只读票据清理：'+String(error)+'\n');});
   }
   async open(receipt:ModReadReceipt,actor:Actor,endpointEpoch:string):Promise<ModReadTransport>{
     if(this.closed)throw denied();
     if(!this.listening){
       this.server=http.createServer({maxHeaderSize:8192},(request,response)=>{void this.handle(request,response);});
+      this.server.on('error',error=>process.stderr.write('nxbridge Mod HTTP 监听：'+describeError(error)+'\n'));
       this.server.maxHeadersCount=16;this.server.requestTimeout=2000;this.server.headersTimeout=2000;this.server.keepAliveTimeout=20000;this.server.maxConnections=128;
-      this.listening=new Promise((resolve,reject)=>{this.server!.once('error',reject);this.server!.listen(0,'127.0.0.1',resolve);});
+      this.listening=this.listen();
     }
     await this.listening;if(this.closed)throw denied();
     for(const[id,capability]of this.capabilities)if(capability.actor.binding?.key===actor.binding?.key)this.remove(id);
@@ -46,6 +49,19 @@ export class ModReadServer {
     const capability:Capability={transport,receipt,actor,endpointEpoch,inflight:new Set(),prepared:new Map()};
     if(this.write){transport.write={...transport,url:transport.url.replace('/mod-read','/mod-write'),id:randomBytes(32).toString('hex'),secret:randomBytes(32).toString('hex')};this.writes.set(transport.write.id,capability);}
     this.capabilities.set(transport.id,capability);return transport;
+  }
+  private async listen():Promise<void>{
+    const server=this.server!;
+    for(let attempt=0;attempt<8;attempt++){
+      await new Promise<void>((resolve,reject)=>{
+        const failed=(error:Error)=>{server.off('listening',ready);reject(error);};
+        const ready=()=>{server.off('error',failed);resolve();};
+        server.once('error',failed);server.once('listening',ready);server.listen(0,'127.0.0.1');
+      });
+      if(!FETCH_BLOCKED_PORTS.has((server.address() as {port:number}).port))return;
+      await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+    }
+    throw new Error('本机连续分配了 HTTP 禁用端口，Mod 通道未建立。');
   }
   private remove(id:string):void{const capability=this.capabilities.get(id);if(capability?.transport.write)this.writes.delete(capability.transport.write.id);this.capabilities.delete(id);}
   revoke(binding:Actor['binding']):void{
@@ -72,20 +88,20 @@ export class ModReadServer {
         const parsed=writeEnvelope.safeParse(envelope);if(!parsed.success){if(nonce&&['prepare','commit'].includes(phase!))this.writeReply(response,transport,phase!,nonce,409,{admitted:false});else this.reject(response);return;}
         if(parsed.data.phase==='prepare'){
                                                    
-          if(capability.prepared.size>=128){this.writeReply(response,transport,phase!,nonce!,409,{admitted:false});return;}
+          if(this.paused()||capability.prepared.size>=128){this.writeReply(response,transport,phase!,nonce!,409,{admitted:false});return;}
           const ticket=randomBytes(32).toString('hex');
           capability.prepared.set(ticket,{until:Date.now()+5000,nonce:nonce!,operation:parsed.data.operation});this.writeReply(response,transport,phase!,nonce!,200,{ready:true,ticket});return;
         }
         const ready=capability.prepared.get(parsed.data.ticket);capability.prepared.delete(parsed.data.ticket);
                                                        
         if(!ready||ready.nonce!==nonce){this.writeReply(response,transport,phase!,nonce!,409,{admitted:true,error:{code:'mod_commit_unknown',message:'commit ticket unavailable; outcome unknown; check result before retry',uncertain:true}});return;}
-        if(ready.until<Date.now()||ready.operation!==parsed.data.input.operation){this.writeReply(response,transport,phase!,nonce!,409,{admitted:false});return;}
+        if(this.paused()||ready.until<Date.now()||ready.operation!==parsed.data.input.operation){this.writeReply(response,transport,phase!,nonce!,409,{admitted:false});return;}
         const work=this.write!(parsed.data.input,capability.actor,capability.receipt,capability.endpointEpoch,()=>{submitted=true;});this.pendingWrites.add(work);
         let value:unknown;try{value=await work;}finally{this.pendingWrites.delete(work);}
         this.writeReply(response,transport,phase!,nonce!,200,{value});return;
       }
       let parsed:ReturnType<typeof requestSchema.parse>;try{parsed=requestSchema.parse(JSON.parse(raw));}catch{this.reject(response);return;}
-      if(capability.inflight.has(parsed.operation)){this.reject(response);return;}
+      if(this.paused()||capability.inflight.has(parsed.operation)){this.reject(response);return;}
       operation=parsed.operation;capability.inflight.add(operation);
       const value=await this.read(capability.actor,operation,capability.receipt,capability.endpointEpoch,parsed.nativeHealth),body=JSON.stringify(value);
       if(Buffer.byteLength(body)>32768)throw denied();

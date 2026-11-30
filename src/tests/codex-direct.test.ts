@@ -21,6 +21,18 @@ test('429 失败后的 systemError 仍可注入新消息并续跑；回执和正
   await run();await run();assert.equal(f.store.message(message.id).state,'contextObserved');assert.equal(f.store.message(message.id).attempts,1);assert.equal(f.codex.injected.length,1);assert.equal(f.codex.woken.length,1);
 });
 
+test('完成通知注入前明确失败才释放预约，成功回执后绑定唯一续跑轮次',async t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id)!,notice={...f.store.accept(pair,f.c,'完成状态事实','notice-fixture'),notice:true};
+  const delivery=new CodexDirectDelivery(f.store,f.codex),notSubmitted:string[]=[],observed:string[]=[],continued:string[]=[];
+  let offered=true;
+  const run=()=>delivery.deliver(f.x,endpoint,offered?[notice]:[],async m=>JSON.stringify({messages:[],notices:[{notice_id:m.id,message:m.body}]}),()=>true,
+    receipt=>observed.push(receipt.messageId),()=>true,turnId=>continued.push(turnId),id=>notSubmitted.push(id));
+  f.codex.fail=new DeliveryError('not-written','隔离的提交前失败',false);await assert.rejects(run(),{code:'not-written'});
+  assert.deepEqual(notSubmitted,[notice.id]);assert.deepEqual(observed,[]);assert.deepEqual(continued,[]);
+  f.codex.fail=undefined;await run();offered=false;await run();assert.deepEqual(observed,[notice.id]);assert.deepEqual(continued,['injection-turn-1']);
+  assert.equal(f.codex.injected.length,1);assert.equal(f.codex.woken.length,1);
+});
+
 test('协调器在取件后冷启动，按实际持久调用对补证旧 unknown，不重投也不误结算无回执消息',async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),home=temporary(t),file=path.join(home,'cold-receipt.jsonl'),message=f.store.accept(pair,f.c,'重启前已取件','cold-receipt'),unseen=f.store.accept(pair,f.c,'没有原生回执','no-receipt');
   for(const value of [message,unseen]){f.store.claim(value.id);f.store.transition(value.id,'unknown');}
@@ -39,17 +51,25 @@ test('首次注入前没有历史游标时按提交时间找到新落盘调用�
 });
 
 test('活动轮次、等待标记或未知状态保留原消息，并去重记录等待原因供 status 和模型读取',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:100000});
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id)!,message=f.store.accept(pair,f.c,'先等原生状态','native-wait');
   const read=f.codex.injectionState.bind(f.codex);let type='systemError',flags:string[]=[],running=true;
   f.codex.injectionState=async(...args)=>{const value=await read(...args);return{...value,thread:{...value.thread,status:{type,activeFlags:flags},turns:[{id:'native-turn',status:running?'inProgress':'failed'}]}};};
   const delivery=(f.broker as any).codexDirect as CodexDirectDelivery,run=()=>delivery.deliver(f.x,endpoint,f.store.pending(f.x.id),async m=>JSON.stringify({messages:[{message_id:m.id,message:m.body}]}),()=>true,receipt=>f.store.transition(receipt.messageId,'contextObserved'));
   for(const scenario of [{type:'systemError',flags:[],running:true,state:'busy'},{type:'idle',flags:[],running:true,state:'busy'},{type:'systemError',flags:['waitingOnApproval'],running:false,state:'needsHuman'},{type:'systemError',flags:['waitingOnUserInput'],running:false,state:'needsHuman'},{type:'systemError',flags:['futureFlag'],running:false,state:'unknown'},{type:'futureStatus',flags:[],running:false,state:'unknown'},{type:'active',flags:[],running:false,state:'busy'}]){
+    t.mock.timers.tick(10000);
     ({type,flags,running}=scenario);assert.equal(threadRegistration((await f.codex.injectionState(f.x,endpoint)).thread,endpoint.address)?.state,scenario.state);
     await run();await run();assert.equal(f.store.message(message.id).state,'accepted');assert.equal(f.store.message(message.id).attempts,0);
     const view=(f.broker.status() as any).peers.find((peer:any)=>peer.id===f.x.id).delivery_wait;assert.equal(view.reason,'native_thread_state');assert.equal(view.native_status,type);assert.match(view.message,/消息保留/);
   }
   assert.equal(f.store.events(0,1000).filter(event=>event.type==='codex.delivery.wait').length,7);assert.equal(f.codex.injected.length,0);assert.equal(f.codex.woken.length,0);
-  type='systemError';flags=[];running=false;await run();assert.equal(f.store.message(message.id).state,'contextObserved');assert.equal(delivery.status(f.x.id)?.wait,undefined);assert.equal(f.store.events(0,1000).filter(event=>event.type==='codex.delivery.resumed').length,1);
+  type='systemError';flags=[];running=false;
+  assert.equal(delivery.ready(f.x,endpoint,pair.id,true),false);
+  delivery.nativeReady(f.x,{...endpoint,epoch:'old-epoch'},pair.id);
+  assert.equal(delivery.ready(f.x,endpoint,pair.id,true),false);
+  delivery.nativeReady(f.x,endpoint,pair.id);
+  assert.equal(delivery.ready(f.x,endpoint,pair.id,true),true);
+  await run();assert.equal(f.store.message(message.id).state,'contextObserved');assert.equal(delivery.status(f.x.id)?.wait,undefined);assert.equal(f.store.events(0,1000).filter(event=>event.type==='codex.delivery.resumed').length,1);
   assert.equal((f.broker.status() as any).peers.find((peer:any)=>peer.id===f.x.id).delivery_wait,undefined);
 });
 
