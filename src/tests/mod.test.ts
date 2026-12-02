@@ -1747,19 +1747,21 @@ test('Mod 在系统提示末尾追加中间进度的简短转述提醒，保留�
   assert.doesNotMatch(result.sections.slice(1).map((s:any)=>s.text).join('\n'),/\p{Script=Han}/u);
 });
 
-test('Mod 在 Claude Code 的沉默进度提醒后补一句：汇报用用户的语言，保留原提醒；子代理、空提醒和其他附加消息不动',async()=>{
-  const h=await harness(),original="The user hasn't heard from you in a while. As you continue, keep them updated.";
-  for(const type of ['silent_turn_reminder','progress_reminder_sent']){
-    const before=h.calls.length;
-    const result=await h.run('prompt.attachment',{type,text:original,origin:{kind:'engine'}},async(e:any)=>({text:e.text}));
-    assert.equal(h.calls.length,before,'改写提醒不调用协调器');
-    assert.ok(result.text.startsWith(original+'\n'),'服务器下发的原文原样保留在前');
-    assert.match(result.text,/user's language.*not in the language of this note, tool output or partner msgs/);
-    assert.doesNotMatch(result.text,/\p{Script=Han}/u);
-    assert.deepEqual(await h.run('prompt.attachment',{type,text:original,origin:{kind:'engine'},agentId:'child'},async(e:any)=>({text:e.text})),{text:original},'子代理的提醒不改');
-    assert.deepEqual(await h.run('prompt.attachment',{type,text:original,origin:{kind:'engine'}},async()=>({text:null})),{text:null},'已被去掉的提醒不补回');
-  }
-  assert.deepEqual(await h.run('prompt.attachment',{type:'todo_reminder',text:'todo',origin:{kind:'engine'}},async(e:any)=>({text:e.text})),{text:'todo'});
+test('Mod 给原生“好久没汇报”提醒补上设置里的语言，原句保留，其他注入不动',async()=>{
+  const h=await harness(),native='The user hasn\'t heard from you in a while — say in a few words what you\'re doing, then continue.';
+  const remind=(extra:any={},answer:(input:any)=>any=input=>({text:input.text}))=>h.run('prompt.attachment',{type:'silent_turn_reminder',text:native,origin:{kind:'engine'},...extra},async(input:any)=>answer(input));
+  const before=h.calls.length;
+  h.response('settings',{merged:{language:' 简体中文 '}});
+  assert.equal((await remind()).text,`${native} Use user lang as their prompt ask; default 简体中文.`);
+                                       
+  h.response('settings',{merged:{language:'japanese'}});assert.match((await remind()).text,/; default japanese\.$/);
+  for(const merged of [{},{language:'  '},{language:3}]){h.response('settings',{merged});assert.equal((await remind()).text,`${native} Use user lang as their prompt ask.`);}
+                                       
+  h.response('settings',{merged:{language:'简体中文'}});
+  assert.equal((await remind({agentId:'child'})).text,native);
+  assert.equal((await h.run('prompt.attachment',{type:'todo_reminder',text:'todo',origin:{kind:'engine'}},async(input:any)=>({text:input.text}))).text,'todo');
+  assert.equal((await remind({},()=>({text:null}))).text,null);
+  assert.equal(h.calls.length,before);
 });
 
 test('Mod 主线程中断标暂停，子代理结束不改变主线程状态',async()=>{
@@ -2013,7 +2015,7 @@ test('Mod 开关：本窗口关闭后不登记、不注入、不发信，只保�
   count=h.calls.length;
   const sent=await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'任务',tool_use_id:'off'});assert.equal(sent.result.success,false);assert.match(sent.result.display,/已关闭/);
   const composed=await h.run('prompt.compose',{},async()=>({sections:[]}));assert.deepEqual(composed.sections,[]);
-  assert.deepEqual(await h.run('prompt.attachment',{type:'silent_turn_reminder',text:'quiet',origin:{kind:'engine'}},async(e:any)=>({text:e.text})),{text:'quiet'},'关闭后不改写提醒');
+  assert.equal((await h.run('prompt.attachment',{type:'silent_turn_reminder',text:'原句',origin:{kind:'engine'}},async(input:any)=>({text:input.text}))).text,'原句');
   await h.run('turn.start',{turnId:'off-turn'});await h.run('turn.complete',{turnId:'off-turn',isAborted:false});
   assert.equal(h.calls.length,count);
   h.response('status',{paired:true,disabled:true,code:'member_disabled',enabled:false});await h.tick();assert.match(h.statuses.at(-1)!,/本窗口的 nxbridge 已关闭.*\/nxbridge on/);
