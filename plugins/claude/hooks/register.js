@@ -704,7 +704,7 @@ export function register(on) {
   on('prompt.attachment', { type: 'silent_turn_reminder' }, async ($, e, next) => {
     if(isOff()||e.agentId)return next(e);
     const result = await next(e);
-    if(typeof result?.text!=='string'||!result.text.trim())return result;
+    if(typeof result?.text!=='string'||!result.text.trim()||result.text.includes(SILENT_REMINDER_LANGUAGE))return result;
     return { ...result, text: `${result.text} ${SILENT_REMINDER_LANGUAGE}` };
   });
 

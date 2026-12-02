@@ -1753,6 +1753,7 @@ test('Mod 给原生“好久没汇报”提醒补上语言提示，不读设置�
   let settingsReads=0;h.response('settings',{get merged(){settingsReads++;return{language:'简体中文'};}});
   const before=h.calls.length;
   assert.equal((await remind()).text,`${native} Use user lang as their prompt ask.`);
+  assert.equal((await remind({text:`${native} Use user lang as their prompt ask.`})).text,`${native} Use user lang as their prompt ask.`,'同一条提醒再次经过时不重复追加');
   assert.equal((await remind({agentId:'child'})).text,native);
   assert.equal((await h.run('prompt.attachment',{type:'todo_reminder',text:'todo',origin:{kind:'engine'}},async(input:any)=>({text:input.text}))).text,'todo');
   assert.equal((await remind({},()=>({text:null}))).text,null);
