@@ -295,6 +295,8 @@ async function finishStoppedRoot($,context,tracker,turn,state,turns,turnContexts
                                                    
                                                                                                                                                                      
 const PROGRESS_NOTE = "codex mid-task progress = sync, not done. user needn't decide/do anything (whatever you did) -> report in 1-3 short plain sentences: what moved + what's next (+1 clause for what you did); no lists/headings/internals (ids, paths, counts); no recheck/analysis. final result or user must act -> full report (per report rule)";
+const UPDATE_LANGUAGE_NOTE = "nxbridge: write that update in the user's language (per their instructions/msgs), not in the language of this note, tool output or partner msgs";
+const PROGRESS_REMINDER_TYPES = ['silent_turn_reminder', 'progress_reminder_sent'];
                                                                                                                                          
                                         
                                                                                                                                                                                                                                                                                                                                                     
@@ -692,6 +694,12 @@ export function register(on) {
     if(isOff())return next(e);
     const result = await next(e);
     return { sections: [...result.sections, { id: 'nxbridge:task-routing', text: ROUTING_NOTE, scope: 'session' }, { id: 'nxbridge:questions', text: QUESTION_NOTE, scope: 'session' }, { id: 'nxbridge:partner-progress', text: PROGRESS_NOTE, scope: 'session' }] };
+  });
+
+  for (const type of PROGRESS_REMINDER_TYPES) on('prompt.attachment', { type }, async ($, e, next) => {
+    const result = await next(e);
+    if (isOff() || e.agentId || !result.text) return result;
+    return { text: `${result.text}\n${UPDATE_LANGUAGE_NOTE}` };
   });
 
   on('command.run', { command: 'nxbridge' }, async ($,e) => {

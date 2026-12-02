@@ -1747,6 +1747,21 @@ test('Mod 在系统提示末尾追加中间进度的简短转述提醒，保留�
   assert.doesNotMatch(result.sections.slice(1).map((s:any)=>s.text).join('\n'),/\p{Script=Han}/u);
 });
 
+test('Mod 在 Claude Code 的沉默进度提醒后补一句：汇报用用户的语言，保留原提醒；子代理、空提醒和其他附加消息不动',async()=>{
+  const h=await harness(),original="The user hasn't heard from you in a while. As you continue, keep them updated.";
+  for(const type of ['silent_turn_reminder','progress_reminder_sent']){
+    const before=h.calls.length;
+    const result=await h.run('prompt.attachment',{type,text:original,origin:{kind:'engine'}},async(e:any)=>({text:e.text}));
+    assert.equal(h.calls.length,before,'改写提醒不调用协调器');
+    assert.ok(result.text.startsWith(original+'\n'),'服务器下发的原文原样保留在前');
+    assert.match(result.text,/user's language.*not in the language of this note, tool output or partner msgs/);
+    assert.doesNotMatch(result.text,/\p{Script=Han}/u);
+    assert.deepEqual(await h.run('prompt.attachment',{type,text:original,origin:{kind:'engine'},agentId:'child'},async(e:any)=>({text:e.text})),{text:original},'子代理的提醒不改');
+    assert.deepEqual(await h.run('prompt.attachment',{type,text:original,origin:{kind:'engine'}},async()=>({text:null})),{text:null},'已被去掉的提醒不补回');
+  }
+  assert.deepEqual(await h.run('prompt.attachment',{type:'todo_reminder',text:'todo',origin:{kind:'engine'}},async(e:any)=>({text:e.text})),{text:'todo'});
+});
+
 test('Mod 主线程中断标暂停，子代理结束不改变主线程状态',async()=>{
   const h=await harness();await h.run('turn.complete',{isAborted:true});assert.equal(h.calls.find(c=>c.operation==='state').state,'paused');assert.ok(h.calls.some(c=>c.operation==='cancel_turn'));
   const count=h.calls.length;await h.run('turn.complete',{isAborted:false,agentId:'child'});assert.equal(h.calls.length,count);
@@ -1998,6 +2013,7 @@ test('Mod 开关：本窗口关闭后不登记、不注入、不发信，只保�
   count=h.calls.length;
   const sent=await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'任务',tool_use_id:'off'});assert.equal(sent.result.success,false);assert.match(sent.result.display,/已关闭/);
   const composed=await h.run('prompt.compose',{},async()=>({sections:[]}));assert.deepEqual(composed.sections,[]);
+  assert.deepEqual(await h.run('prompt.attachment',{type:'silent_turn_reminder',text:'quiet',origin:{kind:'engine'}},async(e:any)=>({text:e.text})),{text:'quiet'},'关闭后不改写提醒');
   await h.run('turn.start',{turnId:'off-turn'});await h.run('turn.complete',{turnId:'off-turn',isAborted:false});
   assert.equal(h.calls.length,count);
   h.response('status',{paired:true,disabled:true,code:'member_disabled',enabled:false});await h.tick();assert.match(h.statuses.at(-1)!,/本窗口的 nxbridge 已关闭.*\/nxbridge on/);
