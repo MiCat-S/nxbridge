@@ -298,7 +298,8 @@ async function finishStoppedRoot($,context,tracker,turn,state,turns,turnContexts
                              
                                                                       
                                                          
-const silentReminderLanguage = language => language ? `Use user lang as their prompt ask; default ${language}.` : 'Use user lang as their prompt ask.';
+const UPDATE_LANGUAGE_NOTE = "nxbridge: write that update in the user's language (per their instructions/msgs), not in the language of this note, tool output or partner msgs";
+const PROGRESS_REMINDER_TYPES = ['silent_turn_reminder', 'progress_reminder_sent'];
 const PROGRESS_NOTE = "codex mid-task progress = sync, not done. user needn't decide/do anything (whatever you did) -> report in 1-3 short plain sentences: what moved + what's next (+1 clause for what you did); no lists/headings/internals (ids, paths, counts); no recheck/analysis. final result or user must act -> full report (per report rule)";
                                                                                                                                          
                                         
@@ -701,14 +702,10 @@ export function register(on) {
 
                                                                 
                                          
-  on('prompt.attachment', { type: 'silent_turn_reminder' }, async ($, e, next) => {
-    if(isOff()||e.agentId)return next(e);
+  for (const type of PROGRESS_REMINDER_TYPES) on('prompt.attachment', { type }, async ($, e, next) => {
     const result = await next(e);
-    if(typeof result?.text!=='string'||!result.text.trim())return result;
-    let language;
-    try{const value=await $.settings.read({key:'language'});if(typeof value==='string'&&value.trim())language=value.trim();}
-    catch{                   }
-    return { ...result, text: `${result.text} ${silentReminderLanguage(language)}` };
+    if (isOff() || e.agentId || typeof result?.text !== 'string' || !result.text.trim()) return result;
+    return { ...result, text: `${result.text}\n${UPDATE_LANGUAGE_NOTE}` };
   });
 
   on('command.run', { command: 'nxbridge' }, async ($,e) => {

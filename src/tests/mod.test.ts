@@ -1747,21 +1747,22 @@ test('Mod 在系统提示末尾追加中间进度的简短转述提醒，保留�
   assert.doesNotMatch(result.sections.slice(1).map((s:any)=>s.text).join('\n'),/\p{Script=Han}/u);
 });
 
-test('Mod 给原生“好久没汇报”提醒补上设置里的语言，原句保留，其他注入不动',async()=>{
+test('Mod 在 Claude Code 的沉默进度提醒后补一句：汇报用用户的语言，保留原提醒，不读设置；子代理、空提醒和其他附加消息不动',async()=>{
   const h=await harness(),native='The user hasn\'t heard from you in a while — say in a few words what you\'re doing, then continue.';
-  const remind=(extra:any={},answer:(input:any)=>any=input=>({text:input.text}))=>h.run('prompt.attachment',{type:'silent_turn_reminder',text:native,origin:{kind:'engine'},...extra},async(input:any)=>answer(input));
+  let settingsReads=0;h.response('settings',{get merged(){settingsReads++;return{language:'简体中文'};}});
   const before=h.calls.length;
-  h.response('settings',{merged:{language:' 简体中文 '}});
-  assert.equal((await remind()).text,`${native} Use user lang as their prompt ask; default 简体中文.`);
-                                       
-  h.response('settings',{merged:{language:'japanese'}});assert.match((await remind()).text,/; default japanese\.$/);
-  for(const merged of [{},{language:'  '},{language:3}]){h.response('settings',{merged});assert.equal((await remind()).text,`${native} Use user lang as their prompt ask.`);}
-                                       
-  h.response('settings',{merged:{language:'简体中文'}});
-  assert.equal((await remind({agentId:'child'})).text,native);
+  for(const type of ['silent_turn_reminder','progress_reminder_sent']){
+    const remind=(extra:any={},answer:(input:any)=>any=input=>({text:input.text}))=>h.run('prompt.attachment',{type,text:native,origin:{kind:'engine'},...extra},async(input:any)=>answer(input));
+    const result=await remind();
+    assert.ok(result.text.startsWith(native+'\n'),'服务器下发的原文原样保留在前');
+    assert.match(result.text,/user's language.*not in the language of this note, tool output or partner msgs/);
+    assert.doesNotMatch(result.text,/\p{Script=Han}/u);
+    assert.equal((await remind({agentId:'child'})).text,native,'子代理的提醒不改');
+    assert.equal((await remind({},()=>({text:null}))).text,null,'已被去掉的提醒不补回');
+  }
   assert.equal((await h.run('prompt.attachment',{type:'todo_reminder',text:'todo',origin:{kind:'engine'}},async(input:any)=>({text:input.text}))).text,'todo');
-  assert.equal((await remind({},()=>({text:null}))).text,null);
-  assert.equal(h.calls.length,before);
+  assert.equal(settingsReads,0,'不读取 Claude Code 设置');
+  assert.equal(h.calls.length,before,'改写提醒不调用协调器');
 });
 
 test('Mod 主线程中断标暂停，子代理结束不改变主线程状态',async()=>{
