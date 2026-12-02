@@ -70,7 +70,7 @@ Codex 最低要求 0.164.0，安装和更新在任何激活前拒绝更旧或无
 - 两端模型提示与 `partner` 技能使用精简英文，面向人的 CLI 和状态显示保留中文。
 - 模型特点写在 `docs/collaboration.md`，模型通过 `partner` 技能按需读取，人也可以直接看。
 - Codex 端分工、调度规则常驻在 MCP instructions，第一条写明“以下是主会话的规则”并列出子代理的限制。`partner` 技能除了指向模型特点，还承载子代理委派规则：Codex 内置规则只认用户本人、AGENTS.md 和技能说明这三种授权来源，所以委派授权只能放在技能里。Claude 端技能是无 Mod 时唯一的规则载体，保留完整规则。
-- Claude Code 自己插入的“好久没汇报”英文提醒（`silent_turn_reminder`，以及同类的 `progress_reminder_sent`）容易让紧接着的汇报也变成英文。Mod 把原句原样保留，只在末尾另起一行接一句简短的语言提示：汇报用用户的语言，不跟随这条提醒、工具输出或搭档消息的语言。不读取 Claude Code 设置。只作用于主对话，本窗口关闭 nxbridge 时不加。
+- Claude Code 自己插入的“好久没汇报”英文提醒（`silent_turn_reminder`）容易让紧接着的汇报也变成英文。Mod 读取原句原样保留，只在末尾接一句简短的语言提示：用户提示里要求的语言（不读取 Claude 设置的 `language`）。只作用于主对话，本窗口关闭 nxbridge 时不加。
 
 **任务调度与子代理**
 
