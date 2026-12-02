@@ -1,12 +1,12 @@
 import { z } from 'zod';
 import type { Store } from '../../storage/store.js';
 import {BridgeError,DeliveryError,describeError} from '../../shared/errors.js';
-import {type BridgeConfig,type ModelProfile,type Peer} from '../../types.js';
+import {CODEX_SERVICE_TIERS,type BridgeConfig,type ModelProfile,type Peer} from '../../types.js';
 import { captureFrozenProfile, freezesProfile, profileFields, resolveProfileDefaults, type ProfileField, type ProfileSources } from './frozen-profile.js';
 import { TAKEOVER_PERMISSION_TOOL_TEXT } from '../recovery/takeover-permission-copy.js';
 
 export const modelProfileSchema=z.object({model:z.string().trim().min(1).optional(),effort:z.union([z.string().trim().min(1),z.number().finite().nonnegative()]).optional()});
-export const codexProfileSchema=modelProfileSchema.extend({serviceTier:z.enum(['standard','fast']).optional()});
+export const codexProfileSchema=modelProfileSchema.extend({serviceTier:z.enum(CODEX_SERVICE_TIERS).optional()});
 export const partnerProfileAction=z.enum(['get','set','reset','keep','restore']).default('get');
 export const PARTNER_PROFILE_TOOL={name:'partner_profile',description:'view/change model + effort of your current partner (nxbridge-owned bg only; user windows refused). set: model and/or effort, any value host accepts (no list; strengths/cost: partner skill). never interrupts: busy -> pending, applied at idle. result = effective (host-reported) + requested + status + delivery_held. host rejects -> partner keeps current profile; uncertain/mismatch -> delivery held till reconciled or reset. model switch resets partner prompt cache -> switch only for real reason. claude native bg: live change unsupported -> create new partner w/ profile. reset: drop member choice, live profile kept. global defaults: config propose (user confirms). '+TAKEOVER_PERMISSION_TOOL_TEXT,inputSchema:{type:'object' as const,properties:{action:{type:'string',enum:partnerProfileAction.unwrap().options},change_id:{type:'string'},model:{type:'string'},effort:{anyOf:[{type:'string'},{type:'number',minimum:0}]}},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}};
 export interface PartnerProfileIntent {

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { administrativeTarget } from '../../broker/pairing/admin-target.js';
 import { brokerCall } from '../../ipc/ipc.js';
 import {BridgeError} from '../../shared/errors.js';
-import {type Host,type ModelProfile} from '../../types.js';
+import {CODEX_SERVICE_TIERS,type Host,type ModelProfile} from '../../types.js';
 import { hostLabel } from '../../broker/pairing/pair-presentation.js';
 
 export async function partnerProfileCommand(args:string[]):Promise<unknown>{
@@ -14,7 +14,7 @@ export async function partnerProfileCommand(args:string[]):Promise<unknown>{
     const value=args[++index];if(!value||value.startsWith('--'))throw new BridgeError('invalid_arguments','参数缺少值：'+flag);
     if(flag==='--model'||flag==='--effort'||flag==='--service-tier'){
       const field=flag==='--model'?'model':flag==='--effort'?'effort':'serviceTier';
-      if(field==='serviceTier'&&(host!=='codex'||!['standard','fast'].includes(value)))throw new BridgeError('invalid_arguments','--service-tier 仅用于 Codex，取值为 standard 或 fast。');
+      if(field==='serviceTier'&&(host!=='codex'||!(CODEX_SERVICE_TIERS as readonly string[]).includes(value)))throw new BridgeError('invalid_arguments','--service-tier 仅用于 Codex，取值为 standard、fast 或 ultrafast。');
       if(profile[field]!==undefined)throw new BridgeError('invalid_arguments','参数不能重复：'+flag);profile[field]=value;}
     else if(['--pair','--member','--session'].includes(flag))target.push(flag,value);
     else throw new BridgeError('invalid_arguments','未知参数：'+flag);

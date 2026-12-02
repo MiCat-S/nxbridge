@@ -1,5 +1,6 @@
 import type { FieldObservation } from './storage/observed-fields.js';
 export type Host = 'claude' | 'codex';
+export const CODEX_SERVICE_TIERS=['standard','fast','ultrafast'] as const;
 export interface ModelProfile {model?:string;effort?:string|number;serviceTier?:string}
 export type PartnerProfileSource='recommended'|'host'|'frozen';
 export type PeerState = 'ready' | 'busy' | 'needsHuman' | 'offline' | 'unknown' | 'paused' | 'starting';

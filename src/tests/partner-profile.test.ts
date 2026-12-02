@@ -25,11 +25,12 @@ import { partnerProfileCommand } from '../app/commands/partner-profile-command.j
 
 const actor={host:'claude' as const,sessionId:'c',callId:'profile'};
 
-test('可选档位只保留 standard 与 fast，CLI 和配置请求不能选择 flex',async()=>{
+test('可选档位为 standard、fast 与 ultrafast，CLI 和配置请求不能选择 flex',async()=>{
   assert.equal(codexProfileSchema.safeParse({serviceTier:'standard'}).success,true);
   assert.equal(codexProfileSchema.safeParse({serviceTier:'fast'}).success,true);
+  assert.equal(codexProfileSchema.safeParse({serviceTier:'ultrafast'}).success,true);
   assert.equal(codexProfileSchema.safeParse({serviceTier:'flex'}).success,false);
-  await assert.rejects(partnerProfileCommand(['codex','--service-tier','flex']),{code:'invalid_arguments',message:/standard 或 fast/});
+  await assert.rejects(partnerProfileCommand(['codex','--service-tier','flex']),{code:'invalid_arguments',message:/standard、fast 或 ultrafast/});
 });
 function owned(t:Parameters<typeof fixture>[0]){
   const f=fixture(t);f.store.pair(f.c.id,f.x.id);f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready',model:'old',effort:'low'});
@@ -208,6 +209,14 @@ test('新 Codex 启动和安全权限降级都保留模型与 effort；不采用
   await assert.rejects(startOwnedCodex(rpc,'/project','bypass',undefined,undefined,{model:'chosen'}),{code:'profile_verification_failed'});
 });
 
+test('Codex 超快档原样交给 Codex，采用后正常启动',async()=>{
+  const calls:{method:string;params:any}[]=[];
+  const rpc={request:async(method:string,params:any)=>{calls.push({method,params});if(method==='thread/start')return{thread:{id:'new'},serviceTier:params.serviceTier,approvalPolicy:'never',approvalsReviewer:'user',sandbox:{type:'dangerFullAccess'}};if(method==='thread/loaded/list')return{data:[]};return{};}} as RpcClient;
+  await startOwnedCodex(rpc,'/project','bypass',undefined,undefined,{serviceTier:'ultrafast'});
+  assert.equal(calls[0]!.params.serviceTier,'ultrafast');
+  assert.equal(calls.some(call=>call.method==='thread/delete'),false);
+});
+
 test('Codex 标准档明确覆盖宿主档位，未采用时清理空线程并报告失败',async()=>{
   const calls:{method:string;params:any}[]=[];
   const rpc={request:async(method:string,params:any)=>{calls.push({method,params});if(method==='thread/start')return{thread:{id:'new'},serviceTier:params.serviceTier==='default'?'default':null,approvalPolicy:'never',approvalsReviewer:'user',sandbox:{type:'dangerFullAccess'}};if(method==='thread/loaded/list')return{data:[]};return{};}} as RpcClient;
@@ -218,6 +227,9 @@ test('Codex 标准档明确覆盖宿主档位，未采用时清理空线程并�
   assert.equal(calls[0]!.params.serviceTier,'priority');
   assert.equal(calls.some(call=>call.method==='thread/delete'&&call.params.threadId==='new'),true);
   assert.equal(calls.filter(call=>call.method==='thread/start').length,1);
+  calls.length=0;
+  await assert.rejects(startOwnedCodex(rpc,'/project','bypass',undefined,undefined,{serviceTier:'ultrafast'}),{code:'profile_service_tier_unavailable'});
+  assert.equal(calls[0]!.params.serviceTier,'ultrafast');
   const request=rpc.request.bind(rpc);
   rpc.request=async(method,params,options)=>{if(method==='thread/delete')throw Error('无法删除空线程');return request(method,params,options);};
   await assert.rejects(startOwnedCodex(rpc,'/project','bypass',undefined,undefined,{serviceTier:'fast'}),(error:Error)=>!error.message.includes('新会话已撤掉')&&/空线程尚未确认卸载/.test(error.message));

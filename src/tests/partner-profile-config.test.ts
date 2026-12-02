@@ -55,7 +55,9 @@ test('档位、模型、推理强度按单字段选取并报告来源',t=>{
   writeConfiguration(home,[{key:'partners.codex.profile_source',value:'host'},{key:'partners.codex.service_tier'}],'terminal');
   assert.deepEqual(resolveProfileDefaults(home,loadBridgeConfig(home),'codex'),{profile:{model:'configured'},sources:{model:'config',effort:'host',serviceTier:'host'}});
   assert.throws(()=>writeConfiguration(home,[{key:'partners.codex.service_tier',value:'default'}],'terminal'),{code:'invalid_config'});
-  assert.throws(()=>writeConfiguration(home,[{key:'partners.codex.service_tier',value:'flex'}],'terminal'),{code:'invalid_config',message:/standard 或 fast/});
+  assert.throws(()=>writeConfiguration(home,[{key:'partners.codex.service_tier',value:'flex'}],'terminal'),{code:'invalid_config',message:/standard、fast 或 ultrafast/});
+  writeConfiguration(home,[{key:'partners.codex.service_tier',value:'ultrafast'}],'terminal');
+  assert.equal(loadBridgeConfig(home).partnerProfiles?.codex?.serviceTier,'ultrafast');
 });
 
 test('升级兼容读取旧 flex 配置并显示诊断，明确保存只清理托管值',t=>{

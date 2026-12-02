@@ -60,7 +60,7 @@ for(const recoveryOnly of [false,true])test(recoveryOnly?'实际 Claude 通过 T
   assert.ok(select,'新 Claude 进程没有提供 select_partner');
   assert.deepEqual(select.input_schema.properties.model,{type:'string'});
   assert.deepEqual(select.input_schema.properties.effort,{anyOf:[{type:'string'},{type:'number',minimum:0}]});
-  assert.deepEqual(select.input_schema.properties.service_tier,{type:'string',enum:['standard','fast']});
+  assert.deepEqual(select.input_schema.properties.service_tier,{type:'string',enum:['standard','fast','ultrafast']});
   assert.equal(select.input_schema.additionalProperties,false);
   t.diagnostic(JSON.stringify({freshSelectPartnerProfile:true,model:select.input_schema.properties.model,effort:select.input_schema.properties.effort,serviceTier:select.input_schema.properties.service_tier}));
   const initial=await status(),c=initial.peers.find((peer:any)=>peer.host==='claude'&&peer.context);assert.ok(c);assert.ok(initial.endpoints.some((endpoint:any)=>endpoint.peerId===c.id&&endpoint.modRevision===initialRevision));

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {BridgeError} from '../shared/errors.js';
 import {DEFAULT_CONFIG,DEFAULT_RETENTION} from './defaults.js';
-import {type BridgeConfig} from '../types.js';
+import {CODEX_SERVICE_TIERS,type BridgeConfig} from '../types.js';
 
 export interface ConfigField {key:string;internal:string;schema:z.ZodType;expected:string;safe:boolean;immutable?:boolean}
 const positive=z.number().int().positive().max(Number.MAX_SAFE_INTEGER),duration=positive.max(2147483647),nonempty=z.string().min(1);
@@ -27,7 +27,7 @@ export const CONFIG_FIELDS:ConfigField[]=[
     field(`partners.${host}.effort`,`partnerProfiles.${host}.effort`,z.union([profileName,z.number().finite()]),'非空的推理强度名称（如 high）或数值'),
     field(`partners.${host}.profile_source`,`partnerProfiles.${host}.source`,z.enum(['recommended','host','frozen']),'recommended、host 或 frozen'),
   ]),
-  field('partners.codex.service_tier','partnerProfiles.codex.serviceTier',z.enum(['standard','fast']),'standard 或 fast'),
+  field('partners.codex.service_tier','partnerProfiles.codex.serviceTier',z.enum(CODEX_SERVICE_TIERS),'standard、fast 或 ultrafast'),
   field('hosts.codex.endpoint','codexEndpoint',nonempty,'非空端点地址'),
   field('hosts.codex.auth_token_env','codexAuthTokenEnv',z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),'保存凭据的环境变量名'),
   ...Object.keys(DEFAULT_RETENTION).map(key=>field('retention.'+key.replace(/[A-Z]/g,value=>'_'+value.toLowerCase()),'retention.'+key,key==='logBackups'?positive.max(10):key==='maintenanceIntervalMs'?duration:positive,key==='logBackups'?'1～10 的整数':'正整数',true)),
