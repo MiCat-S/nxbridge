@@ -5,6 +5,7 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createHmac,randomBytes} from 'node:crypto';
 import {mkdirSync,writeFileSync,unlinkSync} from 'node:fs';
+import {homedir} from 'node:os';
 import path from 'node:path';
 import {temporaryDirectory} from './support/temporary.js';
 import {FakeAdapter} from './support/fake-adapter.js';
@@ -45,8 +46,9 @@ test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲�
   const invoke=async(event='SessionStart',extra:Record<string,unknown>={})=>{
     calls.length=0;const ready=once(parent,'message');parent.send({hook_event_name:event,session_id:'claude-thin',cwd:root,source:'startup',transcript_path:path.join(root,'claude-thin.jsonl'),...extra});const result=(await ready)[0];assert.equal(result.code,0,result.err);return{...result,result:JSON.parse(result.out),calls:[...calls]};
   };
-  const first=await invoke();assert.equal(first.err,'');assert.deepEqual(first.calls,['hook.client.claude']);
-  const peer=store.find('claude','claude-thin')!;assert.ok(peer);assert.equal(peer.owner,'user');assert.equal(store.bindings.current(peer.id)?.pid,parent.pid);assert.equal(store.endpoint(peer.id)?.configHome,configHome);
+  const t3Env={T3CODE_THREAD_ID:'t3-claude',T3CODE_CLI_PATH:path.join(homedir(),'.t3','bin',process.platform==='win32'?'t3.cmd':'t3')};
+  const first=await invoke('SessionStart',{testEnv:t3Env});assert.equal(first.err,'');assert.deepEqual(first.calls,['hook.client.claude']);
+  const peer=store.find('claude','claude-thin')!;assert.ok(peer);assert.equal(peer.owner,'user');assert.equal(store.bindings.current(peer.id)?.pid,parent.pid);assert.equal(store.endpoint(peer.id)?.configHome,configHome);assert.equal(peer.t3ThreadId,t3Env.T3CODE_THREAD_ID);
   const wrong=await invoke('SessionStart',{session_id:'forged-session'});assert.match(wrong.err,/会话已经切换/);assert.equal(store.find('claude','forged-session'),undefined);assert.deepEqual(wrong.calls,['hook.client.claude']);
   save({...record,procStart:'0',procStartFt:'0'});const stale=await invoke();assert.match(stale.err,/进程代次不符/);assert.deepEqual(stale.calls,['hook.client.claude']);save(record);
   unlinkSync(official);forgeHook=true;const forged=await invoke();assert.match(forged.err,/无法从官方会话登记核验/);assert.deepEqual(forged.calls,['hook.client.claude']);forgeHook=false;save(record);
@@ -60,7 +62,7 @@ test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲�
   const committed=await invoke();assert.match(committed.err,/登记后出现/);assert.deepEqual(committed.calls,['hook.client.claude']);t.mock.restoreAll();
   const end=await invoke('SessionEnd',{testEnv:{CLAUDE_CODE_MESSAGING_SOCKET:''}});assert.equal(end.err,'');assert.deepEqual(end.calls,['hook.client.claude']);assert.equal(store.bindings.current(peer.id)?.transitioning,true);
   save({...record,sessionId:'claude-resumed'});const resumed=await invoke('SessionStart',{session_id:'claude-resumed',source:'resume'});assert.equal(resumed.err,'');
-  const resumedPeer=store.find('claude','claude-resumed')!;assert.ok(resumedPeer);assert.equal(store.bindings.current(resumedPeer.id)?.pid,parent.pid);assert.equal(store.bindings.current(resumedPeer.id)?.transitioning,false);
+  const resumedPeer=store.find('claude','claude-resumed')!;assert.ok(resumedPeer);assert.equal(store.bindings.current(resumedPeer.id)?.pid,parent.pid);assert.equal(store.bindings.current(resumedPeer.id)?.transitioning,false);assert.equal(resumedPeer.t3ThreadId,undefined);
   const binding=store.bindings.current(resumedPeer.id)!,actor={host:'claude' as const,sessionId:resumedPeer.sessionId!,callId:'write-probe',binding:{key:binding.key,epoch:binding.epoch}};
   const credential=await openModReadReceipt(home,configHome,{pid:parent.pid!,native,record:{...record,sessionId:resumedPeer.sessionId!}});
   const transport=await broker.dispatch('mod.read.open',{actor,credential}) as ModReadTransport;assert.ok(transport.write);

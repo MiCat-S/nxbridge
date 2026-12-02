@@ -14,11 +14,12 @@ import { remainingTime } from '../../shared/time-budget.js';
 import { disabledMember } from '../../broker/member-control.js';
 import { formatStatus } from '../mcp/presentation.js';
 import { codexHookApproval } from '../../hosts/codex/codex-permission.js';
+import {nativeT3ThreadId} from '../../shared/t3-thread.js';
 
 export interface HookExecution {
   home?:string;configHome?:string;startedAt?:number;deadline?:number;
   claude?:{identity:Awaited<ReturnType<typeof claudeIdentity>>;address?:string;configHome:string;ownedLaunch?:{peerId:string;launchId:string}};
-  runtime?:Awaited<ReturnType<typeof codexProcessIdentity>>;identityMs?:number;elapsedMs?:number;
+  runtime?:Awaited<ReturnType<typeof codexProcessIdentity>>;identityMs?:number;elapsedMs?:number;t3ThreadId?:string;
   call?:typeof callBroker;
 }
 export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=>void,execution:HookExecution={}):Promise<unknown>{
@@ -35,7 +36,10 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
     if(input.hook_event_name==='SessionEnd')return brokerCall('context.end',{actor:{host:'claude',sessionId:identity.record.sessionId,callId:randomUUID()},reason:input.reason==='clear'?'reset':input.reason==='resume'?'switch':'unknown'},{start:false,timeout:2000});
     if(address){
       const registration=claudeRegistration(identity,address,undefined,execution.claude);
-      if(!input.agent_id&&!input.agent_transcript_path&&typeof input.transcript_path==='string')registration.endpoint.nativeSession={transcriptPath:input.transcript_path};
+      if(!input.agent_id&&!input.agent_transcript_path){
+        if(typeof input.transcript_path==='string')registration.endpoint.nativeSession={transcriptPath:input.transcript_path};
+        registration.t3ThreadId=execution.call?execution.t3ThreadId:nativeT3ThreadId();
+      }
                                                                     
       registration.contextStart=input.hook_event_name==='SessionStart';
       registration.contextReason=input.source==='clear'?'reset':input.source==='resume'?'switch':'unknown';
@@ -63,7 +67,7 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   try{
   if((!runtime.appServer||runtime.managedDaemon)&&['SessionStart','UserPromptSubmit','PostToolUse'].includes(input.hook_event_name)&&!input.agent_id&&!input.agent_transcript_path){
     const approval=input.permission_mode?{approval:codexHookApproval(input.permission_mode)}:{};
-    const registered=await brokerCall<{binding?:Actor['binding']}>('mcp.register',{host:'codex',sessionId:input.session_id,context_key:input.context_key,cwd:input.cwd??process.cwd(),name:'Codex',kind:'root',boundaryStartedAt:startedAt,contextStart:input.hook_event_name==='SessionStart',contextReason:input.source==='resume'?'switch':input.source==='fork'?'fork':input.hook_event_name==='SessionStart'&&input.source==='startup'?'reset':'unknown',permission:'unknown',endpoint:{mode:'embedded',address:'',epoch:`embedded:${runtime.pid}:${runtime.procStart}:${input.session_id}`,pid:runtime.pid,procStart:runtime.procStart,configHome,codexPermission:approval,...(runtime.managedDaemon?{daemon:{address:'',...approval},processKind:'app-server'}:{})}},{start:input.hook_event_name==='SessionStart',timeout:input.hook_event_name==='SessionStart'?8000:2000});
+    const registered=await brokerCall<{binding?:Actor['binding']}>('mcp.register',{host:'codex',sessionId:input.session_id,t3ThreadId:runtime.appServer?undefined:execution.call?execution.t3ThreadId:nativeT3ThreadId(),context_key:input.context_key,cwd:input.cwd??process.cwd(),name:'Codex',kind:'root',boundaryStartedAt:startedAt,contextStart:input.hook_event_name==='SessionStart',contextReason:input.source==='resume'?'switch':input.source==='fork'?'fork':input.hook_event_name==='SessionStart'&&input.source==='startup'?'reset':'unknown',permission:'unknown',endpoint:{mode:'embedded',address:'',epoch:`embedded:${runtime.pid}:${runtime.procStart}:${input.session_id}`,pid:runtime.pid,procStart:runtime.procStart,configHome,codexPermission:approval,...(runtime.managedDaemon?{daemon:{address:'',...approval},processKind:'app-server'}:{})}},{start:input.hook_event_name==='SessionStart',timeout:input.hook_event_name==='SessionStart'?8000:2000});
     input.actor={host:'codex',sessionId:input.session_id,callId:randomUUID(),...(registered.binding?{binding:registered.binding}:{})};
   }
   }catch(error){

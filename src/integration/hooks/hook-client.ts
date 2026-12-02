@@ -6,6 +6,7 @@ import { ipcToken } from '../../ipc/token.js';
 import { disabledMember } from '../../broker/member-state.js';
 import {BridgeError} from '../../shared/errors.js';
 import {isEmbeddedWake,type Host} from '../../types.js';
+import {nativeT3ThreadId} from '../../shared/t3-thread.js';
 
                                               
 async function request(home:string,method:string,params:unknown,timeout:number):Promise<any>{
@@ -36,7 +37,7 @@ export async function hookClient(host:Host,input:any,provided:(ack:()=>Promise<v
   const timeout=()=>Math.max(1,(host==='codex'&&['Interrupt','SessionEnd'].includes(input.hook_event_name)?2300:9000)-(Date.now()-startedAt));
   let reply:any;
   const peerId=process.env.NXBRIDGE_MANAGED_PEER,marker=process.env.NXBRIDGE_OWNED_LAUNCH;
-  try{reply=await request(home,host==='claude'?'hook.client.claude':'hook.client',{hook_pid:process.pid,config_home:host==='claude'?claudeHome():codexHome(),cwd:process.cwd(),started_at:startedAt,elapsed_ms:performance.now(),input,...(host==='claude'?{messaging_socket:process.env.CLAUDE_CODE_MESSAGING_SOCKET||undefined,owned_launch:peerId&&marker?.startsWith('claude:')?{peerId,launchId:marker.slice(7)}:undefined}:{})},timeout());}
+  try{reply=await request(home,host==='claude'?'hook.client.claude':'hook.client',{hook_pid:process.pid,config_home:host==='claude'?claudeHome():codexHome(),cwd:process.cwd(),started_at:startedAt,elapsed_ms:performance.now(),input:{...input,nxbridge_t3_thread_id:nativeT3ThreadId()},...(host==='claude'?{messaging_socket:process.env.CLAUDE_CODE_MESSAGING_SOCKET||undefined,owned_launch:peerId&&marker?.startsWith('claude:')?{peerId,launchId:marker.slice(7)}:undefined}:{})},timeout());}
   catch(error){
     const detail=error as {hookUnsubmitted?:boolean;code?:string};
     if(detail.hookUnsubmitted||['unknown_method','-32601','starting','hook_identity_unavailable'].includes(detail.code??'')||host==='claude'&&['process_identity_unknown','native_identity_unavailable'].includes(detail.code??''))return fallback();

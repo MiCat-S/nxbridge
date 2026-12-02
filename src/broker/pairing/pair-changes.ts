@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Store } from '../../storage/store.js';
 import type { Actor, Pair, Peer } from '../../types.js';
 import type {HealthStorage,RuntimeNotice} from '../health/contracts.js';
+import type {T3PairCompletion} from './t3-auto-unpair.js';
 
 export interface PairChange extends RuntimeNotice {
   pair_id:string;session_id:string|null;binding?:Actor['binding'];at:number;
@@ -10,7 +11,7 @@ export interface PairChange extends RuntimeNotice {
 export const pairChangeKey=(id:string)=>'pairChange:'+id;
 
                                        
-export function settleChangedPair(store:Store,pair:Pair,initiator?:string):{cancelled_message_ids:string[];uncertain_message_ids:string[]}{
+export function settleChangedPair(store:Store,pair:Pair,initiator?:string,completion?:T3PairCompletion):{cancelled_message_ids:string[];uncertain_message_ids:string[]}{
   const cancelled=new Map<string,string[]>(),uncertain=new Map<string,string[]>();
   for(const message of store.messagesFor(pair.id)){
     if(!['accepted','held','sending','runtimeQueued','unknown'].includes(message.state))continue;
@@ -21,8 +22,10 @@ export function settleChangedPair(store:Store,pair:Pair,initiator?:string):{canc
   for(const id of [pair.claude,pair.codex]){
     if(id===initiator)continue;
     const peer=store.peer(id),partner=store.peer(id===pair.claude?pair.codex:pair.claude),binding=store.bindings.current(id),cancelledIds=cancelled.get(id)??[],uncertainIds=uncertain.get(id)??[];
+    const label=partner.host+' '+JSON.stringify(partner.name);
+    const cause=completion?'nxbridge ended an earlier pairing with '+label+' because '+(completion.peerId===id?'this':'the partner')+' T3 Code thread was '+completion.state+'.':'user changed or ended the pairing with '+label+'. This window is no longer paired with that partner.';
     const notice:PairChange={id:randomUUID(),pair_id:pair.id,session_id:peer.sessionId,...(binding?{binding:{key:binding.key,epoch:binding.epoch}}:{}),at:Date.now(),state:'pending',source:'pair_changed',wake:false,cancelled_message_ids:cancelledIds,uncertain_message_ids:uncertainIds,
-      message:'nxbridge pairing notice (not partner task): user changed or ended the pairing with '+partner.host+' '+JSON.stringify(partner.name)+'. This window is no longer paired with that partner. Nothing forwarded or replayed.'+(cancelledIds.length?' Confirmed NOT delivered; sender may resend to its newly selected partner only if task still needed: '+cancelledIds.join(', ')+'.':'')+(uncertainIds.length?' May already be received by old partner; do NOT resend: '+uncertainIds.join(', ')+'.':'')+' Tell user briefly; do not restore this old pairing or pick a replacement yourself.'};
+      message:'nxbridge pairing notice (not partner task): '+cause+' Nothing forwarded or replayed.'+(cancelledIds.length?' Confirmed NOT delivered; sender may resend to its newly selected partner only if task still needed: '+cancelledIds.join(', ')+'.':'')+(uncertainIds.length?' May already be received by old partner; do NOT resend: '+uncertainIds.join(', ')+'.':'')+' Tell user briefly; do not restore this old pairing or pick a replacement yourself.'};
     store.setSetting(pairChangeKey(id),notice);
   }
   return{cancelled_message_ids:initiator?cancelled.get(initiator)??[]:[...cancelled.values()].flat(),uncertain_message_ids:initiator?uncertain.get(initiator)??[]:[...uncertain.values()].flat()};

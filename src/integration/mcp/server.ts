@@ -25,6 +25,7 @@ import { classifyCodexPermission, codexMetadataEvidence } from '../../hosts/code
 import { RECOVER_PARTNER_TOOL, recoverPartnerSchema } from '../../broker/recovery/managed-recovery.js';
 import { PARTNER_PROFILE_TOOL, modelProfileSchema, partnerProfileAction } from '../../broker/profiles/partner-profile.js';
 import { CODEX_HOOK_TOOL, McpHook } from '../hooks/mcp-hook.js';
+import { nativeT3ThreadId } from '../../shared/t3-thread.js';
 
 export const MESSAGE_TOOLS=[
   PARTNER_PROFILE_TOOL,
@@ -89,7 +90,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
     catch(error){process.stderr.write('nxbridge 启动环境登记：'+(error instanceof Error?error.message:String(error))+'\n');}
   };
                                           
-  if(host==='claude')try{const identity=await claudeIdentity(),address=process.env.CLAUDE_CODE_MESSAGING_SOCKET;localContext={host,sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt};locallyDisabled=!!disabledMember(bridgeHome(),localContext);if(address&&!locallyDisabled){const registration=claudeRegistration(identity,address,false);registration.replyContract=1;registration.endpoint.bridge=await bridgeIdentity();await brokerCall('register',registration,{timeout:15000});}}catch{}
+  if(host==='claude')try{const identity=await claudeIdentity(),address=process.env.CLAUDE_CODE_MESSAGING_SOCKET;localContext={host,sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt};locallyDisabled=!!disabledMember(bridgeHome(),localContext);if(address&&!locallyDisabled){const registration=claudeRegistration(identity,address,false);registration.replyContract=1;registration.t3ThreadId=nativeT3ThreadId();registration.endpoint.bridge=await bridgeIdentity();await brokerCall('register',registration,{timeout:15000});}}catch{}
   let reconnect:NodeJS.Timeout|undefined,maintenance:Promise<void>|undefined,retries=0;
   const schedule=()=>{if(closing||reconnect||maintenance)return;reconnect=setTimeout(()=>{reconnect=undefined;void maintain();},Math.min(30000,1000*2**Math.min(retries++,5)));reconnect.unref();};
   const maintain=()=>maintenance??=(async()=>{if(localContext)locallyDisabled=!!disabledMember(bridgeHome(),localContext);if(locallyDisabled)return;try{await connection.connect();if(!startupRegistered)await registerStartup();if(startupRegistered)retries=0;}catch{}})().finally(()=>{maintenance=undefined;if(!closing&&!locallyDisabled&&(!connection.connected||!startupRegistered))schedule();});
@@ -116,6 +117,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         }else{
         locallyDisabled=false;
         identity.registration.boundaryStartedAt=boundaryStartedAt;
+        if(identity.registration.kind==='root'&&identity.registration.endpoint.processKind==='foreground')identity.registration.t3ThreadId=nativeT3ThreadId();
         identity.registration.endpoint.bridge=await bridgeIdentity();
                                                 
         const registered=await registerMcpIdentity<{id:string;enabled?:boolean;kind?:Peer['kind'];binding?:Actor['binding']}>(connection,'mcp.register',identity.registration);actor=codexPartnerActor(identity.actor,registered);if(registered.enabled===false)return{content:[{type:'text' as const,text:JSON.stringify(memberOffResultFor({host,id:registered.id}))}]};await capture(actor.sessionId,await codexRuntime!);
@@ -128,7 +130,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         else{
         locallyDisabled=false;
         if(!address)throw new BridgeError('inbox_unavailable','当前 Claude 会话未暴露 peer inbox。');
-        const registration=claudeRegistration(identity,address,false);registration.replyContract=1;registration.endpoint.bridge=await bridgeIdentity();
+        const registration=claudeRegistration(identity,address,false);registration.replyContract=1;registration.t3ThreadId=nativeT3ThreadId();registration.endpoint.bridge=await bridgeIdentity();
         const registered=await registerMcpIdentity<{id:string;binding?:Actor['binding']}>(connection,'register',{...registration,mcpInteraction:true});
         await capture(identity.record.sessionId,{pid:identity.pid,procStart:identity.native.startedAt});
         actor={host:'claude',memberId:registered.id,sessionId:identity.record.sessionId,callId:typeof request.params._meta?.callId==='string'?request.params._meta.callId:randomUUID(),...(registered.binding?{binding:registered.binding}:{})};

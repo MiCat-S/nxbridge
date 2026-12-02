@@ -19,6 +19,7 @@ export const DEFAULT_CONFIG: BridgeConfig = {
   contextTipTokens: [400000,600000,850000],
   idleNoticeMinutes: 5,
   completionWakeLimit: 4,
+  t3AutoUnpair: false,
   partnerProfiles: {claude:{source:'recommended'},codex:{source:'recommended'}},
   retention: DEFAULT_RETENTION,
 };

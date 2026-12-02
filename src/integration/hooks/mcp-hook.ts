@@ -1,6 +1,7 @@
 import type { BrokerSession } from '../../ipc/ipc.js';
 import { BridgeError, describeError } from '../../shared/errors.js';
 import { codexHome } from '../../shared/local-paths.js';
+import { nativeT3ThreadId } from '../../shared/t3-thread.js';
 
 export const CODEX_HOOK_TOOL='nxbridge_hook';
 const HOOK_BUDGET_MS=9000;
@@ -35,7 +36,7 @@ export class McpHook {
       await this.connection.connect();
                                              
       const timeout=remaining();
-      const reply=await this.connection.request('hook.client.mcp',{hook_pid:process.pid,config_home:codexHome(),cwd:process.cwd(),started_at:began,elapsed_ms:Date.now()-began,thread_id:threadId,input},{timeout,mutation:true});
+      const reply=await this.connection.request('hook.client.mcp',{hook_pid:process.pid,config_home:codexHome(),cwd:process.cwd(),started_at:began,elapsed_ms:Date.now()-began,thread_id:threadId,input:{...event,nxbridge_t3_thread_id:nativeT3ThreadId()}},{timeout,mutation:true});
       remaining();if(typeof reply.receipt==='string')receipts.set(requestId,reply.receipt);
       return reply.output??{};
     },this.budget,signal);}catch(error){

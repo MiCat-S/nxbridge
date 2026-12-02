@@ -144,6 +144,7 @@ export class Store {
   savePeer(peer: Peer): Peer {
     const previous=this.getPeer(peer.id);
     if(peer.state!=='paused'||previous&&previous.sessionId!==peer.sessionId)delete peer.pauseReason;
+    if(peer.owner!=='user')delete peer.t3ThreadId;
                                                
     peer.stateSince=previous?.state===peer.state&&previous.sessionId===peer.sessionId?previous.stateSince??Date.now():Date.now();
     statement(this.db,'INSERT INTO peers(id,host,session_id,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET host=excluded.host,session_id=excluded.session_id,data=excluded.data').run(peer.id,peer.host,peer.sessionId,JSON.stringify(peer));
@@ -191,6 +192,12 @@ export class Store {
     if(binding?.active&&binding.sessionId!==input.sessionId&&this.bindings.known(binding.peerId,input.sessionId)&&!input.contextStart)throw new BridgeError('stale_context','旧对话调用已经失效，请从当前原生对话重试。');
     const firstEndpoint=previous?.owner==='nxbridge'&&!this.endpoints(previous.id).length;
     const peer:Peer={...previous,id:previous?.id ?? randomUUID(),host:input.host,sessionId:input.sessionId,cwd:input.cwd,name:input.name ?? previous?.name ?? input.host,kind:input.kind ?? previous?.kind ?? 'root',parentId:input.parentId ?? previous?.parentId ?? null,owner:previous?.owner ?? 'user',state:reopen?'ready':previous?.state==='paused'?'paused':input.state ?? (previous?.state==='offline'||firstEndpoint?'ready':previous?.state) ?? 'ready',permission:input.permission&&input.permission!=='unknown'?input.permission:previous?.permission??'unknown',...runtimeProfile(previous??{},input),updatedAt:Date.now()};
+    const sameWindowSession = binding?.active && binding.sessionId === input.sessionId && binding.peerId === peer.id;
+    const t3ThreadId = window && !input.endpoint.daemon && peer.owner === 'user'
+      ? input.t3ThreadId ?? (sameWindowSession ? previous?.t3ThreadId : undefined)
+      : undefined;
+    if (t3ThreadId) peer.t3ThreadId = t3ThreadId;
+    else delete peer.t3ThreadId;
     if(peer.kind==='subagent'&&peer.parentId){
       const native=registrationWindow({...input,kind:'root'}),root=native?this.bindings.get(windowKey(native)):undefined;
       const parents=this.peers().filter(p=>p.host===input.host&&p.sessionId===peer.parentId&&(root?p.id===root.peerId||p.rootBinding?.key===root.key:this.endpoints(p.id).some(e=>e.address===input.endpoint.address)));

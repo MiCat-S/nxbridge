@@ -9,6 +9,8 @@ import { permissionGuidance, permissionFacts } from '../integration/mcp/permissi
 import {codexHookApproval,observeCodexPermission} from '../hosts/codex/codex-permission.js';
 import { authorizeDaemonWake, daemonContextChanged, daemonWakeAuthorized } from '../hosts/codex/daemon-wake.js';
 import { changeNotices, settleChangedPair } from './pairing/pair-changes.js';
+import { T3AutoUnpair, type T3PairCompletion } from './pairing/t3-auto-unpair.js';
+import { t3ThreadIdSchema } from '../hosts/t3-code.js';
 import { Store, type PendingMessageFacts } from '../storage/store.js';
 import { managedRegistration, managedCodexRegistration, managedDescendant, clearManagedChildConflict } from '../hosts/managed-registration.js';
 import { codexRuntimeChild, codexRuntimeEndpoint } from '../hosts/codex/codex-lineage.js';
@@ -187,6 +189,7 @@ export class Broker {
   private changingMembers=new Map<string,{scope:string;count:number}>();
   private windowRecovery:WindowRecovery;
   readonly deletedSessions:DeletedSessions;
+  readonly t3AutoUnpair: T3AutoUnpair;
   readonly daemons:CodexDaemons;
   private identityConflicts=new Map<string,{endpoint:string;pid:number;procStart:string;error:BridgeError;attempts:number}>();
   private wakeSignals:EmbeddedWakeSignals;
@@ -257,6 +260,13 @@ export class Broker {
       beforeCreate:()=>{if(this.stopped)throw new BridgeError('stopping','协调器正在关闭。');this.requireIndependentBackground();},
       retire:id=>{const ids=this.memberLifecycle.queueRetirements([id]);this.background('deleted_replacement_retirement:'+id,()=>this.memberLifecycle.releaseOwned(ids));},
       notifyFailure:(peer,loss)=>this.background('deleted_replacement_notice:'+loss.id,()=>this.runtimeHealth.notifyDeletedReplacementFailure(peer,loss)),
+    });
+    this.t3AutoUnpair = new T3AutoUnpair(store, config, home, {
+      paused: () => this.producersPaused,
+      changing: id => this.changingMembers.has(id),
+      busy: peer => this.t3PeerBusy(peer),
+      change: (pair, work) => this.changePair(work, pair.id, [pair.claude, pair.codex]),
+      unpair: (pair, completion) => { this.unpair(pair, completion); },
     });
     this.transfers=new SessionTransfers(store,config,home,{hostingStatus:peer=>this.hostingStatus(peer),holder:peer=>this.memberLifecycle.nativeSessionState(peer),loaded:(peer,endpoint)=>adapters.codex.sessionState(peer,endpoint),daemon:async(peer,runtime)=>{
       const configHome=hostingRecord(store,peer)?.configHome;if(!configHome)return'unknown';
@@ -1739,6 +1749,7 @@ export class Broker {
       await this.pumpStage('retirement_schedule',()=>{if(!this.pairChanges)this.memberLifecycle.scheduleDueRetirements();});
       if(this.producersPaused)return;
       this.background('deleted_sessions',()=>this.deletedSessions.sweep());
+      if (this.t3AutoUnpair.due()) this.background('t3_auto_unpair', () => this.t3AutoUnpair.sweep());
       await this.pumpStage('claude_children',()=>this.syncClaudeChild());
       await this.pumpStage('claude_auto_mode',()=>this.memberLifecycle.sweepClaudeAuto());
       for(const pair of this.store.pairs())if(!pair.paused&&!this.startupBlocked(pair.codex))for(const id of [pair.claude,pair.codex])this.background('partner_profile:'+id,()=>this.syncPartnerProfile(id));
@@ -2681,7 +2692,7 @@ export class Broker {
         return{released:false,notes:[...notes,...retired.notes]};
       }
       case'resume':{const pair=this.targetPair(raw);this.store.setPaused(false,pair.id);for(const id of [pair.claude,pair.codex]){const p=this.store.peer(id);if(p.state==='paused'||(!p.sessionId&&p.host==='claude'&&p.owner==='nxbridge'))this.store.updatePeer(id,{state:p.sessionId?'ready':'starting'});}void this.pump();return{paused:false,pair_id:pair.id};}
-      case'unpair':{if(this.dismissLostPair(raw))return{unpaired:true,dismissed:true};const selected=this.targetPair(raw);return this.changePair(async()=>{const result=this.store.transaction(()=>{const changes=settleChangedPair(this.store,selected),pair=this.store.unpair(selected.id);if(pair)for(const id of [pair.claude,pair.codex])this.questions.cancelPeer(id);return{...changes,release:this.memberLifecycle.queueRetirements(pair?[pair.claude,pair.codex]:[])};});this.background('retirements',()=>this.memberLifecycle.releaseOwned(result.release));return{unpaired:true,cancelled_message_ids:result.cancelled_message_ids,uncertain_message_ids:result.uncertain_message_ids,...(result.release.length?{releasePending:result.release}:{})};},selected.id,[selected.claude,selected.codex]);}
+      case'unpair':{if(this.dismissLostPair(raw))return{unpaired:true,dismissed:true};const selected=this.targetPair(raw);return this.changePair(async()=>this.unpair(selected),selected.id,[selected.claude,selected.codex]);}
       case'retry':{const p=z.object({message_id:text}).parse(raw),m=this.store.message(p.message_id);if(m.state!=='unknown')throw new BridgeError('not_uncertain','仅允许人工重试 unknown 消息。');this.store.transition(m.id,'accepted','用户显式要求重试，目标可能已经收到原消息');return{queued:true};}
       case'doctor.current':return this.diagnosticContext(raw);
       case'hosting.resolve':{
@@ -2929,6 +2940,40 @@ export class Broker {
     const next=(this.lifecycle.get(scope)??Promise.resolve()).catch(()=>{}).then(()=>{if(members.some(id=>this.memberLifecycle.isRetiring(id)))throw new BridgeError('peer_releasing','所选旧成员仍在回收，配对没有改变。');return work();}).finally(()=>{this.pairChanges--;for(const id of members){const current=this.changingMembers.get(id)!;if(--current.count===0)this.changingMembers.delete(id);}if(this.lifecycle.get(scope)===next)this.lifecycle.delete(scope);});
     this.lifecycle.set(scope,next);return next;
   }
+
+  private t3PeerBusy(peer: Peer): boolean {
+    const id = peer.id;
+    if (['busy', 'needsHuman', 'starting', 'unknown'].includes(peer.state) || this.startupBlocked(id) ||
+      this.memberLifecycle.isPreparing(id) || this.memberLifecycle.isRestarting(id) || this.memberLifecycle.isRetiring(id) ||
+      this.takeovers.get(id) || this.managedRecovery.get(id)?.state === 'recovering') return true;
+    const endpoint = this.store.endpoint(id), binding = this.store.bindings.current(id);
+    if (endpoint?.pendingContext || binding?.transitioning && peer.state !== 'offline' ||
+      peer.sessionId && this.store.selections.pending(id, peer.sessionId)) return true;
+    if (peer.owner === 'nxbridge' && peer.state === 'offline') {
+      // A lost app-server connection also sets offline, even if its native turn is still running.
+      const last = endpoint ?? this.store.endpoints(id).sort((a, b) => b.seenAt - a.seenAt)[0];
+      const pid = last?.native?.pid ?? last?.pid;
+      if (last && (!pid || liveProcess(pid))) return true;
+    }
+    const health = endpoint && this.runtimeHealth.peerHealth(peer);
+    return !!(health && (!['ready', 'failed'].includes(health.state) || health.tools.length) ||
+      endpoint?.nativeBackground?.tasks || endpoint?.nativeBackground?.crons ||
+      peer.host === 'codex' && this.subagentCompletions.running(peer));
+  }
+
+  private unpair(selected: Pair, completion?: T3PairCompletion) {
+    const result = this.store.transaction(() => {
+      const changes = settleChangedPair(this.store, selected, undefined, completion), pair = this.store.unpair(selected.id);
+      if (pair) {
+        for (const id of [pair.claude, pair.codex]) this.questions.cancelPeer(id);
+        if (completion) this.store.event('pair.t3_auto_unpaired', {pairId: pair.id, ...completion});
+      }
+      return {...changes, release: this.memberLifecycle.queueRetirements(pair ? [pair.claude, pair.codex] : [])};
+    });
+    this.background('retirements', () => this.memberLifecycle.releaseOwned(result.release));
+    return {unpaired:true, cancelled_message_ids:result.cancelled_message_ids, uncertain_message_ids:result.uncertain_message_ids,
+      ...(result.release.length ? {releasePending:result.release} : {})};
+  }
                                                
   private async clientHook(raw:unknown,host:Host='codex',mcp=false):Promise<unknown>{
     if(this.stopped)throw new BridgeError('stopping','协调器正在关闭。');
@@ -2937,10 +2982,11 @@ export class Broker {
     if(!path.isAbsolute(p.config_home)||process.platform==='win32'&&/^(?:\\\\|\/\/)/.test(p.config_home))throw new BridgeError('hook_identity_unavailable','此配置目录须由 hook 进程直接核验。');
     const event=z.string().parse(p.input.hook_event_name),sessionId=z.string().min(1).parse(p.input.session_id),home=this.home;
                                                        
-    let input:any={...p.input,session_id:sessionId,cwd:p.input.cwd??p.cwd};delete input.actor;delete input.context_key;delete input.nxbridge_timing;
+    let input:any={...p.input,session_id:sessionId,cwd:p.input.cwd??p.cwd};delete input.actor;delete input.context_key;delete input.nxbridge_timing;delete input.nxbridge_t3_thread_id;
     const deadline=performance.now()+Math.max(1,(host==='codex'&&['SessionEnd','Interrupt'].includes(event)?2300:9000)-Math.max(0,Date.now()-p.started_at));
     const began=performance.now();
-    const execution:HookExecution={home,configHome:p.config_home,startedAt:p.started_at,deadline,elapsedMs:p.elapsed_ms,call:async<T>(method:string,params:unknown)=>{remainingTime(deadline,2000);return await this.dispatchAdmitted(method,params) as T;}};
+    const t3ThreadId = typeof p.input.nxbridge_t3_thread_id === 'string' ? t3ThreadIdSchema.safeParse(p.input.nxbridge_t3_thread_id).data : undefined;
+    const execution:HookExecution={home,configHome:p.config_home,startedAt:p.started_at,deadline,elapsedMs:p.elapsed_ms,t3ThreadId,call:async<T>(method:string,params:unknown)=>{remainingTime(deadline,2000);return await this.dispatchAdmitted(method,params) as T;}};
     const nativeIdentity=async(pid:number,timeout=2000)=>{
       this.hookIdentity??=new WindowsIdentitySession(home);return this.hookIdentity.read(pid,timeout,true,host);
     };

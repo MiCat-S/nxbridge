@@ -72,6 +72,7 @@ export interface Peer {
   rootBinding?: {key:string;epoch:string};
   launchFailure?: {at:number;code?:string;message:string};
   enabled?: boolean;
+  t3ThreadId?: string;
 }
 
 export interface CodexPermissionEvidence {sandbox?:string;approval?:PermissionClass;autoReview?:boolean}
@@ -156,6 +157,7 @@ export interface RegisterInput {
   hookContextKey?: string;
   contextReason?: ContextChangeReason;
   expectedBinding?: {key:string;epoch:string};
+  t3ThreadId?: string;
 }
 
 export interface Actor {
@@ -194,6 +196,7 @@ export interface BridgeConfig {
   contextTipTokens: number[];
   idleNoticeMinutes: number;
   completionWakeLimit: number;
+  t3AutoUnpair: boolean;
   retention?: Partial<RetentionConfig>;
 }
 

@@ -15,6 +15,7 @@ import { queueRuntimeNotice } from '../../broker/health/runtime-notice-delivery.
 import { claudeObservedPermission } from '../../hosts/claude/claude-inbound.js';
 import { disabledMember, memberOffResult } from '../../broker/member-control.js';
 import { preSubmitError } from '../../storage/storage-errors.js';
+import { nativeT3ThreadId } from '../../shared/t3-thread.js';
 
                                           
 const OFF_ALLOWED=['switch','status','status-human'];
@@ -43,6 +44,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   const identity=execution?.identity??await claudeIdentity(z.string().parse(input.sessionId));
   if(input.operation==='control-open')return{credential:await openModReadReceipt(bridgeHome(),claudeHome(),identity,input.mod_revision)};
   const registration=claudeRegistration(identity,z.string().min(1).parse(input.inbox),true,execution?{configHome}:undefined);
+  if(!execution)registration.t3ThreadId=nativeT3ThreadId();
   const disabled=disabledMember(home,{host:'claude',sessionId:identity.record.sessionId,pid:identity.pid,procStart:registration.endpoint.procStart??undefined,configHome});
   if(disabled){
     if(!OFF_ALLOWED.includes(input.operation))return offValue(input.operation);
