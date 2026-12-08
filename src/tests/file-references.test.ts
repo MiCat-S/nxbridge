@@ -10,6 +10,15 @@ import { fixture } from './support/broker-fixture.js';
 import { temporary } from './support/temporary.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 
+test('长标点串的非标点结尾不会阻塞文件引用解析',{timeout:3000},()=>{
+  assert.deepEqual(parseFileReferences('`src/main.ts'+'.'.repeat(100000)+'x`','/work',{platform:'linux',home:()=>"/home/example1",exists:()=>false}),[]);
+});
+
+test('中文引号、冒号和顿号隔开的裸文件引用分别识别',()=>{
+  const refs=parseFileReferences('请看：src/a.ts、src/b.ts，以及“src/c.ts”和「src/d.ts」。','/work',{platform:'linux',home:()=>"/home/example1",exists:()=>true});
+  assert.deepEqual(refs.map(ref=>ref.path),['src/a.ts','src/b.ts','src/c.ts','src/d.ts']);
+});
+
 test('引用保留行范围，兼容 Markdown、裸路径、目录与 Windows，按路径和范围去重',t=>{
   const cwd=temporary(t);
   for(const dir of ['src','plugins/claude','logs/2026','Program Files/应用'])mkdirSync(path.join(cwd,dir),{recursive:true});
@@ -48,6 +57,25 @@ test('中文无 BOM UTF-8 消息与目录引用保持正文，hint 不包含重�
   assert.equal(parseFileReferences(body,PACKAGE_ROOT).length,3);
   const hint=fileHintFields(body,PACKAGE_ROOT).hint!;
   assert.match(hint,/nxbridge: 3 file refs/);assert.doesNotMatch(hint,/源码|plugins|\p{Script=Han}/u);
+});
+
+test('Windows 文件提示只探测安全的本地路径，根相对路径使用收件方驱动器',()=>{
+  const probes:string[]=[],io={platform:'win32' as const,home:()=>'\\\\local.invalid\\share',exists:(file:string)=>{probes.push(file);return true;}};
+  const unsafe=['\\\\local.invalid\\share\\a.ts','//local.invalid/share/a.ts','\\\\.\\NUL','\\\\?\\C:\\a.ts','C:\\project\\NUL.txt','C:\\project\\COM¹.txt','C:\\project\\PRN .txt','~/a.ts'];
+  assert.deepEqual(parseFileReferences(unsafe.map(file=>'`'+file+'`').join(' '),'D:\\project',io),[]);
+  assert.deepEqual(parseFileReferences('relative.ts /rooted.ts','\\\\local.invalid\\share\\project',io),[]);
+  assert.deepEqual(probes,[]);
+  assert.deepEqual(parseFileReferences('行内 ```src/local.ts:4``` src/local.ts#L5 /rooted.ts\n```txt\nexample.ts\n```','D:\\project',io),[
+    {path:'src/local.ts',start:4},{path:'src/local.ts',start:5},{path:'/rooted.ts'},
+  ]);
+  assert.deepEqual(probes,['D:\\project\\src\\local.ts','D:\\rooted.ts']);
+});
+
+test('文件探测的次数按路径合并，超出预算仍保留已找到的引用',()=>{
+  const probes:string[]=[],io={platform:'linux' as const,home:()=>"/home/example1",exists:(file:string)=>{probes.push(file);return file==='/project/known.ts';}};
+  const body='known.ts:1 ./known.ts#L1 known.ts:2 '+Array.from({length:400},(_,index)=>'missing-'+index+'.ts').join(' ');
+  assert.deepEqual(parseFileReferences(body,'/project',io),[{path:'known.ts',start:1},{path:'known.ts',start:2}]);
+  assert.equal(probes.length,256);assert.equal(new Set(probes).size,256);
 });
 
 test('broker 双向只添加临时 hint，Claude 封套与 Codex 工具输出均保留原正文',async t=>{
@@ -92,4 +120,24 @@ test('hint 按收件方 cwd 确认存在性，自动投递与 embedded 使用相
   assert.equal(JSON.parse(codex.injected[0]!.output).messages[0].hint,undefined);assert.equal((broker.receive({host:'codex',sessionId:'x',callId:'direct-cwd'}) as any).messages.length,0);assert.match((claude.delivered[0] as DeliveryMessage).hint!,/2 file refs/);
   store.saveEndpoint({...store.endpoint(x.id)!,mode:'embedded'});broker.send({actor:{host:'claude',sessionId:'c',callId:'embedded-cwd'},message:body});
   assert.equal((broker.receive({host:'codex',sessionId:'x',callId:'pick-cwd'}) as any).messages[0].hint,undefined);
+});
+
+test('Codex 注入与取件保留 JSON 字段顺序，取件缓存不保存提示',async t=>{
+  const {store,broker,c,x,codex}=fixture(t),cwd=temporary(t),body='a.ts b.ts';
+  writeFileSync(path.join(cwd,'a.ts'),'甲','utf8');writeFileSync(path.join(cwd,'b.ts'),'乙','utf8');
+  store.updatePeer(x.id,{cwd});
+  const pair=store.pair(c.id,x.id),request=store.accept(pair,x,'问题','request');
+  const direct=store.accept(pair,c,body,'direct',request.id,'child','explicit',true);
+  await broker.pump();
+  const item={message_id:direct.id,from:c.name,message:body,reply_expected:true,in_reply_to:request.id,via:'child'};
+  const hint='nxbridge: 2 file refs; if reading: one parallel call, mind encoding';
+  assert.equal(codex.injected[0]?.output,JSON.stringify({messages:[{...item,hint}],status:'received'}));
+
+  store.saveEndpoint({...store.endpoint(x.id)!,mode:'embedded'});
+  const pending=store.accept(pair,c,body,'embedded',request.id,'child','explicit',true);
+  const actor={host:'codex' as const,sessionId:'x',callId:'pickup-order'};
+  const picked={...item,message_id:pending.id},expected=JSON.stringify({messages:[{...picked,hint}],status:'received'});
+  assert.equal(JSON.stringify(broker.receive(actor)),expected);
+  assert.equal(JSON.stringify(broker.receive(actor)),expected);
+  assert.equal(store.rawSetting(`receive:${x.id}:x:pickup-order`),JSON.stringify({messages:[picked],status:'received'}));
 });

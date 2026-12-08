@@ -1,4 +1,3 @@
-import { copyNodeBinary } from './support/node-binary.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
@@ -18,7 +17,7 @@ import { ownedProcessState, stopOwnedProcess } from '../process/process-stop.js'
 import { forgetOwnedProcess, ownedProcesses, processRegistryDirectory, processRegistryRoot, releaseOwnedProcess, releaseRecordedProcesses, rememberOwnedChild } from '../process/owned-processes.js';
 import { listenBroker } from '../ipc/ipc.js';
 import { beginTestControl, cleanupTestProcesses, finishTestControl, recordTestDaemonDescendants, registerTestDirectory } from '../process/test-processes.js';
-import { temporaryDirectory } from './support/temporary.js';
+import { readOnlyNodeFixture, temporaryDirectory } from './support/temporary.js';
 
 const execute=promisify(execFile);
 
@@ -33,7 +32,7 @@ test('控制归属与原生配置可分别属于已登记夹具，任一未登�
 
 test('原生测试服务与产品卸载分开归属，卸载不能提前强杀仍负责回收子进程的服务',async t=>{
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),configHome=path.join(temp.directory,'claude-home'),binary=path.join(temp.directory,process.platform==='win32'?'claude.exe':'claude');
-  mkdirSync(home);mkdirSync(configHome);copyNodeBinary(binary);
+  mkdirSync(home);mkdirSync(configHome);readOnlyNodeFixture(binary);
   const control=await beginTestControl(home,configHome);assert.ok(control);
   const child=spawn(binary,['-e',"process.title='claude';process.send('ready');setInterval(()=>{},1000)"],{windowsHide:true,stdio:['ignore','ignore','ignore','ipc']}),closed=once(child,'close');
   t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill();await closed;await temp.cleanup();});
@@ -104,7 +103,7 @@ test('归属先于进程退出被删除时，监督器仍按原代次回收独�
   const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',detached:true,windowsHide:true}),closed=once(child,'close');
   await once(child,'spawn');child.unref();const proof=await rememberOwnedChild(home,child,'broker');assert.ok(proof);
   t.after(async()=>{try{await stopOwnedProcess(proof.identity);await closed;}finally{await temp.cleanup();}});
-                                         
+
   forgetOwnedProcess(proof);rmdirSync(home);
   const result=await cleanupTestProcesses(temp.directory);
   assert.equal(await ownedProcessState(proof.identity),'dead');
@@ -159,7 +158,7 @@ test('单夹具不读取并行夹具的损坏归属，全局收尾仍报告并�
   const first=await cleanupTestProcesses(home);
   assert.deepEqual(first.notes,[]);assert.deepEqual(first.pids,[]);assert.equal(shutdowns,1,'没有进程代次的当前 home 仍应发现原生启动记录');
   assert.ok(unrelated.every(file=>!read.has(file)),'范围筛选必须发生在读取无关记录之前');
-                                                       
+
   const control=await beginTestControl(nested,configHome);assert.ok(control);
   const localMarkers=[marker(nested),marker(configHome)],local=path.join(processRegistryDirectory(home),'native-'+randomUUID()+'.json');writeFileSync(local,'{','utf8');
   const scoped=await cleanupTestProcesses(home);

@@ -18,7 +18,7 @@ import { overrideEnvironment } from './support/environment.js';
 
 function setup(t:TestContext){
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),broker=f.broker as any;
-                                   
+
   broker.pump=async()=>{};
   let native=0,queued=0;
   (f.codex as any).wakeSubagents=async(_p:any,_e:any,_s:any,authorize:()=>Promise<boolean>)=>await authorize()?'wake-'+(++native):undefined;
@@ -31,6 +31,21 @@ function setup(t:TestContext){
   const prompt=(text=HEALTH_WAKE_NOTICE)=>hook('UserPromptSubmit',{prompt:text,turn_id:'parent-next'});
   return{...f,broker,pair,peer,endpoint,ledger,hook,child,signal,prompt,counts:()=>({native,queued})};
 }
+
+test('旧子代理去重记录迁移到按编号查询的持久键，重建协调器仍不会重提旧完成',async t=>{
+  const f=setup(t),peer=f.peer(),scope=f.ledger.context(peer),key='subagentCompletions:'+peer.id;
+  assert.ok(scope);
+  f.store.setSetting(key,{scope,seen:[JSON.stringify(['old-agent','old-turn'])],pending:[]});
+  await f.ledger.observe(peer,undefined);
+  assert.deepEqual(f.store.setting(key),{scope,seen:[],pending:[]});
+  const reopened=new SubagentCompletions(f.store);
+  reopened.record(peer,'old-agent','old-turn',undefined,undefined);
+  assert.equal(reopened.status(peer),undefined);
+  reopened.record(peer,'old-agent','new-turn',undefined,undefined);
+  reopened.record(peer,'old-agent','new-turn',undefined,undefined);
+  assert.deepEqual(reopened.forwardChildren(peer).pending,['new-turn']);
+  assert.deepEqual(f.store.setting<{seen?:unknown}>(key)?.seen,[]);
+});
 
 async function observedChild(t:TestContext){
   const f=setup(t),file=path.join(temporary(t),'observed-child.jsonl'),row=(value:unknown)=>JSON.stringify({timestamp:new Date().toISOString(),...(value as object)})+'\n';
@@ -48,6 +63,17 @@ async function observedChild(t:TestContext){
   return{...f,file,append,result,tool,end,observe};
 }
 
+test('只读查询在瞬断和压缩过渡期间保留原完成队列，恢复后仍可消费',async t=>{
+  const f=setup(t);await f.child('pending-child','pending-turn');
+  const key='subagentCompletions:'+f.x.id,before=f.store.setting(key),endpoint=f.endpoint();
+  for(const patch of [{active:false},{pendingContext:true}]){
+    f.store.saveEndpoint({...endpoint,...patch});assert.equal(f.ledger.available(f.peer()),false);assert.equal(f.ledger.status(f.peer()),undefined);
+    assert.deepEqual(f.store.setting(key),before);
+    f.store.saveEndpoint(endpoint);assert.equal(f.ledger.available(f.peer()),true);
+  }
+  assert.match(f.ledger.consume(f.peer(),f.ledger.context(f.peer()))!,/pending-child/);
+});
+
 test('多个直属子结果跨实例和并发只提交一轮，带上已有搭档消息，重复输入静默丢弃',async t=>{
   const f=setup(t);
   await f.child('first','run-1');await f.child('second','run-2');await f.child('first','run-1');
@@ -63,7 +89,7 @@ test('多个直属子结果跨实例和并发只提交一轮，带上已有搭�
   assert.equal(f.ledger.available(f.peer()),false);
   f.store.updatePeer(f.x.id,{state:'ready'});
   await f.signal();assert.equal(f.counts().native,1);
-                                      
+
   await f.broker.dispatch('receive',{host:'codex',sessionId:'x',callId:'read-partner'});
   f.store.updatePeer(f.x.id,{state:'ready'});
   assert.deepEqual(await f.prompt(),{continue:false});

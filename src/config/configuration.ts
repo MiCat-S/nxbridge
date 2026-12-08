@@ -9,6 +9,8 @@ import {type BridgeConfig,type Host} from '../types.js';
 import { CONFIG_FIELDS, configurationField, configValue, legacyDocument, normalizeConfiguration, withConfigValue } from './config-schema.js';
 import { configLocation, parseConfiguration } from '../storage/toml-document.js';
 import { freezesProfile, frozenProfileStatus, resolveProfileDefaults, syncFrozenProfiles } from '../broker/profiles/frozen-profile.js';
+import { redactCommand, redactDiagnosticText } from '../shared/diagnostic-redaction.js';
+import {displayTimestamp} from '../shared/time.js';
 
 export interface ConfigurationDocument {
   filename:string;userFile:string;source:'toml'|'legacy-json'|'default';text:string;userText:string;
@@ -38,8 +40,8 @@ export function readConfiguration(home:string):ConfigurationDocument{
   }else if(source==='toml'&&existsSync(legacy))warnings.push(`${legacy} 仅作为旧配置备份保留；已有 TOML 配置，不合并旧 JSON。`);
   const userDocument=user===undefined?{}:parseConfiguration(user,userFile);
   const active=source==='legacy-json'?legacy:filename;
-  const normalized=normalizeConfiguration(document,key=>configLocation(managed??'',key,active),{readLegacyProfiles:'managed'});
-  const userNormalized=normalizeConfiguration(userDocument,key=>configLocation(user??'',key,userFile),{readLegacyProfiles:'user'});
+  const normalized=normalizeConfiguration(document,key=>configLocation(managed??'',key,active));
+  const userNormalized=normalizeConfiguration(userDocument,key=>configLocation(user??'',key,userFile));
   let config=normalized.config as unknown as Record<string,unknown>;
   for(const field of CONFIG_FIELDS)if(configValue(userDocument,field.key)!==undefined)config=withConfigValue(config,field.internal,configValue(userNormalized.config,field.internal));
   const profileWarnings=[...normalized.config.profileWarnings??[],...userNormalized.config.profileWarnings??[]];
@@ -54,13 +56,13 @@ function atomicText(filename:string,text:string):void{
   atomicWriteText(filename,text);
 }
 function unchanged(current:ConfigurationDocument):void{
-  if(optionalText(current.filename)!==(current.managedExists?current.text:undefined)||optionalText(current.userFile)!==(current.userExists?current.userText:undefined)||current.source==='legacy-json'&&optionalText(path.join(path.dirname(current.filename),'config.json'))!==current.legacyText)
+  if(optionalText(current.filename)!==(current.managedExists?current.text:undefined)||optionalText(current.userFile)!==(current.userExists?current.userText:undefined)||current.source!=='toml'&&optionalText(path.join(path.dirname(current.filename),'config.json'))!==current.legacyText)
     throw new BridgeError('config_changed','配置在保存前已被另一个进程修改；没有覆盖，请重新查看后再试。');
 }
 function persist(current:ConfigurationDocument,document:Record<string,unknown>,keys:string[],origin:ConfigurationOrigin){
   const migrated=current.source==='legacy-json';
   unchanged(current);
-  atomicText(current.filename,MANAGED_HEADER+stringify(withConfigValue(compatibleManagedDocument(document),'schema_version',1))+'\n');
+  atomicText(current.filename,MANAGED_HEADER+stringify(withConfigValue(document,'schema_version',1))+'\n');
   const home=path.dirname(current.filename);syncFrozenProfiles(home,readConfiguration(home).config);
   atomicText(path.join(path.dirname(current.filename),'config-last-change.json'),JSON.stringify({at:Date.now(),origin,keys,migrated},null,2)+'\n');
   return{changed:true,filename:current.filename,keys,migrated};
@@ -72,7 +74,7 @@ export function writeConfiguration(home:string,edits:ConfigurationEdit[],origin:
   return commitConfiguration(prepareConfiguration(home,edits),origin);
 }
 export function prepareConfiguration(home:string,edits:ConfigurationEdit[]):PreparedConfiguration{
-  const current=readConfiguration(home);let document=compatibleManagedDocument(current.document);
+  const current=readConfiguration(home);let document=current.document;
   for(const edit of edits){
     const field=configurationField(edit.key);
     if(field.immutable)throw new BridgeError('config_key_immutable',`${edit.key} 由配置版本管理，不能用 set/unset 修改。`);
@@ -82,22 +84,18 @@ export function prepareConfiguration(home:string,edits:ConfigurationEdit[]):Prep
   normalizeConfiguration(document,key=>configLocation(current.text,key,current.filename));
   return{current,document,keys:[...new Set(edits.map(edit=>edit.key))],changed:!current.managedExists||!isDeepStrictEqual(current.document,document)};
 }
-                                        
-function compatibleManagedDocument(document:Record<string,unknown>):Record<string,unknown>{
-  return configValue(document,'partners.codex.service_tier')==='flex'?withConfigValue(document,'partners.codex.service_tier',undefined):document;
-}
 export function commitConfiguration(prepared:PreparedConfiguration,origin:ConfigurationOrigin):{changed:boolean;filename:string;keys:string[];migrated:boolean}{
   const {current,document,keys,changed}=prepared;
-                                       
+
   if(!changed){unchanged(current);syncFrozenProfiles(path.dirname(current.filename),current.config);return{changed:false,filename:current.filename,keys:[],migrated:false};}
   return persist(current,document,keys,origin);
 }
 export function configurationStatus(home:string){
-  const current=readConfiguration(home),frozen=frozenProfileStatus(home,current.config),captured=frozen.profiles,last=path.join(home,'config-last-change.json');let lastChange:unknown=null;
+  const current=readConfiguration(home),frozen=frozenProfileStatus(home,current.config),captured=Object.fromEntries(Object.entries(frozen.profiles).map(([host,profile])=>[host,{...profile,at:displayTimestamp(profile.at)}])),last=path.join(home,'config-last-change.json');let lastChange:unknown=null;
   const partnerDefaults=Object.fromEntries((['codex','claude'] as const).map(host=>[host,frozen.warnings.length&&freezesProfile(current.config,host)?null:resolveProfileDefaults(home,current.config,host)]));
   if(existsSync(last))try{
     const raw=JSON.parse(readFileSync(last,'utf8'));
-    if(raw&&typeof raw==='object')lastChange={at:typeof raw.at==='number'?raw.at:null,origin:['terminal','migration','setup','claude-user','codex-user','claude-model','codex-model'].includes(raw.origin)?raw.origin:null,keys:Array.isArray(raw.keys)?raw.keys.filter((key:unknown)=>typeof key==='string'&&CONFIG_FIELDS.some(field=>field.key===key)):[],migrated:raw.migrated===true};
+    if(raw&&typeof raw==='object')lastChange={at:typeof raw.at==='number'?displayTimestamp(raw.at):null,origin:['terminal','migration','setup','claude-user','codex-user','claude-model','codex-model'].includes(raw.origin)?raw.origin:null,keys:Array.isArray(raw.keys)?raw.keys.filter((key:unknown)=>typeof key==='string'&&CONFIG_FIELDS.some(field=>field.key===key)):[],migrated:raw.migrated===true};
   }catch{                             }
   return{file:current.filename,userFile:current.userFile,source:current.source,warnings:[...current.warnings,...frozen.warnings],lastChange,frozen_profiles:captured,partner_defaults:partnerDefaults,entries:CONFIG_FIELDS.map(field=>{
     const user=configValue(current.userDocument,field.key)!==undefined,managed=configValue(current.document,field.key);
@@ -105,16 +103,7 @@ export function configurationStatus(home:string){
   })};
 }
 export function redactConfigValue(key:string,value:unknown):unknown{
-  if(!key.endsWith('.command')||!Array.isArray(value))return value??null;
-  return redactCommand(value);
-}
-export function redactCommand(value:string[]):string[]{
-  let redact=false;
-  return value.map((argument:string)=>{
-    if(redact){redact=false;return'[已隐藏]';}
-    if(/^--?(?:api[-_]?key|auth(?:orization)?(?:[-_]?token)?|access[-_]?token|bearer[-_]?token|token|password|secret)(?:=|$)/i.test(argument)){
-      if(argument.includes('='))return argument.split('=')[0]+'=[已隐藏]';redact=true;
-    }
-    return argument;
-  });
+  if(key.endsWith('.command')&&Array.isArray(value))return redactCommand(value);
+  if(key==='hosts.codex.endpoint'&&typeof value==='string')return redactDiagnosticText(value);
+  return value??null;
 }

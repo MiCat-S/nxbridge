@@ -11,6 +11,7 @@ import {formatGlobalStatus} from '../integration/mcp/presentation.js';
 import {Store} from '../storage/store.js';
 import {delay} from '../shared/time.js';
 import {readFile} from 'node:fs/promises';
+import {parseCompleteJsonl} from '../tests/support/jsonl.js';
 import {ipcBudgetMs,latency,probeIpcWave,waveReport} from './ipc-probe.js';
 
 interface BrokerPing {
@@ -49,7 +50,7 @@ test('Windows 大历史空闲路由在热交接与普通重启后清除会话核
       assert.ok(file);return file;
     });
 
-                                         
+
     const first=await ping();
     await stop(first);
     const unknownMarker='MULTI_KEEP_UNKNOWN_';
@@ -86,7 +87,7 @@ test('Windows 大历史空闲路由在热交接与普通重启后清除会话核
       await fixture.wait(async()=>hasCompletion(await fixture.status(),turnIds),'真实长轮次未在隔离协调器登记为完成',15000);
       await assertNativeIdle(turnIds);
 
-                                           
+
       const module=new URL('../hosts/codex/codex-turn-evidence.js',import.meta.url);
       module.searchParams.set('fixture',phase);
       const {readCodexTurnEvidence}=await import(module.href) as typeof import('../hosts/codex/codex-turn-evidence.js');
@@ -161,7 +162,7 @@ test('Windows 大历史空闲路由在热交接与普通重启后清除会话核
     const initialRestart=performance.now();
     await start();
     await successorReady(first,initialRestart);
-                                                        
+
     await Promise.all(fixture.targets.map((_,index)=>fixture.busy(index,'-idle-setup')));
     fixture.targets.forEach((_,index)=>fixture.release(index));
     await fixture.wait(async()=>{
@@ -200,7 +201,7 @@ test('Windows 大历史空闲路由在热交接与普通重启后清除会话核
       let loop:{eventLoopP99Ms:number;eventLoopMaxMs:number}|undefined;
       if(phase==='warm'&&recovered.status==='fulfilled'){
         const log=await readFile(path.join(fixture.home,'run','broker-startup.log'),'utf8');
-        const stages=log.slice(0,log.lastIndexOf('\n')).split('\n').filter(Boolean).map(line=>JSON.parse(line));
+        const stages=parseCompleteJsonl(log);
         loop=stages.findLast(stage=>stage.pid===recovered.value.identity.pid&&stage.stage==='ready'&&stage.edge==='end');
       }
       t.diagnostic(JSON.stringify({phase,ipc,...(loop?{eventLoopP99Ms:loop.eventLoopP99Ms,eventLoopMaxMs:loop.eventLoopMaxMs}:{})}));

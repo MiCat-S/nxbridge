@@ -11,10 +11,13 @@ const plain=new Set(['userMessage','agentMessage','reasoning','functionCallOutpu
 const tools=/^(?:commandExecution|fileChange|webSearch|imageGeneration|imageView|computerCall|sleep|toolSearch|.*ToolCall|functionCall|customToolCall)$/;
 const bridge=(item:any)=>['claude','codex'].includes(item?.server??item?.namespace)||/^mcp__(?:claude|codex)__/.test(item?.name??'');
 
-                                             
+
 export class TurnEndEvidence {
   private traces=new Map<string,TurnTrace>();
   private partners=new Map<string,{scope:string;turnId:string;ids:string[]}>();
+  prune(peers:ReadonlyMap<string,unknown>):void{
+    for(const records of [this.traces,this.partners])for(const id of records.keys())if(!peers.has(id))records.delete(id);
+  }
   observe(peer:Peer,endpoint:Endpoint,message:RpcMessage):void {
     const p=message.params??{},turnId=p.turn?.id??p.turnId,method=message.method;
     let value=this.traces.get(peer.id);
@@ -49,7 +52,7 @@ export class TurnEndEvidence {
   }
   sent(peer:Peer,endpoint:Endpoint):void {
     const value=this.traces.get(peer.id);
-                                        
+
     if(value?.scope===turnNativeScope(peer,endpoint)&&!value.completed)value.actions++;
   }
   get(peer:Peer,endpoint:Endpoint,turnId?:string,completed=false):TurnEndStats|undefined {

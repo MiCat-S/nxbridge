@@ -1,4 +1,3 @@
-import { copyNodeBinary } from './support/node-binary.js';
 import test, {type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -25,7 +24,7 @@ import {readHealthSnapshot,updateHealthSnapshot} from '../broker/health/snapshot
 import { collectRuntimeNotices } from '../broker/health/runtime-monitor.js';
 import { fixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
-import { temporary, temporaryDirectory } from './support/temporary.js';
+import { readOnlyNodeFixture, temporary, temporaryDirectory } from './support/temporary.js';
 import { FakeAdapter } from './support/fake-adapter.js';
 import { listenBroker } from '../ipc/ipc.js';
 import { brokerOutageState } from '../broker/broker-outage.js';
@@ -149,6 +148,18 @@ test('健康事件与通知共用账本外元数据，暂停、换配对和身�
   assert.equal(store.messages().length,1);
 });
 
+test('离线健康快照核对通知绑定的接收方与主体会话',async t=>{
+  const temp=temporaryDirectory(),home=temp.directory,store=new Store(path.join(home,'nxbridge.db'));t.after(async()=>{store.close();await temp.cleanup();});
+  const native=await processIdentity(process.pid),registrationInput=registration('codex','scoped-root');
+  registrationInput.endpoint={mode:'embedded',address:'',epoch:'scoped-root',pid:process.pid,procStart:native.startedAt};
+  const x=store.register(registrationInput),c=store.register(registration('claude','subject')),pair=store.pair(c.id,x.id),health=new DeliveryHealth(store);
+  const enqueue=(id:string,recipientSessionId=x.sessionId!)=>health.enqueue(pair.id,x.id,{id,source:'takeover_permission_result',kind:id,message:'当前会话才能读取',tier:4,state:'pending',recipientSessionId,subjectSession:{id:c.id,sessionId:c.sessionId!}});
+  const prepare=(id:string)=>updateHealthSnapshot(home,'codex',x.sessionId!,undefined,(monitor,value)=>monitor.prepare(value.pair.id,value.sender.id,id,value.scope));
+  enqueue('current');assert.equal(prepare('current')?.id,'current');
+  enqueue('wrong-recipient','other-root');assert.equal(prepare('wrong-recipient'),undefined);
+  enqueue('old-subject');store.updatePeer(c.id,{sessionId:'new-subject'});assert.equal(prepare('old-subject'),undefined);
+});
+
 test('协调器离线时已读但明确待回复的依赖仍保留原时钟，回复后撤回未提交通知',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const temp=temporaryDirectory(),home=temp.directory,store=new Store(path.join(home,'nxbridge.db'));t.after(async()=>{store.close();await temp.cleanup();});
@@ -184,7 +195,7 @@ test('协调器协议或内部错误保留真实原因，不伪造离线投递�
 test('原生 hook 在 MCP 与 broker 均死亡时注入可读通知，不启动 broker、不重发或污染子线程',async t=>{
   const temp=temporaryDirectory(),home=temp.directory;await ensureHome(home);
   let store:Store|undefined,broker:Broker|undefined,server:Awaited<ReturnType<typeof listenBroker>>|undefined;
-  const executable=path.join(home,process.platform==='win32'?'codex.exe':'codex');if(process.platform==='win32')copyNodeBinary(executable);else symlinkSync(process.execPath,executable);
+  const executable=path.join(home,process.platform==='win32'?'codex.exe':'codex');if(process.platform==='win32')readOnlyNodeFixture(executable);else symlinkSync(process.execPath,executable);
   const driver=spawn(executable,['-e',`process.title='codex';const {spawn}=require('node:child_process');process.on('message',p=>{const c=spawn(${JSON.stringify(process.execPath)},['--no-warnings',${JSON.stringify(path.join(PACKAGE_ROOT,'publish','nxbridge.mjs'))},'hook','--host','codex'],{env:process.env,windowsHide:true,stdio:['pipe','pipe','pipe']});let stdout='',stderr='';c.stdout.on('data',d=>stdout+=d);c.stderr.on('data',d=>stderr+=d);c.on('exit',code=>process.send({code,stdout,stderr}));c.stdin.end(JSON.stringify(p));});process.send('ready');`],{env:{...process.env,NXBRIDGE_HOME:home},windowsHide:true,stdio:['ignore','ignore','pipe','ipc']});
   let driverError='';driver.stderr!.on('data',piece=>driverError+=piece);
   const exit=once(driver,'exit');t.after(async()=>{if(driver.exitCode===null&&driver.signalCode===null)driver.kill();await exit;await server?.close();await broker?.stop();store?.close();await temp.cleanup();});
@@ -200,13 +211,13 @@ test('原生 hook 在 MCP 与 broker 均死亡时注入可读通知，不启动 
   assert.deepEqual(JSON.parse((await invoke({agent_id:'child'})).stdout),{});
   assert.deepEqual(JSON.parse((await invoke({transcript_path:'foreign'})).stdout),{});
   assert.deepEqual(JSON.parse((await invoke()).stdout),{});const observed=store.setting<any>('turnHealthDelivery:'+pair.id+':'+x.id);store.setSetting('turnHealthDelivery:'+pair.id+':'+x.id,{...observed,since:Date.now()-300001,dependencySince:Date.now()-300001});
-                                             
+
   const clockDb=new DatabaseSync(path.join(home,'nxbridge.db'));try{clockDb.prepare('UPDATE messages SET created_at=? WHERE pair_id=?').run(Date.now()-300001,pair.id);}finally{clockDb.close();}
   const result=await invoke(),parsed=JSON.parse(result.stdout);assert.ok(parsed.hookSpecificOutput,'原生 hook 没有上下文：'+result.stderr);const contextText=parsed.hookSpecificOutput.additionalContext;
   assert.equal(result.code,0);assert.match(contextText,/system_notice source=runtime_monitor/);assert.match(contextText,/delivery remains unconfirmed/);assert.match(contextText,/unknown=1/);
   const reasons=store.setting<any>('turnHealthDelivery:'+pair.id+':'+x.id).reasons.join();assert.match(reasons,/broker endpoint unavailable/);assert.match(reasons,/sender MCP bridge exited/);
   assert.deepEqual(JSON.parse((await invoke()).stdout),{});assert.equal(store.message(queued.id).attempts,0);assert.equal(store.message(unknown.id).attempts,1);assert.equal(store.message(unknown.id).state,'unknown');assert.equal(existsSync(path.join(home,'run','launch-broker.json')),false);
-                                                 
+
   const outage=new DatabaseSync(path.join(home,'run','broker-outage.db'));
   try{outage.prepare("UPDATE outage SET data=json_set(data,'$.since',?) WHERE slot=1").run(Date.now()-120001);}finally{outage.close();}
   const task=JSON.parse((await invoke()).stdout).hookSpecificOutput.additionalContext;
@@ -217,7 +228,7 @@ test('原生 hook 在 MCP 与 broker 均死亡时注入可读通知，不启动 
   assert.equal(existsSync(path.join(home,'run','launch-broker.json')),false);
   const codex=new FakeAdapter(),claude=new FakeAdapter();broker=new Broker(store,{...DEFAULT_CONFIG,implicit:'never'},{codex,claude} as any,home);server=await listenBroker(home,(method,params)=>broker!.dispatch(method,params));
   const endpoint=store.endpoint(x.id)!;store.saveEndpoint({...endpoint,bridge:{pid:driver.pid!,procStart:native.startedAt}});
-                                                     
+
   const admission=store.setting<any>('healthNoticeAdmission:'+x.id);store.setSetting('healthNoticeAdmission:'+x.id,{...admission,lastAt:Date.now()-60000});
   assert.deepEqual(JSON.parse((await invoke()).stdout),{},'自动巡检不追加恢复上下文');assert.deepEqual(JSON.parse((await invoke()).stdout),{});
 });

@@ -1,4 +1,3 @@
-import { copyNodeBinary } from './support/node-binary.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -7,7 +6,7 @@ import {createHmac,randomBytes} from 'node:crypto';
 import {mkdirSync,writeFileSync,unlinkSync} from 'node:fs';
 import {homedir} from 'node:os';
 import path from 'node:path';
-import {temporaryDirectory} from './support/temporary.js';
+import {readOnlyNodeFixture,temporaryDirectory} from './support/temporary.js';
 import {FakeAdapter} from './support/fake-adapter.js';
 import {Store} from '../storage/store.js';
 import {Broker} from '../broker/coordinator.js';
@@ -23,10 +22,10 @@ import type {ModReadTransport} from '../integration/mod/mod-read-server.js';
 test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲突及未知结果不重放',{timeout:60000},async t=>{
   const inherited=Object.fromEntries(['NXBRIDGE_MANAGED_PEER','NXBRIDGE_OWNED_LAUNCH'].map(key=>[key,process.env[key]]));
   t.after(()=>{for(const [key,value] of Object.entries(inherited)){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
-                                       
+
   process.env.NXBRIDGE_MANAGED_PEER='0b25357d-dfc4-4d4f-ac9f-7151d659d22e';process.env.NXBRIDGE_OWNED_LAUNCH='claude:e9157d0e-cf67-4e05-9813-df0986cd97a8';
   const temporary=temporaryDirectory(),root=temporary.directory,home=path.join(root,'bridge'),configHome=path.join(root,'claude'),binary=path.join(root,'bin',process.platform==='win32'?'claude.exe':'claude');
-  await ensureHome(home);mkdirSync(path.join(configHome,'sessions'),{recursive:true});mkdirSync(path.dirname(binary));copyNodeBinary(binary);
+  await ensureHome(home);mkdirSync(path.join(configHome,'sessions'),{recursive:true});mkdirSync(path.dirname(binary));readOnlyNodeFixture(binary);
   const store=new Store(':memory:'),broker=new Broker(store,{...DEFAULT_CONFIG,implicit:'never'},{codex:new FakeAdapter(),claude:new FakeAdapter()} as any,home);
   let unavailable:string|undefined,uncertain=false,forgeHook=false;const calls:string[]=[];
   const server=await listenBroker(home,async(method,params:any)=>{
@@ -57,7 +56,7 @@ test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲�
   }unavailable=undefined;
   for(const config_home of ['relative-config',...(process.platform==='win32'?['\\\\server\\share']:[])])await assert.rejects(broker.dispatch('hook.client.claude',{hook_pid:parent.pid,config_home,cwd:root,started_at:Date.now(),elapsed_ms:0,input:{hook_event_name:'SessionStart',session_id:'claude-thin'}}),{code:'hook_identity_unavailable'});
   uncertain=true;const unknown=await invoke();assert.match(unknown.err,/结果未知/);assert.deepEqual(unknown.calls,['hook.client.claude']);uncertain=false;
-                                                       
+
   const admitted=(broker as any).dispatchAdmitted.bind(broker);t.mock.method(broker as any,'dispatchAdmitted',async(method:string,params:any)=>{const result=await admitted(method,params);if(method==='register')throw new BridgeError('starting','登记后出现同名错误');return result;});
   const committed=await invoke();assert.match(committed.err,/登记后出现/);assert.deepEqual(committed.calls,['hook.client.claude']);t.mock.restoreAll();
   const end=await invoke('SessionEnd',{testEnv:{CLAUDE_CODE_MESSAGING_SOCKET:''}});assert.equal(end.err,'');assert.deepEqual(end.calls,['hook.client.claude']);assert.equal(store.bindings.current(peer.id)?.transitioning,true);

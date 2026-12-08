@@ -38,7 +38,7 @@ export function resolveCli(host: Host, configured?: string,pathValue=process.env
 export async function runCli(host: Host, args: string[], options: { cwd?: string; timeout?: number; env?: NodeJS.ProcessEnv; config?: BridgeConfig;sessionId?:string;home?:string;launch?:import('../hosts/host-launch.js').HostLaunch;beforeSpawn?:()=>void|Promise<void>;onSpawn?:()=>void } = {}): Promise<string> {
   const config = options.config ?? loadConfig();
   const source=options.launch??selectHostLaunch(host,config,{cwd:options.cwd,sessionId:options.sessionId,home:options.home});
-  const selection={...source,env:options.env??source.env,cwd:options.cwd??process.cwd()};
+  const selection={...source,env:options.env??source.env,cwd:options.cwd??source.cwd};
   const verified=await verifyLaunchImages(selection,image=>runSelectedCli(host,['--version'],{...selection,executable:{command:image,prefix:[]}},{...options,timeout:8000,beforeSpawn:undefined,onSpawn:undefined}));
   if(verified!==undefined&&args.length===1&&args[0]==='--version')return verified;
   return runSelectedCli(host,args,selection,options);
@@ -51,25 +51,25 @@ async function runSelectedCli(host:Host,args:string[],selection:HostLaunch,optio
   try{
     control=host==='claude'?await beginTestControl(options.home??bridgeHome(),selection.configHome):undefined;
     const guard=options.beforeSpawn,background=args.includes('--bg');
-                                       
+
     if(background)await guard?.();
     const settings={cwd:options.cwd??selection.cwd,env:options.env??selection.env,timeout:options.timeout??15000,maxBuffer:8*1024*1024};
     const argv=host==='claude'?claudeLaunchArgs(exe.prefix,args,settings.cwd):[...exe.prefix,...args];
     let refusal:{error:unknown}|undefined;
     const refuse=(error:unknown):never=>{refusal={error};throw error;};
     try{
-                                        
+
       if(!background)return(await executeContainedCommand(exe.command,argv,{...settings,home:options.home??bridgeHome(),onSpawn:options.onSpawn,
         beforeSpawn:guard&&(()=>{try{return guard()?.catch(refuse);}catch(error){return refuse(error);}})})).stdout;
       const pending=execute(exe.command,argv,{...settings,windowsHide:true,encoding:'utf8'});
       pending.child.once('spawn',()=>options.onSpawn?.());pending.child.stdin?.end();
       return(await pending).stdout;
-    }catch(error){if(refusal)throw refusal.error;throw hostControlFailure(host,args,error);}
+    }catch(error){if(refusal)throw refusal.error;throw hostControlFailure(host,argv,error,settings.env);}
   }finally{try{await finishTestControl(control);}catch(error){process.stderr.write('隔离进程归属登记未完成：'+String(error)+'\n');}release();}
 }
 
 export function spawnCli(host: Host, args: string[], options: Parameters<typeof spawn>[2] = {}, config = loadConfig(),home?:string): ChildProcess {
   const selection=selectHostLaunch(host,config,{cwd:typeof options?.cwd==='string'?options.cwd:undefined,home}),exe=selection.executable;
   const argv=host==='claude'?claudeLaunchArgs(exe.prefix,args,typeof options?.cwd==='string'?options.cwd:selection.cwd):[...exe.prefix,...args];
-  return spawn(exe.command,argv,{ windowsHide: true, env:selection.env,...options, shell: false });
+  return spawn(exe.command,argv,{ windowsHide: true, cwd:selection.cwd,env:selection.env,...options, shell: false });
 }

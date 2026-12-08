@@ -30,11 +30,11 @@ test('两组忙碌原生运行时更新保留进程，卸载回收全部自有�
   const s=await f.status();assert.deepEqual(s.pairs.map((p:any)=>p.id).sort(),f.pairs.map(p=>p.id).sort());
   for(let i=0;i<2;i++){assert.equal((await processIdentity(identities[i]!.pid)).startedAt,identities[i]!.startedAt);assert.equal(s.peers.find((p:any)=>p.id===f.targets[i].id).sessionId,f.targets[i].sessionId);const q=s.questions.find((v:any)=>v.id===questions[i].request_id);assert.equal(q.status,'pending');assert.equal(new Date(q.expiresAt).toISOString(),questions[i].expires_at);}
 
-                                                
+
   const target=f.targets[0],source=f.sources[0],sourceEndpoint=s.endpoints.find((e:any)=>e.peerId===source.id&&e.active);
   const file=sessionFile(f.endpoints[0].configHome,target.sessionId);assert.ok(file);
   const previous=(await readCodexTurnEvidence(file,target.sessionId)).openTurnId;assert.ok(previous);
-                                              
+
   f.release(0);
   await f.call('question.cancel',{actor:f.actor(target,'gap-cancel'),request_id:questions[0].request_id});
   await f.wait(async()=>{
@@ -74,8 +74,6 @@ test('两组忙碌原生运行时更新保留进程，卸载回收全部自有�
   await f.wait(async()=>{
     const current=await f.status();return current.messages.some((m:any)=>m.id===original.id&&m.state==='contextObserved');
   },'接班协调器未结算原消息的持久上下文回执',10000);
-  const end=(await readEvents(prior)).filter(row=>row.type==='turn.end.completed'&&row.data?.turnId===activeTurn);
-  assert.equal(end.length,1,'空档里的原生完成事实只能折叠一次');
   const {DatabaseSync}=createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
   const ledger=new DatabaseSync(path.join(f.home,'nxbridge.db'),{readOnly:true});
   try{
@@ -91,13 +89,16 @@ test('两组忙碌原生运行时更新保留进程，卸载回收全部自有�
       if(notices.length===1&&notices[0].id===candidate){id=candidate;observedFact=fact;return true;}
       return false;
     },'接班协调器未提供原轮次的唯一完成提醒',10000);
-                                             
+
     const repeated=await signal(id!),latest=setting('turnEndFact:'+target.id),rows=currentNotices();
     const sample={observedFact,latest,rows:rows.map(({id,factKey,state,admitted,error})=>({id,factKey,state,admitted,error})),repeated,requests:f.requests.length};
     assert.ok(repeated.every(row=>row.id===id),JSON.stringify(sample));
     assert.equal(latest?.noticeId,id,JSON.stringify(sample));
     assert.deepEqual(currentNotices().map(row=>row.id),[id],'同一轮次只保留一个完成提醒编号');
   }finally{ledger.close();}
+
+  const end=(await readEvents(prior)).filter(row=>row.type==='turn.end.completed'&&row.data?.turnId===activeTurn);
+  assert.equal(end.length,1,'空档里的原生完成事实只能折叠一次');
   assert.equal(f.requests.length,requests,'接班不得提交额外模型输入');
   const ownership=ownedProcesses(f.home),runtimes=managedRuntimes(f.home),removed=await uninstallPublish() as any;assert.equal(removed.removed,true,JSON.stringify(removed));
   for(const id of identities){

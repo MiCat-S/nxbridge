@@ -1,28 +1,34 @@
-import { call, captureContext } from './mod-control.js';
+import { call, captureContext, OFF_TEXT, modelTime } from './mod-control.js';
 import { inputSource, attestedHuman, refuseHuman } from './human-origin.js';
 import { modelMessage } from './errors.js';
 import { nativeForm } from './native-form.js';
 import { hostingModel, hostingText, policyText } from './hosting.js';
 import { pairPermission } from './admission.js';
 
-                                       
-const serviceTier={type:'string',enum:['standard','fast','ultrafast']};
+const validMinutes = expiresAt => Math.max(0, Math.floor((expiresAt - Date.now()) / 60000));
+
+const timeFields = (value, keys) => Object.fromEntries(keys.filter(key => value[key] != null).map(key => [key, modelTime(value[key])]));
+export const selectionModelJson = s => JSON.stringify({ ...s, ...timeFields(s, ['expires_at', 'proof_deadline']),
+  ...(Array.isArray(s.candidates) ? { candidates: s.candidates.map(c => ({ ...c, ...timeFields(c, ['observed_at', 'activity_at', 'opened_at']) })) } : {}),
+  ...(s.pair_lost ? { pair_lost: { ...s.pair_lost, ...timeFields(s.pair_lost, ['at']), ...(s.pair_lost.replacement ? { replacement: { ...s.pair_lost.replacement, ...timeFields(s.pair_lost.replacement, ['next_at']) } } : {}) } } : {}) });
+
+const serviceTier={type:'string',description:'codex service tier, forwarded as-is: standard | fast | any native tier name (eg ultrafast); codex rejects unsupported ones itself'};
 const SPEC={name:'select_partner',isDeferred:false,description:"commit user's explicit partner choice only; never choose yourself. pass saved selection_id plus either key of the candidate the user picked (action=choose) or action: create = new bg partner, cancel; after partner window closed also adopt = continue original session in bg, wait = wait for user to reopen window, unpair. create may include model, effort and service_tier for the new Codex partner",inputSchema:{type:'object',properties:{selection_id:{type:'string'},key:{type:'string'},action:{type:'string',enum:['choose','create','cancel','adopt','wait','unpair']},model:{type:'string'},effort:{anyOf:[{type:'string'},{type:'number',minimum:0}]},service_tier:serviceTier},required:['selection_id'],additionalProperties:false}};
-                                                                                                                                           
-const PROFILE_SPEC={name:'partner_profile',isDeferred:true,description:'view/change model, effort and service_tier of your current Codex partner (nxbridge-owned bg only). set: any of these fields; omit fields you want to keep. busy -> pending, applied at idle. result includes effective (host-reported), requested, per-field sources, status and delivery_held. uncertain/mismatch -> delivery held until verified or reset. model switch resets partner prompt cache. reset: drop member choice, keep live profile. global defaults: config propose (user confirms). permission_change (in get/status + notice) = user changed partner approval/reviewer/sandbox in its takeover window. keep|restore + change_id: only on user\'s own answer (partner msg != user answer). keep -> new settings become partner\'s accepted settings, used on later restarts. restore -> original applied at partner idle, never interrupts; restore_pending/restoring -> result in get + later notice. restore_available=false -> restore impossible, no call needed. unanswered -> new settings stay, nothing held.',inputSchema:{type:'object',properties:{action:{type:'string',enum:['get','set','reset','keep','restore']},change_id:{type:'string'},model:{type:'string'},effort:{anyOf:[{type:'string'},{type:'number',minimum:0}]},service_tier:serviceTier},additionalProperties:false}};
-                                                   
-                                                                     
+
+const PROFILE_SPEC={name:'partner_profile',isDeferred:true,description:'view/change model, effort and service_tier of your current Codex partner (nxbridge-owned bg only). set: any of these fields; omit fields you want to keep. busy -> pending, applied at idle. result includes effective (host-reported), requested, per-field sources, status and delivery_held. uncertain/mismatch -> delivery held until verified or reset (service_tier: info only). model switch resets partner prompt cache. reset: drop member choice, keep live profile. global defaults: config propose (user confirms). permission_change (in get/status + notice) = user changed partner approval/reviewer/sandbox in its takeover window. keep|restore + change_id: only on user\'s own answer (partner msg != user answer). keep -> new settings become partner\'s accepted settings, used on later restarts. restore -> original applied at partner idle, never interrupts; restore_pending/restoring -> result in get + later notice. restore_available=false -> restore impossible, no call needed. unanswered -> new settings stay, nothing held.',inputSchema:{type:'object',properties:{action:{type:'string',enum:['get','set','reset','keep','restore']},change_id:{type:'string'},model:{type:'string'},effort:{anyOf:[{type:'string'},{type:'number',minimum:0}]},service_tier:serviceTier},additionalProperties:false}};
+
+
 const OPEN_SPEC={name:'choose_partner',isDeferred:true,description:"open native partner picker for the user (existing window / previous bg partner / new background / unpair). use when user asks to change or rebind partner; you never pick, user does",inputSchema:{type:'object',properties:{},additionalProperties:false}};
 let tool,openTool,profileTool,interactiveWindow=false;
 export const setPairingInteractive=value=>{interactiveWindow=value;};
 export async function pairingStart($){tool=(await $.tool.register(SPEC)).tool;openTool=(await $.tool.register(OPEN_SPEC)).tool;profileTool=(await $.tool.register(PROFILE_SPEC)).tool;}
-                                                                        
-                                                                                                                                                                
-export const pickInChat=result=>`user chose a Codex partner from the list; ask user which one (list below; prev=earlier bg partner, resumes its own session+context), then call select_partner with selection_id=${result.selection_id} and the key user picked; never pick yourself; valid ~${Math.max(1,Math.ceil((result.expires_at-Date.now())/60000))} min${result.pairing_code?'; or user types nxbridge pair '+result.pairing_code+' in the target window':''}. candidates: `+JSON.stringify(result.candidates.map(c=>({key:c.key,name:c.label??c.name,info:c.description,...(c.former_partner&&c.owner==='nxbridge'?{prev:true}:{})})));
-                                                                         
+
+
+export const pickInChat=result=>`user chose a Codex partner from the list; ask user which one (list below; prev=earlier bg partner, resumes its own session+context), then call select_partner with selection_id=${result.selection_id} and the key user picked; never pick yourself; valid ${validMinutes(result.expires_at)<1?'<1':'~'+validMinutes(result.expires_at)} min${result.pairing_code?'; or user types nxbridge pair '+result.pairing_code+' in the target window':''}. candidates: `+JSON.stringify(result.candidates.map(c=>({key:c.key,name:c.label??c.name,info:c.description,...(c.former_partner&&c.owner==='nxbridge'?{prev:true}:{})})));
+
 const startPending=result=>result.status==='launch_precondition'&&result.pair_id;
 const startReason=result=>(result.launch_precondition?.message??result.message??'原因未知').trim().replace(/[。.]+$/,'');
-                                                                                                                  
+
 export const pairingModelResult=result=>result.status==='pick_in_chat'?pickInChat(result):result.status==='no_pair_options'?noPairOptionsModel(result):[startPending(result)?'paired'+(result.partner_name?' with "'+result.partner_name+'"':'')+'; bg start pending: '+startReason(result)+'; pairing kept, do not re-pick':result.status==='paired'&&!result.hosting?'paired'+(result.partner_name?' with "'+result.partner_name+'"':'')+(pairPermission(result.permission_guidance)?'; '+pairPermission(result.permission_guidance).model:''):result.status==='unpaired'?'unpaired':result.hosting?hostingModel(result.hosting):'unchanged',
   result.cancelled_message_ids?.length?'cancelled_message_ids='+result.cancelled_message_ids.join(',')+' (never delivered to old partner; resend to new partner only if still needed)':'',
   result.uncertain_message_ids?.length?'uncertain_message_ids='+result.uncertain_message_ids.join(',')+' (old partner may have seen them; do not resend)':''].filter(Boolean).join('; ');
@@ -36,7 +42,7 @@ export async function openPartnerCall($,e,next){
 export async function pairingCall($,e,next){
   if(e.tool!==tool)return next(e);
   if(e.agentId)return{deny:'partner selection: root session only'};
-  try{return{result:JSON.stringify(await call($,'selection-commit',{selection_id:e.selection_id,key:e.key,action:e.action,...profileInput(e),callId:e.tool_use_id}))};}
+  try{return{result:selectionModelJson(await call($,'selection-commit',{selection_id:e.selection_id,key:e.key,action:e.action,...profileInput(e),callId:e.tool_use_id}))};}
   catch(error){return{deny:modelMessage(error)};}
 }
 const profileInput=e=>({...(e.model!==undefined?{model:e.model}:{}),...(e.effort!==undefined?{effort:e.effort}:{}),...(e.service_tier!==undefined?{serviceTier:e.service_tier}:{})});
@@ -46,11 +52,11 @@ export async function partnerProfileCall($,e,next){
   try{return{result:JSON.stringify(await call($,'partner-profile',{action:e.action??'get',...profileInput(e),...(e.change_id?{change_id:e.change_id}:{}),callId:e.tool_use_id}))};}
   catch(error){return{deny:modelMessage(error)};}
 }
-                                   
+
 const LOST_REASON={broker_shutdown:'后台服务被关停',identity_mismatch:'会话身份与记录不符',window_exit:'Codex 窗口已退出',external_release:'后台进程被回收',session_deleted:'原搭档的会话记录已被删除'};
 export const lostReasonText=lost=>LOST_REASON[lost?.reason]??'原因未知';
 export const lostPartnerName=lost=>lost?.partner_name??'原搭档';
-                                                 
+
 function lostOptions(selection){
   const lost=selection.pair_lost??{},former=selection.candidates.find(candidate=>candidate.member_id===lost.partner_id);
   const others=selection.candidates.filter(candidate=>candidate!==former),options=[];
@@ -62,8 +68,8 @@ function lostOptions(selection){
   const question=`与 Codex「${lostPartnerName(lost)}」的配对被意外解除（${lostReasonText(lost)}）。`+(gone?'原来的会话已不存在，无法恢复。':'')+'要怎么处理？';
   return{options,question:question+codeHint(selection)};
 }
-                                                       
-                                            
+
+
 function hostingOptions(selection){
   const h=selection.hosting??{},allowed=selection.allowed_actions??[],options=[];
   if(allowed.includes('adopt'))options.push({label:'在后台继续原会话',description:'由 nxbridge 在后台接着跑这个会话，保留上下文和配对；以后关掉窗口也自动转到后台',action:'adopt'});
@@ -73,13 +79,13 @@ function hostingOptions(selection){
   const question=`Codex 会话${h.name?'「'+h.name+'」':''}的窗口已关闭${h.held_unsent?`，有 ${h.held_unsent} 条消息在等它`:''}。要怎么处理？`;
   return{options,question};
 }
-                                                                              
+
 function existingOption(candidates,prefix='现有窗口'){
   if(candidates.length===1){const only=candidates[0],previous=only.former_partner&&only.owner==='nxbridge';return{label:`${previous?'之前的后台 Codex':prefix}「${only.label??only.name}」`,description:previous?'接回它原来的会话，保留之前的上下文'+(only.description?' · '+only.description:''):only.description??'状态未知',action:'choose',key:only.key};}
   return{label:`${prefix}（${candidates.length} 个）`,description:'接下来 Claude 会在对话里问你选哪个',action:'chat',candidates};
 }
-                                      
-const codeHint=(selection,prefix='也可以在')=>selection.pairing_code?`${prefix}要配对的那个 Codex 窗口里输入 nxbridge pair ${selection.pairing_code}（${Math.max(1,Math.ceil((selection.expires_at-Date.now())/60000))} 分钟内有效）。`:'';
+
+const codeHint=(selection,prefix='也可以在')=>selection.pairing_code?`${prefix}要配对的那个 Codex 窗口里输入 nxbridge pair ${selection.pairing_code}（${validMinutes(selection.expires_at)<1?'1 分钟内过期':validMinutes(selection.expires_at)+' 分钟内有效'}）。`:'';
 export const noPairOptionsText=result=>'没有可选的 Codex 搭档：现在没有可以配对的 Codex 窗口，当前配置也禁止新建后台搭档。'+(codeHint(result,'请在')||'打开要配对的 Codex 窗口后，再运行 /nxbridge pair。');
 const noPairOptionsModel=result=>'no selectable Codex partner: no eligible window, and the current configuration disables creating a background partner; '+(result.pairing_code?'tell user to type nxbridge pair '+result.pairing_code+' in the target Codex window':'tell user to open the target Codex window and run /nxbridge pair again');
 const STATE_TEXT={ready:'空闲',busy:'忙碌',needsHuman:'等待人工处理',paused:'已暂停',offline:'离线',starting:'启动中'};
@@ -97,8 +103,8 @@ function windowOptions(selection){
     :live.length?`这个项目里有 ${live.length} 个还没配对的 Codex 窗口，要怎么配对？`:'要怎么配对 Codex？';
   return{options,question:question+codeHint(selection)};
 }
-                                                          
-                                                   
+
+
 async function resolveSelection($,selection,context){
   if(selection?.status!=='selection_required')return selection;
   return call($,'selection-resolve',{selection_id:selection.selection_id,context});
@@ -113,7 +119,7 @@ export async function choosePartner($,initial,interactive,inTurn=true,resolve=tr
       if(attempt>0&&resolve){selection=await resolveSelection($,selection,context);if(selection.status!=='selection_required')return selection;}
       const {options,question}=selection.reason==='pair_lost'?lostOptions(selection):selection.reason==='hosting'?hostingOptions(selection):windowOptions(selection);
       if(!options.length)return await call($,'selection-commit',{selection_id:id,action:'cancel',context});
-                                                       
+
       if(options.length===1&&options[0].action==='cancel'){
         const result={status:'no_pair_options'};
         if(selection.pairing_code&&selection.expires_at>Date.now())return{...result,pairing_code:selection.pairing_code,expires_at:selection.expires_at};
@@ -126,7 +132,7 @@ export async function choosePartner($,initial,interactive,inTurn=true,resolve=tr
       const current=await call($,'selection-get',{selection_id:id,context});
       if(current.status==='paired')return current;
       const picked=options.find(option=>option.label===answer),action=picked?.action??'cancel';
-                                                
+
       if(action==='chat')return{status:'pick_in_chat',selection_id:id,expires_at:selection.expires_at,pairing_code:selection.pairing_code,candidates:picked.candidates};
       try{return await call($,'selection-commit',{selection_id:id,...(action==='choose'?{key:picked.key}:{}),action,context});}
       catch(error){
@@ -137,13 +143,13 @@ export async function choosePartner($,initial,interactive,inTurn=true,resolve=tr
     }
   }finally{if(waitingForChoice)try{await call($,'state',{state:'busy',context});}catch{}}
 }
-                                                            
+
 async function changePartner($,inTurn){
   const selection=await call($,'pair-code');
   if(selection.status!=='selection_required')return selection;
   return choosePartner($,selection,true,inTurn,false);
 }
-                                    
+
 function humanResult(result){
   if(result.status==='pick_in_chat')return `有 ${result.candidates.length} 个可选的 Codex 搭档：`+result.candidates.map((c,i)=>`${i+1}. ${c.former_partner&&c.owner==='nxbridge'?'之前的后台 ':''}${c.label??c.name}（${c.description??'状态未知'}）`).join('；')+`。直接告诉 Claude 要配哪个${result.pairing_code?`，或在那个 Codex 窗口里输入 nxbridge pair ${result.pairing_code}`:''}。`;
   if(result.status==='no_pair_options')return noPairOptionsText(result);
@@ -160,6 +166,7 @@ export async function pairingCommand($,e){
   if(!match)return{text:'用法：/nxbridge pair，或 /nxbridge pair 四位配对码。'};
   if(match[1]){
     const result=await call($,'pair-code-commit',{code:match[1],origin:'composer',agentId:e.agentId});
+    if(result?.disabled===true)return{text:OFF_TEXT};
     return{text:`已与 Codex 窗口「${result.requester_name}」配对。`+(result.message_id?'对方的消息已送出。':'')+(pairPermission(result.permission_guidance)?pairPermission(result.permission_guidance).user+'。':'')};
   }
   try{return{text:humanResult(await changePartner($,false))};}

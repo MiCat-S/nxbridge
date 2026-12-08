@@ -9,6 +9,7 @@ import {BridgeError} from '../shared/errors.js';
 import {type Endpoint,type Peer} from '../types.js';
 import { runtimeFor, saveManagedRuntime } from '../hosts/managed-runtimes.js';
 import { RpcClient } from '../ipc/rpc.js';
+import {CodexNativeRpc} from '../hosts/codex/codex-native-rpc.js';
 import { managedMarker } from '../install/installation.js';
 import { processIdentity } from '../process/process.js';
 import { once } from 'node:events';
@@ -32,7 +33,7 @@ test('冷恢复的关闭证据来自实际 WebSocket 结束事件',async t=>{
   const endpoint='ws://127.0.0.1:'+(server.address() as {port:number}).port;
   const rpc=await connectAppServer(endpoint,DEFAULT_CONFIG,undefined,home,{readOnly:true});
   const websocket=[...server.clients][0]!,remoteClosed=once(websocket,'close');
-                           
+
   rpc.disconnected();assert.equal(rpc.closed,true);assert.equal(websocket.readyState,websocket.OPEN);
   assert.equal(await (adapter as any).closeColdResumeTransport(rpc),true);
   await remoteClosed;
@@ -79,36 +80,49 @@ test('冷恢复只从已退出的协调器代次或正常启动兼容的旧记�
   await assert.rejects(plan(started),{code:'owned_subscription_waiting'});
 });
 
-for(const outcome of ['无关闭证据','重试成功','两次失败'] as const)test('托管迁移冷恢复按代次保留关闭证据与尝试次数：'+outcome,async t=>{
+for(const outcome of ['无关闭证据','重试成功','命名权限重试成功','两次失败','封存未提交','背压未提交'] as const)test('托管迁移冷恢复按代次保留关闭证据与尝试次数：'+outcome,async t=>{
   const home=temporary(t),store=new Store(':memory:'),adapter=new CodexAdapter(DEFAULT_CONFIG,home);
   t.after(()=>{adapter.close();store.close();});
   const original=store.register(registration('codex','migration-root'));store.updatePeer(original.id,{owner:'nxbridge'});
   const peer=store.peer(original.id),endpoint=store.endpoint(peer.id)!,id=peer.sessionId!,file=path.join(home,'migration.jsonl');
   endpoint.nativeSession={transcriptPath:file};
-  const settings={model:'fixture',reasoning_effort:'high',service_tier:'default',approval_policy:'never',approvals_reviewer:'user',permission_profile:{type:'disabled'}};
+  const named=outcome==='命名权限重试成功',active=named?{id:'migration_profile'}:undefined;
+  const settings={model:'fixture',reasoning_effort:'high',service_tier:'default',approval_policy:'never',approvals_reviewer:'user',
+    permission_profile:named?{type:'managed',file_system:{type:'restricted',entries:[{path:{type:'special',value:{kind:'root'}},access:'read'}]},network:'restricted'}:{type:'disabled'},
+    ...(active?{active_permission_profile:active}:{}),collaboration_mode:{mode:'default',settings:{model:'fixture',reasoning_effort:'high',developer_instructions:null}}};
+  const materialized={...settings,collaboration_mode:{...settings.collaboration_mode,settings:{...settings.collaboration_mode.settings,developer_instructions:'原生 Default 模式的默认指令'}}};
   writeFileSync(file,[{type:'session_meta',payload:{id}},{type:'turn_context',payload:settings}].map(row=>JSON.stringify(row)+'\n').join(''),'utf8');
   const runtime={id:randomUUID(),peerId:peer.id,sessionId:id,owner:managedMarker(home),kind:'owned' as const,state:'ready' as const,endpoint:endpoint.address,pid:1,procStart:'native-1',createdAt:1};
   saveManagedRuntime(home,runtime);
   const client=(state:'timeout'|'loaded'|'success')=>{
-    const sent:string[]=[];let wireOpen=true,lateReply!:()=>boolean;
-    const rpc=new RpcClient(message=>{sent.push(message.method!);queueMicrotask(()=>{
+    const sent:string[]=[];let wireOpen=true,blocked=false,lateReply!:()=>boolean;
+    let rpc:RpcClient;
+    const send=(message:Parameters<ConstructorParameters<typeof RpcClient>[0]>[0])=>{sent.push(message.method!);queueMicrotask(()=>{
       if(message.method==='thread/loaded/list')rpc.receive({id:message.id,result:{data:state==='loaded'?[id]:[]}});
       else if(message.method==='thread/resume'){
         assert.equal(message.params.threadId,id);assert.equal(message.params.model,settings.model);assert.equal(message.params.serviceTier,'default');
-        const reply=()=>{const subscribed=wireOpen;rpc.receive({id:message.id,result:{thread:{id,path:file,status:{type:'idle'}},model:settings.model,reasoningEffort:'high',serviceTier:'default',approvalPolicy:'never',approvalsReviewer:'user'}});return subscribed;};
+        const reply=()=>{const subscribed=wireOpen;rpc.receive({id:message.id,result:{thread:{id,path:file,status:{type:'idle'}},model:settings.model,reasoningEffort:'high',serviceTier:'default',approvalPolicy:'never',approvalsReviewer:'user',...(active?{activePermissionProfile:active}:{})}});return subscribed;};
         if(state==='success')reply();else lateReply=reply;
       }else if(message.method==='thread/settings/update'){
-        appendFileSync(file,JSON.stringify({type:'event_msg',payload:{type:'thread_settings_applied',thread_id:id,thread_settings:settings}})+'\n','utf8');
+        appendFileSync(file,JSON.stringify({type:'event_msg',payload:{type:'thread_settings_applied',thread_id:id,thread_settings:materialized}})+'\n','utf8');
         rpc.receive({id:message.id,result:{}});
       }else assert.fail('恢复核验不应发送输入：'+message.method);
-    });},()=>{wireOpen=false;});
+    });};
+    rpc=outcome.endsWith('未提交')?new CodexNativeRpc(send,()=>{wireOpen=false;},'test://cold-prepare',undefined,()=>{if(blocked)throw new BridgeError('rpc_backpressure','测试写队列已满');}):new RpcClient(send,()=>{wireOpen=false;});
     t.after(()=>rpc.close());
     const request=rpc.request.bind(rpc);
-    t.mock.method(rpc,'request',(method:string,params?:unknown,options?:Parameters<typeof rpc.request>[2])=>request(method,params,method==='thread/resume'?{...options,timeout:20}:options));
+    t.mock.method(rpc,'request',(method:string,params?:unknown,options?:Parameters<typeof rpc.request>[2])=>{
+      if(method==='thread/resume'){if(outcome==='封存未提交')(rpc as CodexNativeRpc).seal();if(outcome==='背压未提交')blocked=true;}
+      return request(method,params,method==='thread/resume'?{...options,timeout:20}:options);
+    });
     return{rpc,sent,late:()=>lateReply()};
   };
   const acquire=(host:CodexAdapter,rpc:RpcClient)=>(host as any).acquireMigrationRoot(rpc,runtime,peer,endpoint,(stage?:'prepare')=>assert.equal(stage,'prepare'));
   const proof=(host:CodexAdapter)=>t.mock.method(host as any,'closeColdResumeTransport',async(rpc:RpcClient,onClosed:()=>void)=>{rpc.close();onClosed();return true;});
+  if(outcome.endsWith('未提交')){
+    const first=client('success');await assert.rejects(acquire(adapter,first.rpc),{code:outcome==='封存未提交'?'handoff_sealed':'rpc_backpressure',uncertain:false,phase:'prepare'});
+    assert.deepEqual(first.sent,['thread/loaded/list']);assert.equal(runtimeFor(home,{id:runtime.id})!.value.coldResumeUnconfirmed,undefined);assert.equal(first.rpc.closed,false);return;
+  }
   if(outcome!=='无关闭证据')proof(adapter);
   const first=client('timeout');
   await assert.rejects(acquire(adapter,first.rpc),{code:'timeout'});
@@ -124,10 +138,13 @@ for(const outcome of ['无关闭证据','重试成功','两次失败'] as const)
   proof(restarted);
   const loaded=client('loaded');await assert.rejects(acquire(restarted,loaded.rpc),{code:'owned_subscription_waiting'});
   assert.deepEqual(loaded.sent,['thread/loaded/list']);assert.equal(pending()?.attempts,1);
-  const second=client(outcome==='重试成功'?'success':'timeout');
-  if(outcome==='重试成功'){
-    await acquire(restarted,second.rpc);
+  const success=outcome.endsWith('重试成功'),second=client(success?'success':'timeout');
+  if(success){
+    const restored=await acquire(restarted,second.rpc);
     assert.deepEqual(second.sent,['thread/loaded/list','thread/resume','thread/settings/update']);assert.equal(pending(),undefined);
+    assert.deepEqual(restored.settings.collaborationMode,materialized.collaboration_mode);
+    assert.deepEqual(restored.settings.permissionProfile,settings.permission_profile);
+    if(named){assert.equal(restored.live.activePermissionProfile.id,active!.id);assert.ok(restored.livePermissionConfig['permissions.'+active!.id]);}
   }else{
     await assert.rejects(acquire(restarted,second.rpc),{code:'owned_subscription_waiting'});
     assert.deepEqual(second.sent,['thread/loaded/list','thread/resume']);assert.equal(pending()?.attempts,2);assert.equal(second.late(),false);

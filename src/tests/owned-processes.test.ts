@@ -1,4 +1,3 @@
-import { copyNodeBinary } from './support/node-binary.js';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -10,14 +9,14 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import net from 'node:net';
-import { temporaryDirectory } from './support/temporary.js';
+import { readOnlyNodeFixture, temporaryDirectory } from './support/temporary.js';
 import { processIdentity } from '../process/process.js';
 import { ownedProcessState, stopOwnedProcess } from '../process/process-stop.js';
 import { ownedProcesses, processRegistryDirectory, processRegistryRoot, recordOwnedProcess, releaseOwnedProcess, rememberOwnedChild, transferOwnedPeerToUser, recordSpawnedProcess, ownedRecordState, forgetOwnedProcess, declareOwnedNative, ownedRecordPredatesBoot, ownedContainerComplete, ownedContainerRetirementReady, completeOwnedContainer, retireDeadOwnedProcess } from '../process/owned-processes.js';
 import { spawnPosixSupervisor } from '../process/posix/posix-supervisor.js';
 import { uptime } from 'node:os';
 import { Store } from '../storage/store.js';
-import { pruneProcessOwnership, releaseOwnedOffline } from '../process/process-cleanup.js';
+import { pruneProcessOwnership, releaseOwnedOfflineStatus } from '../process/process-cleanup.js';
 import { migrateLegacyOwnership } from '../process/legacy-owned.js';
 import {atomicJson} from '../shared/files.js';
 import { managedMarker } from '../install/installation.js';
@@ -44,7 +43,7 @@ test('持久归属副本在 home 删除后仍能核验并释放本次启动进�
   assert.equal(ownedProcesses(home).records[0]?.identity.startedAt,identity.startedAt);
   await releaseOwnedProcess(record);assert.equal(await ownedProcessState(identity),'dead');
   assert.equal(ownedProcesses(home).records.length,0);
-                                     
+
   await closed;assert.notEqual(child.exitCode===null&&child.signalCode===null,true);
 });
 
@@ -111,6 +110,20 @@ test('其他入口撤销归属后，旧快照没有停止权限，也不伪造�
   assert.equal(await ownedProcessState(identity),'alive');assert.equal(ownedContainerComplete(record),false);
 });
 
+test('停止前记录消失时，仅原进程已退出才视为回收完成',async t=>{
+  const {home,identity,parent,closed}=await scope(t),input={role:'proxy' as const,identity,parent,proof:{kind:'spawn' as const}};
+  const revoked=await recordOwnedProcess(home,input);
+  await assert.rejects(releaseOwnedProcess(revoked,()=>forgetOwnedProcess(revoked,'authority-revoked')),{code:'process_record_changed'});
+  assert.equal(await ownedProcessState(identity),'alive');
+
+  const retiring=await recordOwnedProcess(home,input);
+  await stopOwnedProcess(identity);await closed;
+
+  await releaseOwnedProcess(retiring,()=>forgetOwnedProcess(retiring,'child-exited'));
+  assert.equal(await ownedProcessState(identity),'dead');
+  assert.deepEqual(ownedProcesses(home).records,[]);
+});
+
 test('Windows 停止持有器前记录已退休则正常结束，变更或转交则保留持有器',{skip:process.platform!=='win32'},async t=>{
   const {home,identity}=await scope(t),holder={pid:identity.pid,startedAt:identity.startedAt};
   for(const change of ['退休','替换','转交'] as const){
@@ -119,7 +132,7 @@ test('Windows 停止持有器前记录已退休则正常结束，变更或转交
     const pending=retireDeadOwnedProcess(record,'dead-generation',()=>{
       assert.ok(ownedProcesses(home).records.some(value=>value.id===record.id));
     });
-                                  
+
     if(change==='退休'){
       forgetOwnedProcess(record);
       await pending;
@@ -165,7 +178,7 @@ test('当前调用进程不可被释放；没有启动父链的进程不能登�
 test('broker 不在线时只释放持久证明中的进程，清除空的外部归属目录',async t=>{
   const {home,identity,parent}=await scope(t);
   await recordOwnedProcess(home,{role:'host-control',identity,parent,proof:{kind:'spawn'}});
-  assert.deepEqual(await releaseOwnedOffline(home,DEFAULT_CONFIG),[]);
+  assert.deepEqual((await releaseOwnedOfflineStatus(home,DEFAULT_CONFIG)).notes,[]);
   assert.equal(await ownedProcessState(identity),'dead');
   const cleanup=await pruneProcessOwnership(home,true);assert.deepEqual(cleanup.notes,[]);assert.equal(cleanup.removed,true);assert.equal(existsSync(cleanup.directory),false);
 });
@@ -173,7 +186,7 @@ test('broker 不在线时只释放持久证明中的进程，清除空的外部�
 test('离线卸载同样释放已有启动证明的隔离 supervisor',async t=>{
   const {home,identity,parent}=await scope(t);
   await recordOwnedProcess(home,{role:'test-daemon',identity,parent,proof:{kind:'spawn'}});
-  assert.deepEqual(await releaseOwnedOffline(home,DEFAULT_CONFIG),[]);
+  assert.deepEqual((await releaseOwnedOfflineStatus(home,DEFAULT_CONFIG)).notes,[]);
   assert.equal(await ownedProcessState(identity),'dead');assert.equal(ownedProcesses(home).records.length,0);
 });
 
@@ -194,14 +207,14 @@ test('主账本无法打开时仍核验外部归属并释放自有进程，保�
   await recordOwnedProcess(home,{role:'host-control',identity,parent,proof:{kind:'spawn'}});
   const database=path.join(home,'nxbridge.db');rmSync(database);mkdirSync(database);
   const proof=ownedProcesses(home);assert.equal(proof.records.length,1);assert.deepEqual(proof.notes,[]);
-  const notes=await releaseOwnedOffline(home,DEFAULT_CONFIG);
+  const notes=(await releaseOwnedOfflineStatus(home,DEFAULT_CONFIG)).notes;
   assert.equal(await ownedProcessState(identity),'dead');assert.ok(existsSync(database));assert.match(notes.join('；'),/账本无法读取/);
 });
 
 for(const selector of ['--session-id','--resume'])test('Windows 旧 Claude 端点的同代专属 PTY 父链一并迁移，首次释放不遗留宿主：'+selector,{skip:process.platform!=='win32',timeout:30000},async t=>{
-                                                       
+
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),configHome=path.join(temp.directory,'claude-home'),official=path.join(temp.directory,process.platform==='win32'?'claude.exe':'claude'),sessionId=randomUUID();
-  mkdirSync(home);copyNodeBinary(official);
+  mkdirSync(home);readOnlyNodeFixture(official);
   const store=new Store(path.join(home,'nxbridge.db')),adapter=new ClaudeAdapter({...DEFAULT_CONFIG,claudeHome:configHome},home);
   const launcher=spawn(official,['-e',"const{spawn}=require('node:child_process');const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',windowsHide:true});console.log(c.pid);setInterval(()=>{},1000);",'--','--bg-pty-host',selector,sessionId],{stdio:['ignore','pipe','pipe'],windowsHide:true}),closed=once(launcher,'close');
   let native:Awaited<ReturnType<typeof processIdentity>>|undefined,parent:Awaited<ReturnType<typeof processIdentity>>|undefined;

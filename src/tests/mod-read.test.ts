@@ -20,6 +20,7 @@ import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {type Actor} from '../types.js';
 import { ForegroundHealth } from '../broker/health/foreground-health.js';
 import type http from 'node:http';
+import {claudeChildFile} from '../hosts/claude/claude-child.js';
 
 async function window(home:string,configHome:string,pid:number){
   mkdirSync(path.join(configHome,'sessions'),{recursive:true});
@@ -127,7 +128,7 @@ test('Stop 建议的总截止时间涵盖凭据准备；准备晚到后不会再
   let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;}),calls:{operation:string;timeout?:number}[]=[];
   const sdk={session:{id:async()=>'deadline-session',cwd:async()=>'/project'},env:{get:async()=>undefined},plugin:{root:'/plugin'},
     clock:{sleep:(ms:number,options:{signal:AbortSignal})=>sleep(ms,undefined,options)},process:{run:async(args:string[],options:any)=>{
-      const input=JSON.parse(args.at(-1)!);calls.push({operation:input.operation,timeout:options?.timeoutMs});
+      const input=JSON.parse(options?.stdin??args.at(-1)!);calls.push({operation:input.operation,timeout:options?.timeoutMs});
       if(input.operation==='control-open')await gate;
       return{exitCode:0,stdout:JSON.stringify({credential:{id:'a'.repeat(64),secret:'b'.repeat(64)}})};
     }}};
@@ -143,12 +144,12 @@ test('Stop 已报告超时后即使墙钟仍在截止前，迟到凭据也不能
   let entered!:()=>void,release!:()=>void,expire!:()=>void;
   const started=new Promise<void>(resolve=>entered=resolve),credentials=new Promise<void>(resolve=>release=resolve),timer=new Promise<void>(resolve=>expire=resolve),calls:string[]=[];
   const sdk={session:{id:async()=>'cancelled-stop',cwd:async()=>'/project'},env:{get:async()=>undefined},plugin:{root:'/plugin'},
-    clock:{sleep:()=>timer},process:{run:async(args:string[])=>{
-      const operation=JSON.parse(args.at(-1)!).operation;calls.push(operation);
+    clock:{sleep:()=>timer},process:{run:async(args:string[],options:any)=>{
+      const operation=JSON.parse(options?.stdin??args.at(-1)!).operation;calls.push(operation);
       if(operation==='control-open'){entered();await credentials;}
       return{exitCode:0,stdout:JSON.stringify({credential:{id:'a'.repeat(64),secret:'b'.repeat(64)}})};
     }}};
-                                          
+
   const pending=native.call(sdk,'turn-stop-check',{turn_id:'turn',stop_hook_active:false,deadline_at:Date.now()+60000});
   await started;expire();await assert.rejects(pending,/deadline/);release();await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(calls,['control-open']);
@@ -166,7 +167,7 @@ test('去重与事务合并保持同序列状态和通知等价，每次响应�
       const a=await window(home,configHome,104),c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'isolated',epoch:'native',pid:104,procStart:a.record.procStart,configHome,questionSupport:true}})),x=store.register(registration('codex','partner',{cwd:configHome}));store.pair(c.id,x.id);
       const binding=store.bindings.current(c.id)!,actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}},transport=await broker.dispatch('mod.read.open',{actor,credential:a.credential}) as ModReadTransport;
       if(legacy){
-                                             
+
         const current=(broker.pairAnomalies as any).currentEvidence.bind(broker.pairAnomalies),integration=broker.pairAnomalies.integration.bind(broker.pairAnomalies);
         broker.pairAnomalies.evidence=peer=>{const value=current(peer);store.setSetting('integration:'+peer.id,value);return value;};
         broker.pairAnomalies.integration=(peer,input)=>{broker.pairAnomalies.evidence(peer);integration(peer,input);};
@@ -177,7 +178,7 @@ test('去重与事务合并保持同序列状态和通知等价，每次响应�
         t.mock.timers.tick(1000);const now=Date.now(),nativeHealth={turnId:state==='failed'?'second':'first',state,lastProgressAt:now,lastEventAt:now,observedProgressAt:now,tools:state==='waitingTool'||state==='needsHuman'?['tool']:[],...(state==='ready'?{completion:'completed'}:{}),...(state==='failed'?{completion:'failed',error:'原生诊断'}:{})};
         const status=await (await send(transport,request(transport,'status',{nativeHealth}))).json() as any;
         if(status.partner?.hosting)status.partner.hosting={...status.partner.hosting,pair_id:'pair',member_id:'partner',cwd:'project'};
-        outputs.push({...status,self:{...status.self,id:'self'}});
+        outputs.push({...status,self:{...status.self,id:'self'},...(status.partner?{partner:{...status.partner,id:'partner'}}:{})});
         outputs.push(await (await send(transport,request(transport,'monitor',{nativeHealth}))).json());
         assert.deepEqual(store.endpoint(c.id)?.nativeHealth,{...nativeHealth,source:'native-mod'},'HTTP 返回前原值已经落盘');
         snapshots.push(store.endpoint(c.id)?.nativeHealth);
@@ -223,35 +224,41 @@ test('Mod HTTP 能力隔离窗口与上下文，只接受本机 bearer 读取信
   assert.deepEqual(calls,['status','monitor','status','monitor','status']);
 });
 
-test('Mod 原生读取保留慢请求槽位、独立回退及迟到上下文围栏',async t=>{
+test('Mod 原生读取保留慢请求槽位：同类读取共用在途结果，不同类独立，迟到上下文围栏放弃通道',async t=>{
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),configHome=path.join(temp.directory,'claude');await ensureHome(home);
-  let release!:()=>void,entered!:()=>void,current=true;
-  const started=new Promise<void>(resolve=>entered=resolve),pending=new Promise<void>(resolve=>release=resolve);
-  const server=new ModReadServer(home,async(_actor,operation)=>{if(operation==='status'){entered();await pending;}return{operation,notices:[]};});
-  t.after(async()=>{release();await server.close();await temp.cleanup();});
+  const gates:(()=>void)[]=[];let entered!:()=>void,current=true;
+  const waiting=()=>new Promise<void>(resolve=>entered=resolve);
+  const server=new ModReadServer(home,async(_actor,operation)=>{if(operation==='status'){await new Promise<void>(resolve=>{gates.push(resolve);entered();});}return{operation,notices:[]};});
+  t.after(async()=>{for(const gate of gates)gate();await server.close();await temp.cleanup();});
   const a=await window(home,configHome,103),transport=await server.open(a.receipt,a.actor,'endpoint-103'),context={sessionId:a.actor.sessionId,binding:a.actor.binding};
   const native=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-read.js')).href);
   let starts=0;
   const sdk={env:{get:async()=>undefined},clock:{now:async()=>Date.now(),sleep:(ms:number,options:{signal:AbortSignal})=>sleep(ms,undefined,options)},http:{fetch:async(url:string,options:RequestInit)=>{starts++;const result=await fetch(url,options);return{status:result.status,headers:Object.fromEntries(result.headers),text:await result.text()};}}};
   await native.prepareRead(sdk,context,async()=>({credential:a.credential}));native.attachRead(context,transport);
-  const slow=native.smallRead(sdk,context,'status',async()=>current);await started;
-  assert.deepEqual(await native.smallRead(sdk,context,'status',async()=>current),{handled:true});assert.equal(starts,1);
+  let started=waiting();const slow=native.smallRead(sdk,context,'status',async()=>current);await started;
+
+  const shared=native.smallRead(sdk,context,'status',async()=>current);
   assert.equal((await native.smallRead(sdk,context,'monitor',async()=>current)).value.operation,'monitor');assert.equal(starts,2);
-  current=false;release();assert.deepEqual(await slow,{handled:false});
-  assert.equal((await native.smallRead(sdk,context,'status',async()=>current)).handled,false);assert.equal(starts,2);
+  gates.shift()!();const [first,second]=await Promise.all([slow,shared]);
+  assert.equal(first.value.operation,'status');assert.deepEqual(second,first);assert.notEqual(second.value,first.value,'共用结果各自一份，调用方修改互不影响');assert.equal(starts,2);
+  started=waiting();const late=native.smallRead(sdk,context,'status',async()=>current);await started;
+  current=false;gates.shift()!();assert.deepEqual(await late,{handled:false});
+  assert.equal((await native.smallRead(sdk,context,'status',async()=>current)).handled,false);assert.equal(starts,3);
 });
 
 test('Mod 快速读取挂起超过 5 秒时放弃通道改走进程路径，协调器不应答也不会一直读不到监测',async t=>{
-  let expire!:()=>void,release!:(value:unknown)=>void;const stalled=new Promise<unknown>(resolve=>release=resolve);
+  let release!:(value:unknown)=>void;const stalled=new Promise<unknown>(resolve=>release=resolve),expires:(()=>void)[]=[];
   t.after(()=>release({status:200,text:'{"notices":[]}'}));
   const context={sessionId:'stalled',binding:{key:'window',epoch:'epoch'}},transport={url:'http://127.0.0.1:1/mod-read',id:'a'.repeat(64),secret:'b'.repeat(64),bindingEpoch:'epoch'};
   const native=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-read.js')).href);
   let now=Date.now(),starts=0;
-  const sdk={env:{get:async()=>undefined},clock:{now:async()=>now,sleep:async()=>new Promise<void>(resolve=>expire=resolve)},http:{fetch:async()=>{starts++;return stalled;}}};
+  const sdk={env:{get:async()=>undefined},clock:{now:async()=>now,sleep:async()=>new Promise<void>(resolve=>expires.push(resolve))},http:{fetch:async()=>{starts++;return stalled;}}};
   await native.prepareRead(sdk,context,async()=>({credential:{id:'c'.repeat(64),secret:'d'.repeat(64)}}));native.attachRead(context,transport);
-  const first=native.smallRead(sdk,context,'monitor',async()=>true);while(!expire)await sleep(0);
-  now+=4000;assert.deepEqual(await native.smallRead(sdk,context,'monitor',async()=>true),{handled:true});
-  now+=2000;expire();assert.deepEqual(await first,{handled:false});
+  const first=native.smallRead(sdk,context,'monitor',async()=>true);while(!expires.length)await sleep(0);
+
+  now+=4000;const second=native.smallRead(sdk,context,'monitor',async()=>true);while(expires.length<2)await sleep(0);
+  now+=2000;expires[0]!();assert.deepEqual(await first,{handled:false});
+  expires[1]!();assert.deepEqual(await second,{handled:false});
   assert.deepEqual(await native.smallRead(sdk,context,'monitor',async()=>true),{handled:false});assert.equal(starts,1);
 });
 
@@ -332,4 +339,63 @@ test('Mod 响应按 UTF-8 字节限额，边界可读且超限后安静回退',a
     else{assert.deepEqual(result,{handled:false});assert.deepEqual(await native.smallRead(sdk,context,'status',async()=>true),{handled:false});}
     assert.equal(requests,1);assert.deepEqual(context,{sessionId:'original',binding:{key:'window',epoch:'epoch'}});
   }
+});
+
+test('Mod 快速读取与完整 status 的成员事实同源，状态栏读取的字段两条路径一致',async t=>{
+  const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),configHome=path.join(temp.directory,'claude');await ensureHome(home);
+  const store=new Store(path.join(home,'nxbridge.db')),codex=new FakeAdapter(),claude=new FakeAdapter(),broker=new Broker(store,DEFAULT_CONFIG,{codex,claude} as unknown as Adapters,home);
+  t.after(async()=>{await broker.stop();store.close();await temp.cleanup();});
+  const a=await window(home,configHome,105);
+  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'isolated-inbox',epoch:'endpoint-105',pid:105,procStart:a.record.procStart,configHome,questionSupport:true}}));
+  const x=store.register(registration('codex','other',{cwd:configHome})),pair=store.pair(c.id,x.id),binding=store.bindings.current(c.id)!;
+  const actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
+  store.setSetting('codexRecycleUserLine:'+c.id,{pairId:pair.id,incidentId:'stuck-1',line:'卡住会话的处理结果'});
+  const transport=await broker.dispatch('mod.read.open',{actor,credential:a.credential}) as ModReadTransport;
+
+  const fast=await (await send(transport,request(transport,'status'))).json() as any,full=JSON.parse(JSON.stringify(broker.status(actor)));
+
+  for(const role of ['self','partner'])for(const field of ['state','enabled','owner','hosting','delivery_wait','delivery_mode','context_state','claude_auto_mode','recovery','partner_profile','permission_change','completion_guard'])
+    assert.deepEqual(fast[role][field],full[role][field],role+'.'+field);
+  assert.ok(fast.partner.partner_profile&&fast.self.enabled===true&&full.partner.enabled===true);
+  assert.equal(full.partner.partner_profile.permission_change,undefined,'权限改动放在成员顶层，与读取方一致');
+  assert.deepEqual(fast.stuck_session_result,{id:'stuck-1',line:'卡住会话的处理结果'});assert.deepEqual(full.stuck_session_result,fast.stuck_session_result);
+  assert.ok(Buffer.byteLength(JSON.stringify(fast))<32*1024);
+});
+
+test('一份托管记录无法核验时全局状态和 Mod 只标记该成员未知，其他成员继续可读',async t=>{
+  const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),configHome=path.join(temp.directory,'claude');await ensureHome(home);
+  const store=new Store(path.join(home,'nxbridge.db')),codex=new FakeAdapter(),claude=new FakeAdapter(),broker=new Broker(store,DEFAULT_CONFIG,{codex,claude} as unknown as Adapters,home);
+  t.after(async()=>{await broker.stop();store.close();await temp.cleanup();});
+  const a=await window(home,configHome,106);
+  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'isolated-inbox',epoch:'endpoint-106',pid:106,procStart:a.record.procStart,configHome,questionSupport:true}}));
+  const x=store.register(registration('codex','other',{cwd:configHome}));store.pair(c.id,x.id);
+  const binding=store.bindings.current(c.id)!,actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
+  const transport=await broker.dispatch('mod.read.open',{actor,credential:a.credential}) as ModReadTransport;
+  writeFileSync(claudeChildFile(home,c.id),'{"private":"不能进入状态的原始内容','utf8');
+  const global=broker.status() as any,unavailable=global.peers.find((peer:any)=>peer.id===c.id),available=global.peers.find((peer:any)=>peer.id===x.id);
+  assert.equal(unavailable.state,'unknown');assert.equal(unavailable.diagnosticUnavailable,true);assert.equal(available.state,x.state);assert.equal(available.diagnosticUnavailable,undefined);
+  const response=await send(transport,request(transport,'status'));assert.equal(response.status,200);
+  const fast=await response.json() as any,full=broker.status(actor) as any;
+  for(const view of [fast,full]){assert.equal(view.self.state,'unknown');assert.equal(view.self.diagnosticUnavailable,true);assert.equal(view.partner.state,x.state);assert.equal(view.partner.diagnosticUnavailable,undefined);}
+  assert.equal(store.peer(c.id).state,c.state,'诊断未知不能改写已存成员状态');
+  assert.equal(JSON.stringify({global,fast,full}).includes('不能进入状态的原始内容'),false);
+  assert.ok(store.events(0,1000).some(event=>event.type==='pump.failed'&&(event.data as {stage:string}).stage==='member_facts:'+c.id));
+});
+
+test('Mod 本人输入票据：并发重开只换一次，换密钥即撤旧读取通道，读取通道打开时记下绑定代次，时钟回拨不放大等待',async t=>{
+  const read=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-read.js')).href);
+  t.mock.timers.enable({apis:['Date'],now:1_000_000});
+  const sdk={env:{get:async()=>undefined}};let opens=0,release!:()=>void;
+  const gate=new Promise<void>(resolve=>release=resolve);
+  const open=async()=>{opens++;if(opens===2)await gate;return{credential:{id:'a'.repeat(64),secret:String(opens).repeat(64)},composer:true};};
+  const context={sessionId:'renew',binding:{key:'key',epoch:'E1'}};
+  await read.prepareRead(sdk,context,open);assert.equal(opens,1);
+  const transport={url:'http://127.0.0.1:1/mod-read',id:'b'.repeat(64),secret:'c'.repeat(64),bindingEpoch:'E1'};
+  read.attachRead(context,transport);
+  const state=await read.prepareRead(sdk,context,open);assert.equal(state.composerEpoch,'E1','打开读取通道时记下后台钉住的绑定代次');
+
+  const first=read.prepareRead(sdk,context,open,{renew:true,force:true}),second=read.prepareRead(sdk,context,open,{renew:true,force:true});
+  await new Promise(resolve=>setImmediate(resolve));release();await Promise.all([first,second]);
+  assert.equal(opens,2,'并发重开共用同一次重开');
+  assert.equal(state.credential.secret,'2'.repeat(64));assert.equal(state.transport,undefined,'同一编号换了密钥也算新票据，旧读取通道作废');
 });

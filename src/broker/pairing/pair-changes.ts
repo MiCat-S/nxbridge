@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Store } from '../../storage/store.js';
-import type { Actor, Pair, Peer } from '../../types.js';
+import { pairMemberIds, partnerOf, type Actor, type Pair, type Peer } from '../../types.js';
 import type {HealthStorage,RuntimeNotice} from '../health/contracts.js';
 import type {T3PairCompletion} from './t3-auto-unpair.js';
 
@@ -10,7 +10,7 @@ export interface PairChange extends RuntimeNotice {
 }
 export const pairChangeKey=(id:string)=>'pairChange:'+id;
 
-                                       
+
 export function settleChangedPair(store:Store,pair:Pair,initiator?:string,completion?:T3PairCompletion):{cancelled_message_ids:string[];uncertain_message_ids:string[]}{
   const cancelled=new Map<string,string[]>(),uncertain=new Map<string,string[]>();
   for(const message of store.messagesFor(pair.id)){
@@ -19,9 +19,9 @@ export function settleChangedPair(store:Store,pair:Pair,initiator?:string,comple
     if(safe)store.transition(message.id,'expired','partner_changed: 搭档已改变，此消息未投递；没有自动转发给新搭档。');
     else if(message.state==='sending')store.transition(message.id,'unknown','partner_changed: 旧搭档可能已收到，必须核对原生历史，不得自动重发。');
   }
-  for(const id of [pair.claude,pair.codex]){
+  for(const id of pairMemberIds(pair)){
     if(id===initiator)continue;
-    const peer=store.peer(id),partner=store.peer(id===pair.claude?pair.codex:pair.claude),binding=store.bindings.current(id),cancelledIds=cancelled.get(id)??[],uncertainIds=uncertain.get(id)??[];
+    const peer=store.peer(id),partner=store.peer(partnerOf(pair,id)),binding=store.bindings.current(id),cancelledIds=cancelled.get(id)??[],uncertainIds=uncertain.get(id)??[];
     const label=partner.host+' '+JSON.stringify(partner.name);
     const cause=completion?'nxbridge ended an earlier pairing with '+label+' because '+(completion.peerId===id?'this':'the partner')+' T3 Code thread was '+completion.state+'.':'user changed or ended the pairing with '+label+'. This window is no longer paired with that partner.';
     const notice:PairChange={id:randomUUID(),pair_id:pair.id,session_id:peer.sessionId,...(binding?{binding:{key:binding.key,epoch:binding.epoch}}:{}),at:Date.now(),state:'pending',source:'pair_changed',wake:false,cancelled_message_ids:cancelledIds,uncertain_message_ids:uncertainIds,

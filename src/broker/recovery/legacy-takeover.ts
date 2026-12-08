@@ -9,20 +9,20 @@ import { nativeOwnershipRecords } from '../../process/owned-native.js';
 
 const migrationKey='legacyTakeoverMigration:v2';
 interface LegacyCandidate {sessionId:string;eligible:boolean;nextAt:number;returned?:boolean}
-                                           
+
 export function captureLegacyTakeovers(store:Store,home:string):Record<string,LegacyCandidate>{
   const existing=store.setting<Record<string,LegacyCandidate>>(migrationKey);if(existing)return existing;
   const records=ownedProcesses(home).records,values:Record<string,LegacyCandidate>={};
   for(const peer of store.peers().filter(peer=>peer.owner==='user'&&peer.sessionId&&store.pairFor(peer.id))){
     const endpoints=store.endpoints(peer.id),claimed=records.some(record=>record.peerId===peer.id&&record.releasedToUser);
-    const fingerprint=peer.host==='codex'&&endpoints.length>0&&endpoints.every(ep=>ep.mode==='app-server'&&!ep.daemon&&ep.runtimeId&&ep.pid&&ep.procStart&&ownedSocketFile(home,ep.address)&&/^cx-/.test(ep.address.split(/[\\/]/).at(-1)!)&&(!runtimeFor(home,{id:ep.runtimeId})||runtimeFor(home,{id:ep.runtimeId})?.value.peerId===peer.id));
+    const fingerprint=peer.host==='codex'&&endpoints.length>0&&endpoints.every(ep=>ep.mode==='app-server'&&!ep.daemon&&ep.runtimeId&&ep.pid&&ep.procStart&&ownedSocketFile(home,ep.address,true)&&/^cx-/.test(ep.address.split(/[\\/]/).at(-1)!)&&(!runtimeFor(home,{id:ep.runtimeId})||runtimeFor(home,{id:ep.runtimeId})?.value.peerId===peer.id));
     const dedicated=fingerprint&&endpoints.every(ep=>runtimeFor(home,{id:ep.runtimeId!})?.value.peerId===peer.id);
     if(claimed||fingerprint||nativeOwnershipRecords(home).some(record=>record.peerId===peer.id&&record.releasedToUser))values[peer.id]={sessionId:peer.sessionId!,eligible:!!dedicated&&!store.bindings.all().some(binding=>binding.peerId===peer.id),nextAt:0};
   }
   store.setSetting(migrationKey,values);return values;
 }
 
-                                                  
+
 export async function returnLegacyTakeover(store:Store,home:string,peer:Peer,probe=probeProcesses):Promise<boolean>{
   const migration=captureLegacyTakeovers(store,home),candidate=migration[peer.id];
   if(!candidate||candidate.returned||candidate.sessionId!==peer.sessionId||candidate.nextAt>Date.now())return false;

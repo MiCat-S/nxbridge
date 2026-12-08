@@ -3,16 +3,18 @@ import path from 'node:path';
 import {bridgeHome} from '../../shared/local-paths.js';
 import {isElevated} from '../../process/permissions.js';
 import {loadConfig} from '../../config/load.js';
+import {DEFAULT_CONFIG} from '../../config/defaults.js';
 import {runCli} from '../../process/host-command.js';
 import { brokerCall } from '../../ipc/ipc.js';
 import { configClient } from '../../hosts/codex/stdio-codex.js';
 import {describeError} from '../../shared/errors.js';
+import {retryClock} from '../../integration/mcp/model-output.js';
 import { inspectInstallation } from '../../install/installation.js';
 import { providerRetryInfo } from '../../broker/health/turn-health.js';
 import { activeRuntime, inspectRuntime } from '../../install/runtime-install.js';
-import { launchStatus } from '../../hosts/host-launch.js';
+import { launchDiagnostics, launchStatus, selectHostLaunch } from '../../hosts/host-launch.js';
 import { loopbackProxyNames, persistentEnvironment } from '../../process/environment.js';
-import { profileState } from '../../hosts/launch-profiles.js';
+import { latestLaunchObservations, profileState } from '../../hosts/launch-profiles.js';
 import {readJson} from '../../shared/files.js';
 import { execFileSync } from 'node:child_process';
 import { resolveNodeRuntime, supportedNode } from '../../install/node-runtime.js';
@@ -25,14 +27,17 @@ import { managedRuntimes, managedRuntimeState } from '../../hosts/managed-runtim
 import { backgroundState } from '../../hosts/background-state.js';
 import { inspectCodexRegistration } from '../../hosts/codex/codex-registration.js';
 import { hookTrustMessage } from '../../hosts/codex/codex-hook-trust.js';
+import { configHomeKey, configHookTrustMessage, hookRefreshMessage, hookRefreshUnavailableMessage, hookRefreshUnavailableReason, hookRefreshWorkBlocker, isStaleUserWindows, mcpCleanupMessage, staleUserWindowsMessage, userWindowReloadText } from '../../hosts/codex/codex-hook-text.js';
 import type { TargetSelector } from '../../broker/pairing/admin-target.js';
 import { brokerOutageState, brokerOutageDiagnostic } from '../../broker/broker-outage.js';
 import { windowsHelperStatus } from '../../process/windows/windows-hook-identity.js';
 import { containedCommandStatus } from '../../process/contained-command.js';
+import { redactDiagnosticView } from '../../shared/diagnostic-redaction.js';
+import { hostLabel, type Host } from '../../types.js';
 
 export async function diagnoseCodexCapabilities(config:ReturnType<typeof loadConfig>,home:string,cwd:string):Promise<Record<string,unknown>>{
-                                                           
-                                                   
+
+
   const inventory=await runCli('codex',['plugin','list','--json','--marketplace','nxbridge-local'],{config,home}).then(raw=>{
       const value=JSON.parse(raw),plugins=Array.isArray(value)?value:value.plugins??value.installed??value.data;
       if(!Array.isArray(plugins))throw Error('Codex 插件清单不是数组');
@@ -61,7 +66,7 @@ export async function diagnoseCodexCapabilities(config:ReturnType<typeof loadCon
   }finally{await client.close();}
 }
 
-                                      
+
 export async function diagnoseCurrent(selector:TargetSelector,home=bridgeHome()):Promise<Record<string,unknown>>{
   const [context,ping]=await Promise.all([
     brokerCall<{status:unknown;codex?:{configHome?:string;cwd:string}}>('doctor.current',selector,{home,start:false}),
@@ -71,46 +76,61 @@ export async function diagnoseCurrent(selector:TargetSelector,home=bridgeHome())
   if(context.codex?.configHome){
     let client;
     try{
-      client=await configClient({...loadConfig(home),codexHome:context.codex.configHome},home);
+      const config={...loadConfig(home),codexHome:context.codex.configHome};
+      client=await configClient(config,home,selectHostLaunch('codex',config,{home,cwd:context.codex.cwd,configHome:context.codex.configHome}));
       const hooks=await client.request('hooks/list',{cwds:[context.codex.cwd]},{timeout:5000});
       result.hooks=(hooks.data??[]).flatMap((row:any)=>row.hooks??[]).filter((hook:any)=>hook.pluginId==='nxbridge@nxbridge-local').map((hook:any)=>({event:hook.eventName,enabled:hook.enabled,trust:hook.trustStatus}));
     }catch(error){result.hooks={error:describeError(error)};}finally{await client?.close();}
   }
-  result.degraded=(ping.degraded??[]).map((value:{stage:string;count:number;retryAt:number})=>({stage:value.stage.split(':')[0],count:value.count,retryAt:value.retryAt}));
+  result.degraded=(ping.degraded??[]).map((value:{stage:string;count:number;retryAt:number})=>({stage:value.stage.split(':')[0],count:value.count,retryAt:retryClock(value.retryAt)}));
   brokerOutageState(home);result.outageLedger=brokerOutageDiagnostic(home)??null;
-  return result;
+  return redactDiagnosticView(result);
 }
 
+
+const section=async(run:()=>unknown):Promise<unknown>=>{try{return await run();}catch(error){return{error:describeError(error)};}};
+
 export async function diagnose(home=bridgeHome()):Promise<Record<string,unknown>>{
-  const config=loadConfig(home),cwd=process.cwd();
-  const result:Record<string,unknown>={node:process.version,platform:process.platform,elevated:await isElevated(),home,cwd,installation:inspectInstallation(home),runtime:inspectRuntime(home)};
-  if(process.platform==='win32')result.windowsHelper={...windowsHelperStatus(home),repairCommand:'nxbridge update'};
-  result.controlProcesses=containedCommandStatus(home);
-  brokerOutageState(home);result.outageLedger=brokerOutageDiagnostic(home)??null;
-  const pinned=activeRuntime(home)?.node,quote=(value:string)=>"'"+value.replaceAll("'",process.platform==='win32'?"''":"'\\''")+"'";
-  if(pinned){
+  const cwd=process.cwd();
+  const result:Record<string,unknown>={node:process.version,platform:process.platform,elevated:await section(isElevated),home,cwd,installation:await section(()=>inspectInstallation(home)),runtime:await section(()=>inspectRuntime(home))};
+  let config=DEFAULT_CONFIG;
+  try{config=loadConfig(home);}catch(error){result.configError=describeError(error)+'（以下检查按默认配置进行）';}
+  if(process.platform==='win32')result.windowsHelper=await section(()=>({...windowsHelperStatus(home),repairCommand:'nxbridge update'}));
+  result.controlProcesses=await section(()=>containedCommandStatus(home));
+  result.outageLedger=await section(()=>{brokerOutageState(home);return brokerOutageDiagnostic(home)??null;});
+  const pinned=(await section(()=>activeRuntime(home)?.node)) as string|undefined,quote=(value:string)=>"'"+value.replaceAll("'",process.platform==='win32'?"''":"'\\''")+"'";
+  if(typeof pinned==='string'){
     const exists=existsSync(pinned);let version:string|null=null,fallback:string|null=null,error:string|null=null;
     try{if(exists)version=execFileSync(pinned,['--version'],{encoding:'utf8',windowsHide:true,timeout:3000}).trim();else fallback=resolveNodeRuntime(pinned);}catch(value){error=describeError(value);}
     result.nodeRuntime={pinned,exists,version,supported:version?supportedNode(version):null,current:process.execPath,pathChanged:path.resolve(pinned).toLowerCase()!==path.resolve(process.execPath).toLowerCase(),fallback,error,repairCommand:`${process.platform==='win32'?'& ':''}${quote(process.execPath)} ${quote(path.join(home,'bin','nxbridge.cjs'))} update`,notice:'Node 安装目录改变后，update 会修复运行入口、命令、未被用户改动的 shell 包装和插件注册。若全局命令或 MCP 的 Node 路径已失效，先用上面的完整命令修复，再重新加载插件。'};
   }
-  result.launches=launchStatus(home,config,cwd);
-  result.configuration=configurationStatus(home);
-  result.codexRegistration=inspectCodexRegistration(home);
-  result.pluginCaches=installedCacheStatus(home);
-  result.processes=await auditOwnedProcesses(home);
+  result.launches=await section(()=>launchStatus(home,config,cwd));
+  result.configuration=await section(()=>configurationStatus(home));
+  result.codexRegistration=await section(()=>inspectCodexRegistration(home));
+  result.pluginCaches=await section(()=>installedCacheStatus(home));
+  result.processes=await section(()=>auditOwnedProcesses(home));
   result.holderScope='持有者核验只覆盖本安装已登记的窗口和后台；未加载 nxbridge 插件或使用其他配置目录的进程不在观察范围内。';
-  const native=managedRuntimes(home).map(record=>record.value),persistent=persistentEnvironment();
-  result.managedRuntimes=await Promise.all(native.map(async value=>({...value,ownership:'本安装的启动记录',dedicatedProof:value.dedicated===true?'启动时已核验，停止前仍需重新核验':'尚未核验独占性',processState:await managedRuntimeState(home,value)})));
-  result.background=backgroundState(home)??null;
+  let native:ReturnType<typeof managedRuntimes>[number]['value'][]=[];
+  result.managedRuntimes=await section(()=>{native=managedRuntimes(home).map(record=>record.value);return Promise.all(native.map(async value=>{
+    const {launchEnvironment,profileSource,profileSourceDecision,...summary}=value;
+    return{...summary,ownership:'本安装的启动记录',dedicatedProof:value.dedicated===true?'启动时已核验，停止前仍需重新核验':'尚未核验独占性',processState:await managedRuntimeState(home,value)};
+  }));});
+  result.background=await section(()=>backgroundState(home)??null);
   const receipts=['broker','codex-app-server','claude-background','claude-child'].flatMap(role=>{
     const file=path.join(home,'run','launch-'+role+'.json');
     try{return[{role,...readJson<Record<string,unknown>>(file)}];}
     catch(error){return (error as NodeJS.ErrnoException).code==='ENOENT'?[]:[{role,error:'启动诊断记录无法读取：'+describeError(error)}];}
   });
-  result.ownedEnvironment={receipts,warnings:(profileState(home).observations??[]).filter(value=>native.some(runtime=>runtime.pid===value.sourcePid&&runtime.procStart===value.sourceGeneration)).flatMap(value=>loopbackProxyNames(value.env).filter(key=>value.env[key]!==persistent[key]).map(key=>({host:value.host,pid:value.sourcePid,variable:key,message:'检测到窗口使用了一个系统环境里没有设置的本地代理（来自窗口登记时的记录，不是实时读取）。如果后台会话连不上模型服务，先检查这个代理。'})))};
+  result.ownedEnvironment=await section(()=>{const persistent=persistentEnvironment();return{receipts,warnings:latestLaunchObservations(profileState(home)).filter(value=>native.some(runtime=>runtime.pid===value.sourcePid&&runtime.procStart===value.sourceGeneration)).flatMap(value=>loopbackProxyNames(value.env).filter(key=>value.env[key]!==persistent[key]).map(key=>({host:value.host,pid:value.sourcePid,variable:key,message:'检测到窗口使用了一个系统环境里没有设置的本地代理（来自窗口登记时的记录，不是实时读取）。如果后台会话连不上模型服务，先检查这个代理。'})))};});
+  const compatibility:Partial<Record<Host,ReturnType<typeof versionCompatibility>>>={};
+  const probeVersion=async(host:Host)=>{
+    const launch=selectHostLaunch(host,config,{home}),version=(await runCli(host,['--version'],{launch,home})).trim(),reported=launchDiagnostics(launch).text(version);
+    compatibility[host]={...versionCompatibility(host,version),reported};
+    return reported;
+  };
   const probes:[string,()=>Promise<unknown>][]=[
-    ['codexVersion',async()=>(await runCli('codex',['--version'],{config,home})).trim()],
-    ['claudeVersion',async()=>(await runCli('claude',['--version'],{config,home})).trim()],
+    ['codexVersion',()=>probeVersion('codex')],
+    ['claudeVersion',()=>probeVersion('claude')],
     ['claudePlugin',async()=>{
       const listed=JSON.parse(await runCli('claude',['plugin','list','--json'],{config,home}));
       const plugins=Array.isArray(listed)?listed:listed.plugins??listed.installed??[];
@@ -118,7 +138,15 @@ export async function diagnose(home=bridgeHome()):Promise<Record<string,unknown>
     }],
     ['bridge',async()=>{
       const [s,identity]=await Promise.all([brokerCall('status',{}, {home,start:false}),brokerCall('ping',{}, {home,start:false})]),current=activeRuntime(home);
-      result.retirements=s.capabilities?.retirements??[];const integrationIssues=(s.capabilities?.integrationIssues??s.integrationIssues??[]).map((issue:any)=>{
+      result.managedRecovery=s.capabilities?.managedRecovery??[];
+      result.retirements=s.capabilities?.retirements??[];const rawIssues=s.capabilities?.integrationIssues??s.integrationIssues??[],integrationIssues=rawIssues.map((issue:any)=>{
+
+        if(issue.scope==='config'&&issue.code==='hooks_trust_required'&&issue.config_home)
+          return{...issue,message:[configHookTrustMessage(issue.config_home,true),rawIssues.some((other:any)=>isStaleUserWindows(other)&&configHomeKey(other.config_home)===configHomeKey(issue.config_home))?undefined:userWindowReloadText(issue.user_windows??[])].filter(Boolean).join('\n')};
+        if(isStaleUserWindows(issue))return{...issue,message:staleUserWindowsMessage(issue.config_home,issue.trust??'unknown',issue.user_windows,true)};
+        if(issue.code==='mcp_cleanup_incomplete'&&Array.isArray(issue.processes)&&issue.processes.length)return{...issue,message:mcpCleanupMessage(issue.processes,true)};
+        if(issue.code==='hooks_refresh_unavailable'&&issue.file)return{...issue,message:hookRefreshUnavailableMessage(hookRefreshUnavailableReason(issue.reason),issue.file,true,issue.archive_key)};
+        if(issue.code==='hooks_refresh_pending')return{...issue,message:hookRefreshMessage(issue.state??'waiting_idle',issue.retry_command??issue.exit_command??'',true,issue.blocker,issue.error,hookRefreshWorkBlocker(issue.work_blocker))};
         const peer=s.peers.find((peer:any)=>peer.id===issue.peerId);
         return peer&&(issue.code==='hooks_trust_required'||issue.code==='hooks_restart_required')?{...issue,message:hookTrustMessage(peer,issue.code,true)}:issue;
       });
@@ -128,9 +156,9 @@ export async function diagnose(home=bridgeHome()):Promise<Record<string,unknown>
   ];
   const checks=await Promise.allSettled(probes.map(([,run])=>run()));
   checks.forEach((r,i)=>{result[probes[i]![0]]=r.status==='fulfilled'?r.value:{error:describeError(r.reason)};});
-  result.claudeBackground=await probeClaudeBackground(args=>runCli('claude',args,{config,home}));
-  result.compatibility={platform:platformCompatibility(),hosts:Object.fromEntries((['codex','claude'] as const).map(host=>[host,typeof result[host+'Version']==='string'?versionCompatibility(host,result[host+'Version'] as string):{status:'unavailable'}]))};
+  result.claudeBackground=await section(()=>probeClaudeBackground(args=>runCli('claude',args,{config,home})));
+  result.compatibility={platform:platformCompatibility(),hosts:Object.fromEntries((['codex','claude'] as const).map(host=>[host,compatibility[host]??{status:'unavailable'}]))};
   result.localIpc={tokenPresent:existsSync(path.join(home,'run','token')),directoryMode:existsSync(home)&&process.platform!=='win32'?(statSync(home).mode&0o777).toString(8):null};
-  result.notes=[`已验证版本：${(['codex','claude'] as const).map(host=>`${host==='codex'?'Codex':'Claude'} ${TESTED_VERSIONS[host].join('、')}`).join('；')}。其他版本以能力检查与实际测试为准。`,'控制面工具列表不等同于已有线程已加载新插件；首轮工具可用性由原生集成测试验证。','Claude 会话登记本身不证明 Mod 已加载；实际工具回执与上下文观察才能提供更强证据。组织限制、项目信任和原生入站审批均沿用宿主。','unknown 表示接受情况不确定，不表示发送失败；显式窗口存在性无法核实时保持未知。'];
-  return result;
+  result.notes=[`已验证版本：${(['codex','claude'] as const).map(host=>`${hostLabel(host)} ${TESTED_VERSIONS[host].join('、')}`).join('；')}。其他版本以能力检查与实际测试为准。`,'控制面工具列表不等同于已有线程已加载新插件；首轮工具可用性由原生集成测试验证。','Claude 会话登记本身不证明 Mod 已加载；实际工具回执与上下文观察才能提供更强证据。组织限制、项目信任和原生入站审批均沿用宿主。','unknown 表示接受情况不确定，不表示发送失败；显式窗口存在性无法核实时保持未知。'];
+  return redactDiagnosticView(result);
 }

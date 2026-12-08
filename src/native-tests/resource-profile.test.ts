@@ -6,13 +6,14 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { temporaryDirectory } from '../tests/support/temporary.js';
+import {readCompleteJsonl} from '../tests/support/jsonl.js';
 import { brokerCall } from '../ipc/ipc.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {delay} from '../shared/time.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import {windowsPowerShell} from '../shared/windows-tools.js';
 
-                                           
+
 const preload=`import cp from 'node:child_process';import{channel}from'node:diagnostics_channel';import{syncBuiltinESMExports}from'node:module';import{appendFileSync}from'node:fs';import path from'node:path';
 const root=process.env.NXBRIDGE_PROFILE_DIR,file=path.join(root,process.pid+'.jsonl'),record=value=>appendFileSync(file,JSON.stringify({...value,pid:process.pid,at:Date.now()})+'\\n');
 record({type:'boot',parent:process.ppid,args:process.argv});
@@ -40,7 +41,7 @@ for(const count of [0,1,12])test('隔离资源测量：'+count+' 个协议前端
       const frontends=await Promise.all(Array.from({length:count},async()=>{const child=launch([path.join(plugin,'bridge.cjs'),'mcp','--host','claude']);let output='';child.stdout!.on('data',c=>output+=c);child.stdin!.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'isolated-resource-profile',version:'1'}}})+'\n');
         for(let i=0;i<150&&!output.includes('"id":1');i++)await delay(100);assert.ok(output.includes('"id":1'),errors.join(''));child.stdin!.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})+'\n');return child;}));
       await delay(3000);
-      const rows=()=>readdirSync(metrics).filter(f=>f.endsWith('.jsonl')).flatMap(f=>readFileSync(path.join(metrics,f),'utf8').trim().split('\n').filter(Boolean).map(s=>JSON.parse(s)));
+      const rows=()=>readdirSync(metrics).filter(f=>f.endsWith('.jsonl')).flatMap(f=>readCompleteJsonl(path.join(metrics,f)));
       const beforeRows=rows(),pids=beforeRows.filter(r=>r.type==='boot').map(r=>r.pid);assert.equal(new Set(pids).size,pids.length);
       const ticks=process.platform==='linux'?Number((await promisify(execFile)('getconf',['CLK_TCK'])).stdout):0;
       const snapshot=async():Promise<any[]>=>{

@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import type {Endpoint,Host,Pair,Peer} from '../types.js';
+import {pairMemberIds,partnerOf,type Endpoint,type Host,type Pair,type Peer} from '../types.js';
 import type {Store} from '../storage/store.js';
 import {catchUpCodexTurnEvidence,readCodexTurnEvidence} from '../hosts/codex/codex-turn-evidence.js';
 import type {CodexTurnCause,CodexTurnOrigin} from '../hosts/codex/codex-turn-origin.js';
@@ -20,6 +20,7 @@ interface Intervention {
   actions:number;sent:boolean;entered?:true;confirmed?:true;released?:true;kind:'stop'|'notice';backgroundId?:string;backgroundTurnId?:string;
 }
 interface ForegroundState {scope:string;turnId:string;busy:boolean;edge:string;at:number}
+interface Origins {sessionId:string|null;ids:string[];namespace?:string}
 type Members=Pick<Role,'pair'|'background'|'foreground'>;
 interface Role {pair:Pair;background:Peer;foreground:Peer;source:Endpoint;target:Endpoint}
 export interface TurnEndView {
@@ -36,25 +37,29 @@ interface Options {
 const factKey=(peerId:string)=>'turnEndFact:'+peerId;
 const segmentKey=(peerId:string)=>'turnEndIntervention:'+peerId;
 const claimKey=(peerId:string)=>'turnEndStop:'+peerId;
+const originsKey=(peerId:string)=>'turnEndOrigins:'+peerId;
+const ownInputPrefix=(namespace:string)=>'nxbridge-input:'+namespace+':';
+const requestIdPattern=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 
-                                          
+
 export class TurnEndCoordinator {
   readonly budget:CompletionWakeBudget;
   private scans=new Map<string,{work:Promise<boolean>;background:boolean}>();
   private startupChecks=new Map<string,{since:number;nextCheck:number;work?:Promise<void>}>();
+  private startupWork=new Set<Promise<void>>();
   private startupCurrent=()=>false;
   constructor(private store:Store,private notices:DeliveryHealth,private options:Options,limit:()=>number){
     this.budget=new CompletionWakeBudget(store,limit);
     this.notices.bindForegroundEdge(id=>this.foregroundEdge(this.store.peer(id)));
     if(!store.setting('turnEndUpgrade:1'))store.transaction(()=>{
-      for(const pair of store.pairs())for(const id of [pair.claude,pair.codex])notices.cancelSource(pair.id,id,'codex_final');
+      for(const pair of store.pairs())for(const id of pairMemberIds(pair))notices.cancelSource(pair.id,id,'codex_final');
       store.retireFinalForwarding();
       store.setSetting('turnEndUpgrade:1',true);
     });
   }
   private members(peer:Peer):Members|undefined {
     const pair=this.store.pairFor(peer.id);if(!pair)return;
-    const members=[this.store.peer(pair.claude),this.store.peer(pair.codex)];
+    const members=pairMemberIds(pair).map(id=>this.store.peer(id));
     const background=members.find(member=>member.owner==='nxbridge'),foreground=members.find(member=>member.owner==='user');
     if(!background||!foreground||!members.every(member=>['root','fork'].includes(member.kind)))return;
     return{pair,background,foreground};
@@ -78,7 +83,7 @@ export class TurnEndCoordinator {
       this.store.setSetting(key,{scope,turnId,busy,edge,at} satisfies ForegroundState);
       if(!busy&&old?.scope===scope&&old.busy&&old.turnId===turnId&&this.members(peer)?.foreground.id===peer.id){
         const value=this.store.setting<Intervention>(segmentKey(peer.id));
-                                                        
+
         if(value?.kind==='stop'&&!value.confirmed&&value.scope===scope&&value.turnId===turnId){value.released=true;this.store.setSetting(segmentKey(peer.id),value);}
       }
     });
@@ -101,12 +106,13 @@ export class TurnEndCoordinator {
     return [...this.startupChecks].filter(([id])=>!ids||ids.includes(id)).map(([memberId,state])=>({memberId,phase:'completion_pending' as const,since:state.since,
       reason:'还没核对上这个会话最近一轮的记录；消息照常处理，核对上或它开始新一轮之前不发自动完成提醒。'}));
   }
+  get pending():boolean{return this.startupWork.size>0||this.scans.size>0;}
   retryStartupChecks():void {for(const id of this.startupChecks.keys())this.retryStartupCheck(id);}
   private retryStartupCheck(id:string):void {
     const state=this.startupChecks.get(id),current=this.startupCurrent;
     if(!state||state.work||!current()||Date.now()<state.nextCheck)return;
     state.nextCheck=Date.now()+5000;
-    state.work=(async()=>{
+    const work=(async()=>{
       const peer=this.store.getPeer(id);
       const fact=peer?this.fact(peer):undefined;
       if(!peer||peer.owner!=='nxbridge'||fact?.state!=='completed'||!this.needsNotice(fact)){this.startupChecks.delete(id);return;}
@@ -114,15 +120,18 @@ export class TurnEndCoordinator {
       const fresh=await this.scanNow(peer,current,true);
       if(!current())return;
       if(fresh){this.startupChecks.delete(id);this.store.faults.recovered('startup_completion:'+id);const pair=this.store.pairFor(id);if(pair)this.refresh(pair);}
-    })().catch(error=>{if(current())this.store.faults.failed('startup_completion:'+id,error);}).finally(()=>{state.work=undefined;});
+    })().catch(error=>{if(current())this.store.faults.failed('startup_completion:'+id,error);}).finally(()=>{
+      state.work=undefined;this.startupWork.delete(work);
+    });
+    state.work=work;this.startupWork.add(work);
   }
   private gate(background:Peer,foreground:Peer,boundaryPeerId?:string):CompletionHold|undefined {
-                                       
+
     if(boundaryPeerId!==background.id&&this.startupChecks.has(background.id))return'native_state_unverified';
     return this.options.gate(background,foreground,boundaryPeerId);
   }
   private reason(role:Role,stats:TurnEndStats|undefined,lastWorkAt?:number):CompletionReason {
-                                             
+
     if(!stats?.covered){
       if(lastWorkAt===undefined)return'unverified';
       return lastWorkAt>(this.store.lastMessageFacts(role.pair.id,role.background.id)?.createdAt??0)?'work_after_message':'reported';
@@ -141,7 +150,7 @@ export class TurnEndCoordinator {
     if(!fact.noticeId)return;
     this.notices.cancel(role.pair.id,role.foreground.id,fact.noticeId);
     this.budget.releaseUnsubmitted(role.foreground.id,fact.noticeId);
-                                  
+
   }
   private retryHeld(role:Role,fact:Fact):boolean {
     return !!fact.noticeId&&this.notices.retryHold(role.pair.id,role.foreground.id,fact.noticeId)==='notice_retry_held';
@@ -152,11 +161,9 @@ export class TurnEndCoordinator {
   }
   begin(peer:Peer,turnId:string):boolean {
     this.foregroundState(peer,turnId,true);
-    if(this.members(peer)?.foreground.id===peer.id){
-      const previous=this.store.setting<Intervention>(segmentKey(peer.id));
-                                                    
-      if(previous?.kind==='stop'&&previous.turnId&&previous.turnId!==turnId)this.settle(peer,previous.turnId,undefined);
-    }
+    const previousStop=this.store.setting<Intervention>(segmentKey(peer.id));
+
+    if(previousStop?.kind==='stop'&&previousStop.turnId&&previousStop.turnId!==turnId)this.settle(peer,previousStop.turnId,undefined);
     const role=this.role(peer);if(!role||role.background.id!==peer.id)return false;
     const previous=this.fact(peer);
     if(previous?.turnId===turnId&&previous.state!=='running')return false;
@@ -170,7 +177,7 @@ export class TurnEndCoordinator {
     if(!health)return false;
     this.foregroundState(peer,health.turnId,!['ready','failed'].includes(health.state),health.lastEventAt);
     if(health.state==='failed'||health.completion==='interrupted'){
-      if(this.members(peer)?.foreground.id===peer.id)this.settle(peer,health.turnId,undefined);
+      this.settle(peer,health.turnId,undefined);
       const role=this.role(peer);if(!role||role.background.id!==peer.id)return false;
       const previous=this.fact(peer);if(previous?.state==='running'&&previous.turnId!==health.turnId)return false;
       if(previous)this.cancel(role,previous);
@@ -185,7 +192,12 @@ export class TurnEndCoordinator {
     return false;
   }
   human(peer:Peer,id:string,at=Date.now()):void {
-    if(this.members(peer)?.foreground.id===peer.id)this.budget.human(peer.id,{id:peer.sessionId+':'+id,at});
+    const members=this.members(peer);if(members?.foreground.id!==peer.id)return;
+    const live=[members.foreground,members.background].flatMap(member=>{
+      const value=this.store.setting<Intervention>(segmentKey(member.id)),endpoint=this.store.endpoint(member.id);
+      return value&&endpoint&&value.authority===peer.id&&value.sessionId===member.sessionId&&value.scope===turnNativeScope(member,endpoint)?[value]:[];
+    });
+    this.budget.human(peer.id,{id:peer.sessionId+':'+id,at},live);
   }
   sent(peer:Peer):void {
     const endpoint=this.store.endpoint(peer.id),segment=this.store.setting<Intervention>(segmentKey(peer.id));
@@ -194,6 +206,8 @@ export class TurnEndCoordinator {
   private segment(peer:Peer,role:Role,id:string,kind:Intervention['kind'],turnId?:string,stats?:TurnEndStats):Intervention|undefined {
     const endpoint=peer.id===role.background.id?role.source:role.target;
     const scope=turnNativeScope(peer,endpoint),reserved=this.budget.admit(role.foreground.id,id,scope);if(!reserved)return;
+    const previous=this.store.setting<Intervention>(segmentKey(peer.id));
+    if(previous&&(previous.id!==id||previous.scope!==scope||previous.authority!==role.foreground.id))this.budget.retire(previous.authority,previous.id,previous.scope);
     const value:Intervention={version:1,id,authority:role.foreground.id,scope,sessionId:peer.sessionId!,actions:stats?.actions??0,sent:false,kind,
       backgroundId:role.background.id,backgroundTurnId:this.fact(role.background)?.turnId,...(turnId?{turnId}:{})};
     if(turnId)this.budget.started(value.authority,id,scope,turnId);
@@ -202,9 +216,13 @@ export class TurnEndCoordinator {
   private settle(peer:Peer,turnId:string,stats:TurnEndStats|undefined,receipts?:{id:string;inert:boolean}[]):void {
     this.store.transaction(()=>{
       const endpoint=this.store.endpoint(peer.id),value=this.store.setting<Intervention>(segmentKey(peer.id));
-      if(!endpoint||!value||value.sessionId!==peer.sessionId||value.scope!==turnNativeScope(peer,endpoint)||value.turnId&&value.turnId!==turnId)return;
+      if(!value)return;
+      if(!endpoint||value.sessionId!==peer.sessionId||value.scope!==turnNativeScope(peer,endpoint)){
+        this.budget.retire(value.authority,value.id,value.scope);this.store.setSetting(segmentKey(peer.id),null);return;
+      }
+      if(value.turnId&&value.turnId!==turnId)return;
       const receipt=receipts?.find(entry=>entry.id===value.id);
-                                            
+
       if(!value.turnId&&!receipt)return;
       if(!this.budget.started(value.authority,value.id,value.scope,turnId))return;
       if(value.kind==='stop'&&value.backgroundId!==peer.id&&(receipt||value.confirmed))this.observeFact(peer,value);
@@ -222,7 +240,7 @@ export class TurnEndCoordinator {
       if(old?.state==='running'&&old.turnId!==input.turnId)return false;
       if(old?.turnId===input.turnId&&old.state==='unavailable'&&old.terminal!=='unverified')return false;
       if(old?.state==='completed'&&old.turnId===input.turnId){
-                                                 
+
         const stats=input.stats?.covered?input.stats:old.stats?.covered?old.stats:input.stats;
         const workAt=input.lastWorkAt??(stats?.covered?stats.lastWorkAt:undefined);
         if(old.reason!=='reported'&&(stats?.covered||workAt!==undefined)){
@@ -280,12 +298,12 @@ export class TurnEndCoordinator {
       kind='foreground_completed';
     }
     return this.store.transaction(()=>{
-                                                    
+
       if(input.deadline_at!==undefined&&Date.now()>input.deadline_at)return{};
       const id='turn-stop:'+randomUUID(),value=this.segment(peer,role,id,'stop',input.turn_id,input.stats);if(!value)return{};
       if(peer.id===role.foreground.id)this.foregroundState(peer,input.turn_id,true);
       this.store.setSetting(claimKey(peer.id),{scope,turnId:input.turn_id,id});
-                                                 
+
       const budget=this.budget.status(role.foreground.id),other=peer.id===role.background.id?role.foreground:role.background;
       this.store.event('turn.end.tip',{peerId:peer.id,turnId:input.turn_id,kind,interventionId:id});
       return{block:turnEndTip(kind,this.meta(other,peer,budget.remaining,budget.limit,fact)),intervention_id:id};
@@ -294,9 +312,9 @@ export class TurnEndCoordinator {
   refresh(pair:Pair):void {
     const role=this.role(this.store.peer(pair.codex));
     if(!role){
-      for(const id of [pair.claude,pair.codex]){
+      for(const id of pairMemberIds(pair)){
         const background=this.store.peer(id),fact=this.fact(background);
-        const foreground=this.store.peer(id===pair.claude?pair.codex:pair.claude);
+        const foreground=this.store.peer(partnerOf(pair,id));
         if(fact?.noticeId){
           const retry=this.notices.get(pair.id,foreground.id,fact.noticeId);if(retry?.retryBeforeSubmit)this.notSubmitted(foreground,[retry]);
           this.notices.cancel(pair.id,foreground.id,fact.noticeId);
@@ -331,7 +349,7 @@ export class TurnEndCoordinator {
   admitted(pair:Pair,notice:RuntimeNotice):void {
     const role=this.role(this.store.peer(pair.codex)),fact=role?this.fact(role.background):undefined;
     if(!role||!fact?.noticeId||notice.id!==fact.noticeId&&!notice.componentIds?.includes(fact.noticeId))return;
-                                
+
     this.segment(role.foreground,role,fact.noticeId,'notice');
     fact.observed=fact.turnId;this.store.setSetting(factKey(role.background.id),fact);
     this.store.event('turn.end.notified',{peerId:role.foreground.id,source:role.background.id,turnId:fact.turnId,noticeId:fact.noticeId});
@@ -363,7 +381,7 @@ export class TurnEndCoordinator {
   }
   consumeQueued(peer:Peer,noticeId:string,turnId?:string):boolean {
     const role=this.role(peer),value=this.store.setting<Intervention>(segmentKey(peer.id)),fact=role?this.fact(role.background):undefined;
-                                                   
+
     if(value?.kind==='notice'&&value.id===noticeId&&value.entered)return !!role&&peer.id===role.foreground.id&&
       value.scope===turnNativeScope(peer,role.target)&&!!turnId&&value.turnId===turnId&&fact?.noticeId===noticeId&&
       fact.state==='completed'&&fact.scope===turnNativeScope(role.background,role.source);
@@ -381,7 +399,7 @@ export class TurnEndCoordinator {
     if(peer.host!=='codex'||!peer.sessionId)return Promise.resolve(false);
     if(this.startupChecks.has(peer.id)){this.retryStartupCheck(peer.id);return Promise.resolve(false);}
     const existing=this.scans.get(peer.id);
-                                               
+
     return existing?.background?Promise.resolve(false):existing?.work??this.scanNow(peer,current);
   }
   private scanNow(peer:Peer,current?:()=>boolean,background=false):Promise<boolean> {
@@ -394,20 +412,24 @@ export class TurnEndCoordinator {
     const scope=turnNativeScope(peer,endpoint),before=JSON.stringify(this.fact(peer));
     const file=this.options.source(peer),evidence=background?await catchUpCodexTurnEvidence(file,peer.sessionId!,currentObservation):await readCodexTurnEvidence(file,peer.sessionId!);
     if(currentObservation?.()===false)return false;
-    const current=this.store.peer(peer.id),active=this.store.endpoint(peer.id);
-                                        
+    const current=this.store.getPeer(peer.id);
+    if(!current)return false;
+    const active=this.store.endpoint(peer.id);
+
     if(!active||turnNativeScope(current,active)!==scope||JSON.stringify(this.fact(current))!==before||evidence.status!=='supported'||!evidence.caughtUp)return false;
-                                            
-                                             
-    const own=this.store.setting<{sessionId:string;ids:string[]}>('turnEndOrigins:'+peer.id);
+
+
+    const origins=this.store.setting<Origins>(originsKey(peer.id)),own=origins?.sessionId===peer.sessionId?origins:undefined;
+    const prefix=own?.namespace?ownInputPrefix(own.namespace):undefined,legacyIds=new Set(own?.ids);
+    const ownInput=(id:string|null)=>id!==null&&(legacyIds.has(id)||prefix&&id.startsWith(prefix)&&requestIdPattern.test(id.slice(prefix.length)));
     for(const turn of evidence.turns)if(turn.trigger==='user'&&turn.userInputs.length&&
-      !(own?.sessionId===peer.sessionId&&turn.userInputs.some(id=>id!==null&&own.ids.includes(id))))this.human(peer,turn.turnId,turn.startedAt);
+      !turn.userInputs.some(ownInput))this.human(peer,turn.turnId,turn.startedAt);
     const humanAt=this.budget.humanInputAt(peer.id);
-    if(own?.sessionId===peer.sessionId&&humanAt!==undefined){
-                                                     
-                                            
+    if(own?.ids.length&&humanAt!==undefined){
+
+
       const past=new Set(evidence.turns.filter(turn=>turn.startedAt<=humanAt).flatMap(turn=>turn.userInputs)),ids=own.ids.filter(id=>!past.has(id));
-      if(ids.length!==own.ids.length)this.store.setSetting('turnEndOrigins:'+peer.id,{...own,ids});
+      if(ids.length!==own.ids.length)this.store.setSetting(originsKey(peer.id),{...own,ids});
     }
     if(evidence.openTurnId)return this.members(peer)?.background.id===peer.id?this.begin(peer,evidence.openTurnId):this.members(peer)?.foreground.id===peer.id;
     const latest=evidence.turns.at(-1);
@@ -417,7 +439,7 @@ export class TurnEndCoordinator {
     }
     const fact=this.fact(peer);
     if(!fact)return true;
-                                                   
+
     const end=evidence.latestTurnEnd;
     if(fact.turnId&&fact.turnId===end?.turnId){
       if(end.state==='failed')return this.native(peer,{turnId:end.turnId,state:'failed'});
@@ -426,11 +448,11 @@ export class TurnEndCoordinator {
     return false;
   }
   async origin(peer:Peer,cause:CodexTurnCause):Promise<CodexTurnOrigin> {
-    const id=randomUUID(),previous=this.store.setting<{sessionId:string;ids:string[]}>('turnEndOrigins:'+peer.id);
-                                                             
-    const ids=previous?.sessionId===peer.sessionId?previous.ids:[];
-    this.store.setSetting('turnEndOrigins:'+peer.id,{sessionId:peer.sessionId,ids:[...ids,id]});
-    return{turnTrigger:'nxbridge:'+cause+':'+id,clientUserMessageId:id};
+    const id=randomUUID(),key=originsKey(peer.id),previous=this.store.setting<Origins>(key),own=previous?.sessionId===peer.sessionId?previous:undefined;
+    const namespace=own?.namespace??randomUUID();
+
+    if(!own?.namespace)this.store.setSetting(key,{sessionId:peer.sessionId,ids:own?.ids??[],namespace} satisfies Origins);
+    return{turnTrigger:'nxbridge:'+cause+':'+id,clientUserMessageId:ownInputPrefix(namespace)+id};
   }
   status(peer:Peer):TurnEndView {
     const view=this.view(peer),user_text=completionGuardText(view as CompletionGuardView);

@@ -22,7 +22,7 @@
 | `tools/` | 构建、打包、版本同步、依赖方向检查、测试运行与诊断脚本 |
 | `docs/` | 使用说明、行为说明、本开发说明和模型特点（供 AI 读取） |
 | `publish/` | 构建生成的发行版，不进仓库；由 GitHub Actions 构建，打版本标签时附到 Releases |
-| `.github/` | GitHub Actions：推送时构建一次并测试；打版本标签时发布已通过 macOS 检查的发布包；每周两次检查新旧版本官方 CLI 的兼容性 |
+| `.github/` | GitHub Actions：推送时构建一次并测试；打版本标签时发布已通过 macOS 和 Linux 检查的发布包；每周两次检查新旧版本官方 CLI 的兼容性 |
 
 Codex 插件包里的文件一旦有字节变化，用户就要在 Codex 里用 `/hooks` 重新授权，所以 `plugins/codex/` 的内容和发布文件名都要保持稳定。
 
@@ -56,10 +56,13 @@ Codex 插件包里的文件一旦有字节变化，用户就要在 Codex 里用 
 
 ### 模块之间的依赖方向
 
-- `npm run check` 会检查三条依赖方向：
-  1. `src/storage/` 不引用 `src/broker/`、`src/hosts/`、`src/integration/`；
-  2. `src/hosts/` 不引用 `src/broker/`；
-  3. `src/process/` 不引用 `src/hosts/`。
+- `npm run check` 会检查低层目录不引用高层目录：
+  1. `src/shared/` 不引用其他任何源码目录；
+  2. `src/storage/` 不引用 `src/broker/`、`src/hosts/`、`src/integration/`、`src/install/`、`src/app/`；
+  3. `src/config/` 不引用 `src/process/`、`src/ipc/` 以及 `src/broker/`、`src/hosts/`、`src/integration/`、`src/install/`、`src/app/`；
+  4. `src/process/` 不引用 `src/ipc/` 以及上面这五个目录；`src/ipc/` 不引用这五个目录；
+  5. `src/hosts/` 不引用 `src/broker/`；
+  6. 只有 `src/app/`（命令入口）自己能引用 `src/app/`。
 - 检查覆盖普通引用和纯类型引用、重新导出、字面量的动态 `import()` 和 `require`；测试目录（`src/tests/`、`src/native-tests/`）不在检查范围内。
 - 现有的违规记在 `tools/import-boundaries-baseline.json` 里，这份清单只许变短：新出现的违规在任何位置都会让检查失败；已经消除的违规如果还留在清单里，检查也会失败，所以修掉一处就要同时删掉对应的那一条。不要往清单里加新条目。
 - 检查脚本是 `tools/check-import-boundaries.mjs`，它自己的测试在 `tools/check-import-boundaries.test.mjs`。
@@ -185,8 +188,9 @@ npm run check
 - GitHub Actions 每次推送只构建一次，之后的测试都用这份构建结果：
   - macOS 上运行普通测试，并安装官方 Codex 和 Claude Code CLI，配合本机模拟模型运行原生测试。这部分决定能否发版。
   - 其余移植到 macOS 的原生测试（Claude 后台、共用后台等）也会运行，结果仅供参考，不阻止发版。
-  - Linux（Node 24、26）和 Windows 上运行普通测试，结果仅供参考，不阻止发版。
-- 打版本标签时不重新构建，直接发布同一提交在 main 上通过 macOS 检查的那份发布包。
+  - Linux（Node 24、26）上运行普通测试，这部分也决定能否发版。
+  - Windows 上运行普通测试，结果仅供参考，不阻止发版；Windows 的完整测试在发版前于本机运行。
+- 打版本标签时不重新构建，直接发布同一提交在 main 上通过 macOS 和 Linux 检查的那份发布包。
 - 每周两次用最新版和最低支持版本的官方 CLI 运行原生测试，并在 Linux 上运行全部原生测试，只用于及早发现兼容问题。Windows 测试机的进程都在不允许脱离的 Job 里，启动不了独立后台，所以 Windows 只跑不依赖独立后台的那部分原生测试；完整的原生测试要在不受这种限制的真实 Windows 上运行。
 - CI 里的原生测试不调用真实模型，也不需要任何账号或密钥。ChatGPT 应用界面、合盖休眠等场景只能在 Mac 真机上人工验证，见 [tools/macos-validation.md](../tools/macos-validation.md)。
 - GitHub 的 Windows 测试机把进程放在不允许脱离的 Job 里。普通测试中，需要完全独立的后台进程才能成功的用例，以及持久 PATH 回退的集成用例（普通测试的测试机没有把 Node 登记进系统 PATH），在这种环境下明确标为跳过，在普通 Windows 机器上照常执行；拒绝启动、重试等路径在测试机上照常测试。原生测试的任务会把官方 CLI 和 Node 登记进测试机的用户 PATH。

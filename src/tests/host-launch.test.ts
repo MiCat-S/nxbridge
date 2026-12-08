@@ -2,16 +2,50 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
-import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
+import { mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { once } from 'node:events';
 import { temporary } from './support/temporary.js';
 import { registration } from './support/registration.js';
 import { Store } from '../storage/store.js';
 import { cleanInstanceEnvironment, neutralEnvironment } from '../process/environment.js';
-import { captureUserLaunch, profileState, saveUserProfile, setPreferredProfiles, type LaunchProfile } from '../hosts/launch-profiles.js';
-import { launchMetadata, launchStatus, prepareOwnedLaunch, selectHostLaunch, spawnSelectedHost } from '../hosts/host-launch.js';
+import { captureUserLaunch, profileState, setPreferredProfiles, type LaunchProfile } from '../hosts/launch-profiles.js';
+import { saveUserProfile } from './support/launch-profile.js';
+import { assertLaunchPreconditions, launchMetadata, launchStatus, prepareOwnedLaunch, selectHostLaunch, spawnSelectedHost } from '../hosts/host-launch.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import {runCli} from '../process/host-command.js';
+import {runCli,spawnCli} from '../process/host-command.js';
+import {sameDirectory} from '../shared/files.js';
+
+test('原生配置首次读取不完整时立即复核，持续损坏仍明确拒绝',t=>{
+  const fs=createRequire(import.meta.url)('node:fs') as typeof import('node:fs');
+  for(const host of ['codex','claude'] as const){
+    const home=temporary(t),filename=path.join(home,host==='codex'?'config.toml':'.claude.json');
+    writeFileSync(filename,host==='codex'?'model = "原模型"\n':'{}','utf8');
+    const config={...DEFAULT_CONFIG,[host==='codex'?'codexBinary':'claudeBinary']:process.execPath,[host==='codex'?'codexHome':'claudeHome']:home};
+    const launch=selectHostLaunch(host,config,{home,cwd:home}),read=fs.readFileSync,partial=host==='codex'?'model = "':'{"projects":';
+    let reads=0,persistent=false;
+    t.mock.method(fs,'readFileSync',((...args:any[])=>{
+      if(String(args[0])===filename){reads++;if(reads===1||persistent)return partial;}
+      return Reflect.apply(read,fs,args);
+    }) as typeof fs.readFileSync);syncBuiltinESMExports();
+    try{
+      assert.doesNotThrow(()=>assertLaunchPreconditions(launch));assert.equal(reads,2);
+      persistent=true;assert.throws(()=>assertLaunchPreconditions(launch),{code:'invalid_config'});assert.equal(reads,4);
+    }finally{t.mock.restoreAll();syncBuiltinESMExports();}
+  }
+});
+
+test('短命控制与代理子进程沿用选定项目目录，不继承协调器目录',async t=>{
+  const home=temporary(t),project=temporary(t),cwd=path.join(home,'project-link'),script=path.join(home,'cwd.mjs');
+  symlinkSync(project,cwd,process.platform==='win32'?'junction':'dir');
+  writeFileSync(script,'console.log(process.cwd());','utf8');
+  const config={...DEFAULT_CONFIG,codexCommand:[process.execPath,script],codexHome:home};
+  const launch=selectHostLaunch('codex',config,{home,cwd});
+  assert.equal(sameDirectory((await runCli('codex',[],{home,config,launch})).trim(),cwd),true);
+  const current=t.mock.method(process,'cwd',()=>cwd);
+  const child=spawnCli('codex',[],{stdio:['ignore','pipe','pipe']},config,home);current.mock.restore();let output='';
+  child.stdout!.on('data',data=>output+=data);assert.equal((await once(child,'close'))[0],0);assert.equal(sameDirectory(output.trim(),cwd),true);
+});
 
 function profile(directory:string,patch:Partial<LaunchProfile>={}):LaunchProfile{
   const configHome=path.join(directory,'native-home');mkdirSync(configHome,{recursive:true});

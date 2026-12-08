@@ -1,11 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fixture } from './support/broker-fixture.js';
+import { fixture,lifecycle } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
-import { assertNoPendingCodexWork, manualCodexRestart, restartArguments } from '../hosts/codex/codex-restart.js';
+import { manualCodexRestart, restartArguments } from '../hosts/codex/codex-restart.js';
+import { assertNoPendingCodexWork } from '../hosts/codex/codex-runtime-work.js';
 import { RpcClient } from '../ipc/rpc.js';
 import {BridgeError} from '../shared/errors.js';
+import {CodexNativeWorkError} from '../shared/codex-native-work.js';
+import type {CodexRestartOptions} from '../hosts/codex/adapter.js';
+import {codexRuntimeRoute} from '../hosts/codex/codex-lineage.js';
+import {modelError} from '../integration/mcp/model-error.js';
 import {type Endpoint,type Peer,type DeliveryState} from '../types.js';
+import {readMcpCleanup} from '../broker/health/mcp-cleanup.js';
+import {processIdentity} from '../process/process.js';
+import type {McpCleanupReceipt} from '../process/posix/mcp-groups.js';
 
 test('重启参数只接受 Codex 和可选的原会话 ID，用户窗口仅给出原生步骤',async t=>{
   assert.deepEqual(restartArguments(['codex']),{});
@@ -27,6 +35,53 @@ test('默认只选择当前配对；显式指定也不能选择未知会话或�
   await assert.rejects(broker.dispatch('codex.restart',{session_id:'unknown'}),{code:'session_missing'});
   store.register(registration('codex','child',{kind:'subagent',parentId:'x'}));
   await assert.rejects(broker.dispatch('codex.restart',{session_id:'child'}),{code:'invalid_restart_target'});
+});
+
+test('显式会话不能绕过预检固定的成员或配对',async t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);f.store.updatePeer(f.x.id,{owner:'nxbridge'});
+  const other=f.store.register(registration('codex','other-session'));
+  for(const selector of [{session_id:'x',peer_id:other.id,pair_id:pair.id},{session_id:'x',peer_id:f.x.id,pair_id:'another-pair'}]){
+    await assert.rejects(f.broker.dispatch('codex.restart.target',selector),{code:'pair_selector_mismatch'});
+    await assert.rejects(f.broker.dispatch('codex.restart',selector),{code:'pair_selector_mismatch'});
+  }
+  assert.equal(f.codex.ensured,0);assert.equal(f.codex.created.length,0);
+});
+
+for(const submitted of [false,true])test('停止前拒绝凭证来自停止边界并保存到请求回执：'+submitted,async t=>{
+  const f=fixture(t);f.store.pair(f.c.id,f.x.id);f.store.updatePeer(f.x.id,{owner:'nxbridge'});
+  let claimed=0;
+  const restart=(f.broker as any).restartCodexInner.bind(f.broker);
+  t.mock.method(f.broker as any,'restartCodexInner',(selector:unknown)=>restart(selector,{endpoint:f.store.endpoint(f.x.id),options:{claimStop:()=>{claimed++;}}}));
+  (f.codex as any).restart=async(_peer:Peer,_endpoint:Endpoint,guard:()=>void,options:{claimStop?:()=>void;onStopSubmitted?:()=>void})=>{
+    guard();options.claimStop?.();if(submitted)options.onStopSubmitted?.();
+
+    throw new BridgeError('session_busy','原生状态发生变化');
+  };
+  const requestId='stop-phase-'+submitted,expected=submitted?undefined:'before_stop';
+  const check=(error:any)=>{assert.equal(error.code,'session_busy');assert.equal(error.restartPhase,expected);assert.equal(Object.hasOwn(modelError(error),'restartPhase'),false);return true;};
+  await assert.rejects(f.broker.dispatch('codex.restart',{peer_id:f.x.id,request_id:requestId}),check);
+  assert.equal(claimed,1,'领取额度不能冒充停止已经提交，保存失败仍须留下停止前凭证');
+  assert.equal(f.store.restartRequest(requestId)?.error?.restartPhase,expected);
+  await assert.rejects(f.broker.dispatch('codex.restart.result',{request_id:requestId}),check);
+});
+
+test('自动停止的记账拒绝会在提交标记前返回，不丢掉调用方的同步钩子',async t=>{
+  const f=fixture(t);f.store.pair(f.c.id,f.x.id);f.store.updatePeer(f.x.id,{owner:'nxbridge'});
+  let requested=0;
+  (f.codex as any).restart=async(_peer:Peer,_endpoint:Endpoint,guard:()=>void,options:{claimStop:()=>void})=>{
+    guard();options.claimStop();requested++;
+  };
+  await assert.rejects((f.broker as any).restartCodex({peer_id:f.x.id},{endpoint:f.store.endpoint(f.x.id),options:{claimStop:()=>{throw new BridgeError('recovery_exhausted','隔离额度拒绝');}}}),{code:'recovery_exhausted',restartPhase:'before_stop'});
+  assert.equal(requested,0);
+});
+
+test('协调器代次不符的拒绝同样证明尚未提交停止并保留请求回执',async t=>{
+  const f=fixture(t);f.store.pair(f.c.id,f.x.id);f.store.updatePeer(f.x.id,{owner:'nxbridge'});
+  const request_id='changed-broker';
+  const check=(error:any)=>{assert.equal(error.code,'broker_changed');assert.equal(error.restartPhase,'before_stop');return true;};
+  await assert.rejects(f.broker.dispatch('codex.restart',{peer_id:f.x.id,request_id,broker_pid:process.pid+1,broker_generation:'another'}),check);
+  await assert.rejects(f.broker.dispatch('codex.restart.result',{request_id}),check);
+  assert.equal(f.codex.ensured,0);assert.equal(f.codex.created.length,0);
 });
 
 test('忙碌、审批、挂起问题、共享宿主和未确认消息都阻止自动重启',async t=>{
@@ -80,6 +135,33 @@ test('重启隔离目标投递，其他方向照常，新来信仅在恢复后�
   assert.equal(store.currentPair()?.id,pair.id);assert.equal(store.peer(x.id).owner,'nxbridge');assert.equal(codex.created.length,0);
 });
 
+test('自动刷新预检只排斥重复重启，提交围栏后保留新消息，停止前中止会解除围栏',async t=>{
+  const {store,broker,c,x,codex}=fixture(t),pair=store.pair(c.id,x.id),coordinator=lifecycle(broker);
+  store.updatePeer(x.id,{owner:'nxbridge'});
+  broker.pairAnomalies.integration(store.peer(x.id),{hookError:'hooks definition changed',hookTrustIssue:'hooks_restart_required',hookRuntime:codexRuntimeRoute(store.endpoint(x.id)!)});
+  let entered!:()=>void,commit!:()=>void,committed!:()=>void,finish!:()=>void;
+  const started=new Promise<void>(resolve=>entered=resolve),preflight=new Promise<void>(resolve=>commit=resolve),held=new Promise<void>(resolve=>committed=resolve),waiting=new Promise<void>(resolve=>finish=resolve);
+  const blocker={kind:'child_terminal' as const,threadId:'child',processId:'native-session',commandName:'unshare',verdict:'unverified' as const};
+  (codex as any).restart=async(_peer:Peer,_endpoint:Endpoint,_guard:()=>void,options:CodexRestartOptions)=>{
+    entered();await preflight;await options.beforeCommit!();committed();await waiting;
+    throw new CodexNativeWorkError('session_busy','停止前发现子代理后台终端仍未结束',blocker);
+  };
+  const request_id='hooks-preflight-fence',operation=broker.dispatch('codex.restart',{peer_id:x.id,request_id,hooks_refresh:true,preserve_pause:true,expected_runtime:codexRuntimeRoute(store.endpoint(x.id)!)});
+  const outcome=assert.rejects(operation,{code:'session_busy',restartPhase:'before_stop',nativeWorkBlocker:blocker});
+  await started;
+  try{
+    assert.equal(coordinator.isRestartChecking(x.id),true);assert.equal(coordinator.deliveryActivationHold(x.id),undefined);
+    await assert.rejects(broker.dispatch('codex.restart',{peer_id:x.id}),{code:'restart_in_progress'});
+    commit();await held;assert.equal(coordinator.deliveryActivationHold(x.id),'restart_in_progress');
+    const incoming=store.accept(pair,c,'停止提交前保留的来信','hooks-preflight-incoming');await broker.pump();
+    assert.equal(store.message(incoming.id).state,'accepted');assert.equal(codex.delivered.length,0);
+    finish();await outcome;assert.equal(coordinator.isRestartChecking(x.id),false);assert.equal(coordinator.deliveryActivationHold(x.id),undefined);
+    await broker.pump();assert.equal(codex.delivered.length,1);assert.equal(codex.delivered[0]?.id,incoming.id);assert.equal(store.message(incoming.id).attempts,1);
+    await assert.rejects(broker.dispatch('codex.restart.result',{request_id}),{code:'session_busy',nativeWorkBlocker:blocker});
+    assert.equal(store.peer(x.id).sessionId,'x');assert.equal(store.peer(x.id).state,'ready');assert.equal(store.pairFor(x.id)?.paused,false);
+  }finally{commit();finish();await outcome;}
+});
+
 test('停止前重新核验状态，晚到的任务和所有权变化阻止停止进程',async t=>{
   const {store,broker,c,x,codex}=fixture(t);const pair=store.pair(c.id,x.id);store.updatePeer(x.id,{owner:'nxbridge'});
   let stopped=0;
@@ -94,6 +176,35 @@ test('停止前重新核验状态，晚到的任务和所有权变化阻止停�
   await assert.rejects(broker.dispatch('codex.restart',{}),{code:'restart_incomplete'});await broker.pump();
   codex.emit('state','x','ready');codex.emit('register',registration('codex','x',{state:'ready'}));
   assert.equal(store.peer(x.id).state,'paused');assert.equal(store.message(waiting.id).state,'accepted');assert.equal(codex.delivered.length,0);assert.equal(codex.created.length,0);
+});
+
+for(const failed of [false,true])test('成功或后置失败的 MCP 遗留回执同时保存在请求和被动健康记录中：'+failed,async t=>{
+  const f=fixture(t),identity=await processIdentity(process.pid);f.store.pair(f.c.id,f.x.id);f.store.updatePeer(f.x.id,{owner:'nxbridge'});
+  const receipt:McpCleanupReceipt={root:{pid:identity.pid,procStart:identity.startedAt},group:identity.pid,session:identity.pid,signals:[],outcome:'survivors',survivors:[{pid:identity.pid,procStart:identity.startedAt}]};
+  (f.codex as any).restart=async(_peer:Peer,_endpoint:Endpoint,_guard:()=>void,options:{onStopSubmitted?:()=>void})=>{
+    options.onStopSubmitted?.();
+    if(failed)throw Object.assign(new BridgeError('restart_incomplete','替代线程已经恢复，后置登记失败'),{mcpCleanup:[receipt]});
+    return{endpoint:'new',oldPid:1,pid:2,resumed:{model:'gpt-6.1-sol'},mcpCleanup:[receipt]};
+  };
+  const requestId='cleanup-'+failed,operation=f.broker.dispatch('codex.restart',{peer_id:f.x.id,request_id:requestId});
+  if(failed){
+    await assert.rejects(operation,{code:'restart_incomplete'});
+    assert.deepEqual((f.store.restartRequest(requestId)?.error as {mcp_cleanup?:McpCleanupReceipt[]}).mcp_cleanup,[receipt]);
+  }else assert.deepEqual((await operation as {mcp_cleanup:McpCleanupReceipt[]}).mcp_cleanup,[receipt]);
+  assert.deepEqual(readMcpCleanup(f.store,f.store.peer(f.x.id))?.survivors,receipt.survivors);
+});
+
+test('原生核验通知读取坏记录只记阶段故障，不把已完成的重启改成失败',async t=>{
+  const f=fixture(t),key='hosting:'+f.x.id,db=(f.store as unknown as {db:import('node:sqlite').DatabaseSync}).db;
+  f.store.pair(f.c.id,f.x.id);f.store.updatePeer(f.x.id,{owner:'nxbridge'});
+  (f.codex as any).restart=async(_peer:Peer,_endpoint:Endpoint,guard:()=>void,options:{onStopSubmitted?:()=>void})=>{
+    guard();options.onStopSubmitted?.();f.store.setSetting(key,{});db.prepare('UPDATE settings SET value=? WHERE key=?').run('{损坏的设置',key);
+    try{f.codex.emit('sessionVerified',{memberId:f.x.id,sessionId:f.x.sessionId,runtimeId:'已核验的新代次'});}finally{f.store.setSetting(key,null);}
+    return{endpoint:'new',oldPid:1,pid:2,resumed:{model:'gpt-6.1-sol'}};
+  };
+  const result=await f.broker.dispatch('codex.restart',{peer_id:f.x.id,request_id:'verified-notice-fault'}) as {restarted:boolean};
+  assert.equal(result.restarted,true);assert.equal(f.store.restartRequest('verified-notice-fault')?.type,'codex.restart.result');
+  assert.ok(f.store.faults.status().some(fault=>fault.stage==='codex_hooks_verified:'+f.x.id));
 });
 
 test('原生队列和后台终端单独阻止停止；核验只读，不清队列或终止任务',async()=>{

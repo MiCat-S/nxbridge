@@ -1,7 +1,7 @@
-import {BridgeError,DeliveryError} from '../../shared/errors.js';
+import {BridgeError,DeliveryError,describeError} from '../../shared/errors.js';
 import { storageError, type StoragePhase } from '../../storage/storage-errors.js';
 
-                                           
+
 export const errors:Record<string,string>={
   shared_runtime:'runtime also hosts another Codex root session; restart refused; nothing stopped; tell user',
   subagent_active:'own subagent thread(s) still running on this runtime; restart refused; nothing stopped; retry once after they finish; no loop',
@@ -11,7 +11,7 @@ export const errors:Record<string,string>={
   member_enable_human_required:'only human input can enable either side: Claude /nxbridge on [codex|claude|self], Codex nxbridge on [codex|claude|self], or independent terminal nxbridge on <host> --member <id>',
   unregistered:'session not registered',unverified_identity:'cant verify root/fork/subagent identity; human: attach native app-server or trusted hooks',
   pair_lost:'former pair ended; no new partner started; inspect status for restore command or explicitly choose a new partner',pair_restore_unavailable:'original session history missing or changed; no new session created; inspect status/config home, or explicitly choose a new partner',
-                                                                              
+
   subagent_denied:'root-session-only op (cfg subagent_send=deny may also apply); nothing done; if subagent -> report to parent',unverified_parent:'subagent parent chain unverified',not_current_partner:'nothing sent: several unpaired windows here; ask user which; commit only explicit choice via select_partner; never choose yourself',
   ambiguous_partner:'nothing sent: several unpaired windows here; ask user which; commit only explicit choice via select_partner; never choose yourself',partner_missing:'no partner; implicit start disabled',unpaired:'this window not paired',
   selection_required:'nothing sent: existing unpaired window(s) require user confirmation, even a single candidate; show candidates + delivery limits; commit only explicit user choice via select_partner (selection_id + key); never choose yourself',
@@ -62,4 +62,9 @@ export function modelError(error:unknown):{code:string;message:string;uncertain?
   const message=detail?.issues?'invalid args: '+detail.issues.map(i=>`${i.path.join('.')||'$'}: ${i.message.replace(/\s+/g,' ')}`).join('; '):['disconnected','timeout'].includes(code)?
     `${code==='disconnected'?'connection lost':'confirmation timeout'}; ${detail?.uncertain===true?'outcome unknown, may have applied; resend may duplicate':'no unconfirmed write; retry ok'}`:enable_command?`nxbridge is off for this member; nothing sent or started; pair + queued msgs kept; human re-enables in an independent terminal: ${enable_command}`:code==='process_identity_unknown'&&typeof detail.message==='string'?errors[code]+'; '+detail.message:errors[code]??MODEL_ERROR_FALLBACK;
   return{code,message,...(enable_command?{enable_command}:{}),...(code==='storage_busy'?{uncertain:detail.uncertain!==false}:error instanceof DeliveryError||typeof detail?.uncertain==='boolean'?{uncertain:detail.uncertain===true}:{}),...(detail.phase?{phase:detail.phase}:{}),...(detail.operation?{operation:detail.operation}:{}),...(detail.sqliteCode===undefined?{}:{sqliteCode:detail.sqliteCode})};
+}
+
+export function errorLine(error:unknown,withModelMessage=true):string{
+  const {code,message,...detail}=modelError(error);
+  return JSON.stringify({code,message:describeError(error),...(withModelMessage?{model_message:message}:{}),...detail})+'\n';
 }

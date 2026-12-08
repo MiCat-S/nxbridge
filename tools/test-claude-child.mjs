@@ -1,4 +1,4 @@
-                                           
+
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,readdirSync,existsSync,lstatSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
 const profileOnly=process.argv[4]==='--profile-only';
 const stopProofOnly=process.argv[4]==='--stop-proof';
 const migrationProof=process.argv[4]==='--migration-proof',legacyPublish=process.argv[5];
@@ -20,7 +21,7 @@ const ownRegistry=process.env.NXBRIDGE_PROCESS_REGISTRY?undefined:mkdtempSync(pa
 process.env.NXBRIDGE_PROCESS_REGISTRY??=ownRegistry;process.env.NXBRIDGE_TEST_SCOPE??=randomUUID();
 const fixture={directory:process.argv[2]},directory=mkdtempSync(fixture.directory+'/child-lifecycle-'),home=directory+'/home',bridge=home+'/.nxbridge',claudehome=home+'/.claude';
 for(const dir of ['','.claude','.codex','.local/bin','.run'])mkdirSync(home+'/'+dir,{recursive:true,mode:0o700});
-                                                                     
+
 const env={NXBRIDGE_PROCESS_REGISTRY:process.env.NXBRIDGE_PROCESS_REGISTRY,NXBRIDGE_TEST_SCOPE:process.env.NXBRIDGE_TEST_SCOPE,HOME:home,PATH:[home+'/.local/bin',path.dirname(node),'/usr/local/bin','/usr/bin','/bin'].join(path.delimiter),LANG:'C.UTF-8',NXBRIDGE_HOME:bridge,CLAUDE_CONFIG_DIR:claudehome,CODEX_HOME:home+'/.codex',XDG_RUNTIME_DIR:home+'/.run',DISABLE_AUTOUPDATER:'1',DISABLE_TELEMETRY:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1'},requests=[],errors=[];let phase=1,hold=false,release,toolMode='reply';
 Object.assign(process.env,env);
 if(migrationProof){env.ENABLE_TOOL_SEARCH='false';process.env.ENABLE_TOOL_SEARCH='false';}
@@ -48,8 +49,9 @@ const model=http.createServer(async(req,res)=>{try{
  for(const e of [{type:'message_start',message:{id:'owned-'+requests.length,type:'message',role:'assistant',model:body.model,content:[],stop_reason:null,stop_sequence:null,usage:{input_tokens:1,output_tokens:1}}},{type:'content_block_start',index:0,content_block:tool?{type:'tool_use',id,name:tool,input:{}}:{type:'text',text:''}},{type:'content_block_delta',index:0,delta:tool?{type:'input_json_delta',partial_json:JSON.stringify(input)}:{type:'text_delta',text:'done'}},{type:'content_block_stop',index:0},{type:'message_delta',delta:{stop_reason:tool?'tool_use':'end_turn',stop_sequence:null},usage:{output_tokens:1}},{type:'message_stop'}])res.write('event: '+e.type+'\ndata: '+JSON.stringify(e)+'\n\n');res.end();
 }catch(e){errors.push(String(e));res.end();}});await new Promise(r=>model.listen(0,'127.0.0.1',r));
 const key='child-lifecycle-fake',url='http://127.0.0.1:'+model.address().port;env.ANTHROPIC_API_KEY=key;env.ANTHROPIC_BASE_URL=url;Object.assign(process.env,env);writeFileSync(claudehome+'/settings.json',JSON.stringify({crossSessionInbound:'accept',...(profileOnly?{skipDangerousModePermissionPrompt:true}:{}),env:{ANTHROPIC_API_KEY:key,ANTHROPIC_BASE_URL:url,CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1'}}));writeFileSync(claudehome+'/.claude.json',JSON.stringify({hasCompletedOnboarding:true,customApiKeyResponses:{approved:[key.slice(-20)],rejected:[]},projects:{[directory]:{hasTrustDialogAccepted:true}}}));
-const {preparePlugins}=await import(base+'install/setup.js'),{brokerCall}=await import(base+'ipc/ipc.js'),{processIdentity,liveProcess}=await import(base+'process/process.js'),{saveClaudeBackground}=await import(base+'hosts/claude/claude-capability.js'),{claudeChild}=await import(base+'hosts/claude/claude-child.js');
+const {preparePlugins}=await import(base+'install/setup.js'),{brokerCall}=await import(base+'ipc/ipc.js'),{processIdentity,liveProcess}=await import(base+'process/process.js'),{saveClaudeBackground}=await import(base+'hosts/claude/claude-capability.js'),{childCall,claudeChild}=await import(base+'hosts/claude/claude-child.js');
 const {persistentSocketDirectory}=await import(base+'process/posix/persistent-socket-directory.js');
+const {managedRecoveryKey}=await import(base+'broker/recovery/managed-recovery.js'),{Store}=await import(base+'storage/store.js');
 function inboxPath(record){
  const address=record.registration.endpoint.address,name=path.basename(address);
  assert.match(name,/^ci-[a-f0-9]{16}\.sock$/);
@@ -57,25 +59,28 @@ function inboxPath(record){
  assert.ok(lstatSync(address).isSocket());return address;
 }
 const {registerTestDirectory,cleanupTestProcesses}=await import(base+'process/test-processes.js'),{stopOwnedProcess}=await import(base+'process/process-stop.js');registerTestDirectory(directory);
-const plugin=(await preparePlugins(bridge))+'/plugins/claude',wrapper=directory+'/wrapper.mjs',nativeErrors=directory+'/native-stderr.log',nativeOutput=directory+'/native-stdout.log',nativeDebug=directory+'/native-debug.log';writeFileSync(wrapper,`import{spawn}from'node:child_process';import{appendFileSync}from'node:fs';const args=process.argv.slice(2);if(args[0]==='agents'||args.includes('--bg'))process.exit(2);const launch=args[0]==='plugin'||args.includes('--version')?args:[...args,'--plugin-dir',${JSON.stringify(plugin)},'--debug-file',${JSON.stringify(nativeDebug)}];const c=spawn(${JSON.stringify(claude.command)},[...${JSON.stringify(claude.prefix)},...launch],{stdio:args.includes('-p')?['inherit','pipe','pipe']:'inherit',env:process.env});c.stdout?.on('data',data=>{appendFileSync(${JSON.stringify(nativeOutput)},data);process.stdout.write(data);});c.stderr?.on('data',data=>appendFileSync(${JSON.stringify(nativeErrors)},data));for(const s of ['SIGTERM','SIGINT'])process.on(s,()=>c.kill(s));c.once('exit',(code)=>process.exit(code??1));`);
-const stopProofFile=directory+'/native-stop-proof.json',legacyInbox=home+'/.run/legacy.sock',legacyControl=home+'/.run/worker.sock',legacyLaunch=directory+'/legacy-launch';
+
+const marketplace=process.argv[3]?path.join(bridge,'marketplace'):await preparePlugins(bridge);
+const plugin=path.join(marketplace,'plugins','claude'),wrapper=directory+'/wrapper.mjs',nativeErrors=directory+'/native-stderr.log',nativeOutput=directory+'/native-stdout.log',nativeDebug=directory+'/native-debug.log';writeFileSync(wrapper,`import{spawn}from'node:child_process';import{appendFileSync}from'node:fs';const args=process.argv.slice(2);if(args[0]==='agents'||args.includes('--bg'))process.exit(2);const launch=args[0]==='plugin'||args.includes('--version')?args:[...args,'--plugin-dir',${JSON.stringify(plugin)},'--debug-file',${JSON.stringify(nativeDebug)}];const c=spawn(${JSON.stringify(claude.command)},[...${JSON.stringify(claude.prefix)},...launch],{stdio:args.includes('-p')?['inherit','pipe','pipe']:'inherit',env:process.env});c.stdout?.on('data',data=>{appendFileSync(${JSON.stringify(nativeOutput)},data);process.stdout.write(data);});c.stderr?.on('data',data=>appendFileSync(${JSON.stringify(nativeErrors)},data));for(const s of ['SIGTERM','SIGINT'])process.on(s,()=>c.kill(s));c.once('exit',(code)=>process.exit(code??1));`);
+const stopProofFile=directory+'/native-stop-proof.json',legacyInbox=home+'/.run/legacy.sock',legacyLaunch=directory+'/legacy-launch';let legacyControl;
+const proofWriter='const fs=require("node:fs"),file=process.argv[1],pending=file+"."+process.pid+".tmp";fs.writeFileSync(pending,process.argv[2],"utf8");fs.renameSync(pending,file);';
 if(stopProofOnly||migrationProof){
  const proofPlugin=directory+'/stop-proof',mcpConfig=directory+(migrationProof?'/.mcp.json':'/stop-proof-mcp.json');
  mkdirSync(proofPlugin+'/.claude-plugin',{recursive:true});mkdirSync(proofPlugin+'/hooks');
  writeFileSync(proofPlugin+'/.claude-plugin/plugin.json',JSON.stringify({name:'stop-proof',version:'1.0.0'}));
  writeFileSync(proofPlugin+'/hooks/hooks.json',JSON.stringify({modules:['./proof.js']}));
-                                                    
+
  writeFileSync(proofPlugin+'/hooks/proof.js',`export function register(on){
   on('classic.Stop',async($,e,next)=>{
    if(!e.agent_id&&!e.agent_transcript_path){
     const count=value=>Array.isArray(value)?value.length:null;
     const evidence={sessionId:e.session_id,tasks:count(e.background_tasks),crons:count(e.session_crons)};
-    await $.process.run([${JSON.stringify(node)},'-e','require("node:fs").writeFileSync(process.argv[1],process.argv[2],"utf8")',${JSON.stringify(stopProofFile)},JSON.stringify(evidence)]);
+    await $.process.run([${JSON.stringify(node)},'-e',${JSON.stringify(proofWriter)},${JSON.stringify(stopProofFile)},JSON.stringify(evidence)]);
    }
    return next(e);
   });
  }`);
- writeFileSync(mcpConfig,JSON.stringify({mcpServers:{'stop-proof':{command:node,args:[base+'mcp-entry.js','mcp','--host','claude']}}}));
+ writeFileSync(mcpConfig,JSON.stringify({mcpServers:{'stop-proof':{command:node,args:[migrationProof?legacyPublish:base+'mcp-entry.js','mcp','--host','claude']}}}));
  let source=readFileSync(wrapper,'utf8').replace("'--debug-file',","'--plugin-dir',"+JSON.stringify(proofPlugin)+",'--mcp-config',"+JSON.stringify(mcpConfig)+",'--debug-file',");
  if(migrationProof)source=source.replace("{appendFileSync}","{appendFileSync,existsSync,writeFileSync}")
   .replace("const launch=args[0]",`const i=args.indexOf('--messaging-socket-path');if(args.includes('-p')&&!existsSync(${JSON.stringify(legacyLaunch)})){if(i<0)process.exit(72);writeFileSync(${JSON.stringify(legacyLaunch)},args[i+1]);args[i+1]=${JSON.stringify(legacyInbox)};}const launch=args[0]`);
@@ -84,11 +89,11 @@ if(stopProofOnly||migrationProof){
 if(profileOnly){
  const proofPlugin=directory+'/profile-proof';mkdirSync(proofPlugin+'/.claude-plugin',{recursive:true});mkdirSync(proofPlugin+'/hooks');
  writeFileSync(proofPlugin+'/.claude-plugin/plugin.json',JSON.stringify({name:'profile-proof',version:'1.0.0'}));writeFileSync(proofPlugin+'/hooks/hooks.json',JSON.stringify({modules:['./proof.js']}));
-                                      
+
  writeFileSync(proofPlugin+'/hooks/proof.js',`export function register(on){
  on('session.append',async($,e,next)=>{const result=await next(e);if(e.door==='command'&&JSON.stringify(result.message).includes('<local-command-stdout>'))try{
   const evidence={result,user:await $.settings.read({source:'user'}),merged:await $.settings.read({key:'effortLevel'})};
-  await $.process.run([${JSON.stringify(node)},'-e','require("node:fs").writeFileSync(process.argv[1],process.argv[2],"utf8")',${JSON.stringify(directory+'/effort-command-proof.json')},JSON.stringify(evidence)]);
+  await $.process.run([${JSON.stringify(node)},'-e',${JSON.stringify(proofWriter)},${JSON.stringify(directory+'/effort-command-proof.json')},JSON.stringify(evidence)]);
  }catch(error){await $.ui.status('NXBRIDGE_PROFILE_READ_PROOF_ERROR '+String(error));}return result;});}
  `);
  const source=readFileSync(wrapper,'utf8').replace("args[0]==='agents'","args.includes('agents')").replace("args[0]==='plugin'","args.includes('plugin')").replace("const args=process.argv.slice(2);","const args=process.argv.slice(2);if(!args.includes('--version')&&!args.includes('plugin')&&!args.includes('agents')){const i=args.indexOf('--settings');if(args.filter(v=>v==='--settings').length!==1||JSON.parse(args[i+1]??'{}').env?.NXBRIDGE_PROFILE_SENTINEL!=='preserved')process.exit(71);}").replace("'--debug-file',","'--plugin-dir',"+JSON.stringify(proofPlugin)+",'--debug-file',");writeFileSync(wrapper,source);
@@ -97,8 +102,13 @@ const {writeConfiguration}=await import(base+'config/configuration.js'),{loadCon
 const actor={host:'codex',sessionId:'owned-sender',callId:'phase-1'},report={directory,paidCalls:0,steps:[]};let foreground,foregroundTty=false,peerId,sessionId,foregroundOutput='',foregroundErrors='';
 const status=()=>brokerCall('status');const wait=async f=>{const end=Date.now()+40000;while(!await f()){if(Date.now()>end){const snapshot=await status();throw Error('托管生命周期等待超时 '+JSON.stringify({phase,toolMode,errors,count:requests.length,peers:snapshot.peers.map(p=>({id:p.id,state:p.state,owner:p.owner,sessionId:p.sessionId})),endpoints:snapshot.endpoints.map(e=>({pid:e.pid,active:e.active,questionSupport:e.questionSupport})),record:peerId?claudeChild(bridge,peerId):undefined,foregroundOutput:foregroundOutput.slice(-2000),foregroundErrors:foregroundErrors.slice(-1000),log:existsSync(bridge+'/run/claude-child.log')?readFileSync(bridge+'/run/claude-child.log','utf8').slice(-1000):''}));}await new Promise(r=>setTimeout(r,100));}};
 async function send(){actor.callId='phase-'+phase;await brokerCall('send',{actor,message:'托管来信 '+phase});}
-                                                 
+
 async function ready(){await wait(async()=>{const s=await status(),p=s.peers.find(p=>p.id===s.pair?.claude);peerId=p?.id;sessionId=p?.sessionId;const reply=s.messages.find(m=>m.body==='托管回复 '+phase),health=peerId?claudeChild(bridge,peerId)?.health:undefined;return p?.state==='ready'&&reply&&health?.state==='ready'&&health.lastEventAt>=reply.createdAt&&s.endpoints.some(e=>e.peerId===peerId&&e.active&&e.questionSupport);});}
+function recoveryIncident(){
+ const db=new DatabaseSync(bridge+'/nxbridge.db',{readOnly:true});
+ try{const row=db.prepare('SELECT value FROM settings WHERE key=?').get(managedRecoveryKey(peerId));return row?JSON.parse(row.value):undefined;}
+ finally{db.close();}
+}
 async function nativeStopProof(record){
  const snapshot=()=>status().then(s=>({endpoint:s.endpoints.find(e=>e.peerId===peerId&&e.active&&e.pid===record.native.pid),reply:s.messages.find(m=>m.body==='托管回复 '+phase)}));
  let endpoint,reply;
@@ -122,8 +132,8 @@ async function endForeground(){const p=foreground,closed=new Promise(r=>p.once('
 async function failureFacts(){
  if(existsSync(directory+'/effort-command-proof.json'))report.nativeEffortEvidence=JSON.parse(readFileSync(directory+'/effort-command-proof.json','utf8'));
  report.brokerLog=existsSync(bridge+'/run/broker.log')?readFileSync(bridge+'/run/broker.log','utf8').slice(-6000):'';
- const {Store}=await import(base+'storage/store.js'),store=new Store(bridge+'/nxbridge.db');
- try{report.diagnostics=store.events(0,100000).filter(event=>/mod\.|question\.|context\.|claude\.|message\./.test(event.type)).slice(-80);report.modDiagnostic=peerId?store.setting('modReceiptDiagnostic:'+peerId):undefined;if(migrationProof&&peerId)report.migrationState=store.setting('transportMigration:'+peerId);}finally{store.close();}
+ const store=new Store(bridge+'/nxbridge.db');
+ try{report.diagnostics=store.events(0,100000).filter(event=>/mod\.|question\.|context\.|claude\.|message\./.test(event.type)).slice(-80);report.modDiagnostic=peerId?store.setting('modReceiptDiagnostic:'+peerId):undefined;if(migrationProof&&peerId)report.migrationState=store.setting('transportMigration:'+peerId);if(peerId)report.recovery=store.setting(managedRecoveryKey(peerId));}finally{store.close();}
  report.nativeErrors=existsSync(nativeErrors)?readFileSync(nativeErrors,'utf8').slice(-4000):'';
  report.nativeInit=existsSync(nativeOutput)?readFileSync(nativeOutput,'utf8').split('\n').flatMap(line=>{try{const value=JSON.parse(line);return value.type==='system'&&value.subtype==='init'?[{plugins:value.plugins,errors:value.errors,mcpServers:value.mcp_servers}]:[];}catch{return[];}}):[];
  report.toolResults=requests.flatMap(request=>(request.messages??[]).flatMap(message=>Array.isArray(message.content)?message.content:[]).filter(value=>value.type==='tool_result'));
@@ -136,14 +146,15 @@ try{
   const selection=await brokerCall('pair.code',{actor});await brokerCall('pair.selection.commit',{actor,selection_id:selection.selection_id,action:'create'});
   report.steps.push('经真实 broker create 逐字段采用默认模型与推理强度，并在首份任务前核验');
  }else{
-                                   
+
   const {Store}=await import(base+'storage/store.js'),{ensureClaudeChild,claudeChildFile}=await import(base+'hosts/claude/claude-child.js'),store=new Store(bridge+'/nxbridge.db');
   try{
    const legacy=store.placeholder('claude',directory);
    const legacyControlIntent=migrationProof?()=>{
-                                               
+
     const file=claudeChildFile(bridge,legacy.id),intent=JSON.parse(readFileSync(file,'utf8'));
     assert.equal(intent.phase,'starting');assert.equal(intent.worker,undefined);
+    legacyControl=path.join(home,'.run',path.basename(intent.address));
     writeFileSync(file,JSON.stringify({...intent,address:legacyControl}));
    }:undefined;
    const child=await ensureClaudeChild(bridge,config,legacy,undefined,undefined,legacyControlIntent,migrationProof?{model:'sonnet',effort:'low'}:undefined);
@@ -153,7 +164,7 @@ try{
  if(profileOnly){await wait(async()=>(await brokerCall('partner.profile',{actor,action:'get'})).status==='applied');const initial=await brokerCall('partner.profile',{actor,action:'get'});assert.equal(initial.requested.model,'sonnet');assert.equal(initial.effective.effort,'low');report.initialProfile=initial.effective;const changed=await brokerCall('partner.profile',{actor,action:'set',effort:'medium'});assert.equal(changed.status,'applied',JSON.stringify(changed));assert.equal(changed.effective.effort,'medium');assert.equal(requests.length,0);report.steps.push('首份任务前回读启动别名与推理强度，并在无 turn 快照时切换设置，未发模型请求');}
  await send();await ready();let record=claudeChild(bridge,peerId);assert.equal(record.phase,'active');const initialInbox=migrationProof?record.registration.endpoint.address:inboxPath(record);assert.notEqual(record.worker.pid,record.native.pid);assert.equal(record.native.parentPid,record.wrapper.pid);const reference=readdirSync(bridge+'/run').find(n=>n.startsWith('runtime-'+record.worker.pid+'-'));assert.ok(reference);if(report.buildId)assert.equal(JSON.parse(readFileSync(bridge+'/run/'+reference,'utf8')).buildId,report.buildId);report.sessionId=sessionId;report.pairId=(await status()).pair.id;report.steps.push('包装器拒绝 native bg，托管 worker 发布 inbox 并完成真实模型→Mod 回信；工作进程登记运行时引用');
  if(migrationProof){
-  assert.equal(initialInbox,legacyInbox);assert.ok(lstatSync(initialInbox).isSocket());assert.equal(record.idleStop,undefined,'迁移必须覆盖旧版 worker 的结束接口');
+  assert.equal(initialInbox,legacyInbox);assert.ok(lstatSync(initialInbox).isSocket());
   assert.equal(record.address,legacyControl);assert.ok(lstatSync(legacyControl).isSocket());
   await nativeStopProof(record);
   const old=record,initial=await status(),initialPeer=initial.peers.find(p=>p.id===peerId);
@@ -171,10 +182,13 @@ try{
   phase++;toolMode='CronCreate';await send();await wait(async()=>{assert.deepEqual(errors,[]);return !!scheduledId&&(await oldEndpoint())?.nativeBackground?.crons===1;});
   report.steps.push('真实托管 Claude 调用 CronCreate，原生 Stop 如实发布一个会话定时任务');
   phase++;toolMode='reply';hold=true;await send();await wait(async()=>typeof release==='function'&&(await status()).peers.find(p=>p.id===peerId)?.state==='busy');
-  const originalBusy=await status(),newEntry=process.argv[3],ping=await brokerCall('ping');
+  const originalBusy=await status(),newEntry=process.argv[3],ping=await brokerCall('ping'),heldRequests=requests.length;
   const {stdout}=await promisify(execFile)(node,[newEntry,'update','--from',path.dirname(newEntry)],{env,cwd:directory,timeout:80000,maxBuffer:8*1024*1024});
   const upgraded=JSON.parse(stdout);assert.equal(upgraded.installed,true);assert.notEqual(upgraded.runtime.buildId,report.buildId);assert.equal(upgraded.runtime.previous?.buildId,report.buildId);assert.notEqual((await brokerCall('ping')).pid,ping.pid);
   assert.equal((await status()).pair.id,originalBusy.pair.id);assert.ok(liveProcess(old.worker.pid)&&liveProcess(old.native.pid));
+  const workerStatus=await childCall(bridge,old,'status');
+  assert.equal(workerStatus.worker.startedAt,old.worker.startedAt);assert.equal(workerStatus.native.startedAt,old.native.startedAt);
+  assert.equal(requests.length,heldRequests,'协调器升级未重复提交正在运行的真实轮次');
   await wait(()=>migration()?.code==='session_busy');assert.equal(migration().attempts,0);report.steps.push('从真实旧版升级，忙碌轮次和原 worker/native 保持运行，未消费迁移额度');
   hold=false;release();release=undefined;await ready();
   await wait(()=>migration()?.code==='claude_inbox_scheduled_work');
@@ -217,10 +231,11 @@ try{
   await assert.rejects(brokerCall('partner.profile',{actor,action:'set',effort:'max'}),{code:'profile_change_unsupported'});const reset=await brokerCall('partner.profile',{actor,action:'reset'});assert.deepEqual(reset.requested,{});assert.equal(reset.effective.model,next.model);assert.equal(readFileSync(claudehome+'/settings.json','utf8'),settingsBefore);assert.equal((await status()).pair.id,report.pairId);report.steps.push('不支持的强度明确拒绝，清除选择保持当前设置且用户默认值不变');
  }else{
  phase++;hold=true;await send();await wait(()=>typeof release==='function');await assert.rejects(brokerCall('open',{host:'claude'}),{code:'claude_turn_busy'});const ping=await brokerCall('ping');await stopOwnedProcess({pid:ping.pid,startedAt:ping.runtime.generation},{force:true});await wait(async()=>{try{return(await brokerCall('ping')).pid!==ping.pid;}catch{return false;}});assert.ok(liveProcess(record.worker.pid)&&liveProcess(record.native.pid));assert.equal((await status()).pair.id,report.pairId);report.steps.push('忙碌时 broker 崩溃重建，worker/native 存活且配对不变');hold=false;release();release=undefined;await ready();
- phase++;const old=record.native.pid;await stopOwnedProcess(record.native,{force:true});await wait(()=>claudeChild(bridge,peerId)?.native?.pid!==old);await send();await ready();record=claudeChild(bridge,peerId);assert.notEqual(record.native.pid,old);assert.equal(record.sessionId,sessionId);assert.notEqual(inboxPath(record),initialInbox);report.steps.push('原生进程退出后同 ID 冷恢复并公布新的持久 inbox，旧消息不重放');
+ phase++;const old=record.native.pid;await stopOwnedProcess(record.native,{force:true});await wait(()=>claudeChild(bridge,peerId)?.native?.pid!==old);await send();await ready();record=claudeChild(bridge,peerId);assert.notEqual(record.native.pid,old);assert.equal(record.sessionId,sessionId);assert.notEqual(inboxPath(record),initialInbox);const crash=recoveryIncident();assert.equal(crash.attempts.length,1);report.steps.push('原生进程退出后同 ID 冷恢复并公布新的持久 inbox，旧消息不重放');
  for(const tool of ['Bash','AskUserQuestion']){phase++;toolMode=tool;await send();if(tool==='AskUserQuestion'){await wait(async()=>(await status()).questions.some(q=>q.status==='pending'));const q=(await status()).questions.find(q=>q.status==='pending');await brokerCall('question.answer',{actor:{...actor,callId:'escalate-'+phase},input:{request_id:q.id,action:'needs_user',rationale:'必须由用户作出原生选择'}});}await wait(()=>claudeChild(bridge,peerId)?.human?.tool===tool);await wait(async()=>(await status()).peers.find(p=>p.id===peerId).state==='needsHuman');const before=requests.length;await foregroundResume();assert.equal(requests.length,before);await endForeground();assert.equal(requests.length,before);report.steps.push(tool+' 挂起→needsHuman→接管同 ID→SessionEnd 归还所有权，无新模型请求');toolMode='reply';phase++;await send();await ready();assert.equal(claudeChild(bridge,peerId).sessionId,sessionId);report.steps.push('前台退出后下一条来信通过托管 worker 恢复同一会话');}
  phase++;hold=true;await send();await wait(()=>typeof release==='function');writeConfiguration(bridge,[{key:'hosts.claude.command',value:['/usr/bin/false']}],'setup');try{const entry=process.argv[3]?bridge+'/bin/nxbridge.cjs':base+'cli.js';await assert.rejects(promisify(execFile)(node,[entry,'open','claude','--interrupt'],{env,cwd:directory,timeout:20000}));assert.equal(claudeChild(bridge,peerId).phase,'stopped');const returned=(await status()).peers.find(p=>p.id===peerId);assert.equal(returned.owner,'nxbridge');assert.equal(returned.sessionId,sessionId);}finally{hold=false;release?.();release=undefined;writeConfiguration(bridge,[{key:'hosts.claude.command',value:[node,wrapper]}],'setup');}report.steps.push('busy --interrupt 后，真实前台启动器失败，CLI 自动归还原会话所有权');
- phase++;await send();await ready();const beforeWorker=claudeChild(bridge,peerId),countBefore=requests.length;await brokerCall('pause');await stopOwnedProcess(beforeWorker.worker,{force:true});await wait(()=>!liveProcess(beforeWorker.native.pid));assert.equal(requests.length,countBefore,JSON.stringify({phase,extra:requests.slice(countBefore).map(r=>({model:r.model,main:r.tools?.some(t=>t.name==='ListAgents'),messages:r.messages?.slice(-3).map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map(v=>({type:v.type,id:v.id,tool_use_id:v.tool_use_id,text:v.text?.slice(-300)})):String(m.content).slice(-300)}))})),record:claudeChild(bridge,peerId)}));assert.equal((await status()).pair.paused,true);await brokerCall('resume');await wait(()=>claudeChild(bridge,peerId)?.worker?.pid!==beforeWorker.worker.pid);phase++;await send();await ready();assert.equal(claudeChild(bridge,peerId).sessionId,sessionId);report.steps.push('暂停期间 worker 退出不重放、不建副本；恢复后同 ID 接续');
+ phase++;await send();await ready();const afterHandbacks=recoveryIncident();assert.equal(afterHandbacks.id,crash.id);assert.deepEqual(afterHandbacks.attempts,crash.attempts);report.steps.push('三次已核验的前台归还都恢复同一会话，原故障仍只记录一次启动');
+ const beforeWorker=claudeChild(bridge,peerId),countBefore=requests.length;await brokerCall('pause');await stopOwnedProcess(beforeWorker.worker,{force:true});await wait(()=>!liveProcess(beforeWorker.native.pid));assert.equal(requests.length,countBefore,JSON.stringify({phase,extra:requests.slice(countBefore).map(r=>({model:r.model,main:r.tools?.some(t=>t.name==='ListAgents'),messages:r.messages?.slice(-3).map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map(v=>({type:v.type,id:v.id,tool_use_id:v.tool_use_id,text:v.text?.slice(-300)})):String(m.content).slice(-300)}))})),record:claudeChild(bridge,peerId)}));assert.equal((await status()).pair.paused,true);await brokerCall('resume');await wait(()=>claudeChild(bridge,peerId)?.worker?.pid!==beforeWorker.worker.pid);phase++;await send();await ready();assert.equal(claudeChild(bridge,peerId).sessionId,sessionId);const nextCrash=recoveryIncident();assert.equal(nextCrash.id,crash.id);assert.equal(nextCrash.attempts.length,2);report.steps.push('暂停期间 worker 退出不重放、不建副本；恢复后同 ID 接续并登记故障启动');
  }
  assert.deepEqual(errors,[]);report.requests=requests.length;report.passed=true;
 }catch(e){report.passed=false;report.error=e.stack;try{await failureFacts();}catch(error){report.diagnosticError=String(error);}process.exitCode=1;}finally{hold=false;release?.();foreground?.kill();try{report.shutdown=await brokerCall('shutdown',{releaseOwned:true},{start:false});}catch(e){report.shutdownError=String(e);}try{report.processCleanup=await cleanupTestProcesses(directory);assert.deepEqual(report.processCleanup.notes,[]);if(ownRegistry&&path.dirname(ownRegistry)===path.resolve(tmpdir()))rmSync(ownRegistry,{recursive:true,force:true});}catch(e){report.passed=false;report.cleanupError=String(e);process.exitCode=1;}if(report.buildId)try{await new Promise(r=>setTimeout(r,200));const {stdout}=await promisify(execFile)(process.execPath,[bridge+'/bin/nxbridge.cjs','uninstall','--purge'],{env,cwd:directory,timeout:80000,maxBuffer:4*1024*1024});report.uninstall=JSON.parse(stdout);assert.equal(report.uninstall.removed,true);}catch(e){report.passed=false;report.cleanupError=String(e);process.exitCode=1;}model.closeAllConnections();await new Promise(r=>model.close(r));writeFileSync(fixture.directory+'/child-lifecycle-report.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));}

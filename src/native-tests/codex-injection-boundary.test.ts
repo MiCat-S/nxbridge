@@ -3,14 +3,13 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { once } from 'node:events';
 import { readModelBody } from './model-http-fixture.js';
 import { temporaryDirectory } from '../tests/support/temporary.js';
-import { releaseNativeTestLaunches } from '../tests/support/native-launch.js';
-import { rememberOwnedHost } from '../process/owned-processes.js';
-import { randomUUID } from 'node:crypto';
-import {spawnCli} from '../process/host-command.js';
+import {readCompleteJsonl} from '../tests/support/jsonl.js';
+import { releaseNativeTestLaunches, startNativeTestHost } from '../tests/support/native-launch.js';
+import {selectHostLaunch} from '../hosts/host-launch.js';
 import {delay} from '../shared/time.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { connectAppServer } from '../hosts/codex/adapter.js';
@@ -34,7 +33,7 @@ test('隔离原生 Codex：流中及空闲转活动时成对注入不拆散工�
     send({type:'response.output_item.done',output_index:0,item});
     send({type:'response.completed',response:{id,status:'completed',output:[item],usage:{input_tokens:20,output_tokens:5,total_tokens:25}}});res.end();
   }catch(error){errors.push(String(error));res.writeHead(500);res.end('隔离服务失败');}});
-  let rpc:Awaited<ReturnType<typeof connectAppServer>>|undefined,child:ReturnType<typeof spawnCli>|undefined;
+  let rpc:Awaited<ReturnType<typeof connectAppServer>>|undefined,child:Awaited<ReturnType<typeof startNativeTestHost>>['child']|undefined;
   t.after(async()=>{
     releaseStream();rpc?.close();
     try{
@@ -49,14 +48,15 @@ test('隔离原生 Codex：流中及空闲转活动时成对注入不拆散工�
   await new Promise<void>(resolve=>model.listen(0,'127.0.0.1',resolve));
   const reserve=net.createServer();await new Promise<void>(resolve=>reserve.listen(0,'127.0.0.1',resolve));const port=(reserve.address() as AddressInfo).port;await new Promise<void>(resolve=>reserve.close(()=>resolve()));
   const endpoint=`ws://127.0.0.1:${port}`,option=(key:string,value:unknown)=>['-c',key+'='+JSON.stringify(value)];
-  child=spawnCli('codex',['app-server','--listen',endpoint,...option('model_provider','boundary_probe'),...option('model_providers.boundary_probe.name','隔离边界探针'),...option('model_providers.boundary_probe.base_url',`http://127.0.0.1:${(model.address() as AddressInfo).port}/v1`),...option('model_providers.boundary_probe.wire_api','responses'),...option('model_providers.boundary_probe.requires_openai_auth',false),...option('model_providers.boundary_probe.request_max_retries',0),...option('model_providers.boundary_probe.stream_max_retries',0)],{cwd:directory,env:{...process.env,CODEX_HOME:codex,NXBRIDGE_HOME:home,RUST_LOG:'error'},stdio:['ignore','ignore','pipe']},DEFAULT_CONFIG,home);
+  const launch=selectHostLaunch('codex',DEFAULT_CONFIG,{home,cwd:directory,configHome:codex});
+  launch.env={...process.env,CODEX_HOME:codex,NXBRIDGE_HOME:home,RUST_LOG:'error'};
+  ({child}=await startNativeTestHost(launch,['app-server','--listen',endpoint,...option('model_provider','boundary_probe'),...option('model_providers.boundary_probe.name','隔离边界探针'),...option('model_providers.boundary_probe.base_url',`http://127.0.0.1:${(model.address() as AddressInfo).port}/v1`),...option('model_providers.boundary_probe.wire_api','responses'),...option('model_providers.boundary_probe.requires_openai_auth',false),...option('model_providers.boundary_probe.request_max_retries',0),...option('model_providers.boundary_probe.stream_max_retries',0)],{home,stdio:['ignore','ignore','pipe']}));
   child.stderr!.on('data',()=>{});
-  await rememberOwnedHost(home,child,'codex','codex-runtime',randomUUID(),codex);
   const wait=async(check:()=>boolean,reason:string)=>{const until=Date.now()+20000;while(!check()){assert.ok(Date.now()<until,reason+'；'+errors.join(';'));await delay(20);}};
   for(let i=0;i<80;i++){try{rpc=await connectAppServer(endpoint,DEFAULT_CONFIG);break;}catch{await delay(100);}}assert.ok(rpc,'隔离 App Server 未就绪');
   rpc.on('notification',(event:RpcMessage)=>events.push(event));
   const {thread}=await rpc.request('thread/start',{cwd:directory,model:'gpt-5.1-codex',approvalPolicy:'never',sandbox:'read-only',dynamicTools:[{type:'function',name:'boundary_probe',description:'隔离边界工具',inputSchema:{type:'object',properties:{},additionalProperties:false}}]});
-                                         
+
   let toolRequest:RpcMessage|undefined;rpc.on('request',(event:RpcMessage)=>{if(event.method==='item/tool/call')toolRequest=event;});
   const inject=(suffix:string)=>rpc!.request('thread/inject_items',{threadId:thread.id,items:[{type:'function_call',call_id:'nxbridge-'+suffix,name:'receive_messages',namespace:'claude',arguments:'{}'},{type:'function_call_output',call_id:'nxbridge-'+suffix,output:JSON.stringify({messages:[{message_id:suffix,message:'隔离成对注入'}]})}]},{mutation:true});
   await rpc.request('turn/start',{threadId:thread.id,input:[{type:'text',text:'隔离流边界'}]},{mutation:true});
@@ -69,7 +69,7 @@ test('隔离原生 Codex：流中及空闲转活动时成对注入不拆散工�
     await Promise.all([rpc.request('turn/start',{threadId:thread.id,input:[{type:'text',text:'隔离空闲转活动 '+index}]},{mutation:true}),inject('race-'+index)]);
     await wait(()=>events.filter(event=>event.method==='turn/completed').length>before,'竞态轮次未完成');
   }
-  const rows=readFileSync(thread.path,'utf8').split('\n').filter(Boolean).map(line=>JSON.parse(line)).filter(row=>row.type==='response_item').map(row=>row.payload);
+  const rows=readCompleteJsonl(thread.path).filter(row=>row.type==='response_item').map(row=>row.payload);
   const calls=new Set<string>(),outputs=new Set<string>();
   for(const item of rows){if(item.type==='function_call')calls.add(item.call_id);if(item.type==='function_call_output'){assert.ok(calls.has(item.call_id),'工具结果没有在前的调用：'+item.call_id);outputs.add(item.call_id);}}
   for(const id of ['stream',...Array.from({length:4},(_,i)=>'race-'+i)]){assert.ok(calls.has('nxbridge-'+id));assert.ok(outputs.has('nxbridge-'+id));}

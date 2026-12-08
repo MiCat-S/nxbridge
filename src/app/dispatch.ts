@@ -2,12 +2,12 @@ import {BridgeError} from '../shared/errors.js';
 import {VERSION} from '../version.js';
 import type {Host} from '../types.js';
 import type {WrapperShell} from '../hosts/shell.js';
-import {HELP_BODY,RECOVERY_HELP} from './help.js';
+import {HELP_TEXT} from './help.js';
 const print=(value:unknown)=>process.stdout.write(JSON.stringify(value,null,2)+'\n');
 const pick=(args:string[],name:string):string|undefined=>{const i=args.indexOf(name);return i<0?undefined:args[i+1];};
 async function getHost(value:unknown):Promise<Host>{const {z}=await import('zod');return z.enum(['claude','codex']).parse(value);}
 
-                                  
+
 export async function dispatchCommand(command:string|undefined,args:string[]):Promise<void>{
   switch(command){
     case 'service':{
@@ -115,7 +115,7 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       const {formatGlobalStatus}=await import('../integration/mcp/presentation.js');
       const {bridgeHome}=await import('../shared/local-paths.js');
       const {inspectCodexRegistration}=await import('../hosts/codex/codex-registration.js');
-      const status={...await brokerCall('status'),codexRegistration:inspectCodexRegistration(bridgeHome())};
+      const status={...await brokerCall('status'),codexRegistration:await inspectCodexRegistration(bridgeHome())};
       if(args.includes('--json'))print(status);else process.stdout.write(formatGlobalStatus(status));
       break;
     }
@@ -168,20 +168,20 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
     }
     case 'restart':{
       const {restartArguments}=await import('../hosts/codex/codex-restart.js');
-      const {restartCommand,restartResultCommand}=await import('./commands/restart-command.js');
+      const {restartCodexClient:restartCommand,readCodexRestartResult:restartResultCommand}=await import('../hosts/codex/codex-restart-client.js');
       if(args[0]==='codex'&&args[1]==='--result'){
         if(args.length!==3||!args[2]||args[2].startsWith('-'))throw new BridgeError('invalid_arguments','用法：nxbridge restart codex --result <请求ID>。');
         process.stdout.write((await restartResultCommand(args[2])).text+'\n');
         break;
       }
-      const {restartRequestText}=await import('./commands/restart-text.js');
+      const {restartRequestText}=await import('../hosts/codex/codex-restart-text.js');
       const {administrativeTarget}=await import('../broker/pairing/admin-target.js');
       const explicit=restartArguments(args),selector=explicit.partner?{...await administrativeTarget([]),partner:true as const}:Object.keys(explicit).length?explicit:await administrativeTarget([]),result=await restartCommand(selector,undefined,id=>process.stderr.write(restartRequestText(id)+'\n'));
       process.stdout.write(result.text+'\n');
       break;
     }
     case 'recover':{
-      const {recoverCommand}=await import('./commands/restart-command.js');
+      const {recoverCommand}=await import('./commands/recover-command.js');
       const {administrativeTarget}=await import('../broker/pairing/admin-target.js');
       if(args[0]!=='codex')throw new BridgeError('invalid_arguments','用法：nxbridge recover codex [目标] --dry-run，或 nxbridge recover codex [目标] --turn <turn ID>（卡住的这一轮，或最近一轮已失败停下）。');
       const turn=pick(args,'--turn'),recycle=args.includes('--recycle'),preview=args.includes('--dry-run');
@@ -224,6 +224,7 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       print(removeWrapper({file}));
       break;
     }
-    default:process.stdout.write(HELP_BODY+'\n'+RECOVERY_HELP+'\n');
+
+    default:process.stderr.write(HELP_TEXT);throw new BridgeError('unknown_command','未知命令：'+command+'。可用命令见上方说明。');
   }
 }

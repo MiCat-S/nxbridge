@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { BridgeError, RuntimeRecoveryHold } from '../../shared/errors.js';
 import type { Endpoint, Peer } from '../../types.js';
+import type {McpCleanupReceipt} from '../../process/posix/mcp-groups.js';
 
 interface RestartTarget {
   peerId:string;sessionId:string|null;runtimeId?:string;pid:number|null;generation:string|null;
@@ -11,12 +12,13 @@ interface RestartStage {count:number;ms:number;firstAtMs:number;lastAtMs:number;
 export interface CodexRestartTiming {
   operationId:string;requestId?:string;incidentId?:string;kind:string;brokerPid:number;brokerGeneration?:string;
   target?:RestartTarget;replacement?:{runtimeId?:string;pid?:number;generation?:string};
+  mcpCleanup?:McpCleanupReceipt[];
   outcome:'complete'|'failed'|'held';code?:string;elapsedMs:number;stages:Record<string,RestartStage>;
   processCpuMs:{user:number;system:number};threadCpuMs?:{user:number;system:number};
   eventLoop:{utilization:number;activeMs:number;p99Ms?:number;maxMs?:number};
 }
 interface Trace {
-  target?:RestartTarget;replacement?:CodexRestartTiming['replacement'];
+  target?:RestartTarget;replacement?:CodexRestartTiming['replacement'];mcpCleanup?:McpCleanupReceipt[];
   began:number;active:boolean;stages:Record<string,RestartStage>;heldCode?:string;
 }
 const traceContext=new AsyncLocalStorage<Trace>();
@@ -26,7 +28,7 @@ const milliseconds=({user,system}:NodeJS.CpuUsage)=>({user:round(user/1000),syst
 export async function withCodexRestartTiming<T>(identity:{kind:string;requestId?:string;incidentId?:string;brokerGeneration?:string},
   record:(timing:CodexRestartTiming)=>void,work:()=>Promise<T>,reuse=false):Promise<T>{
   if(reuse&&traceContext.getStore()?.active)return work();
-                                          
+
   const began=performance.now(),cpu=process.cpuUsage(),threadCpu=process.threadCpuUsage?.(),loop=performance.eventLoopUtilization();
   const delay=monitorEventLoopDelay({resolution:10});delay.enable();
   const trace:Trace={began,active:true,stages:{}};
@@ -40,12 +42,12 @@ export async function withCodexRestartTiming<T>(identity:{kind:string;requestId?
     trace.active=false;delay.disable();
     const current=performance.eventLoopUtilization(loop);
     const timing:CodexRestartTiming={operationId:identity.requestId??randomUUID(),...identity,brokerPid:process.pid,
-      target:trace.target,replacement:trace.replacement,outcome:outcome==='complete'&&trace.heldCode?'held':outcome,code:code??trace.heldCode,
+      target:trace.target,replacement:trace.replacement,...(trace.mcpCleanup?.length?{mcpCleanup:trace.mcpCleanup}:{}),outcome:outcome==='complete'&&trace.heldCode?'held':outcome,code:code??trace.heldCode,
       elapsedMs:round(performance.now()-began),stages:trace.stages,processCpuMs:milliseconds(process.cpuUsage(cpu)),
       ...(threadCpu?{threadCpuMs:milliseconds(process.threadCpuUsage(threadCpu))}:{}),
       eventLoop:{utilization:round(current.utilization),activeMs:round(current.active),
         ...(delay.count?{p99Ms:round(delay.percentile(99)/1e6),maxMs:round(delay.max/1e6)}:{})}};
-                              
+
     try{record(timing);}catch{                }
   }
 }
@@ -65,7 +67,11 @@ export function traceCodexRestartHeld(code:string):void{
   const trace=traceContext.getStore();if(trace?.active)trace.heldCode=code;
 }
 
-                                         
+export function traceCodexRestartMcpCleanup(receipts:McpCleanupReceipt[]):void{
+  const trace=traceContext.getStore();if(trace?.active&&receipts.length)trace.mcpCleanup=receipts;
+}
+
+
 export function timeCodexRestart<T>(name:string,work:()=>T):T{
   const trace=traceContext.getStore();if(!trace?.active)return work();
   const began=performance.now(),finish=(failed=false)=>{

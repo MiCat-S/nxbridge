@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {QUESTION_POLL_HOLD_MS} from '../../shared/question-poll-budget.js';
+import {displayTimestamp} from '../../shared/time.js';
 import { Store } from '../../storage/store.js';
 import { memberEnabled } from '../../broker/member-control.js';
 import {BridgeError} from '../../shared/errors.js';
 import {QUESTION_ROUTING_INSTRUCTIONS} from '../instructions.js';
-import {type Actor,type BridgeConfig,type ContextRotation,type Host,type Pair,type Peer} from '../../types.js';
+import {partnerOf,type Actor,type BridgeConfig,type ContextRotation,type Host,type Pair,type Peer} from '../../types.js';
 
 const text=z.string().min(1).max(262144);
 const option=z.object({label:text,description:z.string(),preview:z.string().optional()}).strict();
@@ -16,16 +17,16 @@ export const codexAskSchema=z.object({questions:z.array(codexQuestion).min(1).ma
 const claudeAskSchema=z.array(claudeQuestion).min(1).max(4);
 const answerSchema=z.object({request_id:text,questions:z.array(z.unknown()).optional(),annotations:z.record(z.string(),z.unknown()).optional(),action:z.enum(['answer','needs_user','ask_user']).default('answer'),answers:z.record(z.string(),z.unknown()).optional(),rationale:z.string().optional()}).strict();
 
-                                 
+
 const optionJson={type:'object',properties:{label:{type:'string',description:'display text; keep recommended marker eg "(Recommended)"'},description:{type:'string',description:'effect if chosen'}},required:['label','description'],additionalProperties:false};
-                                               
-                                                      
+
+
 export const codexQuestionJson={type:'object',properties:{id:{type:'string',description:'stable id'},header:{type:'string',description:'short group label'},question:{type:'string',description:'full standalone question'},isOther:{type:'boolean',description:'allow free text, default true'},options:{type:'array',minItems:2,maxItems:4,items:optionJson,description:'give if user may decide (claude user form needs 2-4)'}},required:['id','header','question'],additionalProperties:false};
-                                                                                                    
+
 export const ASK_TOOL={name:'ask',description:'ask claude: returns pending+request_id at once (pending != answer); answer/timeout later as partner msg w/ same request_id; claude.status shows state; default timeout 10min. '+QUESTION_ROUTING_INSTRUCTIONS,inputSchema:{type:'object' as const,properties:{questions:{type:'array',minItems:1,maxItems:3,items:codexQuestionJson}},required:['questions'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}};
-                                                                                                              
-const questionEchoJson={...codexQuestionJson,properties:{...codexQuestionJson.properties,multiSelect:{type:'boolean'},options:{...codexQuestionJson.properties.options,items:{...optionJson,properties:{...optionJson.properties,preview:{type:'string'}}}}}};
-export const ANSWER_TOOL={name:'answer_question',description:'answer pending claude q: request_id + answers for every question id + rationale. user must decide -> action=needs_user + rationale, omit answers (claude asks user natively). questions: optional exact echo. no counter-ask',inputSchema:{type:'object' as const,properties:{request_id:{type:'string'},questions:{type:'array',maxItems:4,items:questionEchoJson},action:{type:'string',enum:['answer','needs_user']},answers:{type:'object',additionalProperties:{type:'object',properties:{answers:{type:'array',items:{type:'string'}}},required:['answers'],additionalProperties:false}},rationale:{type:'string'}},required:['request_id'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}};
+
+
+export const ANSWER_TOOL={name:'answer_question',description:'answer pending claude q: request_id + answers for every question id + rationale. user must decide -> action=needs_user + rationale, omit answers (claude asks user natively). no counter-ask',inputSchema:{type:'object' as const,properties:{request_id:{type:'string'},action:{type:'string',enum:['answer','needs_user']},answers:{type:'object',additionalProperties:{type:'object',properties:{answers:{type:'array',items:{type:'string'}}},required:['answers'],additionalProperties:false}},rationale:{type:'string'}},required:['request_id'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}};
 
 export interface QuestionItem {id:string;header:string;question:string;isOther:boolean;options?:{label:string;description:string;preview?:string}[];multiSelect:boolean}
 export type QuestionStatus='pending'|'awaiting_user'|'answered'|'needs_user'|'timed_out'|'cancelled'|'expired';
@@ -38,6 +39,7 @@ export interface PartnerQuestion {
   originEpoch?:string;
   respondentEpoch?:string;
   formLease?:string;
+  formTurnId?:string;
   terminalReason?:string;
 }
 const active=(q:PartnerQuestion)=>q.status==='pending'||q.status==='awaiting_user';
@@ -45,13 +47,13 @@ export function codexView(q:PartnerQuestion){return q.items.map(({id,header,ques
 export function claudeView(q:PartnerQuestion){return q.items.map(({header,question,options,multiSelect})=>({question,header,options:options??[],multiSelect}));}
 export function questionResult(q:PartnerQuestion):Record<string,unknown>{
   const answers=q.answers&&(q.format==='codex'?q.answers:Object.fromEntries(q.items.map(item=>[item.question,q.answers![item.id]!.answers.join(', ')])));
-                                       
-                                                      
+
+
   const needsUser=q.format==='claude'?'user must decide; ask user natively with saved questions':q.fallback==='mod_unavailable'?'claude answer tool unavailable; tell user to reload/enable nxbridge Mod, then re-ask; native ask only if user typed task in your window':'user must decide: re-ask claude w/ 2-4 options per q; native ask only if user typed task in your window';
   return{request_id:q.id,status:q.status,...(q.terminalReason?{reason:q.terminalReason}:{}),...(answers?{answers,source:q.source,rationale:q.rationale,...(q.annotations?{annotations:q.annotations}:{})}:{}),...(q.status==='timed_out'?{message:'no partner answer; if needed re-ask claude; native ask only if user typed task in your window'}:{}),...(q.status==='needs_user'?{rationale:q.rationale,message:needsUser}:{}),expires_at:new Date(q.expiresAt).toISOString()};
 }
 
-                                        
+
 export class Questions {
   private waiters=new Map<string,Set<{handoff:boolean;finish:(error?:BridgeError)=>void}>>();
   private waitingPaused=false;
@@ -67,12 +69,12 @@ export class Questions {
       const q=raw as any;return{id:sender.host==='codex'?q.id:'q'+(index+1),header:q.header,question:q.question,isOther:sender.host==='codex'?q.isOther:true,options:q.options,multiSelect:sender.host==='claude'&&q.multiSelect};
     });
     if(new Set(items.map(q=>q.id)).size!==items.length||new Set(items.map(q=>q.question)).size!==items.length)throw new BridgeError('ambiguous_questions','题目 id 和问题文本不能重复。');
-    const now=Date.now(),q:PartnerQuestion={id:'q-'+randomUUID(),pairId:pair.id,from:sender.id,to:pair[sender.host==='codex'?'claude':'codex'],format:sender.host,actorKey:key,original,items,createdAt:now,expiresAt:now+(this.config.questionTimeoutMs??600000),status:'pending',messageId:'',turnId:input.turn_id,toolUseId:input.tool_use_id};
+    const now=Date.now(),q:PartnerQuestion={id:'q-'+randomUUID(),pairId:pair.id,from:sender.id,to:partnerOf(pair,sender.id),format:sender.host,actorKey:key,original,items,createdAt:now,expiresAt:now+(this.config.questionTimeoutMs??600000),status:'pending',messageId:'',turnId:input.turn_id,toolUseId:input.tool_use_id};
     q.originEpoch=this.store.bindings.current(sender.id)?.epoch;
     q.respondentEpoch=this.store.bindings.current(q.to)?.epoch;
     return this.store.transaction(()=>{
-                                                              
-      const body=JSON.stringify({type:'nxbridge.question',request_id:q.id,questions:q.items,expires_at:new Date(q.expiresAt).toISOString(),instruction:'answer_question: all answers+rationale; unsure -> escalate to user; no counter-ask'});
+
+      const body=JSON.stringify({type:'nxbridge.question',request_id:q.id,questions:q.items,expires_at:displayTimestamp(q.expiresAt),instruction:'answer_question: all answers+rationale; unsure -> escalate to user; no counter-ask'});
       q.messageId=this.store.accept(pair,sender,body,'question:'+q.id).id;this.store.saveQuestion(q);
       if(sender.host==='codex'&&this.store.endpoint(q.to)?.questionSupport===false){
         q.fallback='mod_unavailable';q.rationale='partner plugin unavailable';return this.finish(q,'needs_user');
@@ -96,9 +98,9 @@ export class Questions {
     if(input.action==='ask_user'){
       if(peer.host!=='claude'||q.format!=='codex'||input.answers!==undefined)throw new BridgeError('invalid_upgrade','只有 Claude 回答 Codex 时可使用 ask_user，且不能同时提交答案。');
       if(q.status==='awaiting_user')throw new BridgeError('awaiting_user','这个问题已经在等待原生用户回答，不能重复弹表单。');
-                                                         
+
       if(q.items.some(item=>!item.options||item.options.length<2)){q.fallback='no_options';q.rationale='claude user form needs 2-4 options per q; some q lack them';return this.finish(q,'needs_user',key,input);}
-      return this.store.transaction(()=>{q.status='awaiting_user';q.formLease=randomUUID();const receipt={request_id:q.id,status:q.status,form_lease:q.formLease,questions:claudeView(q)};q.submissions={...q.submissions,[key]:{input,receipt}};this.store.saveQuestion(q);this.changed(q.id);return receipt;});
+      return this.store.transaction(()=>{q.status='awaiting_user';q.formLease=randomUUID();q.formTurnId=actor.turnId;const receipt={request_id:q.id,status:q.status,form_lease:q.formLease,questions:claudeView(q)};q.submissions={...q.submissions,[key]:{input,receipt}};this.store.saveQuestion(q);this.changed(q.id);return receipt;});
     }
     if(input.action==='needs_user'){
       if(peer.host!=='codex'||q.format!=='claude'||input.answers!==undefined||!input.rationale?.trim())throw new BridgeError('invalid_upgrade','needs_user 需要 Codex 回答方说明理由，且不能同时提交答案。');
@@ -125,22 +127,27 @@ export class Questions {
       this.store.saveQuestion(q);
       const message=this.store.message(q.messageId);if(message.state==='accepted')this.store.transition(message.id,'expired','问答已结束，不再投递旧问题');
       const pair=this.store.pairFor(q.from);
-      if(notifyOrigin&&q.format==='codex'&&pair?.id===q.pairId)this.store.accept(pair,this.store.peer(q.to),JSON.stringify({type:'nxbridge.question_result',...questionResult(q)}),'question-result:'+q.id,q.messageId);
+      if(notifyOrigin&&q.format==='codex'&&pair?.id===q.pairId)this.store.accept(pair,this.store.peer(q.to),JSON.stringify({type:'nxbridge.question_result',...receipt,expires_at:displayTimestamp(q.expiresAt)}),'question-result:'+q.id,q.messageId);
       return receipt;
     });this.changed(q.id);return result;
   }
   cancel(peer:Peer,id:string,formLease?:string):unknown{const q=this.get(peer,id);if(formLease&&q.formLease!==formLease)throw new BridgeError('obsolete_form','原生问题表单已经失效，未取消重新投递的问题。');if(!active(q))return questionResult(q);return this.finish(q,'cancelled');}
+  cancelTurn(peer:Peer,turnId?:string,formLease?:string):void{
+    for(const q of this.store.questions(true))if(q.from===peer.id&&turnId!==undefined&&q.turnId===turnId||q.to===peer.id&&q.status==='awaiting_user'&&(turnId!==undefined&&q.formTurnId===turnId||formLease!==undefined&&q.formLease===formLease))this.cancel(peer,q.id,q.to===peer.id?q.formLease:undefined);
+  }
   cancelPeer(peerId:string):void{for(const q of this.store.questions(true))if(q.from===peerId||q.to===peerId)this.finish(q,'cancelled');}
   rotate(rotation:ContextRotation):void{
     for(const q of this.store.questions(true)){
       if(q.from===rotation.peerId){q.terminalReason='origin_context_changed';this.finish(q,'cancelled',undefined,undefined,false);(rotation.cancelledQuestions??=[]).push(q.id);}
       else if(q.to===rotation.peerId){
-        q.status='pending';q.respondentEpoch=rotation.epoch;q.formLease=undefined;q.submissions={};
+        q.status='pending';q.respondentEpoch=rotation.epoch;q.formLease=undefined;q.formTurnId=undefined;q.submissions={};
         const pair=this.store.pairFor(q.from);
         if(!pair||pair.id!==q.pairId){this.finish(q,'cancelled');continue;}
-        const body=JSON.stringify({type:'nxbridge.question',request_id:q.id,questions:q.items,expires_at:new Date(q.expiresAt).toISOString(),instruction:'q from partner, asked before your context changed; deadline unchanged; answer_question: all answers+rationale; unsure -> escalate to user; no counter-ask'});
-        const previous=this.store.message(q.messageId);if(previous.state==='accepted')this.store.transition(previous.id,'expired','回答方已切换上下文，问题在新上下文重新提供');
-        q.messageId=this.store.accept(pair,this.store.peer(q.from),body,'question-reoffer:'+q.id+':'+rotation.epoch).id;
+        const callId='question-reoffer:'+q.id+':'+rotation.epoch,previous=this.store.message(q.messageId);
+
+        const body=previous.callId===callId?previous.body:JSON.stringify({type:'nxbridge.question',request_id:q.id,questions:q.items,expires_at:displayTimestamp(q.expiresAt),instruction:'q from partner, asked before your context changed; deadline unchanged; answer_question: all answers+rationale; unsure -> escalate to user; no counter-ask'});
+        if(previous.state==='accepted')this.store.transition(previous.id,'expired','回答方已切换上下文，问题在新上下文重新提供');
+        q.messageId=this.store.accept(pair,this.store.peer(q.from),body,callId).id;
         this.store.saveQuestion(q);this.changed(q.id);
       }
     }
@@ -148,7 +155,7 @@ export class Questions {
   endContext(peerId:string):void{
     for(const q of this.store.questions(true)){
       if(q.from===peerId){q.terminalReason='origin_context_ended';this.finish(q,'cancelled',undefined,undefined,false);}
-      else if(q.to===peerId&&q.status==='awaiting_user'){q.status='pending';q.formLease=undefined;q.submissions={};this.store.saveQuestion(q);this.changed(q.id);}
+      else if(q.to===peerId&&q.status==='awaiting_user'){q.status='pending';q.formLease=undefined;q.formTurnId=undefined;q.submissions={};this.store.saveQuestion(q);this.changed(q.id);}
     }
   }
   private enabled(q:PartnerQuestion):boolean{return memberEnabled(this.store,this.store.peer(q.from))&&memberEnabled(this.store,this.store.peer(q.to));}
@@ -174,7 +181,7 @@ export class Questions {
   }
   sweep():void{
     for(const q of this.store.questions(true))this.store.faults.sync('question_sweep:'+q.id,()=>this.store.transaction(()=>{if(!this.enabled(q))return;const pair=this.store.pairFor(q.from);if(!pair||pair.id!==q.pairId||pair.paused)this.finish(q,'cancelled');else if(q.expiresAt<=Date.now())this.finish(q,'timed_out');}));
-                                                     
+
     for(const q of this.store.expiredQuestionRoutes())this.store.faults.sync('question_route:'+q.id,()=>this.store.transaction(()=>{if(this.enabled(q)){q.terminalReason='user_routing_timed_out';this.finish(q,'timed_out',undefined,undefined,false);}}));
   }
   async wait(peer:Peer,id:string,handoff=false):Promise<Record<string,unknown>>{
@@ -182,11 +189,13 @@ export class Questions {
     const q=this.get(peer,id);if(!active(q))return this.view(peer,id);
     await new Promise<void>((resolve,reject)=>{
       const waiter={handoff,finish:(error?:BridgeError)=>{clearTimeout(timer);listeners.delete(waiter);if(!listeners.size)this.waiters.delete(id);if(error)reject(error);else resolve();}};
-      const timer=setTimeout(waiter.finish,Math.min(QUESTION_POLL_HOLD_MS,Math.max(1,q.expiresAt-Date.now())));
+
+      const remaining=q.expiresAt-Date.now();
+      const timer=setTimeout(waiter.finish,remaining>0?Math.min(QUESTION_POLL_HOLD_MS,remaining):QUESTION_POLL_HOLD_MS);
       const listeners=this.waiters.get(id)??new Set();listeners.add(waiter);this.waiters.set(id,listeners);
     });return this.view(peer,id);
   }
-  private changed(id:string):void{for(const waiter of [...(this.waiters.get(id)??[])])waiter.finish();}
+  private changed(id:string):void{this.store.afterCommit('question_changed',()=>{for(const waiter of [...(this.waiters.get(id)??[])])waiter.finish();});}
 }
 
 const handoffRetry=()=>new BridgeError('handoff_retry','协调器正在交接，请重连后继续等待同一问题。');

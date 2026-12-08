@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { stringify } from 'smol-toml';
 import { Broker, type Adapters } from '../broker/coordinator.js';
@@ -24,6 +24,7 @@ import { FakeAdapter } from '../tests/support/fake-adapter.js';
 import { releaseNativeTestLaunches } from '../tests/support/native-launch.js';
 import { registration } from '../tests/support/registration.js';
 import { temporaryDirectory } from '../tests/support/temporary.js';
+import {readCompleteJsonl} from '../tests/support/jsonl.js';
 import { HEALTH_WAKE_NOTICE } from '../types.js';
 import { readModelBody } from './model-http-fixture.js';
 
@@ -146,9 +147,9 @@ test('官方 Codex 原生专用后台按原会话续跑，父轮次最后一次�
     }
     return broker.dispatch(method,input);
   });
-                                        
+
   const placeholder=store.placeholder('codex',cwd),input=await adapter.create(placeholder,undefined,undefined,'bypass');
-  const root=store.adopt(placeholder.id,input),address=input.endpoint.address,sessionId=input.sessionId;
+  const root=store.adopt(placeholder.id,input),sessionId=input.sessionId;
   const runtime=managedRuntimes(home).find(record=>record.value.peerId===placeholder.id)?.value;
   assert.ok(runtime?.pid&&runtime.procStart);
   const self=await processIdentity(process.pid);
@@ -182,7 +183,7 @@ test('官方 Codex 原生专用后台按原会话续跑，父轮次最后一次�
     assert.ok(path.isAbsolute(file),'原生 hook 必须携带历史的绝对路径');
     const resolved=realpathSync.native(file),relative=path.relative(realpathSync.native(codexHome),resolved);
     assert.ok(relative&&!path.isAbsolute(relative)&&relative.split(path.sep)[0]!=='..','原生历史必须在隔离 Codex 配置目录内');
-    return readFileSync(resolved,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+    return readCompleteJsonl(resolved);
   };
   const wait=async(check:()=>boolean|Promise<boolean>,why:string)=>{
     const deadline=Date.now()+25000;
@@ -202,7 +203,7 @@ test('官方 Codex 原生专用后台按原会话续跑，父轮次最后一次�
       await wait(()=>phase.childStarted&&phase.finalSampled,'父会话最后一次采样和子代理请求未同时在途');
       phase.childReleased=true;phase.release();
       await wait(()=>!!phase.floor,'父会话最后一次请求等待时没有收到原生子代理完成 hook');
-                                                   
+
       phase.releaseFinal();
       await wait(()=>phase.rootStopEntered&&rollout(phase.childTranscript).some(row=>row.type==='event_msg'
         &&['task_complete','turn_complete'].includes(row.payload?.type)&&row.payload.turn_id===phase.childTurnId),'父会话进入 Stop 后，原生子代理未完成');

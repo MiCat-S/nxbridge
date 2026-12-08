@@ -131,6 +131,41 @@ test('超大回执的尾行在补上换行前保持待写，完整后才报告�
   assert.equal((await readCodexHistory(file,id)).status,'unsupported');
 });
 
+test('超大回执行的外部嵌套字段不能充当工具结果归属',async t=>{
+  const file=path.join(temporary(t),'large-output.jsonl'),id='nested-metadata';
+  const call={type:'response_item',payload:{type:'function_call',call_id:'ordinary',name:'exec_command'}};
+  const output={payload:{type:'function_call_output'},type:'response_item',metadata:{call_id:'ordinary',text:'x'.repeat(3*1024*1024)}};
+  writeFileSync(file,[{type:'session_meta',payload:{id}},call,output].map(v=>JSON.stringify(v)).join('\n')+'\n');
+  let evidence=await readCodexHistory(file,id);
+  for(let i=0;i<20&&!evidence.complete&&evidence.status==='supported';i++)evidence=await readCodexHistory(file,id);
+  assert.equal(evidence.status,'unsupported');assert.equal(evidence.complete,false);
+});
+
+test('超大普通行仍核验跨块 UTF-8，完整坏行不能证明回执缺席',async t=>{
+  const file=path.join(temporary(t),'large-utf8.jsonl'),id='large-utf8';
+  const header=JSON.stringify({type:'session_meta',payload:{id}})+'\n';
+  const padding=JSON.stringify({type:'event_msg',payload:{type:'agent_message',message:'甲😀'.repeat(400_000)}});
+  const scan=async()=>{
+    let evidence=await readCodexHistory(file,id);
+    for(let i=0;i<20&&evidence.status==='supported'&&!evidence.complete;i++)evidence=await readCodexHistory(file,id);
+    return evidence;
+  };
+  writeFileSync(file,header+padding+'\n');assert.equal((await scan()).complete,true);
+  appendFileSync(file,Buffer.concat([Buffer.from(padding.slice(0,-3)),Buffer.from([0xc3,0x22,0x7d,0x7d,10])]));
+  assert.equal((await scan()).status,'unavailable');
+});
+
+test('长会话头可从任意旧读入口核验，原位重写使已保存的接缝失效',async t=>{
+  const file=path.join(temporary(t),'long-head.jsonl'),id='long-head';
+  const line=(type:string,payload:object)=>JSON.stringify({type,payload})+'\r\n';
+  const header=' \r\n'+line('session_meta',{id,base_instructions:'原生指令😀'.repeat(12000)});
+  writeFileSync(file,header+line('event_msg',{type:'task_started',turn_id:'old'}));
+  const old=await readCodexHistory(file,id,{tail:true});assert.equal(old.complete,true);assert.ok(old.cursor?.seam);
+  writeFileSync(file,header+line('event_msg',{type:'task_started',turn_id:'new-and-longer'}));
+  const resumed=await readCodexHistory(file,id,{cursor:old.cursor});assert.equal(resumed.status,'unavailable');
+  assert.equal((await readCodexHistory(file,id,{tail:true})).complete,true);
+});
+
 test('按时间补证跨越旧回执后的长输出，轮换或同文件重写后从新历史核验',async t=>{
   const file=path.join(temporary(t),'since-reopen.jsonl'),id='since-reopen',since=Date.parse('2026-11-26T10:00:00Z');
   const write=(label:string,filler:number)=>{
@@ -165,7 +200,7 @@ test('回收补证无法及时定位早先轮次时，尾部正向回执仍可�
     {type:'response_item',payload:{type:'function_call',name:'receive_messages',namespace:'claude',call_id:'latest'}},
     {type:'response_item',payload:{type:'function_call_output',call_id:'latest',output:{messages:[{message_id:'received'}]}}},
   ]);
-                                     
+
   t.mock.method(performance,'now',()=>0);
   try{
     const result=await catchUpCodexHistory(file,id,Date.parse('2026-11-26T10:05:00Z'));
@@ -192,7 +227,27 @@ for(const name of ['receive_messages','mcp__claude__receive_messages','read_mess
   for(const rows of [[meta,call],[meta,output],[meta,output,call],[meta,call,call,output],[meta,call,output,output],[meta,{...call,payload:{...call.payload,name:'send_message'}},output],[meta,call,{...output,payload:{...output.payload,call_id:'other'}}]])assert.equal((await read(rows)).receipts.length,0);
   assert.equal((await read([meta,call,output],'other')).status,'unsupported');
   writeFileSync(file,[meta,call,output].map(row=>JSON.stringify(row)).join('\n')+'\n{"type":','utf8');const partial=await readCodexHistory(file,'thread');assert.equal(partial.status,'supported');assert.equal(partial.complete,false);assert.equal(partial.receipts.length,1);
-  writeFileSync(file,JSON.stringify(meta)+'\n{"type":\n'+JSON.stringify(call)+'\n','utf8');assert.equal((await readCodexHistory(file,'thread')).status,'unsupported');
+  writeFileSync(file,JSON.stringify(meta)+'\n{"type":\n'+JSON.stringify(call)+'\n','utf8');
+  const damaged=await readCodexHistory(file,'thread');assert.equal(damaged.status,'supported');assert.equal(damaged.complete,false);
+});
+
+test('原生坏行整条跳过，保留独立回执，缺口不能证明消息未提交或跨进程跳过',async t=>{
+  const file=path.join(temporary(t),'damaged-receipts.jsonl'),id='damaged-receipts';
+  const line=(type:string,payload:object)=>JSON.stringify({type,payload})+'\n';
+  const call=(call_id:string)=>line('response_item',{type:'function_call',call_id,name:'receive_messages',namespace:'claude'});
+  const result=(call_id:string)=>line('response_item',{type:'function_call_output',call_id,output:JSON.stringify({messages:[{message_id:call_id}]})});
+  writeFileSync(file,line('session_meta',{id})+call('before')+result('before')+call('cross'));
+  await readCodexHistory(file,id,{checkpoint:true});
+  appendFileSync(file,Buffer.concat([Buffer.alloc(2032),Buffer.from(call('glued')+result('glued')+result('cross')+call('after')+result('after'))]));
+  const repaired=await readCodexHistory(file,id,{checkpoint:true});
+  assert.equal(repaired.status,'supported');assert.equal(repaired.complete,false);assert.equal(repaired.checkpoint,undefined);
+  assert.deepEqual(repaired.receipts.map(receipt=>receipt.messageId),['before','after']);
+  assert.equal(repaired.cursor?.offset,fs.statSync(file).size);
+  const fresh=await readCodexHistory(file,id,{tail:true});appendFileSync(file,call('new')+result('new'));
+  const later=await readCodexHistory(file,id,{cursor:fresh.cursor});
+  assert.equal(later.complete,true);assert.deepEqual(later.receipts.map(receipt=>receipt.messageId),['new']);
+  appendFileSync(file,Buffer.from([0xc3,10]));
+  assert.equal((await readCodexHistory(file,id)).status,'unavailable');
 });
 
 test('大历史只读取新增完整行；部分尾行不抹掉已验证回执，也不能证明调用缺席',async t=>{
@@ -205,7 +260,7 @@ test('大历史只读取新增完整行；部分尾行不抹掉已验证回执�
 });
 
 test('普通输出按旧版解码结果保留检查点，跨块与缓存释放不改变调用或回执',async t=>{
-                                           
+
   const legacyMessages=(output:any):any[]=>{
     if(typeof output==='string'){try{return legacyMessages(JSON.parse(output));}catch{return[];}}
     if(Array.isArray(output))return output.filter(item=>item?.type==='text'||item?.type==='input_text').flatMap(item=>legacyMessages(item.text));
@@ -250,7 +305,7 @@ test('普通输出按旧版解码结果保留检查点，跨块与缓存释放�
   call('repeated-output',true);output('repeated-output','ordinary text');output('repeated-output',JSON.stringify(nested));
   call('receive-across',true);call('ordinary-across',false);call('plain-across',false);
   const before={turnId,calls:[...calls],outputs:[...outputs]},expectedBefore=structuredClone(before),prefix=rows.map(row=>JSON.stringify(row)).join('\n')+'\n';
-                                          
+
   writeFileSync(file,prefix+JSON.stringify({type:'event_msg',payload:{type:'agent_message',message:'x'.repeat(10*1024*1024)+JSON.stringify(nested)}})+'\n','utf8');
   const first=await readCodexHistory(file,sessionId,{checkpoint:true});assert.equal(first.status,'supported');assert.equal(first.complete,false);assert.ok(first.checkpoint);
   const state=(checkpoint:NonNullable<typeof first.checkpoint>)=>({turnId:checkpoint.turnId,calls:checkpoint.calls,outputs:checkpoint.outputs});
@@ -261,7 +316,7 @@ test('普通输出按旧版解码结果保留检查点，跨块与缓存释放�
   const suffixStart=rows.length,acrossValue=[{type:'input_text',text:'Wall time: 0.2 seconds'},{type:'text',text:JSON.stringify(nested)}];
   for(const messageId of output('receive-across',acrossValue))receipts.push({messageId,turnId,itemId:'receive-across',callId:'receive-across'});
   output('ordinary-across',JSON.stringify(nested));output('plain-across','Process exited with code 0\nOutput:\nordinary text');
-                                         
+
   rows.push({type:'response_item',payload:{type:'function_call_output',output:JSON.stringify(nested)}});
   call('out-of-order',false);output('out-of-order','ordinary late output');
   appendFileSync(file,rows.slice(suffixStart).map(row=>JSON.stringify(row)).join('\n')+'\n{"type":','utf8');

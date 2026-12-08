@@ -1,6 +1,6 @@
 import { readT3ThreadCompletion, type T3ThreadCompletion } from '../../hosts/t3-code.js';
 import type { Store } from '../../storage/store.js';
-import type { BridgeConfig, Pair, Peer } from '../../types.js';
+import { pairMemberIds, type BridgeConfig, type Pair, type Peer } from '../../types.js';
 import { memberEnabled } from '../member-control.js';
 
 const CHECK_INTERVAL_MS = 30 * 60 * 1000;
@@ -48,7 +48,7 @@ export class T3AutoUnpair {
       !this.store.questions(true).some(question => question.pairId === pair.id);
   }
 
-  private members(pair: Pair): Peer[] { return [this.store.peer(pair.claude), this.store.peer(pair.codex)]; }
+  private members(pair: Pair): Peer[] { return pairMemberIds(pair).map(id => this.store.peer(id)); }
 
   private async check(): Promise<void> {
     for (const pair of this.store.pairs()) {

@@ -7,6 +7,7 @@ import { fixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
 import { temporaryDirectory } from './support/temporary.js';
 import { Store } from '../storage/store.js';
+import { STORAGE_SCHEMA_MARKER } from '../storage/settings.js';
 import { References } from '../broker/delivery/references.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import path from 'node:path';
@@ -32,7 +33,7 @@ test('embedded 单条快照缺失不会回滚整批，坏记录不占 20 条取�
   store.saveEndpoint({...store.endpoint(c.id)!,mode:'embedded'});
   for(let i=0;i<21;i++){
     const m=store.accept(pair,x,'nxref:agent:child','missing-'+i);broker.references.snapshot(m,'完整正文');
-                                    
+
     database(store).prepare('DELETE FROM settings WHERE key=?').run('ref:message:'+m.id);bad.push(m.id);
   }
   const good=store.accept(pair,x,'正常正文','good'),actor={host:'claude' as const,sessionId:'c',callId:'receive'};
@@ -77,7 +78,9 @@ test('旧库区分系统原文和已展开消息，遗失快照仍能被识别',
   const c=store.register(registration('claude','c')),x=store.register(registration('codex','x')),pair=store.pair(c.id,x.id);
   const raw=store.accept(pair,x,JSON.stringify({question:'nxref:msg:missing 和 nxref:'}),'question:old');
   const expanded=store.accept(pair,c,'nxref:agent:missing','user-old');
-  database(store).exec('ALTER TABLE messages DROP COLUMN snapshot_required');store.close();store=new Store(filename);
+  database(store).exec('ALTER TABLE messages DROP COLUMN snapshot_required');
+  database(store).prepare('DELETE FROM settings WHERE key=?').run(STORAGE_SCHEMA_MARKER);
+  store.close();store=new Store(filename);
   const refs=new References(store);assert.equal(refs.message(store.message(raw.id)),raw.body);assert.throws(()=>refs.message(store.message(expanded.id)),/快照已过期/);
 });
 

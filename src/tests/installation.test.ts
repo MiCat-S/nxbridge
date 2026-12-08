@@ -1,4 +1,3 @@
-import { copyNodeBinary } from './support/node-binary.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
@@ -9,7 +8,7 @@ import path from 'node:path';
 import { installShim, planShim, preferredBinDirectories, toolSpecificBin, installedCacheStatus } from '../install/installation.js';
 import {windowsPowerShell} from '../shared/windows-tools.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
-import { temporary, temporaryDirectory } from './support/temporary.js';
+import { readOnlyNodeFixture, temporary, temporaryDirectory } from './support/temporary.js';
 
 test('状态查询共用同次缓存清单，保留归属核验且下次重新读取磁盘',t=>{
   const root=temporary(t),home=path.join(root,'bridge'),hostHome=path.join(root,'claude');mkdirSync(home);
@@ -90,7 +89,7 @@ test('相同 Node 的安装入口及两端插件不创建额外父进程，新�
 
 test('插件经安装入口切换 Node 时仍继承首个进程的 hook 预算起点',async t=>{
   const directory=temporary(t),home=path.join(directory,'home'),entry=path.join(directory,'hook-entry.mjs'),alternate=path.join(directory,process.platform==='win32'?'alternate-node.exe':'alternate-node');
-  copyNodeBinary(alternate);
+  readOnlyNodeFixture(alternate);
   writeFileSync(entry,'console.log(JSON.stringify({started:Number(process.env.NXBRIDGE_HOOK_STARTED_AT),current:performance.timeOrigin}));','utf8');
   installShim(planShim(home,{node:alternate,entry,pathValue:''}));const plugin=path.join(directory,'plugin');mkdirSync(plugin);cpSync(path.join(PACKAGE_ROOT,'plugins','codex','bridge.cjs'),path.join(plugin,'bridge.cjs'));
   writeFileSync(path.join(plugin,'runtime.json'),JSON.stringify({node:alternate,entry,home,launcher:path.join(home,'bin','nxbridge.cjs')}),'utf8');
@@ -113,7 +112,7 @@ test('安装入口仅为 Mod/MCP 启用官方编译缓存，尊重禁用与已�
   const custom=path.join(directory,'用户自有缓存');assert.ok((await run('mcp',{NODE_COMPILE_CACHE:custom}))?.startsWith(custom+path.sep));
   const unavailable=path.join(directory,'不能写缓存');mkdirSync(path.join(unavailable,'run'),{recursive:true});writeFileSync(path.join(unavailable,'run','compile-cache'),'普通文件','utf8');
   assert.equal(await run('mcp',{NXBRIDGE_HOME:unavailable}),null,'缓存不可写不能阻止原命令运行');
-  copyNodeBinary(alternate);
+  readOnlyNodeFixture(alternate);
   installShim(planShim(home,{entry,node:alternate,pathValue:''}));assert.ok((await run('mod'))?.startsWith(expected));assert.equal(await run('hook'),null);
 });
 
@@ -132,5 +131,5 @@ test('通用目录、npm 前缀和 Homebrew 的优先次序独立于 PATH 次序
   assert.deepEqual(preferred.slice(0,3).map(value=>value.directory),["/Users/example1/.local/bin","/Users/example1/bin","/Users/example1/npm-global/bin"]);
   assert.ok(preferred.some(value=>value.directory==='/opt/homebrew/bin'));
   assert.equal(preferredBinDirectories("C:\\Users\\example1",{npm_config_prefix:'C:\\Program Files\\nodejs'},'win32').some(value=>value.directory==='C:\\Program Files\\nodejs'),false);
-  for(const value of ['/Users/u/.cargo/bin','/Users/u/.rustup/toolchains/x/bin','/Users/u/.pyenv/shims','/Users/u/.rbenv/shims','/Users/u/.asdf/shims','/Users/u/.nvm/versions/node/v24/bin','/Users/u/go/bin'])assert.equal(toolSpecificBin(value),true);
+  for(const value of ["/Users/example2/.cargo/bin","/Users/example2/.rustup/toolchains/x/bin","/Users/example2/.pyenv/shims","/Users/example2/.rbenv/shims","/Users/example2/.asdf/shims","/Users/example2/.nvm/versions/node/v24/bin","/Users/example2/go/bin"])assert.equal(toolSpecificBin(value),true);
 });

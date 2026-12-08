@@ -3,11 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import path from 'node:path';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readModelBody } from './model-http-fixture.js';
 import { stripVTControlCharacters } from 'node:util';
 import { stringify } from 'smol-toml';
 import { temporaryDirectory } from '../tests/support/temporary.js';
+import {readCompleteJsonl} from '../tests/support/jsonl.js';
 import { preparePlugins } from '../install/setup.js';
 import { brokerCall, ensureBroker } from '../ipc/ipc.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
@@ -34,7 +35,7 @@ test('安装版 Codex 窗口：延迟新建、压缩、分支、恢复及关闭�
     res.writeHead(200,{'content-type':'text/event-stream'});for(const event of [{type:'response.created',response:{id,status:'in_progress',output:[]}},{type:'response.output_item.added',output_index:0,item},{type:'response.output_item.done',output_index:0,item},{type:'response.completed',response:{id,status:'completed',output:[item],usage:{input_tokens:20,output_tokens:5,total_tokens:25}}}])res.write('data: '+JSON.stringify(event)+'\n\n');res.end();
   }catch(e){errors.push(String(e));res.writeHead(500);res.end(String(e));}});
   await new Promise<void>(r=>model.listen(0,'127.0.0.1',r));let terminal:NativeTerminal|undefined;
-  const events=()=>existsSync(eventfile)?readFileSync(eventfile,'utf8').trim().split('\n').filter(Boolean).map(v=>JSON.parse(v)):[];
+  const events=()=>readCompleteJsonl(eventfile);
   t.after(async()=>{try{await terminal?.close();try{await brokerCall('shutdown',{releaseOwned:false},{home,start:false});}catch{}await temp.cleanup();}finally{model.closeAllConnections();await new Promise<void>(r=>model.close(()=>r()));restoreEnvironment();}});
   const marketplace=await preparePlugins(home),bridge=path.join(marketplace,'plugins/codex/bridge.cjs'),capture=path.join(root,'capture.cjs');
   writeFileSync(capture,`const fs=require('node:fs');let s='';process.stdin.on('data',c=>s+=c);process.stdin.on('end',()=>{fs.appendFileSync(${JSON.stringify(eventfile)},JSON.stringify(JSON.parse(s))+'\\n');console.log('{}');});`,'utf8');
@@ -58,7 +59,7 @@ test('安装版 Codex 窗口：延迟新建、压缩、分支、恢复及关闭�
   const xa={host:'codex',sessionId:x.sessionId,callId:'lineage-question',binding:{key:s.bindings.find((b:any)=>b.peerId===x.id&&b.active).key,epoch:x.context.epoch}};
   const pending=await brokerCall<any>('question.create',{actor:xa,questions:[{id:'q',header:'验证',question:'沿袭验证？',options:[{label:'甲',description:'甲'},{label:'乙',description:'乙'}]}]},{home});
   const newOffset=terminal.output.length;await terminal.prompt('/new');await wait(()=>codexComposerReady(terminal!.output.slice(newOffset),'gpt-5.1-codex low'),'原生新对话尚未准备好接收输入');
-                                                      
+
   const newEndBeforePrompt=events().filter(e=>e.hook_event_name==='SessionEnd').length;
   s=await status();assert.equal(s.peers.find((p:any)=>p.id===x.id).sessionId,original);
   const accepted=await brokerCall<any>('send',{actor:ca,message:'NX_LINEAGE_WAITING_BODY'},{home});assert.equal((await status()).messages.find((m:any)=>m.id===accepted.message_id).state,'accepted');

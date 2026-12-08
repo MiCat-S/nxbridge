@@ -1,10 +1,9 @@
-import { copyNodeBinary } from './support/node-binary.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
-import { copyFileSync, existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { readWindowsAncestors, readWindowsHookIdentity, windowsHookIdentityHelper } from '../process/windows/windows-hook-identity.js';
@@ -20,6 +19,10 @@ async function compile(home:string,source:string,output:string):Promise<void>{
   const file=path.join(home,'fixture.cs'),windows=process.env.SystemRoot??'C:\\Windows',compiler=path.join(windows,'Microsoft.NET','Framework64','v4.0.30319','csc.exe');
   mkdirSync(path.dirname(output),{recursive:true});writeFileSync(file,source,'utf8');
   await execute(compiler,['/nologo','/target:exe','/optimize+','/platform:anycpu','/out:'+output,file],{windowsHide:true,timeout:10000});
+}
+function installFixtureBinary(source:string,binary:string):void{
+  copyFileSync(source,binary);
+  writeFileSync(binary+'.sha256',createHash('sha256').update(readFileSync(binary)).digest('hex')+'\n','utf8');
 }
 
 test('Windows 通用祖先查询冷准备及并发暖查询保持同代父链，原生成功零 WMI',options,async t=>{
@@ -38,7 +41,7 @@ test('Windows 通用祖先查询冷准备及并发暖查询保持同代父链，
 
 test('Windows 超过 MAX_PATH 的中文及代理对映像、更新后缀和完整长参数均不截断',options,async t=>{
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),directory=path.join(temp.directory,...Array(5).fill('中文 e\u0301 Ω 🚀 '+ 'long'.repeat(12))),binary=path.join(directory,'codex.exe'),old=binary+'.old.123456';
-  mkdirSync(directory,{recursive:true});assert.ok(binary.length>300);copyNodeBinary(binary);
+  mkdirSync(directory,{recursive:true});assert.ok(binary.length>300);copyFileSync(process.execPath,binary);
   const argument='中文 🚀 Ω e\u0301 '.repeat(1000),child=spawn(path.toNamespacedPath(binary),['-e',"process.send('ready');setInterval(()=>{},1000)",argument],{windowsHide:true,stdio:['ignore','ignore','ignore','ipc']}),closed=new Promise<void>(resolve=>child.once('close',()=>resolve()));
   t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill();await closed;await temp.cleanup();});await once(child,'message');
   renameSync(binary,old);
@@ -53,7 +56,12 @@ test('Windows 助手按源码修订升级；旧二进制不认识 ancestors 时�
   t.after(temp.cleanup);assert.notEqual(oldSource,windowsHookIdentitySource);await compile(home,oldSource,legacy);
   const current=await windowsHookIdentityHelper(home),chain=await readWindowsAncestors(process.pid,1,10000,home);
   assert.notEqual(current,legacy);assert.equal(existsSync(legacy),true);assert.equal(chain.ancestors[0]?.pid,process.pid);
-  copyFileSync(legacy,current);await assert.rejects(readWindowsAncestors(process.pid,1,10000,home),{code:'native_identity_unavailable'});
+  copyFileSync(legacy,current);
+  assert.equal((await readWindowsAncestors(process.pid,1,10000,home)).ancestors[0]?.pid,process.pid,'校验错误应重新准备当前程序');
+  writeFileSync(current,'');
+  assert.equal((await readWindowsAncestors(process.pid,1,10000,home)).ancestors[0]?.pid,process.pid,'中断留下的空文件必须重建');
+  installFixtureBinary(legacy,current);
+  await assert.rejects(readWindowsAncestors(process.pid,1,10000,home),{code:'native_identity_unavailable'});
   await assert.rejects(windowsAncestry(process.pid,1,10000,(pid,depth,budget)=>readWindowsAncestors(pid,depth,budget,home)),{code:'native_identity_unavailable'});
 });
 
@@ -65,7 +73,7 @@ test('Windows 复用进入已见 PID 及退出均正常断链，真正身份冲�
       mode==='cycle'?windowsHookIdentitySource.replace('childCreated=created;pid=(uint)info.parent.ToUInt64();','childCreated=created;pid=rows[0].pid;'):
       mode==='mismatch'?windowsHookIdentitySource.replace('if(info.pid.ToUInt64()!=pid||info.parent.ToUInt64()>Int32.MaxValue)','if(true)'):
       windowsHookIdentitySource.replace('uint state=WaitForSingleObject(handles[index],0);','uint state=index=='+(mode==='exited-root'?0:1)+'?0u:WaitForSingleObject(handles[index],0);');
-    assert.notEqual(source,windowsHookIdentitySource);await compile(home,source,custom);copyFileSync(custom,binary);
+    assert.notEqual(source,windowsHookIdentitySource);await compile(home,source,custom);installFixtureBinary(custom,binary);
     const query=()=>windowsAncestry(process.pid,32,10000,(pid,depth,budget)=>readWindowsAncestors(pid,depth,budget,home));
     if(mode==='mismatch')await assert.rejects(query(),{code:'process_identity_unknown'});
     else{const chain=await query();assert.equal(chain.complete,true);assert.equal(chain.reason,mode==='reused'||mode==='cycle'?'parent_reused':mode==='exited-root'?'missing':'parent_missing');assert.equal(chain.ancestors.length,mode==='exited-root'?0:1);}

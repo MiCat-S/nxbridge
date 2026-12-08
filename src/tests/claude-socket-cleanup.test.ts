@@ -34,7 +34,7 @@ test('原生 socket 消失时准确报告仍存活的代次，拒绝在提交前
   assert.equal(result.state,'blocked');assert.equal(result.nativeState,'alive');assert.equal(result.deliveryIssue,'claude_inbox_missing');
   const message={id:'unsent',pairId:'pair',from:peer.id,to:peer.id,body:'尚未提交的任务',inReplyTo:null,via:null,callId:'missing',state:'accepted',createdAt:Date.now(),updatedAt:Date.now(),evidence:null,error:null,attempts:0} satisfies Message;
   await assert.rejects(deliverClaudeInbox(peer,endpoint,message,peer,()=>home),{code:'claude_inbox_missing',uncertain:false});
-                                          
+
   await new Promise<void>(resolve=>server.close(()=>resolve()));
   writeFileSync(address,'保留替换文件','utf8');
   assert.equal((await probePeerRuntime(peer,endpoint)).deliveryIssue,undefined);
@@ -87,6 +87,30 @@ function ownedFixture(t:Parameters<typeof fixture>[0]){
   return{...f,pair,peer,endpoint,stopped:()=>stopped};
 }
 
+test('已有成功预约后读取登记暂缺不伪造未知启动，登记恢复后仍可修复收信连接',async t=>{
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
+  const f=ownedFixture(t),engine=f.broker.managedRecovery,ready=engine.observe(f.peer,f.pair,f.endpoint);
+  engine.claim(ready);engine.settled(ready);
+  const adapter=f.claude as unknown as {release(peer:Peer,guard:(agent:unknown)=>Promise<void>):Promise<void>},release=adapter.release.bind(adapter);
+  let reading=true;
+  t.mock.method(adapter,'release',async(peer:Peer,guard:(agent:unknown)=>Promise<void>)=>{
+    if(reading)throw new BridgeError('claude_session_unverified','隔离登记仍未发布完整');
+    await release(peer,guard);
+  });
+  const discover=f.claude.discover.bind(f.claude);
+  t.mock.method(f.claude,'discover',async(sessionId:string)=>{
+    const input=await discover(sessionId);return input&&{...input,endpoint:{...input.endpoint,configHome:f.endpoint.configHome,epoch:'repaired-inbox'}};
+  });
+  const members=lifecycle(f.broker) as unknown as {repairClaudeInbox(peer:Peer,endpoint:Endpoint):Promise<void>};
+  await members.repairClaudeInbox(f.peer,f.store.endpoint(f.peer.id)!);
+  const waiting=engine.get(f.peer.id)!;
+  assert.equal(waiting.state,'blocked');assert.equal(waiting.preconditionCode,'claude_session_unverified');assert.equal(waiting.attempts.length,1);assert.equal(waiting.attempts[0]?.state,'ready');assert.equal(f.stopped(),0);
+  reading=false;now+=31000;await members.repairClaudeInbox(f.peer,f.store.endpoint(f.peer.id)!);
+  const repaired=engine.get(f.peer.id)!;
+  assert.equal(repaired.state,'ready');assert.equal(repaired.attempts.length,2);assert.equal(repaired.attempts[0]?.state,'ready');assert.equal(repaired.attempts[1]?.state,'ready');assert.equal(f.stopped(),1);
+  assert.equal(f.claude.woken.length,1);assert.equal(f.store.peer(f.peer.id).sessionId,f.peer.sessionId);
+});
+
 test('自有原生后台在安全空闲点只恢复同一会话一次，并补发十七条待发消息',async t=>{
   const f=ownedFixture(t),messages=Array.from({length:17},(_,i)=>f.store.accept(f.pair,f.x,'积压消息 '+i,'queued-'+i));
   let restored=false;
@@ -126,7 +150,7 @@ test('自有后台恢复失败沿用既有三次加一次预算，旧用户窗�
   const f=ownedFixture(t);f.claude.fail=new BridgeError('test_launch_failure','隔离启动失败');
   for(let i=0;i<4;i++){
     const current=f.broker.managedRecovery.get(f.peer.id);if(current){current.nextAt=0;f.store.setSetting('managedRecovery:'+f.peer.id,current);}
-                                      
+
     f.store.saveEndpoint({...f.endpoint,active:true,nativeHealth:health(),nativeBackground:{tasks:0,crons:0,observedAt:Date.now()}});f.store.updatePeer(f.peer.id,{state:'ready'});
     await lifecycle(f.broker).schedulePairedRecovery(f.peer.id,true);
   }

@@ -1,12 +1,14 @@
 import type {OwnedCodexLease} from '../hosts/codex/codex-owned-routes.js';
 import type {SessionProfile} from '../hosts/codex/codex-session-profile.js';
 
-                                
+
 export interface CustodyOffer extends OwnedCodexLease {
   id:string;
   groupId:string;
   configHome?:string;
   profile?:SessionProfile;
+
+  profileFailureCode?:string;
 }
 
 export interface ParkedCustody {
@@ -27,6 +29,6 @@ export interface CustodyAcquisition {
 export interface CustodySeal {
   updateId:string;
   signal:AbortSignal;
-                                
+
   commit():void;
 }

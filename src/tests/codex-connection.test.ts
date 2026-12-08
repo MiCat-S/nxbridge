@@ -6,7 +6,7 @@ import { PassThrough } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { EventEmitter, once } from 'node:events';
-import { WebSocketServer } from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 import { CodexAdapter, connectAppServer } from '../hosts/codex/adapter.js';
 import { brokerCall } from '../ipc/ipc.js';
 import {delay} from '../shared/time.js';
@@ -18,6 +18,48 @@ import { liveProcess } from '../process/process.js';
 import { codexInitializeResult, registration } from './support/registration.js';
 import { temporary, temporaryDirectory } from './support/temporary.js';
 import { requireIndependentWindows } from './support/windows-job.js';
+
+test('真实原生连接区分损坏 JSON 与事件处理失败，后者保留后续请求',async t=>{
+  const home=temporary(t),server=new WebSocketServer({host:'127.0.0.1',port:0});
+  t.after(async()=>{for(const socket of server.clients)socket.terminate();await new Promise<void>(resolve=>server.close(()=>resolve()));});
+  await once(server,'listening');
+  server.on('connection',socket=>socket.on('message',raw=>{
+    const request=JSON.parse(raw.toString());if(request.id!==undefined)socket.send(JSON.stringify({id:request.id,result:request.method==='initialize'?codexInitializeResult:{data:[]}}));
+  }));
+  const endpoint='ws://127.0.0.1:'+(server.address() as {port:number}).port;
+  const emit=WebSocket.prototype.emit;
+  let client:WebSocket|undefined;
+  t.mock.method(WebSocket.prototype,'emit',function(this:WebSocket,event:string,...args:unknown[]){
+    if(event==='open'&&this.url===new URL(endpoint).href)client=this;
+    return emit.call(this,event,...args);
+  });
+  const rpc=await connectAppServer(endpoint,DEFAULT_CONFIG,undefined,home,{readOnly:true});
+  assert.equal(client?.listenerCount('error'),1,'只留下持续连接的错误处理');
+  t.after(()=>rpc.close());const socket=[...server.clients][0]!;
+  rpc.on('notification',()=>{throw Error('存储暂时不可写');});
+  const diagnostic=once(rpc,'diagnostic');socket.send(JSON.stringify({method:'fixture/event',params:{}}));
+  assert.match(String((await diagnostic)[0]),/fixture\/event.*存储暂时不可写/);assert.equal(rpc.closed,false);
+  assert.deepEqual(await rpc.request('thread/loaded/list'),{data:[]});
+  const disconnected=once(rpc,'disconnected');socket.send('{invalid');await disconnected;assert.equal(rpc.closed,true);
+});
+
+test('原生连接正常回应心跳，连续 ping 洪泛触发断线而不累积自动 pong',async t=>{
+  const server=new WebSocketServer({host:'127.0.0.1',port:0}),home=temporary(t);
+  t.after(async()=>{for(const socket of server.clients)socket.terminate();await new Promise<void>(resolve=>server.close(()=>resolve()));});
+  await once(server,'listening');
+  server.on('connection',socket=>socket.on('message',raw=>{
+    const request=JSON.parse(raw.toString());
+    if(request.id!==undefined)socket.send(JSON.stringify({id:request.id,result:request.method==='initialize'?codexInitializeResult:{data:[]}}));
+  }));
+  const endpoint='ws://127.0.0.1:'+(server.address() as {port:number}).port,rpc=await connectAppServer(endpoint,DEFAULT_CONFIG,undefined,home,{readOnly:true});
+  t.after(()=>rpc.close());const socket=[...server.clients][0]!;
+  const pong=once(socket,'pong');socket.ping('health');assert.equal((await pong)[0].toString(),'health');
+  assert.deepEqual(await rpc.request('thread/loaded/list'),{data:[]});
+  const disconnected=once(rpc,'disconnected',{signal:AbortSignal.timeout(5000)});
+
+  (socket as WebSocket&{_socket:net.Socket})._socket.write(Buffer.concat(Array.from({length:64},()=>Buffer.from([0x89,0]))));
+  await disconnected;assert.equal(rpc.closed,true);
+});
 
 for(const [status,expected,snapshot] of [[{type:'idle'},'ready','active'],[{type:'active'},'busy','idle'],[{type:'active',activeFlags:['waitingForApproval']},'needsHuman','idle']] as const)test('延迟线程读取不能覆盖较新的原生状态：'+expected,async t=>{
   const home=temporary(t),adapter=new CodexAdapter(DEFAULT_CONFIG,home),address='ws://127.0.0.1:1234',registrations:any[]=[];
@@ -92,7 +134,7 @@ test('本地 App Server 不响应 HTTP 升级时沿用握手超时并回收连�
   t.after(async()=>{try{if(server){for(const peer of peers)peer.destroy();await new Promise<void>(resolve=>server!.close(()=>resolve()));}}finally{await temp.cleanup();}});
   if(process.platform==='win32')writeFileSync(script,`import{writeFileSync}from'node:fs';writeFileSync(${JSON.stringify(pidFile)},String(process.pid));process.stdin.resume();setInterval(()=>{},1000);`,'utf8');
   else{
-                                                   
+
     server=net.createServer(socket=>{peers.add(socket);disconnected=once(socket,'close');socket.once('close',()=>peers.delete(socket));socket.resume();});
     await new Promise<void>(resolve=>server!.listen(filename,resolve));
   }
@@ -108,13 +150,13 @@ test('Windows proxy 在初始化前退出时只拒绝连接，不终止协调器
   const home=temporary(t),script=path.join(home,'exited-proxy.mjs');
   writeFileSync(script,"process.exitCode=17;",'utf8');
   await assert.rejects(connectAppServer('unix://'+path.join(home,'absent.sock'),{...DEFAULT_CONFIG,codexBinary:script,codexHome:home},undefined,home),error=>{
-                                                    
+
     assert.ok(['ERR_STREAM_PREMATURE_CLOSE','proxy_closed','ECONNRESET','EPIPE'].includes((error as {code:string}).code),String(error));return true;
   });
 });
 
-                                                       
-                                    
+
+
 test('Windows proxy 保留正常初始化、断线通知和关闭回收', {skip:process.platform!=='win32',timeout:90000}, async t=>{
   const temp=temporaryDirectory(),home=temp.directory,script=path.join(home,'proxy.mjs'),events=path.join(home,'proxy-events.jsonl'),server=new WebSocketServer({host:'127.0.0.1',port:0}),started=Date.now(),phases:{ms:number;phase:string}[]=[];
   const phase=(value:string)=>{phases.push({ms:Date.now()-started,phase:value});};

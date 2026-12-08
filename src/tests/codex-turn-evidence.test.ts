@@ -85,7 +85,7 @@ test('大文件冷读有界，增量只处理新增完整行且轮换不沿用�
   const f=fixture(t);
   const padding=JSON.stringify(row(1,{type:'function_call_output',output:'x'.repeat(128*1024)}))+'\n';
   appendFileSync(f.file,padding.repeat(72),'utf8');
-                                
+
   f.append(end(3,'outside'),start(4,'inside'),answer(5,'inside'));
   let first=await f.read(),bytes=first.bytesRead;
   for(let i=0;i<20&&!first.caughtUp;i++){first=await f.read();bytes+=first.bytesRead;}
@@ -102,4 +102,28 @@ test('大文件冷读有界，增量只处理新增完整行且轮换不沿用�
   const rotated=await f.read();
   assert.equal(rotated.status,'unsupported');
   assert.deepEqual(rotated.turns,[]);
+});
+
+test('超大工具输出保留已核验轮次和答复，超大回滚仍撤销证据',async t=>{
+  const f=fixture(t),body='x'.repeat(4*1024*1024);
+  f.append(start(1,'tool'),nativeInput(2,'tool','user-tool'),row(3,{type:'function_call',call_id:'large',name:'exec'}),
+    row(4,{type:'function_call_output',call_id:'large',output:body}),answer(5,'tool'),end(6,'tool'));
+  let evidence=await f.read();
+  while(!evidence.caughtUp&&evidence.bytesRead)evidence=await f.read();
+  assert.equal(evidence.turns[0]?.final?.text,'最终回复');
+  assert.deepEqual(evidence.turns[0]?.userInputs,['user-tool']);
+  f.append(event(7,'thread_rolled_back','tool',{extra:body}));
+  evidence=await f.read();
+  while(!evidence.caughtUp&&evidence.bytesRead)evidence=await f.read();
+  assert.deepEqual(evidence.turns,[]);
+});
+
+test('会话头超过一个读取块时仍定位轮次，原位截断后增长不能沿用旧轮次',async t=>{
+  const f=fixture(t),meta={...f.meta,payload:{...f.meta.payload,base_instructions:'很长的指令😀'.repeat(12000)}};
+  const head=' \r\n'+JSON.stringify(meta)+'\r\n';writeFileSync(f.file,head);
+  f.append(start(1,'old'),answer(2,'old'),end(3,'old'));
+  assert.deepEqual((await f.read()).turns.map(turn=>turn.turnId),['old']);
+  writeFileSync(f.file,head);
+  f.append(start(4,'new'),answer(5,'new','新正文'.repeat(1000)),end(6,'new'));
+  assert.deepEqual((await f.read()).turns.map(turn=>turn.turnId),['new']);
 });

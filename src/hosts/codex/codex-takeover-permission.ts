@@ -1,8 +1,8 @@
 import {isDeepStrictEqual} from 'node:util';
 import type {RpcClient} from '../../ipc/rpc.js';
 import {BridgeError} from '../../shared/errors.js';
-import {delay} from '../../shared/time.js';
-import {builtinCodexPermission,normalizedPermission,readSessionProfile,recordedTakeoverModelSettings,sandboxCandidate,withPersistedCodexPermission,type SessionProfile} from './codex-session-profile.js';
+import {settleFileRead} from '../../shared/file-observation.js';
+import {assertSessionProfileAvailable,builtinCodexPermission,normalizedPermission,readSessionProfile,recordedTakeoverModelSettings,sandboxCandidate,sessionProfilePending,withPersistedCodexPermission,type SessionProfile,type SessionProfileReadOptions} from './codex-session-profile.js';
 import {sameTakeoverSandbox,sameTakeoverPermission,sameTakeoverScope,type AcceptedTakeoverPermission,type TakeoverPermissionEvidence,type TakeoverRestoreUnavailable} from '../takeover-permission.js';
 
 export const TAKEOVER_APPLIED_WAIT_MS=5000;
@@ -16,18 +16,17 @@ export function takeoverPolicyEvidence(profile:SessionProfile):TakeoverPermissio
     ...(!policy.active?{legacy:sandboxCandidate({...profile,settings:{...profile.settings,cwd:applied.cwd,permissionProfile:policy.sandbox,sandbox:applied.sandbox}})}:{})};
 }
 
-export async function readTakeoverPolicy(file:string,sessionId:string,after?:number,wait=after===undefined?200:TAKEOVER_APPLIED_WAIT_MS):Promise<{evidence:TakeoverPermissionEvidence;profile:SessionProfile}>{
-  const deadline=Date.now()+wait;
-  do{
-    const profile=await readSessionProfile(file,sessionId),evidence=takeoverPolicyEvidence(profile);
-    if(evidence&&(after===undefined||evidence.offset>after))return{evidence,profile};
-    if(Date.now()>=deadline||after===undefined&&!profile.pendingTail)break;
-    await delay(25);
-  }while(true);
+export async function readTakeoverPolicy(file:string,sessionId:string,after?:number,wait=after===undefined?200:TAKEOVER_APPLIED_WAIT_MS,options:SessionProfileReadOptions={}):Promise<{evidence:TakeoverPermissionEvidence;profile:SessionProfile}>{
+  const current=await settleFileRead(async()=>{
+    const profile=await readSessionProfile(file,sessionId,options);return{profile,evidence:takeoverPolicyEvidence(profile)};
+  },({profile,evidence})=>!(evidence&&(after===undefined||evidence.offset>after))&&
+    (sessionProfilePending(profile)||after!==undefined&&profile.verified&&profile.readFailure!=='unavailable'),Math.min(options.deadline??Infinity,performance.now()+wait),options);
+  assertSessionProfileAvailable(current.profile,'policy_unverified');
+  if(current.evidence&&(after===undefined||current.evidence.offset>after))return{profile:current.profile,evidence:current.evidence};
   throw new BridgeError('policy_unverified','原会话缺少完整的权限生效记录。');
 }
 
-                                 
+
 function permissionDefinition(value:unknown):unknown{
   if(!value||typeof value!=='object'||Array.isArray(value))return value;
   return Object.fromEntries(Object.entries(value).filter(([,entry])=>entry!==null).map(([key,entry])=>[key,permissionDefinition(entry)]));
@@ -41,7 +40,7 @@ async function currentNamedDefinition(rpc:RpcClient,evidence:TakeoverPermissionE
   return permissionDefinition(policy);
 }
 
-                                            
+
 export async function captureNamedTakeoverDefinition(rpc:RpcClient,evidence:TakeoverPermissionEvidence,profile:SessionProfile):Promise<TakeoverPermissionEvidence['named']>{
   const active=evidence.policy.active;
   if(!active||builtinCodexPermission(active.id)||active.extends)return;
@@ -81,7 +80,7 @@ export async function takeoverRestoreArgs(rpc:RpcClient,original:TakeoverPermiss
 export function restartTakeoverEvidence(profile:SessionProfile):TakeoverPermissionEvidence|undefined{
   if(!profile.file||profile.takeoverPermissionConflict)return;
   const saved=profile.settings;
-                                            
+
   return takeoverPolicyEvidence(profile)??(profile.verified&&profile.complete&&saved.permissionProfile&&saved.approvalPolicy!=null
     &&saved.approvalsReviewer!=null&&typeof saved.cwd==='string'&&Array.isArray(saved.runtimeWorkspaceRoots)?{
       sessionId:profile.sessionId,file:profile.file,offset:profile.settingsOffset??0,cwd:saved.cwd,roots:saved.runtimeWorkspaceRoots,
@@ -89,7 +88,7 @@ export function restartTakeoverEvidence(profile:SessionProfile):TakeoverPermissi
     }:undefined);
 }
 
-                                     
+
 export async function acceptedTakeoverProfile(profile:SessionProfile,acceptance?:AcceptedTakeoverPermission):Promise<SessionProfile>{
   if(!acceptance||profile.sessionId!==acceptance.final.sessionId)return profile;
   const old=restartTakeoverEvidence(profile);

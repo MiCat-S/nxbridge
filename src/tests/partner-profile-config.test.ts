@@ -5,7 +5,7 @@ import path from 'node:path';
 import { configurationField } from '../config/config-schema.js';
 import { configurationStatus, ensureConfiguration, loadBridgeConfig, writeConfiguration } from '../config/configuration.js';
 import { configurationCommand } from '../app/commands/config-command.js';
-import { captureFrozenProfile, frozenProfiles, profileDefaults, resolveProfileDefaults, syncFrozenProfiles } from '../broker/profiles/frozen-profile.js';
+import { captureFrozenProfile, frozenProfileStatus, profileDefaults, resolveProfileDefaults, syncFrozenProfiles } from '../broker/profiles/frozen-profile.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {type BridgeConfig,type Host} from '../types.js';
 import { temporary } from './support/temporary.js';
@@ -27,7 +27,7 @@ test('新搭档缺省用推荐配置，旧 JSON 与新配置键保持兼容，�
   assert.deepEqual(profileDefaults(home,config,'codex'),{model:'gpt-6.2-sol',effort:'xhigh',serviceTier:'standard'});
   assert.deepEqual(profileDefaults(home,config,'claude'),{model:'claude-opus-5-5',effort:'xhigh'});
   assert.equal(configurationField('partners.codex.service_tier').safe,false);
-  assert.deepEqual(frozenProfiles(home,config),{});
+  assert.deepEqual(frozenProfileStatus(home,config).profiles,{});
   assert.equal(existsSync(stateFile(home)),false);
   assert.equal(readFileSync(legacy,'utf8'),raw);
   assert.equal(existsSync(path.join(home,'config.managed.toml')),false);
@@ -54,56 +54,57 @@ test('档位、模型、推理强度按单字段选取并报告来源',t=>{
   assert.equal((configurationStatus(home).partner_defaults.codex as typeof expected).sources.serviceTier,'config');
   writeConfiguration(home,[{key:'partners.codex.profile_source',value:'host'},{key:'partners.codex.service_tier'}],'terminal');
   assert.deepEqual(resolveProfileDefaults(home,loadBridgeConfig(home),'codex'),{profile:{model:'configured'},sources:{model:'config',effort:'host',serviceTier:'host'}});
-  assert.throws(()=>writeConfiguration(home,[{key:'partners.codex.service_tier',value:'default'}],'terminal'),{code:'invalid_config'});
-  assert.throws(()=>writeConfiguration(home,[{key:'partners.codex.service_tier',value:'flex'}],'terminal'),{code:'invalid_config',message:/standard、fast 或 ultrafast/});
-  writeConfiguration(home,[{key:'partners.codex.service_tier',value:'ultrafast'}],'terminal');
-  assert.equal(loadBridgeConfig(home).partnerProfiles?.codex?.serviceTier,'ultrafast');
+  for(const tier of ['default','priority','flex','ultrafast','future-tier-v3']){
+    writeConfiguration(home,[{key:'partners.codex.service_tier',value:tier}],'terminal');
+    assert.equal(loadBridgeConfig(home).partnerProfiles?.codex?.serviceTier,tier);
+  }
+  assert.throws(()=>writeConfiguration(home,[{key:'partners.codex.service_tier',value:''}],'terminal'),{code:'invalid_config'});
 });
 
-test('升级兼容读取旧 flex 配置并显示诊断，明确保存只清理托管值',t=>{
+test('旧配置与手写配置中的档位原样保留，保存其他项不剥除 flex',t=>{
   for(const filename of ['config.managed.toml','config.toml','config.json']){
     const home=temporary(t),file=path.join(home,filename),raw=filename.endsWith('.json')
       ?JSON.stringify({partnerProfiles:{codex:{source:'host',model:'original',effort:'max',serviceTier:'flex'}}})
       :'# 保留原配置\r\n[partners.codex]\r\nprofile_source="host"\r\nmodel="original"\r\neffort="max"\r\nservice_tier="flex"\r\n';
     writeFileSync(file,raw,'utf8');
     const config=loadBridgeConfig(home);
-    assert.deepEqual(profileDefaults(home,config,'codex'),{model:'original',effort:'max'});
-    assert.equal(config.profileWarnings?.length,1);assert.match(config.profileWarnings![0]!,/flex.*未设置/);
-    assert.match(configurationStatus(home).warnings.join('\n'),/flex.*未设置/);
+    assert.deepEqual(profileDefaults(home,config,'codex'),{model:'original',effort:'max',serviceTier:'flex'});
+    assert.equal(config.profileWarnings,undefined);
+    assert.doesNotMatch(configurationStatus(home).warnings.join('\n'),/flex/);
     assert.equal(readFileSync(file,'utf8'),raw,'兼容读取不改写原文件');
     writeConfiguration(home,[{key:'questions.timeout_ms',value:123}],'terminal');
     assert.equal(loadBridgeConfig(home).questionTimeoutMs,123);
-    assert.deepEqual(profileDefaults(home,loadBridgeConfig(home),'codex'),{model:'original',effort:'max'});
+    assert.deepEqual(profileDefaults(home,loadBridgeConfig(home),'codex'),{model:'original',effort:'max',serviceTier:'flex'});
     if(filename==='config.managed.toml'){
-      assert.doesNotMatch(readFileSync(file,'utf8'),/service_tier/);assert.equal(loadBridgeConfig(home).profileWarnings,undefined);
+      assert.match(readFileSync(file,'utf8'),/service_tier = "flex"/);assert.equal(loadBridgeConfig(home).profileWarnings,undefined);
     }else assert.equal(readFileSync(file,'utf8'),raw,'手写配置与旧备份仍保留原字节');
     if(filename==='config.toml')assert.throws(()=>writeConfiguration(home,[{key:'partners.codex.service_tier',value:'flex'}],'terminal'),{code:'config_user_override'});
-    else assert.throws(()=>writeConfiguration(home,[{key:'partners.codex.service_tier',value:'flex'}],'terminal'),{code:'invalid_config'});
+    else writeConfiguration(home,[{key:'partners.codex.service_tier',value:'ultrafast'}],'terminal');
   }
 });
 
-test('旧 flex 的手写覆盖按未设置处理，broker 状态可见且修复后诊断消失',t=>{
+test('手写档位覆盖原样进入 broker，不由 nxbridge 解释支持范围',t=>{
   const f=fixture(t),home=f.broker.home;
   writeConfiguration(home,[{key:'partners.codex.service_tier',value:'fast'}],'terminal');
   const user=path.join(home,'config.toml');writeFileSync(user,'[partners.codex]\nservice_tier="flex"\n','utf8');
   (f.broker as any).applyConfiguration();
-  assert.equal(f.broker.config.partnerProfiles?.codex?.serviceTier,undefined);
+  assert.equal(f.broker.config.partnerProfiles?.codex?.serviceTier,'flex');
   const status=f.broker.status() as any;
-  assert.equal(status.capabilities.profile_warnings.length,1);assert.match(formatGlobalStatus(status),/flex.*未设置/);
-  writeFileSync(user,'[partners.codex]\nservice_tier="standard"\n','utf8');(f.broker as any).applyConfiguration();
-  assert.equal(f.broker.config.partnerProfiles?.codex?.serviceTier,'standard');assert.equal((f.broker.status() as any).capabilities.profile_warnings,undefined);
+  assert.equal(status.capabilities.profile_warnings,undefined);
+  writeFileSync(user,'[partners.codex]\nservice_tier="ultrafast"\n','utf8');(f.broker as any).applyConfiguration();
+  assert.equal(f.broker.config.partnerProfiles?.codex?.serviceTier,'ultrafast');assert.equal((f.broker.status() as any).capabilities.profile_warnings,undefined);
 });
 
 test('首次原生模型持久冻结，延迟 effort 只接受同模型快照且每个字段只捕获一次',t=>{
   const home=temporary(t),config=frozen('codex');
   captureFrozenProfile(home,config,'codex',{model:'first-model'});
-  const first=frozenProfiles(home,config).codex!;
+  const first=frozenProfileStatus(home,config).profiles.codex!;
   assert.equal(first.model,'first-model');assert.equal(first.effort,undefined);assert.ok(first.at>0);
   captureFrozenProfile(home,config,'codex',{model:'other-model',effort:'high'});
   captureFrozenProfile(home,config,'codex',{effort:'high'});
-  assert.deepEqual(frozenProfiles(home,config).codex,first);
+  assert.deepEqual(frozenProfileStatus(home,config).profiles.codex,first);
   captureFrozenProfile(home,config,'codex',{model:'first-model',effort:0});
-  assert.deepEqual(frozenProfiles(home,config).codex,{...first,effort:0});
+  assert.deepEqual(frozenProfileStatus(home,config).profiles.codex,{...first,effort:0});
   const captured=readFileSync(stateFile(home),'utf8');
   captureFrozenProfile(home,config,'codex',{model:'first-model',effort:'changed'});
   captureFrozenProfile(home,config,'codex',{model:'later-model',effort:'later'});
@@ -117,10 +118,10 @@ test('未开启冻结与未解析的原生值不写记录，非法 effort 不阻
   for(const observed of [{},{effort:0},{model:''},{model:'   ',effort:'high'},{model:null,effort:'high'}])captureFrozenProfile(home,config,'claude',observed as any);
   assert.equal(existsSync(stateFile(home)),false);
   captureFrozenProfile(home,config,'claude',{model:'resolved',effort:NaN});
-  const first=frozenProfiles(home,config).claude!;
+  const first=frozenProfileStatus(home,config).profiles.claude!;
   assert.deepEqual(profileDefaults(home,config,'claude'),{model:'resolved'});
   for(const effort of ['', '  ',Infinity,-Infinity,null,{},[]])captureFrozenProfile(home,config,'claude',{model:'resolved',effort} as any);
-  assert.deepEqual(frozenProfiles(home,config).claude,first);
+  assert.deepEqual(frozenProfileStatus(home,config).profiles.claude,first);
   captureFrozenProfile(home,config,'claude',{model:'resolved',effort:'future-level'});
   assert.deepEqual(profileDefaults(home,config,'claude'),{model:'resolved',effort:'future-level'});
 });
@@ -130,20 +131,20 @@ test('关闭或 unset 清除该宿主冻结记录，再次开启重新捕获，�
   writeConfiguration(home,[{key:'partners.claude.profile_source',value:'frozen'},{key:'partners.codex.profile_source',value:'frozen'},{key:'partners.claude.model',value:'explicit'}],'terminal');
   const capture=(host:Host,model:string)=>captureFrozenProfile(home,loadBridgeConfig(home),host,{model,effort:'high'});
   capture('claude','first-claude');capture('codex','first-codex');
-  const codex=frozenProfiles(home,loadBridgeConfig(home)).codex;
+  const codex=frozenProfileStatus(home,loadBridgeConfig(home)).profiles.codex;
   writeConfiguration(home,[{key:'partners.claude.profile_source',value:'host'}],'terminal');
-  assert.deepEqual(frozenProfiles(home,loadBridgeConfig(home)),{codex});
+  assert.deepEqual(frozenProfileStatus(home,loadBridgeConfig(home)).profiles,{codex});
   assert.equal(JSON.parse(readFileSync(stateFile(home),'utf8')).profiles.claude,undefined);
   assert.deepEqual(profileDefaults(home,loadBridgeConfig(home),'claude'),{model:'explicit'});
   writeConfiguration(home,[{key:'partners.claude.profile_source',value:'frozen'}],'terminal');
   assert.deepEqual(profileDefaults(home,loadBridgeConfig(home),'claude'),{model:'explicit'});
   capture('claude','second-claude');
-  assert.equal(frozenProfiles(home,loadBridgeConfig(home)).claude!.model,'second-claude');
+  assert.equal(frozenProfileStatus(home,loadBridgeConfig(home)).profiles.claude!.model,'second-claude');
   writeConfiguration(home,[{key:'partners.claude.profile_source'}],'terminal');
-  assert.deepEqual(frozenProfiles(home,loadBridgeConfig(home)),{codex});
+  assert.deepEqual(frozenProfileStatus(home,loadBridgeConfig(home)).profiles,{codex});
   assert.equal(JSON.parse(readFileSync(stateFile(home),'utf8')).profiles.claude,undefined);
   writeConfiguration(home,[{key:'partners.codex.profile_source'}],'terminal');
-  assert.deepEqual(frozenProfiles(home,loadBridgeConfig(home)),{});
+  assert.deepEqual(frozenProfileStatus(home,loadBridgeConfig(home)).profiles,{});
   assert.deepEqual(JSON.parse(readFileSync(stateFile(home),'utf8')).profiles,{});
 });
 
@@ -153,9 +154,9 @@ test('手写配置重载清理关闭宿主；显式默认值变更保留捕获�
   const userText='[partners.codex]\nprofile_source="frozen"\n';writeFileSync(user,userText,'utf8');
   writeConfiguration(home,[{key:'hosts.codex.home',value:native}],'terminal');
   captureFrozenProfile(home,loadBridgeConfig(home),'codex',{model:'captured',effort:'medium'});
-  const before=frozenProfiles(home,loadBridgeConfig(home));
+  const before=frozenProfileStatus(home,loadBridgeConfig(home)).profiles;
   writeConfiguration(home,[{key:'partners.codex.model',value:'explicit'},{key:'partners.codex.effort',value:'low'}],'terminal');
-  assert.deepEqual(frozenProfiles(home,loadBridgeConfig(home)),before);
+  assert.deepEqual(frozenProfileStatus(home,loadBridgeConfig(home)).profiles,before);
   assert.deepEqual(profileDefaults(home,loadBridgeConfig(home),'codex'),{model:'explicit',effort:'low'});
   assert.equal(readFileSync(user,'utf8'),userText);assert.equal(readFileSync(nativeFile,'utf8'),nativeText);
   writeFileSync(user,'[partners.codex]\nprofile_source="host"\n','utf8');

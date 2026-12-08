@@ -24,9 +24,19 @@ export function inside(directory:string,filename:string):boolean{
   const relative=path.relative(key(directory),key(filename));return relative!==''&&!relative.startsWith('..'+path.sep)&&relative!=='..'&&!path.isAbsolute(relative);
 }
 
-export function managedMarker(home:string):string{return `${MARKER} ${path.resolve(home)}`;}
+const ownerPrefix=MARKER+' ';
+export function managedMarker(home:string):string{return ownerPrefix+path.resolve(home);}
+export function matchesManagedMarker(owner:unknown,home:string):boolean{
+  if(typeof owner!=='string'||!owner.startsWith(ownerPrefix))return false;
+  const recorded=owner.slice(ownerPrefix.length);
+  return path.isAbsolute(recorded)&&sameDirectory(recorded,home);
+}
 export function ownsFile(filename:string,home:string):boolean{
-  try{const content=readFileSync(filename,'utf8');return path.extname(filename)==='.json'?JSON.parse(content).owner===managedMarker(home):content.split(/\r?\n/).slice(0,3).some(line=>line.includes(managedMarker(home)));}catch{return false;}
+  try{
+    const content=readFileSync(filename,'utf8');
+    if(path.extname(filename).toLowerCase()==='.json')return matchesManagedMarker(JSON.parse(content).owner,home);
+    return content.split(/\r?\n/).slice(0,3).some(line=>matchesManagedMarker(line.replace(/^(?:#|\/\/|::) /,''),home));
+  }catch{return false;}
 }
 
 export function toolSpecificBin(directory:string):boolean{
@@ -56,10 +66,10 @@ export function planShim(home:string,options:{directories?:string[];pathValue?:s
   const directories=[...new Set((options.pathValue??persistent?.PATH??process.env.PATH??'').split(delimiter).filter(Boolean).map(directory=>path.resolve(directory.replace(/^"|"$/g,''))))];
   const stable=directories.filter(directory=>!temporaryPath(directory,persistent??process.env));
   const names=platform==='win32'?['nxbridge.exe','nxbridge.ps1','nxbridge.cmd','nxbridge','nxbridge.cjs']:['nxbridge'];
-                                                             
+
   const existing=stable.filter(directory=>names.some(name=>ownsFile(path.join(directory,name),home)));
   const userHome=persistent?.USERPROFILE??persistent?.HOME??homedir();
-                                                   
+
   const node=options.node??process.execPath,nodeDirectory=path.dirname(node);
   const candidates=options.directories?.map(directory=>({directory,reason:'使用显式指定且已经在 PATH 中的目录'}))??[
     ...existing.map(directory=>({directory,reason:'保留已有的 nxbridge 自有命令位置'})),
@@ -102,17 +112,17 @@ child.on('exit',(code,signal)=>{process.exitCode=code??(signal?1:0);});}
   }
   const shadow=directories.slice(0,directories.findIndex(value=>key(value)===key(directory))).flatMap(value=>names.map(name=>path.join(value,name))).find(filename=>existsSync(filename)&&!ownsFile(filename,home));
   const notice=shadow?`PATH 中较早的 ${shadow} 会遮住本次安装的命令。请调整 PATH 顺序，或用完整命令 ${command} 运行。`:undefined;
-  const content=platform==='win32'?                          embeddedSource("cmd", `@echo off
-:: ${managedMarker(home)}
-setlocal
-set "NXBRIDGE_NODE=${node}"
-if exist "%NXBRIDGE_NODE%" goto launch
-set "NXBRIDGE_NODE="
-for /f "delims=" %%N in ('"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -EncodedCommand ${discover}') do set "NXBRIDGE_NODE=%%N"
-if not defined NXBRIDGE_NODE exit /b 1
-:launch
-"%NXBRIDGE_NODE%" "%~dp0nxbridge.cjs" %*
-exit /b %errorlevel%
+  const content=platform==='win32'?                          embeddedSource("cmd", `@echo off\r
+:: ${managedMarker(home)}\r
+setlocal\r
+set "NXBRIDGE_NODE=${node}"\r
+if exist "%NXBRIDGE_NODE%" goto launch\r
+set "NXBRIDGE_NODE="\r
+for /f "delims=" %%N in ('"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -EncodedCommand ${discover}') do set "NXBRIDGE_NODE=%%N"\r
+if not defined NXBRIDGE_NODE exit /b 1\r
+:launch\r
+"%NXBRIDGE_NODE%" "%~dp0nxbridge.cjs" %*\r
+exit /b %errorlevel%\r
 `)
     :                         embeddedSource("sh", `#!/bin/sh
 # ${managedMarker(home)}
@@ -153,7 +163,7 @@ export function removeManagedFiles(files:ManagedFile[],home:string,dryRun=false)
 
 export function markMarketplace(root:string,home:string):void{atomicJson(path.join(root,'.nxbridge-owned.json'),{owner:managedMarker(home)});}
 export function ownsMarketplace(root:string,home:string):boolean{
-  try{return inside(home,root)&&readJson<{owner:string}>(path.join(root,'.nxbridge-owned.json')).owner===managedMarker(home);}catch{return false;}
+  try{return inside(home,root)&&matchesManagedMarker(readJson<{owner:string}>(path.join(root,'.nxbridge-owned.json')).owner,home);}catch{return false;}
 }
 
 function cacheDirectory(realRoot:string,directory:string,host:'claude'|'codex'):boolean{
@@ -179,6 +189,19 @@ export function cacheBelongsTo(directory:string,host:'claude'|'codex',home:strin
   }catch{return false;}
 }
 
+
+export function ownsModComposerEntry(home:string,filename:string):boolean{
+  try{
+    if(sameDirectory(filename,path.join(home,'bin','nxbridge.cjs'))){
+      const state=readJson<{managedFiles?:ManagedFile[]}>(path.join(home,'setup-state.json'));
+      return!!state.managedFiles?.some(file=>sameDirectory(file.file,filename))&&ownsFile(filename,home);
+    }
+    const receipt=readJson<{owner:string;roots:{directory:string;files:Record<string,string>}[]}>(path.join(home,'install-manifest.json'));
+    if(!matchesManagedMarker(receipt.owner,home))return false;
+    return receipt.roots.some(root=>Object.keys(root.files).some(relative=>(relative==='plugins/claude/bridge.cjs'||relative==='bridge.cjs'&&cacheBelongsTo(root.directory,'claude',home))&&sameDirectory(path.join(root.directory,relative),filename)));
+  }catch{return false;}
+}
+
 export function inspectInstallation(home:string):Record<string,unknown>{
   const filename=path.join(home,'setup-state.json');
   if(!existsSync(filename))return{recorded:false};
@@ -188,11 +211,11 @@ export function inspectInstallation(home:string):Record<string,unknown>{
   }catch(error){return{recorded:true,error:String(error)};}
 }
 
-                                        
+
 export function installedCacheStatus(home:string):{host:'claude'|'codex';directory:string;cacheVersion:string|null;nativeVersionAtUpdate:string|null;inventoryObservedAt:string|null;nativeInventoryLag:boolean;notice?:string}[]{
   try{
     const state=readJson<{cacheDirectories?:{host:'claude'|'codex';directory:string}[];cacheInventory?:{directory:string;nativeVersion:string|null;observedAt:string}[]}>(path.join(home,'setup-state.json'));
-                                           
+
     const inventories=new Map<string,string[]>();
     return(state.cacheDirectories??[]).filter(value=>{
       try{

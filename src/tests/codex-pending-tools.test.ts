@@ -22,7 +22,7 @@ test('模型已生成函数或自定义调用不代表工具结束；只保留�
   let value=await f.read();assert.equal(value?.complete,true);
   assert.deepEqual(value?.calls,[{id:'function',at:base},{id:'custom',at:base}]);
   assert.doesNotMatch(JSON.stringify(value),/arbitrary_tool|正文/);
-                                      
+
   f.append(row({type:'item_completed',thread_id:session,turn_id:'older',item:{id:'old-item'}},'event_msg'),output('function'),output('custom','custom_tool_call_output'));
   value=await f.read();assert.deepEqual(value?.calls,[]);
 });
@@ -62,4 +62,14 @@ test('长自定义指令的会话头按块核验，超过 hook 共用的两 MiB 
   f.append(start(),call('long-header'));assert.deepEqual((await f.read())?.calls,[{id:'long-header',at:base}]);
   writeFileSync(f.file,JSON.stringify({type:'session_meta',payload:{id:session,base_instructions:'x'.repeat(2*1024*1024)}})+'\n','utf8');
   f.append(start(),call('over-limit'));assert.equal(await f.read(),undefined);
+});
+
+test('坏行隔开工具生命周期；完整的新轮次才能重建在途清单',async t=>{
+  const f=fixture(t);f.append(start(),call('before'));
+  appendFileSync(f.file,Buffer.alloc(20));
+  f.append(output('before'),call('after'));
+  assert.deepEqual(await f.read(),{calls:[{id:'after',at:base}],complete:false});
+  f.append(start(),call('known'));
+  assert.deepEqual(await f.read(),{calls:[{id:'known',at:base}],complete:true});
+  appendFileSync(f.file,Buffer.from([0xc3,10]));assert.equal(await f.read(),undefined);
 });

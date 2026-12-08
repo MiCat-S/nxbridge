@@ -15,12 +15,13 @@ import { managedRuntimeNativeState, managedRuntimeState, removeManagedRuntime, r
 import type { CodexThread } from './adapter.js';
 import { catalogCodexThreads } from './codex-evidence.js';
 import { codexServerVersion } from './codex-client-identity.js';
+import { hostVersion } from '../host-version.js';
 import { verifyCodexNativeGeneration, verifyDedicatedCodex } from './codex-isolation.js';
 import { codexParent, codexSubagent } from './codex-lineage.js';
-import { loadedCodexThreads } from './codex-restart.js';
-import { prepareRestartProfile } from './codex-restart-profile.js';
+import { loadedCodexThreads } from './codex-runtime-work.js';
+import { codexRestartSourceId, prepareRestartProfile } from './codex-restart-profile.js';
 import { timeCodexRestart } from './codex-restart-timing.js';
-import { builtinCodexPermission, normalizedPermission, planCodexResume, readSessionProfile, verifyRestartProfileCurrent, withPersistedCodexPermission, type SessionProfile } from './codex-session-profile.js';
+import { assertSessionProfileAvailable, builtinCodexPermission, normalizedPermission, planCodexResume, readSessionProfile, settleSessionProfile, verifyRestartProfileCurrent, withPersistedCodexPermission, type SessionProfile } from './codex-session-profile.js';
 
 export type CodexRecycleObservation =
   | { evidence:Extract<CodexRecycleEvidence,{kind:'available'}>; runtime:ManagedRuntime; profile:SessionProfile }
@@ -61,7 +62,7 @@ function exactOld(home:string,old:CodexRecycleGeneration) {
   return record;
 }
 
-                                                
+
 export async function readCodexRecycleScope(rpc:RpcClient,rootId:string,options:{
   registry?:Set<string>;ownedRootRollout?:SessionProfile;
 }={}):Promise<{loaded:Set<string>;threads:Map<string,CodexThread>;originalRootOmitted:boolean}> {
@@ -70,7 +71,7 @@ export async function readCodexRecycleScope(rpc:RpcClient,rootId:string,options:
   const threads=await catalogCodexThreads(rpc,new Set([...loaded,rootId]),{independent:true,ancestorThreadId:rootId,onComplete:()=>{complete=true;}});
   let root=threads.get(rootId),originalRootOmitted=false;
   const rollout=options.ownedRootRollout,meta=rollout?.meta;
-                                                                 
+
   if(!root&&loaded.has(rootId)&&complete&&rollout?.verified&&rollout.complete&&rollout.file&&rollout.sessionId===rootId
     &&meta?.id===rootId&&meta.session_id===rootId&&!meta.parent_thread_id&&!meta.attached_thread
     &&typeof meta.cwd==='string'&&(!meta.thread_source||meta.thread_source==='user')&&['cli','vscode','exec','mcp','appServer','app_server'].includes(meta.source)){
@@ -131,10 +132,10 @@ export async function readCodexRecycleThreadWork(rpc:RpcClient,thread:CodexThrea
 }
 
 function settingsKey(args:Record<string,unknown>,profile:SessionProfile,runtime:ManagedRuntime):string {
-                                         
+
   return createHash('sha256').update(JSON.stringify([args,normalizedPermission(profile.settings.permissionProfile),
     profile.settings.collaborationMode,profile.settings.disabledPluginIds,
-    runtime.configHome,runtime.executable,runtime.version,runtime.profileId,runtime.launchMethod,runtime.launchCommandKey])).digest('hex');
+    runtime.configHome,runtime.executable,runtime.version,runtime.profileId,runtime.launchMethod,runtime.launchCommandKey,...(runtime.profileSource?[runtime.profileSource]:[])])).digest('hex');
 }
 
 function originalRollout(runtime:ManagedRuntime,file:string|undefined):string|undefined {
@@ -145,12 +146,12 @@ function originalRollout(runtime:ManagedRuntime,file:string|undefined):string|un
 }
 
 export function planExactCodexRecycle(profile:SessionProfile,cwd:string):Record<string,unknown> {
+  const {args}=planCodexResume(profile.sessionId,profile,cwd,{exact:true});
   const {settings,live}=profile;
   if(typeof settings.cwd!=='string'||!sameDirectory(settings.cwd,cwd)||typeof settings.modelProvider!=='string'
     ||!settings.modelProvider||!Array.isArray(settings.runtimeWorkspaceRoots)||!settings.runtimeWorkspaceRoots.every((root:unknown)=>typeof root==='string')
     ||!settings.permissionProfile)throw profileError();
-  const {args}=planCodexResume(profile.sessionId,profile,cwd,{exact:true});
-                                      
+
   if(profile.activePermission&&profile.activePermission.id!==args.permissions)throw profileError();
   if(args.permissions&&(!live?.activePermissionProfile?.id||!builtinCodexPermission(String(args.permissions))
     &&!profile.livePermissionConfig?.['permissions.'+String(args.permissions)]))throw profileError();
@@ -187,7 +188,7 @@ export async function collectCodexRecycleEvidence(options:CollectOptions):Promis
       &&(record.native?.pid===old.pid&&record.native.startedAt===old.procStart||record.identity.pid===old.pid&&record.identity.startedAt===old.procStart)))
       throw authorityError();
     evidenceSource='process';
-    const native=await verifyCodexNativeGeneration(runtime);
+    const native=await verifyCodexNativeGeneration(runtime,home);
     await verifyDedicatedCodex(runtime.endpoint,native);
     const observedHome=await nativeConfigHome(native,'codex');
     if(observedHome&&!sameDirectory(observedHome,runtime.configHome))throw new BridgeError('original_home_changed','当前原生后台与记录的原配置目录不一致。');
@@ -195,21 +196,21 @@ export async function collectCodexRecycleEvidence(options:CollectOptions):Promis
     rpc??=await options.connect(runtime.endpoint);
     const connection=rpc;
     const version=codexServerVersion(rpc);
-    if(!version||runtime.version&&!runtime.version.includes(version))throw new BridgeError('profile_version_unsupported','原原生代次未能确认原安装版本。');
+    if(!version||runtime.version&&hostVersion(runtime.version)!==version)throw new BridgeError('profile_version_unsupported','原原生代次未能确认原安装版本。');
     runtime.version=version;
     loaded??=await loadedCodexThreads(rpc);
     const registry=loaded;
     if(!loaded.has(id)&&trigger!=='cold_exhausted')return {evidence:{kind:'natural'}};
     evidenceSource='rollout';
-    const savedFile=originalRollout(runtime,endpoint.nativeSession?.transcriptPath),savedRollout=savedFile?await readSessionProfile(savedFile,id,{trackWork:true}):undefined;
-                                   
-    if(savedRollout?.pendingTail)await verifyRestartProfileCurrent(savedRollout,{current:savedRollout});
+    const savedFile=originalRollout(runtime,endpoint.nativeSession?.transcriptPath),savedRollout=savedFile?await settleSessionProfile(()=>readSessionProfile(savedFile,id,{trackWork:true}),performance.now()+5000):undefined;
+
+    if(savedRollout)assertSessionProfileAvailable(savedRollout);
     evidenceSource='catalog';
     const {threads,originalRootOmitted}=await readCodexRecycleScope(rpc,id,{registry:loaded,ownedRootRollout:savedRollout});
     evidenceSource='rollout';
     const root=threads.get(id)!,file=originalRollout(runtime,root.path)??savedFile;
     if(!file||savedFile&&!sameDirectory(savedFile,file)||!sameDirectory(root.cwd,peer.cwd))throw profileError();
-    const persisted=savedRollout??await readSessionProfile(file,id,{trackWork:true});
+    const persisted=savedRollout??await settleSessionProfile(()=>readSessionProfile(file,id,{trackWork:true}),performance.now()+5000);
     evidenceSource='profile';
     const profile=withPersistedCodexPermission(persisted);
     if(!profile.file||!sameDirectory(profile.file,file)||profile.sessionId!==id)throw profileError();
@@ -251,8 +252,8 @@ export async function collectCodexRecycleEvidence(options:CollectOptions):Promis
     if(refreshed.size!==registry.size||[...refreshed].some(threadId=>!registry.has(threadId)))throw lineageError();
     work.lastProgressAt=lastProgressAt;
     if(work.activeTurnIds.length||work.roles.length||work.unresolved.length)work.progress='unknown';
-    return {runtime,profile,evidence:{kind:'available',old,profile:{sourceId:runtime.id,sessionId:id,file,settingsKey:settingsKey(args,profile,runtime),lineage:originalRootOmitted?'saved_rollout':'native_catalog',
-      launch:{executable:runtime.executable,version,configHome:runtime.configHome,method:runtime.launchMethod,profileId:runtime.profileId,commandKey:runtime.launchCommandKey}},work}};
+    return {runtime,profile,evidence:{kind:'available',old,profile:{sourceId:codexRestartSourceId(home,peer.id,id)??runtime.id,sessionId:id,file,settingsKey:settingsKey(args,profile,runtime),lineage:originalRootOmitted?'saved_rollout':'native_catalog',
+      launch:{executable:runtime.executable,version,configHome:runtime.configHome,method:runtime.launchMethod,profileId:runtime.profileId,profileSource:runtime.profileSource,commandKey:runtime.launchCommandKey}},work}};
   }catch(error){
     if(!eligible&&!(error instanceof BridgeError&&isCodexRecycleTransientObservation(error.code)))return {evidence:{kind:'natural'}};
     return {evidence:recycleEvidenceReadFailure(evidenceSource,error)};
@@ -268,7 +269,7 @@ export async function inspectCodexRecycleOld(home:string,old:CodexRecycleGenerat
   const boot=currentLinuxBootId();
   if(old.bootId&&boot&&old.bootId!==boot||!liveProcess(old.pid))return 'dead';
   if(record&&await managedRuntimeNativeState(home,record.value)==='alive')return 'alive';
-                                           
+
   try{
     const current=await processIdentity(old.pid);
     if(current.startedAt!==old.procStart)return 'dead';
@@ -281,7 +282,7 @@ export async function stopCodexRecycleOld(home:string,old:CodexRecycleGeneration
   const boot=currentLinuxBootId();
   if(old.bootId&&boot&&old.bootId!==boot)throw authorityError();
   if(!record||!owners(home,old).length)throw authorityError();
-  const native=await verifyCodexNativeGeneration(record.value);
+  const native=await verifyCodexNativeGeneration(record.value,home);
   await verifyDedicatedCodex(record.value.endpoint,native);
   await stopOwnedProcess(native,{deadline,force,beforeSignal:()=>{
     if(Date.now()>=deadline||!exactOld(home,old)||!owners(home,old).length)throw authorityError();
@@ -289,8 +290,8 @@ export async function stopCodexRecycleOld(home:string,old:CodexRecycleGeneration
   }});
 }
 
-                                               
-export async function retireCodexRecycleOld(home:string,old:CodexRecycleGeneration,guard:()=>void,work?:CodexRecycleWork):Promise<void> {
+
+export async function retireCodexRecycleOld(home:string,old:CodexRecycleGeneration,guard:()=>void,work?:CodexRecycleWork):Promise<string|undefined> {
   if(await inspectCodexRecycleOld(home,old)!=='dead')throw authorityError();
   const record=exactOld(home,old);
   const scope=owners(home,old);
@@ -309,7 +310,7 @@ export async function retireCodexRecycleOld(home:string,old:CodexRecycleGenerati
         &&current.windowsHolder?.startedAt===owner.windowsHolder?.startedAt))throw authorityError();
     });
   }
-  if(record){guard();await removeOwnedSocket(home,record.value.endpoint);guard();removeManagedRuntime(record);}
+  if(record){guard();const note=await removeOwnedSocket(home,record.value.endpoint);guard();removeManagedRuntime(record);return note;}
 }
 
 export async function inspectCodexRecycleLaunch(home:string,peer:Peer,intent:CodexRecycleLaunch):Promise<
@@ -327,6 +328,6 @@ export async function inspectCodexRecycleLaunch(home:string,peer:Peer,intent:Cod
   const fresh=codexRecycleRuntimeGeneration(runtime),scope=owners(home,fresh);
   if(!scope.some(owner=>owner.peerId===peer.id&&(owner.native?.pid===fresh.pid&&owner.native.startedAt===fresh.procStart
     ||owner.identity.pid===fresh.pid&&owner.identity.startedAt===fresh.procStart)))return {kind:'unknown'};
-  await verifyDedicatedCodex(runtime.endpoint,await verifyCodexNativeGeneration(runtime));
+  await verifyDedicatedCodex(runtime.endpoint,await verifyCodexNativeGeneration(runtime,home));
   return {kind:'matched',fresh};
 }

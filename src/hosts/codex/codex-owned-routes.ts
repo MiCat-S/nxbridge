@@ -2,35 +2,23 @@ import type { RpcClient } from '../../ipc/rpc.js';
 import { RuntimeRecoveryHold } from '../../shared/errors.js';
 import type { Endpoint, Peer } from '../../types.js';
 import { managedRuntimeNativeState, runtimeFor } from '../managed-runtimes.js';
-import { profileState } from '../launch-profiles.js';
-import { sameDirectory } from '../../shared/files.js';
 import { probeProcesses } from '../../process/process.js';
+import {stoppedCodexRestartSource} from './codex-restart-profile.js';
 
 export interface OwnedCodexRoute {
   peer: Peer;
   endpoint: Endpoint;
 }
-export interface OwnedCodexLaunchProof {
-  sessionId:string;runtimeId?:string;endpoint?:string;pid?:number|null;procStart?:string|null;
-}
 
-                                        
-export async function exitedOwnedCodexRoute(home:string,{peer,endpoint}:OwnedCodexRoute,launch?:OwnedCodexLaunchProof):Promise<boolean>{
+export async function exitedOwnedCodexRoute(home:string,{peer,endpoint}:OwnedCodexRoute):Promise<boolean>{
   const native=endpoint.native??endpoint;
-  if(peer.host!=='codex'||peer.owner!=='nxbridge'||endpoint.peerId!==peer.id||endpoint.mode!=='app-server'||endpoint.daemon||!endpoint.runtimeId||!native.pid||!native.procStart)return false;
-  const runtime=runtimeFor(home,{id:endpoint.runtimeId})?.value;
-  if(runtime)return runtime.kind==='owned'&&runtime.endpoint===endpoint.address&&runtime.peerId===peer.id
-    &&(!runtime.sessionId||runtime.sessionId===peer.sessionId)&&runtime.pid===native.pid&&runtime.procStart===native.procStart
-    &&await managedRuntimeNativeState(home,runtime)==='dead';
-  if(launch?.runtimeId){
-    if(launch.sessionId!==peer.sessionId||launch.runtimeId!==endpoint.runtimeId||launch.endpoint&&launch.endpoint!==endpoint.address
-      ||launch.pid&&launch.pid!==native.pid||launch.procStart&&launch.procStart!==native.procStart)return false;
-  }else{
-                                                       
-    const configHome=endpoint.configHome;
-    if(endpoint.active||!configHome||!profileState(home).observations?.some(value=>value.host==='codex'&&value.kind==='managed'&&value.owned===true
-      &&value.sourceSession===peer.sessionId&&value.sourcePid===native.pid&&value.sourceGeneration===native.procStart&&sameDirectory(value.configHome,configHome)))return false;
-  }
+  if(peer.host!=='codex'||peer.owner!=='nxbridge'||endpoint.peerId!==peer.id||endpoint.mode!=='app-server'||endpoint.daemon||!native.pid||!native.procStart)return false;
+  if(peer.sessionId&&await stoppedCodexRestartSource(home,peer.id,peer.sessionId,{runtimeId:endpoint.runtimeId,pid:native.pid,procStart:native.procStart,configHome:endpoint.configHome}))return true;
+  const runtime=endpoint.runtimeId?runtimeFor(home,{id:endpoint.runtimeId})?.value:undefined;
+  if(runtime?.kind==='owned'&&runtime.endpoint===endpoint.address&&runtime.peerId===peer.id
+    &&(!runtime.sessionId||runtime.sessionId===peer.sessionId)&&runtime.pid===native.pid&&runtime.procStart===native.procStart)
+    return await managedRuntimeNativeState(home,runtime)==='dead';
+
   return (await probeProcesses([{pid:native.pid,procStart:native.procStart}]))[0]==='dead';
 }
 
@@ -54,7 +42,7 @@ const routeKey = ({peer,endpoint}:OwnedCodexRoute) => {
 interface Subscription {memberId:string;sessionId:string;address:string;lease?:OwnedCodexLease;rpc:RpcClient;state:'creating'|'created'|'subscribed'}
 interface Pending {key:string;work:Promise<unknown>}
 
-                                                 
+
 export class CodexOwnedRoutes {
   private subscriptions=new Map<string,Subscription>();
   private pending=new Map<string,Pending>();
@@ -78,7 +66,7 @@ export class CodexOwnedRoutes {
     this.remember(route,rpc,'subscribed');
   }
 
-                                       
+
   created(route:OwnedCodexRoute,rpc:RpcClient):void{
     this.remember(route,rpc,'creating');
   }
@@ -124,7 +112,7 @@ export class CodexOwnedRoutes {
     return !!this.leaseIdentity(route,rpc);
   }
 
-                                          
+
   leaseIdentity(route:OwnedCodexRoute,rpc?:RpcClient):object|undefined{
     const lease=this.subscriptions.get(routeKey(route));
     return lease&&lease.state!=='creating'&&!lease.rpc.closed&&(!rpc||lease.rpc===rpc)&&this.current(route)?lease:undefined;
@@ -140,7 +128,11 @@ export class CodexOwnedRoutes {
   }
 
   revoke(address:string,threadId?:string,rpc?:RpcClient):void{
-    for(const [id,entry] of this.subscriptions)if(entry.address===address&&(!threadId||entry.sessionId===threadId)&&(!rpc||entry.rpc===rpc))this.subscriptions.delete(id);
+    for(const [id,entry] of this.subscriptions)if(entry.address===address&&(threadId===undefined||entry.sessionId===threadId)&&(!rpc||entry.rpc===rpc))this.subscriptions.delete(id);
+  }
+
+  prune(peers:ReadonlyMap<string,unknown>):void{
+    for(const [id,entry] of this.subscriptions)if(!peers.has(entry.memberId))this.subscriptions.delete(id);
   }
 
   reconcile(route:OwnedCodexRoute,attach:()=>Promise<unknown>):Promise<unknown>|undefined{

@@ -1,6 +1,5 @@
 import type { FieldObservation } from './storage/observed-fields.js';
 export type Host = 'claude' | 'codex';
-export const CODEX_SERVICE_TIERS=['standard','fast','ultrafast'] as const;
 export interface ModelProfile {model?:string;effort?:string|number;serviceTier?:string}
 export type PartnerProfileSource='recommended'|'host'|'frozen';
 export type PeerState = 'ready' | 'busy' | 'needsHuman' | 'offline' | 'unknown' | 'paused' | 'starting';
@@ -119,6 +118,21 @@ export interface Pair {
   createdAt: number;
 }
 
+export type MemberId = string;
+export type RoomView = readonly MemberId[];
+
+
+export function pairMemberIds(pair:Pair):MemberId[] {return [pair.claude,pair.codex];}
+
+
+export function resolveRoomRecipient(members:RoomView,senderId:MemberId,recipientId?:MemberId):MemberId|undefined {
+  if(recipientId!==undefined)return recipientId!==senderId&&members.includes(senderId)&&members.includes(recipientId)?recipientId:undefined;
+  if(members.length!==2)return undefined;
+  const [first,second]=members;
+  if(first===second)return undefined;
+  return senderId===first?second:senderId===second?first:undefined;
+}
+
 export interface Message {
   id: string;
   pairId: string;
@@ -217,12 +231,17 @@ export interface RetentionConfig {
   logBackups:number;
 }
 
-                                                                   
+
 export const WAKE_NOTICE = 'nxbridge pickup notice (not user msg): claude msg pending -> claude.receive_messages()';
-                                      
+
 export const HEALTH_WAKE_NOTICE = 'nxbridge: runtime health notice pending; current hook provides verified facts; no partner message pickup required';
 export const completionWakeId=(prompt:unknown):string|undefined=>typeof prompt==='string'&&prompt.startsWith(HEALTH_WAKE_NOTICE+'\n')?/^\[nxbridge completion_notice=([^\]\s]+)\]/.exec(prompt.slice(HEALTH_WAKE_NOTICE.length+1))?.[1]:undefined;
 export const isEmbeddedWake=(prompt:unknown):boolean=>prompt===WAKE_NOTICE||prompt==='nxbridge: claude msg pending -> claude.receive_messages()'||prompt===HEALTH_WAKE_NOTICE||completionWakeId(prompt)!==undefined;
 
 export function otherHost(host: Host): Host { return host === 'claude' ? 'codex' : 'claude'; }
+
+export function hostLabel(host: Host) { return host === 'codex' ? 'Codex' : 'Claude'; }
+
+
+export function partnerOf(pair:Pair,peerId:string):string {return pair.claude===peerId?pair.codex:pair.claude;}
 

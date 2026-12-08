@@ -66,3 +66,33 @@ test('隐藏 hook 不出现在模型清单，输出写出后才确认回执且�
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(calls.map(call=>call.method),['hook.client.mcp','hook.client.ack']);
 });
+
+test('Claude 备用 MCP 的选择搭档和搭档模型设置都接受 service_tier，Codex 端不暴露',async t=>{
+  const schemaOf=async(host:'claude'|'codex')=>{
+    const connection=new BrokerSession(temporary(t)),rpc=new RpcClient(()=>{},()=>{});
+    t.mock.method(connection,'connect',async()=>rpc);t.mock.method(connection,'request',async()=>({ok:true}));
+    const [clientTransport,serverTransport]=InMemoryTransport.createLinkedPair();
+    const server=await serveMcp(host,{connection,transport:serverTransport,codexRuntime:Promise.resolve({pid:process.pid,procStart:'schema',appServer:true,managedDaemon:false})}),client=new Client({name:'schema-test',version:'1'});
+    t.after(async()=>{await client.close();await server.close();rpc.close();});
+    await client.connect(clientTransport);
+    return Object.fromEntries((await client.listTools()).tools.map(tool=>[tool.name,Object.keys(tool.inputSchema.properties??{})]));
+  };
+  const claude=await schemaOf('claude'),codex=await schemaOf('codex');
+  assert.ok(claude.partner_profile!.includes('service_tier'));assert.ok(claude.select_partner!.includes('service_tier'));
+  assert.equal(codex.partner_profile?.includes('service_tier')??false,false);
+  assert.equal(codex.select_partner?.includes('service_tier')??false,false);
+});
+
+test('Codex 备用 MCP 按工具清单拒绝档位字段，合法选择仍交给协调器',async t=>{
+  const {client,calls}=await mcp(t,'root'),meta={threadId:'root',sessionId:'root'};
+  const select={selection_id:'selection',action:'create',model:'example'};
+  for(const {name,args,method} of [
+    {name:'select_partner',args:select,method:'pair.selection.commit'},
+    {name:'partner_profile',args:{action:'set',model:'example'},method:'partner.profile'},
+  ]){
+    const rejected=await client.callTool({name,arguments:{...args,service_tier:'opaque-tier'},_meta:meta});
+    assert.equal(rejected.isError,true);assert.equal(calls.some(call=>call.method===method),false);
+    const accepted=await client.callTool({name,arguments:args,_meta:meta});
+    assert.notEqual(accepted.isError,true);assert.equal(calls.filter(call=>call.method===method).length,1);
+  }
+});

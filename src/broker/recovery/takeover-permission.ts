@@ -1,5 +1,5 @@
 import type {Store} from '../../storage/store.js';
-import type {Endpoint,Pair,Peer} from '../../types.js';
+import {partnerOf,type Endpoint,type Pair,type Peer} from '../../types.js';
 import {sameTakeoverPermission,sameTakeoverHistory,sameTakeoverScope,sameTakeoverModelSettings,takeoverActualPolicy,takeoverPermissionFields,type TakeoverPermissionEvidence,type TakeoverPermissionState,type TakeoverPermissionView,type AcceptedTakeoverPermission,type TakeoverRestoreIntent,type TakeoverRestoreUnavailable} from '../../hosts/takeover-permission.js';
 import {BridgeError,DeliveryError,RuntimeRecoveryHold} from '../../shared/errors.js';
 import {sameDirectory} from '../../shared/files.js';
@@ -16,7 +16,7 @@ interface Choice {
   id:string;original:TakeoverPermissionEvidence;final:TakeoverPermissionEvidence;state:TakeoverPermissionState;
   unavailable?:TakeoverRestoreUnavailable;offers?:NoticeRef[];requestPair?:string;attempt?:number;
   error?:string;errorPhase?:TakeoverPermissionView['error_phase'];actual?:TakeoverPermissionEvidence;correction?:true;
-                          
+
   restore?:LegacyRestore;submitAt?:number;submitOffset?:number;requestedPairId?:string;noticed?:true;
 }
 interface InFlight {
@@ -97,7 +97,7 @@ function submissionError(error:unknown,hasIntent:boolean):{kind:'retry'|'failed'
   return{kind:'failed',code};
 }
 
-                                     
+
 export class TakeoverPermissions {
   private readonly running=new Map<string,Promise<void>>();
   constructor(private store:Store,private delivery:DeliveryHealth,private hosts:Partial<Record<Peer['host'],PermissionHost>>,private lifecycle:PermissionLifecycle){}
@@ -148,7 +148,7 @@ export class TakeoverPermissions {
   }
   private recipient(peer:Peer):Recipient|undefined{
     const pair=this.store.pairFor(peer.id);if(!pair)return;
-    const id=pair[peer.host==='codex'?'claude':'codex'],sessionId=this.store.getPeer(id)?.sessionId;
+    const id=partnerOf(pair,peer.id),sessionId=this.store.getPeer(id)?.sessionId;
     if(sessionId)return{pairId:pair.id,id,sessionId};
   }
   private notify(recipient:Recipient|undefined,peer:Peer,choice:Choice,result=false,flight?:InFlight):NoticeRef|undefined{
@@ -165,7 +165,7 @@ export class TakeoverPermissions {
   private resultRecipient(peer:Peer,requestPair?:string):Recipient|undefined{
     const pair=this.store.pairFor(peer.id);
     if(!pair||requestPair!==undefined&&pair.id!==requestPair)return;
-    const id=pair[peer.host==='codex'?'claude':'codex'];
+    const id=partnerOf(pair,peer.id);
     return {pairId:pair.id,id,sessionId:this.store.getPeer(id)?.sessionId??''};
   }
   private notifyResult(peer:Peer,choice:Choice,submitted=false):void{
@@ -173,7 +173,7 @@ export class TakeoverPermissions {
   }
   private cancelOffers(peer:Peer,choice:Choice):void{
     for(const ref of choice.offers??[])this.delivery.cancel(ref.pairId,ref.id,ref.noticeId);
-                         
+
     const recipient=this.recipient(peer);
     if(choice.noticed&&recipient)this.delivery.cancel(recipient.pairId,recipient.id,'takeover-permission:'+choice.id);
   }
@@ -287,14 +287,14 @@ export class TakeoverPermissions {
     if(recipient){
       const id=resultNoticeId(choice,flight);
       const exhausted=exhaustedProbe(choice,flight);
-                                      
+
       if(reports.some(ref=>ref.pairId===recipient.pairId&&ref.id===recipient.id
         &&(!exhausted||ref.noticeId===id||ref.noticeId.startsWith(id+':'))))return;
     }
     this.store.transaction(()=>{
       const ref=this.notify(recipient,peer,choice,true,flight);
       if(ref){
-                                          
+
         if(previous)this.delivery.cancel(previous.pairId,previous.id,previous.noticeId);
         flight.reported=[...reports,ref];
       }
@@ -323,7 +323,7 @@ export class TakeoverPermissions {
       }
       this.notifyResult(peer,choice,!!flight);
       if(flight&&code==='restore_not_applied'&&state.choice===choice&&this.store.pairFor(peer.id)?.id!==choice.requestPair){
-                                         
+
         choice.state='pending';choice.attempt=(choice.attempt??1)+1;
         delete choice.requestPair;delete choice.error;delete choice.errorPhase;delete choice.actual;
         this.offer(peer,state,choice);

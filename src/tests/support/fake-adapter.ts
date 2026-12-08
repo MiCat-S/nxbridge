@@ -1,7 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { DeliveryResult, Endpoint, Message, Peer, PermissionClass, RegisterInput } from '../../types.js';
 import { CodexAdapter, type CodexContextReceipt } from '../../hosts/codex/adapter.js';
-import type { OwnedCodexLaunchProof } from '../../hosts/codex/codex-owned-routes.js';
 import type {RuntimeAvailability} from '../../broker/health/contracts.js';
 import { registration } from './registration.js';
 
@@ -17,6 +16,7 @@ export class FakeAdapter extends EventEmitter{
   bootstrapProbeKey?:CodexAdapter['bootstrapProbeKey'];
   ensured=0;
   woken:Peer[]=[];
+  continuations:{peerId:string;cause:'partner'|'notice'|'children'|'queue'}[]=[];
   connected:string[]=[];
   private injectionReceipts:(CodexContextReceipt&{callId:string})[]=[];
   private injectionTurn=0;
@@ -30,17 +30,19 @@ export class FakeAdapter extends EventEmitter{
     for(const message of value.messages??[]){this.injectionReceipts.push({messageId:message.message_id,callId,turnId:'persisted-history',itemId:callId});this.delivered.push({id:message.message_id,body:message.message,to:peer.id} as Message);}
     for(const notice of value.notices??[]){this.injectionReceipts.push({messageId:notice.notice_id,callId,turnId:'persisted-history',itemId:callId});this.injectedNotices.push({id:notice.notice_id,body:notice.message});}
   }
-  async continueInjected(peer:Peer,_endpoint:Endpoint){if(this.fail)throw this.fail;this.woken.push(peer);return'injection-turn-'+(++this.injectionTurn);}
+  async continueInjected(peer:Peer,_endpoint:Endpoint,cause:'partner'|'notice'|'children'|'queue'='partner'){if(this.fail)throw this.fail;this.continuations.push({peerId:peer.id,cause});this.woken.push(peer);return'injection-turn-'+(++this.injectionTurn);}
   async probe(_peer:Peer):Promise<RuntimeAvailability>{return{state:'reachable',reasons:[],checked_at:Date.now()};}
   async connect(address:string){this.connected.push(address);return{request:async()=>({})};}
-  async routeExited(_peer:Peer,_endpoint:Endpoint,_launch?:OwnedCodexLaunchProof):Promise<boolean>{return false;}
+  async routeExited(_peer:Peer,_endpoint:Endpoint):Promise<boolean>{return false;}
+  async interruptedHistory(){return undefined;}
   async attach(peer:Peer,endpoint:Endpoint){
     this.attached.push({peer,endpoint});if(this.attachFailure)throw this.attachFailure;
     this.emit('register',registration(peer.host,peer.sessionId!,{state:'ready',endpoint}),peer.id);return{request:async()=>({})};
   }
   async observe(peer:Peer,endpoint:Endpoint){await this.attach(peer,endpoint);}
   async observeActive(peer:Peer,endpoint:Endpoint){await this.attach(peer,endpoint);}
-                                     
+  async hookRestartReadiness(peer:Peer,_endpoint:Endpoint){return{ready:peer.state==='ready'||peer.state==='paused'&&peer.pauseReason==='interrupted'};}
+
   hasSubscription(peer:Peer,endpoint:Endpoint):boolean{return peer.host==='codex'&&peer.owner==='nxbridge'&&!this.attachFailure&&!!peer.sessionId&&endpoint.active;}
   userSubscriptions():{peer:Peer;endpoint:Endpoint}[]{return[];}
   async releaseIdle(_peer:Peer,_endpoint:Endpoint,_guard:()=>boolean,_closing=false):Promise<'retained'|'released'|'unloaded'|'idle'>{return'retained';}

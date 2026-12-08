@@ -1,4 +1,3 @@
-import { copyNodeBinary } from './support/node-binary.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -10,7 +9,7 @@ import { fixture } from './support/broker-fixture.js';
 import { FakeAdapter } from './support/fake-adapter.js';
 import { recordFixtureLaunch } from './support/native-launch.js';
 import { registration } from './support/registration.js';
-import { temporary, temporaryDirectory } from './support/temporary.js';
+import { readOnlyNodeFixture, temporary, temporaryDirectory } from './support/temporary.js';
 import { disabledMember, memberOffResultFor, writeMemberControls } from '../broker/member-control.js';
 import { Broker } from '../broker/coordinator.js';
 import { Store } from '../storage/store.js';
@@ -22,9 +21,10 @@ import { processIdentity } from '../process/process.js';
 import { recordOwnedProcess, releaseOwnedProcess, type OwnedProcessRecord } from '../process/owned-processes.js';
 import { CodexDirectDelivery } from '../hosts/codex/codex-direct.js';
 import { listenBroker } from '../ipc/ipc.js';
+import {composerAuthority} from './support/composer.js';
 
 const actor=(host:Host,sessionId:string):Actor=>({host,sessionId,callId:'control'});
-const change=(broker:Broker,who:Actor,target:'self'|'partner',enabled:boolean,human=false)=>broker.dispatch('member.switch',{actor:who,target,enabled,user_requested:true,...(human?{origin:'composer'}:{})});
+const change=async(broker:Broker,who:Actor,target:'self'|'partner',enabled:boolean,human=false)=>broker.dispatch('member.switch',{...(human&&who.host==='claude'?await composerAuthority(broker,who):{actor:who}),target,enabled,user_requested:true,...(human?{origin:'composer'}:{})});
 
 for(const host of ['codex','claude'] as const)test(host+' 关闭后保留配对和消息，拒绝新发送、窗口退出不恢复，自己开启后继续原消息',async t=>{
   const f=fixture(t),target=host==='codex'?f.x:f.c,source=host==='codex'?f.c:f.x,pair=f.store.pair(f.c.id,f.x.id),message=f.store.accept(pair,source,'关闭前的原消息','before');
@@ -62,7 +62,7 @@ test('开关只接受明确要求的根窗口，搭档不能开启另一侧；�
   await assert.rejects(f.broker.dispatch('member.switch.terminal',{...terminal,peer_id:'不可访问的目标'}),{code:'user_terminal_required'});
   await assert.rejects(f.broker.dispatch('member.switch.terminal',{...terminal,terminal_origin:{...terminal_origin,procStart:'错误代次'}}),{code:'user_terminal_required'});
   assert.equal(f.store.peer(f.x.id).enabled,false);
-                                            
+
   const home=temporary(t),launcher=spawn(process.execPath,['-e',"const{spawn}=require('node:child_process');const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{windowsHide:true,detached:true,stdio:'ignore'});c.unref();c.on('spawn',()=>process.send(c.pid));process.on('message',()=>process.exit());"],{windowsHide:true,stdio:['ignore','ignore','ignore','ipc']}),closed=once(launcher,'close');
   let proof:OwnedProcessRecord|undefined;
   try{
@@ -167,7 +167,7 @@ test('原生历史读取期间关闭成员，不再认领、注入、续跑或�
 });
 
 test('用户亲自在已关闭 Codex 的输入框开启另一侧，hook 不登记窗口或注入上下文',async t=>{
-  const f=fixture(t),temp=temporaryDirectory(),home=f.broker.home,configHome=path.join(temp.directory,'codex'),binary=path.join(temp.directory,process.platform==='win32'?'codex.exe':'codex');copyNodeBinary(binary);
+  const f=fixture(t),temp=temporaryDirectory(),home=f.broker.home,configHome=path.join(temp.directory,'codex'),binary=path.join(temp.directory,process.platform==='win32'?'codex.exe':'codex');readOnlyNodeFixture(binary);
   const script=`process.title='codex';process.on('message',p=>{const c=require('node:child_process').spawn(p.node,[p.entry,'hook','--host','codex'],{env:process.env,windowsHide:true,stdio:['pipe','pipe','pipe']});let out='',err='';c.stdout.on('data',d=>out+=d);c.stderr.on('data',d=>err+=d);c.on('close',code=>process.send({code,out,err}));c.stdin.end(JSON.stringify(p.input));});process.send('ready');`;
   const native=spawn(binary,['-e',script],{env:{...process.env,NXBRIDGE_HOME:home,CODEX_HOME:configHome},windowsHide:true,stdio:['ignore','ignore','ignore','ipc']}),closed=once(native,'close');let server:Awaited<ReturnType<typeof listenBroker>>|undefined;
   t.after(async()=>{if(native.exitCode===null&&native.signalCode===null)native.kill();await closed;await server?.close();await temp.cleanup();});await once(native,'message');
@@ -177,7 +177,7 @@ test('用户亲自在已关闭 Codex 的输入框开启另一侧，hook 不登�
 });
 
 test('关闭后的真实 MCP 入口不连接 broker、所有业务工具简短返回 off，保留控制入口',async t=>{
-  const f=fixture(t),temp=temporaryDirectory(),home=temp.directory,binary=path.join(home,process.platform==='win32'?'codex.exe':'codex');copyNodeBinary(binary);
+  const f=fixture(t),temp=temporaryDirectory(),home=temp.directory,binary=path.join(home,process.platform==='win32'?'codex.exe':'codex');readOnlyNodeFixture(binary);
   const script=`process.title='codex';process.send('ready');process.on('message',async p=>{try{const{Client}=await import(p.client);const{StdioClientTransport}=await import(p.transport);const c=new Client({name:'off-test',version:'1'});const tr=new StdioClientTransport({command:p.node,args:[p.entry,'mcp','--host','codex'],env:process.env,stderr:'pipe'});let err='';tr.stderr?.on('data',d=>err+=d);await c.connect(tr);const list=await c.listTools();const values=[];for(const name of ['send_message','receive_messages','checkpoint'])values.push(await c.callTool({name,arguments:name==='send_message'?{message:'不应发送'}:{},_meta:{threadId:'x',sessionId:'x'}}));await c.close();process.send({names:list.tools.map(t=>t.name),values,err});}catch(e){process.send({error:String(e)});}});`;
   const native=spawn(binary,['-e',script],{env:{...process.env,NXBRIDGE_HOME:home,CODEX_HOME:path.join(home,'codex-home')},windowsHide:true,stdio:['ignore','ignore','ignore','ipc']}),closed=once(native,'close');
   t.after(async()=>{if(native.exitCode===null&&native.signalCode===null)native.kill();await closed;await temp.cleanup();});await once(native,'message');

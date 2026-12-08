@@ -1,7 +1,9 @@
 import test,{type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {Broker,type Adapters} from '../broker/coordinator.js';
+import {reserveBrokerStartup} from '../broker/broker-startup.js';
 import type {ParkedCustody} from '../broker/broker-custody.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {Questions} from '../integration/mcp/questions.js';
@@ -19,13 +21,17 @@ import {CodexAdapter} from '../hosts/codex/adapter.js';
 import {StartupRoutes} from '../broker/startup-routes.js';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {existsSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
+import {setImmediate as yieldToIo} from 'node:timers/promises';
 import {readCodexHistory} from '../hosts/codex/codex-history.js';
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
 import type {BrokerLifecycleCoordinator} from '../broker/lifecycle/coordinator.js';
 import {turnNativeScope} from '../broker/turn-end-evidence.js';
 import {saveManagedRuntime} from '../hosts/managed-runtimes.js';
 import {managedMarker} from '../install/installation.js';
+import {processIdentity} from '../process/process.js';
+import {codexRuntimeRoute} from '../hosts/codex/codex-lineage.js';
+import type {CodexHooks} from '../broker/lifecycle/codex-hooks.js';
 import {randomUUID} from 'node:crypto';
 
 class HandoffAdapter extends FakeAdapter{
@@ -46,17 +52,60 @@ class HandoffAdapter extends FakeAdapter{
   }
 }
 
-function fixture(t:TestContext){
+function fixture(t:TestContext,handoffInProgress=()=>false,runtime?:ConstructorParameters<typeof Broker>[5]){
   const temp=temporaryDirectory(),home=temp.directory,file=path.join(home,'nxbridge.db'),store=new Store(file),codex=new HandoffAdapter(),claude=new FakeAdapter();
-  const broker=new Broker(store,{...DEFAULT_CONFIG,implicit:'never'},{codex,claude} as unknown as Adapters,home);
+  const broker=new Broker(store,{...DEFAULT_CONFIG,implicit:'never'},{codex,claude} as unknown as Adapters,home,undefined,runtime,undefined,undefined,handoffInProgress);
   const c=store.register(registration('claude','c')),x=store.register(registration('codex','x')),pair=store.pair(c.id,x.id);
-                                
+
   store.saveEndpoint({...store.endpoint(x.id)!,runtimeId:'custody-fixture'});
   t.after(async()=>{await broker.stop();store.close();await temp.cleanup();});
   const cx={host:'codex' as const,sessionId:'x',callId:'ask'};
   const question=()=>broker.dispatch('question.create',{actor:cx,questions:[{id:'one',header:'方向',question:'如何继续？',options:[{label:'甲',description:'说明甲'},{label:'乙',description:'说明乙'}]}]}) as Promise<{request_id:string;expires_at:string}>;
   return{home,file,broker,store,codex,claude,c,x,pair,cx,question};
 }
+
+test('交接预约与准备期间只暂缓过时协调器的模型提醒，状态和自动重启门禁保留',async t=>{
+  let offering=false;
+  const f=fixture(t,()=>offering,{entry:'fixture',generation:'old',buildId:'serving',windowsIndependent:true});
+  const {home,store,broker,pair,x}=f;
+  mkdirSync(path.join(home,'bin'));
+  writeFileSync(path.join(home,'bin','runtime.json'),JSON.stringify({owner:managedMarker(home),buildId:'installed'}));
+  const peer=store.updatePeer(x.id,{owner:'nxbridge'}),endpoint={...store.endpoint(x.id)!,configHome:home};
+  store.saveEndpoint(endpoint);
+  broker.pairAnomalies.integration(peer,{hookError:'hooks refresh',hookRuntime:codexRuntimeRoute(endpoint),hookTrustIssue:'hooks_restart_required'});
+  const guard=(broker as unknown as {codexHooks:CodexHooks}).codexHooks;
+  const status=()=>broker.status() as {capabilities:{integrationIssues:{state?:string;retry_command?:string}[]}};
+  const observe=()=>broker.pairAnomalies.observe(pair,peer);
+  const alertCount=()=>store.events().filter(event=>event.type==='health.pair.alert'&&(event.data as {factKey?:string}).factKey==='service_outdated').length;
+  const release=await reserveBrokerStartup(home,await processIdentity(process.pid));t.after(release);
+  const deferred=()=>{
+    observe();assert.equal(alertCount(),0);
+    assert.equal(broker.pairAnomalies.issues(peer.id).find(issue=>issue.factKey==='service_outdated')?.tier,1);
+    assert.ok(status().capabilities.integrationIssues.some(issue=>issue.state==='service_outdated'&&issue.retry_command==='nxbridge update'));
+    assert.throws(()=>guard.guard(peer,endpoint),{code:'service_outdated'});
+  };
+  deferred();await yieldToIo();
+  const lock=new DatabaseSync(path.join(home,'run','broker-startup.db'));
+  try{lock.exec('BEGIN EXCLUSIVE');deferred();}
+  finally{if(lock.isTransaction)lock.exec('ROLLBACK');lock.close();}
+  await release();await yieldToIo();
+  observe();assert.equal(alertCount(),1);
+  offering=true;
+  observe();assert.equal(alertCount(),1);
+  assert.equal(broker.deliveryHealth.peek(pair.id,f.c.id).some(notice=>notice.factKey==='service_outdated'),false);
+  offering=false;
+  observe();observe();assert.equal(alertCount(),2);
+});
+
+test('交接进行时同步巡检阶段给身份查询留出 I/O，常态阶段不等待',async t=>{
+  let offering=false,io=false;
+  const {broker}=fixture(t,()=>offering);
+  const internal=broker as unknown as {pumpStage:(stage:string,work:()=>void)=>Promise<boolean>};
+  setImmediate(()=>{io=true;});
+  await internal.pumpStage('fixture_fast',()=>{});assert.equal(io,false);
+  offering=true;
+  await internal.pumpStage('fixture_handoff',()=>{});assert.equal(io,true);
+});
 
 const barrier=()=>{
   let open!:()=>void;
@@ -76,7 +125,7 @@ function holdNativeProbe(f:ReturnType<typeof fixture>,entered:ReturnType<typeof 
 
 test('封存等待公开请求和 Mod 的实际内层工作，丢弃迟到生产者写入',async t=>{
   const f=fixture(t),actual=barrier(),outer=barrier(),entered=barrier();
-                                         
+
   const broker=f.broker as unknown as {dispatchRequest(method:string,raw:unknown):Promise<unknown>;dispatchAdmitted(method:string,raw:unknown):Promise<unknown>};
   const original=broker.dispatchRequest.bind(broker);
   broker.dispatchRequest=async(method,raw)=>{
@@ -187,7 +236,7 @@ test('实际 IPC 问题等待跨封存后完成正常长轮询并继续等待同
   });
   t.after(old.close);
   const wait=waitForPartnerQuestion<{status:string;expires_at?:string;answers?:Record<string,unknown>}>({actor:f.cx,request_id:created.request_id},home);
-                                   
+
   void wait.catch(()=>{});
   await admitted.wait;
   (await f.broker.sealForHandoff({updateId:'ipc-question',signal:new AbortController().signal,commit:()=>{}})).close();
@@ -305,7 +354,7 @@ test('不可逆封存期间出错也关闭旧写入句柄，问题连续性只�
     new Questions(restarted,DEFAULT_CONFIG).recoverAfterStart();
     assert.equal(restarted.question(created.request_id).status,'pending');
     assert.equal(new Date(restarted.question(created.request_id).expiresAt).toISOString(),created.expires_at);
-    assert.equal(restarted.setting('questionContinuity'),null);
+    assert.equal(restarted.setting('questionContinuity'),undefined);
     new Questions(restarted,DEFAULT_CONFIG).recoverAfterStart();
     assert.equal(restarted.question(created.request_id).terminalReason,'broker_restarted');
   }finally{restarted.close();}
@@ -353,13 +402,31 @@ test('慢路由认领不挡住查询和既有配对排队，控制与 hook 不�
   }finally{resume.open();await start;}
 });
 
+test('认领期间的交接失败写入既有故障事件与阶段记录，不带原始错误正文',async t=>{
+  const f=fixture(t),entered=barrier(),resume=barrier();
+  f.codex.acquireHandoff=async()=>{
+    f.codex.emit('handoffFailed',{memberId:f.x.id,stage:'route_resume',code:'policy_verification_failed'});
+    entered.open();await resume.wait;return{promoted:[],transferred:0,held:1};
+  };
+  const start=f.broker.start({offers:[],signal:new AbortController().signal,verify:async()=>false,resolve:async()=>{}});
+  await entered.wait;
+  try{
+    const stage='handoff_route_resume:'+f.x.id,fault=f.store.faults.status().find(value=>value.stage===stage);
+    assert.equal(fault?.count,1);
+    const events=f.store.events(0,1000).filter(event=>event.type==='pump.failed'&&(event.data as {stage?:string}).stage===stage);
+    assert.equal(events.length,1);
+    assert.equal((events[0]!.data as {code:string}).code,'policy_verification_failed');
+    assert.equal(fault?.error,'原生订阅交接未完成，原任务已保留（policy_verification_failed）。');
+  }finally{resume.open();await start;}
+});
+
 test('补证期间 hook 立即回退，稍后的原生历史结算回执；早到消息在补证结束前不提交',async t=>{
   const f=fixture(t),entered=barrier(),resume=barrier();
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
   f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,mode:'app-server',address:'unix://隔离接班连接'});f.codex.promoted=[f.x.id];
   const original=f.store.accept(f.pair,f.c,'hook 之前已提交','native-output');f.store.claim(original.id);
   const transcript=path.join(f.home,'native-hook-history.jsonl');
-                                                       
+
   f.codex.reconcile=async peer=>(await readCodexHistory(transcript,peer.sessionId!)).receipts;
   holdNativeProbe(f,entered,resume);
   await ensureHome(f.home);
@@ -374,7 +441,7 @@ test('补证期间 hook 立即回退，稍后的原生历史结算回执；早�
       {type:'response_item',timestamp:at,payload:{type:'function_call',namespace:'claude',name:'receive_messages',call_id:'native-receive'}},
       {type:'response_item',timestamp:at,payload:{type:'function_call_output',id:'native-tool-output',call_id:'native-receive',output:JSON.stringify({messages:[{message_id:original.id}]})}},
     ].map(row=>JSON.stringify(row)).join('\n')+'\n';
-                                                             
+
     const program="import {hookClient} from "+JSON.stringify(new URL('../integration/hooks/hook-client.js',import.meta.url).href)+";\n"+
       "import {writeFileSync} from 'node:fs';\n"+
       "const output=await hookClient('codex',{hook_event_name:'Stop',session_id:'x'},()=>{throw Error('未提供回执');},async()=>{writeFileSync("+
@@ -436,18 +503,18 @@ test('首次回执核对只读到一片时，后续协调器对账沿同一游�
   assert.equal(f.codex.woken.length,0);assert.equal(f.codex.injected.length,0);assert.equal(f.codex.created.length,0);
 });
 
-test('普通重启的完成核对不阻止投递、全局回执对账和下一次交接，悬挂读取在封存后不写旧库',async t=>{
+test('普通重启的完成核对不阻止投递，新的原生轮次撤掉门禁后交接仍等待旧读取退出',async t=>{
   const f=fixture(t),entered=barrier(),resume=barrier();
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
   const runtimeId=randomUUID(),previous=f.store.endpoint(f.x.id)!;
   f.store.saveEndpoint({...previous,address:'unix://held-completion-source',configHome:f.home,runtimeId});
   const peer=f.store.peer(f.x.id),endpoint=f.store.endpoint(f.x.id)!;
-                                          
+
   saveManagedRuntime(f.home,{id:runtimeId,owner:managedMarker(f.home),kind:'owned',state:'ready',dedicated:true,endpoint:endpoint.address,
     peerId:peer.id,sessionId:peer.sessionId!,pid:endpoint.pid!,procStart:endpoint.procStart!,configHome:f.home,createdAt:Date.now()});
   f.store.setSetting('turnEndFact:'+peer.id,{version:1,pairId:f.pair.id,sessionId:peer.sessionId,scope:turnNativeScope(peer,endpoint),state:'completed',turnId:'before-restart',at:Date.now(),reason:'unverified'});
   const reader=f.broker.turnEnds as unknown as {read(peer:typeof f.x,current?:()=>boolean):Promise<boolean>};
-  t.mock.method(reader,'read',async()=>{entered.open();await resume.wait;return true;});
+  t.mock.method(reader,'read',async(_peer:typeof f.x,current?:()=>boolean)=>{entered.open();await resume.wait;assert.equal(current?.(),false);return true;});
   const old=f.store.accept(f.pair,f.c,'旧回执','receipt-before-check');f.store.claim(old.id);
   f.codex.reconcile=async()=>[{messageId:old.id,turnId:'before-restart',itemId:'persisted-receipt'}];
   const start=f.broker.start();await Promise.all([start,entered.wait]);
@@ -459,8 +526,33 @@ test('普通重启的完成核对不阻止投递、全局回执对账和下一�
     await f.broker.pump();await f.broker.reconcile();
     assert.equal(f.store.message(saved.message_id).attempts,1);assert.equal(f.store.message(old.id).state,'contextObserved');
     assert.equal(f.broker.turnEnds.startupStatus().length,1);
-    const parked=await f.broker.sealForHandoff({updateId:'completion-still-checking',signal:new AbortController().signal,commit:()=>{}});parked.close();
+    assert.equal(f.broker.turnEnds.begin(f.store.peer(f.x.id),'new-turn'),true);
+    assert.deepEqual(f.broker.turnEnds.startupStatus(),[]);
+    let committed=false;
+    const sealing=f.broker.sealForHandoff({updateId:'completion-still-checking',signal:new AbortController().signal,commit:()=>{committed=true;}});
+    await delay(30);
+    try{assert.equal(committed,false);}finally{resume.open();(await sealing).close();}
+    assert.equal(committed,true);
   }finally{resume.open();await start;}
+});
+
+test('关闭协调器等待正在进行的原生路由补证',async t=>{
+  const f=fixture(t),requested=barrier(),resume=barrier(),runtimeId=randomUUID();
+  f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
+  const endpoint={...f.store.endpoint(f.x.id)!,configHome:f.home,runtimeId};
+  f.store.saveEndpoint(endpoint);
+  saveManagedRuntime(f.home,{id:runtimeId,owner:managedMarker(f.home),kind:'owned',state:'ready',dedicated:true,endpoint:endpoint.address,
+    peerId:f.x.id,sessionId:f.x.sessionId!,pid:endpoint.pid!,procStart:endpoint.procStart!,configHome:f.home,createdAt:Date.now()});
+  const b=f.broker as unknown as {startupRoutes:StartupRoutes;runtimeHealth:BrokerHealthCoordinator;catchUpOwnedRoutes(ids:Iterable<string>):Promise<void>};
+  b.startupRoutes.begin([f.x.id]);
+  t.mock.method(b.runtimeHealth,'probeTurnHealth',async()=>{requested.open();await resume.wait;f.store.setSetting('startup-test','finished');});
+  const catching=b.catchUpOwnedRoutes([f.x.id]);
+  await requested.wait;
+  let closed=false;
+  const stopping=f.broker.stop().then(()=>{closed=true;});
+  await delay(30);
+  try{assert.equal(closed,false);}finally{resume.open();await catching;await stopping;}
+  assert.equal(f.store.setting('startup-test'),'finished');
 });
 
 test('补证连续失败在硬期限前保持排队，降级后仍取通知、检查静默并处理原生完成，稍后成功才解除完成门禁',async t=>{
@@ -504,7 +596,7 @@ for(const died of [false,true])test(died?'交接后运行时已退出的路由�
   await f.broker.start({offers:[],signal:new AbortController().signal,verify:async()=>false,resolve:async()=>{}});assert.equal(b.startupRoutes.blocked(f.x.id),true);
   const recover=t.mock.method(b.memberLifecycle as unknown as {recoverPairedPeer(id:string,pending:boolean):Promise<boolean>},'recoverPairedPeer',async()=>true);
   await b.memberLifecycle.schedulePairedRecovery(f.x.id,false);assert.ok(recover.mock.callCount()>0);
-                                         
+
   await f.broker.pump();
   if(died)f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,native:{pid:process.pid,procStart:'recovered-native-generation'}});
   subscribed=true;t.mock.timers.tick(5001);await f.broker.pump();

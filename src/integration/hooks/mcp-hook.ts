@@ -2,11 +2,12 @@ import type { BrokerSession } from '../../ipc/ipc.js';
 import { BridgeError, describeError } from '../../shared/errors.js';
 import { codexHome } from '../../shared/local-paths.js';
 import { nativeT3ThreadId } from '../../shared/t3-thread.js';
+import { delay } from '../../shared/time.js';
 
 export const CODEX_HOOK_TOOL='nxbridge_hook';
 const HOOK_BUDGET_MS=9000;
 
-                                          
+
 export class McpHook {
   private unhealthy=false;
   private recovery?:NodeJS.Timeout;
@@ -34,11 +35,22 @@ export class McpHook {
     const began=Date.now();
     try{return await this.bounded(async remaining=>{
       await this.connection.connect();
-                                             
-      const timeout=remaining();
-      const reply=await this.connection.request('hook.client.mcp',{hook_pid:process.pid,config_home:codexHome(),cwd:process.cwd(),started_at:began,elapsed_ms:Date.now()-began,thread_id:threadId,input:{...event,nxbridge_t3_thread_id:nativeT3ThreadId()}},{timeout,mutation:true});
-      remaining();if(typeof reply.receipt==='string')receipts.set(requestId,reply.receipt);
-      return reply.output??{};
+
+      const hookInput={...event,nxbridge_t3_thread_id:nativeT3ThreadId()};
+      for(let attempt=0;;attempt++){
+        const timeout=remaining();
+        let reply;
+        try{reply=await this.connection.request('hook.client.mcp',{hook_pid:process.pid,config_home:codexHome(),cwd:process.cwd(),started_at:began,elapsed_ms:Date.now()-began,thread_id:threadId,input:hookInput},{timeout,mutation:true});}
+        catch(error){
+          const detail=error as {code?:string;uncertain?:boolean};
+          if(detail.code!=='starting'||detail.uncertain!==false)throw error;
+
+          const left=remaining();if(attempt>=2||left<=100)return{};
+          await delay(100);continue;
+        }
+        remaining();if(typeof reply.receipt==='string')receipts.set(requestId,reply.receipt);
+        return reply.output??{};
+      }
     },this.budget,signal);}catch(error){
       if(['timeout','disconnected','broker_timeout','ENOENT','ECONNREFUSED','EPIPE'].includes((error as {code?:string}).code??'')){this.unhealthy=true;this.recover();}
       throw error;

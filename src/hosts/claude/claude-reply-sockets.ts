@@ -3,6 +3,7 @@ import { chmodSync, lstatSync, statSync, type BigIntStats } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { DeliveryError } from '../../shared/errors.js';
+import { lineSplitter } from '../../shared/line-splitter.js';
 
 const CHECK_INTERVAL = 500;
 const socketNode = (address: string) => lstatSync(address, { bigint: true, throwIfNoEntry: false });
@@ -52,7 +53,7 @@ export class ClaudeReplySockets {
       throw conflict(entry.address);
     }
 
-                                         
+
     entry.server?.listener.close();
     entry.server = undefined;
     if (!statSync(path.dirname(entry.address), { throwIfNoEntry: false })?.isDirectory()) throw unavailable(entry.address);
@@ -68,7 +69,7 @@ export class ClaudeReplySockets {
       await new Promise<void>((resolve, reject) => {
         server.on('error', reject);
         server.listen({ path: entry.address, exclusive: true }, resolve);
-                                                
+
         if (server.listening) {
           const bound = socketNode(entry.address);
           if (!bound) throw unavailable(entry.address);
@@ -84,7 +85,7 @@ export class ClaudeReplySockets {
 
       entry.server = { listener: server, node };
       entry.published = true;
-                                               
+
       this.timer ??= setInterval(() => {
         for (const value of this.listeners.values()) if (value.published) void this.ensure(value).catch(() => {});
       }, CHECK_INTERVAL).unref();
@@ -101,20 +102,16 @@ export class ClaudeReplySockets {
     socket.once('close', () => this.connections.delete(socket));
     socket.on('error', () => {});
     socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', chunk => {
-      buffer += chunk;
-      if (buffer.length > 65536) { socket.destroy(); return; }
-      let index: number;
-      while ((index = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, index);
-        buffer = buffer.slice(index + 1);
+
+    socket.on('data', lineSplitter(65536, {
+      line: line => {
         try {
           const receipt = JSON.parse(line);
           if (receipt.type === 'control' && receipt.action === 'peer_message_status') this.onReceipt(receipt);
         } catch {}
-      }
-    });
+      },
+      stopped: () => socket.destroyed,
+    }));
   }
 
   private closeListener(server: net.Server, address: string, bound?: BigIntStats): void {
@@ -123,7 +120,7 @@ export class ClaudeReplySockets {
       const current = socketNode(address);
       if (!current || (bound && sameNode(current, bound))) { server.close(); return; }
     } catch {}
-                                              
+
     server.unref();
   }
 

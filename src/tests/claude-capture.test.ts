@@ -1,7 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { copyNodeBinary } from './support/node-binary.js';
 import fs, { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { ChildProcess, spawn } from 'node:child_process';
@@ -9,6 +8,8 @@ import { once } from 'node:events';
 import { Server } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { ClaudeAdapter } from '../hosts/claude/adapter.js';
+import {claudeIdentity} from '../hosts/claude/identity.js';
+import {claudeChildFile} from '../hosts/claude/claude-child.js';
 import { acquireHostControl } from '../hosts/host-control.js';
 import { bindNativeLaunch, captureNativeProcess, forgetNativeOwnership, nativeOwnership, saveNativeOwnership, type NativeOwnership } from '../process/owned-native.js';
 import { currentLinuxBootId, forgetOwnedProcess, ownedProcesses, processRegistryDirectory, rememberOwnedChild, releaseOwnedProcess, recordOwnedProcess, type OwnedProcessRecord } from '../process/owned-processes.js';
@@ -18,7 +19,7 @@ import { liveProcess } from '../process/process.js';
 import { ownedProcessState } from '../process/process-stop.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { Store } from '../storage/store.js';
-import { temporaryDirectory } from './support/temporary.js';
+import { readOnlyNodeFixture, temporaryDirectory } from './support/temporary.js';
 
 async function fixture(t:TestContext){
   const temp=temporaryDirectory(),home=temp.directory,store=new Store(':memory:'),peer=store.placeholder('claude',home),sessionId=randomUUID(),executable=path.join(home,process.platform==='win32'?'claude.exe':'claude');
@@ -31,14 +32,14 @@ async function fixture(t:TestContext){
       finally{store.close();await temp.cleanup();}
     }
   });
-  copyNodeBinary(executable);
+  readOnlyNodeFixture(executable);
   const spawned=child=spawn(executable,['-e',"process.title='claude';process.send('ready');process.disconnect();setInterval(()=>{},1000)"],{stdio:['ignore','ignore','ignore','ipc'],windowsHide:true});
-                                      
+
   const exited=new Promise<void>(resolve=>spawned.once('exit',()=>resolve()));
   await once(spawned,'message');
   processProof=await rememberOwnedChild(home,child,'claude-native',{peerId:peer.id,sessionId,configHome:home});assert.ok(processProof);
   const identity=processProof.identity,record={sessionId,cwd:home,procStart:identity.procStartFt??identity.procStart??identity.startedAt,messagingSocketPath:'native-inbox'};
-  mkdirSync(path.join(home,'sessions'));const file=path.join(home,'sessions',identity.pid+'.json');writeFileSync(file,JSON.stringify(record),'utf8');
+  mkdirSync(path.join(home,'sessions'));mkdirSync(path.join(home,'run'));const file=path.join(home,'sessions',identity.pid+'.json');writeFileSync(file,JSON.stringify(record),'utf8');
   const proof:NativeOwnership={version:1,id:randomUUID(),home,peerId:peer.id,configHome:home,phase:'bound',createdAt:Date.now(),sessionId,handle:'abc00001',native:{pid:identity.pid,startedAt:identity.startedAt}};
   saveNativeOwnership(proof);
   adapter=new ClaudeAdapter({...DEFAULT_CONFIG,claudeBinary:executable,claudeHome:home},home);const agent={id:proof.handle,sessionId,pid:identity.pid,kind:'background',status:'idle'};
@@ -55,7 +56,7 @@ async function assertExited(f:Awaited<ReturnType<typeof fixture>>){
 function identityQueries(t:TestContext,pid:number){
   const prototype=ChildProcess.prototype as unknown as {spawn:(options:any)=>unknown},original=prototype.spawn,count={value:0};
   t.mock.method(prototype,'spawn',function(this:ChildProcess,options:any){
-                                                 
+
     if(options.args?.[1]==='read-result'&&options.args[2]==='ancestors'&&options.args[3]===String(pid)&&options.args[4]==='1')count.value++;
     return Reflect.apply(original,this,[options]);
   });
@@ -90,6 +91,82 @@ test('原生 PID 先于后台列表到达时，不缓存瞬时缺失阻塞后续
   assert.equal((await f.adapter.corroborateRegistration(input,f.proof))?.native?.pid,f.identity.pid);assert.equal(queries,2);
 });
 
+for(const [publication,prefix] of [['empty',''],['partial','{"sessionId":']] as const)
+for(const entry of ['identity','discover','capture'] as const)test('原生登记先截断后发布时等待完整事实，不丢弃同次后台：'+publication+'/'+entry,async t=>{
+  const f=await fixture(t),read=fs.readFileSync;let reads=0,timer:ReturnType<typeof setTimeout>|undefined;
+  if(entry==='discover')forgetNativeOwnership(f.proof);
+  writeFileSync(f.file,prefix,'utf8');
+  t.mock.method(fs,'readFileSync',((file:Parameters<typeof fs.readFileSync>[0],...args:any[])=>{
+    if(file===f.file&&++reads===1)timer=setTimeout(()=>atomicJson(f.file,f.record),60);
+    return Reflect.apply(read,fs,[file,...args]);
+  }) as typeof read);syncBuiltinESMExports();
+  try{
+    if(entry==='identity'){
+      const result=await claudeIdentity(f.record.sessionId,{pid:f.identity.pid,home:f.home,timeout:2000,readNative:async()=>({
+        pid:f.identity.pid,parentPid:f.identity.parentPid??process.pid,image:f.identity.image??'',launchImage:f.identity.launchImage??f.identity.image??'',
+        procStart:f.identity.startedAt,procStartTicks:f.identity.procStart??'',commandLine:'',
+      })});
+      assert.equal(result.record.sessionId,f.record.sessionId);assert.equal(result.pid,f.identity.pid);
+    }else if(entry==='discover')assert.equal((await f.adapter.discover(f.record.sessionId,f.peer.id))?.endpoint.pid,f.identity.pid);
+    else assert.equal((await captureNativeProcess(f.proof,f.agent)).native?.startedAt,f.identity.startedAt);
+    assert.ok(reads>=2);assert.equal(liveProcess(f.identity.pid),true);
+    if(entry!=='discover')assert.equal(nativeOwnership(f.home,f.peer.id)?.id,f.proof.id);
+  }finally{clearTimeout(timer);t.mock.restoreAll();syncBuiltinESMExports();}
+});
+
+test('名为 Claude 的活祖先没有登记文件时立即继续，不能耗尽十秒身份预算',async t=>{
+  const f=await fixture(t);fs.unlinkSync(f.file);
+  const began=performance.now();
+  await assert.rejects(claudeIdentity(f.record.sessionId,{pid:f.identity.pid,home:f.home,readNative:async()=>({
+    pid:f.identity.pid,parentPid:f.identity.parentPid??process.pid,image:f.identity.image??'',launchImage:f.identity.launchImage??f.identity.image??'',
+    procStart:f.identity.startedAt,procStartTicks:f.identity.procStart??'',commandLine:'',
+  })}),{code:'claude_identity_missing'});
+  assert.ok(performance.now()-began<1500,'没有登记的控制命令不能按正在发布会话处理');
+  assert.equal(liveProcess(f.identity.pid),true);
+});
+
+test('已有零字节登记仍只等原身份预算，耗尽后保留未知且不修改后台',async t=>{
+  const f=await fixture(t);writeFileSync(f.file,'','utf8');const began=performance.now();
+  await assert.rejects(claudeIdentity(f.record.sessionId,{pid:f.identity.pid,home:f.home,timeout:100,readNative:async()=>({
+    pid:f.identity.pid,parentPid:f.identity.parentPid??process.pid,image:f.identity.image??'',launchImage:f.identity.launchImage??f.identity.image??'',
+    procStart:f.identity.startedAt,procStartTicks:f.identity.procStart??'',commandLine:'',
+  })}),{code:'claude_session_unverified'});
+  assert.ok(performance.now()-began<1500);assert.equal(fs.readFileSync(f.file,'utf8'),'');assert.equal(liveProcess(f.identity.pid),true);
+  assert.deepEqual(nativeOwnership(f.home,f.peer.id),f.proof);
+});
+
+test('无关托管记录损坏不阻塞发现和唤醒，自己的记录无法读取时仍阻止全部入口',async t=>{
+  const f=await fixture(t),peer={...f.peer,owner:'nxbridge' as const,sessionId:f.record.sessionId};
+  const foreign=claudeChildFile(f.home,'unrelated-member');writeFileSync(foreign,'{"version":','utf8');
+  saveClaudeBackground(f.home,(f.adapter as any).config,{available:true,checkedAt:Date.now()});
+  assert.equal((await f.adapter.discover(peer.sessionId,peer.id))?.endpoint.pid,f.identity.pid);
+  await f.adapter.wake(peer);assert.equal(liveProcess(f.identity.pid),true);assert.equal(nativeOwnership(f.home,f.peer.id)?.id,f.proof.id);
+  const own=claudeChildFile(f.home,peer.id);writeFileSync(own,'','utf8');
+  for(const operation of [()=>f.adapter.discover(peer.sessionId,peer.id),()=>f.adapter.wake(peer),()=>f.adapter.release(peer)])await assert.rejects(operation,{code:'claude_child_unverified'});
+  assert.equal(fs.readFileSync(own,'utf8'),'');assert.equal(fs.readFileSync(foreign,'utf8'),'{"version":');assert.equal(liveProcess(f.identity.pid),true);
+});
+
+test('登记一直不完整时保留原后台和启动绑定，不把读失败当成应另起副本',async t=>{
+  const f=await fixture(t);writeFileSync(f.file,'{"private":"不能进入诊断的正文','utf8');let observed=false;
+  await assert.rejects(captureNativeProcess(f.proof,f.agent,()=>{observed=true;},performance.now()+100),error=>{
+    assert.equal((error as {code:string}).code,'claude_session_unverified');assert.equal(String(error).includes('不能进入诊断的正文'),false);return true;
+  });
+  assert.equal(observed,false);assert.deepEqual(nativeOwnership(f.home,f.peer.id),f.proof);assert.equal(liveProcess(f.identity.pid),true);
+});
+
+test('登记补写等待期间已交给用户的后台不能再被认领',async t=>{
+  const f=await fixture(t),read=fs.readFileSync,released={...f.proof,releasedToUser:true};let timer:ReturnType<typeof setTimeout>|undefined,observed=false;
+  writeFileSync(f.file,'{"sessionId":','utf8');
+  t.mock.method(fs,'readFileSync',((file:Parameters<typeof fs.readFileSync>[0],...args:any[])=>{
+    if(file===f.file&&!timer)timer=setTimeout(()=>{saveNativeOwnership(released);atomicJson(f.file,f.record);},40);
+    return Reflect.apply(read,fs,[file,...args]);
+  }) as typeof read);syncBuiltinESMExports();
+  try{
+    await assert.rejects(captureNativeProcess(f.proof,f.agent,()=>{observed=true;}),{code:'process_record_changed'});
+    assert.equal(observed,false);assert.deepEqual(nativeOwnership(f.home,f.peer.id),released);assert.equal(liveProcess(f.identity.pid),true);
+  }finally{clearTimeout(timer);t.mock.restoreAll();syncBuiltinESMExports();}
+});
+
 for(const [epoch,label] of [['current','当前启动'],['previous','上次启动'],['legacy','未记录启动代号']] as const)
   test(`同 PID 和代次的已登记记录按平台核对启动身份：${label}`,async t=>{
     const f=await fixture(t),bootId=currentLinuxBootId(),file=path.join(processRegistryDirectory(f.home),f.processProof.id+'.json');
@@ -113,7 +190,7 @@ for(const [epoch,label] of [['current','当前启动'],['previous','上次启动
       await captureNativeProcess(f.proof,f.agent);
       assert.deepEqual(ownedProcesses(f.home).records.map(record=>record.id).sort(),records.map(record=>record.id).sort());
     }finally{
-                                          
+
       atomicJson(file,f.processProof);
       for(const record of ownedProcesses(f.home).records)if(record.id!==f.processProof.id)forgetOwnedProcess(record);
     }
@@ -156,6 +233,25 @@ async function stopFixture(t:TestContext,f:Awaited<ReturnType<typeof fixture>>,u
   adapter.list=async()=>[f.agent];t.after(()=>adapter.close());
   return{adapter,sentinel,peer:{...f.peer,owner:'nxbridge' as const,sessionId:f.record.sessionId}};
 }
+
+test('无关托管记录损坏不阻塞原生后台释放的提交前核验',async t=>{
+  const f=await fixture(t),{adapter,sentinel,peer}=await stopFixture(t,f),blocked=Error('隔离夹具不提交原生停止');let checks=0;
+  writeFileSync(claudeChildFile(f.home,'unrelated-member'),'','utf8');
+  await assert.rejects(adapter.release(peer,()=>{checks++;throw blocked;}),error=>error===blocked);
+  assert.equal(checks,1);assert.equal(existsSync(sentinel),false);assert.equal(liveProcess(f.identity.pid),true);
+});
+
+test('释放前的首次缺失之后自有记录变为未知时，目录回退也不能跳过它',async t=>{
+  const f=await fixture(t),{adapter,sentinel,peer}=await stopFixture(t,f),own=claudeChildFile(f.home,f.peer.id),read=fs.readFileSync;let checked=false;
+  t.mock.method(fs,'readFileSync',((file:fs.PathOrFileDescriptor,...args:any[])=>{
+    if(file===own&&!checked){checked=true;writeFileSync(own,'','utf8');throw Object.assign(Error('首次尚未发布'),{code:'ENOENT'});}
+    return Reflect.apply(read,fs,[file,...args]);
+  }) as typeof read);syncBuiltinESMExports();
+  try{
+    await assert.rejects(adapter.release(peer),{code:'claude_child_unverified'});
+    assert.equal(existsSync(sentinel),false);assert.equal(liveProcess(f.identity.pid),true);assert.equal(fs.readFileSync(own,'utf8'),'');
+  }finally{t.mock.restoreAll();syncBuiltinESMExports();}
+});
 
 test('Claude 在控制队列中等待时归属发生变化，不会提交停止命令',async t=>{
   const f=await fixture(t),{adapter,sentinel,peer}=await stopFixture(t,f);
@@ -290,7 +386,7 @@ test('Linux 重启后保留用户转交；允许原会话恢复一次并核对�
 
 test('托管 Claude 发现与人工副本登记复用同次原生核验，端点来自实际会话',async t=>{
   const f=await fixture(t),queries=identityQueries(t,f.identity.pid);
-  for(const registration of [await f.adapter.discover(f.record.sessionId),await f.adapter.manualCopyRegistration({...f.peer,sessionId:f.record.sessionId})]){
+  for(const registration of [await f.adapter.discover(f.record.sessionId,f.peer.id),await f.adapter.manualCopyRegistration({...f.peer,sessionId:f.record.sessionId})]){
     assert.equal(registration?.sessionId,f.record.sessionId);assert.equal(registration?.endpoint.pid,f.identity.pid);assert.equal(registration?.endpoint.procStart,f.identity.startedAt);assert.equal(registration?.endpoint.address,f.record.messagingSocketPath);
   }
   if(process.platform==='win32')assert.equal(queries.value,2,'两个入口各自只查询一次实际原生身份');

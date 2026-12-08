@@ -34,7 +34,7 @@ async function inboxFixture(t:TestContext){
   writeFileSync(path.join(configHome,'sessions',native.pid+'.json'),JSON.stringify({sessionId:c.sessionId,cwd:temp.directory,procStart:native.startedAt}),'utf8');
   if(process.platform==='win32')writeFileSync(peerKeyFile(native.pid,address,configHome),JSON.stringify({peerToken:'a'.repeat(32),procStart:native.startedAt}),'utf8');
   const id=randomUUID(),identity={pid:native.pid,procStart:native.startedAt},lease={key:binding.key,epoch:binding.epoch};
-  return{store,broker,input,c,pair,payloads,id,identity,lease,address,revision,home};
+  return{store,broker,input,c,pair,payloads,id,identity,lease,address,revision,home,server};
 }
 
 test('inbox 提交前 SQLite 繁忙保留类型和阶段，正文未写入；同步等待也受原投递截止约束',async t=>{
@@ -43,6 +43,48 @@ test('inbox 提交前 SQLite 繁忙保留类型和阶段，正文未写入；同
   assert.equal(payloads.length,0);
   await assert.rejects(deliverClaudeInbox(c,endpoint,{...message,beforeSubmit:async()=>{Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,3100);return true;}},sender,()=>endpoint.configHome!),{code:'inbox_timeout',uncertain:false});
   assert.equal(payloads.length,0);
+});
+
+test('写入在投递期限前完成时，观察窗口跨过期限仍按已写出返回，不误报超时',async t=>{
+  const {store,c,pair,payloads,server}=await inboxFixture(t),sender=store.peer(pair.codex),endpoint=store.endpoint(c.id)!,message=store.accept(pair,sender,'期限前已经写出的正文','late-window');
+  for(const expired of [true,false]){
+    let clock=0,deadline=0,writtenAt=0,client:net.Socket|undefined,finishWrite!:()=>void,receivePayload!:()=>void;
+    const written=new Promise<void>(resolve=>{finishWrite=resolve;}),received=new Promise<void>(resolve=>{receivePayload=resolve;}),count=payloads.length;
+    const onConnection=(socket:net.Socket)=>socket.on('data',()=>{if(payloads.length>count)receivePayload();});
+    server.on('connection',onConnection);
+    const connect=net.createConnection;
+    t.mock.method(net,'createConnection',(...args:any[])=>{
+      const socket:net.Socket=Reflect.apply(connect,net,args);
+      if(args[0]!==endpoint.address)return socket;
+      client=socket;clock=performance.now();
+
+      t.mock.method(performance,'now',()=>clock);t.mock.timers.enable({apis:['setTimeout']});
+      const write=socket.write;
+      t.mock.method(socket,'write',(...args:any[])=>{
+        const callback=args.pop();
+        return Reflect.apply(write,socket,[...args,(error:Error|null|undefined)=>{callback(error);writtenAt=clock;finishWrite();}]);
+      });
+      return socket;
+    });
+    try{
+      const delivery=deliverClaudeInbox(c,endpoint,{...message,beforeSubmit:async limit=>{
+        deadline=limit!;
+        if(expired)clock=deadline+1;
+        else{const advance=deadline-clock-150;clock+=advance;t.mock.timers.tick(advance);}
+        return true;
+      }},sender,()=>endpoint.configHome!);
+      if(expired){
+        await assert.rejects(Promise.race([delivery,written.then(()=>{throw Error('提交期限后仍发生写入。');})]),{code:'inbox_timeout',uncertain:false,phase:'enqueue'});
+        assert.equal(payloads.length,count);
+      }else{
+        await Promise.race([Promise.all([written,received]),delivery.then(()=>{throw Error('观察窗口结束前提前返回。');})]);
+        assert.ok(writtenAt<deadline);
+        clock+=200;t.mock.timers.tick(200);
+        const result=await delivery;
+        assert.ok(performance.now()>deadline);assert.equal(result.state,'unknown');assert.equal(payloads.length,count+1);
+      }
+    }finally{client?.destroy();t.mock.timers.reset();t.mock.restoreAll();server.off('connection',onConnection);}
+  }
 });
 
 test('Windows inbox 接受原生升级后的凭证格式，仍拒绝空凭证和错误代次',{skip:process.platform!=='win32'},async t=>{
@@ -111,12 +153,12 @@ test('重载后的空闲通知沿用同代次实际权限，明确未知或进�
   const {store,broker,input,c,pair,payloads,id,identity,address,revision,home}=await inboxFixture(t);
   new DeliveryHealth(store).enqueue(pair.id,c.id,{id,message:'权限验收',state:'pending',kind:'explicit_recovery'});
   const enqueue=(permission?:'prompting'|'bypass'|'unknown')=>{const binding=store.bindings.current(c.id)!;return queueRuntimeNotice(home,c.sessionId!,identity,{key:binding.key,epoch:binding.epoch},address,id,revision,permission);};
-                                
+
   assert.equal(store.peer(c.id).permission,'prompting');
   assert.deepEqual(await enqueue(),{queued:true});assert.doesNotMatch(payloads.at(-1).message.content,/from-mode=/);
   const observed={permission:'bypass' as const,observedAt:Date.now()};
   await broker.dispatch('register',{...input,permission:'bypass',endpoint:{...input.endpoint,nativePermission:observed,nativeInbound:{policy:'default',observedAt:Date.now()}}});
-                                                    
+
   await broker.dispatch('register',{...input,permission:undefined,endpoint:{...input.endpoint,nativeInbound:{policy:'default',observedAt:Date.now()}}});
   assert.deepEqual(store.endpoint(c.id)!.nativePermission,observed);
   assert.equal(store.endpoint(c.id)!.nativeInbound?.permission,'bypass');
@@ -125,7 +167,7 @@ test('重载后的空闲通知沿用同代次实际权限，明确未知或进�
   await broker.dispatch('register',{...input,endpoint:{...input.endpoint,nativePermission:{permission:'unknown',observedAt:Date.now()}}});
   assert.deepEqual(await enqueue(),{queued:true});assert.doesNotMatch(payloads.at(-1).message.content,/from-mode=/);
   assert.equal(payloads.length,4);
-                                                 
+
   store.adopt(c.id,{...input,endpoint:{...input.endpoint,procStart:'previous-generation',nativePermission:observed}});
   store.adopt(c.id,{...input,permission:undefined});
   assert.equal(store.endpoint(c.id)!.nativePermission,undefined);

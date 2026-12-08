@@ -33,9 +33,6 @@ function saveState(home:string,state:FrozenProfileState):void{
   stateDirectory(home,0o700);
   atomicWriteText(filename(home),JSON.stringify(state,null,2)+'\n');
 }
-export function frozenProfiles(home:string,config:BridgeConfig):Partial<Record<Host,FrozenProfile>>{
-  return frozenProfileStatus(home,config).profiles;
-}
 export function frozenProfileStatus(home:string,config:BridgeConfig):{profiles:Partial<Record<Host,FrozenProfile>>;warnings:string[]}{
   const active=hosts.filter(host=>freezesProfile(config,host));
   if(!active.length)return{profiles:{},warnings:[]};
@@ -44,26 +41,26 @@ export function frozenProfileStatus(home:string,config:BridgeConfig):{profiles:P
   for(const host of active){const profile=state.profiles[host];if(profile)profiles[host]={...profile};}
   return{profiles,warnings:[]};
 }
-                             
+
 export function profileDefaults(home:string,config:BridgeConfig,host:Host,explicit:ModelProfile={}):ModelProfile{
   return resolveProfileDefaults(home,config,host,explicit).profile;
 }
 
 export function resolveProfileDefaults(home:string,config:BridgeConfig,host:Host,explicit:ModelProfile={}):{profile:ModelProfile;sources:ProfileSources}{
   const defaults=config.partnerProfiles?.[host],mode=defaults?.source??'recommended',fields=fieldsFor(host);
-                                                
+
   const captured=freezesProfile(config,host)&&(['model','effort'] as const).some(key=>explicit[key]===undefined&&defaults?.[key]===undefined)?readState(home).profiles[host]:undefined;
   const fromSource=mode==='recommended'?recommendations[host]:captured;
   const entries=fields.map(field=>[field,explicit[field]??defaults?.[field]??fromSource?.[field]] as const);
   const sources=Object.fromEntries(fields.map(field=>[field,explicit[field]!==undefined?'explicit':defaults?.[field]!==undefined?'config':mode==='recommended'?'recommended':captured?.[field]!==undefined?'frozen':'host'])) as ProfileSources;
   return{profile:Object.fromEntries(entries.filter(([,value])=>value!==undefined)),sources};
 }
-                                      
+
 export function captureFrozenProfile(home:string,config:BridgeConfig,host:Host,observed:ModelProfile):void{
   if(!freezesProfile(config,host))return;
   const model=typeof observed.model==='string'&&observed.model.trim().length>0?observed.model:undefined;
   const effort=(typeof observed.effort==='string'&&observed.effort.trim().length>0||typeof observed.effort==='number'&&Number.isFinite(observed.effort))?observed.effort:undefined;
-                                        
+
   if(model===undefined)return;
   let state:FrozenProfileState;try{state=readState(home);}catch{return;}
   const previous=state.profiles[host];

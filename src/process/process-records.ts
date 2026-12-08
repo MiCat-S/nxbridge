@@ -11,6 +11,7 @@ import { capLog } from '../storage/logs.js';
 import { claudeChild, type ClaudeChildRecord } from '../hosts/claude/claude-child.js';
 import { nativeOwnership, nativeOwnershipRecords, type NativeOwnership } from './owned-native.js';
 import { sameDirectory } from '../shared/files.js';
+import { rotateContainedCommandLog } from './contained-command.js';
 
 interface BoundGeneration {home:string;peerId?:string;launchId?:string;native?:{pid:number;startedAt:string}}
 const nativeGeneration=(binding:NativeOwnership|undefined):BoundGeneration|undefined=>binding?.phase==='bound'&&!binding.releasedToUser&&typeof binding.id==='string'&&!!binding.id?
@@ -23,15 +24,15 @@ function supersededNativeGeneration(record:OwnedProcessRecord,binding:BoundGener
   if(record.releasedToUser||!binding?.native||!Number.isSafeInteger(binding.native.pid)||binding.native.pid<=0||typeof binding.native.startedAt!=='string'||!binding.native.startedAt||
     !sameDirectory(record.home,binding.home)||binding.peerId!==record.peerId)return false;
   if(record.windowsJob||record.posixGroup){
-                                              
+
     return !!record.proof.launchId&&!!binding.launchId&&record.proof.launchId!==binding.launchId&&ownedContainerComplete(record)&&
       (!record.native||process.platform==='linux'&&ownedRecordPredatesBoot(record)||record.native.pid!==binding.native.pid||record.native.startedAt!==binding.native.startedAt);
   }
-                                       
+
   return !record.windowsHolder&&!record.completionFile&&!record.posixControl&&!record.native&&!ownedRecordMatchesGeneration(record,binding.native);
 }
 
-                                     
+
 export async function pruneDeadProcessRecords(home:string,options:{retention?:Partial<RetentionConfig>;referencedPeers?:Set<string>}={}):Promise<{owned:number;runtime:number;artifacts:number;notes:string[]}>{
   const snapshot=ownedProcesses(home),notes=[...snapshot.notes],runtime:{file:string;content:string;pid:number;generation:string}[]=[];
   const bindings=new Map((options.referencedPeers?.size?nativeOwnershipRecords(home):[]).map(binding=>['claude-native:'+binding.peerId,nativeGeneration(binding)]));
@@ -42,8 +43,10 @@ export async function pruneDeadProcessRecords(home:string,options:{retention?:Pa
   }catch(error){if((error as BridgeError).code!=='runtime_ambiguous')throw error;}
   const childRoles=new Set(['claude-child','claude-worker','host-control']);
   for(const peerId of new Set(snapshot.records.filter(record=>childRoles.has(record.role)).flatMap(record=>record.peerId?[record.peerId]:[]))){
-    const generation=childGeneration(home,claudeChild(home,peerId));
-    for(const role of childRoles)bindings.set(role+':'+peerId,generation);
+    try{
+      const generation=childGeneration(home,claudeChild(home,peerId));
+      for(const role of childRoles)bindings.set(role+':'+peerId,generation);
+    }catch(error){notes.push('托管子进程代次无法核验，保留原证明 '+peerId+'：'+describeError(error));}
   }
   const currentGeneration=(record:OwnedProcessRecord)=>record.role==='claude-native'?nativeGeneration(nativeOwnership(home,record.peerId!)):
     record.role==='codex-runtime'?runtimeGeneration(home,runtimeFor(home,{peerId:record.peerId!})?.value):childRoles.has(record.role)?childGeneration(home,claudeChild(home,record.peerId!)):undefined;
@@ -72,7 +75,7 @@ export async function pruneDeadProcessRecords(home:string,options:{retention?:Pa
   for(const record of runtime)identities.set(key(record.pid,record.generation),{pid:record.pid,procStart:record.generation});
   for(const child of children)for(const identity of [child.record.worker,child.record.wrapper,child.record.native,child.record.foreground])if(identity)identities.set(key(identity.pid,identity.startedAt),{pid:identity.pid,procStart:identity.startedAt});
   const values=[...identities.values()],states=await probeProcesses(values),byIdentity=new Map(values.map((value,index)=>[key(value.pid,value.procStart),states[index]]));
-                                                            
+
   const containers=new Map<string,Awaited<ReturnType<typeof ownedRecordState>>>();
   await Promise.all(snapshot.records.filter(record=>record.windowsJob||record.posixGroup).map(async record=>{containers.set(record.id,await ownedRecordState(record));}));
   const recordState=(record:OwnedProcessRecord)=>process.platform==='linux'&&ownedRecordPredatesBoot(record)?'dead':containers.get(record.id)??byIdentity.get(key(record.identity.pid,record.identity.startedAt));
@@ -85,7 +88,7 @@ export async function pruneDeadProcessRecords(home:string,options:{retention?:Pa
   for(const record of snapshot.records)if(recordState(record)==='dead')try{
     const referenced=!!record.peerId&&!!options.referencedPeers?.has(record.peerId);
     if(referenced&&!supersededNativeGeneration(record,bindings.get(record.role+':'+record.peerId)))continue;
-                                                
+
     const guard=referenced?()=>{
       if(!supersededNativeGeneration(record,currentGeneration(record)))throw new BridgeError('process_record_changed','后继原生归属已经变化，保留旧代次记录。');
     }:undefined;
@@ -95,7 +98,7 @@ export async function pruneDeadProcessRecords(home:string,options:{retention?:Pa
     owned++;
   }catch(error){notes.push(`进程 ${record.identity.pid} 的失效归属记录清理未完成：${describeError(error)}`);}
   for(const record of runtime)if(byIdentity.get(key(record.pid,record.generation))==='dead')try{
-                                     
+
     if(readFileSync(record.file,'utf8')===record.content){unlinkSync(record.file);removedRuntime++;}
   }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')notes.push(`失效运行时记录 ${record.file} 清理未完成：${describeError(error)}`);}
   for(const child of children){
@@ -108,10 +111,15 @@ export async function pruneDeadProcessRecords(home:string,options:{retention?:Pa
     try{return[{name,id:match[1]!,time:statSync(path.join(home,'run',name)).mtimeMs}];}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return[];throw error;}
   }).sort((a,b)=>b.time-a.time);
   let retained=0;
-  for(const log of logs)if(!activeLaunches.has(log.id)&&(retained++>=retention.logBackups+1||now-log.time>retention.eventMaxAgeMs)){
-    for(const name of names.filter(name=>name===log.name||name.startsWith(log.name+'.')&&/^\d+$/.test(name.slice(log.name.length+1))))try{unlinkSync(path.join(home,'run',name));artifacts++;}catch(error){if(!['ENOENT','EACCES','EPERM','EBUSY'].includes((error as NodeJS.ErrnoException).code??''))notes.push('运行日志清理未完成：'+describeError(error));}
+
+  for(const log of logs){
+    if(!activeLaunches.has(log.id)&&(retained++>=retention.logBackups+1||now-log.time>retention.eventMaxAgeMs)){
+      for(const name of names.filter(name=>name===log.name||name.startsWith(log.name+'.')&&/^\d+$/.test(name.slice(log.name.length+1))))try{unlinkSync(path.join(home,'run',name));artifacts++;}catch(error){if(!['ENOENT','EACCES','EPERM','EBUSY'].includes((error as NodeJS.ErrnoException).code??''))notes.push('运行日志清理未完成：'+describeError(error));}
+    }else if(capLog(path.join(home,'run',log.name),retention.logMaxBytes,retention.logBackups))artifacts++;
   }
-  for(const [name,limit] of [['broker.log',retention.logMaxBytes],['claude-child.log',1024*1024],...logs.map(log=>[log.name,retention.logMaxBytes])] as [string,number][])if(capLog(path.join(home,'run',name),limit))artifacts++;
+  if(capLog(path.join(home,'run','broker.log'),retention.logMaxBytes,retention.logBackups))artifacts++;
+  if(capLog(path.join(home,'run','claude-child.log'),1024*1024,2))artifacts++;
+  if(rotateContainedCommandLog(home))artifacts++;
   const retired=path.join(processRegistryRoot(),'retired');let retiredNames:string[]=[];
   try{retiredNames=readdirSync(retired);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')notes.push('已退出进程的归属快照无法读取：'+describeError(error));}
   for(const name of retiredNames.filter(name=>/^[a-f0-9-]{36}\.json$/.test(name)))try{

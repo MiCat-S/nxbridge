@@ -1,11 +1,12 @@
-import { copyNodeBinary } from './support/node-binary.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import {chmodSync,copyFileSync,mkdirSync,readFileSync,realpathSync,unlinkSync} from 'node:fs';
 import path from 'node:path';
-import { nativeDescendant, processAncestors, processIdentity, selectNativeHost, codexDedicatedEndpointArguments, probeProcesses, processProbeStatus, codexArguments, readPsArguments } from '../process/process.js';
-import { temporary } from './support/temporary.js';
+import {nativeDescendant,processAncestors,processIdentity,selectNativeHost,codexDedicatedEndpointArguments,probeProcesses,processProbeStatus,codexArguments,readDarwinProcessArguments} from '../process/process.js';
+import {readDarwinArguments} from '../process/posix/darwin-native.js';
+import { copyNodeBinary } from './support/node-binary.js';
+import { readOnlyNodeFixture, temporary } from './support/temporary.js';
 
 test('同名辅助后代不阻止真正宿主登记，独立的宿主分支仍拒绝猜选',()=>{
   const root={pid:1,parentPid:0,name:'node',startedAt:'1'},host={...root,pid:2,parentPid:1,name:'codex'},helper={...host,pid:3,parentPid:2},other={...host,pid:4};
@@ -21,15 +22,25 @@ test('专用端点选择按原生角色与精确参数，支持程序别名且�
   for(const args of [['codex','app-server','--listen',address+'-other'],['node','wrapper.js','app-server','--listen',address],['codex','exec','app-server','--listen',address]])assert.equal(codexDedicatedEndpointArguments(args,address),false);
 });
 
-test('BSD 参数读取把已退出的候选进程归为缺失，保留查询故障和代次核验',async()=>{
-  const found={pid:123,parentPid:1,name:'codex',startedAt:'Mon Nov 23 03:24:30 2026',image:'/opt/codex'},stdout=found.startedAt+' '+found.image+' app-server --listen unix:///tmp/launch.sock\n';
-  assert.deepEqual(await readPsArguments(found,1500,async(command,args,options)=>{
-    assert.equal(command,process.platform==='darwin'?'/bin/ps':'ps');assert.deepEqual(args,['-ww','-p','123','-o','lstart=,args=']);assert.equal(options.timeout,1500);return{stdout};
-  }),['/opt/codex','app-server','--listen','unix:///tmp/launch.sock']);
-  const missing={code:1,stdout:'',stderr:'',killed:false,signal:null};
-  await assert.rejects(readPsArguments(found,1500,async()=>{throw missing;}),{code:'process_missing'});
-  for(const failure of [{...missing,stderr:'ps: denied'},{...missing,stdout:'unexpected'},{...missing,code:2},{...missing,killed:true},{...missing,signal:'SIGTERM'}])await assert.rejects(readPsArguments(found,1500,async()=>{throw failure;}),error=>error===failure);
-  for(const value of ['',stdout.replace('03:24:30','03:24:31')])await assert.rejects(readPsArguments(found,1500,async()=>({stdout:value})),{code:'process_identity_unknown'});
+test('Darwin 参数按内核边界读取，并区分退出、换代和查询失败',async()=>{
+  const found={pid:123,parentPid:1,name:'codex',startedAt:'Wed Nov  4 03:24:30 2026',image:'/opt/Some Tools/codex'};
+  const expected=[found.image,'app-server','--listen','unix:///tmp/会话 端口.sock','--config','key="a b"','C:\\文件',''];
+  const argc=Buffer.alloc(4);argc.writeInt32LE(expected.length);
+  const bytes=Buffer.concat([argc,Buffer.from(found.image+'\0\0\0'+expected.join('\0')+'\0SECRET=environment\0')]);
+  const read=async(pid:number,timeout:number)=>readDarwinArguments(pid,timeout,async(command,args,options)=>{
+    assert.equal(command,'/usr/bin/osascript');assert.equal(options.timeout,timeout);assert.equal(Buffer.from(args.at(-1)!,'base64').readInt32LE(8),found.pid);
+    return{stdout:bytes.toString('base64')+'\n'};
+  });
+  const verify=(rows:typeof found[],query=read)=>readDarwinProcessArguments(found,performance.now()+2000,query,async()=>rows);
+  assert.deepEqual(await verify([{...found,startedAt:found.startedAt.replace('Nov  4','Nov 4')}]),expected);
+  await assert.rejects(verify([]),{code:'process_missing'});
+  await assert.rejects(verify([{...found,startedAt:found.startedAt.replace('03:24:30','03:24:31')}]),{code:'process_identity_unknown'});
+  await assert.rejects(verify([found],async()=>readDarwinArguments(found.pid,1500,async()=>({stdout:''}))),{code:'process_identity_unknown',phase:'decode'});
+  await assert.rejects(readDarwinArguments(found.pid,1500,async()=>{throw Object.assign(Error('SECRET=environment'),{stdout:'SECRET=environment'});}),error=>{
+    assert.equal((error as {phase:string}).phase,'query');
+    assert.doesNotMatch(String(error)+JSON.stringify(error),/SECRET/);
+    return (error as {code:string}).code==='process_identity_unknown';
+  });
 });
 
 test('Darwin 原生参数查询在子进程退出后报告缺失',{skip:process.platform!=='darwin'},async()=>{
@@ -41,6 +52,26 @@ test('Darwin 原生参数查询在子进程退出后报告缺失',{skip:process.
   }finally{if(child.exitCode===null&&child.signalCode===null)child.kill();await closed;}
 });
 
+test('Darwin 实际子进程参数保留空格、引号、反斜杠和空参数',{skip:process.platform!=='darwin'},async()=>{
+  const args=['-e','process.send("ready");setInterval(()=>{},1000)','--','unix:///tmp/原生 会话.sock','"保留"','a\\b',''];
+  const child=spawn(process.execPath,args,{stdio:['ignore','ignore','ignore','ipc']}),closed=new Promise<void>(resolve=>child.once('close',()=>resolve()));
+  try{
+    await new Promise<void>((resolve,reject)=>{child.once('message',()=>resolve());child.once('error',reject);});
+    assert.deepEqual((await codexArguments(await processIdentity(child.pid!))).slice(1),args);
+  }finally{child.kill();await closed;}
+});
+
+test('Linux 自更新删除旧二进制后仍能观察内核映像，代次保持不变',{skip:process.platform!=='linux'},async t=>{
+  const binary=path.join(temporary(t),'updating-node');copyFileSync(process.execPath,binary);chmodSync(binary,0o700);
+  const child=spawn(binary,['-e','process.send("ready");setInterval(()=>{},1000)'],{stdio:['ignore','ignore','ignore','ipc']}),closed=new Promise<void>(resolve=>child.once('close',()=>resolve()));
+  try{
+    await new Promise<void>((resolve,reject)=>{child.once('message',()=>resolve());child.once('error',reject);});
+    const identity=await processIdentity(child.pid!);unlinkSync(binary);copyFileSync(process.execPath,binary);
+    assert.equal((await processIdentity(child.pid!)).image,identity.image+' (deleted)');
+    assert.equal((await processIdentity(child.pid!)).startedAt,identity.startedAt);
+  }finally{child.kill();await closed;}
+});
+
 test('同一轮多组健康探测合并查询，分别保留正确和错误代次结果',async()=>{
   const identity=await processIdentity(process.pid),before=processProbeStatus();
   const results=await Promise.all(Array.from({length:12},(_,index)=>probeProcesses([{pid:process.pid,procStart:index%2?'wrong':identity.startedAt}])));
@@ -48,7 +79,7 @@ test('同一轮多组健康探测合并查询，分别保留正确和错误代�
 });
 
 test('Windows 原生后代保持宿主身份、父链和 FILETIME 代次一致',{skip:process.platform!=='win32'},async t=>{
-  const home=temporary(t),binary=path.join(home,'codex.exe');copyNodeBinary(binary);
+  const home=temporary(t),binary=path.join(home,'codex.exe');readOnlyNodeFixture(binary);
   const started=Date.now(),child=spawn(binary,['-e','process.send("ready");setInterval(()=>{},1000)'],{windowsHide:true,stdio:['ignore','ignore','ignore','ipc']});
   try{
     await new Promise<void>((resolve,reject)=>{child.once('message',()=>resolve());child.once('error',reject);child.once('exit',()=>reject(Error('后代夹具提前退出')));});
@@ -60,7 +91,7 @@ test('Windows 原生后代保持宿主身份、父链和 FILETIME 代次一致',
 });
 
 test('Windows 原生后代按精确端点选择程序别名，拒绝不同端点与独立宿主分支',{skip:process.platform!=='win32'},async t=>{
-  const home=temporary(t),alias=path.join(home,'custom-runtime.exe'),binary=path.join(home,'codex.exe'),endpoint='ws://127.0.0.1:34567';copyNodeBinary(alias);copyNodeBinary(binary);
+  const home=temporary(t),alias=path.join(home,'custom-runtime.exe'),binary=path.join(home,'codex.exe'),endpoint='ws://127.0.0.1:34567';readOnlyNodeFixture(alias);readOnlyNodeFixture(binary);
   const children:ReturnType<typeof spawn>[]=[],started=Date.now();
   const start=async(executable:string,address:string)=>{
     const child=spawn(executable,['--eval=process.send("ready");setInterval(()=>{},1000)','app-server','--listen',address],{windowsHide:true,stdio:['ignore','ignore','ignore','ipc']});children.push(child);
@@ -100,17 +131,20 @@ test('Linux 原生后代返回同一套 /proc 代次与真实程序路径',{skip
   const started=Date.now(),child=spawn(process.execPath,['-e','process.title="codex";process.send("ready");setInterval(()=>{},1000)'],{stdio:['ignore','ignore','ignore','ipc']});
   try{
     await new Promise<void>((resolve,reject)=>{child.once('message',()=>resolve());child.once('error',reject);child.once('exit',()=>reject(Error('后代夹具提前退出')));});
-    assert.deepEqual(await nativeDescendant(child.pid!,'codex',started),await processIdentity(child.pid!));
+
+    const {state:_nativeState,...nativeIdentity}=await nativeDescendant(child.pid!,'codex',started);
+    const {state:_queriedState,...queriedIdentity}=await processIdentity(child.pid!);
+    assert.deepEqual(nativeIdentity,queriedIdentity);
   }finally{child.kill();await new Promise<void>(resolve=>child.exitCode!==null||child.signalCode!==null?resolve():child.once('exit',()=>resolve()));}
 });
 
-test('Linux C locale 下的 ps 只作枚举，真实中文及 NFD 程序路径仍从 procfs 完整读取',{skip:process.platform!=='linux'},async t=>{
-  const root=temporary(t),directory=path.join(root,'中文 Ω e\u0301 含 空格'),binary=path.join(directory,'codex');mkdirSync(directory);copyNodeBinary(binary);chmodSync(binary,0o700);
-                                               
-  const child=spawn(binary,['-e','process.title="codex";process.send("ready");setInterval(()=>{},1000)'],{stdio:['ignore','ignore','ignore','ipc']}),closed=new Promise<void>(resolve=>child.once('close',()=>resolve())),saved={LC_ALL:process.env.LC_ALL,LANG:process.env.LANG};
+test('Linux 无 ps 和 pgrep 时能发现原生后代，保留 C locale 下完整的中文及 NFD 程序路径',{skip:process.platform!=='linux'},async t=>{
+  const root=temporary(t),directory=path.join(root,'中文 Ω e\u0301 含 空格'),binary=path.join(directory,'codex');mkdirSync(directory);copyFileSync(process.execPath,binary);chmodSync(binary,0o700);
+
+  const child=spawn(binary,['-e','process.title="codex";process.send("ready");setInterval(()=>{},1000)'],{stdio:['ignore','ignore','ignore','ipc']}),closed=new Promise<void>(resolve=>child.once('close',()=>resolve())),saved={LC_ALL:process.env.LC_ALL,LANG:process.env.LANG,PATH:process.env.PATH};
   try{
     await new Promise<void>((resolve,reject)=>{child.once('message',()=>resolve());child.once('error',reject);});
-    Object.assign(process.env,{LC_ALL:'C',LANG:'C'});
-    const native=await nativeDescendant(child.pid!,'codex',Date.now()-10000);assert.equal(native.image,binary);assert.equal(native.startedAt,(await processIdentity(child.pid!)).startedAt);
+    Object.assign(process.env,{LC_ALL:'C',LANG:'C',PATH:root});
+    const native=await nativeDescendant(process.pid,'codex',Date.now()-10000);assert.equal(native.image,binary);assert.equal(native.startedAt,(await processIdentity(child.pid!)).startedAt);
   }finally{for(const [key,value]of Object.entries(saved))if(value===undefined)delete process.env[key];else process.env[key]=value;child.kill();await closed;}
 });
