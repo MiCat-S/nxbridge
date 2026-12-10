@@ -4,6 +4,8 @@ import {describeError} from '../../shared/errors.js';
 import {hostLabel,type DeliveryState,type Host,type Message,type Peer} from '../../types.js';
 import type { PartnerQuestion } from './questions.js';
 import {completionGuardText} from '../../broker/turn-end-text.js';
+import {formatGlobalRoomRows,formatRoomStatus,roomMemberIds} from '../room-copy.js';
+import {formationStateText} from '../room-formation-view.js';
 import {configHomeKey,configHookTrustMessage,hookRefreshMessage,hookRefreshUnavailableMessage,hookRefreshUnavailableReason,hookRefreshWorkBlocker,mcpCleanupMessage,isStaleUserWindows,staleUserWindowsMessage,userWindowReloadText,type HookRefreshState} from '../../hosts/codex/codex-hook-text.js';
 
 
@@ -107,6 +109,9 @@ function permissionChangeNotice(member:any):string[]{
   return[text];
 }
 export function formatStatus(status:any):string{
+  const plan=status.formation_plan??status.self?.formation_plan,formation=plan?formationStateText(plan,'zh'):undefined;
+
+  if(status?.room?.kind==='room'&&Array.isArray(status.members))return terminalText(formatRoomStatus(status)+(formation?'\n'+formation:''));
   const labels:Record<string,string>={ready:'就绪',busy:'工作中',needsHuman:'等待用户',offline:'离线',unknown:'未知',paused:'已暂停',starting:'启动中'};
   const health=(p:any)=>providerStatusText(p.health)?` · ${providerStatusText(p.health)}`:p.health?.state==='networkRetrying'?` · 网络重连中${p.health.retry?.attempt!==undefined?`，第 ${p.health.retry.attempt}/${p.health.retry.max} 次`:''}，从 ${new Date(p.health.retry.since).toLocaleString('zh-CN',{hour12:false})} 开始`:p.health?.state==='silent'?(p.health.progressEvidence===false?' · 进度暂时无法观测（读不到最新一步，不代表卡住）':` · 已 ${Math.floor((Date.now()-p.health.lastProgressAt)/60000)} 分钟未见进展，原因未知`):p.health?.state==='waitingTool'?' · 正在等待工具或命令执行完成':p.health?.state==='failed'?` · 这一轮执行失败：${p.health.error??'原因未知'}`:'';
   const recoveryExhausted=(p:any)=>p.recovery?.state==='exhausted';
@@ -133,10 +138,11 @@ export function formatStatus(status:any):string{
     ...[status.self,status.partner].flatMap(p=>{const hold=p?.childCompletions?.hold;if(!hold?.reason)return[];return hold.observing?[`Codex 的子代理已做完，正在核对主线程有没有接着处理（${hold.reason}），不用操作`]:[`Codex 的子代理已做完，尚未确认主线程接着处理：${hold.reason}。没动的话到原 Codex 窗口说一句继续，不用重跑子代理`];}),
 
     ...completionGuardNotices([status.self,status.partner]),
+    ...(status.agy_enrollment?.status_text?.zh?[status.agy_enrollment.status_text.zh]:[]),
     `待处理消息：${status.pending}；待处理问题：${status.questions?.length??0}`,
     ...(status.identityIssues??[]).map((issue:{message:string})=>'Codex 客户端身份：'+issue.message),
     ...(status.communicationTips?[`发送提示：长报告 ${status.communicationTips.firings.report} 次，引用复用 ${status.communicationTips.firings.reuse} 次；最近 ${status.communicationTips.window.samples} 条字符中位数 ${status.communicationTips.window.median}，P90 ${status.communicationTips.window.p90}；详细统计见 nxbridge status/doctor`]:[]),
-  ].join('\n');return terminalText(summary+hookNotices(status.integrationIssues,id=>[status.self,status.partner].find((p:any)=>p?.id===id)?.name).map(line=>'\n'+line).join('')+(status.profile_warnings??[]).map((warning:string)=>'\n搭档默认设置：'+warning).join('')+(status.resources?.summary?'\n'+status.resources.summary:'')+(status.claudeBackground?.available===false?'\n'+status.claudeBackground.notice:''));
+  ].join('\n');return terminalText(summary+(formation?'\n'+formation:'')+hookNotices(status.integrationIssues,id=>[status.self,status.partner].find((p:any)=>p?.id===id)?.name).map(line=>'\n'+line).join('')+(status.profile_warnings??[]).map((warning:string)=>'\n搭档默认设置：'+warning).join('')+(status.resources?.summary?'\n'+status.resources.summary:'')+(status.claudeBackground?.available===false?'\n'+status.claudeBackground.notice:''));
 }
 
 
@@ -156,8 +162,15 @@ export function formatGlobalStatus(status:any):string{
   const pairs=status.pairs??(status.pair?[status.pair]:[]);
   const sections=pairs.map((pair:any,index:number)=>{
     const claude=status.peers.find((p:Peer)=>p.id===pair.claude),codex=status.peers.find((p:Peer)=>p.id===pair.codex);
-    return `配对 ${index+1} · ${terminalText(claude.cwd)}\n`+formatStatus({paired:true,paused:pair.paused,self:claude,partner:codex,pending:pair.pending??status.messages.filter((m:Message)=>m.pairId===pair.id&&['accepted','sending','runtimeQueued','held','unknown'].includes(m.state)).length,questions:status.questions.filter((q:PartnerQuestion)=>q.pairId===pair.id&&['pending','awaiting_user','needs_user'].includes(q.status))});
+    return `配对 ${index+1} · ${terminalText(claude.cwd)}\n`+formatStatus({paired:true,paused:pair.paused,self:claude,partner:codex,agy_enrollment:pair.agy_enrollment,pending:pair.pending??status.messages.filter((m:Message)=>m.pairId===pair.id&&['accepted','sending','runtimeQueued','held','unknown'].includes(m.state)).length,questions:status.questions.filter((q:PartnerQuestion)=>q.pairId===pair.id&&['pending','awaiting_user','needs_user'].includes(q.status))});
   });
+
+  sections.push(...formatGlobalRoomRows(status.rooms,status.peers).map(terminalText));
+  const shownPlanOwners=new Set(pairs.map((pair:any)=>pair.claude));
+  sections.push(...status.peers.filter((peer:Peer)=>!shownPlanOwners.has(peer.id)).flatMap((peer:any)=>{
+    const text=peer.formation_plan&&formationStateText(peer.formation_plan,'zh');
+    return text?[terminalText(`${peer.name} · ${text}`)]:[];
+  }));
   sections.push(...(status.capabilities?.identityIssues??[]).map((issue:{message:string})=>terminalText('Codex 客户端身份：'+issue.message)));
   sections.push(...(status.capabilities?.startupRoutes??[]).map((route:{memberId:string;reason:string})=>
     terminalText('会话核对：「'+(status.peers.find((peer:Peer)=>peer.id===route.memberId)?.name??route.memberId)+'」'+route.reason)));
@@ -167,7 +180,9 @@ export function formatGlobalStatus(status:any):string{
   sections.push(...(status.capabilities?.profile_warnings??[]).map((warning:string)=>terminalText('搭档默认设置：'+warning)));
   sections.push(...hookNotices(status.capabilities?.integrationIssues,id=>status.peers.find((peer:Peer)=>peer.id===id)?.name));
   sections.push(...retirementNotices(status));
-  const members=new Set(pairs.flatMap((pair:any)=>[pair.claude,pair.codex])),unpaired=status.peers.filter((p:Peer)=>!members.has(p.id)&&p.sessionId&&['root','fork'].includes(p.kind));
+  sections.push(...(status.capabilities?.runtime_duplicates??[]).map((value:{member_id:string;retained_runtime_id:string|null;others:{retirement_hold?:string}[]})=>
+    terminalText(`托管 Codex「${status.peers.find((peer:Peer)=>peer.id===value.member_id)?.name??value.member_id}」有 ${value.others.length} 个待核验的运行时代次。${value.retained_runtime_id?'账本已指明原端点。':''}${value.others.some(other=>other.retirement_hold==='runtime_duplicate_endpoint_unverified')?'部分代次的监听归属尚无法核验，已保留后台。':''}运行 nxbridge repair --member ${value.member_id} 查看。`)));
+  const members=new Set([...pairs.flatMap((pair:any)=>[pair.claude,pair.codex]),...roomMemberIds(status.rooms)]),unpaired=status.peers.filter((p:Peer)=>!members.has(p.id)&&p.sessionId&&['root','fork'].includes(p.kind));
   return sections.join('\n\n')+(sections.length?'\n':'暂无配对。\n')+`未配对主窗口：${unpaired.length}；选择窗口：nxbridge pair；完整记录：nxbridge status --json\n`+(status.capabilities?.resources?.summary?status.capabilities.resources.summary+'\n':'')+(status.codexRegistration?.issues??[]).map((issue:{message:string})=>terminalText(issue.message)+'\n').join('');
 }
 

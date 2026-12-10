@@ -17,8 +17,9 @@ import { connectBroker, listenBroker } from '../ipc/ipc.js';
 import {ensureHome} from '../ipc/home.js';
 import { pairChangeKey } from '../broker/pairing/pair-changes.js';
 
-function healthFixture(t:TestContext){
-  const temp=temporaryDirectory(),filename=path.join(temp.directory,'nxbridge.db'),store=new Store(filename),x=store.register(registration('codex','storage-root')),c=store.register(registration('claude','storage-partner')),pair=store.pair(c.id,x.id);
+function healthFixture(t:TestContext,legacy=false){
+  const temp=temporaryDirectory(),filename=path.join(temp.directory,'nxbridge.db'),store=legacy?Store.openLegacyFixture(filename):new Store(filename),
+    x=store.register(registration('codex','storage-root')),c=store.register(registration('claude','storage-partner')),pair=store.pair(c.id,x.id);
   t.after(async()=>{store.close();await temp.cleanup();});return{home:temp.directory,filename,store,x,c,pair};
 }
 async function holdWriter(t:TestContext,filename:string,duration?:number){
@@ -26,11 +27,34 @@ async function holdWriter(t:TestContext,filename:string,duration?:number){
   const exited=once(child,'exit');t.after(async()=>{if(child.exitCode===null&&child.signalCode===null){child.kill();await exited;}});assert.equal((await once(child,'message'))[0],'locked');return{exited,release:async()=>{child.send('release');await exited;}};
 }
 
-test('健康写入跨进程等候短暂写锁，WAL 读取不受写事务阻塞',async t=>{
-  const f=healthFixture(t);await holdWriter(t,f.filename,900);
-  assert.ok(readHealthSnapshot(f.home,'codex','storage-root'));
-  const began=performance.now();assert.equal(updateHealthSnapshot(f.home,'codex','storage-root',undefined,(_health,_value,storage)=>{storage.setSetting('contention-proof',true);return true;}),true);
-  assert.ok(performance.now()-began>=400,'必须真正等待超过旧版 300ms 限制');assert.equal(f.store.setting('contention-proof'),true);
+test('跨进程写锁下健康写入与定时事务立即退让，WAL 读取仍可用',async t=>{
+  const f=healthFixture(t),{release}=await holdWriter(t,f.filename);
+  let work=0;
+  const update=()=>updateHealthSnapshot(f.home,'codex','storage-root',undefined,(_health,_value,storage)=>{work++;storage.setSetting('contention-proof',true);});
+  try{
+    assert.ok(readHealthSnapshot(f.home,'codex','storage-root'));
+    const began=performance.now();
+    assert.throws(update,{code:'storage_busy',phase:'prepare',uncertain:false,sqliteCode:5});
+    for(let i=0;i<3;i++)assert.throws(()=>f.store.transaction(()=>{work++;}),error=>modelError(error).code==='storage_busy');
+    assert.ok(performance.now()-began<1000,'多次写锁竞争不能逐次阻塞事件循环');
+    assert.equal(work,0);
+    assert.equal(f.store.setting('contention-proof'),undefined);
+  }finally{await release();}
+  update();
+  assert.equal(work,1);
+  assert.equal(f.store.setting('contention-proof'),true);
+});
+
+test('账本升级遇到跨进程写锁立即失败，释放后才迁移',async t=>{
+  const f=healthFixture(t,true),{release}=await holdWriter(t,f.filename);
+  try{
+    const began=performance.now();
+    assert.throws(()=>Store.openBroker(f.filename),error=>modelError(error).code==='storage_busy');
+    assert.ok(performance.now()-began<1000);
+    assert.equal((f.store as any).db.prepare('PRAGMA user_version').get().user_version,5);
+  }finally{await release();}
+  const updated=Store.openBroker(f.filename);
+  try{assert.equal(updated.rooms.room(f.pair.id)?.id,f.pair.id);}finally{updated.close();}
 });
 
 test('结构已迁移且没有悬空记录时可以在其他进程持写锁期间打开账本',async t=>{
@@ -40,12 +64,12 @@ test('结构已迁移且没有悬空记录时可以在其他进程持写锁期�
 });
 
 test('旧版同版本账本补建索引，只进行索引迁移并保留历史',t=>{
-  const f=healthFixture(t),db=(f.store as any).db as DatabaseSync;
+  const f=healthFixture(t,true),db=(f.store as any).db as DatabaseSync;
   const saved=f.store.accept(f.pair,f.c,'既有消息','index-upgrade');
   db.exec(`DROP INDEX messages_dispatch; DROP INDEX messages_pair_sender_state;
     DROP INDEX messages_pair_recipient_state; DROP INDEX messages_pair_order;`);
   db.prepare("INSERT INTO settings(key,value,updated_at) VALUES('index-upgrade-fixture','true',0)").run();
-  const next=new Store(f.filename);
+  const next=Store.openLegacyFixture(f.filename);
   try{
     assert.equal(next.message(saved.id).body,saved.body);
     assert.equal(db.prepare('PRAGMA user_version').get()?.user_version,5);
@@ -95,7 +119,7 @@ test('长期写锁有界退出，数字 busy 类型穿过 IPC 后仍只允许明
   const f=healthFixture(t),{release}=await holdWriter(t,f.filename);
 
   let busy:unknown;const began=performance.now();try{updateHealthSnapshot(f.home,'codex','storage-root',undefined,()=>true);}catch(error){busy=error;}finally{await release();}
-  assert.ok(busy instanceof StorageBusyError);assert.ok(performance.now()-began>=2500);assert.equal(modelError(busy).uncertain,true);assert.equal(modelError(busy).phase,undefined);
+  assert.ok(busy instanceof StorageBusyError);assert.ok(performance.now()-began<1000);assert.equal(modelError(busy).uncertain,false);assert.equal(modelError(busy).phase,'prepare');
   const home=temporary(t);await ensureHome(home);
   const server=await listenBroker(home,async()=>{throw storageError(busy,'monitor-prepare','prepare');}),rpc=await connectBroker(home);
   try{await assert.rejects(rpc.request('health.monitor'),error=>{const detail=modelError(error);assert.equal(detail.code,'storage_busy');assert.equal(detail.phase,'prepare');assert.equal(detail.uncertain,false);assert.equal(detail.sqliteCode,5);return true;});}finally{rpc.close();await server.close();}
@@ -129,9 +153,18 @@ test('hook 剩余预算不足时不领取，已提交的领取 RPC 超时不转�
 
 test('只重试幂等回执，锁释放后标记提交；其他错误不重试',async t=>{
   const f=healthFixture(t),native={pid:process.pid,procStart:'test'},id='ack-after-busy';new DeliveryHealth(f.store).enqueue(f.pair.id,f.x.id,{id,message:'回执测试',state:'pending',kind:'explicit_recovery'});
-  await holdWriter(t,f.filename,1350);await acknowledgeRuntimeNotice(f.home,'codex','storage-root',native,id,'submitted');
+  await holdWriter(t,f.filename,1350);
+  const began=performance.now(),ack=acknowledgeRuntimeNotice(f.home,'codex','storage-root',native,id,'submitted');
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  assert.ok(performance.now()-began<1000,'回执等待写锁时事件循环仍可运行');
+  await ack;
   assert.equal(new DeliveryHealth(f.store).peek(f.pair.id,f.x.id).some(notice=>notice.id===id),false);assert.equal(f.store.messages().length,0);
   let calls=0;await assert.rejects(retryStorageReceipt(()=>{calls++;throw new Error('非锁错误');}),/非锁错误/);assert.equal(calls,1);
+  calls=0;
+  await assert.rejects(retryStorageReceipt(()=>updateHealthSnapshot(f.home,'codex','storage-root',undefined,()=>{
+    calls++;throw {errcode:5};
+  })),{code:'storage_busy'});
+  assert.equal(calls,1,'进入事务后不能重放回执工作');
 });
 
 test('例行 checkpoint 在旧读快照存在时立即返回并保留该读者',t=>{

@@ -1,5 +1,5 @@
 import net from 'node:net';
-import { lstatSync } from 'node:fs';
+import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import {DeliveryError,BridgeError,describeError} from '../../shared/errors.js';
@@ -7,8 +7,8 @@ import {type DeliveryResult,type Endpoint,type Peer} from '../../types.js';
 import {claudeHome} from '../../shared/local-paths.js';
 import {readJson} from '../../shared/files.js';
 import { liveProcess, matchesProcess, processIdentity } from '../../process/process.js';
-import type { DeliveryMessage } from '../../broker/delivery/file-references.js';
-import { modelPeerName } from '../../integration/mcp/model-output.js';
+import type { DeliveryMessage } from '../host-contract.js';
+import { memberDisplayName } from '../../shared/host-metadata.js';
 import { storageError, StorageBusyError, preSubmitError } from '../../storage/storage-errors.js';
 
 export interface SessionRecord {sessionId:string;cwd:string;procStart?:string;procStartFt?:string;pidDomain?:string;pid?:number;name?:string;status?:string;messagingSocketPath?:string}
@@ -36,12 +36,78 @@ const cleanName=(name:string)=>{const n=[...name.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{
 export const peerAddress=(address:string):string=>'uds:'+address.replace(/[^A-Za-z0-9:_/.\\-]/gu,c=>[...Buffer.from(c)].map(b=>'%'+b.toString(16).toUpperCase().padStart(2,'0')).join(''));
 export const escapeInboxBody=(body:string):string=>body.replaceAll('</cross-session-message>','&lt;/cross-session-message&gt;');
 
-export function encodePeerMessage(message:DeliveryMessage,sender:Peer,targetSession:string,replyAddress?:string):Record<string,unknown>{
-  const name=modelPeerName(sender);
 
-  const attributes=[...(replyAddress?[`from="${peerAddress(replyAddress)}"`]:[]),`from-name="${cleanName(name===`nxbridge:${sender.host}`?name:`${name} (nxbridge:${sender.host})`)}"`,...(sender.permission==='prompting'?['from-mode="prompting"']:sender.permission==='bypass'?['from-mode="bypass"']:[])];
-  const body=`[nxbridge ${message.notice?'system_notice source='+(message.noticeSource??'runtime_monitor')+' notice_id':'message_id'}=${message.id}${!message.notice&&message.replyExpected?' reply_expected':''}${message.inReplyTo?` in_reply_to=${message.inReplyTo}`:''}]\n${escapeInboxBody(message.body)}${message.hint?'\n\n'+message.hint:''}`;
-  return{msgV:1,msg_id:message.id,uuid:message.id,session_id:targetSession,type:'user',message:{role:'user',content:`<cross-session-message ${attributes.join(' ')}>\n${body}\n</cross-session-message>`},priority:'next',...(replyAddress?{from:peerAddress(replyAddress)}:{})};
+const MONITOR_NAME='nxbridge runtime monitor';
+
+export function inboxSenderName(sender:Pick<Peer,'host'|'name'|'owner'>):string{
+  if(sender.name===MONITOR_NAME)return`${MONITOR_NAME} (nxbridge:${sender.host})`;
+  const own=/^nxbridge-[0-9a-f-]{36}$/i.test(sender.name??'')?undefined:sender.name;
+  const name=memberDisplayName({...sender,name:own}).trim().replace(/\s+/gu,'-').toLowerCase();
+  return name.startsWith('nxbridge-')?name:'nxbridge-'+name;
+}
+
+export function encodePeerMessage(message:DeliveryMessage,sender:Peer,targetSession:string,replyAddress?:string):Record<string,unknown>{
+
+  const attributes=[...(replyAddress?[`from="${peerAddress(replyAddress)}"`]:[]),
+    `from-name="${message.roomSystem?'nxbridge runtime':cleanName(inboxSenderName(sender))}"`,
+    ...(!message.roomSystem&&sender.permission==='prompting'?['from-mode="prompting"']:!message.roomSystem&&sender.permission==='bypass'?['from-mode="bypass"']:[])];
+  const replyHint=!message.notice&&message.replyExpected&&message.replyHint?'; '+message.replyHint:'';
+  const header=message.roomHeader??`[nxbridge ${message.notice?'system_notice source='+(message.noticeSource??'runtime_monitor')+' notice_id':'message_id'}=${message.id}${!message.notice&&message.replyExpected?' reply_expected':''}${message.inReplyTo?` in_reply_to=${message.inReplyTo}`:''}${replyHint}]`;
+  const body=`${header}\n${escapeInboxBody(message.body)}${message.hint?'\n\n'+message.hint:''}`;
+  const envelopeId=message.nativeUuid??message.id;
+  return{msgV:1,msg_id:envelopeId,uuid:envelopeId,session_id:targetSession,type:'user',message:{role:'user',content:`<cross-session-message ${attributes.join(' ')}>\n${body}\n</cross-session-message>`},priority:'next',...(replyAddress?{from:peerAddress(replyAddress)}:{})};
+}
+
+const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TRANSCRIPT_CHUNK_BYTES=256*1024;
+const TRANSCRIPT_MAX_SCAN_BYTES=4*1024*1024;
+
+
+export function claudeTranscriptReceiptToken(transcriptPath:string|undefined,configHome:string|undefined,sessionId:string,itemId:string):string|undefined{
+  if(!transcriptPath||!configHome||!path.isAbsolute(transcriptPath)||!path.isAbsolute(configHome)||!UUID_RE.test(itemId))return;
+  let realFile:string;
+  try{
+    if(!lstatSync(transcriptPath).isFile())return;
+    const realRoot=realpathSync(path.join(configHome,'projects'));
+    realFile=realpathSync(transcriptPath);
+    const rel=path.relative(realRoot,realFile);
+    if(!rel||rel==='..'||rel.startsWith('..'+path.sep)||path.isAbsolute(rel))return;
+  }catch{return;}
+  let fd:number|undefined;
+  try{
+    fd=openSync(realFile,'r');
+    const stat=fstatSync(fd);
+    if(!stat.isFile()||stat.size<=0)return;
+    const floor=Math.max(0,stat.size-TRANSCRIPT_MAX_SCAN_BYTES);
+    let pos=stat.size,carry='';
+    const parseRow=(line:string):string|undefined=>{
+      const trimmed=line.trim();
+      if(!trimmed||!trimmed.includes(itemId))return;
+      let row:any;
+      try{row=JSON.parse(trimmed);}catch{return;}
+      if(row?.type!=='user'||row.uuid!==itemId)return;
+      if(typeof row.sessionId==='string'&&row.sessionId!==sessionId)return;
+      if(!['peer','peer-send-message'].includes(row.origin?.kind))return;
+      const msgId=row.origin?.msg_id;
+      return typeof msgId==='string'&&UUID_RE.test(msgId)?msgId:undefined;
+    };
+    while(pos>floor){
+      const start=Math.max(floor,pos-TRANSCRIPT_CHUNK_BYTES),length=pos-start;
+      const buffer=Buffer.allocUnsafe(length);
+      const read=readSync(fd,buffer,0,length,start);
+      if(read<=0)break;
+      const text=buffer.subarray(0,read).toString('utf8')+carry;
+      const lines=text.split(/\r?\n/);
+      carry=start>floor?lines.shift()??'':'';
+      for(let index=lines.length-1;index>=0;index--){
+        const found=parseRow(lines[index]!);
+        if(found)return found;
+      }
+      pos=start;
+    }
+    if(carry)return parseRow(carry);
+  }catch{return;}
+  finally{if(fd!==undefined)try{closeSync(fd);}catch{}}
 }
 
 

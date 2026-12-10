@@ -10,7 +10,7 @@ export const RECONCILABLE_MESSAGE_STATES="('unknown','runtimeQueued')";
 
 
 export function initializeSchema(db: DatabaseSync): void {
-  db.exec(                          embeddedSource("sql", `PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON`));
+  db.exec(                          embeddedSource("sql", `PRAGMA busy_timeout=0; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON`));
   const readVersion=()=>{
     const version=Number(db.prepare(                          embeddedSource("sql", `PRAGMA user_version`)).get()?.user_version??0);
     if(version>VERSION)throw new BridgeError('schema_newer','数据库来自较新版本，请使用相应版本，不能直接降级。');
@@ -108,7 +108,7 @@ function ensureMessageIndexes(db:DatabaseSync):void{
   }catch(error){if(!nested)rollbackSqlite(db);throw error;}
 }
 
-function clearLegacyOwnership(db:DatabaseSync):void{
+export function clearLegacyOwnership(db:DatabaseSync):void{
 
   const settings=!!db.prepare(                          embeddedSource("sql", `SELECT 1 FROM settings WHERE key GLOB 'ownedNative:*' LIMIT 1`)).get();
   const table=!!db.prepare(                          embeddedSource("sql", `SELECT 1 FROM sqlite_schema WHERE type='table' AND name='owned_processes'`)).get();

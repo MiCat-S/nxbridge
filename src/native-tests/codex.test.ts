@@ -1,9 +1,10 @@
-import test from 'node:test';
+import test,{type TestContext} from 'node:test';
 import { runtimeFor } from '../hosts/managed-runtimes.js';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readModelBody } from './model-http-fixture.js';
@@ -11,7 +12,9 @@ import { parse } from 'smol-toml';
 import { temporaryDirectory } from '../tests/support/temporary.js';
 import { startNativeTestHost, releaseNativeTestLaunches } from '../tests/support/native-launch.js';
 import { setupPublish as setup, uninstallPublish as uninstall } from './publish-fixture.js';
-import {CODEX_PARTNER_INSTRUCTIONS} from '../integration/instructions.js';
+import {CODEX_MCP_INSTRUCTIONS} from '../integration/instructions.js';
+import {composeMemberRules,MEMBER_RULES_REVISION} from '../integration/member-rules.js';
+import {MEMBER_RULE_HEADER_PREFIX,memberRulesHeader} from '../shared/member-rule-text.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {WAKE_NOTICE} from '../types.js';
 import {delay} from '../shared/time.js';
@@ -21,16 +24,76 @@ import {PACKAGE_ROOT} from '../shared/package-location.js';
 import { connectAppServer, CodexAdapter } from '../hosts/codex/adapter.js';
 import { Store } from '../storage/store.js';
 import {peerKeyFile} from '../hosts/claude/claude-inbox.js';
-import {processIdentity,processAncestors,liveProcess} from '../process/process.js';
+import {processIdentity,processAncestors,processArguments,liveProcess} from '../process/process.js';
 import { brokerCall, ensureBroker } from '../ipc/ipc.js';
+import {readBrokerOwner} from '../ipc/broker-owner.js';
+import {readBrokerUpgradePending} from '../ipc/broker-upgrade.js';
 import { diagnose } from '../app/commands/doctor.js';
 import { readCodexHistory } from '../hosts/codex/codex-history.js';
 import { stopOwnedProcess, type OwnedIdentity } from '../process/process-stop.js';
 
-async function waitFor(predicate:()=>boolean,timeout=10000):Promise<void>{const end=Date.now()+timeout;while(!predicate()){if(Date.now()>end)throw Error('等待条件超时');await delay(50);}}
+async function waitFor(predicate:()=>boolean|Promise<boolean>,timeout=10000):Promise<void>{const end=Date.now()+timeout;while(!await predicate()){if(Date.now()>end)throw Error('等待条件超时');await delay(50);}}
 const identities=new Map<number,OwnedIdentity>();
 async function remember(pid:number|undefined):Promise<number|undefined>{if(pid)identities.set(pid,await processIdentity(pid));return pid;}
 async function stop(pid:number|undefined):Promise<void>{if(!pid)return;const identity=identities.get(pid);assert.ok(identity,'停止测试进程前必须已有代次记录');await stopOwnedProcess(identity);}
+
+function readInstallFact<T>(read:()=>T):T|'不可读'{
+  try{return read();}catch{return '不可读';}
+}
+
+async function installReservation(home:string){
+  const file=path.join(home,'run','broker-startup.db');
+  if(!existsSync(file))return null;
+  const row=readInstallFact(()=>{
+    const db=new DatabaseSync(file,{readOnly:true,timeout:0});
+    try{return db.prepare('SELECT pid,generation,expires_at AS expiresAt FROM reservation WHERE slot=1').get() as
+      {pid:number;generation:string;expiresAt:number}|undefined;}
+    finally{db.close();}
+  });
+  if(!row||row==='不可读')return row??null;
+  const observedAt=Date.now();
+  const [identity]=await processAncestors(row.pid,1,1500).catch(()=>[]);
+  const liveness=!liveProcess(row.pid)||identity&&(['Z','X'].includes(identity.state??'')||identity.startedAt!==row.generation)?'dead':identity?'alive':'unknown';
+  const commands=['setup','update','service-resume-upgrade','service','service-launch','bootstrap','restart','repair','uninstall','hook','mcp','mod'];
+  const args=liveness==='alive'&&identity?await processArguments(identity,1500).catch(()=>[]):[];
+  const entry=args.findIndex(value=>['nxbridge.mjs','nxbridge.cjs','mcp-entry.mjs','mod-entry.mjs','hook-entry.mjs'].includes(path.basename(value)));
+  const command=entry>=0&&commands.includes(args[entry+1]??'')?args[entry+1]:undefined;
+  return {...row,observedAt,liveness,command};
+}
+
+async function installTwice(t:TestContext,home:string):Promise<void>{
+  let stage='首次安装',first:unknown;
+  try{
+    const installed=await setup();
+    assert.equal(installed.installed,true);
+    const serving=installed.servingGeneration;
+    first={brokerRestarted:installed.brokerRestarted,serving:serving?{pid:serving.pid,generation:serving.generation,buildId:serving.buildId}:null,
+      failedPhase:installed.brokerUpdateFailure?.phase,failedCode:installed.brokerUpdateFailure?.code};
+    stage='重复安装';
+    assert.equal((await setup()).installed,true,'重复安装应保留原始恢复记录');
+  }catch(error){
+
+    const reservation=installReservation(home);
+    const pending=readInstallFact(()=>{
+      const value=readBrokerUpgradePending(home);
+      return value?{buildId:value.buildId,createdAt:value.createdAt}:null;
+    });
+    const pendingSetup=readInstallFact(()=>JSON.parse(readFileSync(path.join(home,'setup-state.json'),'utf8')).pendingSetup?.buildId??null);
+    const resumeTicketExists=existsSync(path.join(home,'run','broker-upgrade-resume.db'));
+    const retryFile=path.join(home,'run','broker-upgrade-retry.json');
+    const retry=readInstallFact(()=>{
+      if(!existsSync(retryFile))return null;
+      const {attempts,retryAt}=JSON.parse(readFileSync(retryFile,'utf8'));
+      return {attempts,retryAt};
+    });
+    const owner=readInstallFact(()=>{
+      const value=readBrokerOwner(home);
+      return value?{pid:value.pid,startedAt:value.startedAt,state:value.state}:null;
+    });
+    t.diagnostic(JSON.stringify({stage,first,pendingSetup,pending,resumeTicketExists,retry,owner,reservation:await reservation}));
+    throw error;
+  }
+}
 
 test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双向消息与卸载',async t=>{
   const temporary=temporaryDirectory(),directory=temporary.directory,nxhome=path.join(directory,'bridge'),codexhome=path.join(directory,'codex'),claudehome=path.join(directory,'claude');
@@ -40,7 +103,9 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
   let brokerPid:number|undefined,serverPid:number|undefined,managedPid:number|undefined;
   let client:Awaited<ReturnType<typeof connectAppServer>>|undefined,receiver:net.Server|undefined,model:http.Server|undefined;
   mkdirSync(codexhome,{recursive:true});mkdirSync(claudehome,{recursive:true});
-  const config={...DEFAULT_CONFIG,codexHome:codexhome,claudeHome:claudehome,...(process.env.NXBRIDGE_TEST_CODEX_BINARY?{codexBinary:process.env.NXBRIDGE_TEST_CODEX_BINARY}:{})};
+  const config={...DEFAULT_CONFIG,codexHome:codexhome,claudeHome:claudehome,
+    ...(process.env.NXBRIDGE_TEST_CODEX_BINARY?{codexBinary:process.env.NXBRIDGE_TEST_CODEX_BINARY}:{}),
+    ...(process.env.NXBRIDGE_TEST_CLAUDE_BINARY?{claudeBinary:process.env.NXBRIDGE_TEST_CLAUDE_BINARY}:{})};
   mkdirSync(nxhome,{recursive:true});writeFileSync(path.join(nxhome,'config.json'),JSON.stringify(config),'utf8');
   const keys=['NXBRIDGE_HOME','CODEX_HOME','CLAUDE_CONFIG_DIR','OPENAI_API_KEY'];const previous=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
   Object.assign(process.env,{NXBRIDGE_HOME:nxhome,CODEX_HOME:codexhome,CLAUDE_CONFIG_DIR:claudehome,OPENAI_API_KEY:'nxbridge-not-a-real-key'});
@@ -52,8 +117,7 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
     await temporary.cleanup();
   });
   writeFileSync(path.join(codexhome,'config.toml'),'# 保留用户注释\nmodel_verbosity = "low"\n[features]\ncode_mode = false\n','utf8');
-  const installed=await setup() as any;assert.equal(installed.installed,true);
-  assert.equal((await setup() as any).installed,true,'重复安装应保留原始恢复记录');
+  await installTwice(t,nxhome);
   const configText=readFileSync(path.join(codexhome,'config.toml'),'utf8'),configured=parse(configText) as any;
   assert.match(configText,/保留用户注释/);assert.equal(configured.model_verbosity,'low');assert.equal(configured.features.code_mode.enabled,false);
   assert.deepEqual(configured.features.code_mode.direct_only_tool_namespaces,['claude']);
@@ -83,6 +147,7 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
     ...option('model_provider','nxbridge_test'),...option('model','gpt-5.1-codex'),
     ...option('model_providers.nxbridge_test.name','隔离协议测试'),...option('model_providers.nxbridge_test.base_url',`http://127.0.0.1:${port}/v1`),
     ...option('model_providers.nxbridge_test.wire_api','responses'),...option('model_providers.nxbridge_test.requires_openai_auth',false),
+    ...option('features.hooks',true),...option(`projects.${JSON.stringify(directory)}.trust_level`,'trusted'),
     ...option('features.apps',false),...option('features.remote_plugin',false),...option('analytics.enabled',false),...option('web_search','disabled')];
   const {child}=await startNativeTestHost(selectHostLaunch('codex',config),args,{home:serverControl,launchId:serverLaunchId,stdio:['ignore','pipe','pipe']});
   let logs='';child.stderr?.on('data',b=>{logs=(logs+b.toString()).slice(-4000);});
@@ -114,7 +179,9 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
   }
   const namespace=modelRequests[0].tools.find((tool:any)=>tool.type==='namespace'&&tool.name==='claude');
   assert.ok(namespace,'首个请求缺少直接暴露的 claude 命名空间');
-  assert.deepEqual(namespace.tools.map((tool:any)=>tool.name).sort(),['answer_question','ask','checkpoint','choose_partner','config','partner_profile','read_messages','receive_messages','recover_partner','select_partner','send_message','set_enabled','status']);
+  assert.ok(JSON.stringify(modelRequests[0]).includes(JSON.stringify(CODEX_MCP_INSTRUCTIONS).slice(1,-1)),'未信任 hook 时，MCP 应提供规则入口的短指引');
+  assert.ok(!JSON.stringify(modelRequests[0]).includes(MEMBER_RULE_HEADER_PREFIX),'未信任 hook 时不应自动注入规则全文');
+  assert.deepEqual(namespace.tools.map((tool:any)=>tool.name).sort(),['answer_question','ask','checkpoint','choose_partner','config','partner_profile','read_messages','receive_messages','recover_partner','resolve_native_request','select_partner','send_message','set_enabled','status']);
   const injected=modelRequests[0].input.find((item:any)=>item.type==='function_call_output'&&String(item.output).includes(incoming.message_id));assert.ok(injected);
   assert.ok(modelRequests[0].input.some((item:any)=>item.type==='function_call'&&item.call_id===injected.call_id));
   assert.ok(modelRequests.every(body=>body.input.every((item:any)=>item.type!=='message'||item.role!=='user'||!JSON.stringify(item).includes(incoming.message_id))));
@@ -159,6 +226,25 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
   assert.equal((await client.request('thread/read',{threadId:thread.id,includeTurns:false})).thread.id,thread.id);
 
 
+  const listHooks=async()=> (await client!.request('hooks/list',{cwds:[directory]})).data.flatMap((row:any)=>row.hooks??[])
+    .filter((hook:any)=>hook.pluginId==='nxbridge@nxbridge-local');
+  const hooks=await listHooks();
+  assert.equal(hooks.length,9);
+  await client.request('config/batchWrite',{edits:[{keyPath:'hooks.state',value:Object.fromEntries(hooks.map((hook:any)=>
+    [hook.key,{enabled:true,trusted_hash:hook.currentHash}])),mergeStrategy:'upsert'}],filePath:path.join(codexhome,'config.toml'),reloadUserConfig:true},{mutation:true});
+  const approved=await listHooks();
+  assert.equal(approved.length,hooks.length);
+  assert.ok(approved.every((hook:any)=>hook.trustStatus==='trusted'));
+
+
+  const completed=new Set<string>(),sessionStarts=new Map<string,number>(),hookResults:any[]=[];
+  client.on('notification',m=>{
+    if(m.method==='turn/completed')completed.add(m.params.turn.id);
+    if(m.method==='hook/completed'){
+      hookResults.push(m.params);
+      if(m.params.run?.eventName==='sessionStart')sessionStarts.set(m.params.threadId,(sessionStarts.get(m.params.threadId)??0)+1);
+    }
+  });
   const ledger=new Store(':memory:'),implicitAdapter=new CodexAdapter({...config,codexEndpoint:endpoint},nxhome),count=modelRequests.length;
   try{
     const placeholder=ledger.placeholder('codex',directory),implicit=await implicitAdapter.create(placeholder);
@@ -173,24 +259,50 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
     }finally{observer.close();}
     await implicitAdapter.release(ledger.peer(external.id),ledger.endpoint(external.id)!);
     const restoredThread=await client.request('thread/resume',{threadId:implicit.sessionId});assert.equal(restoredThread.thread.id,implicit.sessionId);assert.equal(modelRequests.length,count);
-    const completed=new Set<string>();
-    client.on('notification',m=>{if(m.method==='turn/completed')completed.add(m.params.turn.id);});
-    const checkReminder=async(threadId:string,input:any)=>{
-      const before=modelRequests.length,result=await client!.request('turn/start',{threadId,...input});
+
+    const fullRules=(['gpt','unknown'] as const).map(family=>JSON.stringify(memberRulesHeader(MEMBER_RULES_REVISION)+composeMemberRules('codex',family)).slice(1,-1));
+    const countRules=(text:string)=>text.split(MEMBER_RULE_HEADER_PREFIX).length-1;
+    const developerRules=(items:any[])=>items.filter(item=>item.type==='message'&&item.role==='developer')
+      .map(item=>JSON.stringify(item.content)).filter(content=>content.includes(MEMBER_RULE_HEADER_PREFIX));
+    const checkRules=async(threadId:string,text:string,parent?:{prompt:string;rules:string[]})=>{
+      const before=modelRequests.length,result=await client!.request('turn/start',{threadId,input:[{type:'text',text}]});
       await waitFor(()=>completed.has(result.turn.id),10000);
       assert.equal(modelRequests.length,before+1);
-      const serialized=JSON.stringify(modelRequests.at(-1));
-      assert.equal(serialized.split('nxbridge: claude=peer partner').length-1,1);
-      assert.ok(serialized.includes(JSON.stringify(CODEX_PARTNER_INSTRUCTIONS).slice(1,-1)));
+      const request=modelRequests.at(-1),serialized=JSON.stringify(request),items:any[]=request.input??[];
+
+      const parentTurn=parent?items.findLastIndex(item=>item.type==='message'&&item.role==='user'&&JSON.stringify(item.content).includes(parent.prompt)):-1;
+      if(parent)assert.notEqual(parentTurn,-1,'派生模型请求缺少父轮提示');
+      const history=items.slice(0,parentTurn+1),inherited=developerRules(history),rules=developerRules(items.slice(parentTurn+1));
+      assert.deepEqual(inherited,parent?.rules.slice(0,inherited.length)??[],'派生历史规则必须来自父线程');
+      assert.equal(countRules(JSON.stringify(history)),inherited.length,'每条继承的正文只出现一次');
+      const currentCount=countRules(serialized)-inherited.length;
+      const currentFull=rules.length===1&&fullRules.some(expected=>rules[0]!.includes(expected));
+      if(currentCount!==1||!currentFull){
+        const {peers,endpoints}=await brokerCall<any>('status'),peer=peers.find((row:any)=>row.sessionId===threadId);
+        const {events}=await brokerCall<any>('events');
+        t.diagnostic(JSON.stringify({phase:text,peer:peer&&{id:peer.id,kind:peer.kind,state:peer.state},
+          endpoints:endpoints.filter((row:any)=>row.peerId===peer?.id).map((row:any)=>({active:row.active,pid:row.pid,native:row.native,mode:row.mode,neutralRulesRevision:row.neutralRulesRevision})),
+          hookRuns:hookResults.filter(row=>row.threadId===threadId).map(row=>({event:row.run?.eventName,status:row.run?.status,entries:row.run?.entries?.map((entry:any)=>entry.kind)})),
+          events:Array.isArray(events)?events.slice(-20).map((row:any)=>row.type):undefined,
+          input:items.map(item=>({type:item.type,role:item.role,rules:countRules(JSON.stringify(item))})),
+          anchor:serialized.includes('nxbridge: partner rules in claude tool namespace description'),logs}));
+      }
+      assert.equal(currentCount,1,text);
+      assert.ok(currentFull,text+'的模型请求缺少当前规则全文');
+      return{prompt:text,rules};
     };
-    await checkReminder(implicit.sessionId,{input:[{type:'text',text:'检查托管线程首轮提醒'}]});
-    await checkReminder(implicit.sessionId,{input:[{type:'text',text:'检查连续轮次不重复提醒'}]});
+    await checkRules(implicit.sessionId,'检查托管线程首轮规则');
+    const firstStarts=sessionStarts.get(implicit.sessionId);
+    assert.equal(firstStarts,1);
+    await checkRules(implicit.sessionId,'检查连续轮次沿用一份规则');
+    assert.equal(sessionStarts.get(implicit.sessionId),firstStarts,'后续轮次不重新注入 SessionStart 规则');
     const beforeCompact=completed.size;
     await client.request('thread/compact/start',{threadId:implicit.sessionId});
     await waitFor(()=>completed.size>beforeCompact,15000);
-    await checkReminder(implicit.sessionId,{input:[{type:'text',text:'检查原生压缩后提醒'}]});
+    const parentContext=await checkRules(implicit.sessionId,'检查原生压缩后规则');
     const forked=await client.request('thread/fork',{threadId:implicit.sessionId,cwd:directory});
-    await checkReminder(forked.thread.id,{input:[{type:'text',text:'检查派生线程提醒'}]});
+    await checkRules(forked.thread.id,'检查派生线程规则',parentContext);
+    assert.equal(sessionStarts.get(forked.thread.id),1);
     await client.request('thread/unsubscribe',{threadId:forked.thread.id});
     await client.request('thread/unsubscribe',{threadId:implicit.sessionId});
   }finally{implicitAdapter.close();ledger.close();}

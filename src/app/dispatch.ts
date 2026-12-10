@@ -28,6 +28,20 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       await detachService();
       break;
     }
+    case 'service-resume-upgrade':{
+      if(args.length!==1)break;
+      const {resumeBrokerUpgrade}=await import('../install/resume-broker-upgrade.js');
+      await resumeBrokerUpgrade(args[0]!);
+      break;
+    }
+    case 'broker':
+    case 'repair':{
+      const {brokerCommand,repairCommand}=await import('./commands/broker-command.js');
+      const result=await(command==='broker'?brokerCommand(args):repairCommand(args));
+      if(result&&typeof result==='object'&&'error' in result&&result.error)process.exitCode=1;
+      print(result);
+      break;
+    }
     case 'bootstrap':{
       const {bootstrapBackground}=await import('../hosts/background-bootstrap.js');
       const result=await bootstrapBackground();
@@ -54,7 +68,7 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       if(parsed.help)process.stdout.write(SETUP_HELP);else {
         const {handoffSetup}=await import('../install/setup-handoff.js');
         if(await handoffSetup(command,args,parsed.options!))break;
-        const {setup}=await import('../install/setup.js');print(await setup(parsed.options));
+        const {setup}=await import('../install/setup.js');print(await setup({...parsed.options,repairLegacy:command==='update'}));
       }
       break;
     }
@@ -65,7 +79,8 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
     }
     case 'mcp':{
       const {serveMcp}=await import('../integration/mcp/server.js');
-      await serveMcp(await getHost(pick(args,'--host')));
+      const host=pick(args,'--host');
+      await serveMcp(host==='agy'?host:await getHost(host));
       break;
     }
     case 'mod':{
@@ -77,6 +92,11 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
     case 'hook':{
       const {hookCommand}=await import('../integration/hooks/hook-control.js');
       await hookCommand(args);
+      break;
+    }
+    case 'agy-hook':{
+      const {agyHookCommand}=await import('../integration/hooks/agy-hook.js');
+      await agyHookCommand(args[0]);
       break;
     }
     case 'codex':{
@@ -124,7 +144,7 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       const {brokerCall}=await import('../ipc/ipc.js');
       const {externalTerminalOrigin}=await import('../hosts/user-origin.js');
       const {administrativeTarget}=await import('../broker/pairing/admin-target.js');
-      const target=await getHost(args[0]);
+      const target=args[0]==='agy'?'agy':await getHost(args[0]);
       const selector=args.length>1?await administrativeTarget(args.slice(1)):{};
       print(await brokerCall('member.switch.terminal',{...selector,host:target,enabled:command==='on',terminal_origin:await externalTerminalOrigin()},{mutation:true}));
       break;
@@ -145,6 +165,11 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
     case 'pair':{
       const {pairCommand}=await import('./commands/pair-command.js');
       await pairCommand(args);
+      break;
+    }
+    case 'room':{
+      const {roomCommand}=await import('./commands/room-command.js');
+      await roomCommand(args);
       break;
     }
     case 'partner-profile':{

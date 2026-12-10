@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { RpcClient, clearRpcFaults, type RpcMessage } from '../ipc/rpc.js';
 import { readCodexThread, readCodexItems } from '../hosts/codex/codex-evidence.js';
-import {TurnHealthTracker} from '../broker/health/turn-health.js';
+import {SILENCE_MS,TurnHealthTracker} from '../broker/health/turn-health.js';
 import { CodexNativeRpc } from '../hosts/codex/codex-native-rpc.js';
 import { CodexOwnedRoutes, type OwnedCodexRoute } from '../hosts/codex/codex-owned-routes.js';
 import { RuntimeRecoveryHold } from '../shared/errors.js';
@@ -149,7 +149,7 @@ test('自动审核降级实际重建后台时，删除回执只撤销原创建�
   t.mock.method(adapter,'ensureEndpoint',async()=>address);
   const registered=await adapter.create(peer,undefined,undefined,'prompting');
   assert.equal(registered.sessionId,'replacement');
-  assert.deepEqual(calls,['thread/start','thread/delete','thread/loaded/list','thread/start','thread/name/set','thread/settings/update']);
+  assert.deepEqual(calls,['thread/loaded/list','thread/start','thread/delete','thread/loaded/list','thread/loaded/list','thread/start','thread/name/set','thread/settings/update']);
   assert.equal(rootBeforeReplacement,undefined);
   assert.equal(routes.nativeRoot(address,rpc,runtime),'replacement');
   assert.equal(routes.permits(sibling,rpc),true);
@@ -322,6 +322,35 @@ test('旧连接和旧路由的迟到回执不能撤销或签发当前路由的�
   assert.equal(routes.permits(oldOwner,fresh),false);
 });
 
+test('托管 Codex 原生通知复用精确订阅索引，旧连接撤销不会移除新代次',t=>{
+  const adapter=new CodexAdapter(DEFAULT_CONFIG,temporary(t)),address='test://managed-progress';
+  const {ownedRoutes:routes,installPool}=adapter as unknown as {
+    ownedRoutes:CodexOwnedRoutes;installPool(address:string,rpc:RpcClient,runtime:unknown):void;
+  };
+  const route={peer:{id:'member',host:'codex',owner:'nxbridge',sessionId:'root'},
+    endpoint:{peerId:'member',mode:'app-server',address,epoch:address,runtimeId:'runtime',pid:123,procStart:'first',active:true}} as OwnedCodexRoute;
+  const connect=(procStart:string)=>{
+    const rpc=new RpcClient(()=>{},()=>{});
+    installPool.call(adapter,address,rpc,{id:'runtime',pid:123,procStart});
+    return rpc;
+  };
+  const old=connect('first'),received:unknown[]=[];
+  t.after(()=>{old.close();adapter.close();});
+  adapter.on('native',event=>received.push(event.subscription));
+  const delta=(rpc:RpcClient,threadId='root')=>rpc.receive({method:'item/agentMessage/delta',params:{threadId,turnId:'turn'}});
+  routes.created(route,old);delta(old);assert.equal(received.at(-1),undefined);
+  routes.creationReady(route,old);assert.equal(routes.adoptCreation(route,old),true);
+  const previous=adapter.deliveryTurnSubscription(route.peer,route.endpoint);assert.ok(previous);
+  delta(old);assert.equal(received.at(-1),previous);
+  delta(old,'unrelated');assert.equal(received.at(-1),undefined);
+  const fresh=connect('second'),next={...route,endpoint:{...route.endpoint,procStart:'second'}};
+  routes.subscribed(next,fresh);
+  const current=adapter.deliveryTurnSubscription(next.peer,next.endpoint);assert.ok(current);assert.notEqual(current,previous);
+  old.close();delta(fresh);assert.equal(received.at(-1),current);
+  routes.prune(new Map());delta(fresh);assert.equal(received.at(-1),undefined);
+  routes.subscribed(next,fresh);routes.clear();delta(fresh);assert.equal(received.at(-1),undefined);
+});
+
 for(const state of ['idle','active'])test('尚未物化的 '+state+' 线程保留元数据，首次输入后重新读取轮次且不触发协议熔断',async t=>{
   let materialized=false;const endpoint='test://not-materialized/'+state;
   const {rpc,requests}=mockRpc(({method,params})=>{
@@ -359,10 +388,15 @@ test('长轮次概要不变时只读取最新一项，持续的新工具进展�
     if(method==='thread/turns/list'){assert.equal(params.limit,1);assert.equal(params.itemsView,'summary');return{data:[{id:'turn',status:'inProgress',items:[]}]};}
     assert.equal(method,'thread/items/list');assert.equal(params.limit,1);assert.equal(params.turnId,'turn');assert.equal(params.sortDirection,'desc');return{data:[{turnId:'turn',item}]};
   });t.after(()=>rpc.close());
-  const health=new TurnHealthTracker(),read=async()=>health.read('endpoint',await readCodexThread(rpc,'t',{progress:true}));await read();
-  for(let i=1;i<=20;i++){t.mock.timers.tick(60000);item={id:String(i),type:'mcpToolCall',status:'completed'};assert.equal((await read())?.state,'running');}
+  const health=new TurnHealthTracker(),read=async()=>health.read('endpoint',await readCodexThread(rpc,'t',{progress:true}));
+  const summary=async()=>{const thread=await readCodexThread(rpc,'t');assert.equal(thread.progressEvidence,false);return health.read('endpoint',thread);};
+  await summary();const initial=health.get('endpoint','t')!.lastProgressAt;
+  t.mock.timers.tick(SILENCE_MS);await read();
+  for(let i=0;i<3;i++){t.mock.timers.tick(1000);await summary();await read();}
+  assert.equal(health.get('endpoint','t')!.lastProgressAt,initial,'首次尾项补证及读取形态切换都不冒充新进展');
+  for(let i=1;i<=20;i++){t.mock.timers.tick(60000);item={id:String(i),type:'mcpToolCall',status:'completed'};assert.equal((await read())?.state,'running');await summary();await read();assert.equal(health.get('endpoint','t')!.lastProgressAt,Date.now());}
   const progress=health.get('endpoint','t')!.lastProgressAt;t.mock.timers.tick(60000);item={id:'incoming',type:'functionCallOutput',namespace:'claude',name:'receive_messages'};await read();assert.equal(health.get('endpoint','t')!.lastProgressAt,progress);
-  assert.equal(requests.filter(request=>request.method==='thread/items/list').length,22);
+  assert.equal(requests.filter(request=>request.method==='thread/items/list').length,45);
 });
 
 test('最新条目读取不支持时明确保留进展未知，不重试该方法或回退全历史',async t=>{
