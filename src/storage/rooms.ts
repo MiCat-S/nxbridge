@@ -225,11 +225,15 @@ export class RoomLedger {
       JOIN rooms r ON r.id=d.room_id WHERE d.peer_id=? AND m.left_at IS NULL AND r.archived=0 AND r.paused=0
       AND d.eligibility='ready' AND d.state='accepted' LIMIT 1`).get(peerId);
   }
-  hasUnsettledDeliveries(roomId:string):boolean{
+  hasUnsettledDeliveries(roomId:string,completingPeerId:string):boolean{
+    // Leave/archive cancels the completed member's unsubmitted observer copies.
     return !!statement(this.db,`SELECT 1 FROM message_recipients d
       JOIN room_members member ON member.id=d.membership_id AND member.left_at IS NULL
+      JOIN room_messages m ON m.id=d.message_id
       WHERE d.room_id=? AND d.eligibility<>'cancelled'
-      AND d.state IN ('accepted','sending','runtimeQueued','held','unknown') LIMIT 1`).get(roomId);
+      AND d.state IN ('accepted','sending','runtimeQueued','held','unknown')
+      AND NOT (d.peer_id=? AND d.state='accepted' AND d.attempts=0 AND d.addressed=0 AND d.reply_required=0
+        AND m.intent<>'operator' AND (m.broadcast=0 OR m.intent='close')) LIMIT 1`).get(roomId,completingPeerId);
   }
   messageIdsStartingWith(roomId:string,prefix:string,limit=2):string[]{
     return statement(this.db,`SELECT id FROM room_messages WHERE room_id=? AND substr(id,1,length(?))=? ORDER BY accepted_order LIMIT ?`)

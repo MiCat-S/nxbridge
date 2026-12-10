@@ -45,11 +45,11 @@ export class T3AutoUnpair {
     return work;
   }
 
-  private idle(room: Room, members: Peer[]): boolean {
+  private idle(room: Room, members: Peer[], completingPeerId: string): boolean {
     if (members.some(peer => !memberEnabled(this.store, peer) || this.deps.busy(peer)) ||
       this.store.questions(true).some(question => question.pairId === room.id)) return false;
     if (room.kind === 'room') return !room.paused && !members.some(peer => peer.state === 'paused') &&
-      !this.store.rooms.hasUnsettledDeliveries(room.id) &&
+      !this.store.rooms.hasUnsettledDeliveries(room.id, completingPeerId) &&
       !members.some(peer => this.store.rooms.replyDuties({owingMemberId: peer.id}).length ||
         this.store.partnerRestartUnsettled(room.id, peer.id));
     return members.every(peer => !this.store.hasQueuedMessages(room.id, peer.id) &&
@@ -69,7 +69,7 @@ export class T3AutoUnpair {
           const room = this.store.rooms.room(initial.id);
           if (!room || room.archived) return;
           if (!this.enabled || this.store.cooperationFor(peer.id)?.id !== room.id || members.some(member => this.deps.changing(member.id))) return;
-          if (!this.idle(room, this.members(room))) return;
+          if (!this.idle(room, this.members(room), peer.id)) continue;
           const bindingEpoch = this.store.bindings.current(peer.id)?.epoch;
           const membershipId = this.store.cooperationFor(peer.id)!.membershipId;
           const state = await this.read(threadId, this.home);
@@ -81,7 +81,7 @@ export class T3AutoUnpair {
               membership?.id !== room.id || membership.membershipId !== membershipId) return;
             const source = this.store.peer(peer.id);
             if (source.owner !== 'user' || source.sessionId !== peer.sessionId || source.t3ThreadId !== threadId ||
-              this.store.bindings.current(peer.id)?.epoch !== bindingEpoch || !this.idle(current, this.members(current))) return;
+              this.store.bindings.current(peer.id)?.epoch !== bindingEpoch || !this.idle(current, this.members(current), peer.id)) return;
             this.deps.complete(current, {peerId: source.id, threadId, state});
           });
         }

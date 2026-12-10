@@ -399,3 +399,68 @@ test('房间挂起问答已送达也保留成员，问答取消并结清结果�
   assert.deepEqual(poll.calls(), ['t3-room']);
   assert.equal(store.rooms.room(room.id)?.archived, true);
 });
+
+for (const continuing of [false, true]) for (const deferred of [false, true]) {
+  test(`T3 完成后结清本窗口未读旁观消息，继续房间=${continuing}，延后旁观=${deferred}`, async t => {
+    const {broker, store, source, partner, agy, room} = t3RoomFixture(t);
+    if (continuing) store.updatePeer(partner.id, {owner: 'user'});
+    store.deactivate(source.id);
+    store.updatePeer(source.id, {state: 'offline'});
+    const accepted = store.rooms.accept({roomId: room.id, senderId: partner.id, expectedRevision: room.revision,
+      callId: 'background-conversation', body: '后台成员之间的讨论', addressees: [{peerId: agy.id, replyRequired: false}],
+      ...(deferred ? {topic: {id: 'background-topic'},
+        deferredMembershipIds: [store.rooms.membership(room.id, source.id)!.id]} : {}),
+    });
+    store.rooms.transition(store.rooms.deliveryFor(accepted.message.id, agy.id)!, 'contextObserved');
+    const membership = store.rooms.membership(room.id, source.id)!;
+    let result: Awaited<ReturnType<typeof readT3ThreadCompletion>>;
+    const poll = monitor(t, broker, async () => result);
+    await broker.t3AutoUnpair.sweep();
+    assert.equal(store.cooperationFor(source.id)?.id, room.id);
+    assert.equal(store.rooms.delivery({messageId: accepted.message.id, membershipId: membership.id})?.eligibility,
+      deferred ? 'deferred' : 'ready');
+    result = 'settled';
+    poll.advance();
+    await broker.t3AutoUnpair.sweep();
+    assert.deepEqual(poll.calls(), ['t3-room', 't3-room']);
+    assert.equal(store.cooperationFor(source.id), undefined);
+    assert.equal(store.rooms.room(room.id)?.archived, !continuing);
+    assert.equal(store.rooms.delivery({messageId: accepted.message.id, membershipId: membership.id})?.eligibility, 'cancelled');
+    assert.equal(store.rooms.message(accepted.message.id)?.body, '后台成员之间的讨论');
+  });
+}
+
+for (const kind of ['addressed', 'reply', 'operator', 'broadcast', 'attempted', 'other-member'] as const) {
+  test(`T3 的旁观消息例外保留 ${kind} 的待处理工作`, async t => {
+    const {broker, store, source, partner, agy, room} = t3RoomFixture(t);
+    const recipient = kind === 'other-member' ? agy : source;
+    const accepted = store.rooms.accept({roomId: room.id, senderId: partner.id, expectedRevision: room.revision,
+      callId: kind, body: kind, intent: kind === 'operator' ? 'operator' : 'message', broadcast: kind === 'broadcast',
+      addressees: ['addressed', 'reply'].includes(kind) ? [{peerId: source.id, replyRequired: kind === 'reply'}] : [],
+    });
+    for (const copy of accepted.deliveries) {
+      if (copy.peerId !== recipient.id) store.rooms.transition(copy, 'contextObserved');
+      else if (kind === 'attempted') assert.equal(store.rooms.claim(copy, null), true);
+      else if (kind === 'reply') store.rooms.transition(copy, 'contextObserved');
+    }
+    const poll = monitor(t, broker, async () => 'settled');
+    await broker.t3AutoUnpair.sweep();
+    assert.equal(store.cooperationFor(source.id)?.id, room.id);
+    assert.deepEqual(poll.calls(), []);
+  });
+}
+
+test('首个 T3 成员尚未读的旁观消息属于另一个已完成成员时，继续检查后者', async t => {
+  const {broker, store, source, partner, agy, room} = t3RoomFixture(t);
+  store.updatePeer(partner.id, {owner: 'user', t3ThreadId: 't3-second'});
+  const accepted = store.rooms.accept({roomId: room.id, senderId: agy.id, expectedRevision: room.revision,
+    callId: 'only-second-unread', body: '发给第一个用户窗口', addressees: [{peerId: source.id, replyRequired: false}],
+  });
+  store.rooms.transition(store.rooms.deliveryFor(accepted.message.id, source.id)!, 'contextObserved');
+  const poll = monitor(t, broker, async () => 'settled');
+  await broker.t3AutoUnpair.sweep();
+  assert.deepEqual(poll.calls(), ['t3-second']);
+  assert.equal(store.cooperationFor(partner.id), undefined);
+  assert.equal(store.cooperationFor(source.id)?.id, room.id);
+  assert.equal(store.rooms.room(room.id)?.archived, false);
+});
