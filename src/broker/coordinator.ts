@@ -12,7 +12,7 @@ import { permissionGuidance, permissionFacts } from '../integration/mcp/permissi
 import {codexHookApproval,observeCodexPermission} from '../hosts/codex/codex-permission.js';
 import { authorizeDaemonWake, daemonContextChanged, daemonWakeAuthorized } from '../hosts/codex/daemon-wake.js';
 import { changeNotices, settleChangedPair } from './pairing/pair-changes.js';
-import { T3AutoUnpair, type T3PairCompletion } from './pairing/t3-auto-unpair.js';
+import { T3AutoUnpair, completeT3Room, type T3Completion } from './pairing/t3-auto-unpair.js';
 import { t3ThreadIdSchema } from '../hosts/t3-code.js';
 import { Store, type PendingMessageFacts } from '../storage/store.js';
 import { managedRegistration, managedCodexRegistration, managedDescendant, clearManagedChildConflict } from '../hosts/managed-registration.js';
@@ -348,8 +348,14 @@ export class Broker {
       paused: () => this.producersPaused,
       changing: id => this.changingMembers.has(id),
       busy: peer => this.t3PeerBusy(peer),
-      change: (pair, work) => this.changePair(work, pair.id, pairMemberIds(pair)),
-      unpair: (pair, completion) => { this.unpair(pair, completion); },
+      change: (room, work) => this.changePair(work, room.id, this.store.cooperationMembers(room.id)),
+      complete: (room, completion) => {
+        if (room.kind === 'pair') { this.unpair(this.store.pairById(room.id)!, completion); return; }
+        const release = this.store.transaction(() => this.memberLifecycle.queueRetirements(
+          completeT3Room(this.store, this.requireRooms(), room, completion, (id, noticeId, message) =>
+            this.enqueueRoomNotice(id, noticeId, message, 't3_auto_unpair', false))));
+        this.background('retirements', () => this.memberLifecycle.releaseOwned(release));
+      },
     });
     this.transfers=new SessionTransfers(store,config,home,{hostingStatus:peer=>this.hostingStatus(peer),holder:peer=>this.memberLifecycle.nativeSessionState(peer),loaded:(peer,endpoint)=>adapters.codex.sessionState(peer,endpoint),daemon:async(peer,runtime)=>{
       const configHome=hostingRecord(store,peer)?.configHome;if(!configHome)return'unknown';
@@ -4764,7 +4770,7 @@ export class Broker {
       peer.host === 'codex' && this.subagentCompletions.running(peer));
   }
 
-  private unpair(selected: Pair, completion?: T3PairCompletion) {
+  private unpair(selected: Pair, completion?: T3Completion) {
     const result = this.store.transaction(() => {
       const changes = settleChangedPair(this.store, selected, undefined, completion), pair = this.store.unpair(selected.id);
       if (pair) {

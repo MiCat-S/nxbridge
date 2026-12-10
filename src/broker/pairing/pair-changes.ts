@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Store } from '../../storage/store.js';
 import { pairMemberIds, partnerOf, type Actor, type Pair, type Peer } from '../../types.js';
 import type {HealthStorage,RuntimeNotice} from '../health/contracts.js';
-import type {T3PairCompletion} from './t3-auto-unpair.js';
+import type {T3Completion} from './t3-auto-unpair.js';
 
 export interface PairChange extends RuntimeNotice {
   pair_id:string;session_id:string|null;binding?:Actor['binding'];at:number;
@@ -11,7 +11,7 @@ export interface PairChange extends RuntimeNotice {
 export const pairChangeKey=(id:string)=>'pairChange:'+id;
 
 
-export function settleChangedPair(store:Store,pair:Pair,initiator?:string,completion?:T3PairCompletion):{cancelled_message_ids:string[];uncertain_message_ids:string[]}{
+export function settleChangedPair(store:Store,pair:Pair,initiator?:string,completion?:T3Completion):{cancelled_message_ids:string[];uncertain_message_ids:string[]}{
   const cancelled=new Map<string,string[]>(),uncertain=new Map<string,string[]>();
   for(const message of store.messagesFor(pair.id)){
     if(!['accepted','held','sending','runtimeQueued','unknown'].includes(message.state))continue;
