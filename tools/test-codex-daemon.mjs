@@ -31,11 +31,12 @@ try{
   writeFileSync(path.join(home,'config.json'),JSON.stringify({...config,implicit:'never',compatibilityWake:'strict'}),'utf8');
   const codexVersion=(await runCli('codex',['--version'],{config,home})).trim().replace(/^codex-cli\s+/,'');
 
-  const sourceCatalog=path.join(homedir(),'.codex','.tmp');
+  const realHome=process.env.NXBRIDGE_TEST_REAL_HOME??homedir();
+  const sourceCatalog=path.join(realHome,'.codex','.tmp');
   for(const name of ['plugins','plugins.sha','app-server-remote-plugin-sync-v1'])if(existsSync(path.join(sourceCatalog,name))){mkdirSync(path.join(codexhome,'.tmp'),{recursive:true});cpSync(path.join(sourceCatalog,name),path.join(codexhome,'.tmp',name),{recursive:true});}
-  if(process.platform==='linux'&&existsSync(path.join(homedir(),'.codex/packages/app-server-daemon/current'))){
+  if(process.platform==='linux'&&existsSync(path.join(realHome,'.codex/packages/app-server-daemon/current'))){
 
-    const source=realpathSync(path.join(homedir(),'.codex/packages/app-server-daemon/current')),packages=path.join(codexhome,'packages/app-server-daemon'),tag=path.basename(source);
+    const source=realpathSync(path.join(realHome,'.codex/packages/app-server-daemon/current')),packages=path.join(codexhome,'packages/app-server-daemon'),tag=path.basename(source);
     if(tag.startsWith(codexVersion+'-')){
       cpSync(source,path.join(packages,'releases',tag),{recursive:true,verbatimSymlinks:true,mode:constants.COPYFILE_FICLONE});
       symlinkSync(path.join('releases',tag),path.join(packages,'current'),'dir');

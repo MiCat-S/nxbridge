@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { existsSync, mkdirSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
+import {homedir} from 'node:os';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -194,7 +195,10 @@ test('隔离控制拒绝已有的未归属进程，已退出 supervisor 的旧�
 });
 
 test('极短测试宿主先登记再执行，正常退出不误报进程身份丢失',{timeout:30000},async()=>{
-  const {stdout}=await execute(process.execPath,[path.join(PACKAGE_ROOT,'tools','run-tests.mjs'),'--input-type=module','-e',"console.log('快速宿主已执行')"],{cwd:PACKAGE_ROOT,windowsHide:true,timeout:25000,maxBuffer:1024*1024});
+  const {stdout}=await execute(process.execPath,[path.join(PACKAGE_ROOT,'tools','run-tests.mjs'),'--input-type=module','-e',"import{homedir,tmpdir}from'node:os';console.log(JSON.stringify({fixtureEnvironment:{home:homedir(),temporary:tmpdir(),protectedHomes:JSON.parse(process.env.NXBRIDGE_TEST_PROTECTED_HOMES)}}));console.log('快速宿主已执行')"],{cwd:PACKAGE_ROOT,windowsHide:true,timeout:25000,maxBuffer:1024*1024});
+  const environment=JSON.parse(stdout.split(/\r?\n/).find(line=>line.startsWith('{"fixtureEnvironment":'))!).fixtureEnvironment;
+  assert.notEqual(environment.home,environment.temporary);assert.ok(environment.protectedHomes.includes(path.resolve(process.env.NXBRIDGE_TEST_REAL_HOME??homedir(),'.nxbridge')));
+  assert.equal(existsSync(environment.home),false,'本轮 HOME 应在测试进程退出后清理');assert.equal(existsSync(environment.temporary),false,'本轮临时目录应在测试进程退出后清理');
   assert.match(stdout,/快速宿主已执行/);
   const cleanup=JSON.parse(stdout.split(/\r?\n/).find(line=>line.startsWith('{"testProcessCleanup":'))!).testProcessCleanup;
   assert.ok(cleanup.processes.length>0);assert.ok(cleanup.processes.every((value:{after:string})=>value.after==='dead'));

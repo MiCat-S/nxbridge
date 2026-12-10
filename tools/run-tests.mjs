@@ -2,7 +2,7 @@
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {chmodSync,constants,copyFileSync,globSync,mkdtempSync,mkdirSync,realpathSync,rmSync,unlinkSync,writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {homedir,tmpdir} from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -54,19 +54,30 @@ if(files.length>batchSize){
 }
 
 const windowsScratch=windows?realpathSync(await windowsTemporaryDirectory()):undefined;
-const parent=windowsScratch?path.dirname(windowsScratch):realpathSync(tmpdir());
+const realHome=process.env.NXBRIDGE_TEST_REAL_HOME??homedir();
+process.env.NXBRIDGE_TEST_REAL_HOME??=realHome;
+const shortParent=windowsScratch?undefined:realpathSync('/tmp');
+const testScratch=windowsScratch??mkdtempSync(path.join(shortParent,'nxb-'));
+const testHome=path.join(testScratch,'home'),testTemporary=path.join(testScratch,'tmp');
+mkdirSync(testHome);mkdirSync(testTemporary);
+const parent=windowsScratch?path.dirname(windowsScratch):testScratch;
 const registry=windowsScratch??mkdtempSync(path.join(parent,'nxbridge-test-processes-')),scope=randomUUID();
 const localFixtures=needsFixtures?path.join(registry,'native-identity'):undefined;
 if(localFixtures)process.env[fixturesKey]=localFixtures;
 const removeRegistry=()=>removeScratch(registry,parent,localFixtures);
 let childStarted=false;
 const cleanBeforeSpawn=()=>{
-  if(!childStarted)try{removeRegistry();}catch(error){console.error('测试启动临时目录未能清理：'+String(error));}
+  if(!childStarted)try{removeRegistry();if(!windowsScratch)removeScratch(testScratch,shortParent);}catch(error){console.error('测试启动临时目录未能清理：'+String(error));}
 };
 process.once('exit',cleanBeforeSpawn);
 
-if(windowsScratch)process.env.LOCALAPPDATA=process.env.TEMP=process.env.TMP=windowsScratch;
-process.env.NXBRIDGE_TEST_PROTECTED_HOMES??=JSON.stringify([...new Set([process.env.NXBRIDGE_HOME,path.join((await import('node:os')).homedir(),'.nxbridge')].filter(Boolean).map(value=>path.resolve(value)))]);
+process.env.NXBRIDGE_TEST_PROTECTED_HOMES??=JSON.stringify([...new Set([process.env.NXBRIDGE_HOME,path.join(realHome,'.nxbridge')].filter(Boolean).map(value=>path.resolve(value)))]);
+process.env.HOME=testHome;
+if(windowsScratch){
+  process.env.USERPROFILE=testHome;
+  process.env.LOCALAPPDATA=windowsScratch;
+  process.env.TEMP=process.env.TMP=testTemporary;
+}else process.env.TMPDIR=testTemporary;
 process.env.NXBRIDGE_PROCESS_REGISTRY=registry;process.env.NXBRIDGE_TEST_SCOPE=scope;
 
 const scopeHome=path.join(registry,'runner');mkdirSync(scopeHome);
@@ -124,7 +135,7 @@ try{
   const liveTestHost=child.pid&&child.exitCode===null&&child.signalCode===null;
   if(cleanup.notes.length||trackingErrors.length||liveTestHost)process.exitCode=1;
   if(cleanup.notes.length||liveTestHost)console.error('测试进程清理尚未完成，证据保留：'+registry);
-  else removeRegistry();
+  else{removeRegistry();if(!windowsScratch)removeScratch(testScratch,shortParent);}
 }
 if(result?.error)console.error(result.error);
 process.exitCode=process.exitCode||result?.code||0;

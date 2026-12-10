@@ -21,7 +21,8 @@ export function publishEnvironment(home:string,bin:string,input:NodeJS.ProcessEn
   if(input.CODEX_HOME)config.codexHome=input.CODEX_HOME;
   if(input.CLAUDE_CONFIG_DIR)config.claudeHome=input.CLAUDE_CONFIG_DIR;
 
-  const catalog=path.join(homedir(),'.codex','.tmp'),isolated=path.join(input.CODEX_HOME??config.codexHome??path.join(homedir(),'.codex'),'.tmp');
+  const realHome=process.env.NXBRIDGE_TEST_REAL_HOME??homedir();
+  const catalog=path.join(realHome,'.codex','.tmp'),isolated=path.join(input.CODEX_HOME??config.codexHome??path.join(realHome,'.codex'),'.tmp');
   if(path.resolve(catalog)!==path.resolve(isolated))for(const name of ['plugins','plugins.sha','app-server-remote-plugin-sync-v1']){
     const source=path.join(catalog,name),target=path.join(isolated,name);
     if(existsSync(source)&&!existsSync(target)){mkdirSync(isolated,{recursive:true});cpSync(source,target,{recursive:true});}
