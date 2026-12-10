@@ -111,6 +111,7 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       break;
     }
     case 'open':{
+      if(args.includes('--help')){const {OPEN_HELP}=await import('./help.js');process.stdout.write(OPEN_HELP);break;}
       const {openPartner}=await import('../hosts/launch.js');
       const {openTarget}=await import('./commands/open-command.js');
       if(args.includes('--interrupt')&&args[0]!=='claude')throw new BridgeError('invalid_arguments','只有 open claude 支持 --interrupt。');

@@ -2,7 +2,8 @@ import {BrokerLifecycleCoordinator,codexRequester,isCodexIdentityError,type Stor
 import {BrokerHealthCoordinator} from './health/coordinator.js';
 import {SelectionResolver} from './pairing/selection-resolver.js';
 import {text,host,actorSchema,targetSchema,restartSchema,runtimeRouteSchema,profileSchema,processSchema,registerSchema,mcpRegisterSchema,hookClientSchema,mcpHookClientSchema,claudeHookClientSchema,modDiagnosticsSchema,questionDiagnosticsSchema} from './requests/contracts.js';
-import {memberControlFields,memberControlTargetSchema,nativeControlCaller,roomControlMember,terminalControlMember} from './member-control-target.js';
+import {memberControlFields,memberControlTargetSchema,nativeControlCaller,roomControlMember,terminalControlMember,terminalDefaultMembers} from './member-control-target.js';
+import {memberDisplayName} from '../shared/host-metadata.js';
 import { codexHookContext } from '../hosts/codex/codex-hook-context.js';
 import { VERSION } from '../version.js';
 import {isDeepStrictEqual} from 'node:util';
@@ -4416,7 +4417,8 @@ export class Broker {
           return sameDirectory(partner.cwd,p.cwd)&&this.enabled(peer.id)&&this.enabled(partner.id)&&peer.owner==='nxbridge'&&peer.state==='needsHuman'&&peer.sessionId&&endpoint?.active&&endpoint.mode==='app-server'&&!endpoint.daemon&&endpoint.pid&&endpoint.procStart?[{peer,partner,endpoint}]:[];
         });
         const states=await probeProcesses(candidates.map(row=>({pid:row.endpoint.pid!,procStart:row.endpoint.procStart!})));
-        return{candidates:candidates.filter((_,index)=>states[index]==='alive').map(({peer,partner})=>({member_id:peer.id,name:peer.name,partner_name:partner.name,session_id:peer.sessionId,cwd:peer.cwd}))};
+        return{candidates:candidates.filter((_,index)=>states[index]==='alive').map(({peer,partner})=>({member_id:peer.id,name:peer.name,partner_name:partner.name,session_id:peer.sessionId,cwd:peer.cwd})),
+          members:terminalDefaultMembers(this.store).map(peer=>({member_id:peer.id,name:memberDisplayName(peer),host:peer.host,cwd:peer.cwd}))};
       }
       case'open':{
         const p=memberControlTargetSchema.extend({host:host.optional(),interrupt:z.boolean().default(false),request_id:text.optional(),expected_membership_id:text.optional(),terminal_origin:terminalOriginSchema.optional(),controller:processSchema.optional(),

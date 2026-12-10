@@ -36,7 +36,14 @@ export function roomControlMember(store:Store,caller:Peer,selector:Pick<Selector
 }
 
 
-export function terminalControlMember(store:Store,selector:Selector,host?:Host,eligible:(peer:Peer)=>boolean=peer=>peer.kind!=='subagent'):Peer{
+const terminalEligible=(peer:Peer)=>peer.kind!=='subagent';
+
+/** Members an independent terminal picks from when no room, session or member is given. */
+export function terminalDefaultMembers(store:Store,host?:Host,eligible:(peer:Peer)=>boolean=terminalEligible):Peer[]{
+  return store.peers().filter(peer=>store.cooperationFor(peer.id)&&(!host||peer.host===host)&&eligible(peer));
+}
+
+export function terminalControlMember(store:Store,selector:Selector,host?:Host,eligible:(peer:Peer)=>boolean=terminalEligible):Peer{
   const accepts=(peer:Peer)=>(!host||peer.host===host)&&(!selector.session_id||peer.sessionId===selector.session_id)&&eligible(peer);
   const explicit=selector.target_member_id??selector.peer_id;
   if(selector.target||selector.target_member_id&&selector.peer_id&&selector.target_member_id!==selector.peer_id)
@@ -53,9 +60,8 @@ export function terminalControlMember(store:Store,selector:Selector,host?:Host,e
       throw new BridgeError('target_mismatch','目标成员与所选房间、宿主或会话不一致。');
     return peer;
   }
-  const candidates=roomId?store.cooperationMembers(roomId).map(id=>store.peer(id)).filter(peer=>store.cooperationFor(peer.id)?.id===roomId):
-    store.peers().filter(peer=>selector.session_id||store.cooperationFor(peer.id));
-  const matches=candidates.filter(accepts);
+  const matches=roomId?store.cooperationMembers(roomId).map(id=>store.peer(id)).filter(peer=>store.cooperationFor(peer.id)?.id===roomId&&accepts(peer)):
+    selector.session_id?store.peers().filter(accepts):terminalDefaultMembers(store,host,eligible);
   if(selector.session_id&&matches.length>1)throw new BridgeError('ambiguous_context','原会话 ID 对应多个成员，请明确指定 --member。');
   const peer=unique(matches);
   if(!peer)throw new BridgeError('unpaired','找不到符合条件的房间成员。');
