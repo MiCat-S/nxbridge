@@ -377,7 +377,7 @@ async function publishTurnCompletion($,context,tracker,turn,state){
 async function finishRoot($,context,tracker,turn,state){
   const current=()=>tracker.current(context)===turn;
   const active=await captureContext($)===context;
-  if((!active&&!turn.aborted)||!current()||turn.completed===undefined)return;
+  if((!active&&!turn.aborted)||!current()||turn.completed===undefined||turn.failurePending)return;
   const failed=turn.failed||context.nativeHealth?.state==='failed';
   if(!turn.aborted&&!failed&&turn.stopPending)return;
   const stopped=failed||turn.aborted?undefined:turn.stop;
@@ -392,7 +392,8 @@ async function finishRoot($,context,tracker,turn,state){
   const facts=active&&!failed&&!turn.completionSettled&&!turn.pendingCompletion&&turnCompletionFacts(turn);
   const pending=facts?{facts}:undefined;
   if(pending){turn.pendingCompletion=pending;turn.finishedReceipts=false;}
-  const ready=await receipt($,'state',{state:turn.aborted?'paused':'ready',context},state);
+  const ready=await receipt($,'state',{state:turn.aborted?'paused':'ready',context,
+    ...(turn.usageLimitErrorId?{usage_limit_error_id:turn.usageLimitErrorId}:{})},state);
   if(!active||await captureContext($)!==context||!current())return;
   if(pending){
     pending.ready=ready;
@@ -496,10 +497,13 @@ export function register(on) {
     let context,turn;
     try{
       context=await captureContext($);
-      if(!e.agent_id&&!e.agent_transcript_path&&e.session_id===context.sessionId)turn=completion.current(context);
+      if(!e.agent_id&&!e.agent_transcript_path&&e.session_id===context.sessionId){
+        turn=completion.current(context);
+        if(turn)turn.failurePending=true;
+      }
     }catch{}
-    try{return await next(e);}
-    finally{if(turn)try{
+    if(!turn)return next(e);
+    const published=(async()=>{try{
       if(await captureContext($)===context&&completion.current(context)===turn&&!turn.published){
         turn.failed=true;
         turn.completed=Date.now();
@@ -510,9 +514,20 @@ export function register(on) {
 
         const rejection=imageRejection(e.last_assistant_message);
         if(rejection&&context.nativeHealth?.turnId===turn.id)context.nativeHealth.imageRejection=rejection;
+        if(['rate_limit','billing_error','usage_limit_reached'].includes(e.error)&&typeof e.transcript_path==='string')try{
+          const last=(await $.session.messages({last:1})).at(-1);
+          if(await captureContext($)===context&&completion.current(context)===turn&&last?.role==='assistant'&&
+            last.text===e.last_assistant_message&&typeof last.uuid==='string'){
+            turn.usageLimitErrorId=last.uuid;
+            context.nativeSession={...context.nativeSession,transcriptPath:e.transcript_path};
+          }
+        }catch(error){debugLog($,'Claude quota evidence unavailable',error);}
+        turn.failurePending=false;
         await finishStoppedRoot($,context,completion,turn,receiptState,turns,turnContexts,agentProgress);
       }
-    }catch{}}
+    }catch{}finally{turn.failurePending=false;}})();
+    try{return await next(e);}
+    finally{await published;}
   });
 
   on('classic.PermissionRequest',async($,e,next)=>{
@@ -1183,8 +1198,9 @@ export function register(on) {
     } catch {}
     if(turn){
       turn.completed=Date.now();turn.aborted=e.isAborted===true;
+      if(e.reason==='error'&&!turn.failurePending){turn.failed=true;progress(context,turn.id,'failed');}
       await finishRoot($,context,completion,turn,receiptState);
-    }else if (!e.agentId&&humanTurns.current(context,e.turnId)&&await captureContext($)===context){progress(context,e.turnId,e.isAborted?'paused':'ready');await receipt($, 'state', { state: e.isAborted ? 'paused' : 'ready',context },receiptState);}
+    }else if (!e.agentId&&humanTurns.current(context,e.turnId)&&await captureContext($)===context){progress(context,e.turnId,e.isAborted?'paused':e.reason==='error'?'failed':'ready');await receipt($, 'state', { state: e.isAborted ? 'paused' : 'ready',context },receiptState);}
 
     if(!turn||turn.published){
       cleanupTurn(context,e.turnId,e.agentId,turns,turnContexts,agentProgress);

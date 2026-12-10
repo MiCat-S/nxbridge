@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { SILENCE_MS, type TurnHealth } from '../../broker/health/turn-health.js';
+import {claudeResetMillis} from './claude-quota-evidence.js';
 
 const unknownFailure='Claude 未提供具体失败原因';
 const terminalFailures=new Map<unknown,string>([
@@ -46,7 +47,9 @@ export function normalizeClaudeTurnHealth(value:TurnHealth):TurnHealth{
 export class ClaudeStreamHealth {
   value?:TurnHealth;
   human?:{kind:'approval'|'question';tool:string};
-  constructor(private now=Date.now){}
+  private resetAt?:number;
+  private quotaErrorId?:string;
+  constructor(private now=Date.now,private transcriptReset?:(errorId:string)=>number|undefined){}
   get():TurnHealth|undefined{
     if(!this.value)return;
     const v=this.value;
@@ -54,6 +57,11 @@ export class ClaudeStreamHealth {
   }
   observe(message:any):void{
     const now=this.now(),type=message?.type;
+    if(type==='rate_limit_event'&&!message.parent_tool_use_id){
+      const info=message.rate_limit_info;
+      this.resetAt=info?.status==='rejected'?claudeResetMillis(info.resetsAt):undefined;
+      return;
+    }
     if(type==='system'&&message.subtype==='status'&&message.status==='requesting'){
       if(!this.value||['ready','failed'].includes(this.value.state))this.value={turnId:message.uuid??randomUUID(),lastProgressAt:now,lastEventAt:now,
         state:'running',tools:[],deliveryTurn:{kind:'working',at:now}};return;
@@ -67,6 +75,8 @@ export class ClaudeStreamHealth {
       this.value.lastEventAt=now;this.value.retry={message:'Claude 原生 API 重试',since:this.value.retry?.since??now,...(typeof message.attempt==='number'?{attempt:message.attempt}:{}),...(typeof message.max_retries==='number'?{max:message.max_retries}:{})};return;
     }
     const event=type==='stream_event'?message.event:undefined;
+    if(type==='assistant'&&!message.parent_tool_use_id&&message.is_api_error_message===true&&
+      (message.error==='rate_limit'||message.error==='billing_error')&&typeof message.uuid==='string')this.quotaErrorId=message.uuid;
     if(event?.type==='message_start'||type==='assistant'){
       if(!this.value||['ready','failed'].includes(this.value.state))this.value={turnId:message.uuid??randomUUID(),lastProgressAt:now,lastEventAt:now,
         state:'running',tools:[],deliveryTurn:{kind:'working',at:now}};
@@ -77,9 +87,16 @@ export class ClaudeStreamHealth {
       const previous=this.value;
       const active=previous&&!['ready','failed'].includes(previous.state)?previous:undefined;
       const turnId=active?.turnId??(typeof message.uuid==='string'?message.uuid:randomUUID());
-      const completed=outcome.completion==='success'&&previous?.deliveryTurn;
-      this.value={...outcome,turnId,lastProgressAt:active?.lastProgressAt??now,lastEventAt:now,observedProgressAt:now,tools:[],
-        ...(completed?{deliveryTurn:completed.kind==='completed'?completed:{kind:'completed',at:now}}:{})};this.human=undefined;return;
+      const completed=outcome.completion==='success'&&active?.deliveryTurn;
+      const quotaFailure=outcome.state==='failed'&&(this.quotaErrorId||message.api_error_status===429||message.api_error_code==='usage_limit_reached'||
+        ['blocking_limit','budget_exhausted','rapid_refill_breaker'].includes(message.terminal_reason));
+      const resetAt=quotaFailure?(this.resetAt??(this.quotaErrorId?this.transcriptReset?.(this.quotaErrorId):undefined)):undefined;
+      const observedProgressAt=outcome.state==='failed'?now:active?.observedProgressAt;
+      this.value={...outcome,turnId,lastProgressAt:active?.lastProgressAt??now,lastEventAt:now,tools:[],
+        ...(observedProgressAt!==undefined?{observedProgressAt}:{}),
+        ...(completed?{deliveryTurn:completed.kind==='completed'?completed:{kind:'completed',at:now}}:{}),
+        ...(resetAt!==undefined?{usageLimitResetAt:resetAt}:{})};
+      this.human=undefined;this.resetAt=undefined;this.quotaErrorId=undefined;return;
     }
     const v=this.value;if(!v)return;
     const blocks=type==='assistant'?message.message?.content:type==='user'?message.message?.content:[];

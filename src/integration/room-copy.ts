@@ -372,7 +372,7 @@ export function agyEnrollmentStatusText(members:readonly {name:string;host:strin
 const STATE_ZH:Record<string,string>={ready:'就绪',busy:'工作中',needsHuman:'等待用户',offline:'离线',unknown:'未知',paused:'已暂停',starting:'启动中'};
 const HOST_LABEL:Record<string,string>={claude:'Claude',codex:'Codex',agy:'Gemini'};
 const hostName=(host:unknown)=>typeof host==='string'?HOST_LABEL[host]??host:'成员';
-interface MemberView {member_id?:string;name?:string;label?:string;host?:string;state?:string;enabled?:boolean;launch_failure?:{code?:string};model?:string;unavailable_recommendations?:readonly string[]}
+interface MemberView {member_id?:string;name?:string;label?:string;host?:string;state?:string;enabled?:boolean;launch_failure?:{code?:string};model?:string;unavailable_recommendations?:readonly string[];claude_quota?:{status_text:{zh:string}}}
 
 const fallbackText=(member:MemberView)=>{
   const fields=member.unavailable_recommendations??[],model=fields.includes('model'),effort=fields.includes('effort');
@@ -407,7 +407,7 @@ export function launchFailureText(code:string|undefined):{en:string;zh:string}|u
 interface NativeRequestView {kind?:string;expires_at?:number;label?:string}
 
 const memberName=(member:MemberView)=>{const name=member.label??member.name??hostName(member.host),host=hostName(member.host);return name.toLowerCase()===host.toLowerCase()?name:`${name}（${host}）`;};
-const memberLine=(member:MemberView,agy:string|undefined,self:boolean)=>{const failure=launchFailureText(member.launch_failure?.code)?.zh;return`${self?'本窗口':'成员'}：${memberName(member)} · ${STATE_ZH[member.state??'']??member.state??'未知'}${member.enabled===false?' · nxbridge 已关闭':''}${agy?' · '+agy:''}${failure?' · '+failure:''}${fallbackText(member)?' · '+fallbackText(member):''}`;};
+const memberLine=(member:MemberView,agy:string|undefined,self:boolean)=>{const failure=launchFailureText(member.launch_failure?.code)?.zh;return`${self?'本窗口':'成员'}：${memberName(member)} · ${STATE_ZH[member.state??'']??member.state??'未知'}${member.enabled===false?' · nxbridge 已关闭':''}${agy?' · '+agy:''}${failure?' · '+failure:''}${fallbackText(member)?' · '+fallbackText(member):''}${member.claude_quota?' · '+member.claude_quota.status_text.zh:''}`;};
 const agyText=(agy:any,member:MemberView,now:number)=>agy&&member.host==='agy'&&(!agy.memberId||agy.memberId===member.member_id)?agyStatusText({
   state:agy.state,code:agy.code,nextAt:agy.nextAt,now,member:member.label??member.name??'Gemini',host:member.host,
   recoveryPossible:agy.recoveryPossible,progress:agy.progress,

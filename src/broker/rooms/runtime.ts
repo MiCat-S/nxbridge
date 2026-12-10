@@ -18,6 +18,7 @@ import {roomNeedsTurn,roomWakeWork,type PassiveWakePolicy} from './wake-policy.j
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 import {memberEnabled} from '../member-control.js';
 import type {RuntimeNotice} from '../health/contracts.js';
+import {claudeQuotaDeliveryAt} from '../delivery/claude-quota.js';
 import {catchUpCodexTurnEvidence,readCodexRoomHookEvidence,type SampledRoomHookFrame} from '../../hosts/codex/codex-turn-evidence.js';
 import {codexRoomHookFingerprint,codexRoomHookFrame} from '../../shared/codex-room-hook-frame.js';
 import {codexRoomHookPointer} from './pending-projection.js';
@@ -221,6 +222,7 @@ export class RoomRuntime {
       const peer=this.store.peer(peerId);
       if(peer.host==='codex')this.reconcileCodexHooks(peer);
       if(peer.host==='agy'||this.jobs.has(peerId)||!memberEnabled(this.store,peer)||['paused','needsHuman'].includes(peer.state))continue;
+      if(claudeQuotaDeliveryAt(this.store,peer))continue;
       const member=this.store.cooperationFor(peerId);
       if(!member||member.paused||!member.membershipId)continue;
       const pending=this.work(peerId),endpoint=this.store.endpoint(peerId);
@@ -282,6 +284,7 @@ export class RoomRuntime {
   }
 
   private async deliver(initial:Peer,wakes:boolean):Promise<void>{
+    if(claudeQuotaDeliveryAt(this.store,initial))return;
     let route=this.route(initial);
     if(!this.draining&&(!this.store.endpoint(initial.id)||initial.state==='offline')&&wakes&&initial.owner==='nxbridge'){
       await this.ports.recover(initial);
@@ -363,7 +366,8 @@ export class RoomRuntime {
       (turnId,scopes)=>this.ports.exposeImages?.(peer,endpoint,turnId,scopes),id=>{if(this.current(route,false))this.ports.noticeOutcome?.(peer,id,'pending');});
       return;
     }
-    if(peer.host!=='claude'||!guard())return;
+    const canSubmitClaude=()=>guard()&&!claudeQuotaDeliveryAt(this.store,peer);
+    if(peer.host!=='claude'||!canSubmitClaude())return;
     const pending=this.work(peer.id);
     if(!this.wakeWork(pending).length&&!signals.some(notice=>notice.wake))return;
 
@@ -386,7 +390,7 @@ export class RoomRuntime {
       roomHeader:initialClaude!.header}:
       {...this.noticeMessage(route,signal!),roomSystem:true};
     wire.beforeSubmit=async()=>{
-      if(this.ports.automaticAllowed&&!await this.ports.automaticAllowed(peer,endpoint)||!guard())return false;
+      if(this.ports.automaticAllowed&&!await this.ports.automaticAllowed(peer,endpoint)||!canSubmitClaude())return false;
 
       const accepted=this.store.transaction(()=>{
         const offered=anchor?signals.slice(0,2):[signal!,...signals.filter(value=>value.id!==signal!.id)].slice(0,2);

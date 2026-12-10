@@ -60,6 +60,7 @@ export interface RoomMemberView extends RoomMemberFacts {
   enabled:boolean;
   host_enabled?:boolean;
   launch_failure?:{code:string};
+  claude_quota?:{deliver_at:number;status_text:{en:string;zh:string}};
   unavailable_recommendations?:readonly ('model'|'effort')[];
   address:string;
   reply_syntax:string;

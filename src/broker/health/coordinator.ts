@@ -44,6 +44,7 @@ import {readSessionProfile,sessionFile} from '../../hosts/codex/codex-session-pr
 import type {Adapters} from '../coordinator.js';
 import type {TurnEndCoordinator} from '../turn-end.js';
 import {currentMemberEndpoint} from '../rooms/member-facts.js';
+import {claudeQuotaDelaysStaleQueue,claudeQuotaDeliveryAt,claudeQuotaNoticeId} from '../delivery/claude-quota.js';
 
 interface HealthEnvironment {readonly store:Store;readonly config:BridgeConfig;readonly adapters:Adapters;readonly home:string;readonly resources?:ResourceHealth;}
 interface HealthServices {readonly incidents:RuntimeIncidents;readonly deliveryHealth:DeliveryHealth;readonly communicationTips:CommunicationTips;readonly pairAnomalies:PairAnomalies;readonly idleNotices:IdleNotices;readonly profiles:PartnerProfiles;readonly foregroundHealth:ForegroundHealth;readonly managedRecovery:ManagedRecovery;readonly health:TurnHealthTracker;readonly codexDirect:CodexDirectDelivery;readonly daemons:CodexDaemons;readonly questions:Questions;readonly turnEnds:TurnEndCoordinator;}
@@ -239,9 +240,9 @@ export class BrokerHealthCoordinator {
   }
 
   staleDeliveryFact(sender:Peer){
-    const now=Date.now();
-    return this.hooks.enabled(sender.id)?this.environment.store.oldestOutgoing(sender.id,now-STALE_DELIVERY_AGE_MS,
-      peer=>this.hooks.enabled(peer.id),peer=>this.queuedBehindTurn(peer,now)):undefined;
+    const {store}=this.environment,now=Date.now(),cutoff=now-STALE_DELIVERY_AGE_MS;
+    return this.hooks.enabled(sender.id)?store.oldestOutgoing(sender.id,cutoff,
+      peer=>this.hooks.enabled(peer.id),peer=>claudeQuotaDelaysStaleQueue(store,peer,cutoff)||this.queuedBehindTurn(peer,now)):undefined;
   }
 
   staleDeliveryNote(sender:Peer):{text:string}|undefined{
@@ -260,6 +261,8 @@ export class BrokerHealthCoordinator {
   refreshNoticeConditions(pair:Pair,site:string):void{
     const {store}=this.environment;
       if(!this.hooks.enabled(pair.claude)||!this.hooks.enabled(pair.codex))return;
+    const quotaNotice=claudeQuotaNoticeId(store,store.peer(pair.claude));
+    this.services.deliveryHealth.cancelKind(pair.id,pair.codex,'claude_quota',quotaNotice);
       this.services.turnEnds.refresh(pair);
       const stages=[...new Set(store.faults.status().filter(value=>value.degraded).map(value=>value.stage.split(':')[0]!))].sort(),key='brokerDegraded:'+pair.id;
       let degraded=store.setting<{id:string}>(key);
@@ -335,11 +338,11 @@ export class BrokerHealthCoordinator {
 
   async notifyDeletedReplacementFailure(peer:Peer,loss:PairLoss):Promise<void>{
     const {store}=this.environment;
-      const endpoint=this.runtimeEndpoint(peer.id);if(!endpoint||!peer.sessionId)return;
+      const endpoint=this.runtimeEndpoint(peer.id);if(!endpoint||!peer.sessionId||claudeQuotaDeliveryAt(store,peer))return;
       const current=()=>!this.hooks.stopped()&&this.hooks.enabled(peer.id)&&store.peer(peer.id).sessionId===peer.sessionId&&store.peer(peer.id).state==='ready'&&!store.pairFor(peer.id)&&pairLoss(store,store.peer(peer.id))?.id===loss.id&&this.runtimeEndpoint(peer.id)?.epoch===endpoint.epoch;
       if(!current()||await sessionPresence(store,store.peer(peer.id),probeProcesses,this.environment.home)!=='absent')return;
       const beforeSubmit=async()=>{
-        if(await this.hooks.imageWakePaused(peer,endpoint)||!current()||await sessionPresence(store,store.peer(peer.id),probeProcesses,this.environment.home)!=='absent'||!current())return false;
+        if(await this.hooks.imageWakePaused(peer,endpoint)||!current()||await sessionPresence(store,store.peer(peer.id),probeProcesses,this.environment.home)!=='absent'||!current()||claudeQuotaDeliveryAt(store,peer))return false;
         const fresh=pairLoss(store,store.peer(peer.id));if(!fresh||!fresh.replacement?.terminal)return false;
         store.setSetting(pairLossKey(peer.id),{...fresh,state:'unknown',admitted:true});return true;
       };
@@ -477,16 +480,16 @@ export class BrokerHealthCoordinator {
     const {store}=this.environment;
       const pair=store.pairById(pairId);if(!pair||pair.archived||pair.paused)return'pending';
       const target=store.peer(partnerOf(pair,peer.id)),endpoint=store.endpoint(target.id);if(!endpoint||!target.sessionId||['paused','needsHuman','offline'].includes(target.state))return'pending';
-      if(this.noticeBlocked(pair,target))return'pending';
+      if(this.noticeBlocked(pair,target)||claudeQuotaDeliveryAt(store,target))return'pending';
       if(!this.hooks.ownedClaudeLaunchReady(target)||this.services.profiles.blocks(target))return'pending';
       const actor:Actor={host:target.host,memberId:target.id,sessionId:target.sessionId,callId:randomUUID(),...(store.bindings.current(target.id)?{binding:{key:store.bindings.current(target.id)!.key,epoch:store.bindings.current(target.id)!.epoch}}:{})};
       let admitted=false,finished=false;
       const unsubmitted=(notice:RuntimeNotice)=>store.transaction(()=>this.services.turnEnds.notSubmitted(target,this.services.deliveryHealth.outcome(pairId,target.id,notice.id,'pending')));
       const delivery:DeliveryMessage={id,pairId,from:peer.id,to:target.id,body:message,inReplyTo:null,via:null,callId:id,state:'accepted',createdAt:Date.now(),updatedAt:Date.now(),evidence:null,error:null,attempts:1,notice:true,...(source?{noticeSource:source}:{}),beforeSubmit:async deadline=>{
-        if(await this.hooks.imageWakePaused(target,endpoint))return false;
+        if(await this.hooks.imageWakePaused(target,endpoint)||claudeQuotaDeliveryAt(store,target))return false;
         const fresh=(await this.prepareNotices(actor,[id],true,true,true))[0];if(!fresh)return false;
         const completionId=fresh.interventionIds?.[0]??fresh.interventionId;
-        if(finished||deadline!==undefined&&performance.now()>=deadline||this.services.profiles.blocks(store.peer(target.id))||completionId&&!this.services.turnEnds.reservedReady(pair,completionId)){
+        if(finished||deadline!==undefined&&performance.now()>=deadline||this.services.profiles.blocks(store.peer(target.id))||claudeQuotaDeliveryAt(store,target)||completionId&&!this.services.turnEnds.reservedReady(pair,completionId)){
           unsubmitted(fresh);return false;
         }
         admitted=true;delivery.body=fresh.message;return true;

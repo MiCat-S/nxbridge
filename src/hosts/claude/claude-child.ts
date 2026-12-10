@@ -14,11 +14,12 @@ import { connectBroker, listenWorkerSocket } from '../../ipc/ipc.js';
 import { installedEntry, registerRuntimeProcess } from '../../install/runtime-install.js';
 import { neutralEnvironment } from '../../process/environment.js';
 import {prepareOwnedLaunch,recordHostLaunch,spawnSelectedHost} from '../host-launch.js';
-import { selectSessionLaunch } from '../session-launch.js';
+import { selectSessionLaunch,sessionEvidenceFile } from '../session-launch.js';
 import { liveProcess, matchesProcess, nativeDescendant, processIdentity, type ProcessIdentity } from '../../process/process.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
 import {type BridgeConfig,type Peer,type RegisterInput} from '../../types.js';
 import { ClaudeStreamHealth } from './claude-stream.js';
+import { claudeTranscriptQuota } from './claude-quota-evidence.js';
 import type { TurnHealth } from '../../broker/health/turn-health.js';
 import {currentLinuxBootId,isCurrentLinuxBoot,ownedProcesses,ownedRecordMatchesGeneration,predatesLinuxBoot,recordOwnedProcess,registerCurrentProcess,releaseOwnedProcess,rememberOwnedChild,type OwnedProcessRecord} from '../../process/owned-processes.js';
 import { ownedProcessState, stopOwnedProcess } from '../../process/process-stop.js';
@@ -225,7 +226,11 @@ export async function stopClaudeChild(home:string,record:ClaudeChildRecord,hando
 export async function runClaudeWorker(peerId:string):Promise<void>{
   const home=bridgeHome(),file=claudeChildFile(home,peerId);let record=claudeChild(home,peerId);
   if(!record||record.phase!=='starting')throw new BridgeError('claude_worker_record','缺少有效的托管 Claude 启动记录。');
-  const state=record,health=new ClaudeStreamHealth(),pending=new Map<string,{resolve:(value?:unknown)=>void;reject:(e:Error)=>void;timer:NodeJS.Timeout}>();
+  const state=record,health=new ClaudeStreamHealth(Date.now,errorId=>{
+    const file=state.configHome&&sessionEvidenceFile('claude',state.configHome,state.sessionId);
+    if(file)try{return claudeTranscriptQuota(file,state.sessionId,errorId)?.resetAt;}
+    catch(error){process.stderr.write('nxbridge Claude 限额记录读取：'+describeError(error)+'\n');}
+  }),pending=new Map<string,{resolve:(value?:unknown)=>void;reject:(e:Error)=>void;timer:NodeJS.Timeout}>();
   let stopping=false,closed=false,inputBroken=false,checking=false,dirty=false,finished=false,child:ReturnType<typeof spawnSelectedHost>|undefined,timer:NodeJS.Timeout|undefined,server:Awaited<ReturnType<typeof listenWorkerSocket>>|undefined,runtime:Awaited<ReturnType<typeof registerRuntimeProcess>>|undefined,ownership:OwnedProcessRecord|undefined,stoppingWork:Promise<ClaudeChildRecord>|undefined;
   const snapshot=()=>{if(!state.hasSession&&state.configHome&&claudeHistoryExists(state.configHome,state.sessionId)){state.hasSession=true;dirty=true;}state.health=health.get();state.human=health.human;state.updatedAt=Date.now();};
 

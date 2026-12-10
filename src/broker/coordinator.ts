@@ -42,6 +42,7 @@ import {verifiedLaunchStatus} from '../hosts/session-launch.js';
 import {type ServiceOrigin} from '../ipc/ipc.js';
 import { Questions } from '../integration/mcp/questions.js';
 import { fileHintFields } from './delivery/file-references.js';
+import {claudeQuotaDeliveryAt,claudeQuotaNoticeId,claudeQuotaStatus,observeClaudeQuota} from './delivery/claude-quota.js';
 import { References } from './delivery/references.js';
 import { SubagentCompletions, SUBAGENT_PROGRESS_STALE_MS } from './subagent-completions.js';
 import { subagentObservationReason } from './subagent-observation-text.js';
@@ -234,6 +235,7 @@ export class Broker {
   private readonly configurationReload:ConfigurationReload;
   private configurationWindows=new Map<string,{epoch:string;pid:number;procStart:string}>();
   private timer?:NodeJS.Timeout;
+  private nextClaudeQuotaAt=0;
   private pumping?:Promise<void>;
   private pumpRequested=false;
   private readonly deliveryWakes=new Set<string>();
@@ -911,8 +913,8 @@ export class Broker {
       const targets=this.deliveryCandidates(accepted);
       let deliverable=false;
       for(const id of targets)if(this.deliveryMayAdvance(id))deliverable=true;
-      const now=performance.now();
-      if(now>=patrolAt||deliverable){
+      const now=performance.now(),wallNow=Date.now();
+      if(now>=patrolAt||deliverable||this.nextClaudeQuotaAt>0&&wallNow>=this.nextClaudeQuotaAt){
         patrolAt=now+5000;
         this.background('member_recovery_tick',()=>Promise.all(this.schedulePairedRecoveries(targets).values()));
         this.background('managed_exits',()=>this.memberLifecycle.observeManagedExits());
@@ -922,7 +924,18 @@ export class Broker {
         for(const id of targets)this.wakeQueuedRecovery(id);
       }
       observeBrokerReachable(this.home);
-      if(!this.producersPaused)this.timer=setTimeout(tick,Math.min(targets.size?1000:5000,Math.max(1,Math.ceil(patrolAt-performance.now()))));
+      if(wallNow>=this.nextClaudeQuotaAt){
+        this.nextClaudeQuotaAt=Infinity;
+        const refreshed=this.store.faults.sync('timer_claude_quota',()=>{
+          let next=Infinity;
+          for(const id of [...this.store.activeGroupMembers(),...this.store.pairs().map(pair=>pair.claude)])
+            next=Math.min(next,claudeQuotaDeliveryAt(this.store,this.store.peer(id),wallNow)??Infinity);
+          this.nextClaudeQuotaAt=next;
+        });
+        if(!refreshed)this.nextClaudeQuotaAt=0;
+      }
+      if(!this.producersPaused)this.timer=setTimeout(tick,Math.min(targets.size?1000:5000,
+        Math.max(1,Math.ceil(patrolAt-performance.now())),this.nextClaudeQuotaAt>0?Math.max(1,this.nextClaudeQuotaAt-Date.now()):5000));
     };
     tick();
     this.background('reconcile',()=>this.reconcile(undefined,caughtUp));
@@ -974,6 +987,7 @@ export class Broker {
       }
     }else{
       if(this.producersPaused||!this.enabled(pair.claude)||!this.enabled(pair.codex)||['offline','paused','needsHuman'].includes(peer.state)
+        ||claudeQuotaDeliveryAt(this.store,peer)
         ||this.memberLifecycle.blocksDeliveryActivation(id)
         ||endpoint.pendingContext||this.store.bindings.current(id)?.transitioning||claudeAutoHolds(this.store,peer)||this.profiles.blocks(peer))return;
       const child=process.platform==='linux'&&peer.owner==='nxbridge'?claudeChild(this.home,id):undefined;
@@ -1299,11 +1313,34 @@ export class Broker {
     const endpoint=this.store.endpoint(peer.id);
     return peer.host==='claude'&&endpoint?.nativeSession?.interactive===true&&this.modReads.composer(peer.id,endpoint.epoch);
   }
-  private enqueueRoomNotice(peerId:string,id:string,message:string,kind:string,wake=true,fields:Pick<RuntimeNotice,'retainUntilReconciled'>={}):void{
+  private enqueueRoomNotice(peerId:string,id:string,message:string,kind:string,wake=true,fields:Pick<RuntimeNotice,'retainUntilReconciled'|'subjectSession'>={}):void{
     const peer=this.store.peer(peerId),room=this.store.cooperationFor(peerId);if(!room)return;
     this.deliveryHealth.enqueue(room.id,peerId,{id,message,kind:'room:'+kind,state:'pending',tier:wake?4:3,wake,
       scope:this.roomNoticeScope(peer),factKey:id,consumesNoticeCredit:false,...fields});
     this.store.afterCommit('room_notice',()=>queueMicrotask(()=>void this.pump()));
+  }
+  private observeClaudeQuota(peer:Peer,health:TurnHealth|undefined):void{
+    if(health?.state!=='ready'&&health?.usageLimitResetAt===undefined)return;
+    this.store.transaction(()=>{
+      const changed=observeClaudeQuota(this.store,peer,health);
+      if(changed)this.nextClaudeQuotaAt=0;
+      if(changed==='released')this.store.afterCommit('claude_quota_released',()=>queueMicrotask(()=>void this.pump()));
+      if(changed!=='held')return;
+      const room=this.store.cooperationFor(peer.id),now=Date.now(),status=claudeQuotaStatus(this.store,peer,now),id=claudeQuotaNoticeId(this.store,peer,now);
+      if(!room||!peer.sessionId||!status||!id)return;
+      const message=`${roomMemberName(peer)} (Claude): ${status.status_text.en} nxbridge will deliver the queued messages. No resend needed.`;
+      const subjectSession={id:peer.id,sessionId:peer.sessionId};
+      if(room.kind==='room'){
+        for(const memberId of this.store.cooperationMembers(room.id))if(memberId!==peer.id&&this.enabled(memberId))
+          this.enqueueRoomNotice(memberId,id,message,'claude_quota',true,{subjectSession});
+      }else{
+        const pair=this.store.pairById(room.id)!;
+        if(this.enabled(pair.codex))this.deliveryHealth.enqueue(pair.id,pair.codex,{id,message,kind:'claude_quota',state:'pending',
+          wake:true,tier:4,source:'turn_health',scope:this.runtimeHealth.noticeScope(pair,this.store.peer(pair.codex)),
+          factKey:id,consumesNoticeCredit:false,subjectSession});
+        this.store.afterCommit('claude_quota_notice',()=>queueMicrotask(()=>void this.pump()));
+      }
+    });
   }
   private roomNoticeView(peer:Peer){
     const room=this.store.cooperationFor(peer.id);if(!room)return;
@@ -1316,12 +1353,18 @@ export class Broker {
       !(replyNotices??=this.roomServices?.replyDuties.currentNoticeIds(peer.id)??new Set<string>()).has(notice.id);
     const left=(notice:RuntimeNotice)=>notice.kind==='room:member_facts'&&
       !(members??=new Set(this.store.rooms.members(room.id).map(member=>member.id))).has(notice.id.split(':')[1]!);
+    const quotaEnded=(notice:RuntimeNotice)=>{
+      if(notice.kind!=='room:claude_quota')return false;
+      const subject=notice.subjectSession&&this.store.getPeer(notice.subjectSession.id);
+      return !subject||subject.sessionId!==notice.subjectSession!.sessionId||
+        this.store.cooperationFor(subject.id)?.id!==room.id||claudeQuotaNoticeId(this.store,subject)!==notice.id;
+    };
 
     this.deliveryHealth.resolveRetainedWhere(room.id,peer.id,resolvedReply);
     this.deliveryHealth.cancelWhere(room.id,peer.id,notice=>isRoomHealthNotice(notice)&&
-      (notice.scope!==scope||notice.kind==='room:native_user'&&!requests.has(notice.id)||left(notice)));
+      (notice.scope!==scope||notice.kind==='room:native_user'&&!requests.has(notice.id)||left(notice)||quotaEnded(notice)));
     return{room,scope,visible:(notice:RuntimeNotice)=>{
-      if(!isRoomHealthNotice(notice)||notice.scope!==scope||left(notice)||resolvedReply(notice))return false;
+      if(!isRoomHealthNotice(notice)||notice.scope!==scope||left(notice)||resolvedReply(notice)||quotaEnded(notice))return false;
       if(notice.kind!=='room:native_user')return true;
       const request=requests.get(notice.id);
       return !!request&&(!inMod||request.native_form_required===true);
@@ -1476,6 +1519,7 @@ export class Broker {
     const promotionHold=status.room?.kind==='pair'?this.store.rooms.promotionHold(status.room.id):undefined;
     return{...status,room_id:status.room?.id??null,roster_revision:status.room?.revision??0,members,permission_edges,
       lines:members?.filter(member=>member.member_id!==peer.id).map(member=>`nxbridge:${member.address} (${member.host}, ${member.state}${member.enabled?'':', disabled'})`+
+        (member.claude_quota?'; '+member.claude_quota.status_text.en:'')+
         (member.member_id===services?.agy?.memberId&&services.agy.status_text?'; '+services.agy.status_text.en:'')+
         (member.launch_failure?'; '+launchFailureText(member.launch_failure.code)!.en:''))??[],
       questions:status.room?this.store.pendingQuestionsInRoom(status.room.id).filter(q=>q.from===peer.id||q.to===peer.id).map(q=>this.questions.view(peer,q.id)):[],
@@ -1486,6 +1530,7 @@ export class Broker {
     if(!this.enabled(peer.id))return 'disabled';
     if(peer.state==='paused')return 'member_paused';
     if(peer.state==='needsHuman')return 'awaiting_human';
+    if(claudeQuotaDeliveryAt(this.store,peer,now))return 'delivery_held';
     if(this.store.bindings.current(peer.id)?.transitioning)return 'context_changing';
     const endpoint=currentMemberEndpoint(this.store,peer);
     if(!endpoint)return 'route_unverified';
@@ -2430,6 +2475,9 @@ export class Broker {
     const owned=child?.native?.pid===input.endpoint.pid&&child.native.startedAt===input.endpoint.procStart?child:undefined;
     const peer=owned?this.store.adopt(owned.peerId,{...input,endpoint:{...input.endpoint,managedSessionId:input.sessionId}}):await this.takeovers.registration(input)??await this.windowRecovery.register(input,options),binding=this.store.bindings.current(peer.id)??(input.endpoint.daemon?peer.rootBinding:undefined);
     const autoEndpoint=this.store.endpoint(peer.id);if(autoEndpoint)observeClaudeAuto(this.store,peer,autoEndpoint);
+    if(input.host==='claude'&&input.kind!=='subagent'&&input.endpoint.nativeHealth&&
+      peer.sessionId===input.sessionId&&autoEndpoint?.epoch===input.endpoint.epoch)
+      this.observeClaudeQuota(peer,autoEndpoint.nativeHealth);
     if(autoEndpoint)this.deletedSessions.observe(peer,autoEndpoint);
     if(this.store.setting('legacyTakeoverNeedsUser:'+peer.id))this.store.setSetting('legacyTakeoverNeedsUser:'+peer.id,null);
     const lease=this.takeovers.get(peer.id);if(lease?.adopted)await this.memberLifecycle.returnTakeover(peer.id,lease.id);
@@ -2489,6 +2537,7 @@ export class Broker {
     return this.store.transaction(()=>{
     if(nativeHealth&&(!ownEndpoint.nativeHealth||nativeHealth.lastEventAt>ownEndpoint.nativeHealth.lastEventAt)){
       this.store.saveEndpoint({...ownEndpoint,nativeHealth:{...nativeHealth,source:'native-mod'}});this.turnEnds.native(peer,nativeHealth);
+      this.observeClaudeQuota(peer,nativeHealth);
       this.roomServices?.rejectImage(peer,ownEndpoint,nativeHealth);
     }
     this.pairAnomalies.integration(peer,{mod:true,modVersion:ownEndpoint.modVersion,modRevision:receipt.revision});
@@ -2599,7 +2648,8 @@ export class Broker {
     const describePeer=(p:Peer)=>{
       const facts=this.memberFacts(p);if('diagnosticUnavailable'in facts)return{...p,...facts};
       const binding=this.store.bindings.current(p.id),endpoint=this.store.endpoint(p.id),child=p.host==='claude'?claudeChild(this.home,p.id):undefined,budget=endpoint?this.providerRetries.get(endpoint.address):undefined;
-      return{...p,permission_facts:permissionFacts(p,endpoint),...facts,...this.formationStatus(p),...(p.host==='codex'?{nativeHistory:this.store.setting('codexHistoryCompatibility:'+p.id),directDelivery:this.codexDirect.status(p.id)}:{}),...(binding?{context:{sessionId:binding.sessionId,epoch:binding.epoch,transitioning:binding.transitioning,lineage:this.store.bindings.lineage(p.id)}}:{}),...(budget?{retryBudget:budget}:{}),...(child?{backgroundMode:'child',worker:{phase:child.phase,pid:child.worker?.pid,nativePid:child.native?.pid,configHome:child.configHome,...(child.human?{human:child.human}:{}),...(child.error?{error:child.error}:{})},takeoverCommand:`nxbridge open claude --member ${p.id}`+(p.state==='busy'?' --interrupt':'')}:{})};
+      const quota=claudeQuotaStatus(this.store,p);
+      return{...p,permission_facts:permissionFacts(p,endpoint),...facts,...this.formationStatus(p),...(quota?{claude_quota:quota}:{}),...(p.host==='codex'?{nativeHistory:this.store.setting('codexHistoryCompatibility:'+p.id),directDelivery:this.codexDirect.status(p.id)}:{}),...(binding?{context:{sessionId:binding.sessionId,epoch:binding.epoch,transitioning:binding.transitioning,lineage:this.store.bindings.lineage(p.id)}}:{}),...(budget?{retryBudget:budget}:{}),...(child?{backgroundMode:'child',worker:{phase:child.phase,pid:child.worker?.pid,nativePid:child.native?.pid,configHome:child.configHome,...(child.human?{human:child.human}:{}),...(child.error?{error:child.error}:{})},takeoverCommand:`nxbridge open claude --member ${p.id}`+(p.state==='busy'?' --interrupt':'')}:{})};
     };
     const withHealth=(peer:Peer)=>{
       let result:unknown={...peer,state:'unknown',diagnosticUnavailable:true};
@@ -2833,6 +2883,10 @@ export class Broker {
       for(const id of this.store.activeGroupMembers()){
         const peer=this.store.peer(id);
         if(peer.host==='codex'&&this.enabled(id))await this.pumpStage('subagent_results:'+id,()=>this.subagentCompletions.observe(peer,this.codexTranscript(peer)));
+        if(process.platform==='linux'&&peer.host==='claude'&&peer.owner==='nxbridge'&&this.enabled(id))await this.pumpStage('claude_child_quota:'+id,()=>{
+          const child=claudeChild(this.home,id);
+          if(child?.sessionId===peer.sessionId&&(child.phase==='active'||child.phase==='failed'))this.observeClaudeQuota(peer,child.health);
+        });
       }
       if(!this.producersPaused&&this.roomRuntime?.pump)await this.pumpStage('room_delivery',()=>this.roomRuntime!.pump!());
       await this.pumpStage('codex_subscriptions',()=>this.releaseIdleCodexSubscriptions(undefined,undefined,false));
@@ -2920,7 +2974,7 @@ export class Broker {
                 ...fileHintFields(body,target.cwd),senderSnapshot:()=>this.store.peer(sender.id),beforeSubmit:async()=>{
                 const currentTarget=this.store.peer(id),currentSender=this.store.peer(sender.id),pair=this.store.pairFor(id);
                 const allowed=memberEnabled(this.store,currentTarget)&&memberEnabled(this.store,currentSender)&&!this.profiles.blocks(currentTarget)&&this.memberLifecycle.ownedClaudeLaunchReady(currentTarget)&&!this.memberLifecycle.isRestarting(id)&&!this.memberLifecycle.isRetiring(id)&&pair?.id===message.pairId&&!pair.paused&&currentTarget.sessionId===target.sessionId&&currentSender.sessionId===sender.sessionId&&this.store.bindings.current(sender.id)?.epoch===senderBinding&&this.store.bindings.current(id)?.epoch===targetBinding
-                  &&!await this.roomServices?.imageWakePaused(currentTarget,endpoint);
+                  &&!await this.roomServices?.imageWakePaused(currentTarget,endpoint)&&!claudeQuotaDeliveryAt(this.store,currentTarget);
                 if(allowed&&control)delivery.roomHeader=roomHeader(this.store,control.original,control.delivery,undefined,{shortIds:false,omitReplyHint:this.roomServices?.instructions.adopted(this.store.peer(id))===true});
                 return allowed;
               }};
@@ -2966,6 +3020,7 @@ export class Broker {
     if(next&&peer.state!=='paused'&&peer.state!==next){this.store.updatePeer(peer.id,{state:next});if(next==='needsHuman')this.store.event('claude.needsHuman',{peerId:peer.id,tool:child.human?.tool,takeoverCommand:'nxbridge open claude'});}
     if(child.phase==='failed'||workerDead)this.store.deactivate(peer.id);
     const health=this.runtimeHealth.claudeHealth(peer,child);
+    if(child.sessionId===peer.sessionId)this.observeClaudeQuota(peer,child.phase==='failed'?child.health:health);
     if(health?.state==='networkRetrying'||health?.state==='silent'||health?.state==='failed'){
       const key='claudeHealth:'+peer.id,signature=health.turnId+':'+health.state;if(this.store.setting(key)!==signature){this.store.setSetting(key,signature);this.store.event('claude.health',{peerId:peer.id,state:health.state,takeoverCommand:'nxbridge open claude --interrupt',error:health.error??null});}
     }

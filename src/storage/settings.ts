@@ -11,7 +11,7 @@ export const startupRecoveryFamilies=[
 export const memberMapKeys=['windowRecoveryPending','processRetirements','legacyTakeoverMigration:v2'] as const;
 const peerFamilies=[
   ...startupRecoveryFamilies,
-  'agyRoomStatus','checkpoint','claudeAutoFallback','claudeHealth','claudeTurnStart','codexDirect','codexFailedRecovery',
+  'agyRoomStatus','checkpoint','claudeAutoFallback','claudeHealth','claudeQuota','claudeTurnStart','codexDirect','codexFailedRecovery',
   'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence',
   'codexRecycleAt','codexRecycleCandidate','codexRecycleDeliveredTurn','codexRecycleUserLine','codexTranscript',
   'codexWake','communicationTips','communicationTurn','completionWakeBudget','cooperation','cooperationUnpaired',

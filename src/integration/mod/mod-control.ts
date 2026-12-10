@@ -20,6 +20,8 @@ import { preSubmitError } from '../../storage/storage-errors.js';
 import { nativeT3ThreadId } from '../../shared/t3-thread.js';
 import {waitForPartnerQuestion} from '../mcp/question-wait.js';
 import {claudeSendError} from '../mcp/model-error.js';
+import {claudeTranscriptQuota} from '../../hosts/claude/claude-quota-evidence.js';
+import {settleFileRead} from '../../shared/file-observation.js';
 
 
 const OFF_ALLOWED=['switch','status','status-human'];
@@ -98,6 +100,16 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   if(nativeHealth)registration.endpoint.nativeHealth={...nativeHealth,source:'native-mod'};
   const nativeSession=modContextSchema.shape.nativeSession.parse(input.nativeSession);
   if(nativeSession)registration.endpoint.nativeSession=nativeSession;
+  const errorId=input.operation==='state'&&nativeHealth?.state==='failed'&&z.string().uuid().safeParse(input.usage_limit_error_id).data;
+  if(errorId&&nativeHealth&&nativeSession?.transcriptPath){
+    // StopFailure can run before Claude appends its error assistant to the transcript.
+    const file=nativeSession.transcriptPath;
+    try{
+      const limit=await settleFileRead(()=>claudeTranscriptQuota(file,identity.record.sessionId,errorId),
+        value=>value===undefined,performance.now()+1000);
+      if(limit?.resetAt!==undefined)registration.endpoint.nativeHealth!.usageLimitResetAt=limit.resetAt;
+    }catch(error){process.stderr.write('nxbridge Claude 限额记录读取：'+describeError(error)+'\n');}
+  }
   const native={pid:identity.pid,procStart:registration.endpoint.procStart!};
   const binding=modContextSchema.shape.binding.parse(input.binding);
   if(input.operation==='monitor-enqueue')return queueRuntimeNotice(home,identity.record.sessionId,native,z.object({key:z.string(),epoch:z.string()}).parse(binding),z.string().min(1).parse(input.inbox),z.string().min(1).max(128).parse(input.notice_id),z.string().regex(/^[a-f0-9]{16}$/).parse(input.mod_revision),observation||decision?permission:undefined);

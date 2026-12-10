@@ -69,6 +69,30 @@ async function harness(options:{deferPrompts?:boolean;noticeTurnId?:string;notic
 
 const stopEvent=(prompt_id:string,stop_hook_active=false)=>({session_id:'session',prompt_id,stop_hook_active,background_tasks:[],session_crons:[]});
 
+test('Claude 限额 StopFailure 发送当前根轮次错误 UUID，交错完成不能报告成功',async()=>{
+  const h=await harness(),errorId='c9f70d43-554a-4cd5-aa2c-bdb35ef7f562',message='Usage limit reached';
+  await h.run('turn.start',{turnId:'limited'});
+  h.response('messages',[{role:'assistant',uuid:errorId,text:message}]);
+  const event={session_id:'session',error:'rate_limit',transcript_path:'/project/session.jsonl',last_assistant_message:message};
+  await h.run('classic.StopFailure',{...event,agent_id:'child'});
+  assert.equal(h.calls.filter(c=>c.operation==='state').at(-1)?.state,'busy');
+  let forwarded!:()=>void,reported!:()=>void;
+  const downstream=new Promise<void>(resolve=>{forwarded=resolve;}),stateReported=new Promise<void>(resolve=>{reported=resolve;});
+  h.response('state',(input:any)=>{if(input.nativeHealth?.state==='failed')reported();return {};});
+  const failure=h.run('classic.StopFailure',event,async()=>{
+    await h.run('turn.complete',{turnId:'limited',reason:'error',isAborted:false});
+    return downstream;
+  });
+  await stateReported;
+  forwarded();
+  await failure;
+  assert.ok(!h.calls.some(c=>c.operation==='state'&&c.nativeHealth?.state==='ready'));
+  const state=h.calls.filter(c=>c.operation==='state').at(-1);
+  assert.equal(state.nativeHealth.state,'failed');
+  assert.equal(state.usage_limit_error_id,errorId);
+  assert.equal(state.nativeSession.transcriptPath,event.transcript_path);
+});
+
 test('Mod 同轮 Stop 拦截保留忙碌，退款按继续片段的动作判定',async()=>{
   for(const continuation of ['静默','发送','服务端工具']){
     const h=await harness();await h.run('session.start',{});

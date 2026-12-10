@@ -44,6 +44,7 @@ import type {CodexRecycleAcceptance} from '../recovery/codex-recycle.js';
 import type {OwnedCodexRoute} from '../../hosts/codex/codex-owned-routes.js';
 import {codexSocketAlias} from '../../ipc/unix-socket.js';
 import {codexDeliveryHoldText} from '../delivery/codex-delivery-hold-text.js';
+import {claudeQuotaDeliveryAt} from '../delivery/claude-quota.js';
 import type {SessionProfile} from '../../hosts/codex/codex-session-profile.js';
 import {codexRestartPending,exitedRestartProfileSource,pendingCodexRestartSource} from '../../hosts/codex/codex-restart-profile.js';
 import type {RetirementRecord} from '../recovery/retirement-state.js';
@@ -1364,6 +1365,7 @@ export class BrokerLifecycleCoordinator {
     const pending=this.memberRecoveries.get(id);if(pending)return pending;
     if(this.hooks.producersPaused()||(this.hooks.startupRecoveryBlocked??this.hooks.startupBlocked)?.(id))return Promise.resolve(false);
     const peer=this.environment.store.getPeer(id);
+    if(peer&&claudeQuotaDeliveryAt(this.environment.store,peer))return Promise.resolve(false);
 
     if(peer?.host==='codex'&&peer.owner==='nxbridge'&&peer.sessionId&&(peer.pauseReason==='restart_incomplete'||this.hooks.codexHookHold?.(id)==='restart_incomplete'||codexRestartPending(this.environment.home,id,peer.sessionId)))this.restoringMembers.add(id);
     const work=this.pumpStage('member_recovery:'+id,()=>this.recoverPairedPeer(id,hasPending)).finally(()=>{this.restoringMembers.delete(id);if(this.memberRecoveries.get(id)===work)this.memberRecoveries.delete(id);});

@@ -12,6 +12,7 @@ import {roomAddressRank,roomAlias,roomMemberName,type RoomRouteMember} from './p
 import {resolveRoomMessageId} from './message-ids.js';
 import {ambiguousMessageError} from '../../shared/message-ids.js';
 import {observedMemberFacts} from './member-facts.js';
+import {claudeQuotaStatus} from '../delivery/claude-quota.js';
 
 export interface RoomSendRequest {
   actor:Actor;
@@ -206,7 +207,9 @@ export class RoomCoordinator {
       const address=roomAlias(this.store,roomId,current.id);
       const hostEnabled=this.ports.hostEnabled?.(current.host)??true;
       const unavailable=this.ports.unavailableRecommendations?.(current);
+      const quota=claudeQuotaStatus(this.store,current);
       return{member_id:current.id,membership_id:member.id,name:roomMemberName(current),host:current.host,state:current.state,enabled:current.enabled!==false&&hostEnabled,
+        ...(quota?{claude_quota:quota}:{}),
         ...(unavailable?.length?{unavailable_recommendations:unavailable}:{}),
         ...(this.ports.hostEnabled?{host_enabled:hostEnabled}:{}),
         ...(current.launchFailure?{launch_failure:{code:current.launchFailure.code??'launch_failed'}}:{}),

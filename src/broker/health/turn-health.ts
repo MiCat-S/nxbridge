@@ -32,6 +32,7 @@ export interface TurnHealth {
   humanRequests?:NativeHumanRequest[];nativeIssue?:NativeIssue;
   modelRequest?:ModelRequestStatus;
   imageRejection?:ImageAdmissionRejection;
+  usageLimitResetAt?:number;
   progressEvidence?:boolean;
   deliveryTurn?:DeliveryTurnEvidence;
   nativeStartedAt?:number;
