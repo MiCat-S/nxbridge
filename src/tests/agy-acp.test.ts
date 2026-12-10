@@ -500,6 +500,34 @@ function roomFixture(t:TestContext,modes:string[],options:Partial<AgyRoomPorts>=
   return{...f,store,config,adapter,runtime,pair,promote,send,held};
 }
 
+test('T3 最后一个用户窗口结束后归档房间，并由房间轮询关闭托管 Gemini', async t => {
+  const f = roomFixture(t, ['normal']), pair = f.pair('t3'), member = f.promote(pair);
+  f.store.updatePeer(pair.c.id, {t3ThreadId: 't3-room'});
+  f.store.updatePeer(pair.x.id, {owner: 'nxbridge'});
+  const work = f.send(pair.c, pair.pair.id, 'completed-work');
+  f.store.rooms.transition(f.store.rooms.deliveryFor(work.id, pair.x.id)!, 'contextObserved');
+  f.runtime.poll();
+  await until(() => f.runtime.status(member.roomId)?.state === 'ready' &&
+    f.store.rooms.deliveryFor(work.id, member.peerId)?.state === 'contextObserved');
+  const broker = new Broker(f.store, {...f.config, t3AutoUnpair: true},
+    {claude: new FakeAdapter(), codex: new FakeAdapter(), agy: f.adapter} as unknown as Adapters, f.input.cwd);
+  broker.enableRooms();
+  const observer = broker.t3AutoUnpair as unknown as {read: () => Promise<'settled'>};
+  t.mock.method(observer, 'read', async () => 'settled');
+  try {
+    await broker.t3AutoUnpair.sweep();
+    assert.equal(f.store.rooms.room(member.roomId)?.archived, true);
+    f.runtime.poll();
+    await until(() => f.wires[0]!.closed && f.runtime.handoffReady());
+    assert.equal(f.count('session/close'), 1);
+    assert.equal(f.count('session/prompt'), 1);
+    assert.equal(f.store.rooms.message(work.id)?.body, work.body);
+    assert.ok(f.store.endpoint(pair.c.id)?.active);
+  } finally {
+    await broker.stop();
+  }
+});
+
 test('AGY 房间只读取当前 ACP 轮次的进度，不唤醒成员或保存原生内容',async t=>{
   let wakes=0,route:AgyRoute|undefined;
   const f=roomFixture(t,['passive-progress'],{wake:()=>{wakes++;},registered:(open,peer)=>{

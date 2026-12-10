@@ -438,10 +438,17 @@ export class RoomCoordinator {
 
   async roster(change:RoomRosterChange,actor:Actor|undefined,proof:unknown):Promise<Room>{
     await this.ports.authorizeRoster(change,actor,proof);
+    const ids=change.action==='create'?change.peerIds:this.store.rooms.members(change.roomId).map(m=>m.peerId);
+    if(change.action==='join'&&!ids.includes(change.peerId))ids.push(change.peerId);
+    return this.ports.changeRoster(change,ids,()=>this.applyRoster(change,actor));
+  }
+
+  // Internal callers hold the roster change scope and supply their own authorization.
+  applyRoster(change:RoomRosterChange,actor?:Actor):Room{
     const ledger=this.store.rooms,room=change.action==='create'?undefined:ledger.room(change.roomId);
     const ids=change.action==='create'?change.peerIds:ledger.members(change.roomId).map(m=>m.peerId);
     if(change.action==='join'&&!ids.includes(change.peerId))ids.push(change.peerId);
-    return this.ports.changeRoster(change,ids,()=>this.store.transaction(()=>{
+    return this.store.transaction(()=>{
       if(change.action!=='create'&&(!room||room.archived||ledger.room(change.roomId)?.revision!==change.revision))throw membershipChanged();
       if(actor&&room&&this.context(actor).room.id!==room.id)throw membershipChanged();
       const candidates=change.action==='create'?ids:change.action==='join'?[change.peerId]:[];
@@ -468,7 +475,7 @@ export class RoomCoordinator {
         this.ports.rosterChanged?.(next,ids);
       }
       return next;
-    }));
+    });
   }
 
   claim(key:RoomDeliveryKey,epoch:string,attempts:number):RoomDelivery|undefined{

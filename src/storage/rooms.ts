@@ -225,6 +225,12 @@ export class RoomLedger {
       JOIN rooms r ON r.id=d.room_id WHERE d.peer_id=? AND m.left_at IS NULL AND r.archived=0 AND r.paused=0
       AND d.eligibility='ready' AND d.state='accepted' LIMIT 1`).get(peerId);
   }
+  hasUnsettledDeliveries(roomId:string):boolean{
+    return !!statement(this.db,`SELECT 1 FROM message_recipients d
+      JOIN room_members member ON member.id=d.membership_id AND member.left_at IS NULL
+      WHERE d.room_id=? AND d.eligibility<>'cancelled'
+      AND d.state IN ('accepted','sending','runtimeQueued','held','unknown') LIMIT 1`).get(roomId);
+  }
   messageIdsStartingWith(roomId:string,prefix:string,limit=2):string[]{
     return statement(this.db,`SELECT id FROM room_messages WHERE room_id=? AND substr(id,1,length(?))=? ORDER BY accepted_order LIMIT ?`)
       .all(roomId,prefix,prefix,limit).map(row=>row.id as string);
