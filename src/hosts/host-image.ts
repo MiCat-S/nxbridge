@@ -16,7 +16,7 @@ export function isRenamedWindowsHostImage(image:string,host:Host):boolean{
   return name.toLowerCase().startsWith(prefix)&&/^\d+$/.test(name.slice(prefix.length));
 }
 interface DesktopLocation {root:string;version:string;layout:'windows'|'macos'}
-export interface DesktopHostImages {version:string;images:string[];architecture?:string;revision:string}
+export interface DesktopHostImages {version:string;images:string[];original?:string;architecture?:string;revision:string}
 export interface VerifiedHostImage {image:string;version?:string}
 type ImageProbe=(image:string)=>Promise<string>;
 
@@ -102,7 +102,7 @@ export function desktopHostImages(image:string,host:Host):DesktopHostImages|unde
         const original=candidates.findIndex(value=>samePath(value.image,image));
         if(original>0)candidates.unshift(candidates.splice(original,1)[0]!);
         const architectures=new Set(candidates.map(value=>value.architecture)),architecture=architectures.size===1?candidates[0]!.architecture:undefined;
-        return{version:selected,images:candidates.map(value=>value.image),revision:JSON.stringify(candidates.map(value=>[value.image,...value.stamp])),...(architecture?{architecture}:{})};
+        return{version:selected,...(original>=0?{original:candidates[0]!.image}:{}),images:candidates.map(value=>value.image),revision:JSON.stringify(candidates.map(value=>[value.image,...value.stamp])),...(architecture?{architecture}:{})};
       }
     }
   }catch{                                 }
@@ -116,16 +116,17 @@ function desktopProbeFailure(exe:string,cause:unknown):BridgeError{
 
 export async function verifyHostImage(candidates:DesktopHostImages,probe:ImageProbe):Promise<VerifiedHostImage>{
   const ambiguous=()=>new BridgeError('launch_image_ambiguous',`Claude 桌面端 ${candidates.version} 目录下有 ${candidates.images.length} 份程序，但报出的版本或架构不一致，没法判断该用哪一份，所以没有启动。通常是桌面端更新还没收尾：等它完成（必要时完全退出再打开一次 Claude 桌面端），目录变化后会自动重试；也可以在系统终端运行 nxbridge config set hosts.claude.binary <程序完整路径>，指定要用的那一份。`);
-  if(candidates.images.length>1&&!candidates.architecture)throw ambiguous();
+  const images=candidates.original?[candidates.original]:candidates.images;
+  if(images.length>1&&!candidates.architecture)throw ambiguous();
   let version:string|undefined;
-  for(const candidate of candidates.images){
+  for(const candidate of images){
     let output:string;
     try{output=await probe(candidate);}catch(error){throw desktopProbeFailure(candidate,error);}
     const official=/^(\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?)\s+\(Claude Code\)$/.exec(output.trim());
     if(!official||official[1]!==candidates.version)throw ambiguous();
     version=official[1];
   }
-  return{image:candidates.images[0]!,version};
+  return{image:images[0]!,version};
 }
 
 

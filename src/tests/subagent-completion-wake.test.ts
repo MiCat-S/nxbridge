@@ -404,7 +404,7 @@ test('历史已结束而忙闲广播持续没有跟上时仍会提醒，短暂�
 });
 
 test('运行时闸门同时抑制自动提交和系统输入消费，用户正常恢复可领取事实',async t=>{
-  const gates=['pair_pause','interrupt','human','self_disabled','partner_disabled','pending_context','profile','conflict'] as const;
+  const gates=['pair_pause','interrupt','human','self_disabled','partner_disabled','pending_context','conflict'] as const;
   for(const gate of gates)await t.test(gate,async sub=>{
     const f=setup(sub);await f.child();
     if(gate==='pair_pause')f.store.setPaused(true,f.pair.id);
@@ -413,7 +413,6 @@ test('运行时闸门同时抑制自动提交和系统输入消费，用户正�
     if(gate==='self_disabled')f.store.updatePeer(f.x.id,{enabled:false});
     if(gate==='partner_disabled')f.store.updatePeer(f.c.id,{enabled:false});
     if(gate==='pending_context')f.store.saveEndpoint({...f.endpoint(),pendingContext:true});
-    if(gate==='profile')f.broker.profiles.blocks=()=>true;
     if(gate==='conflict')f.store.setSetting('managedSessionConflict:'+f.x.id,{conflict:true});
     if(gate==='self_disabled')await assert.rejects(f.signal(),{code:'member_disabled'});else await f.signal();
     assert.deepEqual(f.counts(),{native:0,queued:0});

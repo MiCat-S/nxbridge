@@ -10,9 +10,6 @@ interface DeliveryHooks {
   enabled(id:string):boolean;
   activationHold(id:string):CodexDeliveryHoldCode|undefined;
   subscribed(peer:Peer,endpoint:Endpoint):boolean;
-  profileHeld(peer:Peer):boolean;
-  profilePending(peer:Peer):boolean;
-  takingOver(id:string):boolean;
   subscriptionHold(id:string):Pick<CodexDeliveryHold,'code'|'reason'>|undefined;
   childRunning(peer:Peer):boolean;
 }
@@ -39,7 +36,6 @@ export class CodexDeliveryGate {
     const hosting=hostingHold(this.store,current);if(hosting)return held(hosting);
     if(!endpoint?.active)return subscription()??held('runtime_unavailable');
     if(endpoint.pendingContext||this.store.bindings.current(peer.id)?.transitioning)return held('context_transition');
-    if(this.hooks.profileHeld(current))return held(this.hooks.profilePending(current)&&this.hooks.takingOver(peer.id)?'profile_pending_takeover':'profile_unverified');
     if(current.owner==='nxbridge'&&endpoint.mode==='app-server'&&!endpoint.daemon&&!this.hooks.subscribed(current,endpoint))
       return subscription()??held('owned_subscription_waiting');
     if(current.state==='needsHuman')return held('pending_user');

@@ -16,7 +16,7 @@
 
 | 需要 | 说明 |
 |---|---|
-| Node.js 24～26 | 需要内置的 `node:sqlite`，运行 `node -v` 确认 |
+| Node.js 24 或更新的版本 | 需要内置的 `node:sqlite`，运行 `node -v` 确认 |
 | Claude Code | 已登录 |
 | Codex CLI | 已登录，至少 0.164.0 |
 | Antigravity CLI | 装好 `agy`，并运行一次 `agy acp --login` 登录（或按 agy 的说明配好 API key、Google Cloud 凭据） |

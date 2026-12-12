@@ -11,13 +11,15 @@ for(const host of ['claude','codex'] as const)test(`${host} 隐式发送等待�
   adapter.probe=async peer=>peer.id===target.id?{state:verdict==='unknown'?'unknown':'blocked',nativeState:verdict==='blocked'?undefined:verdict,
     reasons:['原生窗口探测'],checked_at:Date.now()}:{state:'reachable',reasons:[],checked_at:Date.now()};
   const send=()=>broker.dispatch('send',{actor:{host,sessionId:sender.sessionId!,callId:'first'},message:'自动配对原正文'});
-  await assert.rejects(send(),{code:'inventory_unverified'});
+  const choice=await send() as {status:string;selection_id:string;candidates:unknown[];allowed_actions:string[]};
+  assert.equal(choice.status,'selection_required');assert.deepEqual(choice.candidates,[]);
+  assert.ok(choice.allowed_actions.includes('create'));
   verdict='blocked';
-  await assert.rejects(send(),{code:'inventory_unverified'});
+  assert.deepEqual((await send() as {candidates:unknown[]}).candidates,[]);
   assert.equal(store.peer(target.id).state,'ready');
   assert.deepEqual(store.messages(),[]);assert.deepEqual(store.pairs(),[]);assert.equal(adapter.created.length,0);
   verdict='dead';
-  const result=await send() as {message_id:string};
+  const result=await broker.dispatch('pair.selection.resolve',{actor:{host,sessionId:sender.sessionId!,callId:'first'},selection_id:choice.selection_id}) as {message_id:string};
   assert.ok(result.message_id);assert.notEqual(store.message(result.message_id).to,target.id);
   assert.equal(store.peer(target.id).owner,'user');assert.equal(store.peer(target.id).state,'offline');assert.equal(adapter.attached.length,0);
 });
@@ -30,7 +32,7 @@ test('显式选择时原生传输暂不可用，原候选仍阻止隐式新建',
   codex.probe=async()=>({state:'blocked',reasons:['传输未就绪'],checked_at:Date.now()});
   await assert.rejects(broker.dispatch('pair.selection.commit',{actor,selection_id:draft.selection_id,key:draft.candidates[0]!.key}),{code:'selection_expired'});
   assert.equal(store.peer(x.id).state,'paused');
-  await assert.rejects(dispatch(),{code:'inventory_unverified'});
+  assert.deepEqual((await dispatch() as {candidates:unknown[]}).candidates,[]);
   assert.equal(store.peer(x.id).state,'paused');
   assert.deepEqual(store.pairs(),[]);assert.deepEqual(store.messages(),[]);assert.equal(codex.created.length,0);
 });
@@ -44,25 +46,24 @@ test('旧候选代次在探测期间退出，新端点保留为候选',async t=>
     return{state:'blocked',nativeState:'dead',reasons:['旧代次已退出'],checked_at:Date.now()};
   };
   const dispatch=()=>broker.dispatch('send',{actor,message:'按当前代次选择'});
-  await assert.rejects(dispatch(),{code:'inventory_unverified'});
+  const choice=await dispatch() as {selection_id:string;candidates:unknown[]};
+  assert.deepEqual(choice.candidates,[]);
   assert.equal(store.peer(x.id).state,'ready');
   codex.probe=async()=>({state:'reachable',nativeState:'alive',reasons:[],checked_at:Date.now()});
-  const result=await dispatch() as {status:string;candidates:{member_id:string}[]};
+  const result=await broker.dispatch('pair.selection.resolve',{actor,selection_id:choice.selection_id}) as {status:string;candidates:{member_id:string}[]};
   assert.equal(result.status,'selection_required');
   assert.deepEqual(result.candidates.map(candidate=>candidate.member_id),[x.id]);
   assert.equal(codex.created.length,0);assert.deepEqual(store.messages(),[]);
 });
 
-for(const found of [true,false])test(`归档搭档的原目录待核验时保留隐式发送门槛，恢复访问后处理已核实结果（${found}）`,async t=>{
+for(const found of [true,false,undefined])test(`归档搭档只有核实可恢复时才作为候选（${found}）`,async t=>{
   const {store,broker,c,x,codex}=fixture(t,{implicit:'on-demand'}),actor={host:'claude' as const,sessionId:c.sessionId!,callId:'former'};
   const home=path.join(broker.config.codexHome!,'原会话目录'),endpoint=store.endpoint(x.id)!;
   store.saveEndpoint({...endpoint,configHome:home});
   store.updatePeer(x.id,{owner:'nxbridge',state:'offline'});
   const pair=store.pair(c.id,x.id);store.unpair(pair.id);
   const dispatch=()=>broker.dispatch('send',{actor,message:'按核实结果处理'});
-  await assert.rejects(dispatch(),{code:'inventory_unverified'});
-  assert.deepEqual(store.pairs(),[]);assert.deepEqual(store.messages(),[]);assert.equal(codex.created.length,0);
-  mkdirSync(path.join(home,'sessions'),{recursive:true});
+  if(found!==undefined)mkdirSync(path.join(home,'sessions'),{recursive:true});
   if(found)writeFileSync(path.join(home,'sessions',x.sessionId+'.jsonl'),JSON.stringify({type:'session_meta',payload:{id:x.sessionId}})+'\n');
   const result=await dispatch() as {status?:string;message_id?:string;candidates?:{restore_state?:string;member_id:string}[]};
   if(found){

@@ -10,7 +10,7 @@ import { once } from 'node:events';
 import path from 'node:path';
 import { readOnlyNodeFixture, temporaryDirectory } from './support/temporary.js';
 import { registration } from './support/registration.js';
-import { processIdentity, windowsArguments, codexArguments } from '../process/process.js';
+import { generationFormat, processIdentity, windowsArguments, codexArguments } from '../process/process.js';
 import { assignGatedWindowsJob, parseWindowsProcessSnapshot, readWindowsHookIdentity, readWindowsJobMembers, windowsHelperStatus, windowsHookIdentityHelper, withWindowsIdentityHome, watchWindowsJobNative } from '../process/windows/windows-hook-identity.js';
 import { launchIndependentWindows } from '../process/windows/windows-background.js';
 import { requireIndependentWindows } from './support/windows-job.js';
@@ -220,7 +220,7 @@ test('Windows 包装器提前退出后交接真实宿主句柄，宿主退出会
     assert.equal(await ownedProcessState(identity),'alive','错误声明不能停止有效的容器');
   }
   await declareOwnedNative(root,identity);await declareOwnedNative(ownedProcesses(home).records.find(value=>value.id===root.id)!,identity);
-  assert.deepEqual(ownedProcesses(home).records.find(value=>value.id===root.id)!.native,{pid:identity.pid,startedAt:identity.startedAt});
+  assert.deepEqual(ownedProcesses(home).records.find(value=>value.id===root.id)!.native,{pid:identity.pid,startedAt:identity.startedAt,generationFormat});
   await assert.rejects(watchWindowsJobNative(root.windowsJob!,descendant),{code:'launch_owner_unverified'});
   await watchWindowsJobNative(root.windowsJob!,identity);
   assert.equal(await ownedRecordState(root),'alive');writeFileSync(stop,'退出','utf8');

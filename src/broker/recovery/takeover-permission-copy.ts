@@ -15,8 +15,8 @@ const openCommand=(partner:TakeoverPermissionPartner)=>'nxbridge open '+partner.
 
 
 
-const recheckModel=(view:View,partner:TakeoverPermissionPartner)=>view.recheck_via_open?' auto re-verification used up; msgs to partner stay held until verified. user can run `'+openCommand(partner)+'` in a terminal for one more check (doesnt resend restore; may still fail if session history unreadable or partner unreachable/busy; cause is reported); include this step for user.':'';
-const recheckUser=(view:View,partner:TakeoverPermissionPartner)=>view.recheck_via_open?'。自动核对次数已用完，核对清之前发给它的消息先不送；可以在终端运行 '+openCommand(partner)+' 再核对一次（不会重发改回请求；会话记录读不了、后台还连不上或正忙时，可能仍核对不了，到时会写明原因）':'';
+const recheckModel=(view:View,partner:TakeoverPermissionPartner)=>view.recheck_via_open?' background checks continue. msgs to partner stay held until verified. user can run `'+openCommand(partner)+'` in a terminal for one more check (doesnt resend restore, may still fail if session history unreadable or partner unreachable/busy). include this step for user.':'';
+const recheckUser=(view:View,partner:TakeoverPermissionPartner)=>view.recheck_via_open?'。后台会继续核对，核对清之前发给它的消息先不送。可以在终端运行 '+openCommand(partner)+' 再核对一次（不会重发改回请求。会话记录读不了、后台还连不上或正忙时，可能仍核对不了）':'';
 
 
 const FIELD_TEXT:Record<Field['field'],{model:string;user:string}>={
@@ -81,9 +81,7 @@ const failure=(view:View):{model:string;user:string;known:boolean}=>{
     :{model:'restore submitted but resulting settings dont match original; actual settings unknown -> tell user so, dont claim old or new settings',user:'改回之后核对到的设置和原来的对不上，现在用的是哪套设置还不确定',known:false};
 
   if(code==='restore_attribution_unconfirmed')return{model:'user reopened partner window before restore was verified, so cant tell whether restore took effect; current verified settings: '+(modelActual(view)||'(none reported)'),user:'改回还没核对清你就又打开了窗口，没法确认改回有没有生效；现在核对到的设置是 '+(userActual(view)||'（未报告）'),known:false};
-
-  if(code==='restore_verification_mismatch')return{model:'restore submitted; permissions now read as: '+(modelActual(view)||'(none reported)')+', but other session facts (model/effort/tier/provider/scope/history) also changed, so exact restore cant be confirmed',user:'改回请求已发出，现在核对到的权限是 '+(userActual(view)||'（未报告）')+'，但会话的其它设置（模型、强度、档位或范围）也变了，没法确认是不是原样改回',known:false};
-
+  if(code==='restore_verification_mismatch')return{model:'permissions now read as '+(modelActual(view)||'(none reported)')+', but session scope or history changed, so exact restore cant be confirmed',user:'现在核对到的权限是 '+(userActual(view)||'（未报告）')+'，但会话范围或记录变了，没法确认是不是原样改回',known:false};
   if(code==='restore_unconfirmed')return view.recheck_via_open
     ?{model:'restore submitted but not confirmed (partner unreachable); actual settings unknown -> tell user exactly that, dont claim old or new settings',user:'请求已发出，但一直连不上后台，现在用的是哪套设置还不确定',known:false}
     :{...FAILURE[code]!,known:false};

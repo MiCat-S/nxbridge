@@ -9,15 +9,15 @@ const permissionKinds: readonly string[] = ['allow_once', 'allow_always', 'rejec
 
 export function capabilitiesOf(value: unknown): AgyCapabilities {
   const response = rpcObject(value);
-  if (response?.protocolVersion !== 1) throw new BridgeError('agy_protocol_version', 'AGY 未协商到受支持的 ACP v1。');
-  const agent = rpcObject(response.agentCapabilities);
-  const session = rpcObject(agent?.sessionCapabilities);
-  const version = rpcObject(response.agentInfo)?.version;
+  if ((response?.protocolVersion??response?.protocol_version) !== 1) throw new BridgeError('agy_protocol_version', 'AGY 未协商到受支持的 ACP v1。');
+  const agent = rpcObject(response?.agentCapabilities??response?.agent_capabilities);
+  const session = rpcObject(agent?.sessionCapabilities??agent?.session_capabilities);
+  const version = rpcObject(response?.agentInfo??response?.agent_info)?.version;
   return {
     protocolVersion: 1,
     ...(typeof version === 'string' ? {agentVersion: version} : {}),
-    images: rpcObject(agent?.promptCapabilities)?.image === true,
-    loadSession: agent?.loadSession === true,
+    images: rpcObject(agent?.promptCapabilities??agent?.prompt_capabilities)?.image === true,
+    loadSession: (agent?.loadSession??agent?.load_session) === true,
     resumeSession: rpcObject(session?.resume) !== undefined,
     closeSession: rpcObject(session?.close) !== undefined,
   };
@@ -69,8 +69,27 @@ export interface AgyOption {
   id: string;
   category: 'model' | 'thought_level';
   current: string;
-  values: readonly {id: string; name: string}[];
+  values: readonly {id: string; name: string; inputModalities?: readonly string[]}[];
+  valuesKnown?:false;
   method?:'session/set_model';
+}
+
+export function configOptionsOf(value:unknown):unknown{
+  const response=rpcObject(value);return response?.configOptions??response?.config_options;
+}
+
+
+function modelInput(model: AgyObject) {
+  const values = model.inputModalities ?? model.input_modalities;
+  return Array.isArray(values) && values.length && values.every(item => typeof item === 'string')
+    ? {inputModalities: values as string[]} : {};
+}
+
+export function activeModelInput(options: readonly AgyOption[]): readonly string[] | undefined {
+  const models = options.filter(option => option.category === 'model');
+  if (models.length !== 1) return;
+  const model = models[0]!, matches = model.values.filter(value => value.id === model.current);
+  if (matches.length === 1) return matches[0]!.inputModalities;
 }
 
 export function profileOptions(value: unknown): AgyOption[] | undefined {
@@ -78,34 +97,72 @@ export function profileOptions(value: unknown): AgyOption[] | undefined {
   const result: AgyOption[] = [];
   for (const raw of value) {
     const option = rpcObject(raw);
-    if (option?.type !== 'select' || typeof option.id !== 'string' || typeof option.currentValue !== 'string' || !Array.isArray(option.options)) continue;
+    const current=option?.currentValue??option?.current_value;
+    if (option?.type !== 'select' || typeof option.id !== 'string' || typeof current !== 'string') continue;
     const category = option.category ?? option.id;
     if (category !== 'model' && category !== 'thought_level') continue;
     const values: AgyOption['values'][number][] = [];
-    for (const entry of option.options) {
+    let valuesKnown=Array.isArray(option.options)&&option.options.length>0;
+    for (const entry of Array.isArray(option.options)?option.options:[]) {
       const group = rpcObject(entry);
+      if(Array.isArray(group?.options)&&!group.options.length)valuesKnown=false;
       for (const rawValue of Array.isArray(group?.options) ? group.options : [entry]) {
         const configValue = rpcObject(rawValue);
         if (typeof configValue?.value === 'string' && typeof configValue.name === 'string') {
-          values.push({id: configValue.value, name: configValue.name});
-        }
+          values.push({id: configValue.value, name: configValue.name, ...modelInput(configValue)});
+        }else valuesKnown=false;
       }
     }
-    result.push({id: option.id, category, current: option.currentValue, values});
+    result.push({id: option.id, category, current, values,...(valuesKnown?{}:{valuesKnown:false as const})});
   }
-  return result;
+  return result.length||!value.length?result:undefined;
+}
+
+
+export function knownSessionProfileOptions(value:unknown):boolean{
+  const response=rpcObject(value),config=configOptionsOf(response),models=rpcObject(response?.models);
+  if(Array.isArray(config)){
+    const options=profileOptions(config),relevant=config.filter(raw=>{
+      const option=rpcObject(raw),category=option?.category??option?.id;
+      return category==='model'||category==='thought_level';
+    });
+    return !!options?.length&&relevant.length===options.length&&options.every(option=>option.valuesKnown!==false);
+  }
+  const current=models?.currentModelId??models?.current_model_id,available=models?.availableModels??models?.available_models;
+  return typeof current==='string'&&Array.isArray(available)&&available.length>0&&
+    available.every(raw=>{const model=rpcObject(raw);return typeof (model?.modelId??model?.model_id)==='string'&&typeof model?.name==='string';});
+}
+
+
+export function profileOptionsShape(value:unknown):Record<string,unknown>{
+  const response=rpcObject(value);
+  const keys=(object:AgyObject)=>Object.keys(object).slice(0,32).map(key=>/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key)?key:'<other>');
+  const describe=(raw:unknown,depth=0):unknown=>{
+    if(Array.isArray(raw))return{type:'array',count:raw.length,...(depth<3?{items:raw.slice(0,32).map(item=>describe(item,depth+1))}:{})};
+    const option=rpcObject(raw);if(!option)return{type:raw===null?'null':typeof raw};
+    const fields=keys(option);
+    const labels=Object.fromEntries(['id','category','type'].flatMap(key=>
+      ['model','thought_level','select'].includes(String(option[key]))?[[key,option[key]]]:[]));
+    return{keys:fields,types:Object.fromEntries(fields.map(key=>[key,Array.isArray(option[key])?'array':typeof option[key]])),...labels,
+      ...(depth<3?Object.fromEntries(['options','availableModels','available_models'].filter(key=>Object.hasOwn(option,key)).map(key=>[key,describe(option[key],depth+1)])):{} )};
+  };
+  const models=rpcObject(response?.models);
+  return{fields:keys(response??{}),configOptions:describe(configOptionsOf(response)),...(models?{models:describe(models)}:{})};
 }
 
 
 export function sessionProfileOptions(value:unknown):AgyOption[]{
-  const response=rpcObject(value),options=profileOptions(response?.configOptions)??[];
+  const response=rpcObject(value),options=profileOptions(configOptionsOf(response))??[];
   const models=rpcObject(response?.models);
-  if(!options.some(option=>option.category==='model')&&typeof models?.currentModelId==='string'&&models.currentModelId){
-    const values=Array.isArray(models.availableModels)?models.availableModels.flatMap(raw=>{
+  const current=models?.currentModelId??models?.current_model_id,available=models?.availableModels??models?.available_models;
+  if(!options.some(option=>option.category==='model')&&typeof current==='string'&&current){
+    const values=Array.isArray(available)?available.flatMap(raw=>{
       const model=rpcObject(raw);
-      return typeof model?.modelId==='string'&&typeof model.name==='string'?[{id:model.modelId,name:model.name}]:[];
+      const id=model?.modelId??model?.model_id;
+      return typeof id==='string'&&typeof model?.name==='string'?[{id,name:model.name,...modelInput(model)}]:[];
     }):[];
-    options.push({id:'model',category:'model',current:models.currentModelId,values,method:'session/set_model'});
+    options.push({id:'model',category:'model',current,values,method:'session/set_model',
+      ...(knownSessionProfileOptions({models})?{}:{valuesKnown:false as const})});
   }
   return options;
 }
@@ -135,7 +192,8 @@ function matchesStringFormat(value: string, format: unknown): boolean {
     const validator = new AjvJsonSchemaValidator();
     stringFormats = new Map(['email', 'uri', 'date', 'date-time'].map(name => [name, validator.getValidator({type: 'string', format: name})]));
   }
-  return stringFormats.get(format)?.(value).valid === true;
+
+  return stringFormats.get(format)?.(value).valid ?? true;
 }
 
 function matchesStringEnum(value: string, schema: AgyObject): boolean {

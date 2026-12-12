@@ -3,12 +3,13 @@ import type { Store } from '../storage/store.js';
 import { windowKey } from '../integration/hooks/session-bindings.js';
 import type { Endpoint, Peer, WindowIdentity } from '../types.js';
 
-export interface PendingCodexWindow {window:WindowIdentity;cwd:string;sessionId?:string;bridge:{pid:number;procStart:string};mcpForm?:boolean}
+export interface PendingCodexWindow {window:WindowIdentity;cwd:string;sessionId?:string;bridge:{pid:number;procStart:string};roomCapability?:1;mcpForm?:boolean}
 
 export function registerPendingCodex(store:Store,input:PendingCodexWindow):Peer{
   return store.transaction(()=>{
     const key=windowKey(input.window),bound=store.bindings.get(key),record=store.setting<{peerId:string;confirmed?:boolean}>('pendingCodex:'+key);
-    const observe=(endpoint:Endpoint)=>{if(input.mcpForm!==undefined)store.saveEndpoint({...endpoint,mcpForm:input.mcpForm,bridge:input.bridge,seenAt:Date.now()});};
+    const capabilities={...(input.roomCapability?{roomCapability:input.roomCapability}:{}),...(input.mcpForm===undefined?{}:{mcpForm:input.mcpForm})};
+    const observe=(endpoint:Endpoint)=>{if(input.mcpForm!==undefined||input.roomCapability)store.saveEndpoint({...endpoint,...capabilities,bridge:input.bridge,seenAt:Date.now()});};
     if(bound?.active){
       const endpoint=store.endpoints(bound.peerId).find(value=>value.active&&value.bindingEpoch===bound.epoch&&value.pid===bound.pid&&value.procStart===bound.procStart);
       if(endpoint)observe(endpoint);
@@ -19,7 +20,7 @@ export function registerPendingCodex(store:Store,input:PendingCodexWindow):Peer{
       if(endpoint){observe(endpoint);return peer;}
     }
     const peer:Peer=store.savePeer({id:randomUUID(),host:'codex',sessionId:input.sessionId??null,cwd:input.cwd,name:'Codex',kind:'root',parentId:null,owner:'user',state:'ready',permission:'unknown',updatedAt:Date.now()});
-    const endpoint:Endpoint={peerId:peer.id,epoch:'pending:'+key,mode:'embedded',address:'',pid:input.window.pid,procStart:input.window.procStart,configHome:input.window.configHome,bridge:input.bridge,...(input.mcpForm===undefined?{}:{mcpForm:input.mcpForm}),pendingContext:true,processKind:'foreground',active:true,seenAt:Date.now()};
+    const endpoint:Endpoint={peerId:peer.id,epoch:'pending:'+key,mode:'embedded',address:'',pid:input.window.pid,procStart:input.window.procStart,configHome:input.window.configHome,bridge:input.bridge,...capabilities,pendingContext:true,processKind:'foreground',active:true,seenAt:Date.now()};
     store.saveEndpoint(endpoint);
     store.setSetting('pendingCodex:'+key,{peerId:peer.id,...(input.sessionId?{proposedSessionId:input.sessionId}:{}),confirmed:false});
     store.event('peer.registered',{peerId:peer.id,host:'codex',name:peer.name,pendingContext:true});return peer;

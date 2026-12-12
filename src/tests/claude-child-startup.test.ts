@@ -16,21 +16,55 @@ import {currentLinuxBootId,processRegistryDirectory,recordOwnedProcess,forgetOwn
 import {ownedProcessState} from '../process/process-stop.js';
 import {temporaryDirectory} from './support/temporary.js';
 import {registration} from './support/registration.js';
+import {Broker,type Adapters} from '../broker/coordinator.js';
+import {FakeAdapter} from './support/fake-adapter.js';
+import {lifecycle} from './support/broker-fixture.js';
+import type {Takeovers} from '../broker/recovery/takeover.js';
 
 const linux={skip:process.platform!=='linux'};
 async function setup(t:TestContext){
   const temp=temporaryDirectory(),home=temp.directory,store=new Store(':memory:'),sessionId='00000000-0000-4000-8000-000000000001';
   let server:Awaited<ReturnType<typeof listenBroker>>|undefined,owned:OwnedProcessRecord|undefined;
-  t.after(async()=>{await server?.close();if(owned)forgetOwnedProcess(owned);store.close();await temp.cleanup();});
+  let beforeCleanup:(()=>Promise<void>)|undefined;
+  t.after(async()=>{await beforeCleanup?.();await server?.close();if(owned)forgetOwnedProcess(owned);store.close();await temp.cleanup();});
   await ensureHome(home);const peer={...store.placeholder('claude',home),sessionId},marker=path.join(home,'spawned'),program=path.join(home,'claude.cjs');
   writeFileSync(program,`if(process.argv.includes('--version'))console.log('2.1.328 (Claude Code)');else{require('node:fs').writeFileSync(${JSON.stringify(marker)},'started');process.exitCode=71;}`,'utf8');
   const projects=path.join(home,'projects','fixture');mkdirSync(projects,{recursive:true});writeFileSync(path.join(projects,sessionId+'.jsonl'),JSON.stringify({type:'user',version:'2.1.328',sessionId})+'\n','utf8');
   const config={...DEFAULT_CONFIG,claudeHome:home,claudeCommand:[process.execPath,program]},record:ClaudeChildRecord={version:1,peerId:peer.id,sessionId,cwd:home,address:path.join(home,'run','cc-startup.sock'),phase:'starting',hasSession:true,configHome:home,updatedAt:Date.now()};
-  return{home,peer,config,record,marker,serve:async(current:ClaudeChildRecord)=>{
+  return{home,store,peer,config,record,marker,beforeCleanup:(work:()=>Promise<void>)=>{beforeCleanup=work;},serve:async(current:ClaudeChildRecord)=>{
     const identity=await processIdentity(process.pid);owned=await recordOwnedProcess(home,{role:'claude-worker',identity,peerId:peer.id,sessionId,proof:{kind:'spawn'}});
     server=await listenBroker(home,async()=>current,record.address);
   }};
 }
+
+for(const choice of ['原选择','无选择','空默认','较新明确选择','旧版无租约'] as const)test('实际前台归还后 Claude child 重启消费成员选择和原宿主记录：'+choice,linux,async t=>{
+  const f=await setup(t),broker=new Broker(f.store,f.config,{codex:new FakeAdapter(),claude:new FakeAdapter()} as unknown as Adapters,f.home);
+  f.beforeCleanup(async()=>{await broker.stop();});
+  const original={model:'claude-original',effort:'high'},foreground={pid:2147483647,startedAt:'1'};
+  f.store.adopt(f.peer.id,registration('claude',f.peer.sessionId!,{cwd:f.home,endpoint:{mode:'claude-inbox',address:'child-foreground',epoch:'foreground',pid:foreground.pid,procStart:foreground.startedAt,configHome:f.home}}));
+  const peer=f.store.updatePeer(f.peer.id,{owner:'nxbridge',state:'ready',...original}),other=f.store.register(registration('codex','child-profile-partner')),pair=f.store.pair(peer.id,other.id);
+  if(choice!=='无选择'){broker.profiles.set(peer,original);broker.profiles.applied(peer,original);if(choice==='空默认')broker.profiles.set(peer,{},true);}
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});t.mock.timers.tick(10);
+  const takeovers=(broker as unknown as {takeovers:Takeovers}).takeovers,handoffId='profile-return';
+  const lease=choice==='旧版无租约'?undefined:takeovers.begin(f.store.peer(peer.id),f.store.endpoint(peer.id),handoffId);
+  if(lease)takeovers.claim(peer.id,lease.id,{pid:foreground.pid,procStart:foreground.startedAt});
+  const child:ClaudeChildRecord={...f.record,phase:'user',foreground,handoffId,modelProfile:original,updatedAt:Date.now()};atomicJson(claudeChildFile(f.home,peer.id),child);
+  t.mock.timers.tick(10);
+  const actual={model:'claude-from-foreground',effort:'medium'},observedAt=Date.now();
+  f.store.saveEndpoint({...f.store.endpoint(peer.id)!,nativeProfile:{model:actual.model,effective:actual,runtimeEffort:actual.effort,observedAt}});
+  if(choice==='旧版无租约'){t.mock.timers.tick(1);atomicJson(claudeChildFile(f.home,peer.id),{...child,updatedAt:Date.now()});}
+  const expected=choice==='较新明确选择'?{model:'newer-explicit-claude',effort:'xhigh'}:actual;
+  if(choice==='较新明确选择'){t.mock.timers.tick(10);broker.profiles.set(f.store.peer(peer.id),expected);}
+  if(lease)assert.equal(await lifecycle(broker).returnTakeover(peer.id,lease.id),true);
+  else await (broker as unknown as {syncClaudePair:(value:typeof pair)=>Promise<void>}).syncClaudePair(pair);
+  assert.deepEqual(broker.profiles.requested(f.store.peer(peer.id)),expected);assert.deepEqual(claudeChild(f.home,peer.id)?.modelProfile,expected);
+  assert.equal(claudeChild(f.home,peer.id)?.sessionId,child.sessionId);assert.equal(claudeChild(f.home,peer.id)?.configHome,child.configHome);
+  const stopped=new Error('记录完真实重启参数后停止，不启动原生模型');
+  await assert.rejects(ensureClaudeChild(f.home,f.config,f.store.peer(peer.id),undefined,undefined,()=>{
+    const next=claudeChild(f.home,peer.id)!;assert.deepEqual(next.modelProfile,expected);assert.equal(next.sessionId,child.sessionId);assert.equal(next.configHome,child.configHome);throw stopped;
+  },{modelProfile:broker.profiles.requested(f.store.peer(peer.id))}),error=>error===stopped);
+  assert.equal(existsSync(f.marker),false);
+});
 
 test('同一成员重启使用新控制地址，不接管旧代次遗留的入口',linux,async t=>{
   const f=await setup(t),failure=new Error('尚未创建实际原生进程');

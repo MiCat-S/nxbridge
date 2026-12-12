@@ -16,6 +16,8 @@ const writer = {
 
 const availability = ({label, id}: ImageAsset) => label + ' (' + id + ')';
 const base64Length = (n: number) => 4 * Math.ceil(n / 3);
+export const canInlineImage = (asset: ImageAsset): asset is ImageAsset & {mimeType:'image/png'|'image/jpeg'} =>
+  inlineImageMime(asset.mimeType) && base64Length(asset.byteLength) <= IMAGE_LIMITS.inlineBytes;
 
 
 export async function renderImages(input: ImageRenderInput, snapshots: Pick<ImageSnapshotAccess, 'read' | 'file'>): Promise<ImageRenderResult> {
@@ -37,7 +39,7 @@ export async function renderImages(input: ImageRenderInput, snapshots: Pick<Imag
   };
   if (grant.mode === 'pixels') for (const asset of omitted.values()) {
     if (renderedRefs.length === IMAGE_LIMITS.count) break;
-    if (!inlineImageMime(asset.mimeType) || base64Length(asset.byteLength) > IMAGE_LIMITS.inlineBytes) continue;
+    if (!canInlineImage(asset)) continue;
     const label = wireText(format, availability(asset));
     const remaining = [...omitted.values()].filter(candidate => candidate.id !== asset.id);
     const sizeWithLabel = byteSize(addRemainder([...payload, label], remaining));

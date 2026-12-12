@@ -8,7 +8,6 @@ const versionProbeCommand=(exe:string)=>process.platform==='win32'
 
 export const LAUNCH_VERSION_PROBE_TEXT={
   desktop:(exe:string,detail:string)=>`暂时没能运行 ${exe} 核验版本（${detail}），所以没有启动。一直不行的话，在独立终端${process.platform==='win32'?'（PowerShell）':''}运行 ${versionProbeCommand(exe)}，看能不能正常显示版本号。`,
-  codexNewSession:'这个配置目录下的 Codex 程序暂时都没能核验版本，所以没有新建后台 Codex。可以在独立终端用平时启动 Codex 的命令加 --version 运行一次，看能不能正常显示版本号。',
   unavailable:{zh:'暂时没能核验程序版本。一直不行的话，在独立终端用平时启动它的命令加 --version 运行一次，看能不能正常显示版本号。',
     en:'Program version could not be verified. If it persists, run the usual launch command with --version in an independent terminal to check it works.'},
   retrying:{zh:'暂时没能核验程序版本，nxbridge 会自动重试。一直不行的话，在独立终端用平时启动它的命令加 --version 运行一次，看能不能正常显示版本号。',

@@ -84,7 +84,7 @@ test('房间 Codex 沿用生命周期投递保护，冲突解除后原文只投�
   f.store.updatePeer(f.x.id,{owner:'nxbridge'});
   f.store.saveEndpoint({...f.endpoint(f.x.id),address:loopbackAddress});recordLoopback(f,true);
   Object.assign(f.codex,f.transport);
-  const runtime=brokerRuntime(f),message=f.send(f.c,'held-session');
+  const runtime=brokerRuntime(f),message=f.send(f.c,'held-session'),read=f.send(f.c,'already-read');
   f.store.setSetting('managedSessionConflict:'+f.x.id,{sessionId:f.x.sessionId});
   assert.equal(lifecycle(f.broker).deliveryActivationHold(f.x.id),'session_conflict');
   const conflict=lifecycle(f.broker).recoveryStatus(f.store.peer(f.x.id));
@@ -94,9 +94,12 @@ test('房间 Codex 沿用生命周期投递保护，冲突解除后原文只投�
   runtime.poll();await settle(runtime);
   assert.equal(f.wires.length,0);assert.equal(f.delivery(message.id).attempts,0);
   assert.equal(f.delivery(message.id).state,'accepted');
+  await f.broker.dispatch('messages.read',{actor:{host:'codex',sessionId:f.x.sessionId!,callId:'read-during-hold'},message_ids:[read.id]});
   f.store.setSetting('managedSessionConflict:'+f.x.id,null);
   runtime.nativeReady(f.store.peer(f.x.id),f.endpoint(f.x.id));runtime.poll();await settle(runtime);
   assert.equal(f.wires.length,1);assert.equal(f.delivery(message.id).attempts,1);
+  assert.equal(f.delivery(read.id).attempts,0);assert.equal(f.delivery(read.id).state,'contextObserved');
+  assert.doesNotMatch(JSON.stringify(f.wires),/already-read/);
   assert.equal(f.delivery(message.id).state,'contextObserved');
 });
 
@@ -139,7 +142,7 @@ test('Claude 可证周额度暂停保留新原文与旧回执，到期前也接�
 });
 
 test('Codex 工具边界先取用户转达的 FIFO 前缀，超限原文保留给取件，重复边界不领取新信',t=>{
-  const f=setup(t),boundary={turnId:'busy-turn',toolUseId:'first-tool',carrier:'mcp' as const},current=()=>true;
+  const f=setup(t,{providerPaused:()=>true}),boundary={turnId:'busy-turn',toolUseId:'first-tool',carrier:'mcp' as const},current=()=>true;
   const send=(callId:string,body:string,intent:'operator'|'message'='message')=>f.store.rooms.accept({
     roomId:f.room.id,senderId:f.c.id,expectedRevision:f.store.rooms.room(f.room.id)!.revision,callId,body,intent,
     addressees:[{peerId:f.x.id,replyRequired:false}],
@@ -428,6 +431,7 @@ for(const {label,address,mode,authenticated} of [
   assert.equal(f.codex.woken.length,mode==='app-server'?1:0);
   assert.equal(f.delivery(original.id).state,'accepted');
   assert.equal(f.delivery(original.id).attempts,0);
+  f.broker.providerPauses.ledger.setMember(f.x.id,{kind:'quota',attempts:1,configFingerprint:'fixture',observedAt:Date.now(),resumeAt:Date.now()+60000});
   const picked=runtime.received({host:'codex',sessionId:f.x.sessionId!,callId:'pickup'},f.store.peer(f.x.id));
   assert.ok('messages'in picked&&picked.messages);
   assert.deepEqual(picked.messages.map(message=>message.message_id),[original.id]);

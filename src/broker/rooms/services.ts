@@ -14,6 +14,7 @@ import {runtimeFor} from '../../hosts/managed-runtimes.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 import {RoomImages} from './images.js';
+import {probeReceiver} from './image-probes.js';
 import {codexImageEvidence,observedClaudeImageEvidence,agyImageEvidence} from './image-evidence.js';
 import {AgyRoomRuntime,type AgyUserOrigin} from './agy-runtime.js';
 import {RoomRuntime,type RoomRuntimePorts} from './runtime.js';
@@ -40,8 +41,7 @@ export interface RoomServicePorts extends Omit<RoomRuntimePorts,'renderCodex'> {
   modelSelectionProtected?(peer:Peer):boolean;
   profilePending?(peer:Peer):boolean;
   wakeWork(work:readonly RoomPendingActivity[]):readonly RoomPendingActivity[];
-  prepareProfile?(peer:Peer):Promise<boolean>;
-  profileHeld?(peer:Peer):boolean;
+  prepareProfile?(peer:Peer):Promise<void>;
   authorizeOrigin(message:RoomMessage,actor:Actor):AgyUserOrigin|undefined;
   userRequest(origin:AgyUserOrigin,id:string):void;
   userRequestEnded(origin:AgyUserOrigin,id:string,roomId:string):void;
@@ -79,19 +79,23 @@ export class RoomServices {
     this.replyDuties=new RoomReplyDuties(store,(memberId,id,message)=>ports.replyOwed?.(memberId,id,message));
     this.images=new RoomImages(home,store,{receiverEvidence:async(peer,endpoint,format)=>{
       if(!endpoint)return;
-      if(peer.host==='claude')return observedClaudeImageEvidence(peer,endpoint,format);
+      if(peer.host==='claude'){
+        const observed=observedClaudeImageEvidence(peer,endpoint,format);
+        if(config.claudeCommand?.length)return observed;
+        return probeReceiver(home,observed,endpoint,undefined,process.env,config.claudeBinary);
+      }
       if(peer.host==='agy'){
         const opened=this.agyOpen.get(peer.id),profile=this.agyProfile(peer,endpoint);
         if(!opened||!profile?.model)return;
         return agyImageEvidence(peer,endpoint,format,{sessionId:opened.route.sessionId,runtimeId:opened.route.generation,
-          model:profile.model,imageCapability:opened.capabilities.images,configuredBaseUrl:opened.configuredBaseUrl},true);
+          model:profile.model,inputModalities:profile.inputModalities,imageCapability:opened.capabilities.images,configuredBaseUrl:opened.configuredBaseUrl},true);
       }
       const state=await adapters.codex.imageState(peer,endpoint),native=runtimeFor(home,{peerId:peer.id,endpoint:endpoint.address})?.value;
-      return codexImageEvidence(peer,endpoint,format,{...state,cliVersion:/\b(0\.\d+\.\d+)\b/.exec(native?.version??'')?.[1]},true);
+      const evidence=await codexImageEvidence(peer,endpoint,format,{...state,configHome:native?.configHome??endpoint.configHome??config.codexHome,cliVersion:/\b(\d+\.\d+\.\d+)\b/.exec(native?.version??'')?.[1]},true);
+      return probeReceiver(home,evidence,endpoint,{state,native});
     }});
     if(store.setting<number>(AGY_PROMPT_BATCH_CUTOFF_KEY)===undefined)store.setSetting(AGY_PROMPT_BATCH_CUTOFF_KEY,Date.now());
     this.runtime=new RoomRuntime(store,adapters.claude,{...ports,
-      automaticAllowed:async(peer,endpoint)=>!await this.imageWakePaused(peer,endpoint),
       rulesAdopted:peer=>this.instructions.adopted(peer),
       agyActivePromptIds:peerId=>this.agy.activePromptIds(peerId),
       agyTranscript:(peer,membershipId)=>this.agy.transcriptSource(peer,membershipId),
@@ -105,7 +109,7 @@ export class RoomServices {
       wakeWork:ports.wakeWork,wake:ports.wake,
       prepareWorkNotice:ports.prepareWorkNotice,workNoticeOutcome:ports.noticeOutcome,wakeNotice:ports.wakeNotice,
       pauses:ports.pauses,pauseChanged:ports.pauseChanged,quotaUsage:peer=>readAgyUsage(config,home,peer.cwd),
-      prepareProfile:ports.prepareProfile,profileHeld:ports.profileHeld,
+      prepareProfile:ports.prepareProfile,
       profileSource:ports.profileSource,
       modelObserved:ports.modelObserved,modelSelectionProtected:ports.modelSelectionProtected,
       profilePending:ports.profilePending,
@@ -149,8 +153,8 @@ export class RoomServices {
         if(!packed.rows.length)return;
         return{text:packet(packed.rows),count:packed.rows.length,selected:packed.selected,shortIds:packed.shortIds};
       },
-      registered:(open,peer)=>this.registerAgy(open,peer),
-      rulesSubmitting:(route,rules)=>rules?this.instructions.submitAgy(route,rules):this.instructions.agyReadyWithoutRules(route),
+      registered:(open,peer)=>{const current=this.registerAgy(open,peer);ports.modelObserved?.(current,current.model??undefined);},
+      rulesSubmitting:(route,rules)=>this.instructions.submitAgy(route,rules),
       rulesSettled:(route,rules,observed)=>this.instructions.settleAgy(route,rules,observed),
       completed:route=>{
         const key=this.agyFactsKey(route),pending=this.agyPendingFacts.get(key);
@@ -166,7 +170,7 @@ export class RoomServices {
         const factsRouteKey=this.agyFactsKey(open.route);
         this.agyPendingFacts.delete(factsRouteKey);
         const peer=store.peer(open.route.memberId),endpoint=store.endpoint(peer.id);
-        if(!endpoint||await this.images.wakePaused(peer,endpoint,'agy-acp'))throw new BridgeError('image_scope_paused','该原生线路的图片输入已被模型服务拒绝。');
+        if(!endpoint)throw new BridgeError('room_route_changed','AGY 会话线路已变化。');
         const prepared=this.instructions.prepareAgy(open.route,contextRecovery),recovery=contextRecovery&&ports.recoveryFacts?.(open.route);
         if(contextRecovery&&(!recovery||!prepared))throw new BridgeError('agy_context_recovery_unavailable','暂时无法准备 AGY 的恢复上下文。');
         const prefix=[prepared?.text,recovery].filter(Boolean).join('\n\n');
@@ -227,7 +231,7 @@ export class RoomServices {
     adapters.agy.bindRoomEvents(this.agy.events);
   }
 
-  private registerAgy(open:AgyOpenResult,peer:Peer):void{
+  private registerAgy(open:AgyOpenResult,peer:Peer):Peer{
     const native=this.adapters.agy.ownedProcess(open.route);
     this.store.deactivate(peer.id);
     this.store.saveEndpoint({peerId:peer.id,mode:'agy-acp',address:'agy:'+open.route.generation,epoch:open.route.generation,
@@ -240,7 +244,7 @@ export class RoomServices {
         for(const key of map.keys())if(key.startsWith(prefix)&&key!==currentKey)map.delete(key);
     });
     const profile=this.adapters.agy.modelProfile(peer);
-    this.store.updatePeer(peer.id,{model:profile.model,effort:profile.effort});
+    return this.store.updatePeer(peer.id,{model:profile.model,effort:profile.effort});
   }
 
   private agyRoute(peer:Peer,endpoint:Endpoint){
@@ -337,14 +341,10 @@ export class RoomServices {
     if(health?.state==='failed'&&health.imageRejection)this.images.rejectExposed(peer,endpoint,health.turnId,health.imageRejection);
   }
 
-  imageWakePaused(peer:Peer,endpoint:Endpoint|undefined):Promise<boolean>{
-    return this.images.wakePaused(peer,endpoint,peer.host==='codex'?'codex-function':peer.host==='claude'?'claude-mod':'agy-acp');
-  }
-
   poll():void{this.runtime.poll();this.agy.poll();}
-  drain(paused:boolean):void{this.runtime.drain(paused);this.agy.drain(paused);}
+  drain(paused:boolean):void{this.images.probes.drain(paused);this.runtime.drain(paused);this.agy.drain(paused);}
   handoffReady():boolean{return this.runtime.handoffReady()&&this.agy.handoffReady();}
-  async stop(releaseOwned:boolean):Promise<void>{this.nativeUser.close();await this.agy.stop(releaseOwned);await this.runtime.stop();}
+  async stop(releaseOwned:boolean):Promise<void>{this.images.probes.stop();this.nativeUser.close();await this.agy.stop(releaseOwned);await this.runtime.stop();}
   status(peer:Peer){
     const room=this.store.cooperationFor(peer.id);
     return{images:this.images.status(peer),native_requests:this.nativeUser.status(peer.id),

@@ -5,7 +5,7 @@ import {approvalDuration,claudePermissionClass} from '../../hosts/claude/claude-
 import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagCopy} from '../../hosts/claude/claude-resume.js';
 import {CLAUDE_OLD_MOD_STEP} from './mod-reload.js';
 
-type SourceGeneration=Pick<Endpoint,'epoch'|'bindingEpoch'>&{pid:number;procStart:string};
+type SourceGeneration=Pick<Endpoint,'epoch'|'bindingEpoch'|'generationFormat'>&{pid:number;procStart:string};
 export type ModStopActuator=
   |{kind:'native';launchId:string;handle:string}
   |{kind:'child';launchId:string;worker:{pid:number;startedAt:string}};

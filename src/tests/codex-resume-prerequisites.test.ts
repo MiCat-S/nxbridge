@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { inspect } from 'node:util';
-import { verifyCodexResumePrerequisites } from '../hosts/codex/codex-resume-prerequisites.js';
+import { verifyCodexResumeIdentity, verifyCodexResumePrerequisites } from '../hosts/codex/codex-resume-prerequisites.js';
 import type { HostLaunch } from '../hosts/host-launch.js';
 import type { SessionProfile } from '../hosts/codex/codex-session-profile.js';
 import { temporary } from './support/temporary.js';
@@ -26,6 +26,13 @@ function fixture(t: TestContext) {
 }
 
 const startup = (requirements: unknown) => JSON.stringify({ appServerVersion: '0.170.0', configRequirements: { requirements } });
+
+test('冷恢复直接核验原会话证据，不依赖启动配置探测命令',t=>{
+  const input=fixture(t);
+  assert.deepEqual(verifyCodexResumeIdentity(input),{modelProvider:'original-provider',cwd:input.cwd});
+  delete input.launch.env.CODEX_HOME;
+  assert.throws(()=>verifyCodexResumeIdentity(input),{code:'original_home_changed'});
+});
 
 test('使用所选入口、原会话目录和已保存的提供方发起只读原生核验', async t => {
   const input = fixture(t);

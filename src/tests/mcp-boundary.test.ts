@@ -19,7 +19,7 @@ import {CLAUDE_PARTNER_INSTRUCTIONS,CODEX_MCP_INSTRUCTIONS} from '../integration
 import { temporary } from './support/temporary.js';
 import { assertRegisteredToolSchemas } from './support/tool-schemas.js';
 
-async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'codex';disabled?:boolean;enabled?:boolean;hookReceipt?:boolean;room?:boolean;toolError?:BridgeError;sendResult?:unknown;selectionError?:BridgeError;foreground?:boolean;form?:boolean;questionReceipt?:unknown}={}){
+async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'codex';disabled?:boolean;enabled?:boolean;hookReceipt?:boolean;room?:boolean;pingTimeout?:boolean;toolError?:BridgeError;sendResult?:unknown;selectionError?:BridgeError;foreground?:boolean;form?:boolean;questionReceipt?:unknown}={}){
   const home=temporary(t),before={NXBRIDGE_HOME:process.env.NXBRIDGE_HOME,CODEX_HOME:process.env.CODEX_HOME};
   process.env.NXBRIDGE_HOME=home;process.env.CODEX_HOME=path.join(home,'codex');
   t.after(()=>{for(const [key,value]of Object.entries(before))if(value===undefined)delete process.env[key];else process.env[key]=value;});
@@ -33,6 +33,7 @@ async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'code
     calls.push({method,params});
     if(method==='window.pending'&&typeof params.mcpForm==='boolean')observed();
     if(method==='mcp.register')return{id:'registered-member',kind,enabled:options.enabled??true};
+    if(method==='ping'&&options.pingTimeout&&calls.filter(call=>call.method==='ping').length===1)throw new BridgeError('timeout','暂未响应');
     if(method==='ping'&&options.room)return{capabilities:{room:true,images:true}};
     if(method==='send'){
       if(options.toolError)throw options.toolError;
@@ -57,11 +58,21 @@ for(const form of [false,true])test('MCP 初始化后不等模型调用就上报
   const registrations=f.calls.filter(call=>call.method==='window.pending');
   assert.equal(registrations[0]?.params.mcpForm,undefined,'初始化前不能把未知能力当作不支持');
   assert.equal(registrations.at(-1)?.params.mcpForm,form);
+  assert.equal(registrations.at(-1)?.params.roomCapability,1);
   assert.equal(f.calls.some(call=>call.method==='mcp.register'),false,'不需要模型调用或会话登记才上报能力');
 });
 
 const roomSendArgs={message:'转发截图',to:['王工','nxbridge:agy'],in_reply_to:'74e8ab12',close_topic:true,image_refs:['#1']};
 const roomSendMeta={threadId:'root',sessionId:'root','x-codex-turn-metadata':{turn_id:'native-turn'}};
+test('首次能力查询超时后重新读取，保留收件人且不转发未知工具字段',async t=>{
+  const f=await mcp(t,'root',{room:true,pingTimeout:true});
+  await f.client.callTool({name:'send_message',arguments:{message:'原文',to:'Claude',future:true,actor:{host:'fake'}},_meta:roomSendMeta});
+  const sends=f.calls.filter(call=>call.method==='send');
+  assert.equal(sends.length,1);
+  assert.equal(sends[0]!.params.to,'Claude');
+  assert.equal(sends[0]!.params.actor.host,'codex');
+  assert.equal('future' in sends[0]!.params,false);
+});
 
 test('Codex 显式用户问题通过本连接弹表单，后台回执直接返回且租约不进入模型结果',async t=>{
   const inline_form={lease:'inline-lease',expires_at:Date.now()+60_000,message:'请选择',requested_schema:{type:'object',
@@ -265,13 +276,14 @@ test('Gemini 先列出房间工具，每次调用按实际进程和原生房间�
   assert.equal(asks.length,2);
   assert.equal(asks[0]?.params.to,undefined);
   assert.equal(asks[1]?.params.to,ask.to);
-  assert.notEqual((await invoke('ask',{audience:'user',questions:ask.questions})).isError,true);
+  assert.notEqual((await invoke('ask',{audience:'user',...ask})).isError,true);
   const human=calls.find(call=>call.method==='question.user')?.params;
+  assert.equal(human.to,undefined);
   assert.equal(human.form_supported,false);
   assert.equal(human.version,1);
   assert.equal(calls.some(call=>call.method==='question.user.submit'),false);
-  const escalation={request_id:'request',action:'needs_user',rationale:'需要人处理'};
-  assert.notEqual((await invoke('answer_question',escalation)).isError,true);
+  const escalation={request_id:'request',action:'needs_user',answers:{}};
+  assert.notEqual((await invoke('answer_question',{...escalation,metadata:'扩展'})).isError,true);
   assert.deepEqual(calls.filter(call=>call.method==='question.answer').at(-1)?.params,{actor:identity.actor,input:escalation});
   const answer={request_id:'request',answers:{q:{answers:['已完成']}},rationale:'已核对运行结果'};
   assert.notEqual((await invoke('answer_question',answer)).isError,true);
@@ -374,6 +386,7 @@ test('隐藏 hook 不出现在模型清单，输出写出后才确认回执且�
   assert.notEqual(result.isError,true);assert.equal(JSON.parse(result.content[0]!.text).hookSpecificOutput.additionalContext,'隐藏 hook 输出');
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(calls.map(call=>call.method),['hook.client.mcp','hook.client.ack']);
+  assert.equal(calls[0]!.params.room_capability,1);
 });
 
 test('各宿主实际 MCP 工具清单声明完整类型，只有 Claude 备用 MCP 的两项搭档工具都支持档位',async t=>{

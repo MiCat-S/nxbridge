@@ -218,7 +218,9 @@ test('Mod HTTP 能力隔离窗口与上下文，只接受本机 bearer 读取信
   assert.equal((await send(first,input)).status,200,'信号读取可以重复，不消费通知');
   const forged=request(first,'status');forged.headers.Authorization='Bearer '+'0'.repeat(64);
   const denied=await send(first,forged);assert.equal(denied.status,401);assert.deepEqual(await denied.json(),{error:'mod_read_unavailable'});
-  for(const change of [{operation:'send'},{sessionId:'another-window'}])assert.equal((await send(first,request(first,'status',change))).status,401);
+  assert.equal((await send(first,request(first,'status',{operation:'send'}))).status,401);
+  const extended=await send(first,request(first,'status',{sessionId:'another-window',actor:b.actor,nativeHealth:{state:'bad'}}));
+  assert.deepEqual(await extended.json(),{sessionId:a.actor.sessionId,operation:'status',notices:[]});
   for(const change of [{headers:{...input.headers,Origin:'http://localhost'}},{headers:{...input.headers,Authorization:''}},{headers:{...input.headers,'Content-Type':'text/plain'}},{method:'OPTIONS'}]){
     const browser=await fetch(first.url,{method:'POST',...input,...change});assert.equal(browser.status,401);assert.equal(browser.headers.has('access-control-allow-origin'),false);
   }
@@ -229,7 +231,7 @@ test('Mod HTTP 能力隔离窗口与上下文，只接受本机 bearer 读取信
   assert.equal((await send(replacement,request(replacement,'status'))).status,200,'已签发信号读取不重读会话文件');
   assert.throws(()=>bindModReadReceipt(home,a.credential,a.actor.sessionId,a.actor.binding),{code:'mod_read_unavailable'});
   server.revoke(a.actor.binding);assert.equal((await send(replacement,request(replacement,'status'))).status,401);
-  assert.deepEqual(calls,['status','monitor','status','monitor','status']);
+  assert.deepEqual(calls,['status','monitor','status','status','monitor','status']);
 });
 
 test('Mod 原生读取保留慢请求槽位：同类读取共用在途结果，不同类独立，迟到上下文围栏放弃通道',async t=>{
@@ -413,7 +415,7 @@ test('Mod 缺失原生接口或收到无效响应时回退，不改写业务上�
 
 test('Mod 响应按 UTF-8 字节限额，边界可读且超限后安静回退',async()=>{
   const native=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-read.js')).href);
-  const limit=32*1024,overhead=Buffer.byteLength(JSON.stringify({text:''})),budget=limit-overhead;
+  const limit=256*1024,overhead=Buffer.byteLength(JSON.stringify({text:''})),budget=limit-overhead;
   const boundary='中'.repeat(Math.floor(budget/3))+'x'.repeat(budget%3);
   for(const [value,accepted]of [[boundary,true],['x'.repeat(budget+1),false],[boundary+'中',false]] as const){
     const text=JSON.stringify({text:value}),context={sessionId:'original',binding:{key:'window',epoch:'epoch'}};

@@ -18,8 +18,8 @@ test('Node 记录失效后从持久基线选择兼容版本，拒绝无兼容版
   assert.equal(resolveNodeRuntime(process.execPath,{PATH:''}),process.execPath);
   assert.ok(sameDirectory(resolveNodeRuntime(missing,{PATH:path.dirname(process.execPath)}),process.execPath));
   assert.throws(()=>resolveNodeRuntime(missing,{PATH:''}),{code:'node_missing'});
-  for(const version of ['v24.14.0','25.0.0','v26.1.0'])assert.equal(supportedNode(version),true);
-  for(const version of ['v23.9.0','v27.0.0','nonsense'])assert.equal(supportedNode(version),false);
+  for(const version of ['v24.14.0','25.0.0','v26.1.0','v27.0.0','30.1.0'])assert.equal(supportedNode(version),true);
+  for(const version of ['v23.9.0','v2.7.0','nonsense'])assert.equal(supportedNode(version),false);
 });
 
 test('稳定入口在旧 Node 被移除后复用当前兼容 Node，完整保留 argv 与退出码',async t=>{
@@ -31,7 +31,7 @@ test('稳定入口在旧 Node 被移除后复用当前兼容 Node，完整保留
 test('Windows 持久 PATH 回退不使用受污染的调用方 PATH，包装器与命令仍可启动', {skip:process.platform!=='win32'},async t=>{
   const directory=temporary(t),missing=path.join(directory,'old-node.exe'),entry=path.join(directory,'entry.cjs'),bin=path.join(directory,'bin');mkdirSync(bin);
   try{resolveNodeRuntime(missing,persistentEnvironment());}
-  catch(error){if((error as {code?:string}).code==='node_missing'){t.skip('运行环境的持久 PATH 没有 Node.js 24～26，无法执行持久安装回退验收');return;}throw error;}
+  catch(error){if((error as {code?:string}).code==='node_missing'){t.skip('运行环境的持久 PATH 没有 Node.js 24 或更高版本，无法执行持久安装回退验收');return;}throw error;}
   writeFileSync(entry,"console.log(JSON.stringify(process.argv.slice(2)));",'utf8');
   const env={...process.env,PATH:directory};
   const discovered=(await execute(windowsPowerShell(),['-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',encodedNodeDiscovery()],{env,windowsHide:true})).stdout.trim();

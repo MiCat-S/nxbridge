@@ -184,6 +184,8 @@ test('Darwin 的 PID 范围诊断迟于原预算时仍保留超时',async t=>{
 test('停止保护拒绝当前祖先和未知负证明；完整断链与严格较新代次仍可正常回收',()=>{
   verifyStopAncestry({pid:99,startedAt:'100'},verified);
   assert.throws(()=>verifyStopAncestry({pid:20,startedAt:'200'},verified),{code:'process_is_caller'});
+  assert.throws(()=>verifyStopAncestry({pid:20,startedAt:'Mon Jan 1 00:00:00 2001'},
+    {...verified,ancestors:[{...verified.ancestors[0]!,pid:20,startedAt:'Mon Jan  1 00:00:00 2001'}]}),{code:'process_is_caller'});
   const partial={...verified,complete:false,reason:'access'};
   for(const startedAt of ['100','200'])assert.throws(()=>verifyStopAncestry({pid:99,startedAt},partial),{code:'process_identity_unknown'});
   verifyStopAncestry({pid:99,startedAt:'201'},partial);

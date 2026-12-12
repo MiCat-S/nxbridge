@@ -89,7 +89,8 @@ test('显式 purge 只删除已无关联进程记录的恢复回执观察',async
   assert.deepEqual(nativeOwnership(home,peerId,{includePreviousBoot:true}),binding);
   assert.equal(await ownedRecordState(record),'alive');
   forgetOwnedProcess(record);
-  assert.match((await pruneProcessOwnership(home)).notes.join(' '),/恢复回执观察记录/);
+  const normal=await pruneProcessOwnership(home);
+  assert.equal(normal.pending,false);assert.match(normal.notes.join(' '),/恢复回执观察记录/);
   assert.deepEqual(nativeOwnership(home,peerId,{includePreviousBoot:true}),binding);
   const purged=await pruneProcessOwnership(home,true);
   assert.equal(purged.removed,true);assert.deepEqual(purged.notes,[]);
@@ -212,4 +213,17 @@ test('显式退役异步核验期间出现用户绑定、新进程或新运行�
       else assert.ok(managedRuntimes(home).some(value=>value.value.peerId===peerId));
     }finally{forgetOwnedProcess(record);if(change==='binding')forgetNativeOwnership(nativeOwnership(home,peerId)!);if(change==='process')forgetOwnedProcess(added);for(const runtime of managedRuntimes(home).filter(value=>value.value.peerId===peerId))removeManagedRuntime(runtime);}
   }
+});
+
+for(const phase of ['failed','intent'] as const)test('清理无对应进程的 Claude 启动记录：'+phase,{skip:phase==='intent'&&process.platform!=='linux'},async t=>{
+  const temp=temporaryDirectory(),home=temp.directory,peerId=randomUUID();
+  t.after(temp.cleanup);
+  const binding:NativeOwnership={version:1,id:randomUUID(),home,peerId,configHome:home,phase,createdAt:Date.now(),bootId:currentLinuxBootId()};
+  saveNativeOwnership(binding);
+  if(phase==='intent'){
+    assert.equal((await pruneProcessOwnership(home)).pending,true);
+    saveNativeOwnership({...binding,bootId:randomUUID()});
+  }
+  assert.equal((await pruneProcessOwnership(home)).pending,false);
+  assert.equal(nativeOwnership(home,peerId,{includePreviousBoot:true}),undefined);
 });

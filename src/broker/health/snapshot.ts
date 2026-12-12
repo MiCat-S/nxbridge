@@ -14,9 +14,7 @@ import { assertSqliteTransaction, requireSqliteTransaction, rollbackSqlite, stat
 import {expectedReplyRows,deliveryIssueRows} from '../delivery/delivery-facts.js';
 import {type DeliveryCounts,emptyDeliveryCounts,type HealthStorage,noticeScope,roomNoticeScope,type RuntimeNotice} from './contracts.js';
 import {DeliveryHealth} from './delivery.js';
-import {observedClaudeImageEvidence} from '../rooms/image-evidence.js';
-import {imagePauseKey,imageRejections,imageWakePaused,type ImageReceiverPauses} from '../rooms/image-pauses.js';
-export interface HealthSnapshot {pair:Pair;sender:Peer;partner:Peer;senderEndpoint?:Endpoint;endpoint?:Endpoint;scope:string;binding?:Actor['binding'];loss?:PairLoss;change?:PairChange;imageWakePaused?:boolean}
+export interface HealthSnapshot {pair:Pair;sender:Peer;partner:Peer;senderEndpoint?:Endpoint;endpoint?:Endpoint;scope:string;binding?:Actor['binding'];loss?:PairLoss;change?:PairChange}
 export interface RoomHealthSnapshot {roomId:string;membershipId:string;sender:Peer;senderEndpoint:Endpoint;scope:string;binding:NonNullable<Actor['binding']>}
 interface HealthDeliverySnapshot extends HealthSnapshot {counts:DeliveryCounts;dependencySince?:number}
 function assertSnapshotSession(value:Pick<HealthSnapshot,'sender'|'senderEndpoint'>):void{
@@ -108,17 +106,9 @@ function readSnapshot<T>(home:string,read:(db:DatabaseSync)=>T):T|undefined{
     return value;
   }catch(error){throw storageError(error,'health.read');}finally{rollbackSqlite(db);db.close();}
 }
-export function readHealthSnapshot(home:string,host:Host,sessionId:string,contextKey?:string,native?:{pid:number;procStart:string},checkImageWake=false):HealthSnapshot|undefined{
+export function readHealthSnapshot(home:string,host:Host,sessionId:string,contextKey?:string,native?:{pid:number;procStart:string}):HealthSnapshot|undefined{
   return readSnapshot(home,db=>{
     const sender=snapshotSender(db,host,sessionId,native),value=sender&&snapshot(db,sender,sessionId,contextKey);
-    if(checkImageWake&&value?.senderEndpoint&&host==='claude'){
-      const evidence=observedClaudeImageEvidence(value.sender,value.senderEndpoint,'claude-mod');
-      if(evidence){
-        const row=statement(db,'SELECT value FROM settings WHERE key=?').get(imagePauseKey(value.sender));
-        const pauses=row?JSON.parse(row.value as string) as ImageReceiverPauses:undefined;
-        if(imageWakePaused(imageRejections(value.sender,pauses),evidence))value.imageWakePaused=true;
-      }
-    }
     return value;
   });
 }

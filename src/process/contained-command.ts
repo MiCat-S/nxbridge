@@ -103,7 +103,7 @@ export async function closeContainedCommand(child:ChildProcess,grace=1000+CONTAI
   });
 }
 
-export async function executeContainedCommand(command:string,args:string[],options:{cwd?:string;env?:NodeJS.ProcessEnv;home?:string;timeout:number;deadline?:number;maxBuffer:number;beforeSpawn?:()=>void|Promise<void>;onSpawn?:()=>void}):Promise<{stdout:string;stderr:string}>{
+export async function executeContainedCommand(command:string,args:string[],options:{input?:string;signal?:AbortSignal;cwd?:string;env?:NodeJS.ProcessEnv;home?:string;timeout:number;deadline?:number;maxBuffer:number;beforeSpawn?:()=>void|Promise<void>;onSpawn?:()=>void}):Promise<{stdout:string;stderr:string}>{
   let child:ChildProcess;
   try{child=await spawnContainedCommand(command,args,{cwd:options.cwd,env:options.env,home:options.home,beforeSpawn:options.beforeSpawn,deadline:options.deadline,stdio:['pipe','pipe','pipe']});}catch(error){throw Object.assign(Error('控制进程容器准备失败'),{ownershipError:error});}
   let stdout=Buffer.alloc(0),stderr=Buffer.alloc(0),failure:Error|undefined,killed=false;
@@ -112,7 +112,7 @@ export async function executeContainedCommand(command:string,args:string[],optio
     if(previous.length+chunk.length>options.maxBuffer){failure=Object.assign(Error(kind+' maxBuffer exceeded'),{code:'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'});child.kill();killed=true;}
     const value=Buffer.concat([previous,chunk.subarray(0,Math.max(0,options.maxBuffer-previous.length))]);if(kind==='stdout')stdout=value;else stderr=value;
   };
-  child.stdout!.on('data',chunk=>collect('stdout',chunk));child.stderr!.on('data',chunk=>collect('stderr',chunk));child.stdin!.on('error',()=>{});child.stdin!.end();
+  child.stdout!.on('data',chunk=>collect('stdout',chunk));child.stderr!.on('data',chunk=>collect('stderr',chunk));child.stdin!.on('error',()=>{});child.stdin!.end(options.input);
   child.once('command-spawn',()=>options.onSpawn?.());
   const ended=new Promise<{stdout:string;stderr:string}>((resolve,reject)=>{
     child.once('error',error=>{failure=error;});
@@ -127,5 +127,7 @@ export async function executeContainedCommand(command:string,args:string[],optio
   void ended.catch(()=>{});
   const timeout=options.deadline===undefined?options.timeout:Math.max(1,Math.min(options.timeout,Math.floor(options.deadline-performance.now())));
   const timer=setTimeout(()=>{killed=true;failure??=Object.assign(Error('控制命令超时'),{code:'ETIMEDOUT'});child.kill();},timeout);
-  try{return await ended;}finally{clearTimeout(timer);}
+  const abort=()=>{killed=true;failure??=Error('控制命令已取消');child.kill();};
+  if(options.signal?.aborted)abort();else options.signal?.addEventListener('abort',abort,{once:true});
+  try{return await ended;}finally{clearTimeout(timer);options.signal?.removeEventListener('abort',abort);}
 }

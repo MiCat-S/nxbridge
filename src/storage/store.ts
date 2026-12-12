@@ -389,13 +389,13 @@ export class Store {
     }
     if(binding?.active&&input.boundaryStartedAt!==undefined&&!this.bindings.acceptsBoundary(binding,input.sessionId,input.boundaryStartedAt,input.contextStart))throw new BridgeError('stale_context','原生回调开始后对话已经切换，未更新新上下文。');
     let previous=adoptId?this.peer(adoptId):binding?.active?this.peer(binding.peerId):undefined;
-    let pendingMcpForm:boolean|undefined;
+    let pendingCapabilities:Pick<Endpoint,'mcpForm'|'roomCapability'>|undefined;
     const pending=window?this.setting<{peerId:string;proposedSessionId?:string}>('pendingCodex:'+windowKey(window)):undefined;
     if(pending&&input.host==='codex'){
       const candidate=this.peer(pending.peerId);
       const pendingEndpoint=this.endpoints(candidate.id).find(e=>e.active&&e.pendingContext&&e.pid===window!.pid&&e.procStart===window!.procStart);
       if(pendingEndpoint){
-        pendingMcpForm=pendingEndpoint.mcpForm;
+        pendingCapabilities=pendingEndpoint;
         if(pending.proposedSessionId&&pending.proposedSessionId!==input.sessionId){
           const pair=this.pairFor(candidate.id);if(pair){for(const m of this.pending(candidate.id))this.transition(m.id,'held','启动参数中的对话与原生实际对话不同，原配对已解除，消息保留待人工选择。');this.unpair(pair.id,{reason:'identity_mismatch',actor:'native registration'});}
         }
@@ -505,7 +505,10 @@ export class Store {
       endpoint.roomCapability=input.endpoint.roomCapability??oldEndpoint?.roomCapability;
       endpoint.imageReceiver=input.endpoint.imageReceiver??oldEndpoint?.imageReceiver;
     }
-    if(input.endpoint.mcpForm===undefined&&pendingMcpForm!==undefined)endpoint.mcpForm=pendingMcpForm;
+    if(pendingCapabilities){
+      endpoint.mcpForm??=pendingCapabilities.mcpForm;
+      endpoint.roomCapability??=pendingCapabilities.roomCapability;
+    }
 
 
     if(endpoint.daemon&&sameNative&&oldEndpoint?.bindingEpoch===current?.epoch)endpoint.daemon={...oldEndpoint.daemon,...endpoint.daemon};

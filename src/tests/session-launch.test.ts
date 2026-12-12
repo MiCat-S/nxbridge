@@ -17,6 +17,9 @@ test('新后台按当前实际版本比较同 home 入口，跨 home 不借环�
   const other=path.join(home,'other-home');mkdirSync(other);saveUserProfile(home,record(other,'other','codex-cli 99.0.0','other',0));
   const checked:string[]=[],probe=async(launch:any)=>{checked.push(launch.executable.command);return launch.executable.command===app.exe?'codex-cli 0.167.0-alpha.3':'codex-cli 0.167.2';},options={home,cwd:home};
   let chosen=await selectNewSessionLaunch('codex',DEFAULT_CONFIG,options,probe);assert.equal(chosen.executable.command,brew.exe);assert.equal(checked.length,2);assert.equal(chosen.configHome,home);assert.match(chosen.selectionReason!,/重新核验.*0.167.2/);
+  const fallback=await selectNewSessionLaunch('codex',DEFAULT_CONFIG,options,async()=>{throw Error('入口没有版本信息');});
+  assert.equal(fallback.configHome,home);assert.equal(fallback.executable.command,app.exe);
+  assert.match(fallback.notes.join(' '),/没有返回可比较的版本/);
   setPreferredProfiles(home,{codex:app.sourceSession});checked.length=0;
   chosen=await selectNewSessionLaunch('codex',DEFAULT_CONFIG,options,probe);assert.equal(chosen.executable.command,app.exe);assert.equal(checked.length,0);assert.match(chosen.selectionReason!,/明确选择/);
   chosen=await selectNewSessionLaunch('codex',{...DEFAULT_CONFIG,codexBinary:app.exe},options,probe);assert.equal(chosen.executable.command,app.exe);assert.match(chosen.selectionReason!,/显式固定/);
@@ -129,7 +132,7 @@ test('实际接续越过已退出的后台和失败预约，重复预检仍沿�
   t.after(()=>adapter.close());
   const old={executable:path.join(home,'old'),profileId:'old-template',profileSource:{sessionId:'old-window',kind:'captured'}} as const;
   const ready:ManagedRuntime={id:randomUUID(),peerId,sessionId,owner:managedMarker(home),kind:'owned',state:'ready',dedicated:true,
-    endpoint:'unix://'+path.join(home,'previous.sock'),createdAt:1,pid:process.pid,procStart:'exited-generation',
+    endpoint:'unix://'+path.join(home,'previous.sock'),createdAt:1,pid:2147483647,procStart:'1',
     configHome:home,executable:path.join(home,'current'),profileId:'current-template',profileSource:{sessionId:'current-window',kind:'captured'}};
   const previousFile=runtimeFile(home,ready.id);
   mkdirSync(path.dirname(previousFile),{recursive:true});
@@ -152,7 +155,7 @@ test('已确认退出的失败预约保留尚待核验的原生创建证据',asy
   const home=temporary(t),adapter=new CodexAdapter(DEFAULT_CONFIG,home),peerId='peer',sessionId='managed-session';
   t.after(()=>adapter.close());
   const reservation:ManagedRuntime={id:randomUUID(),peerId,sessionId,owner:managedMarker(home),kind:'owned',state:'failed',
-    endpoint:'unix://'+path.join(home,'reservation.sock'),createdAt:1,pid:process.pid,procStart:'exited-generation',configHome:home,
+    endpoint:'unix://'+path.join(home,'reservation.sock'),createdAt:1,pid:2147483647,procStart:'1',configHome:home,
     unregisteredCreation:{attempt:randomUUID(),cwd:home}};
   saveManagedRuntime(home,reservation);
   t.mock.method(adapter as any,'prepareRuntimeLaunch',async()=>{throw new BridgeError('fixture_preflight','在测试里停止实际进程启动');});
@@ -202,6 +205,8 @@ test('精确回收接受同来源换号或旧托管换号，拒绝其他窗口�
   const launch={configHome:home,executable:original.exe,method:'profile',version:'0.167.1',profileId:original.id,profileSource:launchProfileSource(original)};
   const proof={sourceId:'runtime',sessionId:peer.sessionId!,file:'rollout',settingsKey:'key',launch};
   assert.ok((await recycle.prepareLaunch(proof)).runtimeId);
+  assert.ok((await recycle.prepareLaunch({...proof,launch:{...launch,version:'0.166.0'}})).runtimeId,'同源自动升级后仍可准备回收');
+  for(const version of ['0.168.0','0.164.0'])await assert.rejects(recycle.prepareLaunch({...proof,launch:{...launch,version}}),{code:'profile_version_unsupported'});
   profile={...profile,sourceSession:'different-user-window'};
   await assert.rejects(recycle.prepareLaunch(proof),{code:'launch_provenance_missing'});
   profile={...profile,kind:'managed',sourceSession:peer.sessionId!};

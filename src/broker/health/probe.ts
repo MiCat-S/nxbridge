@@ -41,14 +41,14 @@ export async function probePeerRuntime(peer:Peer,endpoint:Endpoint|undefined,hom
   }
   if(!peer.sessionId)return{state:peer.launchFailure||['needsHuman','offline'].includes(peer.state)?'blocked':'starting',reasons:[peer.launchFailure?'搭档启动失败：'+peer.launchFailure.message:peer.state==='needsHuman'?'partner startup waits for user input/approval in its own window':'partner session not yet created'],checked_at:now};
   if(!endpoint)return{state:'blocked',reasons:['no registered delivery endpoint'],checked_at:now};
-  const identities:{label:string;pid:number;procStart:string}[]=[];
+  const identities:{label:string;pid:number;procStart:string;generationFormat?:ManagedRuntime['generationFormat']}[]=[];
   let ownedRuntime:ManagedRuntime|undefined;
-  const native=endpoint.native??(endpoint.pid?{pid:endpoint.pid,procStart:endpoint.procStart??''}:undefined);
+  const native=endpoint.native??(endpoint.pid?{pid:endpoint.pid,procStart:endpoint.procStart??'',generationFormat:endpoint.generationFormat}:undefined);
   if(native)identities.push({label:'native host',...native});
   if(endpoint.mode==='embedded'&&!endpoint.daemon&&endpoint.bridge)identities.push({label:'MCP bridge',...endpoint.bridge});
 
   if(home&&peer.host==='codex'){
-    try{ownedRuntime=runtimeFor(home,{endpoint:endpoint.address})?.value;if(ownedRuntime?.pid)identities.push({label:'owned App Server',pid:ownedRuntime.pid,procStart:ownedRuntime.procStart??''});}catch{unknown.push('owned runtime evidence unreadable');}
+    try{ownedRuntime=runtimeFor(home,{endpoint:endpoint.address})?.value;if(ownedRuntime?.pid)identities.push({label:'owned App Server',pid:ownedRuntime.pid,procStart:ownedRuntime.procStart??'',generationFormat:ownedRuntime.generationFormat});}catch{unknown.push('owned runtime evidence unreadable');}
   }
   if(home&&peer.owner==='nxbridge'&&peer.host==='claude'){
     const id=createHash('sha256').update(peer.id).digest('hex').slice(0,16);

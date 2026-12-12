@@ -14,7 +14,7 @@ import {minimalDisambiguatingPrefixes} from '../../shared/message-ids.js';
 import {roomAlias} from '../rooms/presentation.js';
 
 export { CODEX_DEVELOPER_ANCHOR, codexSessionAnchor } from '../../integration/hooks/hook-output.js';
-export const checkpointSchema=z.object({action:z.enum(['set','get','clear']),path:z.string().min(1).max(1024).optional()}).strict();
+export const checkpointSchema=z.object({action:z.enum(['set','get','clear']),path:z.string().min(1).max(1024).optional()});
 export const CHECKPOINT_TOOL={name:'checkpoint',description:"path of this window's CURRENT task-state file (your own notes; absolute, outside repo): set/get/clear. nxbridge shows the path in recovery facts after compaction; stores path only, never reads the file",inputSchema:{type:'object' as const,properties:{action:{type:'string',enum:['set','get','clear']},path:{type:'string'}},required:['action'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}};
 interface Checkpoint {revision:number;path?:string;pairId:string;memberId:string;membershipId?:string;sessionId:string;epoch?:string;registeredAt:string}
 

@@ -47,6 +47,18 @@ test('旧配对 Codex 等待原生投递状态期间开始额度暂停，最后�
   assert.equal(f.codex.injected.length,0);
   assert.equal(f.store.message(message.id).state,'accepted');
   assert.equal(f.store.message(message.id).attempts,0);
+  const pickup=f.broker.receive({host:'codex',sessionId:f.x.sessionId!,callId:'active-pickup'}) as {messages:unknown[]};
+  assert.equal(pickup.messages.length,1,'已运行的轮次仍可主动取件');
+});
+
+for(const nativeState of ['alive','dead'] as const)test('短时探测失败只在原生进程已退出时撤销线路 '+nativeState,async t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);
+  f.store.accept(pair,f.c,'探测后实际投递','after-probe');
+  f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,address:'ws://remote-test'});
+  t.mock.method(f.codex,'probe',async()=>({state:'blocked',nativeState,reasons:['timeout'],checked_at:Date.now()}));
+  await f.broker.pump();
+  assert.equal(f.codex.woken.length,nativeState==='alive'?1:0);
+  assert.equal(!!f.store.endpoint(f.x.id)?.active,nativeState==='alive');
 });
 
 test('唤醒预约有轮次编号时必须核对同一轮终态；提交中的回调不能覆盖完成',async t=>{

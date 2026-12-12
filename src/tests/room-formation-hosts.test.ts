@@ -5,7 +5,7 @@ import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {RoomFormationHosts} from '../broker/rooms/formation-hosts.js';
-import {formationActivation,updateFormationActivation} from '../broker/rooms/formation-activation.js';
+import {formationActivation,updateFormationActivation,holdRejectedFormationCreation} from '../broker/rooms/formation-activation.js';
 import {RoomRuntime} from '../broker/rooms/runtime.js';
 import {deliveryHealthKey,type RuntimeNotice} from '../broker/health/contracts.js';
 import {PartnerProfiles} from '../broker/profiles/partner-profile.js';
@@ -18,6 +18,7 @@ import {BridgeError,DeliveryError} from '../shared/errors.js';
 import type {Host,ModelProfile,Peer,PermissionClass} from '../types.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
+import {formationActivationKey} from '../storage/settings.js';
 
 function setup(t:TestContext){
   const f=fixture(t,{agyBinary:process.execPath,agyRooms:true,partnerProfiles:{
@@ -36,6 +37,21 @@ function setup(t:TestContext){
   };
   return {...f,home,config,profiles,hosts,reserve,prepareMember};
 }
+
+test('配置差异不永久停放组队预约，旧记录自动续接，原生明确拒绝仍保留',t=>{
+  const f=setup(t),{peer}=f.reserve('codex'),entry=formationActivation(f.store,peer.id)!;
+  for(const [code,nextAt] of [['profile_verification_failed',undefined],['recommended_model_unavailable',Number.MAX_SAFE_INTEGER],['model_not_supported',Number.MAX_SAFE_INTEGER],['-32602',Number.MAX_SAFE_INTEGER]] as const){
+    holdRejectedFormationCreation(f.store,peer.id,entry,new BridgeError(code,'测试宿主结果'));
+    assert.equal(formationActivation(f.store,peer.id)?.nextAt,nextAt,code);
+  }
+  f.store.setSetting(formationActivationKey(peer.id),{...formationActivation(f.store,peer.id)!,rejectionCode:undefined});
+  f.store.updatePeer(peer.id,{launchFailure:{at:Date.now(),code:'profile_verification_failed',message:'旧版模型差异'}});
+  assert.equal(formationActivation(f.store,peer.id)?.nextAt,undefined);
+  holdRejectedFormationCreation(f.store,peer.id,entry,new BridgeError('model_not_supported','新的原生明确拒绝'));
+  assert.equal(formationActivation(f.store,peer.id)?.nextAt,Number.MAX_SAFE_INTEGER,'新拒绝不能被旧版差异诊断重新放行');
+  assert.equal(updateFormationActivation(f.store,peer.id,entry,'submitted',Number.MAX_SAFE_INTEGER),true);
+  assert.equal(formationActivation(f.store,peer.id)?.state,'submitted');assert.equal(formationActivation(f.store,peer.id)?.nextAt,Number.MAX_SAFE_INTEGER,'创建结果未知仍保留提交围栏');
+});
 
 test('宿主候选区分已安装、明确缺失和启动入口未核实',t=>{
   const f=setup(t);
@@ -72,7 +88,7 @@ for(const host of ['claude','codex'] as const)test(`${host} 候选只接受真�
     ...registration(host,'native').endpoint,procStart:native.startedAt
   }}));
   const stale=f.store.register(registration(host,'stale-native',{endpoint:{
-    ...registration(host,'stale-native').endpoint,procStart:'outdated-generation'
+    ...registration(host,'stale-native').endpoint,pid:2147483647,procStart:'1'
   }}));
   const old=f.store.register(registration(host,'original',{endpoint:{
     ...registration(host,'original').endpoint,configHome:f.home
@@ -99,7 +115,7 @@ for(const host of ['claude','codex'] as const)test(`${host} 候选只接受真�
   assert.deepEqual(await f.hosts.observe({...input,attachable:[]}),{complete:true,candidates:[]});
   f.store.setSetting('managedSessionConflict:'+old.id,{test:true});
   assert.deepEqual(await f.hosts.observe({...input,attachable:[]}),{
-    complete:false,candidates:[],reasonCode:'inventory_unverified'
+    complete:true,candidates:[],reasonCode:'history_unverified'
   });
   f.store.setSetting('takeover:'+old.id,{id:'known-takeover',peerId:old.id,sessionId:old.sessionId});
   assert.deepEqual(await f.hosts.observe({...input,attachable:[]}),{complete:true,candidates:[]});
@@ -125,7 +141,7 @@ test('冻结默认值保留默认来源，单独选择强度不把默认模型�
   assert.equal(explicit.sources?.model,'frozen');
   assert.equal(explicit.capture,true);
   assert.equal(explicit.captureEffort,false);
-  assert.equal(f.profiles.blocks(custom),true);
+  assert.equal(f.profiles.verificationPending(custom),true);
 });
 
 test('组房间预留新的 Gemini 时采用 Neon High，接回已有会话不覆盖原设置',t=>{
@@ -146,7 +162,7 @@ test('Gemini 历史候选必须对应归属记录中的成员、会话和原生�
   const policy=f.hosts.policies(f.c).find(value=>value.host==='agy')!,input={
     peer:f.c,policy,attachable:[],previous:[{peer,membership}]
   };
-  assert.equal((await f.hosts.observe(input)).complete,false);
+  assert.deepEqual(await f.hosts.observe(input),{complete:true,candidates:[],reasonCode:'history_unverified'});
   const records=new AgyRuntimeRecords(f.home);
   records.set({version:1,scope,generation:'original-runtime',phase:'closed',sessionId:peer.sessionId!,
     executable:process.execPath,cwd:peer.cwd});
@@ -157,7 +173,7 @@ test('Gemini 历史候选必须对应归属记录中的成员、会话和原生�
   }]});
   const ledgerDirectory=path.join(f.home,'run','agy-members');
   writeFileSync(path.join(ledgerDirectory,readdirSync(ledgerDirectory)[0]!),'{');
-  assert.deepEqual(await f.hosts.observe(input),{complete:false,candidates:[],reasonCode:'inventory_unverified'});
+  assert.deepEqual(await f.hosts.observe(input),{complete:true,candidates:[],reasonCode:'history_unverified'});
 });
 
 for(const host of ['claude','codex'] as const)test(`组队提交后无需原草稿也能独立启动 ${host} 首次会话`,async t=>{
@@ -378,13 +394,13 @@ for(const leaves of [false,true])test(leaves?'发起成员离房后保留原任�
   }
 });
 
-test('Gemini 首次选择的模型或强度被明确拒绝或结果未知时保留投递暂停',t=>{
+test('Gemini 首次选择的模型或强度被明确拒绝或结果未知时不暂停投递',t=>{
   const f=setup(t);
   for(const uncertain of [false,true]){
     const peer=f.store.placeholder('agy',f.c.cwd);
     f.profiles.set(peer,{model:'gemini-custom',effort:'high'});
     const current=f.store.updatePeer(peer.id,{sessionId:'session-'+uncertain});
     f.profiles.failed(current,new DeliveryError('-32602','隔离宿主拒绝设置',uncertain));
-    assert.equal(f.profiles.blocks(current),true);
+    assert.equal(f.profiles.view(current).delivery_held,false);
   }
 });

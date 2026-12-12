@@ -2,8 +2,9 @@ import type {Store} from '../../storage/store.js';
 import type {Peer} from '../../types.js';
 import {ownedProcessState} from '../../process/process-stop.js';
 import {isDeepStrictEqual} from 'node:util';
+import {generationFormat} from '../../process/process.js';
 
-export interface McpCleanupProcess {pid:number;procStart:string;image?:string}
+export interface McpCleanupProcess {pid:number;procStart:string;image?:string;generationFormat?:typeof generationFormat}
 export interface McpCleanupRecord {version:1;sessionId:string;at:number;survivors:McpCleanupProcess[]}
 const key=(peer:Pick<Peer,'id'>)=>'codexMcpCleanup:'+peer.id;
 
@@ -14,7 +15,9 @@ function save(store:Store,peer:Pick<Peer,'id'|'sessionId'>,survivors:McpCleanupP
 
 export function recordMcpCleanup(store:Store,peer:Pick<Peer,'id'|'sessionId'>,survivors:McpCleanupProcess[]):void{
   const previous=readMcpCleanup(store,peer)?.survivors??[];
-  save(store,peer,[...new Map([...previous,...survivors].map(process=>[process.pid+':'+process.procStart,process])).values()]);
+
+  const current=survivors.map(process=>({...process,generationFormat}));
+  save(store,peer,[...new Map([...previous,...current].map(process=>[process.pid+':'+process.procStart,process])).values()]);
 }
 
 export function readMcpCleanup(store:Store,peer:Pick<Peer,'id'|'sessionId'>):McpCleanupRecord|undefined{
@@ -24,7 +27,7 @@ export function readMcpCleanup(store:Store,peer:Pick<Peer,'id'|'sessionId'>):Mcp
 
 export async function refreshMcpCleanup(store:Store,peer:Pick<Peer,'id'|'sessionId'>,signal?:AbortSignal):Promise<boolean>{
   const before=readMcpCleanup(store,peer);if(!before)return false;
-  const states=await Promise.all(before.survivors.map(process=>ownedProcessState({pid:process.pid,startedAt:process.procStart})));
+  const states=await Promise.all(before.survivors.map(process=>ownedProcessState({pid:process.pid,startedAt:process.procStart,generationFormat:process.generationFormat})));
   if(signal?.aborted)return false;
 
   const current=readMcpCleanup(store,peer);if(!isDeepStrictEqual(current,before))return false;

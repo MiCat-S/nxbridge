@@ -2,7 +2,7 @@ import path from 'node:path';
 import { readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { managedMarker } from '../install/installation.js';
 import { retireDeadOwnedProcess, retireOwnedProcessRecord, ownedProcesses, ownedRecordState, ownedRecordPredatesBoot, ownedRecordMatchesGeneration, ownedContainerComplete, ownedContainerRetirementReady, isCurrentLinuxBoot, predatesLinuxBoot, processRegistryRoot, type OwnedProcessRecord } from './owned-processes.js';
-import { probeProcesses } from './process.js';
+import { probeProcesses,type GenerationFormat } from './process.js';
 import {DEFAULT_RETENTION} from '../config/defaults.js';
 import {BridgeError,describeError} from '../shared/errors.js';
 import {type RetentionConfig} from '../types.js';
@@ -34,7 +34,7 @@ function supersededNativeGeneration(record:OwnedProcessRecord,binding:BoundGener
 
 
 export async function pruneDeadProcessRecords(home:string,options:{retention?:Partial<RetentionConfig>;referencedPeers?:Set<string>}={}):Promise<{owned:number;runtime:number;artifacts:number;notes:string[]}>{
-  const snapshot=ownedProcesses(home),notes=[...snapshot.notes],runtime:{file:string;content:string;pid:number;generation:string}[]=[];
+  const snapshot=ownedProcesses(home),notes=[...snapshot.notes],runtime:{file:string;content:string;pid:number;generation:string;generationFormat?:GenerationFormat}[]=[];
   const bindings=new Map((options.referencedPeers?.size?nativeOwnershipRecords(home):[]).map(binding=>['claude-native:'+binding.peerId,nativeGeneration(binding)]));
   let managed:RuntimeRecord[]=[];
   try{managed=managedRuntimes(home);}catch(error){notes.push('保留无法核验的托管运行时记录：'+describeError(error));}
@@ -59,7 +59,7 @@ export async function pruneDeadProcessRecords(home:string,options:{retention?:Pa
       const content=readFileSync(file,'utf8'),record=JSON.parse(content);
       if(record?.owner!==managedMarker(home))continue;
       if(!Number.isSafeInteger(record.pid)||record.pid<=0||typeof record.generation!=='string'||!record.generation)throw Error('运行时记录缺少有效的 PID 或进程代次');
-      runtime.push({file,content,pid:record.pid,generation:record.generation});
+      runtime.push({file,content,pid:record.pid,generation:record.generation,generationFormat:record.generationFormat});
     }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')notes.push(`保留无法核验的运行时记录 ${file}：${describeError(error)}`);}
   }
   for(const name of names.filter(value=>/^claude-child-[a-f0-9]+\.json$/.test(value))){
@@ -69,16 +69,16 @@ export async function pruneDeadProcessRecords(home:string,options:{retention?:Pa
       if(record.version===1&&record.peerId&&['stopped','released','failed'].includes(record.phase)&&Number.isFinite(record.updatedAt)&&now-record.updatedAt>retention.historyMaxAgeMs&&!options.referencedPeers?.has(record.peerId))children.push({file,content,record});
     }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')notes.push('保留无法读取的子进程记录 '+file+'：'+describeError(error));}
   }
-  const identities=new Map<string,{pid:number;procStart:string}>();
-  const key=(pid:number,generation:string)=>`${pid}:${generation}`;
-  for(const record of snapshot.records)if(!record.windowsJob&&!record.posixGroup)identities.set(key(record.identity.pid,record.identity.startedAt),{pid:record.identity.pid,procStart:record.identity.startedAt});
-  for(const record of runtime)identities.set(key(record.pid,record.generation),{pid:record.pid,procStart:record.generation});
-  for(const child of children)for(const identity of [child.record.worker,child.record.wrapper,child.record.native,child.record.foreground])if(identity)identities.set(key(identity.pid,identity.startedAt),{pid:identity.pid,procStart:identity.startedAt});
-  const values=[...identities.values()],states=await probeProcesses(values),byIdentity=new Map(values.map((value,index)=>[key(value.pid,value.procStart),states[index]]));
+  const identities=new Map<string,{pid:number;procStart:string;generationFormat?:GenerationFormat}>();
+  const key=(pid:number,generation:string,format?:GenerationFormat)=>`${pid}:${generation}:${format??''}`;
+  for(const record of snapshot.records)if(!record.windowsJob&&!record.posixGroup)identities.set(key(record.identity.pid,record.identity.startedAt,record.identity.generationFormat),{pid:record.identity.pid,procStart:record.identity.startedAt,generationFormat:record.identity.generationFormat});
+  for(const record of runtime)identities.set(key(record.pid,record.generation,record.generationFormat),{pid:record.pid,procStart:record.generation,generationFormat:record.generationFormat});
+  for(const child of children)for(const identity of [child.record.worker,child.record.wrapper,child.record.native,child.record.foreground])if(identity)identities.set(key(identity.pid,identity.startedAt,identity.generationFormat),{pid:identity.pid,procStart:identity.startedAt,generationFormat:identity.generationFormat});
+  const values=[...identities.values()],states=await probeProcesses(values),byIdentity=new Map(values.map((value,index)=>[key(value.pid,value.procStart,value.generationFormat),states[index]]));
 
   const containers=new Map<string,Awaited<ReturnType<typeof ownedRecordState>>>();
   await Promise.all(snapshot.records.filter(record=>record.windowsJob||record.posixGroup).map(async record=>{containers.set(record.id,await ownedRecordState(record));}));
-  const recordState=(record:OwnedProcessRecord)=>process.platform==='linux'&&ownedRecordPredatesBoot(record)?'dead':containers.get(record.id)??byIdentity.get(key(record.identity.pid,record.identity.startedAt));
+  const recordState=(record:OwnedProcessRecord)=>process.platform==='linux'&&ownedRecordPredatesBoot(record)?'dead':containers.get(record.id)??byIdentity.get(key(record.identity.pid,record.identity.startedAt,record.identity.generationFormat));
   let owned=0,removedRuntime=0,artifacts=0;
   const activeLaunches=new Set(snapshot.records.filter(record=>recordState(record)!=='dead').map(record=>record.proof.launchId));
   const pendingLaunches=new Set(managed.filter(({value})=>pendingManagedRuntimeEvidence(value)).map(({value})=>value.kind==='legacy'?value.endpoint:value.id));
@@ -99,13 +99,13 @@ export async function pruneDeadProcessRecords(home:string,options:{retention?:Pa
     else if(!await retireDeadOwnedProcess(record,reason,guard))continue;
     owned++;
   }catch(error){notes.push(`进程 ${record.identity.pid} 的失效归属记录清理未完成：${describeError(error)}`);}
-  for(const record of runtime)if(byIdentity.get(key(record.pid,record.generation))==='dead')try{
+  for(const record of runtime)if(byIdentity.get(key(record.pid,record.generation,record.generationFormat))==='dead')try{
 
     if(readFileSync(record.file,'utf8')===record.content){unlinkSync(record.file);removedRuntime++;}
   }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')notes.push(`失效运行时记录 ${record.file} 清理未完成：${describeError(error)}`);}
   for(const child of children){
     const associated=snapshot.records.filter(value=>value.peerId===child.record.peerId),processes=[child.record.worker,child.record.wrapper,child.record.native,child.record.foreground].filter(value=>!!value);
-    if(associated.some(record=>recordState(record)!=='dead')||processes.some(value=>byIdentity.get(key(value.pid,value.startedAt))!=='dead'))continue;
+    if(associated.some(record=>recordState(record)!=='dead')||processes.some(value=>byIdentity.get(key(value.pid,value.startedAt,value.generationFormat))!=='dead'))continue;
     try{if(readFileSync(child.file,'utf8')===child.content){unlinkSync(child.file);artifacts++;}}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')notes.push('失效子进程记录清理未完成：'+describeError(error));}
   }
   const logs=names.flatMap(name=>{

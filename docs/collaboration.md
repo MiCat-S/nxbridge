@@ -33,6 +33,8 @@ Strengths shared by all GPT models:
 
 Give all backend work to GPT models. For Sol and Astra use effort high or xhigh, and max when needed. For Terra use xhigh; max makes it stronger but costs much more time and money.
 
+GPT-6.3 Astra also has an effort called `persistent`, which keeps the model working on long-running tasks. It is not a default; just know that it exists.
+
 ## Claude models
 
 **Opus 5.5** is the main Claude model. In almost every ability it is equal to or better than Fable 5.1, and it costs 70% less. Its strengths: it talks like a person, has good taste and strong intuition, and takes initiative.

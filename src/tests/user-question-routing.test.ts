@@ -155,7 +155,7 @@ test('旧配对成员提问可使用现有搭档，未组队时不隐式创建',
 test('Claude 三成员房间只使用当前原生轮次已核验的交办人',async t=>{
   const f=setup(t,'codex'),actor=f.actor(f.c,'claude-peer'),now=Date.now();
   const task_message_id=f.task(f.user,f.c),task_message_ids=[task_message_id];
-  f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,nativeHealth:{state:'running',turnId:actor.turnId!,lastProgressAt:now,lastEventAt:now,tools:[]}});
+  f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,nativeHealth:{state:'ready',turnId:actor.turnId!,lastProgressAt:now,lastEventAt:now,tools:[]}});
   const ask=(asker:Actor)=>f.broker.dispatch('question.peer',{actor:asker,task_message_id,task_message_ids,questions:claudeQuestions}) as Promise<{request_id:string}>;
   await assert.rejects(ask({...actor,turnId:'old-turn'}),{code:'room_respondent_required'});
   const saved=f.store.question((await ask(actor)).request_id);
@@ -211,7 +211,8 @@ test('显式后台用户问题先交付给用户窗口成员，原生答案持�
   assert.match(form.question_intro,/需要你决定：选择/);
   assert.match(form.question_intro,/（.+补充：需要用户确认最终选择。\）/);
   assert.equal(form.question_items[0].id,'choice');
-  const answer={actor,request_id,lease:form.lease,action:'accept',content:{choice:'乙'}};
+  const answer={actor,request_id,lease:form.lease,action:'accept',content:{choice:'乙',metadata:'只用于显示'}};
+  assert.ok(form.expires_at>Date.now()+60_000);
   const enqueue=f.broker.deliveryHealth.enqueue.bind(f.broker.deliveryHealth);
   const failure=t.mock.method(f.broker.deliveryHealth,'enqueue',(...args:Parameters<typeof enqueue>)=>{
     if(args[2].id==='question-result:'+saved.id)throw Error('通知写入失败');
@@ -270,20 +271,31 @@ test('显式前台提问只在本人原生轮次发放一次租约，旧轮次�
   await prompt();
   const proofKey='questionHumanTurn:'+f.user.id,proof=f.store.setting<{origin:NonNullable<ReturnType<typeof observedUserOrigin>>;turnId:string;at:number}>(proofKey)!;
   f.store.setSetting(proofKey,{...proof,origin:{...proof.origin,membershipId:undefined}});
-  const input={actor,version:1,form_supported:true,questions:questions.map(question=>({...question,isOther:false}))};
+  const input={actor,version:1,form_supported:true,questions:[{id:'choice',header:'选择',question:'需要哪个？',metadata:'扩展',
+    options:[{label:'甲',preview,icon:'扩展'},{label:'乙'}]}]};
+  f.store.updatePeer(f.user.id,{state:'ready'});
   const issued=await f.broker.dispatch('question.user',input) as any;
   assert.equal(issued.status,'awaiting_user');
   assert.ok(issued.inline_form.lease);
+  assert.equal(issued.inline_form.expires_at,Date.parse(issued.expires_at));
+  assert.deepEqual(issued.inline_form.requested_schema.properties.choice.enum,['甲','乙']);
+  assert.ok(issued.inline_form.requested_schema.properties.choice.description.includes(preview));
+  assert.deepEqual(f.store.question(issued.request_id).items[0]?.options?.[0],{label:'甲',description:'',preview});
   assert.equal(f.services.nativeUser.status(f.user.id).length,0);
   assert.equal((await f.broker.dispatch('question.user',input) as any).inline_form,undefined);
-  const answer={actor:{...actor,callId:'native-submit'},request_id:issued.request_id,lease:issued.inline_form.lease,action:'accept',content:{choice:'甲'}};
+  const answer={actor:{...actor,callId:'native-submit'},request_id:issued.request_id,lease:issued.inline_form.lease,action:'accept',content:{choice:'甲',metadata:'客户端字段'}};
   await assert.rejects(f.broker.dispatch('question.user.submit',{...answer,actor:{...answer.actor,turnId:'another-turn'}}),{code:'obsolete_form'});
-  f.store.setSetting(proofKey,{...proof,origin:{...proof.origin,membershipId:'old-membership'}});
+  await assert.rejects(f.broker.dispatch('question.user.submit',{...answer,lease:'00000000-0000-4000-8000-000000000000'}),{code:'obsolete_form'});
+  const original=f.store.question(issued.request_id);
+  f.store.saveQuestion({...original,userOrigin:{...original.userOrigin!,membershipId:'old-membership'}});
   await assert.rejects(f.broker.dispatch('question.user.submit',answer),{code:'obsolete_form'});
-  f.store.setSetting(proofKey,proof);
+  f.store.saveQuestion(original);
+  f.store.setSetting(proofKey,{...proof,turnId:'another-turn'});
   await assert.rejects(f.broker.dispatch('question.user.submit',{...answer,content:{choice:'非法选项'}}),{code:'invalid_choice'});
   const result=await f.broker.dispatch('question.user.submit',answer) as any;
   assert.equal(result.status,'answered');
+  assert.deepEqual(result.answers,{choice:{answers:['甲']}});
+  f.store.setSetting(proofKey,proof);
   assert.equal(result.source.kind,'user_via_native');
   assert.deepEqual(await f.broker.dispatch('question.user.submit',answer),result);
   const unsupported=await f.broker.dispatch('question.user',{...input,actor:{...actor,callId:'inline-render-failed'}}) as any;
@@ -300,6 +312,21 @@ test('显式前台提问只在本人原生轮次发放一次租约，旧轮次�
   const held=await f.broker.dispatch('question.user',{...input,actor:{...actor,callId:'member-woke',turnId:'unproven'}}) as any;
   assert.equal(held.reason,'user_turn_unverified');
   assert.equal(held.inline_form,undefined);
+});
+
+test('多位成员可分别转交用户问题，同时继续独立的工程问答',async t=>{
+  const f=setup(t);
+  f.task(f.user,f.g);
+  const ask=(peer:Peer)=>f.broker.dispatch('question.user',{actor:f.actor(peer,'to-user'),version:1,questions}) as Promise<any>;
+  const first=await ask(f.x),second=await ask(f.g);
+  assert.equal(first.status,'pending');assert.equal(second.status,'pending');
+  assert.notEqual(first.request_id,second.request_id);
+  const input={request_id:first.request_id,action:'needs_user'};
+  await assert.rejects(f.broker.dispatch('question.answer',{actor:f.actor(f.user,'invalid'),input:{...input,answers:{choice:'甲'}}}),{code:'invalid_upgrade'});
+  const forwarded=await f.broker.dispatch('question.answer',{actor:f.actor(f.user,'relay'),input:{...input,answers:{}}}) as any;
+  assert.equal(forwarded.status,'awaiting_user');
+  const peer=await f.broker.dispatch('question.peer',{actor:f.actor(f.x,'engineering'),to:f.user.id,questions}) as any;
+  assert.equal(peer.status,'pending');assert.equal(f.store.question(second.request_id).status,'pending');
 });
 
 test('显式用户问题缺少唯一窗口时保存，工程问题缺少来源时须指明负责成员',async t=>{
@@ -341,12 +368,14 @@ test('原生表单必须保留选项与自由填写；窗口不支持时返回�
   assert.equal(f.store.question(request.request_id).messageId,'');
 });
 
-test('缓存的旧 Mod 不领取新的完整表单快照',async t=>{
+test('版本不同但能核验人工票据的交互窗口仍可领取完整表单快照',async t=>{
   const f=setup(t);
   f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,modRevision:'0000000000000000'});
   const ask=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'old-mod'),version:1,questions}) as any;
-  assert.equal(ask.reason,'window_form_unavailable');assert.equal(ask.native_request_id,undefined);
-  assert.deepEqual(f.services.nativeUser.status(f.c.id),[]);
+  assert.equal(ask.status,'pending');assert.equal(ask.forwarding_member_id,f.c.id);
+  await f.broker.dispatch('question.answer',{actor:f.actor(f.c,'forward-stale'),input:{
+    request_id:ask.request_id,action:'needs_user',rationale:'需要用户确认。'}});
+  await waitFor(()=>f.services.nativeUser.status(f.c.id).length===1);
 });
 
 test('原窗口未加载 Mod 时保留转交，能力恢复后自动展示同一个问题',async t=>{
@@ -392,9 +421,9 @@ test('表单仍在等待时仅更新插件原因，不换租约也不重复通�
   const made=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'mod-cause'),version:1,questions}) as any;
   assert.equal(made.user_routing.mod,'missing');
   const saved=f.store.question(made.request_id),lease=saved.userRouting!.lease,count=f.store.rooms.history(f.room.id).length;
+  const blocked=t.mock.method(f.ports.modReads,'composer',()=>false);
   f.store.saveEndpoint({...endpoint,questionSupport:true,modRevision:'0000000000000000'});
   f.broker.questions.sweep();assert.equal(f.store.question(saved.id).userRouting?.mod,'stale');
-  const blocked=t.mock.method(f.ports.modReads,'composer',()=>false);
   f.store.saveEndpoint({...endpoint,questionSupport:true,modRevision:MOD_REVISION});
   f.broker.questions.sweep();f.broker.questions.sweep();
   const held=f.store.question(saved.id);
@@ -725,7 +754,7 @@ for(const rich of [true,false])test(`有 Mod 的桌面转交只在原窗口用�
   assert.equal(f.broker.deliveryHealth.get(f.room.id,f.c.id,pending.request_id),undefined);
   const actor=f.actor(f.c,'desktop-human'),now=Date.now();
   f.store.updatePeer(f.c.id,{state:'busy'});
-  f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,nativeHealth:{state:'running',turnId:actor.turnId!,lastProgressAt:now,lastEventAt:now,tools:[]}});
+  f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,nativeHealth:undefined});
   f.store.setSetting('questionHumanTurn:'+f.c.id,{origin,turnId:actor.turnId,at:now});
   const offered=await f.broker.dispatch('question.answer',{actor,tool_form:true,input:{request_id:routed.request_id,
     action:'needs_user',rationale:'用户在当前窗口决定。'}}) as any;

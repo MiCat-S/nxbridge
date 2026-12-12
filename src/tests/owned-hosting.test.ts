@@ -14,7 +14,8 @@ import {managedCodexRegistration,reconcileManagedCodexConflict} from '../hosts/m
 import {addManagedConflict,clearManagedConflict} from '../broker/recovery/managed-conflicts.js';
 import {saveManagedRuntime,runtimeFor,removeManagedRuntime,createRuntimeToken,type ManagedRuntime} from '../hosts/managed-runtimes.js';
 import {managedMarker} from '../install/installation.js';
-import {processIdentity} from '../process/process.js';
+import {generationFormat,processIdentity} from '../process/process.js';
+import {differentGeneration} from './support/process-generation.js';
 import {ownedProcesses} from '../process/owned-processes.js';
 import {delay} from '../shared/time.js';
 import {CodexAdapter,threadRegistration} from '../hosts/codex/adapter.js';
@@ -340,7 +341,8 @@ for(const proof of ['账本','重启后端点'] as const)test('升级前已丢�
   const f=await setup(t);t.after(()=>f.store.close());const key='managedRuntimeConflict:'+f.x.id;
   f.store.setSetting(key,{runtimeId:f.runtime.id,sessionId:'legacy-foreign',at:1,overflowRuntimeIds:[f.runtime.id]});
   assert.equal(clearManagedConflict(f.store,f.x.id,f.runtime.id,'legacy-foreign'),false);assert.equal(hostingGate(f.store,f.x),true);
-  if(proof==='账本')saveManagedRuntime(f.home,{...f.runtime,procStart:'exited-generation'});
-  else{const endpoint=f.store.endpoint(f.x.id)!;f.store.saveEndpoint({...endpoint,runtimeId:f.runtime.id,procStart:'exited-generation',native:{pid:f.runtime.pid!,procStart:'exited-generation'}});removeManagedRuntime(runtimeFor(f.home,{id:f.runtime.id})!);}
+  const procStart=differentGeneration(f.runtime.procStart!);
+  if(proof==='账本')saveManagedRuntime(f.home,{...f.runtime,procStart,generationFormat});
+  else{const endpoint=f.store.endpoint(f.x.id)!;f.store.saveEndpoint({...endpoint,runtimeId:f.runtime.id,procStart,generationFormat,native:{pid:f.runtime.pid!,procStart,generationFormat}});removeManagedRuntime(runtimeFor(f.home,{id:f.runtime.id})!);}
   await reconcileManagedCodexConflict(f.store,f.home,f.x,async()=>assert.fail('整代退出不必查询线程'));assert.equal(hostingGate(f.store,f.x),false);
 });

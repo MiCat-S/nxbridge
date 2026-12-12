@@ -13,6 +13,8 @@ export interface CodexImageState extends RuntimeModel {
   providerId: string;
   config: unknown;
   cliVersion?: string;
+  configHome?: string;
+  probeConfig?(cwd:string):Promise<unknown>;
 }
 
 export interface ClaudeImageState extends RuntimeModel {
@@ -27,8 +29,10 @@ export interface AgyImageState extends RuntimeModel {
 
 export function observedClaudeImageEvidence(peer:Peer,endpoint:Endpoint,format:ImageWireFormat):ImageReceiverEvidence|undefined{
   const observation=endpoint.imageReceiver;
-  return observation?claudeImageEvidence(peer,endpoint,format,{sessionId:peer.sessionId!,model:observation.model,
-    providerMode:observation.provider_mode,baseUrl:observation.base_url,runtimeId:endpoint.runtimeId},true):undefined;
+  if(!observation)return;
+  const baseUrl=observation.base_url && observation.base_path ? observation.base_url+observation.base_path : observation.base_url;
+  return claudeImageEvidence(peer,endpoint,format,{sessionId:peer.sessionId!,model:observation.model,
+    providerMode:observation.provider_mode,baseUrl,runtimeId:endpoint.runtimeId},true);
 }
 
 const asObject = (value: unknown): Record<string, unknown> | undefined =>
@@ -38,7 +42,7 @@ const unknownProvider: Provider = {kind: 'unknown', scope: ''};
 const modalities = (value: unknown): Vision => Array.isArray(value) && value.length && value.every(item => typeof item === 'string')
   ? value.includes('image') ? 'supported' : 'unsupported' : 'unknown';
 
-function providerUrl(baseUrl: unknown): string | undefined {
+export function providerUrl(baseUrl: unknown): string | undefined {
   if (typeof baseUrl !== 'string' || !baseUrl) return;
   let parsed: URL;
   try { parsed = new URL(baseUrl); } catch { return; }
@@ -90,26 +94,27 @@ const codex164Images = new Set(['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-
 const codexAddedImages = new Map([['gpt-6.1-terra',165], ['gpt-6.2-sol',170], ['gpt-6.2-astra',170]]);
 
 function codexBuiltInVision(version: string | undefined, model: string): Vision {
-  const minor = Number(/^0\.(16[4-9]|170)\.0$/.exec(version ?? '')?.[1]);
-  return Number.isFinite(minor) && (codex164Images.has(model) || minor >= (codexAddedImages.get(model) ?? Infinity))
+  const [,major,minorText] = /^(\d+)\.(\d+)\./.exec(version ?? '') ?? [];
+  const minor = Number(major)>0 ? Number.MAX_SAFE_INTEGER : Number(minorText);
+  return minor >= 164 && (codex164Images.has(model) || minor >= (codexAddedImages.get(model) ?? Infinity))
     ? 'supported' : 'unknown';
 }
 
-async function localCatalogVision(file: unknown, model: string): Promise<Vision> {
-  if (typeof file !== 'string' || !file) return 'unknown';
+async function localCatalogVision(file: unknown, model: string): Promise<Vision | undefined> {
+  if (typeof file !== 'string' || !file) return undefined;
   try {
     const filename = file.startsWith('file:') ? fileURLToPath(file) : file;
-    if (!path.isAbsolute(filename)) return 'unknown';
+    if (!path.isAbsolute(filename)) return undefined;
     const input = await open(filename, 'r');
     try {
       const stat = await input.stat();
-      if (!stat.isFile() || stat.size > 16 * 1024 * 1024) return 'unknown';
+      if (!stat.isFile() || stat.size > 16 * 1024 * 1024) return undefined;
       const catalog = asObject(JSON.parse(await input.readFile('utf8')));
-      if (!Array.isArray(catalog?.models)) return 'unknown';
+      if (!Array.isArray(catalog?.models)) return undefined;
       const matches = catalog.models.map(asObject).filter(entry => entry?.slug === model);
       return matches.length === 1 ? modalities(matches[0]?.input_modalities) : 'unknown';
     } finally { await input.close(); }
-  } catch { return 'unknown'; }
+  } catch { return undefined; }
 }
 
 export async function codexImageEvidence(peer: Peer, endpoint: Endpoint, renderer: ImageWireFormat, state: CodexImageState,
@@ -120,14 +125,17 @@ export async function codexImageEvidence(peer: Peer, endpoint: Endpoint, rendere
   let vision = modalities(state.inputModalities);
   if (vision === 'unknown' && config?.model_catalog_json != null) {
 
-    vision = await localCatalogVision(config.model_catalog_json, state.model);
-  } else if (vision === 'unknown' && provider.kind === 'official') vision = codexBuiltInVision(state.cliVersion, state.model);
+    vision = await localCatalogVision(config.model_catalog_json, state.model) ?? 'unknown';
+  } else if (vision === 'unknown') {
+    const cached = state.configHome && path.isAbsolute(state.configHome)
+      ? await localCatalogVision(path.join(state.configHome,'models_cache.json'),state.model) : undefined;
+    vision = cached ?? (provider.kind === 'official' ? codexBuiltInVision(state.cliVersion,state.model) : 'unknown');
+  }
   return evidence(peer, endpoint, renderer, rendererReady, state, vision, provider);
 }
 
 
-const claudeVisionModels = new Set(['claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-opus-4-5-20251101',
-  'claude-sonnet-4-5-20250929', 'claude-haiku-4-5-20251001', 'claude-opus-4-1-20250805', 'claude-opus-4-20250514', 'claude-sonnet-4-20250514']);
+const modernClaude = /^(?:claude-(?:[3-9]|\d{2,})(?:[.-]|$)|(?:claude-)?(?:opus|sonnet|haiku|fable)(?:[-.](?:[3-9]|\d{2,})(?:[.-]|$)|$))/i;
 
 export function claudeImageEvidence(peer: Peer, endpoint: Endpoint, renderer: ImageWireFormat, state: ClaudeImageState,
   rendererReady: boolean): ImageReceiverEvidence | undefined {
@@ -137,7 +145,7 @@ export function claudeImageEvidence(peer: Peer, endpoint: Endpoint, renderer: Im
   const provider = url && state.providerMode !== 'unknown'
     ? resolvedProvider('claude', state.providerMode, url, official ? 'official' : 'custom') : unknownProvider;
   const declared = modalities(state.inputModalities);
-  const vision = declared === 'unknown' && official && claudeVisionModels.has(state.model) ? 'supported' : declared;
+  const vision = declared === 'unknown' && official && modernClaude.test(state.model) ? 'supported' : declared;
   return evidence(peer, endpoint, renderer, rendererReady, state, vision, provider);
 }
 
@@ -149,5 +157,8 @@ export function agyImageEvidence(peer: Peer, endpoint: Endpoint, renderer: Image
   const vision = state.imageCapability && declared!=='unsupported' ? 'supported' : 'unsupported';
   const provider: Provider = state.configuredBaseUrl === undefined ? {kind:'native',scope:'agy:acp'}
     : state.configuredBaseUrl === null ? unknownProvider : resolvedProvider('agy','acp',state.configuredBaseUrl,'custom');
-  return evidence(peer,endpoint,renderer,rendererReady&&state.imageCapability,state,vision,provider);
+  const result=evidence(peer,endpoint,renderer,rendererReady&&state.imageCapability,state,vision,provider);
+
+  if(result && declared==='supported' && state.imageCapability)result.confirmedBySession=true;
+  return result;
 }

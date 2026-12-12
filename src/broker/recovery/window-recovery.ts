@@ -16,7 +16,7 @@ import {ClaudeLineage} from '../../hosts/claude/claude-lineage.js';
 import {codexRolloutForkParent} from '../../hosts/codex/codex-lineage.js';
 import {explicitPairChoiceKey} from '../../storage/settings.js';
 
-interface PendingWindow {peerId:string;input:RegisterInput;state:'unverified'|'choice';deadline:number;nextAt:number;continuation?:true}
+interface PendingWindow {peerId:string;input:RegisterInput;state:'unverified'|'choice'|'coexisting';deadline:number;nextAt:number;continuation?:true}
 interface WindowSource {peer:Peer;membership?:ReturnType<Store['cooperationFor']>;endpoints:Endpoint[];binding?:string;hostingHome?:string}
 interface ManagedConflict {memberId:string;sessionId:string;pairId:string;input:RegisterInput;detached:boolean;reason?:string}
 interface NativeContinuation {sessionId:string;home:string;parents:string[]}
@@ -143,13 +143,13 @@ export class WindowRecovery {
     return this.store.bindings.current(peer.id)??this.store.bindings.all().filter(b=>b.peerId===peer.id&&b.sessionId===peer.sessionId).sort((a,b)=>b.observedAt-a.observedAt)[0];
   }
   private recordedHolders(source:WindowSource){
-    const holders=new Map<string,{pid:number;procStart:string}>();
-    const add=(pid:number,procStart:string)=>holders.set(JSON.stringify([pid,procStart]),{pid,procStart});
+    const holders=new Map<string,{pid:number;procStart:string;generationFormat?:Endpoint['generationFormat']}>();
+    const add=(pid:number,procStart:string,generationFormat?:Endpoint['generationFormat'])=>holders.set(JSON.stringify([pid,procStart]),{pid,procStart,generationFormat});
     for(const b of this.store.bindings.all())if(b.peerId===source.peer.id&&b.sessionId===source.peer.sessionId)add(b.pid,b.procStart);
     let unknown=false;
     for(const ep of source.endpoints){
       const holder=ep.native??ep;
-      if(holder.pid&&holder.procStart)add(holder.pid,holder.procStart);
+      if(holder.pid&&holder.procStart)add(holder.pid,holder.procStart,holder.generationFormat);
       else if(ep.active)unknown=true;
     }
     return{holders:[...holders.values()],unknown};
@@ -327,6 +327,9 @@ export class WindowRecovery {
     const current=scope(),matches=this.predecessors(parents,current.filter(peer=>peer.sessionId!==input.sessionId),home);
     if(matches.length!==1||matches[0]!.id!==original.id||current.some(peer=>!scoped.some(prior=>prior.id===peer.id)&&
       (peer.sessionId===input.sessionId||this.predecessors(this.continuation(peer,home)?.parents??[],current,home).some(candidate=>candidate.id===original.id))))return defer('unverified');
+
+    if(states.length===targets.length&&states[0]==='alive'&&!states.includes('unknown')&&states.slice(1).includes('alive'))
+      return defer('coexisting');
     if(this.blockedSource(original)||!oldBinding||!recorded.holders.length||recorded.unknown||competitors.some(other=>other.unknown||!other.holders.length)||
       states.length!==targets.length||states[0]!=='alive'||states.slice(1).some(state=>state!=='dead')){
       return defer('unverified');
@@ -471,7 +474,7 @@ export class WindowRecovery {
     if(managed.length){
       const candidates=managed.map(peer=>this.source(peer)),endpoints=candidates.flatMap(row=>row.endpoints);
 
-      const holders=endpoints.filter(ep=>ep.pid&&ep.procStart).map(ep=>({pid:ep.pid!,procStart:ep.procStart!}));
+      const holders=endpoints.filter(ep=>ep.pid&&ep.procStart).map(ep=>({pid:ep.pid!,procStart:ep.procStart!,generationFormat:ep.generationFormat}));
       const states=await this.probe([window,...holders]),native=states.slice(1);
       checkDestination();for(const candidate of candidates)this.checkSource(candidate);
       const blocked=managedUnverified||candidates.some(row=>this.blockedSource(row.peer));
@@ -585,7 +588,7 @@ export class WindowRecovery {
       const member=this.store.getPeer(conflict.memberId);
       if(!member){if(!this.store.hasPeer(conflict.memberId)){this.store.setSetting(key,null);this.store.event('context.managed.conflict_forgotten',{peerId:peer.id,memberId:conflict.memberId,reason:'peer_missing'});}return;}
       const source=this.source(peer),target=this.source(member),endpoints=target.endpoints.filter(ep=>ep.active||ep.pid&&ep.procStart);
-      const states=this.sessionState?[await this.sessionState(member)]:await this.probe(endpoints.map(ep=>({pid:ep.pid??0,procStart:ep.procStart??''})));
+      const states=this.sessionState?[await this.sessionState(member)]:await this.probe(endpoints.map(ep=>({pid:ep.pid??0,procStart:ep.procStart??'',generationFormat:ep.generationFormat})));
       const latest=this.store.setting<ManagedConflict>(key),current=this.currentSource(source);
       if(states.length&&states.every(state=>state==='dead')&&current&&!this.blockedSource(current)&&this.currentSource(target)&&latest?.memberId===conflict.memberId&&latest.pairId===conflict.pairId&&latest.sessionId===conflict.sessionId){
         this.store.setSetting(key,null);this.store.updatePeer(peer.id,{state:'offline'});this.store.event('context.managed.conflict_ended',{peerId:peer.id,memberId:conflict.memberId});

@@ -86,7 +86,7 @@ const runtime=JSON.parse(fs.readFileSync(path.join(__dirname,'runtime.json'),'ut
 const node=fs.existsSync(runtime.node)?runtime.node:process.execPath;
 const native=file=>{const value=fs.realpathSync.native(file);return process.platform==='win32'?value.toLowerCase():value;};
 const sameNode=native(node)===native(process.execPath);
-if(sameNode&&!/^(24|25|26)\\./.test(process.versions.node))throw new Error('nxbridge 需要 Node.js 24～26；请安装兼容版本后运行 bin/nxbridge.cjs update。');
+if(sameNode&&Number(process.versions.node.split('.')[0])<24)throw new Error('nxbridge 需要 Node.js 24 或更高版本；请安装兼容版本后运行 bin/nxbridge.cjs update。');
 const args=process.argv.slice(2),dedicated=path.join(path.dirname(runtime.entry),args[0]+'-entry.mjs'),entry=['mcp','mod','hook'].includes(args[0])&&fs.existsSync(dedicated)?dedicated:runtime.entry;
 const compileCache=['mcp','mod'].includes(args[0])?path.join(process.env.NXBRIDGE_HOME||runtime.home,'run','compile-cache'):undefined;
 if(sameNode){process.env.NXBRIDGE_HOME=process.env.NXBRIDGE_HOME||runtime.home;if(compileCache)require('node:module').enableCompileCache(compileCache);import(pathToFileURL(entry).href).catch(error=>{process.stderr.write('nxbridge：'+error.message+'\\n');process.exitCode=1;});}

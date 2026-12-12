@@ -18,6 +18,9 @@ import {requireIndependentWindows} from './support/windows-job.js';
 import {ownedProcessState,stopOwnedProcess} from '../process/process-stop.js';
 import {delay} from '../shared/time.js';
 import {linuxOwnsLoopbackListener} from '../ipc/unix-socket.js';
+import {currentCreationBoot} from '../process/creation-boot.js';
+import {formationActivationKey} from '../storage/settings.js';
+import type {FormationActivation} from '../broker/rooms/formation-activation.js';
 
 function unpairedReplacement(t:TestContext){
   const f=fixture(t),home=f.broker.home,pair=f.store.pair(f.c.id,f.x.id),route=f.store.endpoint(f.x.id)!;
@@ -213,6 +216,44 @@ test('回收途中关闭成员保留预约，重新开启后才继续回收',asy
   blocked.mock.restore();f.store.updatePeer(f.x.id,{enabled:true});
   await f.broker.pump();await manager.waitForRelease(f.x.id);
   assert.equal(f.codex.runtimeReleased,true);assert.equal(retirement(),undefined);
+});
+
+test('旧版回收耗尽记录只读复查，未知启动不重发停止，确认退出后自动结清',async t=>{
+  const f=fixture(t),manager=lifecycle(f.broker),home=f.broker.home,id=f.x.id;
+  const peer=f.store.updatePeer(id,{owner:'nxbridge'}),route=f.store.endpoint(id)!;
+  const runtime:ManagedRuntime={id:randomUUID(),peerId:id,owner:managedMarker(home),kind:'owned',state:'starting',
+    sessionId:peer.sessionId!,createdAt:Date.now(),endpoint:route.address};
+  f.store.saveEndpoint({...route,runtimeId:runtime.id});saveManagedRuntime(home,runtime);
+  f.store.setSetting('processRetirements',{[id]:{attempts:3,nextAt:Number.MAX_SAFE_INTEGER}});
+  const adapter=new CodexAdapter(f.broker.config,home);
+  t.after(()=>adapter.close());
+  const release=t.mock.method(f.codex,'releaseRuntime',adapter.releaseRuntime.bind(adapter));
+  const sweep=async()=>{manager.scheduleDueRetirements();await manager.waitForRelease(id);};
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  await sweep();assert.equal(release.mock.callCount(),0);assert.ok(manager.retirements()[id]);
+  saveManagedRuntime(home,{...runtime,launchSettled:true});
+  t.mock.timers.tick(599999);await sweep();assert.equal(release.mock.callCount(),0);
+  f.store.updatePeer(id,{enabled:false});t.mock.timers.tick(1);await sweep();
+  assert.equal(release.mock.callCount(),0);
+  f.store.updatePeer(id,{enabled:true});await sweep();
+  assert.equal(f.codex.released.length,0);assert.equal(release.mock.callCount(),1);
+  assert.equal(runtimeFor(home,{id:runtime.id}),undefined);assert.equal(manager.retirements()[id],undefined);
+});
+
+test('离房后遗留的创建预约只有在核验同机重启且运行记录已空时才自动结算',async t=>{
+  const boot=await currentCreationBoot();
+  if(!boot){t.skip('本机没有可核验的启动标识');return;}
+  const f=fixture(t),peer=f.store.placeholder('codex',f.broker.home),manager=lifecycle(f.broker),key=formationActivationKey(peer.id);
+  const held:FormationActivation={kind:'new',state:'submitted',roomId:randomUUID(),membershipId:randomUUID(),
+    planId:randomUUID(),sessionId:null,permission:'prompting',creationRuntimeId:randomUUID(),creationBoot:boot};
+  f.store.setSetting(key,held);
+  await manager.releaseOwned([peer.id]);assert.equal(manager.retirements()[peer.id]?.code,'creation_evidence_missing');
+  const previous=boot.domain==='windows'?{...boot,uptime:boot.uptime+3600}:{...boot,bootId:randomUUID()};
+  f.store.setSetting(key,{...held,creationBoot:previous});
+  t.mock.timers.enable({apis:['Date'],now:Date.now()+600001});
+  manager.scheduleDueRetirements();await manager.waitForRelease(peer.id);
+  assert.equal(f.store.setting(key),undefined);assert.equal(manager.retirements()[peer.id],undefined);
+  assert.equal(f.codex.created.length,0);assert.equal(f.codex.runtimeReleased,false);
 });
 
 test('无可推进身份的原生启动记录立即停止自动重试，显式回收仍可重新核验',async t=>{

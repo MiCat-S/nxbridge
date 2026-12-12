@@ -358,13 +358,6 @@ export class RoomInstructions {
     return !contextRecovery&&this.store.setting<boolean>(this.agyKey(route))?undefined:{text:AGY_ROOM_INSTRUCTIONS};
   }
 
-  agyReadyWithoutRules(route:AgyRoute):true|undefined{
-    if(!this.rules)return true;
-    const next=this.agySnapshot(route);if(!next)return;
-    const state=this.state(next);
-    if(!state.pending&&!state.uncertain&&state.confirmed?.revision===next.revision&&state.confirmed.family===next.family)return true;
-  }
-
   private agyPeer(route:AgyRoute):Peer|undefined{
     const peer=this.store.getPeer(route.memberId),membership=this.store.cooperationFor(route.memberId);
     if(peer?.host==='agy'&&peer.enabled!==false&&peer.sessionId===route.sessionId&&membership?.id===route.roomId

@@ -71,7 +71,6 @@ export interface RoomReceiveResult {
 export interface RoomRuntimePorts {
   passiveWakePolicy?():PassiveWakePolicy;
   allowed(peer:Peer,endpoint:Endpoint,pickup?:true):boolean;
-  automaticAllowed?(peer:Peer,endpoint:Endpoint):Promise<boolean>;
   recover(peer:Peer):Promise<void>;
   body(message:RoomMessage):string;
   codexDirectCapable(address:string):boolean;
@@ -365,7 +364,6 @@ export class RoomRuntime {
     }
     if(!route)return;
     const {peer,endpoint,roomId,membershipId}=route;
-    if(this.ports.automaticAllowed&&!await this.ports.automaticAllowed(peer,endpoint))return;
     let includesWork=false;
     const guard=()=>this.current(route)&&!this.ports.providerPaused?.(this.store.peer(route.peer.id))&&(!this.draining||!includesWork);
     const signals=this.notices(peer,endpoint);
@@ -467,7 +465,7 @@ export class RoomRuntime {
       roomHeader:initialClaude!.header}:
       {...this.noticeMessage(route,signal!),roomSystem:true};
     wire.beforeSubmit=async()=>{
-      if(this.ports.automaticAllowed&&!await this.ports.automaticAllowed(peer,endpoint)||!guard())return false;
+      if(!guard())return false;
       let selfBody:string|undefined;
       if(!anchor){
         const fresh=claudeNoticeAdmission(this.store,peer);
@@ -609,7 +607,7 @@ export class RoomRuntime {
 
   codexHookOriginals(peer:Peer,boundary:CodexHookBoundary,budget:number,current:()=>boolean,inlineEligible=false):string|undefined{
     const route=this.route(peer,true);
-    if(peer.host!=='codex'||!route||this.draining||this.ports.providerPaused?.(peer)||!current())return;
+    if(peer.host!=='codex'||!route||this.draining||!current())return;
     const {roomId,membershipId}=route,sessionId=route.peer.sessionId!,key='roomBatchHookBoundary:'+peer.id;
     const previous=this.store.setting<CodexHookBoundaries>(key);
     const tools=previous?.sessionId===sessionId&&previous.turnId===boundary.turnId?previous.tools:[];
@@ -1034,7 +1032,7 @@ export class RoomRuntime {
     const key=['receive',peer.id,route.membershipId,route.endpoint.epoch,actor.callId].join(':');
     const previous=this.store.setting<RoomReceiveResult>(key);
     if(previous)return previous;
-    const copies=this.ports.providerPaused?.(peer)?[]:this.batch(this.store.rooms.pendingGroup(peer.id));
+    const copies=this.batch(this.store.rooms.pendingGroup(peer.id));
     return this.store.transaction(()=>{
       const offered=this.ports.notices?.(peer,route.endpoint).filter(notice=>!notice.readyOnly).slice(0,1)??[];
       const notices=this.prepareNotices(route,offered.map(notice=>notice.id),false),anchor=copies[0]?.message.id??notices[0]?.id;

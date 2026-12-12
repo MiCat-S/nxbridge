@@ -204,10 +204,14 @@ test('回执路径被替换时明确报告冲突位置及人工动作，不能�
   assert.equal(incident.action?.owner,'user');assert.match(incident.message,/\/isolated\/reply.sock/);assert.doesNotMatch(incident.userText,/\/isolated/);
 });
 
-test('只保护确定的丢失通道，其他拒绝沿用原行为；停止前再次忙碌时不终止后台',async t=>{
-  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);f.store.accept(pair,f.x,'无效路径不作为清理故障','invalid');
+test('存活窗口的无效通道由实际提交拒绝并保留待发原文；停止前再次忙碌时不终止后台',async t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),message=f.store.accept(pair,f.x,'无效路径不作为清理故障','invalid');
   f.claude.probe=async()=>({state:'blocked',nativeState:'alive',reasons:['invalid inbox'],checked_at:Date.now()});
-  await f.broker.pump();assert.equal(f.store.peer(f.c.id).state,'offline');assert.equal(f.store.endpoint(f.c.id),undefined);
+  f.claude.fail=new DeliveryError('invalid_inbox','Claude inbox 不是当前用户的 Unix socket。');
+  await f.broker.pump();
+  assert.equal(f.store.peer(f.c.id).state,'ready');assert.equal(f.store.endpoint(f.c.id)?.active,true);
+  assert.equal(f.claude.delivered.length,0);assert.equal(f.store.message(message.id).state,'accepted');
+  assert.match(f.store.message(message.id).error!,/Unix socket/);
   const g=ownedFixture(t);let stopped=false;
   (g.claude as any).release=async(_peer:Peer,guard:(agent:unknown)=>void)=>{g.store.updatePeer(g.peer.id,{state:'busy'});await guard({status:'idle',pid:g.endpoint.pid});stopped=true;};
   await lifecycle(g.broker).schedulePairedRecovery(g.peer.id,true);

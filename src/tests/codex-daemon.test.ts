@@ -5,6 +5,7 @@ import fs,{ mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import {syncBuiltinESMExports} from 'node:module';
 import { CodexDaemons, daemonPermission, daemonRegistration, type DaemonDomain } from '../hosts/codex/codex-daemon.js';
 import { processIdentity } from '../process/process.js';
+import { differentGeneration } from './support/process-generation.js';
 import { normalizedHome, windowKey } from '../integration/hooks/session-bindings.js';
 import { codexIdentity } from '../integration/mcp/server.js';
 import {fixture, lifecycle} from './support/broker-fixture.js';
@@ -133,7 +134,7 @@ test('唯一 fork 继承其当前权限，旧 daemon 谱系不能覆盖原生列
 });
 
 test('daemon 重启后唯一后继接续多人房间与原成员资格',async t=>{
-  const f=await setup(t),old={...f.domain,procStart:'0'},parent=thread('room-parent'),fork=thread('room-fork',{forkedFromId:parent.id});
+  const f=await setup(t),old={...f.domain,procStart:differentGeneration(f.domain.procStart)},parent=thread('room-parent'),fork=thread('room-fork',{forkedFromId:parent.id});
   await f.client.applySnapshot(old,[parent]);
   const peer=f.store.find('codex',parent.id)!,binding=f.store.bindings.current(peer.id)!;
   const room=f.store.rooms.create([f.c.id,peer.id,f.store.placeholder('agy',peer.cwd).id]);
@@ -387,7 +388,7 @@ test('原生子线程保留父链与根租约，不成为独立候选',async t=>
 });
 
 test('正式结束的同一线程跨 daemon 代次恢复原成员历史，旧租约和权限不复用',async t=>{
-  const f=await setup(t),root=thread('resume');await f.client.applySnapshot({...f.domain,procStart:f.domain.procStart+'-old'},[root]);
+  const f=await setup(t),root=thread('resume');await f.client.applySnapshot({...f.domain,procStart:differentGeneration(f.domain.procStart)},[root]);
   const peer=f.store.find('codex',root.id)!,binding=f.store.bindings.current(peer.id)!;f.store.pair(f.c.id,peer.id);
   await f.client.applySnapshot(f.domain,[]);
   await f.client.applySnapshot(f.domain,[root]);
@@ -396,8 +397,17 @@ test('正式结束的同一线程跨 daemon 代次恢复原成员历史，旧租
   assert.ok(f.store.pairFor(peer.id));assert.throws(()=>f.store.resolve(actor(peer.id,root.id,binding)),{code:'stale_context'});
 });
 
+test('未标记的历史 daemon 代次有差异时保留租约',async t=>{
+  const f=await setup(t),root=thread('legacy-daemon'),input=daemonRegistration(root,{...f.domain,procStart:differentGeneration(f.domain.procStart)});
+  delete input.endpoint.generationFormat;
+  const peer=f.store.register(input),binding=f.store.bindings.current(peer.id);
+  assert.ok(binding);
+  await (f.client as any).endDead(f.domain.configHome,f.domain);
+  assert.deepEqual(f.store.bindings.current(peer.id),binding);
+});
+
 test('daemon 已死且端点先被停用仍结束持久租约；同一线程新代次保留配对与未提交任务',async t=>{
-  const f=await setup(t),root=thread('continuity'),old={...f.domain,procStart:'0'};
+  const f=await setup(t),root=thread('continuity'),old={...f.domain,procStart:differentGeneration(f.domain.procStart)};
   await f.client.applySnapshot(old,[root]);const peer=f.store.find('codex',root.id)!,pair=f.store.pair(f.c.id,peer.id),message=f.store.accept(pair,f.c,'原线程未提交的任务','keep');
   f.store.deactivate(peer.id);await (f.client as any).endDead(f.domain.configHome,f.domain);
   assert.equal(f.store.bindings.current(peer.id),undefined);assert.equal(f.store.pairFor(peer.id)?.id,pair.id);assert.equal(f.store.message(message.id).state,'accepted');
@@ -405,7 +415,7 @@ test('daemon 已死且端点先被停用仍结束持久租约；同一线程新�
 });
 
 test('旧代次结束只关闭原租约，较新的共享连接和线程保持可用',async t=>{
-  const f=await setup(t),root=thread('old-thread'),active=thread('active-thread'),old={...f.domain,procStart:'0'};
+  const f=await setup(t),root=thread('old-thread'),active=thread('active-thread'),old={...f.domain,procStart:differentGeneration(f.domain.procStart)};
   await f.client.applySnapshot(old,[root]);
   await f.client.applySnapshot(f.domain,[active]);
   const peer=f.store.find('codex',root.id)!,current=f.store.find('codex',active.id)!;
@@ -422,7 +432,7 @@ test('旧代次结束只关闭原租约，较新的共享连接和线程保持�
 });
 
 test('旧代次死亡探测迟到时不写入新租约的连续性记录',async t=>{
-  const f=await setup(t),root=thread('moving-thread'),old={...f.domain,procStart:'0'};
+  const f=await setup(t),root=thread('moving-thread'),old={...f.domain,procStart:differentGeneration(f.domain.procStart)};
   await f.client.applySnapshot(old,[root]);
   const peer=f.store.find('codex',root.id)!;
   f.store.pair(f.c.id,peer.id);

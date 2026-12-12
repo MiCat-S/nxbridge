@@ -4,9 +4,9 @@ import { nativeOwnership, type NativeOwnership } from '../process/owned-native.j
 import {sameDirectory} from '../shared/files.js';
 import { managedRecoveryKey } from '../broker/recovery/managed-recovery.js';
 import {BridgeError,describeError} from '../shared/errors.js';
-import { managedRuntimes, runtimeFor, managedRuntimeState, type ManagedRuntime } from './managed-runtimes.js';
+import { managedRuntimes, runtimeFor, managedRuntimeState, writeExistingRuntime, type ManagedRuntime } from './managed-runtimes.js';
 import { ownedProcesses } from '../process/owned-processes.js';
-import { processAncestors,probeProcesses } from '../process/process.js';
+import { generationFormat, processIdentity, processAncestors,probeProcesses } from '../process/process.js';
 import { hostingRecord } from '../broker/recovery/session-hosting.js';
 import { daemonPermission } from './codex/codex-daemon.js';
 import { codexParent, codexSubagent } from './codex/codex-lineage.js';
@@ -44,7 +44,7 @@ export async function reconcileManagedCodexConflict(store:Store,home:string,peer
     if(owned){if(await managedRuntimeState(home,owned)==='dead'&&sameRuntime(owned,runtimeFor(home,{peerId:peer.id,id:runtimeId})?.value))clearManagedRuntimeConflict(store,peer.id,runtimeId,current);}
     else{
       const endpoints=store.endpoints(peer.id).filter(endpoint=>endpoint.runtimeId===runtimeId),identities=endpoints.map(endpoint=>endpoint.native??endpoint);
-      if(identities.length&&identities.every(identity=>identity.pid&&identity.procStart)&&(await probeProcesses(identities.map(identity=>({pid:identity.pid!,procStart:identity.procStart!})))).every(state=>state==='dead')&&!runtimeFor(home,{peerId:peer.id,id:runtimeId}))clearManagedRuntimeConflict(store,peer.id,runtimeId,current);
+      if(identities.length&&identities.every(identity=>identity.pid&&identity.procStart)&&(await probeProcesses(identities.map(identity=>({pid:identity.pid!,procStart:identity.procStart!,generationFormat:identity.generationFormat})))).every(state=>state==='dead')&&!runtimeFor(home,{peerId:peer.id,id:runtimeId}))clearManagedRuntimeConflict(store,peer.id,runtimeId,current);
     }
   }
   if(JSON.stringify(store.setting(key))!==JSON.stringify(conflict))return;
@@ -76,7 +76,17 @@ export async function managedCodexRegistration(store:Store,home:string,input:Reg
   }
   if(matches.length>1)throw new BridgeError('managed_proof_unverified','原生登记同时匹配多个启动记录。');
   const runtime=matches[0]?.value;if(!runtime)return;
-  const canonical={pid:runtime.pid??native.pid,procStart:runtime.procStart??native.startedAt};
+
+  if(runtime.kind==='owned'&&runtime.state==='ready'&&runtime.pid&&runtime.procStart&&runtime.generationFormat!==generationFormat){
+    const live=await processIdentity(runtime.pid).catch(()=>undefined);
+    const latest=runtimeFor(home,{id:runtime.id});
+    if(!latest||!sameRuntime(runtime,latest.value))throw new BridgeError('managed_proof_unverified','核验期间托管运行时已经变化。');
+    if(live?.startedAt===runtime.procStart&&!['Z','X'].includes(live.state??'')){
+      latest.value.generationFormat=runtime.generationFormat=generationFormat;
+      writeExistingRuntime(latest);
+    }
+  }
+  const canonical={pid:runtime.pid??native.pid,procStart:runtime.procStart??native.startedAt,...(runtime.generationFormat?{generationFormat:runtime.generationFormat}:{})};
   input.endpoint={...input.endpoint,mode:'app-server',address:runtime.endpoint,epoch:runtime.endpoint,configHome:runtime.configHome??input.endpoint.configHome,processKind:'app-server',runtimeId:runtime.id,...canonical,native:canonical,
     ...(runtime.kind==='owned'&&runtime.peerId&&runtime.sessionId===input.sessionId?{managedSessionId:input.sessionId}:{})};
   if(!runtime.peerId)return;

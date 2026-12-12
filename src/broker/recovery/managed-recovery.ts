@@ -46,6 +46,13 @@ export function recoveryAttemptUnsettled(value:Pick<ManagedIncident,'attempts'>)
 }
 const blocksOrdinary=(value:ManagedIncident|undefined)=>!!value?.recycle&&value.recycle.phase!=='handback'&&!codexRecycleCompleted(value);
 const delays=[0,30000,120000];
+const SLOW_RECOVERY_MS=10*60000;
+const automatic=(attempt:Attempt)=>!attempt.extra&&!attempt.user;
+
+function slowLaunchAt(value:ManagedIncident):number{
+  const ordinary=value.attempts.filter(automatic);
+  return ordinary.length>=3?ordinary.at(-1)!.at+SLOW_RECOVERY_MS:0;
+}
 const preconditions=new Set(['launch_proxy_unavailable','launch_probe_unavailable','bootstrap_required','claude_background_unavailable','claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted','claude_policy_unverified','claude_native_recovery_waiting','foreground_active','session_changed']);
 export function recoveryPrecondition(error:unknown):boolean{
   if(deterministicLaunchFailure(error))return true;
@@ -76,7 +83,7 @@ export function unknownRecoveryUserStep(sessionId:string,exit?:RecoveryExit,huma
 
 
 export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,peer:Pick<Peer,'host'|'cwd'>,incident:ManagedIncident,human=true):string|undefined{
-  if(incident.state==='exhausted')return `如需手动恢复，在独立终端运行 nxbridge open ${peer.host} --member ${incident.peerId}`;
+  if(incident.state==='exhausted')return `稍后会自动重试。如需手动恢复，在独立终端运行 nxbridge open ${peer.host} --member ${incident.peerId}`;
   if(incident.state!=='blocked'&&incident.state!=='unknown')return;
   const sid=incident.sessionId,home=incident.configHome?'配置目录 '+incident.configHome:'原来的配置目录',
     entry=incident.proof.executable?`原来的 ${peer.host} 入口（${incident.proof.executable}）`:`原来的 ${peer.host} 启动方式`;
@@ -201,7 +208,7 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
       return;
   }
 }
-export const recoverPartnerSchema=z.object({target_member_id:z.string().min(1).optional(),action:z.enum(['preview','retry','result','recycle']).default('preview'),incident_id:z.string().min(1).max(128).optional(),evidence_revision:z.string().min(1).max(128).optional(),reason:z.string().trim().min(1).max(800).optional()}).strict();
+export const recoverPartnerSchema=z.object({target_member_id:z.string().min(1).optional(),action:z.enum(['preview','retry','result','recycle']).default('preview'),incident_id:z.string().min(1).max(128).optional(),evidence_revision:z.string().min(1).max(128).optional(),reason:z.string().trim().min(1).max(800).optional()});
 export const RECOVER_PARTNER_TOOL={name:'recover_partner',description:RECOVER_PARTNER_DESCRIPTION,inputSchema:{type:'object' as const,properties:{target_member_id:{type:'string'},action:{type:'string',enum:['preview','retry','result','recycle']},incident_id:{type:'string'},evidence_revision:{type:'string'},reason:{type:'string'}},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}};
 
 
@@ -315,6 +322,7 @@ export class ManagedRecovery {
     if(blocksOrdinary(value))return false;
     const last=value.attempts.at(-1);
     if(last?.state==='claimed'){last.state='unknown';value.state='unknown';value.error='协调器在启动结果确认前退出，先核对原生进程。';}
+    else if(value.state==='exhausted')value.nextAt=Math.max(value.nextAt,slowLaunchAt(value));
     else if(!value.launchPark&&(value.nextAt>this.now()||value.updatedAt>this.now()))value.nextAt=this.now()+Math.min(120000,Math.max(0,value.nextAt-value.updatedAt));
     this.save(value);return true;
   }
@@ -346,7 +354,8 @@ export class ManagedRecovery {
   }
   due(value:ManagedIncident):boolean{
     const current=this.current(value);
-    if(!current||blocksOrdinary(current)||current.launchPark||current.preconditionCode==='claude_release_unresolved'||current.state==='recovering'||current.state==='exhausted'&&current.attempts.filter(row=>!row.extra&&!row.user).length>=3)return false;
+    if(!current||blocksOrdinary(current)||current.launchPark||current.preconditionCode==='claude_release_unresolved'||current.state==='recovering')return false;
+    if(current.state==='exhausted')return Math.max(current.nextAt,slowLaunchAt(current))<=this.now();
     const wall=this.now(),mono=this.monotonic(),prior=this.clocks.get(value.peerId);
     this.clocks.set(value.peerId,{incidentId:current.id,wall,mono});
     if(prior?.incidentId===current.id&&Math.abs((wall-prior.wall)-(mono-prior.mono))>10000&&current.nextAt>wall+120000){current.nextAt=wall+120000;this.save(current,value);}
@@ -360,12 +369,25 @@ export class ManagedRecovery {
     if(last?.state==='unknown')last.state='failed';
     current.state='pending';this.save(current,value);
   }
+
+  exited(value:ManagedIncident):void{
+    const current=this.currentAttempt(value);if(!current||current.state!=='ready')return;
+    current.state='pending';current.nextAt=0;this.stable.delete(value.peerId);this.save(current,value);
+  }
   private capKey(value:ManagedIncident):string{return'recoveryLaunches:'+JSON.stringify([process.platform,value.host,value.configHome,value.sessionId]);}
   claim(value:ManagedIncident,extraReason?:string,authorization?:RecoveryAuthorization):Attempt{
+    return this.claimLaunch(value,extraReason===undefined?'ordinary':'extra',extraReason,authorization);
+  }
+
+  claimRetry(value:ManagedIncident,reason:string,incidentId?:string):Attempt{
+    return this.claimLaunch(value,'retry',reason,undefined,incidentId);
+  }
+  private claimLaunch(value:ManagedIncident,kind:'ordinary'|'extra'|'retry',reason?:string,authorization?:RecoveryAuthorization,incidentId?:string):Attempt{
     const result=this.storage.transaction(()=>{
       const current=this.current(value);if(!current)throw new BridgeError('incident_changed','恢复事件已经改变或结束。');
       if(blocksOrdinary(current))throw new BridgeError('recovery_in_progress','当前事件已有专用 Codex 恢复记录，未另行启动。');
-      const extra=extraReason!==undefined,last=current.attempts.at(-1);
+      const ordinary=current.attempts.filter(row=>!row.extra&&!row.user).length;
+      const extra=kind==='extra'||kind==='retry'&&ordinary>=3,last=current.attempts.at(-1);
       const user=authorization?.peerId===current.peerId&&authorization.sessionId===current.sessionId&&authorization.configHome===current.configHome
         &&(!authorization.incidentId||authorization.incidentId===current.id)
         &&(current.userAuthorization?.id!==authorization.requestId||current.userAuthorization.unused);
@@ -373,17 +395,23 @@ export class ManagedRecovery {
       const expected=value.attempts.at(-1);
       if(current.state!==value.state||last?.id!==expected?.id||last?.state!==expected?.state)throw new BridgeError('incident_changed','启动前，恢复事件的处理阶段已经改变。');
       if(extra&&current.attempts.some(row=>row.extra))throw new BridgeError('recovery_exhausted','本次事件的额外恢复已使用，请查看已有结果。');
-      if(extra&&current.attempts.filter(row=>!row.extra&&!row.user).length<3)throw new BridgeError('recovery_not_exhausted','自动恢复额度尚未用完，请先核对当前前置条件。');
+      if(kind==='retry'&&extra&&incidentId!==current.id)throw new BridgeError('invalid_arguments','额外恢复需要当前事件 ID 和记录原因。');
+      if(extra&&ordinary<3)throw new BridgeError('recovery_not_exhausted','自动恢复额度尚未用完，请先核对当前前置条件。');
       const exhaust=(error:BridgeError,nextAt=current.nextAt)=>{current.state='exhausted';current.nextAt=nextAt;current.error=error.message;this.save(current,value);return error;};
-      if(!extra&&!user&&current.attempts.filter(row=>!row.extra&&!row.user).length>=3)return exhaust(new BridgeError('recovery_exhausted','自动恢复已尝试三次，请查看状态或由搭档申请一次额外恢复。'));
+      if(!extra&&!user&&ordinary>=3){
+        const nextAt=Math.max(current.nextAt,slowLaunchAt(current));
+        if(nextAt>this.now())return exhaust(new BridgeError('recovery_exhausted','自动恢复已尝试三次，正在等待下次重试。'),nextAt);
+      }
       if(!extra&&!user&&current.nextAt>this.now())throw new BridgeError('recovery_backoff','恢复正在退避，未启动新进程。');
       const key=this.capKey(current),history=(this.storage.setting<number[]>(key)??[]).filter(at=>at>this.now()-3600000);
       if(!user&&history.length>=6)return exhaust(new BridgeError('recovery_rate_limited','同一会话一小时内已启动六次，已暂停自动恢复。'),history[0]!+3600000);
-      const attempt:Attempt={id:randomUUID(),at:this.now(),state:'claimed',extra,...(user?{user:true}:{}),...(extraReason?{reason:extraReason}:{})};
+      const attempt:Attempt={id:randomUUID(),at:this.now(),state:'claimed',extra,...(user?{user:true}:{}),...(reason?{reason}:{})};
       if(user){
         current.userAuthorization={id:authorization.requestId,unused:false};current.nextAt=0;
         this.storage.event('recovery.user_authorized',{incidentId:current.id,peerId:current.peerId,requestId:authorization.requestId});
       }
+
+      if(!extra&&!user&&ordinary>=3)current.attempts.splice(current.attempts.findIndex(automatic),1);
       current.attempts.push(attempt);current.state='recovering';delete current.precondition;delete current.preconditionCode;delete current.error;
       this.storage.setSetting(key,[...history,this.now()]);this.save(current,value);return attempt;
     });
@@ -395,7 +423,7 @@ export class ManagedRecovery {
     delete value.precondition;delete value.preconditionCode;delete value.launchPark;
     value.state=uncertain?'unknown':value.attempts.filter(row=>!row.extra&&!row.user).length>=3?'exhausted':'pending';
     value.error=describeError(error).slice(0,1200);
-    value.nextAt=this.now()+(value.attempts.length?(delays[value.attempts.filter(row=>!row.extra).length]??120000):30000);
+    value.nextAt=this.now()+(value.state==='exhausted'?SLOW_RECOVERY_MS:value.attempts.length?(delays[value.attempts.filter(row=>!row.extra).length]??120000):30000);
     this.stable.delete(value.peerId);
   }
   settled(value:ManagedIncident,error?:unknown,uncertain=false):void{

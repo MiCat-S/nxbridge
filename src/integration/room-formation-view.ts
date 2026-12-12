@@ -4,10 +4,24 @@ import type {RoomFormationCandidate,RoomFormationMemberReceipt,RoomFormationPlan
 import {applyStatusVisibility} from '../shared/status-visibility.js';
 import type {AgyEnrollmentView,StatusProblem} from './room-copy.js';
 
+export function roomClientNotice(host:RoomFormationSlot['host'],windows:{name:string;appServer:boolean;sessionId?:string|null}[]){
+  const label=HOST_METADATA[host].label;
+  const rows=windows.map(({name,sessionId,appServer})=>{
+    const command=host==='codex'&&sessionId&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sessionId)?'codex resume '+sessionId:undefined;
+    const title=oneLine(name);
+    if(host==='codex'&&appServer)return{
+      zh:'Codex 窗口「'+title+'」暂时不能加入房间。nxbridge 还没确认这个会话在用新版插件。请在那个会话里让 Codex 调用一次 nxbridge 的 status，再打开选择框。',
+      en:'Codex window “'+title+'” can’t join a room yet. Have Codex call nxbridge status in that session to confirm plugin support, then reopen the picker.'};
+    return {zh:label+' 窗口「'+title+'」暂时不能加入房间。插件可能还在加载，稍后请重新打开选择框。如果一直看不到，可能是旧版插件。'+(command?'关闭该窗口后运行 '+command+' 重开。':'请重开该窗口。'),
+      en:label+' window “'+title+'” can’t join a room yet. The plugin may still be loading. Reopen the picker shortly. If it stays this way, the plugin may be outdated. '+(command?'Close that window and reopen it with '+command+'.':'Reopen that window.')};
+  });
+  return {zh:rows.map(row=>row.zh).join('\n'),en:rows.map(row=>row.en).join('\n')};
+}
+
 export function formationQuestions(plan:RoomFormationPlan){
   return plan.slots.filter(slot=>slot.mode==='choose').map(slot=>{
     const host=HOST_METADATA[slot.host].label;
-    return{slot,host,title:`这个房间里的 ${host} 用哪个？`,
+    return{slot,host,title:`这个房间里的 ${host} 用哪个？`+(slot.status_text?'\n'+slot.status_text.zh:''),
       options:slot.candidates.map(candidate=>formationOption(slot,candidate,host))};
   });
 }

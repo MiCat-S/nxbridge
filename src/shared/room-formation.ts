@@ -8,9 +8,9 @@ export type RoomFormationProfiles=Partial<Record<Host,ModelProfile>>;
 
 export function codexRuleSessionStartText(resumeCommand?:string):{zh:string;en:string}{
   return{
-    zh:'这个 Codex 窗口要先载入新的协作规则，才能组房间或加入房间；这个版本的 Codex 没法在会话中途确认规则已送到。请退出这个窗口，'+
+    zh:'当前 Codex 版本无法在会话中途确认协作规则已送到。组房间和发信照常进行。如需重新加载规则，请退出这个窗口，'+
       (resumeCommand?`再运行 ${resumeCommand} 恢复原会话（会话记录都保留）。`:'再用原会话 ID 恢复原会话（codex resume <会话 ID>），会话记录都保留。'),
-    en:'This Codex window must load the new collaboration rules before it can form or join a room; this Codex version cannot confirm rule delivery mid-session. Exit the window, then '+
+    en:'This Codex version cannot confirm rule delivery mid-session. Room formation and messaging remain available. To reload the rules, exit the window, then '+
       (resumeCommand?`run ${resumeCommand} to resume the same session (history kept).`:'use the original session ID (codex resume <session ID>) to resume the same session (history kept).'),
   };
 }
@@ -46,6 +46,7 @@ export interface RoomFormationSlot {
   host:Host;
   mode:RoomFormationSlotMode;
   reason_code?:string;
+  status_text?:{zh:string;en:string};
   requested_profile?:ModelProfile;
   candidates:RoomFormationCandidate[];
 }

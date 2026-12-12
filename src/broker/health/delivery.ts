@@ -351,7 +351,7 @@ export class DeliveryHealth {
       const combined=this.combined([notice,...pending.filter(n=>n!==notice)],senderId);
 
       for(const n of pending){n.admitted=true;n.state='unknown';n.batchId=id;if(!n.source&&n.phase==='alert')value.alertAdmitted=true;
-        if(n.source==='managed_recovery'&&n.recovery){const incident=this.storage.setting<import('../recovery/managed-recovery.js').ManagedIncident>('managedRecovery:'+n.kind?.replace(/^(?:room:)?managed_recovery:/,''));if(incident&&incident.id===n.incidentId){incident.noticeAdmitted=true;if(n.recovery.wake)incident.wakeAdmitted=true;this.storage.setSetting('managedRecovery:'+incident.peerId,incident);}}
+        if(n.source==='managed_recovery'&&n.recovery){const incident=this.storage.setting<import('../recovery/managed-recovery.js').ManagedIncident>('managedRecovery:'+n.kind?.replace(/^(?:room:)?managed_recovery:/,''));if(incident&&incident.id===n.incidentId&&(n.id===incident.noticeId||n.id===incident.noticeId+':action')){incident.noticeAdmitted=true;if(n.recovery.wake)incident.wakeAdmitted=true;this.storage.setSetting('managedRecovery:'+incident.peerId,incident);}}
       }
       this.policy.claim(senderId,id,pending);
       this.storage.setSetting(key,value);return combined;

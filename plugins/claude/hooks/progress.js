@@ -1,20 +1,43 @@
 
 
 
+
+const rateLimits=new WeakMap();
+
+function sanitizedRateLimits(measured){
+  if(!Array.isArray(measured?.windows))return measured;
+  return{...measured,windows:measured.windows.filter(limit=>typeof limit?.type==='string'&&limit.type&&Number.isFinite(limit.percentUsed)&&limit.percentUsed>=0).slice(0,8).map(limit=>{
+    const window={...limit,type:limit.type.slice(0,64)};
+    if(typeof limit.resetsAt==='string'&&Number.isFinite(Date.parse(limit.resetsAt)))window.resetsAt=limit.resetsAt.slice(0,64);
+    else delete window.resetsAt;
+    return window;
+  })};
+}
+
+
+export function restoreRateLimits(context){
+  let measured=rateLimits.get(context);
+  const health=context.nativeHealth?.claudeRateLimits,legacy=context.claudeRateLimits;
+  if(health&&(!measured||health.at>=measured.at))measured=health;
+  if(legacy&&(!measured||legacy.at>measured.at))measured=legacy;
+  measured=sanitizedRateLimits(measured);
+  delete context.claudeRateLimits;
+  if(measured){rateLimits.set(context,measured);if(context.nativeHealth)context.nativeHealth.claudeRateLimits=measured;}
+  return measured;
+}
 export function observeRateLimits(context,limits,at){
   if(!context||!Array.isArray(limits))return;
-  context.claudeRateLimits={at,windows:limits.filter(limit=>typeof limit?.kind==='string'&&limit.kind&&Number.isFinite(limit.percentUsed)).slice(0,8).map(limit=>({
-    type:limit.kind.slice(0,64),percentUsed:limit.percentUsed,
-    ...(typeof limit.resetsAt==='string'&&Number.isFinite(Date.parse(limit.resetsAt))?{resetsAt:limit.resetsAt.slice(0,64)}:{}),
-  }))};
-  if(context.nativeHealth)context.nativeHealth.claudeRateLimits=context.claudeRateLimits;
+  const measured=sanitizedRateLimits({at,windows:limits.map(limit=>({type:limit?.kind,percentUsed:limit?.percentUsed,resetsAt:limit?.resetsAt}))});
+  rateLimits.set(context,measured);
+  if(context.nativeHealth)context.nativeHealth.claudeRateLimits=measured;
 }
 
 export function startProgress(context,turnId,nativeStart=true){
   const now=Date.now();
+  const measured=restoreRateLimits(context);
   if(nativeStart&&turnId&&context.nativeHealth?.turnId===turnId)return;
   context.nativeHealth={turnId:turnId??context.sessionId+':'+now,lastProgressAt:now,lastEventAt:now,state:'running',tools:[],source:'native-mod',
-    ...(context.claudeRateLimits?{claudeRateLimits:context.claudeRateLimits}:{}),
+    ...(measured?{claudeRateLimits:measured}:{}),
     ...(nativeStart&&turnId?{deliveryTurn:{kind:'working',at:now}}:{})};
 
   context.nativeBackground={observedAt:now};

@@ -77,13 +77,10 @@ export class SelectionResolver {
 
   assertCandidateInventory(root:Peer):void{
     const host=otherHost(root.host),visible=new Set(this.store.candidates(host,root.cwd).map(peer=>peer.id)),provisional=this.provisionalId(root);
-    const historical=this.store.selections.archivedPartnerInventory(root);
-    if(this.store.candidateWindows(host,root.cwd).some(peer=>peer.id!==provisional&&!visible.has(peer.id))||
-      [...historical].some(([id,value])=>id!==provisional&&value.state==='unverified'))
-      throw inventoryUnverified();
+    if(this.store.candidateWindows(host,root.cwd).some(peer=>peer.id!==provisional&&!visible.has(peer.id)))throw inventoryUnverified();
   }
 
-  async probeCandidates(root:Peer):Promise<void>{
+  async probeCandidates(root:Peer):Promise<Set<string>|undefined>{
     const waiting=new Set<Promise<void>>();
     this.pairingCandidates(root,waiting);
 
@@ -91,10 +88,13 @@ export class SelectionResolver {
     const provisional=this.provisionalId(root),host=otherHost(root.host);
     const candidates=this.store.candidateWindows(host,root.cwd).filter(peer=>peer.id!==provisional);
     const available=await Promise.all(candidates.map(peer=>this.probeCandidate(peer)));
-    const current=new Set(this.store.candidateWindows(host,root.cwd).map(peer=>peer.id));
-    if(candidates.some((peer,index)=>!available[index]&&current.has(peer.id)))
-      throw inventoryUnverified();
-    this.assertCandidateInventory(root);
+    const verified=new Set(candidates.filter((_,index)=>available[index]).map(peer=>peer.id));
+    const visible=new Set(this.store.candidates(host,root.cwd).map(peer=>peer.id));
+    if(this.store.candidateWindows(host,root.cwd).some(peer=>peer.id!==provisional&&(!verified.has(peer.id)||!visible.has(peer.id)))){
+
+      for(const [id,value] of this.store.selections.archivedPartnerInventory(root))if(value.state==='resumable')verified.add(id);
+      return verified;
+    }
   }
   
   async resolveSelection(raw:unknown):Promise<unknown>{
@@ -117,9 +117,10 @@ export class SelectionResolver {
         }
         await this.ports.syncPendingWindows();
 
-        if(this.store.selections.automaticDraft(input.actor,input.selection_id,this.config))
-          await this.probeCandidates(this.ports.actor(input.actor));
-        const view=this.store.selections.refresh(input.actor,input.selection_id,this.config) as {candidates?:unknown[]};
+        const verified=this.store.selections.automaticDraft(input.actor,input.selection_id,this.config)?
+          await this.probeCandidates(this.ports.actor(input.actor)):undefined;
+        const view=this.store.selections.refresh(input.actor,input.selection_id,this.config,verified) as {candidates?:unknown[]};
+        if(verified)return view;
         const draft=this.store.selections.automaticDraft(input.actor,input.selection_id,this.config);
         if(!draft||view.candidates?.length)return view;
         const result=await this.ports.sendWithHealth(draft,input.selection_id);return this.store.selections.automaticReceipt(input.actor,input.selection_id,result);

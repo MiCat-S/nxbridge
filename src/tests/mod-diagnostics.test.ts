@@ -28,7 +28,8 @@ test('回执与状态拒绝均记录原因；失效租约仍能带回诊断，�
   const source=store.events(0,1000).find(e=>e.type==='mod.question_source')?.data as any;
   assert.equal(source.peerId,peer.id);assert.deepEqual(source.trace,trace);
   await broker.dispatch('register',{...input,question_diagnostics:[{...trace[0],body:'不得保存正文'}]});
-  assert.equal(store.events(0,1000).filter(e=>e.type==='mod.question_source').length,1);
+  const traces=store.events(0,1000).filter(e=>e.type==='mod.question_source').map(e=>(e.data as any).trace);
+  assert.deepEqual(traces,[trace,[trace[0]]],'保留合法诊断字段，剔除正文等未知字段');
 });
 
 test('Mod 辅助程序的读取诊断经过真实入口独立存储并展示，不触发回执失败告警',async t=>{
@@ -38,7 +39,13 @@ test('Mod 辅助程序的读取诊断经过真实入口独立存储并展示，�
   const native={pid:endpoint.pid!,parentPid:1,name:'claude',startedAt:endpoint.procStart!};
   const execution={home:broker.home,configHome:broker.home,identity:{pid:native.pid,native,record:{sessionId:c.sessionId!,cwd:c.cwd,procStart:native.startedAt}},request:((method:string,params:unknown)=>broker.dispatch(method,params)) as any};
   const input={operation:'status',sessionId:c.sessionId,inbox:endpoint.address,cwd:c.cwd,mod_version:VERSION,mod_revision:MOD_REVISION,mod_read_diagnostics:diagnostic};
-  await mod(input,execution);await mod(input,execution);
+  const extended={...input,nativeHealth:{state:'from-future-version'},nativeProfile:{model:42},nativeBackground:{tasks:-1},
+    actor:{host:'codex'},image_receiver:{provider_mode:'new-provider'}};
+  broker.enableRooms();
+  await mod({...extended,operation:'register'},execution);
+  await mod(extended,execution);await mod(input,execution);
+  assert.equal(store.endpoint(c.id)?.nativeProfile,undefined);
+  await assert.rejects(mod({...extended,nativePermission:{mode:'default',observedAt:-1}},execution),{name:'ZodError'});
   assert.deepEqual(store.setting<any>('modReadDiagnostic:'+c.id).diagnostic,diagnostic);assert.equal(store.setting('modReceiptDiagnostic:'+c.id),undefined);
   assert.equal(store.events(0,1000).filter(event=>event.type==='mod.read.failure').length,1);assert.equal(store.events(0,1000).filter(event=>event.type==='mod.receipt.failure').length,0);
   broker.pairAnomalies.observe(pair,store.peer(c.id));assert.equal(broker.deliveryHealth.hasPending(pair.id,x.id),false);

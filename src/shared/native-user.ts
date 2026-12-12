@@ -23,8 +23,7 @@ export interface NativeQuestionItem {
 export function supportsQuestionForm(items:readonly NativeQuestionItem[],surface:'claude'|'mcp'):boolean{
 
   return surface==='claude'?items.every(item=>item.isOther&&!!item.options&&new Set(item.options.map(option=>option.label)).size===item.options.length):
-    items.every(item=>!(item.options&&item.isOther)&&!(item.multiSelect&&item.isOther)&&
-      !item.options?.some(option=>option.preview!==undefined));
+    items.every(item=>!(item.options&&item.isOther)&&!(item.multiSelect&&item.isOther));
 }
 
 export function plainClaudeQuestion(items:readonly NativeQuestionItem[]):boolean{

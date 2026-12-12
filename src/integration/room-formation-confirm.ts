@@ -48,10 +48,10 @@ export async function confirmFormation(initial:RoomFormationPlan,rpc:FormationRp
       }
       const slots=formationQuestions(lease.plan),content=answer.content;
       const selections=Object.fromEntries(slots.flatMap(({slot,options})=>{
-        const key=content[slot.slot_id];
+        const key=Object.hasOwn(content,slot.slot_id)?content[slot.slot_id]:undefined;
         return typeof key==='string'&&options.some(option=>option.key===key)?[[slot.slot_id,key]]:[];
       }));
-      if(Object.keys(selections).length!==slots.length||Object.keys(content).length!==slots.length){
+      if(Object.keys(selections).length!==slots.length){
         await release();return{plan,reason:'dismissed'};
       }
 

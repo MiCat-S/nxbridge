@@ -44,7 +44,7 @@ const sendAlternatives=[{required:['message']},{required:['resolves']}];
 const sendSchema=z.object({message:z.string().default(''),in_reply_to:z.string().optional(),reply_expected:z.boolean().optional(),
   to:z.union([z.string().min(1),z.array(z.string().min(1)).min(1)]).optional(),close_topic:z.boolean().optional(),image_refs:imageRefsSchema,
   resolves:z.array(z.string().trim().min(1).max(512)).min(1).max(32).optional(),
-  required_responders:z.array(z.string().trim().min(1).max(512)).min(1).optional()}).strict()
+  required_responders:z.array(z.string().trim().min(1).max(512)).min(1).optional()})
   .refine(input=>input.message.length||input.resolves,'需要消息正文或要处理的请求编号。');
 const replyRequestFields={
   resolves:{type:'array',minItems:1,maxItems:32,items:{type:'string'},description:'exact request IDs to resolve; omit message for bookkeeping only'},
@@ -54,7 +54,7 @@ const readSchema=readMessagesSchema.extend({image_refs:imageRefsSchema});
 const askSchema=codexAskSchema.extend({audience:z.enum(['peer','user']).default('peer'),to:z.string().min(1).optional(),
   task_message_id:z.string().min(1).optional()});
 const agyAnswerSchema=z.object({request_id:z.string().min(1),action:z.enum(['answer','needs_user']).default('answer'),
-  answers:z.record(z.string(),z.object({answers:z.array(z.string()).min(1)}).strict()).optional(),rationale:z.string().min(1)}).strict();
+  answers:z.record(z.string(),z.object({answers:z.array(z.string()).min(1)})).optional(),rationale:z.string().optional(),source:z.never().optional()});
 const readTool={...READ_MESSAGES_TOOL,inputSchema:{...READ_MESSAGES_TOOL.inputSchema,
   properties:{...READ_MESSAGES_TOOL.inputSchema.properties,image_refs:imageRefsJson(READ_FIELD_DESCRIPTIONS.image_refs)}}};
 const askTool={...ASK_TOOL,inputSchema:{...ASK_TOOL.inputSchema,properties:{...ASK_TOOL.inputSchema.properties,
@@ -121,8 +121,11 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
   const agyLaunch=host==='agy'?(options.agyLaunch??agyMcpLaunch()):undefined;
   type RoomCapabilities={room?:boolean;images?:boolean;formation?:1;formation_queue?:true};
   let capabilities:Promise<RoomCapabilities>|undefined;
-  const roomCapabilities=():Promise<RoomCapabilities>=>capabilities??=brokerCall<{capabilities?:RoomCapabilities}>('ping',{}, {timeout:1500})
-    .then(value=>value?.capabilities??{}).catch(()=>{capabilities=undefined;return{};});
+  const pingCapabilities=(timeout:number)=>brokerCall<{capabilities?:RoomCapabilities}>('ping',{}, {timeout}).then(value=>value?.capabilities??{});
+
+  const roomCapabilities=():Promise<RoomCapabilities>=>capabilities??=pingCapabilities(1500)
+    .catch(()=>pingCapabilities(5000)).catch(error=>{capabilities=undefined;throw error;});
+  const optionalCapabilities=()=>roomCapabilities().catch(():RoomCapabilities=>({}));
   let codexRuntime=options.codexRuntime;
   let bridgeRuntime:Promise<{pid:number;procStart:string}>|undefined;
   const bridgeIdentity=()=>{const work=bridgeRuntime??=processIdentity(process.pid).then(native=>({pid:native.pid,procStart:native.startedAt}));return work.catch(error=>{if(bridgeRuntime===work)bridgeRuntime=undefined;throw error;});};
@@ -135,7 +138,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
       const native=await nativeIdentity();
       localContext={host,...native,sessionId:native.resumeSessionId,configHome:codexHome()};
       if(disabledMember(bridgeHome(),localContext)){locallyDisabled=true;startupRegistered=true;return;}
-      if(!native.appServer)await brokerCall('window.pending',{window:{host:'codex',configHome:codexHome(),pid:native.pid,procStart:native.procStart},cwd:process.cwd(),...(native.resumeSessionId?{sessionId:native.resumeSessionId}:{}),bridge:await bridgeIdentity(),...(initialized?{mcpForm:!!server.getClientCapabilities()?.elicitation?.form}:{})},{mutation:true});
+      if(!native.appServer)await brokerCall('window.pending',{window:{host:'codex',configHome:codexHome(),pid:native.pid,procStart:native.procStart},cwd:process.cwd(),...(native.resumeSessionId?{sessionId:native.resumeSessionId}:{}),bridge:await bridgeIdentity(),...(initialized?{roomCapability:1,mcpForm:!!server.getClientCapabilities()?.elicitation?.form}:{})},{mutation:true});
       startupRegistered=true;
     }catch(error){process.stderr.write('nxbridge 启动窗口登记：'+(error instanceof Error?error.message:String(error))+'\n');}
   })().finally(()=>{starting=undefined;});
@@ -155,7 +158,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
   const maintain=()=>maintenance??=(async()=>{if(localContext)locallyDisabled=!!disabledMember(bridgeHome(),localContext);if(locallyDisabled)return;try{await connection.connect();if(!startupRegistered)await registerStartup();if(startupRegistered)retries=0;}catch{}})().finally(()=>{maintenance=undefined;if(!closing&&!locallyDisabled&&(!connection.connected||!startupRegistered))schedule();});
   connection.on('disconnected',()=>{capabilities=undefined;startupRegistered=host!=='codex';pendingGate.reset();schedule();});void maintain();
   const tools=host==='agy'?agyTools:host==='codex'?[...MESSAGE_TOOLS,askTool,ANSWER_TOOL,CONFIGURATION_TOOL,CHECKPOINT_TOOL]:[...MESSAGE_TOOLS,CONFIGURATION_TOOL,CHECKPOINT_TOOL].map(tool=>['select_partner','partner_profile'].includes(tool.name)?{...tool,inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,service_tier:{type:'string'}}}}:tool);
-  const profileFields={...modelProfileSchema.shape,...(host!=='codex'?{service_tier:z.string().min(1).optional()}:{})};
+  const profileFields={...modelProfileSchema.shape,service_tier:host==='codex'?z.never().optional():z.string().min(1).optional()};
   server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:host==='codex'?
     tools.map(tool=>tool.name==='choose_partner'?{...tool,description:AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerCodex,
       inputSchema:{...tool.inputSchema,properties:formationChooseProperties}}:tool.name==='select_partner'?{...tool,
@@ -229,9 +232,9 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
       const formationForm=(initial:Parameters<typeof elicitRoomFormation>[1],fromSend=false)=>elicitRoomFormation(server,initial,formationRpc,
         {signal:extra.signal,relatedRequestId:extra.requestId},actor.memberId,fromSend);
       switch(request.params.name){
-        case'set_enabled':{const args=z.object({...memberControlFields,enabled:z.boolean(),user_requested:z.literal(true)}).strict().parse(request.params.arguments);value=await brokerCall('member.switch',{actor,...args},{mutation:true});break;}
+        case'set_enabled':{const args=z.object({...memberControlFields,enabled:z.boolean(),user_requested:z.literal(true)}).parse(request.params.arguments);value=await brokerCall('member.switch',{actor,...args},{mutation:true});break;}
         case'read_messages':{
-          const args=readSchema.parse(request.params.arguments),native=(await roomCapabilities()).images===true;
+          const args=readSchema.parse(request.params.arguments),native=(await (args.image_refs?.length?roomCapabilities():optionalCapabilities())).images===true;
           if(args.image_refs?.length&&!native)throw new BridgeError('room_images_unavailable','当前协调器未启用图片读取。');
           value=await brokerCall('messages.read',{actor,message_ids:args.message_ids,...(native?{result_format:'mcp',image_refs:args.image_refs}:{})});break;
         }
@@ -252,7 +255,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
             throw error;
           });
           if(audience==='user'){
-            if(to)throw new BridgeError('invalid_question_target','面向用户的问题不能指定成员。');
+
             const receipt=await questionCall<Parameters<typeof resolveInlineQuestion>[1]>('question.user',{actor,...args,version:1,
               form_supported:host==='codex'&&!!server.getClientCapabilities()?.elicitation?.form});
             value=await resolveInlineQuestion(server,receipt,(method,params)=>brokerCall(method,{actor:{...actor,callId:actor.callId+':inline'},...params},{mutation:true}),
@@ -274,7 +277,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
             if(!supported.room)throw new BridgeError('room_unavailable','当前协调器未启用房间发信。');
             if(args.image_refs?.length&&!supported.images)throw new BridgeError('room_images_unavailable','当前协调器未启用图片发信。');
           }
-          const sender:Actor=host==='codex'?{...actor,formationCapability:(await roomCapabilities()).formation_queue?2:1}:actor;
+          const sender:Actor=host==='codex'?{...actor,formationCapability:(await optionalCapabilities()).formation_queue?2:1}:actor;
           sendRequestId=sender.callId;
           resolutionOnly=!!args.resolves&&!args.message.trim();
           const original=await brokerCall('send',{actor:sender,...args},{mutation:true});
@@ -297,16 +300,16 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
             const prepared=await prepareMcpFormation(formationChooseInput.parse(input),formationRpc);
             if(prepared){value=await formationForm(prepared);break;}
           }
-          z.object({}).strict().parse(input);
+          if(Object.keys(formationChooseInput.parse(input)).length)throw new BridgeError('room_unavailable','当前协调器不支持房间选择参数。');
           value=await brokerCall('pair.code',{actor},{mutation:true});
           if(host==='codex')value=await legacyPicker(value);
           break;
         }
-        case'select_partner':{const {service_tier,...args}=z.object({selection_id:z.string(),key:z.string().optional(),action:z.enum(['choose','create','adopt','wait','unpair','cancel']).optional(),...profileFields}).strict().parse(request.params.arguments);value=await brokerCall('pair.selection.commit',{actor,...args,...(service_tier!==undefined?{serviceTier:service_tier}:{})},{mutation:true});break;}
-        case'partner_profile':{const {service_tier,...args}=z.object({...profileFields,target_member_id:memberControlFields.target_member_id,action:partnerProfileAction,change_id:z.string().uuid().optional()}).strict().parse(request.params.arguments??{});value=await brokerCall('partner.profile',{actor,...args,...(service_tier!==undefined?{serviceTier:service_tier}:{})},{mutation:args.action!=='get'});break;}
-        case'status':z.object({}).strict().parse(request.params.arguments??{});value=await brokerCall('status',{actor,model_view:true});break;
-        case'receive_messages':z.object({}).strict().parse(request.params.arguments??{});
-          value=await brokerCall('receive',(await roomCapabilities()).images?{...actor,result_format:'mcp'}:actor,{mutation:host!=='agy'});break;
+        case'select_partner':{const {service_tier,...args}=z.object({selection_id:z.string(),key:z.string().optional(),action:z.enum(['choose','create','adopt','wait','unpair','cancel']).optional(),...profileFields}).parse(request.params.arguments);value=await brokerCall('pair.selection.commit',{actor,...args,...(service_tier!==undefined?{serviceTier:service_tier}:{})},{mutation:true});break;}
+        case'partner_profile':{const {service_tier,...args}=z.object({...profileFields,target_member_id:memberControlFields.target_member_id,action:partnerProfileAction,change_id:z.string().uuid().optional()}).parse(request.params.arguments??{});value=await brokerCall('partner.profile',{actor,...args,...(service_tier!==undefined?{serviceTier:service_tier}:{})},{mutation:args.action!=='get'});break;}
+        case'status':z.object({}).parse(request.params.arguments??{});value=await brokerCall('status',{actor,model_view:true});break;
+        case'receive_messages':z.object({}).parse(request.params.arguments??{});
+          value=await brokerCall('receive',(await optionalCapabilities()).images?{...actor,result_format:'mcp'}:actor,{mutation:host!=='agy'});break;
         default:throw new BridgeError('unknown_tool','未知的搭档工具。');
       }
       const pendingScope=[actor.memberId??'',actor.sessionId??'',actor.binding?.epoch??'',agyMembershipId??''].join('\0');

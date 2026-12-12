@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {execFile} from 'node:child_process';
+import { cpSync, renameSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {promisify} from 'node:util';
 import { parse, stringify } from 'smol-toml';
 import { preparePlugins, setup, uninstall, type SetupServices } from '../install/setup.js';
+import { installWrapper } from '../hosts/shell.js';
 import { planShim } from '../install/installation.js';
 import { RpcClient } from '../ipc/rpc.js';
 import {loadConfig} from '../config/load.js';
@@ -15,10 +19,12 @@ import { unknownContainerFixture } from './unknown-container-fixture.js';
 import {brokerOwnerFile,withBrokerOwnerGuard} from '../broker/broker-owner.js';
 import {installationEnabled} from '../ipc/ipc.js';
 import {Store} from '../storage/store.js';
+import {ROOM_SCHEMA_VERSION} from '../shared/room-schema-version.js';
 
 import {ensureAgyHookDir} from '../hosts/agy/hook-bundle.js';
 import { fixture } from './setup-fixture.js';
 import {activeRuntime} from '../install/runtime-install.js';
+import {upgradeFixture} from './support/broker-upgrade-fixture.js';
 
 test('同一构建的运行文件漂移可通过完整普通卸载后重装修复，配置和账本保留',async t=>{
   const f=fixture(t),userConfig=path.join(f.home,'config.toml');
@@ -44,14 +50,70 @@ test('卸载预览不写文件；正常卸载恢复配置、删除自有入口�
   const f=fixture(t);writeFileSync(path.join(f.codex,'config.toml'),'[features]\ncode_mode=true\n','utf8');await setup({home:f.home},f.services);
   f.retainCache();
   const agyHooks=ensureAgyHookDir(f.home);
-  writeFileSync(path.join(f.home,'nxbridge.db'),'保留账本','utf8');
+  const ledger=path.join(f.home,'nxbridge.db'),history={message:'保留账本'};
+  const store=new Store(ledger);try{store.event('uninstall.fixture',history);}finally{store.close();}
+  const ledgerSnapshot=readFileSync(ledger);
   const snapshot=readFileSync(path.join(f.home,'setup-state.json'),'utf8');
   const preview:any=await uninstall(f.home,{dryRun:true,purge:true},f.services);assert.equal(preview.dryRun,true);assert.ok(preview.actions.some((action:string)=>action.includes(f.home)));assert.equal(readFileSync(path.join(f.home,'setup-state.json'),'utf8'),snapshot);assert.equal(existsSync(agyHooks),true);
-  const removed:any=await uninstall(f.home,{},f.services);assert.equal(removed.removed,true);assert.equal(removed.purged,false);assert.equal(existsSync(path.join(f.home,'marketplace')),false);assert.equal(existsSync(agyHooks),false);assert.equal(readFileSync(path.join(f.home,'nxbridge.db'),'utf8'),'保留账本');
+  assert.deepEqual(readFileSync(ledger),ledgerSnapshot);
+  const removed:any=await uninstall(f.home,{},f.services);assert.equal(removed.removed,true);assert.equal(removed.purged,false);assert.equal(existsSync(path.join(f.home,'marketplace')),false);assert.equal(existsSync(agyHooks),false);
+  const retained=Store.openMaintenance(ledger);try{assert.deepEqual(retained.events().find(event=>event.type==='uninstall.fixture')?.data,history);}finally{retained.close();}
   assert.equal((parse(readFileSync(path.join(f.codex,'config.toml'),'utf8')) as any).features.code_mode,true);
   assert.equal(existsSync(path.join(f.bin,process.platform==='win32'?'nxbridge.cmd':'nxbridge')),false);
   assert.equal(existsSync(f.cache('claude')),false);assert.equal(existsSync(f.cache('codex')),false);
   assert.equal((await uninstall(f.home,{},f.services) as any).removed,true);
+});
+
+test('卸载命令保留无法读取的记录库和独立入口，恢复记录库后可以完成卸载',async t=>{
+  const f=await upgradeFixture(t);
+  f.publish();
+  const ledger=path.join(f.home,'nxbridge.db'),store=new Store(ledger),history={message:'卸载后仍可读取的历史'};
+  try{store.event('uninstall.fixture',history);}finally{store.close();}
+  const backup=readFileSync(ledger),damaged=Buffer.from(backup),originalEntry=readFileSync(f.entry);
+  damaged.fill(0,0,16);
+  writeFileSync(ledger,damaged);
+  const run=(args:string[],flags:string[]=[])=>promisify(execFile)(process.execPath,[...flags,f.entry,'uninstall',...args],{
+    env:{...process.env,NXBRIDGE_HOME:f.home},encoding:'utf8',timeout:20000,windowsHide:true,
+  });
+  const result=JSON.parse((await run(['--json'])).stdout);
+  assert.equal(result.removed,false);
+  assert.equal(result.cleanupPending,true);
+  assert.equal(result.purged,false);
+  assert.ok(result.notice.includes(ledger));
+  assert.match(result.notice,/备份.*再在/);
+  assert.match(result.notice,/没有备份.*维护者协助恢复/);
+  assert.ok(result.retryCommand.includes(f.entry));
+  assert.ok(result.notice.includes(result.retryCommand));
+  assert.doesNotMatch(result.retryCommand,/--purge/);
+  assert.deepEqual(readFileSync(ledger),damaged);
+  assert.deepEqual(readFileSync(f.entry),originalEntry);
+
+  const tty='data:text/javascript,Object.defineProperty(process.stdout,"isTTY",{value:true})';
+  const {stdout}=await run(['--purge'],['--import',tty]);
+  assert.match(stdout,/卸载未完全完成/);
+  assert.match(stdout,/备份.*再在/);
+  assert.match(stdout,/没有备份.*维护者协助恢复/);
+  assert.ok(stdout.includes(f.entry));
+  assert.deepEqual(readFileSync(ledger),damaged);
+  assert.deepEqual(readFileSync(f.entry),originalEntry);
+
+  writeFileSync(ledger,backup);
+  const newer=new DatabaseSync(ledger);
+  try{newer.exec('PRAGMA user_version='+String(ROOM_SCHEMA_VERSION+1));}finally{newer.close();}
+  const newerSnapshot=readFileSync(ledger),incompatible=JSON.parse((await run(['--json'])).stdout);
+  assert.equal(incompatible.removed,false);
+  assert.equal(incompatible.cleanupPending,true);
+  assert.match(incompatible.notice,/来自较新版本.*能读取它的较新版本/);
+  assert.equal(incompatible.retryCommand,undefined);
+  assert.ok(!incompatible.notice.includes(f.entry));
+  assert.deepEqual(readFileSync(ledger),newerSnapshot);
+  assert.deepEqual(readFileSync(f.entry),originalEntry);
+
+  writeFileSync(ledger,backup);
+  const recovered=JSON.parse((await run(['--json'])).stdout);
+  assert.equal(recovered.removed,true,JSON.stringify(recovered));
+  assert.equal(existsSync(f.entry),false);
+  const retained=Store.openMaintenance(ledger);try{assert.deepEqual(retained.events().find(event=>event.type==='uninstall.fixture')?.data,history);}finally{retained.close();}
 });
 
 test('卸载独立处理宿主失败，保留可重试状态；缺失状态记录仍按自有标记清理',async t=>{
@@ -68,7 +130,10 @@ test('用户修改的 shim 与命名空间保留；明确 purge 只清除可核�
   const f=fixture(t);await setup({home:f.home},f.services);
   const configFile=path.join(f.codex,'config.toml'),userConfig:any=parse(readFileSync(configFile,'utf8'));userConfig.features.code_mode.user_setting='保留用户修改';writeFileSync(configFile,stringify(userConfig),'utf8');
   const shim=path.join(f.bin,process.platform==='win32'?'nxbridge.cmd':'nxbridge');writeFileSync(shim,'用户替换的命令','utf8');
-  const preserved:any=await uninstall(f.home,{purge:true},f.services);assert.equal(preserved.purged,false);assert.equal(readFileSync(shim,'utf8'),'用户替换的命令');assert.equal(existsSync(f.home),true);
+  const profile=path.join(f.directory,'user-profile');installWrapper({home:f.home,file:profile,shell:'bash'});
+  const edited=readFileSync(profile,'utf8').replace('codex() {','codex() { # 用户修改\n');writeFileSync(profile,edited,'utf8');
+  const preserved:any=await uninstall(f.home,{purge:true},f.services);assert.equal(preserved.purged,true);assert.equal(readFileSync(shim,'utf8'),'用户替换的命令');assert.equal(existsSync(f.home),true);
+  assert.equal(readFileSync(profile,'utf8'),edited);assert.match(preserved.wrappers.notes.join(' '),/已被修改/);
   assert.match(readFileSync(configFile,'utf8'),/保留用户修改/);
   const clean=fixture(t);await setup({home:clean.home},clean.services);writeFileSync(path.join(clean.home,'history.txt'),'自有历史','utf8');
   assert.equal((await uninstall(clean.home,{purge:true},clean.services) as any).purged,true);
@@ -76,6 +141,27 @@ test('用户修改的 shim 与命名空间保留；明确 purge 只清除可核�
   assert.equal(installationEnabled(clean.home),false);
   assert.equal(existsSync(brokerOwnerFile(clean.home)),true);
   assert.equal(existsSync(clean.codex),true);
+});
+
+test('私有目录内被修改的命令不能随 purge 删除',async t=>{
+  const f=fixture(t);await setup({home:f.home},f.services);
+  const entry=path.join(f.home,'bin','nxbridge.cjs');writeFileSync(entry,'用户的改动','utf8');
+  const result:any=await uninstall(f.home,{purge:true},f.services);
+  assert.equal(result.purged,false);assert.equal(readFileSync(entry,'utf8'),'用户的改动');
+});
+
+test('卸载遇到缺失的宿主命令和拒绝连接的旧套接字，保留原生配置后可继续清理',async t=>{
+  const f=fixture(t);await setup({home:f.home},f.services);
+  const file=path.join(f.codex,'config.toml'),before=readFileSync(file,'utf8');
+  const services:Partial<SetupServices>={...f.services,
+    broker:async()=>{throw Object.assign(Error('协调器没有监听'),{code:'ECONNREFUSED'});},
+    run:async host=>{throw Object.assign(Error('宿主命令已移除'),{code:host==='codex'?'cli_missing':'launch_command_missing'});},
+    control:async()=>{throw Object.assign(Error('宿主命令已移除'),{code:'ENOENT'});},
+  };
+  const result:any=await uninstall(f.home,{},services);
+  assert.equal(result.removed,true);assert.match(result.notes.join(' '),/保留原有命名空间配置/);
+  assert.equal((await uninstall(f.home,{purge:true},services) as any).purged,true);
+  assert.equal(readFileSync(file,'utf8'),before);
 });
 
 test('普通卸载保留未知容器，明确 purge 收尾不再被信息提示或无原生 PID 的预约阻塞',{skip:process.platform!=='win32'},async t=>{
@@ -145,6 +231,20 @@ test('没有 PATH 可写目录时提供完整命令，未在 PATH 的注入目�
   const f=fixture(t),plan=planShim(f.home,{directories:[f.bin],pathValue:path.join(f.directory,'other')});assert.equal(plan.directory,null);assert.equal(plan.files.length,0);assert.match(plan.command,/nxbridge\.cjs/);assert.equal(readdirSync(f.bin).length,0);
 });
 
+test('其他安装的 Codex 缓存不阻止同步自有版本，也不允许原生 add 覆盖',async t=>{
+  const f=fixture(t);await setup({home:f.home},f.services);
+  const original=f.cache('codex'),foreign=path.join(path.dirname(original),'0.0.1');
+  cpSync(original,foreign,{recursive:true});
+  const marker=path.join(foreign,'runtime.json'),content=JSON.stringify({home:path.join(f.directory,'other')});
+  writeFileSync(marker,content,'utf8');
+  f.registry.codex.version='0.1.0';renameSync(original,f.cache('codex'));f.calls.length=0;
+  const result:any=await setup({home:f.home},f.services);
+  assert.equal(result.installed,true);assert.match(result.notes.join(' '),/跳过可能覆盖/);
+  assert.equal(f.calls.some(call=>call.host==='codex'&&call.args[1]==='add'),false);
+  assert.equal(readFileSync(marker,'utf8'),content);
+  assert.ok(!JSON.parse(readFileSync(path.join(f.home,'setup-state.json'),'utf8')).cacheDirectories.some((cache:any)=>cache.directory===foreign));
+});
+
 test('命名空间管理策略在安装前检查，严格第三方工具策略沿用原生 MCP',async t=>{
   const control=(strict:boolean):SetupServices['control']=>async()=>{
     const rpc=new RpcClient(message=>{
@@ -153,8 +253,11 @@ test('命名空间管理策略在安装前检查，严格第三方工具策略�
       queueMicrotask(()=>rpc.receive({id:message.id,result}));
     },()=>{});return rpc;
   };
-  const blocked=fixture(t);await assert.rejects(setup({home:blocked.home},{...blocked.services,control:control(false)}),{code:'namespace_policy_conflict'});assert.equal(existsSync(blocked.home),false);
-  const strict=fixture(t),result:any=await setup({home:strict.home},{...strict.services,control:control(true)});assert.equal(result.toolMode,'policy-controlled-mcp');assert.equal(strict.edits.length,0);
+  for(const strict of [true,false]){
+    const f=fixture(t),result:any=await setup({home:f.home},{...f.services,control:control(strict)});
+    assert.equal(result.toolMode,'policy-controlled-mcp');assert.equal(f.edits.length,0);
+    assert.match(result.notes.join(' '),/原生 MCP 策略/);assert.equal(existsSync(path.join(f.codex,'config.toml')),false);
+  }
 });
 
 test('启动命令与配置目录只在预检通过后保存，预览与失败不改配置',async t=>{
@@ -198,19 +301,17 @@ test('dry-run 与真实安装共享版本预检，旧 Codex 在写入前拒绝�
   for(const dryRun of [true,false]){await assert.rejects(setup({home:failed.home,dryRun},failed.services),/隔离故障/);assert.equal(existsSync(failed.home),false);}
 });
 
-test('自定义 Codex 包装命令也必须提供可核验的最低版本，Claude 保留能力预检',async t=>{
+test('自定义命令版本输出无法识别时按必需能力预检判断',async t=>{
   const f=fixture(t),commands={codex:[process.execPath,'codex-wrapper'],claude:[process.execPath,'claude-wrapper']};
   const unknown:SetupServices['run']=async(host,args)=>args[0]==='--version'?`${host} wrapper build unknown`:f.services.run!(host,args);
-  for(const dryRun of [true,false])await assert.rejects(setup({home:f.home,dryRun,commands},{...f.services,run:unknown}),{code:'codex_version'});
-  assert.equal(existsSync(f.home),false);
-  const run:SetupServices['run']=async(host,args)=>args[0]==='--version'?(host==='codex'?'codex-cli 0.164.0':'claude wrapper build unknown'):f.services.run!(host,args);
   for(const dryRun of [true,false]){
-    const result:any=await setup({home:f.home,dryRun,commands},{...f.services,run});
+    const result:any=await setup({home:f.home,dryRun,commands},{...f.services,nodeVersion:'27.0.0',run:unknown});
+    assert.equal(result.preflight.compatibility.hosts.codex.status,'unrecognized');
     assert.equal(result.preflight.requiredCapabilities.passed,true);assert.equal(result.preflight.compatibility.hosts.claude.status,'unrecognized');
     assert.ok(result.notes.some((note:string)=>note.includes('自定义 claude')&&note.includes('必需能力检查')));
   }
   const failed=fixture(t);failed.fail('codex plugin list');
-  await assert.rejects(setup({home:failed.home,commands},{...failed.services,run:async(host,args)=>args[0]==='--version'?(host==='codex'?'codex-cli 0.164.0':'wrapper'):failed.services.run!(host,args)}),{code:'preflight_failed'});
+  await assert.rejects(setup({home:failed.home,commands},{...failed.services,run:async(host,args)=>args[0]==='--version'?'wrapper':failed.services.run!(host,args)}),{code:'preflight_failed'});
   assert.equal(existsSync(failed.home),false);
 });
 

@@ -14,7 +14,7 @@ import {AI_GUIDANCE_TEXT_TABLE} from './ai-guidance-text.js';
 import {CLAUDE_LAUNCH_DIAGNOSTICS} from '../shared/claude-launch-text.js';
 import {LAUNCH_VERSION_PROBE_TEXT} from '../hosts/launch-failure.js';
 import {exitWaitingStep,type RecoveryExit} from '../shared/recovery-exit.js';
-import {visibleStatusProblems,type StatusVisibility} from '../shared/status-visibility.js';
+import {QUIET_MS,visibleStatusProblems,type StatusVisibility} from '../shared/status-visibility.js';
 import {formationStatusProblem} from './room-formation-view.js';
 
 
@@ -97,6 +97,10 @@ const members=(p:RoomErrorParams)=>p.members?.length?'; members: '+list(p.member
 const membersZh=(p:RoomErrorParams)=>p.members?.length?'当前成员：'+listZh(p.members)+'。':'';
 
 const GEMINI='Gemini';
+export const AGY_PROFILE_UNKNOWN={
+  zh:'Gemini 还没确认是否已换成指定的模型设置，可能仍在用原来的设置。消息照常投递。',
+  en:"Gemini hasn't confirmed the requested model setting and may still be using the previous one. Delivery continues.",
+};
 
 const imageFix='send file path instead';
 const ERRORS:Record<string,Entry>={
@@ -180,7 +184,7 @@ const ERRORS:Record<string,Entry>={
 
   agy_profile_busy:()=>({model:`${GEMINI} model setting needs ${GEMINI} idle; retry after its turn`,user:`${GEMINI} 正在工作，模型设置要等它这一轮结束后再改。`}),
   agy_profile_unsupported:()=>({model:`${GEMINI} doesn't offer this model/tier setting; nothing changed`,user:`${GEMINI} 不支持这个模型或档位设置，没有改动。`}),
-  agy_profile_unverified:()=>({model:`${GEMINI} did not confirm the model setting; check status`,user:`${GEMINI} 没有确认模型设置，请查看状态。`}),
+  agy_profile_unverified:()=>({model:AGY_PROFILE_UNKNOWN.en,user:AGY_PROFILE_UNKNOWN.zh}),
   agy_profile_unapplied:()=>({model:`${GEMINI} applied a different value than requested; check status`,user:`${GEMINI} 实际生效的设置和请求的不一样，请查看状态。`}),
 
 
@@ -199,7 +203,7 @@ export interface AgyReason {en:string;zh:string}
 export const AGY_REASONS:Record<string,AgyReason>={
 
   agy_unavailable:{en:'agy not found or failed to start; user checks install / hosts.agy.binary',zh:'找不到 agy 程序或没能启动：请确认已安装，或在 nxbridge 配置里填写 hosts.agy.binary'},
-  agy_login_required:{en:"no usable sign-in or credentials; user runs `agy acp --login` once in a terminal, or sets up agy's API key / Google Cloud credentials",zh:'需要登录或可用的凭据：在终端运行 agy acp --login 登录一次，或给 agy 配好 API key 或 Google Cloud 凭据'},
+  agy_login_required:{en:'authentication temporarily unavailable',zh:'认证暂时不可用'},
 
   agy_quota:{en:'out of quota',zh:'的额度暂时用完了'},
 
@@ -300,7 +304,7 @@ export function roomErrorText(code:string,params:RoomErrorParams={}):RoomErrorTe
 
 
 
-export interface AgyFailureFacts {code:string;httpStatus?:number;model?:string;profileSource?:ProfileSources['model'];partial:boolean;at?:number;phase?:'open'|'turn'}
+export interface AgyFailureFacts {code:string;httpStatus?:number;model?:string;profileSource?:ProfileSources['model'];partial:boolean;at?:number;phase?:'open'|'turn';authNeedsLogin?:true}
 
 export interface AgyStatusInput {state:string;code?:string;nextAt?:number;now:number;member?:string;host?:Host;recoveryPossible?:true;progress?:AgyTurnProgress;
   turnFailure?:AgyFailureFacts;providerPause?:ProviderPause;recommendedModel?:string;memberId?:string;rearmPending?:boolean;modelSelectionProtected?:boolean}
@@ -326,7 +330,6 @@ function agyFailureCause({code,httpStatus,model}:AgyFailureFacts):AgyReason{
     :{zh:'当前模型在当前模型服务上不可用（返回 404）',en:'its current model unavailable on its model service (404)'};
   if(code==='agy_spend_cap')return{zh:'账号的预付余额或消费额度用完了',en:'prepaid balance or spend cap used up'};
 
-  if(code==='agy_login_required')return{zh:'需要登录或可用的凭据（在终端运行 agy acp --login 登录一次，或给 agy 配好 API key 或 Google Cloud 凭据）',en:AGY_REASONS.agy_login_required!.en};
   if(code==='agy_refusal')return{zh:'的模型拒绝处理上一轮收到的消息',en:'its model refused the last msg'};
   return agyReason(code);
 }
@@ -369,6 +372,11 @@ const agyRetryLine=(member:string,code:string,wait:{en:string;zh:string})=>{
   return{en:`${member}: ${reason.en}; msgs kept, auto-retry ${wait.en}`,zh:`${member} ${reason.zh}；发给它的消息先保存着，nxbridge ${wait.zh}${PERMANENT.includes(code)?'再':'自动'}重试`};
 };
 
+export const agyLoginNeeded=(pause:ProviderPause|undefined,failure:AgyFailureFacts|undefined,now:number)=>
+  pause?.kind==='auth_required'&&!pause.released&&failure?.authNeedsLogin===true&&
+  now-(pause.authSince??pause.observedAt)>=QUIET_MS;
+
+
 
 
 
@@ -381,8 +389,11 @@ function agyPauseText(member:string,pause:ProviderPause,failure:AgyFailureFacts,
     return alternative?{zh:`${line.zh}；${alternative.zh}`,en:`${line.en}; ${alternative.en}`}:line;
   }
 
-  if(pause.kind==='auth_required'&&!partial)return{zh:`${member} ${AGY_REASONS.agy_login_required!.zh}；弄好后会自动继续，发给它的消息先存着。`,
-    en:`${member}: needs sign-in/credentials; user runs agy acp --login once in a terminal (or sets up API key / Google Cloud creds); auto-continues after, msgs kept`};
+  if(pause.kind==='auth_required')return agyLoginNeeded(pause,failure,now)?
+    {zh:`${member} 需要登录或可用的凭据：在终端运行 agy acp --login 登录一次，或给 agy 配好 API key 或 Google Cloud 凭据；${partial?'本轮已做的部分保留，原文不会自动重发；':''}nxbridge 会继续低频核对，登录恢复后自动接上，发给它的消息先存着。`,
+      en:`${member}: needs sign-in/credentials; user runs agy acp --login once in a terminal (or sets up API key / Google Cloud creds); ${partial?'work so far kept, prior turn is not replayed; ':''}keeps checking slowly and reconnects after, msgs kept`}:
+    {zh:`${member} 的认证暂时不可用，nxbridge 会自动重试。${partial?'本轮已做的部分保留，原文不会自动重发。':'消息都在，上一轮不会自动重发。'}`,
+      en:`${member}: authentication temporarily unavailable; nxbridge retries automatically. ${partial?'Work so far kept':'Msgs kept'}; prior turn is not replayed`};
   if(pause.kind==='spend_cap'&&!partial&&(open||timed))return{zh:`${member} ${AGY_REASONS.agy_spend_cap!.zh}；充值或调高额度后会自动继续，发给它的消息先存着。`,
     en:`${member}: prepaid balance or spend cap used up; user tops up or raises the cap; auto-continues after, msgs kept`};
   const cause=agyFailureCause(failure);
@@ -444,7 +455,7 @@ export function agyStatusText({state,code,nextAt,now,member='Gemini',host='agy',
     const pause=providerPause&&(failure.at===undefined||providerPause.observedAt===failure.at)?providerPause:undefined;
 
     const released=(p:ProviderPause|undefined)=>p?.resumeAt!==undefined&&p.resumeAt<=now;
-    if(pause&&!released(pause))return agyPauseText(member,pause,failure,now,memberId??'<id>',recommendedModel,rearmPending,modelSelectionProtected);
+    if(pause&&(!released(pause)||pause.kind==='auth_required'&&!pause.released))return agyPauseText(member,pause,failure,now,memberId??'<id>',recommendedModel,rearmPending,modelSelectionProtected);
 
     if(failure.code==='agy_refusal'&&(state==='ready'||released(providerPause))){const cause=agyFailureCause(failure);return{en:`${member}: ${cause.en}; not auto-resent; new msgs still delivered`,zh:`${member} ${cause.zh}，没有自动重发；新消息照常送给它。`};}
     if(pause)return undefined;
@@ -669,7 +680,7 @@ export function memberRecoveryHostingLines(member:{host?:string;owner?:string;re
   if(r?.state==='recovering'){
     lines.push(`后台 ${hostName(member.host)} 正在自动恢复。`);
   }else if(r?.state==='exhausted'){
-    lines.push(...[`后台 ${hostName(member.host)} 已停止自动恢复。`,r.error,stripStatusSelfPointer(r.user_step)].filter((value):value is string=>Boolean(value&&value.trim())));
+    lines.push(...[`后台 ${hostName(member.host)} 暂时没能恢复。`,r.error,stripStatusSelfPointer(r.user_step)].filter((value):value is string=>Boolean(value&&value.trim())));
   }else if(r?.state==='blocked'){
     if(r.recycle?.status_text){
       const text=stripStatusSelfPointer(r.recycle.status_text);if(text)lines.push(text);
@@ -985,9 +996,9 @@ export const AGY_TOOL_DESCRIPTIONS={
   send_message:'msg room member(s); returns once saved, doesnt wait read/reply; replies come via room delivery',
   status:'room members + their state; doesnt wake anyone',
   receive_messages:'read-only view of msgs waiting for you (count + sender/topic preview); they arrive automatically w/ your next work prompt; no polling',
-  read_messages:'re-read room msgs by id (read-only; msgs you could see): after compaction, before acting; ask a member to resend only if still missing. image_refs: also return those images',
+  read_messages:'re-read room msgs by id (marks incoming msgs delivered, skips future pushes, keeps reply duties; msgs you could see): after compaction, before acting; ask a member to resend only if still missing. image_refs: also return those images',
   ask:"Use audience=peer (default) for engineering. Use audience=user for a decision only the user can make. The question goes to the member the user talks to and returns status immediately. Keep working. The answer arrives as a message. Don't poll.",
-  answer_question:"answer pending room q: request_id, answers for every question id, rationale. user must decide -> action=needs_user + rationale, omit answers (nxbridge takes it to the user's window). no counter-ask",
+  answer_question:"answer pending room q: request_id, answers for every question id. optional rationale. user must decide -> action=needs_user, omit answers (nxbridge takes it to the user's window). no counter-ask",
 } as const;
 
 export const ROOM_FIELD_DESCRIPTIONS={

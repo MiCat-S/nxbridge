@@ -12,7 +12,7 @@ import {codexRuntimeRoute} from '../hosts/codex/codex-lineage.js';
 import {modelError} from '../integration/mcp/model-error.js';
 import {type Endpoint,type Peer,type DeliveryState} from '../types.js';
 import {readMcpCleanup} from '../broker/health/mcp-cleanup.js';
-import {processIdentity} from '../process/process.js';
+import {generationFormat,processIdentity} from '../process/process.js';
 import type {McpCleanupReceipt} from '../process/posix/mcp-groups.js';
 
 test('重启参数只接受 Codex 和可选的原会话 ID，用户窗口仅给出原生步骤',async t=>{
@@ -231,7 +231,7 @@ for(const failed of [false,true])test('成功或后置失败的 MCP 遗留回执
     await assert.rejects(operation,{code:'restart_incomplete'});
     assert.deepEqual((f.store.restartRequest(requestId)?.error as {mcp_cleanup?:McpCleanupReceipt[]}).mcp_cleanup,[receipt]);
   }else assert.deepEqual((await operation as {mcp_cleanup:McpCleanupReceipt[]}).mcp_cleanup,[receipt]);
-  assert.deepEqual(readMcpCleanup(f.store,f.store.peer(f.x.id))?.survivors,receipt.survivors);
+  assert.deepEqual(readMcpCleanup(f.store,f.store.peer(f.x.id))?.survivors,receipt.survivors.map(process=>({...process,generationFormat})));
 });
 
 test('原生核验通知读取坏记录只记阶段故障，不把已完成的重启改成失败',async t=>{

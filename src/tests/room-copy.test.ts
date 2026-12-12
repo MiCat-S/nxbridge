@@ -101,7 +101,7 @@ test('Gemini 状态：按原因给中英文，带相对时间，不承诺自动�
   assert.match(agyStatusText({state:'offline',code:'agy_login_required',nextAt:now+30_000,now})!.en,/auto-retry ~30s$/);
   assert.match(agyStatusText({state:'offline',code:'agy_open_conflict',nextAt:now+300_000,now})!.zh,/约 5 分钟后再重试/);
   assert.equal(agyStatusText({state:'offline',code:'agy_unavailable',nextAt:now+30_000,now})!.en,'Gemini: agy not found or failed to start; user checks install / hosts.agy.binary; msgs kept, auto-retry ~30s');
-  assert.match(agyStatusText({state:'offline',code:'agy_login_required',now})!.zh,/在终端运行 agy acp --login 登录一次，或给 agy 配好 API key 或 Google Cloud 凭据/);
+  assert.match(agyStatusText({state:'offline',code:'agy_login_required',now})!.zh,/认证暂时不可用/);
   assert.match(agyStatusText({state:'offline',code:'agy_rpc_-32000',now})!.en,/agy error -32000/);
 
   assert.equal(agyStatusText({state:'held',code:'agy_idle_unverified',now})!.en,'Gemini: idle state unverified; msgs held');
@@ -196,10 +196,18 @@ test('Gemini 暂停状态 R4–R10：模型不可用给换模型命令，其余�
     zh:`Gemini 上一轮失败：模型服务拒绝了请求（返回 403）（当前模型：gemini-x）；${UNSEEN.zh}。已暂停给它送消息，新消息先存着；请检查账号权限或代理设置，改好后${REARM_ZH}。`,
     en:`Gemini: last turn failed: model service refused the request (403) (model: gemini-x); ${UNSEEN.en}; paused, new msgs kept; after fixing account permissions or proxy settings ${REARM_EN}`});
 
-  const login={zh:'Gemini 需要登录或可用的凭据：在终端运行 agy acp --login 登录一次，或给 agy 配好 API key 或 Google Cloud 凭据；弄好后会自动继续，发给它的消息先存着。',
-    en:'Gemini: needs sign-in/credentials; user runs agy acp --login once in a terminal (or sets up API key / Google Cloud creds); auto-continues after, msgs kept'};
-  assert.deepEqual(row(fail('agy_login_required'),pause('auth_required',1,now+30_000)),login);
-  assert.deepEqual(row(fail('agy_login_required',{phase:'open'}),pause('auth_required')),login);
+  const login={zh:'Gemini 需要登录或可用的凭据：在终端运行 agy acp --login 登录一次，或给 agy 配好 API key 或 Google Cloud 凭据；nxbridge 会继续低频核对，登录恢复后自动接上，发给它的消息先存着。',
+    en:'Gemini: needs sign-in/credentials; user runs agy acp --login once in a terminal (or sets up API key / Google Cloud creds); keeps checking slowly and reconnects after, msgs kept'};
+  assert.deepEqual(row(fail('agy_login_required',{authNeedsLogin:true}),pause('auth_required',1,now+30_000)),login);
+  assert.deepEqual(row(fail('agy_login_required',{phase:'open',authNeedsLogin:true}),pause('auth_required')),login);
+  const temporary={zh:'Gemini 的认证暂时不可用，nxbridge 会自动重试。消息都在，上一轮不会自动重发。',
+    en:'Gemini: authentication temporarily unavailable; nxbridge retries automatically. Msgs kept; prior turn is not replayed'};
+  assert.deepEqual(row(fail('agy_login_required'),pause('auth_required',1,now+30_000)),temporary);
+  assert.deepEqual(row(fail('agy_login_required'),pause('auth_required',1,now-1)),temporary);
+  const explicit=fail('agy_login_required',{authNeedsLogin:true,at:now-60_000});
+  const retry={...pause('auth_required',2,now+900_000),observedAt:now-60_000};
+  assert.deepEqual(row(explicit,{...retry,authSince:now-299_999}),temporary);
+  assert.deepEqual(row(explicit,{...retry,authSince:now-300_000}),login);
 
   const cap={zh:'Gemini 的账号预付余额或消费额度用完了；充值或调高额度后会自动继续，发给它的消息先存着。',en:'Gemini: prepaid balance or spend cap used up; user tops up or raises the cap; auto-continues after, msgs kept'};
   assert.deepEqual(row(fail('agy_spend_cap',{phase:'open'}),pause('spend_cap',1,now+900_000)),cap);
@@ -222,8 +230,8 @@ test('Gemini 暂停状态 R4–R10：模型不可用给换模型命令，其余�
 
   const partialLogin=row(fail('agy_login_required',{partial:true}),pause('auth_required'));
   assert.deepEqual(partialLogin,{
-    zh:`Gemini 上一轮失败：需要登录或可用的凭据（在终端运行 agy acp --login 登录一次，或给 agy 配好 API key 或 Google Cloud 凭据）；${partial.zh}。已暂停给它送消息，新消息先存着；登录好后${REARM_ZH}。`,
-    en:`Gemini: last turn failed: no usable sign-in or credentials; user runs \`agy acp --login\` once in a terminal, or sets up agy's API key / Google Cloud credentials; ${partial.en}; paused, new msgs kept; after sign-in is fixed ${REARM_EN}`});
+    zh:'Gemini 的认证暂时不可用，nxbridge 会自动重试。本轮已做的部分保留，原文不会自动重发。',
+    en:'Gemini: authentication temporarily unavailable; nxbridge retries automatically. Work so far kept; prior turn is not replayed'});
 
   const partialCap=row(fail('agy_spend_cap',{partial:true}),pause('spend_cap',1,now+900_000));
   assert.match(partialCap.zh,new RegExp(`^Gemini 上一轮失败：账号的预付余额或消费额度用完了；${partial.zh}。.*充值或调高额度后`));

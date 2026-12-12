@@ -5,6 +5,7 @@ import { bindContextError, hadModelRefusal, processError } from './errors.js';
 import { runHelper, helperValue, resetHelperHome } from './mod-helper.js';
 import {observeInvocation,failInvocation} from './mod-outcome.js';
 import { checkIdleMemberRules, disposeMemberRules, observeMemberRulesModel } from './member-rule-adoption.js';
+import { restoreRateLimits } from './progress.js';
 
 export const modelTime = value => { const ms = typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN, date = new Date(ms); return Number.isNaN(date.getTime()) ? value : date.toISOString().replace(/\.\d{3}Z$/, 'Z'); };
 let active,activeReady,ending,modVersion,modRevision,diagnostics,carried,sessionFacts,windowInteractive,windowUserSurface,generation=0;
@@ -23,9 +24,10 @@ export async function modAgentBlocker($){
   if(!Array.isArray(agents))return 'unknown';
   for(const agent of agents){
     const {kind,taskStatus}=agent??{};
+    if(['completed','failed','killed'].includes(taskStatus))continue;
     if(kind!=='local_agent'&&kind!=='in_process_teammate')return 'unknown';
     if(taskStatus==='running'||taskStatus==='pending')return kind==='local_agent'?'subagent':'teammate';
-    if(!['paused','completed','failed','killed'].includes(taskStatus))return 'unknown';
+    if(taskStatus!=='paused')return 'unknown';
   }
 }
 export async function captureContext($){
@@ -43,8 +45,10 @@ export async function captureContext($){
   }
   const context=active;
   await activeReady;
-  return active===context?context:captureContext($);
+  return active===context?protocolContext(context):captureContext($);
 }
+
+export function protocolContext(context){restoreRateLimits(context);return context;}
 function observeContextMemberRules($,context){
   return observeMemberRulesModel($,context,undefined,false,async()=>{
     if(!isOff()&&active===context)await observeMemberRulesModel($,context);
@@ -270,7 +274,7 @@ const CONTEXT_RECEIPTS=new Set(['register','context-start','state','prompt','obs
 const READ_DIAGNOSTIC_OPERATIONS=new Set(['register','context-start','state','prompt','observe','status','room-status','send']);
 async function processCall($,operation,context,input,deadline){
   const boundary_started_at=operation==='context-start'||context.contextStart===true?contextOrigins.get(context):undefined;
-  const data=JSON.stringify({operation,...context,...(modVersion?{mod_version:modVersion}:{}),...(modRevision?{mod_revision:modRevision}:{}),
+  const data=JSON.stringify({operation,...protocolContext(context),...(modVersion?{mod_version:modVersion}:{}),...(modRevision?{mod_revision:modRevision}:{}),
     ...(boundary_started_at!==undefined?{boundary_started_at}:{}),...input});
 
   const timeoutMs=deadline?deadline.check():LONG_OPERATIONS.has(operation)?135_000:operation==='context-end'?4_000:operation==='turn-stop-check'||operation==='turn-completed'||operation==='context-recovery-check'?6_000:operation==='image-capture'?5_000:operation==='room-status'?6_000:undefined;
@@ -343,12 +347,19 @@ async function providerMode($){
   return'anthropic';
 }
 
-const urlOrigin=value=>{try{const origin=new URL(value).origin;return origin&&origin!=='null'?origin:undefined;}catch{return undefined;}};
+function observeBaseUrl(value,raw){
+  if(typeof raw!=='string'||!raw.trim()){value.base_url=null;return;}
+  const url=new URL(raw.trim());
+  if(!url.origin||url.origin==='null')return;
+  value.base_url=url.origin;
+  if(!url.username&&!url.password&&!url.search&&!url.hash&&['/','/v1','/v1/'].includes(url.pathname))
+    value.base_path=url.pathname==='/'?'/':'/v1';
+}
 export async function observeImageReceiver($){
   const value={};
   try{const model=await $.session.model();if(typeof model==='string'&&model)value.model=model;}catch{}
   value.provider_mode=await providerMode($);
-  try{const url=await $.env.get('ANTHROPIC_BASE_URL');if(typeof url!=='string'||!url.trim())value.base_url=null;else{const origin=urlOrigin(url.trim());if(origin)value.base_url=origin;}}catch{}
+  try{observeBaseUrl(value,await $.env.get('ANTHROPIC_BASE_URL'));}catch{}
   imageReceiver=value;
   return value;
 }
@@ -407,7 +418,7 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
   const {room_credential:roomObserveCredential,...cleanInput}=input;
   const extra={...cleanInput,...(registration?{...ROOM_REGISTRATION,...(imageReceiver?{image_receiver:imageReceiver}:{})}:{}),...(sent?{mod_diagnostics:sent}:{}),...(readSent?{mod_read_diagnostics:readSent}:{}),...(credential&&(operation==='monitor'||operation==='context-recovery-check'||operation==='image-capture'||operation==='observe'&&(cleanInput.room_receipt||cleanInput.item_id||cleanInput.receipt_token||roomObserveCredential)||NATIVE_USER_OPERATIONS.has(operation)||!state.transport&&['register','context-start','status'].includes(operation))?{read_credential:credential}:{}),...(context.contextStart===true&&state.composer&&credential?{context_recovery_credential:credential}:{}),...(composer&&state.composer&&credential?{composer_credential:credential}:{})};
   let sentRulesRevision=ruleReport(context);
-  const fast=await smallWrite($,context,{operation,...context,...(modVersion?{mod_version:modVersion}:{}),...(modRevision?{mod_revision:modRevision}:{}),...extra},deadline);
+  const fast=await smallWrite($,context,{operation,...protocolContext(context),...(modVersion?{mod_version:modVersion}:{}),...(modRevision?{mod_revision:modRevision}:{}),...extra},deadline);
   if(registrationCurrent&&(await $.session.id()!==context.sessionId||await modAgentBlocker($)||!registrationCurrent()))return;
   if(!fast.handled)sentRulesRevision=ruleReport(context);
   const value=fast.handled?fast.value:await processCall($,operation,context,extra,deadline);

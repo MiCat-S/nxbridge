@@ -14,6 +14,12 @@ test('终端调用方只采集输入终端和自身代次，非交互不查询�
   const identity=async(pid:number)=>{queries++;assert.equal(pid,process.pid);return{...caller,pid};};
   assert.equal(await externalTerminalOrigin({interactive:false,identity}),undefined);assert.equal(queries,0);
   assert.deepEqual(await externalTerminalOrigin({interactive:true,identity}),{pid:process.pid,procStart:caller.startedAt,tty:true});assert.equal(queries,1);
+  const redirected=await externalTerminalOrigin({interactive:false,identity},true);
+  assert.equal(redirected?.tty,false);
+  const proof={...origin,tty:false},read=async()=>ancestry(['bash'],'root');
+  await assert.rejects(requireExternalTerminal(proof,read),{code:'user_terminal_required'});
+  await requireExternalTerminal(proof,read,true);
+  await assert.rejects(requireExternalTerminal(proof,async()=>ancestry(['codex'],'root'),true),{code:'user_terminal_required'});
 });
 
 test('独立终端矩阵按实际父链和结束原因判定，不依赖 shell 名称或环境标记',async t=>{

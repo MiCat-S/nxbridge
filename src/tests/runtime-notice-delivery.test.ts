@@ -220,7 +220,7 @@ test('原生队列拒绝信息类通知，正文保留给正常取件',async t=>
   assert.equal(f.payloads.length,0);assert.equal(health.get(f.pair.id,f.c.id,f.id)?.state,'pending');
 });
 
-test('图片拒绝只暂缓该线路的自动通知，改用其他模型可以领取原编号',async t=>{
+test('图片输入被拒后纯文本通知仍能送达原编号',async t=>{
   const f=await inboxFixture(t),health=new DeliveryHealth(f.store);
   health.enqueue(f.pair.id,f.c.id,{id:f.id,message:'待领取的原生提醒',state:'pending',kind:'explicit_recovery'});
   const endpoint={...f.store.endpoint(f.c.id)!,imageReceiver:{model:'claude-sonnet-4-6',provider_mode:'anthropic' as const,base_url:null}};
@@ -228,10 +228,6 @@ test('图片拒绝只暂缓该线路的自动通知，改用其他模型可以�
   const evidence=observedClaudeImageEvidence(f.c,endpoint,'mcp')!;
   assert.equal(new RoomImages(f.home,f.store).recordNativeRejection(f.c,JSON.stringify(imageScopeOf(evidence)),{status:415}),true);
   const enqueue=()=>queueRuntimeNotice(f.home,f.c.sessionId!,f.identity,f.lease,f.address,f.id,f.revision,'prompting');
-  assert.deepEqual(await enqueue(),{deferred:true});
-  assert.equal(f.payloads.length,0);
-  assert.equal(health.get(f.pair.id,f.c.id,f.id)?.state,'pending');
-  f.store.saveEndpoint({...endpoint,imageReceiver:{...endpoint.imageReceiver,model:'claude-opus-4-6'}});
   assert.deepEqual(await enqueue(),{queued:true});
   assert.equal(f.payloads.length,1);
   assert.ok(f.payloads[0].message.content.includes(f.id));

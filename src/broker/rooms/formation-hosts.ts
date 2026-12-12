@@ -117,11 +117,11 @@ export class RoomFormationHosts {
 
   async observe(input:RoomFormationInventoryRequest):Promise<RoomFormationInventory>{
     const {store}=this.ports,{policy}=input,candidates:RoomFormationObservedCandidate[]=[];
-    let complete=true;
+    let complete=true,skippedHistory=false;
     const checks=input.attachable.map(peer=>{
 
       const endpoint=store.endpoint(peer.id),process=endpoint?.native??endpoint;
-      return{peer,...(process?.pid&&process.procStart?{identity:{pid:process.pid,procStart:process.procStart}}:{})};
+      return{peer,...(process?.pid&&process.procStart?{identity:{pid:process.pid,procStart:process.procStart,generationFormat:process.generationFormat}}:{})};
     });
     if(checks.some(value=>!value.identity))complete=false;
     const identified=checks.flatMap(({peer,identity})=>identity?[{peer,identity}]:[]);
@@ -141,15 +141,15 @@ export class RoomFormationHosts {
     for(const {peer,membership,state:before} of previous){
       const state=before==='unverified'&&waiting.size?ownedPartnerRestoreState(store,peer):before;
       if(state==='resumable')candidates.push({kind:'restore',peerId:peer.id,membershipId:membership.id});
-      if(state==='unverified')complete=false;
+      if(state==='unverified')skippedHistory=true;
     }
     if(agy.some(ownership=>ownership==='formation_launch_pending'))return{complete:false,candidates:[],reasonCode:'formation_launch_pending'};
     for(const [index,ownership] of agy.entries()){
-      if(ownership==='unverified')complete=false;
+      if(ownership==='unverified')skippedHistory=true;
       else if(ownership&&ownership!=='formation_launch_pending')candidates.push({kind:'restore',peerId:input.previous[index]!.peer.id,
         membershipId:ownership.membershipId,ownership});
     }
-    return{complete,candidates,...(!complete?{reasonCode:'inventory_unverified'}:{})};
+    return{complete,candidates,...(!complete?{reasonCode:'inventory_unverified'}:skippedHistory?{reasonCode:'history_unverified'}:{})};
   }
 
   reserve(record:RoomFormationActivationRecord):void{

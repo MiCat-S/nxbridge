@@ -1,5 +1,4 @@
 import path from 'node:path';
-import net from 'node:net';
 import { existsSync, readFileSync } from 'node:fs';
 import { parse as parseToml } from 'smol-toml';
 import { randomUUID } from 'node:crypto';
@@ -9,12 +8,12 @@ import {bridgeHome} from '../shared/local-paths.js';
 import {HOST_METADATA} from '../shared/host-metadata.js';
 import {resolveCli,runCli,type Executable} from '../process/host-command.js';
 import { chooseUserProfile, currentLaunchProfileSource, latestLaunchObservations, profileAvailability, profileMetadata, profileState, type LaunchProfile, type LaunchProfileAffinity, type LaunchProfileDecision } from './launch-profiles.js';
-import { cleanInstanceEnvironment, foregroundEnvironment, environmentPath, configHomeFor, loopbackProxyNames, neutralEnvironment, persistentEnvironment, referencedAuthEnvironment, type EnvironmentReport } from '../process/environment.js';
+import { cleanInstanceEnvironment, foregroundEnvironment, environmentPath, configHomeFor, neutralEnvironment, persistentEnvironment, referencedAuthEnvironment, type EnvironmentReport } from '../process/environment.js';
 import {BridgeError} from '../shared/errors.js';
 import {type BridgeConfig,type Host} from '../types.js';
 import { commandDiagnostics, redactDiagnosticText } from '../shared/diagnostic-redaction.js';
 import {claudeBackground} from './claude/claude-capability.js';
-import { claudeLaunchPrerequisite } from './claude/claude-autonomy.js';
+import { claudeLaunchPrerequisite, claudeProjectTrust } from './claude/claude-autonomy.js';
 import { processOwnershipEnvironment } from '../process/owned-processes.js';
 import { desktopHostImages, relaunchHostImage, verifyHostImage } from './host-image.js';
 import { codexPackageEnvironment } from './codex/codex-package.js';
@@ -108,7 +107,7 @@ export function selectHostLaunch(host:Host,config:BridgeConfig,options:HostLaunc
     const oldVersion=picked.profile?profileMetadata(picked.profile).version:original;
     notes.push(desktop&&!existsSync(updatedFrom)?`记录的 Claude 桌面端自带程序（${oldVersion}）已被桌面端更新删除，改用同一目录里的新版本 ${desktop.version}：${executable.command}；启动时会再核验版本。`:`记录的 ${host} 程序已被同一安装渠道的更新替换，改用 ${executable.command}；启动时会再核验版本。`);
   }
-  if(desktop&&desktop.images.length>1)notes.push(`Claude 桌面端 ${desktop.version} 目录下有 ${desktop.images.length} 份程序，启动时会先核验它们的版本和架构一致，再固定选用其中一份。`);
+  if(desktop&&desktop.images.length>1&&!desktop.original)notes.push(`Claude 桌面端 ${desktop.version} 目录下有 ${desktop.images.length} 份程序，启动时会先核验它们的版本和架构一致，再固定选用其中一份。`);
   const selectionReason=method==='pin'&&!binary?`配置目录用你固定的 ${configHome}；程序没有固定，用${process.platform==='win32'?'系统保存的环境变量和 PATH':'当前进程继承并过滤会话变量后的环境和 PATH'}中的 ${executable.command}`:method==='command'||method==='pin'?'沿用用户显式固定的启动入口':method==='paired-profile'?'沿用用户明确选择的配对窗口入口':profile?'同配置目录优先采用已记录较新版本；实际新建后台前重新探测版本。来源：'+launchSource(profile.exe,profile.kind)+'（'+profile.version+'）':environmentProfile?'沿用原来源窗口的启动环境。':'尚无可用启动记录，使用当前有效 PATH 入口';
   return{host,executable,configHome,cwd,env,method,notes,profile,environment,selectionReason,explicitExecutable:!!(command||binary),
     ...(environmentProfile!==profile?{environmentProfile}:{}),...(updatedFrom?{updatedFrom}:{})};
@@ -138,11 +137,6 @@ export async function prepareOwnedLaunch(launch:HostLaunch):Promise<HostLaunch>{
     if(!profileVersionSupported(stdout,stdout))throw new BridgeError('launch_profile_missing',`${launch.host} 安装渠道里的新版本 ${launch.executable.command} 没有报出可识别的版本号，所以没有用它启动。可能是更新还没完成，完成后会自动重试；也可以在系统终端运行 nxbridge config set hosts.${launch.host}.binary <程序完整路径>。`);
     launch.version=stdout.trim();
   }
-  if(launchEnvironmentProfile(launch))for(const name of loopbackProxyNames(launch.env)){
-    const url=new URL(launch.env[name]!),hostname=url.hostname.replace(/^\[|\]$/g,'');
-    const live=await new Promise<boolean>(resolve=>{const socket=net.createConnection({host:hostname,port:Number(url.port|| (url.protocol==='https:'?443:80))});const finish=(ok:boolean)=>{socket.destroy();resolve(ok);};socket.setTimeout(1000,()=>finish(false));socket.once('connect',()=>finish(true));socket.once('error',()=>finish(false));});
-    if(!live)throw new BridgeError('launch_proxy_unavailable',`记录中 ${launch.host} 使用的本地代理（${name}）现在连不上，未启动，也没有替换代理。请先恢复该代理；如果它由启动包装器提供，建议用 setup 把启动命令设为该包装器，每次启动都重新运行它。`);
-  }
   return{...launch,env:{...launch.env,NXBRIDGE_OWNED_LAUNCH:launch.host+':'+randomUUID()}};
 }
 
@@ -158,10 +152,10 @@ export function assertLaunchPreconditions(launch:HostLaunch):void{
     const file=path.join(launch.configHome,'config.toml');if(existsSync(file))try{readLaunchConfiguration(file,parseToml);}catch{throw new BridgeError('invalid_config','Codex 配置无法解析，请在原配置目录修复后重试。');}
   }else{
     const file=path.join(launch.configHome,'.claude.json');if(!existsSync(file))return;
-    let config:any;try{config=readLaunchConfiguration(file,JSON.parse);}catch{throw new BridgeError('invalid_config','Claude 配置无法解析，请在原配置目录修复后重试。');}
+    let config:any;try{config=readLaunchConfiguration(file,text=>JSON.parse(text.replace(/^\uFEFF/,'')));}catch{throw new BridgeError('invalid_config','Claude 配置无法解析，请在原配置目录修复后重试。');}
     if(!config.projects||typeof config.projects!=='object')return;
-    const key=launch.cwd.replaceAll('\\','/'),project=config.projects[key]??config.projects[launch.cwd];
-    if(project?.hasTrustDialogAccepted===false||config.hasCompletedOnboarding===true&&project?.hasTrustDialogAccepted!==true)throw new BridgeError('workspace_untrusted','Claude 尚未信任这个工程；请在此目录按平时的方式打开 Claude 并完成原生信任提示，原消息已保留。');
+    const trust=claudeProjectTrust(config.projects,launch.cwd);
+    if(trust===false||config.hasCompletedOnboarding===true&&trust!==true)throw new BridgeError('workspace_untrusted','Claude 尚未信任这个工程；请在此目录按平时的方式打开 Claude 并完成原生信任提示，原消息已保留。');
   }
 }
 const imageProofs=new Map<string,Promise<{image:string;output:string}>>();
@@ -170,7 +164,7 @@ export async function verifyLaunchImages(launch:HostLaunch,probe:(image:string)=
   if(launch.explicitExecutable)return;
   const original=launch.updatedFrom??launch.profile?.exe??launch.executable.command,candidates=desktopHostImages(original,launch.host);
   if(!candidates||candidates.images.length<2)return;
-  const key=JSON.stringify([launch.host,launch.cwd,launch.configHome,Object.entries(launch.env).sort(([a],[b])=>a.localeCompare(b)),candidates.version,candidates.revision]);
+  const key=JSON.stringify([launch.host,launch.cwd,launch.configHome,Object.entries(launch.env).sort(([a],[b])=>a.localeCompare(b)),candidates.version,candidates.original,candidates.revision]);
   let work=imageProofs.get(key);
   if(!work){
     work=(async()=>{const outputs=new Map<string,string>(),checked=await verifyHostImage(candidates,async image=>{const output=await probe(image);outputs.set(image,output);return output;});return{image:checked.image,output:outputs.get(checked.image)!};})();
@@ -182,7 +176,7 @@ export async function verifyLaunchImages(launch:HostLaunch,probe:(image:string)=
     launch.updatedFrom??=launch.executable.command;
     launch.executable={command:checked.image,prefix:[]};
   }
-  const note=`Claude 桌面端 ${candidates.version} 目录下有 ${candidates.images.length} 份程序，核验后版本和架构一致，固定使用 ${checked.image}。`;
+  const note=candidates.original?`Claude 桌面端保留了原入口，已核验并继续使用 ${checked.image}。`:`Claude 桌面端 ${candidates.version} 目录下有 ${candidates.images.length} 份程序，核验后版本和架构一致，固定使用 ${checked.image}。`;
   if(!launch.notes.includes(note))launch.notes.push(note);
   return checked.output;
 }

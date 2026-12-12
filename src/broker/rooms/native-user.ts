@@ -22,7 +22,7 @@ interface Pending extends RequestInput {
   finish(value:AgyNativeDecision|undefined):void;
 }
 
-const FORM_LEASE_MS=60_000;
+const FORM_LEASE_MS=5*60_000;
 const expired=()=>new BridgeError('native_request_expired','原生请求已结束，或当前窗口的表单租约已失效。');
 
 export function sameUserOrigin(a:UserWindowOrigin,b:UserWindowOrigin):boolean{
@@ -161,8 +161,14 @@ export class NativeRoomUser implements AgyNativeUserPort {
         decision={kind:'permission',outcome:'selected',optionId:option};
       }
     }else if(input.action==='decline')decision={kind:'form',action:'decline'};
-    else decision={kind:'form',action:'accept',content:(input.content??{}) as Record<string,AgyFormValue>,
-      ...(entry.request.questionItems&&input.annotations?{annotations:input.annotations}:{})};
+    else{
+      const content=input.content??{};
+
+      const properties=entry.questionPresentation&&entry.request.requestedSchema.properties;
+      const fields=properties?Object.fromEntries(Object.entries(content).filter(([key])=>Object.hasOwn(properties,key))):content;
+      decision={kind:'form',action:'accept',content:fields as Record<string,AgyFormValue>,
+        ...(entry.request.questionItems&&input.annotations?{annotations:input.annotations}:{})};
+    }
 
 
     decisionResult(entry.request,decision);

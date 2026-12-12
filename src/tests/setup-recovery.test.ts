@@ -134,13 +134,15 @@ test('插件首次准备中断时归属标记已经写入，普通 setup 可重�
   const result:any=await setup({home:f.home},f.services);assert.equal(result.installed,true);assert.notEqual(readFileSync(path.join(root,'plugins','claude','bridge.cjs'),'utf8'),'未完成的复制内容');
 });
 
-test('中断计划优先保持原目标，新选项不能静默替换它；错误和 dry-run 都不写文件',async t=>{
+test('中断安装允许显式修正入口和来源，目录冲突和来源错误保留原计划',async t=>{
   const f=fixture(t);await assert.rejects(setup({home:f.home},{...f.services,checkpoint:step=>{if(step==='plan')throw Error('隔离计划中断');}}),/隔离计划中断/);
   const before=fileHashes(f.home);
-  for(const options of [{binDirectory:path.join(f.directory,'其他bin')},{commands:{codex:[process.execPath]}},{from:path.join(f.directory,'其他发布来源')},{hostHomes:{codex:path.join(f.directory,'其他配置')}}]){
-    await assert.rejects(setup({home:f.home,...options},f.services),error=>(error as any).code==='setup_recovery_pending'&&(error as Error).message.includes(path.join(f.home,'setup-state.json'))&&(error as Error).message.includes('再运行一次同样的命令'));
-    assert.deepEqual(fileHashes(f.home),before);
-  }
+  await assert.rejects(setup({home:f.home,hostHomes:{codex:path.join(f.directory,'其他配置')}},f.services),{code:'setup_recovery_pending'});
+  await assert.rejects(setup({home:f.home,from:path.join(f.directory,'无效来源')},f.services),{code:'publish_missing'});
+  assert.deepEqual(fileHashes(f.home),before);
   const stateFile=path.join(f.home,'setup-state.json'),state=readJson<any>(stateFile);state.pendingSetup.newerBuildObservation={state:'新增诊断状态'};atomicJson(stateFile,state);
-  assert.equal((await setup({home:f.home},f.services) as any).installed,true);
+  const release=await recoveryRelease(f.directory),commands={codex:[process.execPath]},binDirectory=path.join(f.directory,'其他bin');mkdirSync(binDirectory);
+  const result:any=await setup({home:f.home,from:release.source,commands,binDirectory},{...f.services,pathValue:binDirectory});
+  assert.equal(result.installed,true);assert.equal(result.runtime.buildId,release.buildId);assert.equal(result.bin.directory,binDirectory);
+  assert.deepEqual(loadConfig(f.home).codexCommand,commands.codex);assert.equal(readJson<any>(stateFile).pendingSetup,undefined);
 });

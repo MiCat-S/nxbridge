@@ -12,7 +12,7 @@ import type {RoomFormationHosts} from './formation-hosts.js';
 import type {RoomSendRequest} from './coordinator.js';
 import {roomMemberName} from './presentation.js';
 
-const profile=z.object({model:text.optional(),effort:z.union([text,z.number().finite()]).optional(),serviceTier:text.optional()}).strict();
+const profile=z.object({model:text.optional(),effort:z.union([text,z.number().finite()]).optional(),serviceTier:text.optional()});
 const profiles=z.partialRecord(host,profile);
 const actorInput=z.object({actor:actorSchema});
 const planInput=actorInput.extend({plan_id:z.string().uuid()});
@@ -104,7 +104,7 @@ export class RoomFormationService {
   async dispatch(method:string,raw:unknown):Promise<unknown>{
     if(method==='room.formation.origin'){
 
-      const input=z.object({member_id:text,terminal_origin:terminalOriginSchema}).strict().parse(raw);
+      const input=z.object({member_id:text,terminal_origin:terminalOriginSchema}).parse(raw);
       await requireExternalTerminal(input.terminal_origin);
       const peer=this.store.peer(input.member_id),binding=this.store.bindings.current(peer.id),endpoint=this.store.endpoint(peer.id);
       if(!peer.sessionId||!endpoint?.active||endpoint.pendingContext||binding&&(!binding.active||binding.transitioning))
@@ -114,32 +114,32 @@ export class RoomFormationService {
       this.peer(actor);return actor;
     }
     if(method==='room.formation.prepare'){
-      const input=actorInput.extend({mode:z.enum(['form','grow']).optional(),draft:roomSendSchema.omit({actor:true}).optional(),requested_profiles:profiles.optional()}).strict().parse(raw);
+      const input=actorInput.extend({mode:z.enum(['form','grow']).optional(),draft:roomSendSchema.omit({actor:true}).optional(),requested_profiles:profiles.optional()}).parse(raw);
       return this.prepare(input.actor,{mode:input.mode,draft:input.draft,requestedProfiles:input.requested_profiles});
     }
     if(method==='room.formation.get'){
-      const input=planInput.strict().parse(raw);return this.formation.inspect(input.actor,input.plan_id);
+      const input=planInput.parse(raw);return this.formation.inspect(input.actor,input.plan_id);
     }
     if(method==='room.formation.refresh'){
-      const input=versionedInput.extend({requested_profiles:profiles.optional()}).strict().parse(raw);
+      const input=versionedInput.extend({requested_profiles:profiles.optional()}).parse(raw);
       await this.ports.syncInventory(this.peer(input.actor));
       const refreshed=await this.formation.refresh(input.actor,input,input.requested_profiles as RoomFormationProfiles|undefined);
       return this.finishAutomatic(input.actor,refreshed);
     }
     if(method==='room.formation.form'){
-      const input=versionedInput.extend(nativeProof).strict().parse(raw);
+      const input=versionedInput.extend(nativeProof).parse(raw);
       return this.formation.claim(input.actor,input,input);
     }
     if(method==='room.formation.commit'){
-      const input=versionedInput.extend({...nativeProof,lease_id:z.string().uuid(),selections:z.record(text,text)}).strict().parse(raw);
+      const input=versionedInput.extend({...nativeProof,lease_id:z.string().uuid(),selections:z.record(text,text)}).parse(raw);
       return input.actor.formationCapability===2?this.formation.submit(input.actor,input,input,input):this.formation.commit(input.actor,input,input);
     }
     if(method==='room.formation.cancel'){
-      const input=leaseInput.extend({reopen:z.literal(true).optional()}).strict().parse(raw);
+      const input=leaseInput.extend({reopen:z.literal(true).optional()}).parse(raw);
       return this.formation.cancel(input.actor,input,input,input.reopen);
     }
     if(method==='room.formation.release'){
-      const input=leaseInput.strict().parse(raw);return this.formation.release(input.actor,input);
+      const input=leaseInput.parse(raw);return this.formation.release(input.actor,input);
     }
     throw new BridgeError('unknown_method','未知的组队操作。');
   }

@@ -6,13 +6,13 @@ import {BridgeError} from '../shared/errors.js';
 import {configurationText} from './config-text.js';
 import {type Host} from '../types.js';
 
-const key=z.string().min(1),edit=z.object({key,value:z.unknown().optional()}).strict();
+const key=z.string().min(1),edit=z.object({key,value:z.unknown().optional()});
 export const modelConfigurationSchema=z.discriminatedUnion('action',[
-  z.object({action:z.literal('list')}).strict(),
-  z.object({action:z.literal('get'),key}).strict(),
-  z.object({action:z.literal('set'),key,value:z.unknown().refine(value=>value!==undefined,'set 需要提供 value；恢复默认值请使用 unset。')}).strict(),
-  z.object({action:z.literal('unset'),key}).strict(),
-  z.object({action:z.literal('propose'),edits:z.array(edit).min(1).max(50)}).strict(),
+  z.object({action:z.literal('list')}),
+  z.object({action:z.literal('get'),key}),
+  z.object({action:z.literal('set'),key,value:z.unknown().refine(value=>value!==undefined,'set 需要提供 value；恢复默认值请使用 unset。')}),
+  z.object({action:z.literal('unset'),key}),
+  z.object({action:z.literal('propose'),edits:z.array(edit).min(1).max(50)}),
 ]);
 
 const configurationValueJson={type:['string','number','boolean','array'],items:{type:['string','number']}};

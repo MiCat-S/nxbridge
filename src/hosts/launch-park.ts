@@ -9,6 +9,7 @@ import {sameDirectory} from '../shared/files.js';
 import {HOST_METADATA} from '../shared/host-metadata.js';
 import type { BridgeConfig, Peer } from '../types.js';
 import { deterministicLaunchFailure, launchReadFailureNeedsRecheck } from './launch-failure.js';
+import {claudeProjectTrust} from './claude/claude-autonomy.js';
 import {CLAUDE_RESUME_FLAG_HOLD} from './claude/claude-resume.js';
 export { deterministicLaunchFailure, launchReadFailureNeedsRecheck } from './launch-failure.js';
 
@@ -24,7 +25,7 @@ const codexConfigInputs=(home:string,cwd:string)=>{
   return files;
 };
 const claudePrerequisites=(home:string,cwd:string)=>{
-  try{const value=JSON.parse(readFileSync(path.join(home,'.claude.json'),'utf8')),project=value.projects?.[cwd.replaceAll('\\','/')]??value.projects?.[cwd];return[value.hasCompletedOnboarding,project?.hasTrustDialogAccepted,value.bypassPermissionsModeAccepted];}
+  try{const value=JSON.parse(readFileSync(path.join(home,'.claude.json'),'utf8').replace(/^\uFEFF/,''));return[value.hasCompletedOnboarding,claudeProjectTrust(value.projects,cwd),value.bypassPermissionsModeAccepted];}
   catch(error){return[(error as NodeJS.ErrnoException).code??'invalid'];}
 };
 

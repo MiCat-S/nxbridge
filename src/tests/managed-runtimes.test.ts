@@ -12,7 +12,7 @@ import {atomicJson} from '../shared/files.js';
 import {ensureHome} from '../ipc/home.js';
 import {delay} from '../shared/time.js';
 import { managedMarker } from '../install/installation.js';
-import { processIdentity } from '../process/process.js';
+import { generationFormat,processIdentity } from '../process/process.js';
 import { CodexAdapter,connectAppServer } from '../hosts/codex/adapter.js';
 import { verifyCodexNativeGeneration } from '../hosts/codex/codex-isolation.js';
 import { codexRecycleRuntimeGeneration, retireCodexRecycleOld } from '../hosts/codex/codex-recycle.js';
@@ -66,7 +66,7 @@ test('真实存活的两个代次都保留；一个退出后复用原端点连�
 test('核验跨异步边界时保护更新后的原代记录与未结算提交',async t=>{
   const home=temporary(t);await ensureHome(home);const identity=await processIdentity(process.pid);
   const current=record(home,'same',{state:'ready',endpoint:'unix://live',pid:identity.pid,procStart:identity.startedAt});
-  const stale=record(home,'same',{state:'ready',pid:identity.pid,procStart:identity.startedAt+'-old',unregisteredCreation:{attempt:randomUUID(),cwd:home}});
+  const stale=record(home,'same',{state:'ready',pid:identity.pid,generationFormat,procStart:process.platform==='darwin'?'Mon Jan  1 00:00:00 2001':String(BigInt(identity.startedAt)+1n),unregisteredCreation:{attempt:randomUUID(),cwd:home}});
   saveManagedRuntime(home,current);saveManagedRuntime(home,stale);
   const receipt=await recordSpawnedProcess(home,{role:'codex-runtime',identity:{...identity,startedAt:stale.procStart!},proof:{kind:'spawn',launchId:stale.id}});
   const preview=await reconcileManagedRuntimeConflicts(home,{peerId:'same'},{probeAll:true,dryRun:true});
@@ -81,6 +81,7 @@ test('核验跨异步边界时保护更新后的原代记录与未结算提交',
   assert.equal(kept?.nativeExited,true);assert.equal(kept?.launchReady,true);assert.equal(kept?.sessionId,updated.sessionId);
   assert.deepEqual(kept?.unregisteredCreation,stale.unregisteredCreation);
   assert.ok(ownedProcesses(home).records.some(({id})=>id===receipt.id));
+  forgetOwnedProcess(receipt);
 });
 
 test('Linux 同 PID 同启动 tick 的上一轮系统启动记录也应收敛',{skip:process.platform!=='linux'},async t=>{
@@ -104,7 +105,7 @@ test('预检完成后出现另一个后台预约时不会提交新启动',async 
 test('原生恢复只借用同配置目录中实际加载的明确会话，死代次与未加载线程不接管',async t=>{
   const home=temporary(t);await ensureHome(home);const identity=await processIdentity(process.pid),adapter=new CodexAdapter(DEFAULT_CONFIG,home);t.after(()=>adapter.close());
   const a=record(home,'loaded',{state:'ready',configHome:home,pid:identity.pid,procStart:identity.startedAt});saveManagedRuntime(home,a);
-  saveManagedRuntime(home,record(home,'dead',{state:'ready',configHome:home,pid:identity.pid,procStart:'旧代次'}));
+  saveManagedRuntime(home,record(home,'dead',{state:'ready',configHome:home,pid:2147483647,procStart:'1'}));
   saveManagedRuntime(home,record(home,'other-home',{state:'ready',configHome:path.join(home,'other'),pid:identity.pid,procStart:identity.startedAt}));
   const seen:string[]=[];t.mock.method(adapter,'sessionState',async(peer:{sessionId:string},endpoint:{address:string})=>{seen.push(endpoint.address);return peer.sessionId==='exact-id'?'alive':'dead';});
   assert.equal((await adapter.loadedRuntime('exact-id',home))?.id,a.id);assert.deepEqual(seen,[a.endpoint]);
@@ -150,11 +151,13 @@ test('认证后台凭证不进入状态与参数，原窗口认证选择保持�
 test('端口复用、失败和歧义记录不能向陌生监听者发送托管凭证或启动原生窗口',async t=>{
   const home=temporary(t);await ensureHome(home);let connections=0;
   const server=net.createServer(socket=>{connections++;socket.destroy();});await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));
-  const value=record(home,'stale-port',{endpoint:'ws://127.0.0.1:'+(server.address() as net.AddressInfo).port,authenticatedLoopback:true,state:'ready',pid:process.pid,procStart:'stale-generation'});saveManagedRuntime(home,value);createRuntimeToken(home,value);
+  const identity=await processIdentity(process.pid);
+  const value=record(home,'stale-port',{endpoint:'ws://127.0.0.1:'+(server.address() as net.AddressInfo).port,authenticatedLoopback:true,state:'ready',pid:process.pid,
+    generationFormat,procStart:process.platform==='darwin'?'Mon Jan  1 00:00:00 2001':String(BigInt(identity.startedAt)+1n)});saveManagedRuntime(home,value);createRuntimeToken(home,value);
   await assert.rejects(connectAppServer(value.endpoint,DEFAULT_CONFIG,undefined,home),{code:'runtime_endpoint_unverified'});
   await assert.rejects(managedRemoteAuthentication(home,['--remote',value.endpoint,'resume','--last']),{code:'runtime_endpoint_unverified'});assert.equal(connections,0);
   const store=new Store(':memory:');t.after(()=>store.close());
-  const peer=store.register(registration('codex','probe-port')),identity=await processIdentity(process.pid);
+  const peer=store.register(registration('codex','probe-port'));
   const endpoint={...store.endpoint(peer.id)!,mode:'app-server' as const,address:value.endpoint,pid:identity.pid,procStart:identity.startedAt};
   const adapter=new CodexAdapter(DEFAULT_CONFIG,home);
   const health=await adapter.probe(peer,endpoint);

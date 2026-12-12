@@ -65,10 +65,10 @@ test('通知和消息的原生回执分别解析，错误集合不丢弃另一�
   assert.deepEqual(history.receipts.map(row=>row.messageId),['notice','notice']);
 });
 
-for(const type of ['functionCallOutput','mcpToolCall'])test(type+' 的历史重读先保持只读，收到原生输出后只结清本收件人的未知消息',async t=>{
+for(const type of ['functionCallOutput','mcpToolCall'])test(type+' 的历史重读结果送出前断线，收到原生输出后只结清本收件人的未知消息',async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),incoming=f.store.accept(pair,f.c,'本窗口的未知消息','read-incoming'),outgoing=f.store.accept(pair,f.x,'另一方向','read-outgoing');
   for(const message of [incoming,outgoing]){f.store.claim(message.id);f.store.transition(message.id,'unknown');}
-  const response=await f.broker.dispatch('messages.read',{actor:{host:'codex',sessionId:'x',callId:'read-history'},message_ids:[incoming.id,outgoing.id]});
+  const response=await f.broker.dispatch('messages.read',{actor:{host:'codex',sessionId:'x',callId:'read-history'},message_ids:[incoming.id,outgoing.id]},{connected:()=>false});
   assert.equal(f.store.message(incoming.id).state,'unknown','仅构造服务端返回不证明输出已进入原生上下文');
   const output=type==='functionCallOutput'?{...item(incoming.id,'read-output','read_messages'),output:JSON.stringify(response)}:
     {type,id:'read-output',server:'claude',tool:'read_messages',status:'completed',result:{content:[{type:'text',text:JSON.stringify(response)}]}};

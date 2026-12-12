@@ -15,6 +15,7 @@ import type { LaunchProfileAffinity, LaunchProfileDecision } from './launch-prof
 export interface ManagedRuntime extends LaunchProfileAffinity {
   id:string;peerId?:string;owner:string;kind:'owned'|'legacy';state:'starting'|'ready'|'failed';
   endpoint:string;pid?:number;procStart?:string;wrapperPid?:number;wrapperProcStart?:string;
+  generationFormat?:OwnedIdentity['generationFormat'];wrapperGenerationFormat?:OwnedIdentity['generationFormat'];
   configHome?:string;launchMethod?:string;createdAt:number;error?:string;failureCode?:string;launchSettled?:boolean;bootstrapRevision?:string;
 
   launchReady?:true;
@@ -155,10 +156,10 @@ function runtimePredatesBoot(runtime:ManagedRuntime,records:OwnedProcessRecord[]
 
 function recordedNativeState(runtime:ManagedRuntime,owned:OwnedProcessRecord[],probe:(identity:OwnedIdentity)=>Promise<ProcessState>,known?:ProcessState):Promise<ProcessState>|undefined{
   if(runtime.nativeExited||runtimePredatesBoot(runtime,owned))return Promise.resolve('dead');
-  const direct=runtime.pid&&runtime.procStart?{pid:runtime.pid,startedAt:runtime.procStart}:undefined;
+  const direct=runtime.pid&&runtime.procStart?{pid:runtime.pid,startedAt:runtime.procStart,generationFormat:runtime.generationFormat}:undefined;
   const identities=new Map([...(direct?[direct]:[]),...owned.flatMap(record=>record.native?[record.native]:[])].map(identity=>[identity.pid+':'+identity.startedAt,identity]));
   if(identities.size>1)return Promise.resolve('unknown');
-  const identity=identities.values().next().value;
+  const identity=direct??identities.values().next().value;
   if(identity)return known&&direct?Promise.resolve(known):probe(identity);
 }
 
@@ -182,9 +183,9 @@ export async function reconcileManagedRuntimeConflicts(home:string,scope?:Runtim
   const proofs=ownedProcesses(home).records;
   const nativeIdentities=new Map<string,Promise<ProcessState>>();
   const probe=(identity:OwnedIdentity)=>{
-    const key=identity.pid+':'+identity.startedAt,prior=nativeIdentities.get(key);
+    const key=identity.pid+':'+identity.startedAt+':'+identity.generationFormat,prior=nativeIdentities.get(key);
     if(prior)return prior;
-    const checked=probeProcesses([{pid:identity.pid,procStart:identity.startedAt}]).then(([state])=>state!);
+    const checked=probeProcesses([{pid:identity.pid,procStart:identity.startedAt,generationFormat:identity.generationFormat}]).then(([state])=>state!);
     nativeIdentities.set(key,checked);return checked;
   };
   const associated=(runtime:ManagedRuntime,proofs:OwnedProcessRecord[])=>proofs.filter(record=>matchesRuntime(record,runtime));
@@ -199,7 +200,7 @@ export async function reconcileManagedRuntimeConflicts(home:string,scope?:Runtim
       if(containers.length&&containers.every(ownedContainerComplete))state='dead';
       else if(runtime.posixLaunchOwner&&!runtime.pid&&!runtime.wrapperPid&&!owned.length&&await probe(runtime.posixLaunchOwner)==='dead')state='dead';
       else if(runtime.launchSettled&&!runtime.pid&&!owned.length){
-        const wrapper=runtime.wrapperPid&&runtime.wrapperProcStart?{pid:runtime.wrapperPid,startedAt:runtime.wrapperProcStart}:undefined;
+        const wrapper=runtime.wrapperPid&&runtime.wrapperProcStart?{pid:runtime.wrapperPid,startedAt:runtime.wrapperProcStart,generationFormat:runtime.wrapperGenerationFormat}:undefined;
         if(!runtime.wrapperPid||wrapper&&await probe(wrapper)==='dead')state='dead';
       }
     }
@@ -235,10 +236,10 @@ async function abandonedPosixLaunch(home:string,runtime:ManagedRuntime,deadline?
   return current?.posixLaunchOwner?.pid===owner.pid&&current.posixLaunchOwner.startedAt===owner.startedAt;
 }
 export async function managedRuntimeState(home:string,runtime:ManagedRuntime,records?:OwnedProcessRecord[],deadline?:number):Promise<ProcessState>{
-  const proof=records??ownedProcesses(home).records,identities=new Map<string,{identity:{pid:number;startedAt:string};record?:OwnedProcessRecord}>();
+  const proof=records??ownedProcesses(home).records,identities=new Map<string,{identity:OwnedIdentity;record?:OwnedProcessRecord}>();
   if(runtimePredatesBoot(runtime,proof))return'dead';
   let containerProof=false;
-  for(const [pid,startedAt] of [[runtime.pid,runtime.procStart],[runtime.wrapperPid,runtime.wrapperProcStart]] as const)if(pid&&startedAt)identities.set(pid+':'+startedAt,{identity:{pid,startedAt}});
+  for(const [pid,startedAt,generationFormat] of [[runtime.pid,runtime.procStart,runtime.generationFormat],[runtime.wrapperPid,runtime.wrapperProcStart,runtime.wrapperGenerationFormat]] as const)if(pid&&startedAt)identities.set(pid+':'+startedAt,{identity:{pid,startedAt,generationFormat}});
   for(const record of proof)if(matchesRuntime(record,runtime)){
     if(record.windowsJob||record.posixGroup)containerProof=true;
     const key=record.identity.pid+':'+record.identity.startedAt,previous=identities.get(key)?.record;

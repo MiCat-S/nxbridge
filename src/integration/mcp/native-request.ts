@@ -13,7 +13,8 @@ export const NATIVE_REQUEST_TOOL={
   annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},
 };
 
-export const nativeRequestInput=z.object({request_id:z.string().min(1).max(256)}).strict();
+
+export const nativeRequestInput=z.object({request_id:z.string().min(1).max(256),action:z.never().optional(),content:z.never().optional(),answers:z.never().optional()});
 type Claim={request_id:string;lease:string;expires_at:number;message:string;requested_schema:unknown;question_items?:unknown};
 type Lease={request_id:string;lease:string};
 type NativeRequestRpc=<T>(method:string,params:Record<string,unknown>)=>Promise<T>;
@@ -55,7 +56,7 @@ export async function resolveInlineQuestion(server:Pick<Server,'getClientCapabil
   let result:Awaited<ReturnType<Server['elicitInput']>>;
   try{result=await server.elicitInput(form.data,{...options,timeout,maxTotalTimeout:timeout});}
   catch(error){return cancel(error instanceof McpError&&error.code===ErrorCode.RequestTimeout?'form_timed_out':'form_interrupted');}
-  if(options.signal?.aborted||Date.now()>=claim.expires_at)return cancel(options.signal?.aborted?'form_interrupted':'form_timed_out');
+  if(options.signal?.aborted)return cancel('form_interrupted');
   return result.action==='accept'&&result.content?finish('accept',result.content):result.action==='decline'?finish('decline'):cancel('form_dismissed');
 }
 
@@ -82,8 +83,7 @@ export async function resolveNativeRequest(server:Pick<Server,'getClientCapabili
   };
 
   if(claim.question_items)return dismiss('form_shape_unsupported');
-  const deadline=Math.min(claim.expires_at,Date.now()+60000);
-  const timeout=deadline-Date.now();
+  const timeout=claim.expires_at-Date.now();
   if(timeout<=0)return dismiss('form_timed_out');
   let result:Awaited<ReturnType<Server['elicitInput']>>;
   const form=ElicitRequestFormParamsSchema.safeParse({mode:'form',message:claim.message,requestedSchema:claim.requested_schema});
@@ -94,7 +94,6 @@ export async function resolveNativeRequest(server:Pick<Server,'getClientCapabili
     return dismiss(error instanceof McpError&&error.code===ErrorCode.RequestTimeout?'form_timed_out':'form_interrupted');
   }
   if(options.signal?.aborted)return dismiss('form_interrupted');
-  if(Date.now()>=deadline)return dismiss('form_timed_out');
 
   if(result.action!=='accept'||!result.content)return dismiss('form_dismissed');
   try{return await rpc('native-user.answer',{...lease,action:result.action,content:result.content});}

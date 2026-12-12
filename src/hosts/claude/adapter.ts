@@ -15,7 +15,7 @@ import type { CommonHostOps, DeliveryMessage, EffectiveModelProfile, HostRuntime
 import { deliverClaudeInbox, type SessionRecord } from './claude-inbox.js';
 import { ClaudeReplySockets } from './claude-reply-sockets.js';
 import { claudeBackground, claudeBackgroundMode, requireClaudeBackground, CLAUDE_UNRESOLVED_LAUNCH_NOTICE } from './claude-capability.js';
-import { assertClaudeChildRelease, assertClaudeChildStopGeneration, claudeChild, childCall, ensureClaudeChild, findClaudeChild, stopClaudeChild, type ClaudeChildLaunchAffinity, type ClaudeChildLaunchCause, type ClaudeChildStopGeneration } from './claude-child.js';
+import { assertClaudeChildRelease, assertClaudeChildStopGeneration, claudeChild, childCall, ensureClaudeChild, findClaudeChild, stopClaudeChild, type ClaudeChildRecord, type ClaudeChildLaunchAffinity, type ClaudeChildLaunchCause, type ClaudeChildStopGeneration } from './claude-child.js';
 import {assertClaudeUnwatched} from './claude-session.js';
 import {probePeerRuntime} from '../../broker/health/probe.js';
 import { assertNativeSupervisorRegistration, beginNativeLaunch, bindNativeLaunch, captureNativeProcess, failNativeLaunch, forgetNativeOwnership, isNativeResumeObservation, nativeLaunchHandle, nativeOwnership, nativeOwnershipForSession, nativeSupervisorAvailable, nativeSupervisorIdentity, saveNativeOwnership, verifyNativeSupervisorIdentity } from '../../process/owned-native.js';
@@ -131,7 +131,11 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     this.requireMember(peer);const child=claudeChild(this.home,peer.id);
     if(peer.owner!=='nxbridge')throw new BridgeError('process_owned_by_user','只能读取当前自有托管 Claude 的设置。');
     if(child?.phase!=='active'||child.sessionId!==peer.sessionId)throw new BridgeError('claude_child_offline','托管 Claude 尚未就绪，等待原生设置回读。');
-    return childCall(this.home,child,'profile.get');
+    return this.childProfile(child);
+  }
+  private async childProfile(child:ClaudeChildRecord):Promise<EffectiveModelProfile>{
+    try{return await childCall(this.home,child,'profile.get');}
+    catch(error){if((error as BridgeError).code==='profile_verification_failed')return{};throw error;}
   }
   async corroborateRegistration(input:RegisterInput,proof:NativeOwnership):Promise<NativeOwnership|undefined>{
     if(!proof.handle||isNativeResumeObservation(proof)||proof.releasedToUser||predatesLinuxBoot(proof.bootId)||!input.endpoint.pid||!input.endpoint.procStart)return;
@@ -320,7 +324,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     if(child?.launchSourcePermission!==undefined||endpoint.nativePermission?.mode==='bypassPermissions')requireClaudeBypassConsent(launch.configHome,peer.cwd);
     const inboxArgs=await claudeInboxLaunchArgs(this.home,launch,true);
 
-    const actual=child?await childCall<ModelProfile>(this.home,child,'profile.get'):undefined,profile=actual?{model:actual.model,...(actual.effort!==undefined?{effort:actual.effort}:{})}:undefined;this.requireMember(peer);
+    const actual=child?await this.childProfile(child):undefined,profile=actual?{...(actual.model!==undefined?{model:actual.model}:{}),...(actual.effort!==undefined?{effort:actual.effort}:{})}:undefined;this.requireMember(peer);
     this.restartLaunches.set(peer.id,{sessionId:peer.sessionId!,launch,inboxArgs,profile});
     return profile;
   }
@@ -657,6 +661,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     const agent=live[0];
     let nativeForFallback:ProcessIdentity|undefined;
     if(agent){
+      if(control?.observeStopOnly)throw nativeRetirementPending();
       if(agent.kind!=='background')throw new BridgeError('process_owned_by_user','当前会话由前台窗口运行，未停止用户窗口。');
       const native=agent.pid?await processIdentity(agent.pid):undefined;
       if(!native||typeof agent.sessionId!=='string'||!agent.sessionId||typeof agent.id!=='string'||!agent.id)
@@ -713,6 +718,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     }else if(!previousBoot){
       const identities=binding?.native?[binding.native,...records.map(record=>record.identity)]:records.map(record=>record.identity);
       if((await Promise.all(identities.map(identity=>ownedProcessState(identity)))).some(state=>state!=='dead')){
+        if(control?.observeStopOnly)throw nativeRetirementPending();
 
         const candidates=await Promise.all((binding?.native?[binding.native]:identities).map(identity=>processIdentity(identity.pid).then(value=>
           value.startedAt===identity.startedAt?value:undefined,()=>undefined)));

@@ -71,11 +71,17 @@ test('Stop 建议的准备和提交共用截止时间，已应用提示的确认
   t.after(async()=>{await server.close();await temp.cleanup();});
   const context={sessionId:'session',contextStart:false,binding:{key:'key',epoch:'epoch'}},actor={host:'claude' as const,sessionId:'session',callId:'call',binding:context.binding};
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
-  const sdk={env:{get:async()=>undefined},clock:{sleep:(ms:number,options:{signal:AbortSignal})=>sleep(ms,undefined,options)},http:{fetch:async(url:string,options:RequestInit)=>{
+
+  const budgets:number[]=[];
+  const sdk={env:{get:async()=>undefined},clock:{sleep:(ms:number,{signal}:{signal:AbortSignal})=>{
+    budgets.push(ms);
+    return new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));
+  }},http:{fetch:async(url:string,options:RequestInit)=>{
     requests++;const response=await fetch(url,options),text=await response.text();if(requests===1)t.mock.timers.tick(100);return{status:response.status,text};
   }}};
   await read.prepareRead(sdk,context,async()=>({credential:{id:'a'.repeat(64),secret:'b'.repeat(64)}}));read.attachRead(context,await server.open({} as any,actor,'epoch'));
   await assert.rejects(write.smallWrite(sdk,context,{operation:'turn-stop-check',stop_hook_active:false,deadline_at:Date.now()+50}),/deadline/);
+  assert.deepEqual(budgets,[50]);
   assert.equal(requests,1);assert.equal(writes,0,'准备阶段耗完时间后不得发送 commit');
   read.attachRead(context,await server.open({} as any,actor,'epoch'));
   assert.deepEqual(await write.smallWrite(sdk,context,{operation:'turn-stop-check',stop_hook_active:true,deadline_at:Date.now()-1}),{handled:true,value:{confirmed:true}});

@@ -5,7 +5,7 @@ import { readCodexHistory } from './codex-history.js';
 import { readCodexThread } from './codex-evidence.js';
 import { codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
 import { closeHostedWindow } from '../../broker/recovery/session-hosting.js';
-import { codexIsManagedDaemon, liveProcess, probeProcesses, processIdentity } from '../../process/process.js';
+import { codexIsManagedDaemon, generationFormat, liveProcess, probeProcesses, processIdentity } from '../../process/process.js';
 import { normalizedHome } from '../../integration/hooks/session-bindings.js';
 import {codexHome} from '../../shared/local-paths.js';
 import {runCli} from '../../process/host-command.js';
@@ -55,7 +55,7 @@ export function daemonRegistration(thread:CodexThread,domain:DaemonDomain,rootSe
   const flags=thread.status?.activeFlags??[],parentId=parent(thread);
   return{host:'codex',sessionId:thread.id,cwd:thread.cwd,name:thread.name??'Codex',kind:codexSubagent(thread)?'subagent':thread.forkedFromId?'fork':'root',parentId:parentId??thread.forkedFromId??undefined,
     model:thread.model,effort:thread.reasoningEffort,state:thread.status?.type==='notLoaded'?'offline':flags.some(value=>/approval|input/i.test(value))?'needsHuman':thread.status?.type==='active'?'busy':'ready',
-    endpoint:{mode:'embedded',address:domain.address,epoch:JSON.stringify(['daemon',domain.configHome,domain.pid,domain.procStart,thread.id]),pid:domain.pid,procStart:domain.procStart,configHome:domain.configHome,processKind:'app-server',...(thread.path?{nativeSession:{transcriptPath:thread.path}}:{}),
+    endpoint:{mode:'embedded',address:domain.address,epoch:JSON.stringify(['daemon',domain.configHome,domain.pid,domain.procStart,thread.id]),pid:domain.pid,procStart:domain.procStart,generationFormat,configHome:domain.configHome,processKind:'app-server',...(thread.path?{nativeSession:{transcriptPath:thread.path}}:{}),
       daemon:{address:domain.address,...(rootSessionId?{rootSessionId}:{}),...(thread.forkedFromId?{forkedFromId:thread.forkedFromId}:{})}}};
 }
 
@@ -172,7 +172,7 @@ export class CodexDaemons {
   private threadKey(domain:Pick<DaemonDomain,'configHome'|'pid'|'procStart'>,id:string):string{return JSON.stringify([normalizedHome(domain.configHome),domain.pid,domain.procStart,id]);}
   private async endDead(configHome:string,current?:DaemonDomain):Promise<void>{
     const endpoints=this.store.endpoints().filter(endpoint=>this.store.peer(endpoint.peerId).enabled!==false&&sameHome(endpoint,configHome)&&this.store.bindings.current(endpoint.peerId)?.epoch===endpoint.bindingEpoch&&(!current||endpoint.pid!==current.pid||endpoint.procStart!==current.procStart));
-    const states=await probeProcesses(endpoints.map(endpoint=>({pid:endpoint.pid!,procStart:endpoint.procStart!})));
+    const states=await probeProcesses(endpoints.map(endpoint=>({pid:endpoint.pid!,procStart:endpoint.procStart!,generationFormat:endpoint.generationFormat})));
     for(let index=0;index<endpoints.length;index++)if(states[index]==='dead'){
       const endpoint=endpoints[index]!,peer=this.store.getPeer(endpoint.peerId);
       if(!peer)continue;

@@ -82,14 +82,14 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   }
   }catch(error){
     process.stderr.write('nxbridge hook 登记：'+describeError(error)+'\n');
-    if(!['ENOENT','ECONNREFUSED','EPIPE','disconnected','broker_timeout','timeout','starting','daemon_thread_ended','daemon_unavailable','daemon_identity_changed','unverified_parent'].includes((error as {code?:string}).code??''))throw error;
+    if(!['ENOENT','ECONNREFUSED','EPIPE','disconnected','broker_timeout','timeout','starting','handoff_retry','stopping','storage_busy','rpc_backpressure','broker_busy','daemon_thread_ended','daemon_unavailable','daemon_identity_changed','unverified_parent'].includes((error as {code?:string}).code??''))throw error;
   }
   try{
   if((!runtime.appServer||runtime.managedDaemon)&&!input.actor){
     const current=await brokerCall<{binding?:Actor['binding']}>('context.lookup',{host:'codex',configHome,pid:runtime.pid,procStart:runtime.procStart,session_id:input.session_id,...(runtime.managedDaemon?{threadId:input.session_id}:{}),boundary_started_at:startedAt},{start:false,timeout:2000});
     if(current.binding)input.actor={host:'codex',sessionId:input.session_id,callId:randomUUID(),binding:current.binding};
   }
-  }catch(error){if(!['ENOENT','ECONNREFUSED','EPIPE','disconnected','broker_timeout','timeout','starting'].includes((error as {code?:string}).code??''))throw error;}
+  }catch(error){if(!['ENOENT','ECONNREFUSED','EPIPE','disconnected','broker_timeout','timeout','starting','handoff_retry','stopping','storage_busy','rpc_backpressure','broker_busy'].includes((error as {code?:string}).code??''))throw error;}
   if(control){
     const actor=input.actor??{host,sessionId:input.session_id,callId:randomUUID()};
     if(control[1]==='status')return{decision:'block',reason:formatStatus(await brokerCall('status',{actor},{timeout:8000}))};

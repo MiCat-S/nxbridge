@@ -12,7 +12,8 @@ import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { Store } from '../storage/store.js';
 import { beginNativeLaunch, bindNativeLaunch, captureNativeProcess, failNativeLaunch, forgetNativeOwnership, nativeLaunchHandle, nativeOwnership, nativeSupervisorIdentity, saveNativeOwnership, verifyNativeSupervisorIdentity } from '../process/owned-native.js';
 import { hostControlFailure } from '../hosts/host-control.js';
-import {processIdentity} from '../process/process.js';
+import {generationFormat,processIdentity} from '../process/process.js';
+import {differentGeneration} from './support/process-generation.js';
 import {randomUUID} from 'node:crypto';
 import {atomicJson} from '../shared/files.js';
 
@@ -90,7 +91,7 @@ test('空闲停止保留未核实的原生预约，确认终态与代次退出�
   });
   await assert.rejects(adapter.release(peer,guard),{code:'claude_native_retirement_waiting'});
   assert.equal(nativeOwnership(home,peer.id)?.native?.startedAt,native.startedAt);
-  const dead={...proof,native:{...native,startedAt:'已退出的进程代次'}};
+  const dead={...proof,native:{...native,startedAt:differentGeneration(native.startedAt),generationFormat}};
   saveNativeOwnership(dead);rotate=true;
   await assert.rejects(adapter.release(peer,guard),{code:'claude_native_retirement_waiting'});
   assert.equal(nativeOwnership(home,peer.id)?.native?.startedAt,native.startedAt);

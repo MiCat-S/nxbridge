@@ -93,7 +93,7 @@ async function mcpFixture(t:TestContext,handler?:(request:ElicitRequest)=>Elicit
 
 test('Codex 首次发信由一份原生表单收齐各宿主的选择，模型看不到租约',async t=>{
   const requests:ElicitRequest[]=[];
-  const f=await mcpFixture(t,request=>{requests.push(request);return{action:'accept',content:{claude:'attach-a',agy:'new-g'}};});
+  const f=await mcpFixture(t,request=>{requests.push(request);return{action:'accept',content:{claude:'attach-a',agy:'new-g',metadata:'扩展'}};});
   const tools=(await f.client.listTools()).tools;
   const choice=tools.find(tool=>tool.name==='choose_partner')!;
   assert.deepEqual(Object.keys(choice.inputSchema.properties??{}),['mode','plan_id','profiles']);

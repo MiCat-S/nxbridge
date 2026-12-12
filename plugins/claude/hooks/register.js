@@ -287,7 +287,6 @@ const lostStatusText = lost => `与 Codex 的配对被意外解除（${lostReaso
 
 const lostModelLine = lost => `codex peer: none; former pair ${lost.pair_id ?? 'unknown'} (${lostPartnerName(lost)}) ended involuntarily: ${lost.reason ?? 'unknown'}${lost.actor ? ' by ' + lost.actor : ''}${lost.at ? ' at ' + modelTime(lost.at) : ''}; restore ${lost.restore_state ?? 'unverified'}${lost.restore_command ? ' via `' + lost.restore_command + '`' : ''}; next SendMessage to ${ADDRESS} asks user restore/new/cancel (never silently new). tell user`;
 
-const KNOWN_MODES = new Set(['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions']);
 const profiles = new Map();
 const profileText = peer => [peer?.model, peer?.effort !== undefined ? `effort=${peer.effort}` : undefined].filter(v => v !== undefined).join(' ');
 
@@ -850,7 +849,7 @@ export function register(on) {
 
             if(provided.has(notice.id)&&!(notice.wake===true&&upgradeHeld(notice.id)))continue;
             if((retries.get(notice.id)?.nextAt??0)>Date.now())continue;
-            if(awaitingMode.has(notice.id)){const seen=awaitingMode.get(notice.id),observed=noticeContext.nativePermission;if(!observed||observed.observedAt<=seen||!KNOWN_MODES.has(observed.mode))continue;awaitingMode.delete(notice.id);}
+            if(awaitingMode.has(notice.id)){const seen=awaitingMode.get(notice.id),observed=noticeContext.nativePermission;if(!observed?.mode||observed.observedAt<=seen||observed.mode==='unknown')continue;awaitingMode.delete(notice.id);}
 
             provided.set(notice.id,{state:'queued'});if(provided.size>32)provided.delete(provided.keys().next().value);
             try{

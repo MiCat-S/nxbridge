@@ -5,11 +5,12 @@ import type {Actor, Endpoint, Peer} from '../../types.js';
 import {readCodexPromptImages, type CodexPromptImageSource} from '../../hosts/codex/codex-prompt-images.js';
 import {ImageCaptureInbox, type ImageCaptureInput} from '../../media/capture-inbox.js';
 import {IMAGE_LIMITS, nativeImageAlias, type ImageRenderInput, type ImageRenderResult, type ImageSendScope, type ImageWireFormat} from '../../media/contracts.js';
-import {imageReadGrant, parseImageScope, type ImageReceiverEvidence, type UserImageOptIn} from '../../media/read-grant.js';
-import {renderImages} from '../../media/render.js';
+import {imageReadGrant, parseImageScope, type UserImageOptIn} from '../../media/read-grant.js';
+import {canInlineImage, renderImages} from '../../media/render.js';
 import {imageAdmissionRejection,type ImageAdmissionRejection} from '../../shared/image-admission.js';
 import {ImageSnapshots} from '../../media/snapshots.js';
-import {imagePauseKey,imageRejections,imageWakePaused,type ImageReceiverPauses} from './image-pauses.js';
+import {imagePauseKey,imageRejections,imageInputRejected,type ImageReceiverPauses} from './image-pauses.js';
+import {ImageProbes, type Receiver} from './image-probes.js';
 import type {RoomContext} from './coordinator.js';
 export {roomImageSelection} from '../delivery/image-references.js';
 
@@ -25,7 +26,7 @@ export interface PreparedRoomImages extends PreparedOwnImages {
 
 export interface RoomImagePorts {
   receiverEvidence?(peer: Peer, endpoint: Endpoint | undefined, format: ImageWireFormat):
-    ImageReceiverEvidence | undefined | Promise<ImageReceiverEvidence | undefined>;
+    Receiver | undefined | Promise<Receiver | undefined>;
   userOptIn?(providerScope: string, model: string): UserImageOptIn | undefined;
 }
 
@@ -44,9 +45,11 @@ export class RoomImages {
   private readonly snapshots: ImageSnapshots;
   private readonly inbox: ImageCaptureInbox;
   private collecting?: Promise<number>;
+  readonly probes: ImageProbes;
 
   constructor(home: string, private readonly store: Store, private readonly ports: RoomImagePorts = {}) {
     this.snapshots = new ImageSnapshots(home, store.media);
+    this.probes = new ImageProbes(store);
     this.inbox = new ImageCaptureInbox(home, this.snapshots);
   }
 
@@ -188,11 +191,13 @@ export class RoomImages {
   }
 
   recordNativeRejection(peer: Peer, scopeRevision: string, {status}: ImageAdmissionRejection): boolean {
-    if (!peer.sessionId || this.store.getPeer(peer.id)?.sessionId !== peer.sessionId || parseImageScope(scopeRevision)?.[0] !== peer.sessionId) return false;
+    const scope = parseImageScope(scopeRevision);
+    if (!peer.sessionId || this.store.getPeer(peer.id)?.sessionId !== peer.sessionId || scope?.[0] !== peer.sessionId) return false;
     const rejected = this.rejected(peer);
     if (rejected.some(item => item.scopeRevision === scopeRevision)) return true;
     const item = {scopeRevision, rejectedAt: Date.now(), status};
     this.store.transaction(() => {
+      this.probes.reject(scope[4], scope[3]);
       this.store.setSetting(imagePauseKey(peer), {sessionId: peer.sessionId, rejected: [...rejected, item]});
       this.store.event('room.image.paused', {peerId: peer.id, rejectedAt: item.rejectedAt, status}, [peer.id]);
     });
@@ -248,32 +253,35 @@ export class RoomImages {
       && item.epoch===endpoint.epoch&&item.address===endpoint.address&&item.bindingEpoch===endpoint.bindingEpoch&&item.runtimeId===endpoint.runtimeId);
   }
 
-  private async receiver(peer: Peer, endpoint: Endpoint | undefined, format: ImageWireFormat): Promise<ImageReceiverEvidence | undefined> {
+  private async receiver(peer: Peer, endpoint: Endpoint | undefined, format: ImageWireFormat): Promise<Receiver | undefined> {
     if (!peer.sessionId || !endpoint?.active || endpoint.peerId !== peer.id) return;
-    const evidence = await this.ports.receiverEvidence?.(peer, endpoint, format);
+    let evidence: Receiver | undefined;
+    try { evidence = await this.ports.receiverEvidence?.(peer, endpoint, format); }
+    catch (error) {
+
+      if (error instanceof BridgeError && !['timeout','disconnected','rpc_backpressure','response_too_large',
+        'native_work_unverified','runtime_record_invalid','runtime_ambiguous','-32601','-32602','-32603'].includes(error.code)) throw error;
+      return;
+    }
     if(!this.currentReceiver(peer,endpoint))return;
     return evidence?.nativeSessionId === peer.sessionId && evidence.renderer === format ? evidence : undefined;
   }
 
 
-  async wakePaused(peer: Peer, endpoint: Endpoint | undefined, format: ImageWireFormat): Promise<boolean> {
-    const rejected = this.rejected(peer);
-    if (!rejected.length) return false;
+  private async grant(peer: Peer, endpoint: Endpoint | undefined, format: ImageWireFormat, startProbe = false) {
     const evidence = await this.receiver(peer, endpoint, format);
-    return !!evidence&&imageWakePaused(rejected,evidence);
-  }
-
-  private async grant(peer: Peer, endpoint: Endpoint | undefined, format: ImageWireFormat) {
-    const evidence = await this.receiver(peer, endpoint, format);
-    return imageReadGrant(evidence, {
-      userOptIn: evidence && this.ports.userOptIn?.(evidence.provider.scope, evidence.model),
-      blocked: scope => this.rejected(peer).some(item => item.scopeRevision === scope),
-    });
+    if (!evidence) return imageReadGrant(undefined);
+    const {provider, model} = evidence;
+    const blocked = imageInputRejected(this.rejected(peer), evidence);
+    const userOptIn = this.ports.userOptIn?.(provider.scope, model);
+    const grant = imageReadGrant(evidence, {userOptIn, blocked: () => blocked});
+    if (blocked || grant.mode === 'pixels' || !this.probes.supported(evidence, startProbe)) return grant;
+    return imageReadGrant(evidence, {verifiedVision: {providerScope: provider.scope, model}});
   }
 
   async render(peer: Peer, endpoint: Endpoint | undefined, format: ImageWireFormat, text: string, assets: readonly ImageAsset[],
     envelope?: ImageRenderInput['envelope']): Promise<RoomImageRender> {
-    const grant = assets.length ? await this.grant(peer, endpoint, format) : imageReadGrant(undefined);
+    const grant = assets.length ? await this.grant(peer, endpoint, format, assets.some(canInlineImage)) : imageReadGrant(undefined);
     const result = await renderImages({format, text, assets, grant, envelope}, this.snapshots);
     if (grant.mode === 'reference') return result;
 

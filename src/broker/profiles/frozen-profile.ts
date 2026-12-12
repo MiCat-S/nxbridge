@@ -28,9 +28,13 @@ function readState(home:string):FrozenProfileState{
   try{text=readFileSync(filename(home),'utf8');}
   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return{version:1,profiles:{}};throw error;}
   let state:FrozenProfileState;
-  try{state=JSON.parse(text);}catch{throw new BridgeError('invalid_frozen_profiles',`${filename(home)}：固定的模型和推理强度记录格式无效；原文件未修改。新建依赖固定值的后台搭档会先停下。修复：删掉这个文件（下一个新建的后台搭档会重新记录），或把对应的 partners.<codex|claude>.profile_source 改回 host。`);}
-  if(!state||state.version!==1||!state.profiles||typeof state.profiles!=='object'||Array.isArray(state.profiles))
-    throw new BridgeError('invalid_frozen_profiles',`${filename(home)}：固定的模型和推理强度记录版本或结构无效；原文件未修改。新建依赖固定值的后台搭档会先停下。修复：删掉这个文件（下一个新建的后台搭档会重新记录），或把对应的 partners.<codex|claude>.profile_source 改回 host。`);
+  try{state=JSON.parse(text);}catch{throw new BridgeError('invalid_frozen_profiles',`${filename(home)}：固定的模型和推理强度记录格式无效；原文件未修改。缺失的固定值将沿用宿主设置。修复：删掉这个文件（下一个新建的后台搭档会重新记录），或把对应的 partners.<codex|claude>.profile_source 改回 host。`);}
+  if(!state||state.version!==1||!state.profiles||typeof state.profiles!=='object'||Array.isArray(state.profiles)||hosts.some(host=>{
+    const profile=state.profiles[host];
+    return profile!==undefined&&(!profile||typeof profile.model!=='string'||!profile.model.trim()||
+      profile.effort!==undefined&&typeof profile.effort!=='string'&&!Number.isFinite(profile.effort));
+  }))
+    throw new BridgeError('invalid_frozen_profiles',`${filename(home)}：固定的模型和推理强度记录版本或结构无效；原文件未修改。缺失的固定值将沿用宿主设置。修复：删掉这个文件（下一个新建的后台搭档会重新记录），或把对应的 partners.<codex|claude>.profile_source 改回 host。`);
   return state;
 }
 function saveState(home:string,state:FrozenProfileState):void{
@@ -53,7 +57,7 @@ export function profileDefaults(home:string,config:BridgeConfig,host:Host,explic
 export function resolveProfileDefaults(home:string,config:BridgeConfig,host:Host,explicit:ModelProfile={}):{profile:ModelProfile;sources:ProfileSources}{
   const defaults=config.partnerProfiles?.[host],mode=defaults?.source??'recommended',fields=fieldsFor(host);
 
-  const captured=freezesProfile(config,host)&&(['model','effort'] as const).some(key=>explicit[key]===undefined&&defaults?.[key]===undefined)?readState(home).profiles[host]:undefined;
+  const captured=freezesProfile(config,host)&&(['model','effort'] as const).some(key=>explicit[key]===undefined&&defaults?.[key]===undefined)?frozenProfileStatus(home,config).profiles[host]:undefined;
   const fromSource=mode==='recommended'?recommendations[host]:captured;
   const entries=fields.map(field=>[field,explicit[field]??defaults?.[field]??fromSource?.[field]] as const);
   const sources=Object.fromEntries(fields.map(field=>[field,explicit[field]!==undefined?'explicit':defaults?.[field]!==undefined?'config':mode==='recommended'?'recommended':captured?.[field]!==undefined?'frozen':'host'])) as ProfileSources;

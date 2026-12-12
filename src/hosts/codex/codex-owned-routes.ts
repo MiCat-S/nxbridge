@@ -19,7 +19,7 @@ export async function exitedOwnedCodexRoute(home:string,{peer,endpoint}:OwnedCod
     &&(!runtime.sessionId||runtime.sessionId===peer.sessionId)&&runtime.pid===native.pid&&runtime.procStart===native.procStart)
     return await managedRuntimeNativeState(home,runtime)==='dead';
 
-  return (await probeProcesses([{pid:native.pid,procStart:native.procStart}]))[0]==='dead';
+  return (await probeProcesses([{pid:native.pid,procStart:native.procStart,generationFormat:native.generationFormat}]))[0]==='dead';
 }
 
 export interface OwnedCodexLease {

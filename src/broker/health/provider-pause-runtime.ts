@@ -109,14 +109,10 @@ export class ProviderPauseRuntime {
     if(peer.host==='claude'&&bucket==='seven_day_opus')return !!model&&/\bclaude[- ]sonnet\b|^sonnet$/.test(model);
     if(peer.host==='claude'&&bucket==='seven_day_sonnet')return !!model&&/\bclaude[- ]opus\b|^opus$/.test(model);
     if(peer.host==='codex'&&bucket){
-      const endpoint=this.endpoint(peer.id),modelObserved=endpoint?.modelObservation,proof=endpoint&&this.proof(peer,endpoint);
-      if(!modelObserved?.model||modelObserved.sessionId!==peer.sessionId||!proof||!model||
+      const modelObserved=this.endpoint(peer.id)?.modelObservation;
+      if(!modelObserved?.model||modelObserved.sessionId!==peer.sessionId||!model||
         modelObserved.model.toLowerCase()!==model||model===bucket.toLowerCase()||(modelObserved.observedAt??0)<=pause.observedAt)return false;
-      return this.store.settingKeys('codexAccountRateLimits:'+proof.key).some(key=>{
-        const rate=this.store.setting<RateObservation>(key);
-        return rate&&rate.at>pause.observedAt&&rate.merged.normalModelSlug?.toLowerCase()===model&&
-          rateBucket(rate.merged)!==pause.reset?.windows?.[0]?.key.split(':')[0];
-      });
+      return true;
     }
     return false;
   }

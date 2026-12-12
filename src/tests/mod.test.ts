@@ -23,6 +23,13 @@ import {reloadAction, reloadStatusView, MOD_RELOAD_STABLE_MS} from '../integrati
 import {MOD_REVISION} from '../mod-revision.js';
 import {temporaryAlias} from './support/temporary.js';
 import {assertRegisteredToolSchemas} from './support/tool-schemas.js';
+import {modQuestionControlSchema} from '../integration/mcp/question-control-protocol.js';
+import {modContextSchema} from '../integration/mod/mod-protocol.js';
+
+
+const questionInputs:unknown[]=[];
+const sentQuestionSchema=modQuestionControlSchema.extend(modContextSchema.shape).strict();
+test.afterEach(()=>{for(const input of questionInputs.splice(0))sentQuestionSchema.parse(input);});
 
 async function harness(options:{deferPrompts?:boolean;noticeTurnId?:string;noticeBody?:string;startNoticeBeforeReceipt?:boolean;store?:Map<string,unknown>}={}){
   const store=options.store??new Map<string,unknown>();
@@ -64,6 +71,7 @@ async function harness(options:{deferPrompts?:boolean;noticeTurnId?:string;notic
     process:{run:async(args:string[],processOptions?:{stdin?:string;timeoutMs?:number;cwd?:string})=>{
       launches.push({args,options:processOptions});
       const input=JSON.parse(processOptions?.stdin??args.at(-1)!);calls.push(input);timeouts.set(input.operation,processOptions?.timeoutMs);
+      if(args.at(-1)==='question-control')questionInputs.push(input);
 
       const stderr=errors[input.operation]??failure??(input.operation.startsWith('formation-')&&!(input.operation in responses)?JSON.stringify({code:'unknown_mod_operation',message:'不支持的 Mod 操作。'}):undefined);
       let response=responses[input.operation]??(input.operation==='user'?{native_allowed:true}:input.operation==='selection-resolve'?lastSelection:input.operation==='monitor-prepare'?{notices:((responses.monitor as any)?.notices??[]).filter((n:any)=>n.id===input.notice_id)}:undefined);
@@ -75,7 +83,7 @@ async function harness(options:{deferPrompts?:boolean;noticeTurnId?:string;notic
 
       if(value?.status==='selection_required')lastSelection=value;
       return stderr?{exitCode:1,stderr}:{exitCode:0,stdout:JSON.stringify(value)};
-    },spawn:async function*(){yield{stream:'stdout',text:JSON.stringify(waitResult)};return{code:0,signal:null};}},
+    },spawn:async function*(options:{input:string}){questionInputs.push(JSON.parse(options.input));yield{stream:'stdout',text:JSON.stringify(waitResult)};return{code:0,signal:null};}},
   };
   const run=(event:string,e:any,next:Function=event==='prompt.submit'?async(input:any)=>({text:input.text??'',origin:input.origin}):async()=>({}),signal=new AbortController().signal)=>{
     const matching=handlers.filter(h=>h.event===event&&(!h.filter||Object.entries(h.filter).every(([k,v])=>e[k]===v)));
@@ -420,7 +428,7 @@ test('Claude 原生子代理结束或暂停后按原 Stop 继续重载，未识�
     integrationAction:{kind:'reload_plugins',outcomes:true,attemptId:'live-agent',targetRevision:'new'}});
   h.response('reload-attempt',{recorded:true});
   let taskStatus='pending';
-  h.$.agent.list=async()=>[{id:'child',kind:'local_agent',taskStatus}];
+  h.$.agent.list=async()=>[{id:'future',kind:'future_agent',taskStatus:'completed'},{id:'child',kind:'local_agent',taskStatus}];
   await h.tick();
   await h.run('turn.start',{turnId:'agent-background'});
   await h.run('classic.Stop',{...stopEvent('agent-background'),background_tasks:[{id:'child',type:'subagent',status:'running',description:'后台子代理'}]});
@@ -1763,10 +1771,11 @@ test('Mod 重新加载后尚未观测到权限模式时，运行时通知等观�
   assert.ok(!h.statuses.some(text=>/运行时通知/.test(text??'')));
 
   await h.run('classic.UserPromptSubmit',{session_id:'session'},async(e:any)=>e);await h.tick();await h.tick();
-  await h.run('classic.UserPromptSubmit',{session_id:'session',permission_mode:'futureMode'},async(e:any)=>e);await h.tick();
-  assert.equal(h.calls.filter(c=>c.operation==='monitor-enqueue').length,1);
+  await new Promise(resolve=>setTimeout(resolve,2));
+  await h.run('classic.UserPromptSubmit',{session_id:'session',permission_mode:'futureMode'},async(e:any)=>e);await h.tick();await h.tick();
+  assert.equal(h.calls.filter(c=>c.operation==='monitor-enqueue').length,2);
   h.error('monitor-enqueue',undefined);await new Promise(resolve=>setTimeout(resolve,2));await h.run('classic.UserPromptSubmit',{session_id:'session',permission_mode:'bypassPermissions'},async(e:any)=>e);
-  await h.tick();assert.equal(h.calls.filter(c=>c.operation==='monitor-enqueue').length,2);await h.consumePrompt();
+  await h.tick();assert.equal(h.calls.filter(c=>c.operation==='monitor-enqueue').length,3);await h.consumePrompt();
   assert.match(h.prompts.at(-1).text,/notice_id=notice-wait/);assert.equal(h.calls.filter(c=>c.operation==='monitor-ack').at(-1).state,'submitted');
 });
 
@@ -2645,9 +2654,10 @@ test('额度窗口读数只在宿主推来变化时记下测量时间，随原�
 
   await h.run('session.measure',{context:{},rateLimits:windows,changed:['context']});
   assert.equal(Object.hasOwn(await health(),'claudeRateLimits'),false);
-  await h.run('session.measure',{context:{},rateLimits:[...windows,{kind:'',percentUsed:1},{kind:'spend_limit',percentUsed:'x'},{kind:'gateway',percentUsed:5,resetsAt:'不是时间'}],changed:['rateLimits','context']});
+  await h.run('session.measure',{context:{},rateLimits:[...windows,{kind:'',percentUsed:1},{kind:'spend_limit',percentUsed:'x'},{kind:'seven_day',percentUsed:-1},{kind:'gateway',percentUsed:5,resetsAt:'不是时间'}],changed:['rateLimits','context']});
   const measured={at:3_000_000,windows:[{type:'five_hour',percentUsed:100,resetsAt:'2026-12-11T05:00:00.000Z'},{type:'seven_day',percentUsed:42.5},{type:'gateway',percentUsed:5}]};
   assert.deepEqual((await health()).claudeRateLimits,measured);
+  assert.ok(modContextSchema.shape.nativeHealth.safeParse(await health()).success,'过滤后的宿主读数符合所有入口共用的健康协议');
 
   t.mock.timers.tick(60_000);
   await h.run('turn.start',{turnId:'q2'});
@@ -2665,6 +2675,163 @@ test('额度窗口读数只在宿主推来变化时记下测量时间，随原�
   await h.run('classic.StopFailure',{session_id:'session',error:'server_error'});
   await h.run('turn.complete',{turnId:'q3',isAborted:false});
   assert.equal(Object.hasOwn(h.calls.filter((c:any)=>c.operation==='state').at(-1)?.nativeHealth??{},'providerFailureKind'),false);
+});
+
+test('额度测量不污染问答上下文：首轮之前缓存，用户和成员提问及流式等待沿用原测量时间，换会话后隔离',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:4_000_000});
+  const control=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-control.js')).href);
+  for(const source of ['用户','成员']){
+    const h=await harness(),at=Date.now(),firstQuestion=questionInputs.length;
+    h.response('context-start',{owner:'user',paired:true});h.response('register',{owner:'user',paired:true});
+    await h.run('session.start',{});
+    const context=await control.captureContext(h.$);
+    await h.run('session.measure',{rateLimits:[{kind:'five_hour',percentUsed:73.5}],changed:['rateLimits']});
+    assert.equal(context.nativeHealth,undefined,'轮次外的额度测量不能伪造工作进展');
+    assert.deepEqual(modContextSchema.strict().parse(context),context,'缓存不能成为问答入口不认识的顶层字段');
+    const measured={at,windows:[{type:'five_hour',percentUsed:73.5}]};
+    t.mock.timers.tick(1000);
+    const text=source==='用户'?'用户任务':'[nxbridge message_id=1234-abcd]成员任务';
+    await h.run('prompt.submit',{origin:{kind:source==='用户'?'composer':'peer'},text});
+    if(source==='成员')await h.run('session.append',{origin:{kind:'peer'}},async()=>({uuid:'source-row',message:{role:'user',content:text}}));
+    await h.run('turn.start',{turnId:'measured-question',text});
+    const progressAt=context.nativeHealth.lastProgressAt,eventAt=context.nativeHealth.lastEventAt;
+    t.mock.timers.tick(1000);
+    await h.run('session.measure',{rateLimits:[{kind:'five_hour',percentUsed:1}],changed:['context']});
+    await h.snapshot();
+    assert.deepEqual(h.calls.at(-1).nativeHealth.claudeRateLimits,measured);
+    assert.equal(context.nativeHealth.lastProgressAt,progressAt);assert.equal(context.nativeHealth.lastEventAt,eventAt);
+    h.response('origin',{message_id:'1234-abcd',body:'成员任务'});
+    h.response('create',{request_id:'measured-request',status:'pending'});
+    h.waitResult({request_id:'measured-request',status:'answered',answers:{问题:'成员答案'},rationale:'理由'});
+    h.response('user',{request_id:'measured-request',status:'awaiting_user',inline_form:{lease:'measured-lease',expires_at:Date.now()+5000,
+      question_items:[{id:'q1',question:'问题',header:'决定',options:[{label:'甲',description:'一'},{label:'乙',description:'二'}],isOther:true,multiSelect:false}]}});
+    h.response('user_submit',{request_id:'measured-request',status:'answered',answers:{问题:'用户答案'}});h.nativeResult({result:{answers:{问题:'甲'}}});
+    const result=await h.run('tool.call',{tool:'AskUserQuestion',questions:[],tool_use_id:'measured-call'});
+    assert.equal(result.deny,undefined);assert.deepEqual(result.result.answers,{问题:source==='用户'?'用户答案':'成员答案'});
+    assert.equal(h.nativeCalls.length,source==='用户'?1:0,'用户来源保留原生表单，成员来源保持成员路由');
+    const requests=questionInputs.slice(firstQuestion) as any[];
+    assert.deepEqual(requests.map(input=>input.operation),source==='用户'?['user','user_submit']:['origin','create','wait']);
+    for(const input of requests){
+      assert.equal(Object.hasOwn(input,'claudeRateLimits'),false);
+      assert.deepEqual(input.nativeHealth.claudeRateLimits,measured);
+    }
+    await h.run('turn.complete',{turnId:'measured-question',isAborted:true});
+    assert.ok((questionInputs.slice(firstQuestion) as any[]).some(input=>input.operation==='cancel_turn'));
+    h.session('fresh');await h.run('turn.start',{turnId:'fresh-turn'});await h.snapshot();
+    assert.equal(Object.hasOwn(h.calls.at(-1).nativeHealth,'claudeRateLimits'),false,'不同会话不能继承旧额度缓存');
+  }
+});
+
+test('已加载旧上下文在提问前迁移额度缓存，恢复的健康读数在下一轮保留原时间，未知字段仍拒绝',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:5_000_000});
+  const control=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-control.js')).href);
+  for(const legacyNewer of [true,false]){
+    const h=await harness();h.response('context-start',{owner:'user',paired:true});h.response('register',{owner:'user',paired:true});
+    await h.run('session.start',{});await h.run('prompt.submit',{origin:{kind:'composer'},text:'用户任务'});await h.run('turn.start',{turnId:'old-context',text:'用户任务'});
+    const context=await control.captureContext(h.$),firstQuestion=questionInputs.length;
+    const canonical={at:4_990_000,windows:[{type:'five_hour',percentUsed:52}]};
+    const legacy={at:legacyNewer?4_995_000:4_980_000,windows:[{type:'five_hour',percentUsed:73}]};
+
+    context.nativeHealth.claudeRateLimits=canonical;context.claudeRateLimits=legacy;
+    h.response('user',{request_id:'legacy-request',status:'answered',answers:{问题:'用户答案'}});
+    const answered=await h.run('tool.call',{tool:'AskUserQuestion',questions:[],tool_use_id:'legacy-question'},async()=>({result:{answers:{问题:'用户答案'}}}));
+    assert.deepEqual(answered.result.answers,{问题:'用户答案'});
+    const request=questionInputs[firstQuestion] as any,expected=legacyNewer?legacy:canonical;
+    assert.equal(request.operation,'user');assert.equal(Object.hasOwn(request,'claudeRateLimits'),false);assert.equal(Object.hasOwn(context,'claudeRateLimits'),false);
+    assert.deepEqual(request.nativeHealth.claudeRateLimits,expected);
+    t.mock.timers.tick(1000);await h.run('turn.start',{turnId:'after-upgrade'});await h.snapshot();
+    assert.deepEqual(h.calls.at(-1).nativeHealth.claudeRateLimits,expected);
+  }
+
+  const h=await harness();await h.run('session.start',{});await h.run('turn.start',{turnId:'restored'});
+  const context=await control.captureContext(h.$),measured={at:4_900_000,windows:[]};
+  context.nativeHealth.claudeRateLimits=measured;
+  await h.run('turn.start',{turnId:'restored-next'});await h.snapshot();assert.deepEqual(h.calls.at(-1).nativeHealth.claudeRateLimits,measured);
+  context.unrecognizedField='仍须拒绝';control.protocolContext(context);
+  assert.equal(context.unrecognizedField,'仍须拒绝');assert.equal(modContextSchema.strict().safeParse(context).success,false);
+  delete context.unrecognizedField;
+});
+
+test('恢复和沿用的额度窗口统一过滤负读数，首轮旧缓存、健康快照和本地缓存均保留测量时间及其他字段',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:6_000_000});
+  const control=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-control.js')).href);
+  for(const source of ['首轮旧缓存','健康快照','本地缓存']){
+    const h=await harness();await h.run('session.start',{});
+    const context=await control.captureContext(h.$),at=5_990_000;
+    const valid={type:'five_hour',percentUsed:42.5,foreignWindow:'保留'};
+    const reading={at,foreignReading:'保留',windows:[{type:'five_hour',percentUsed:-1},{...valid,resetsAt:'无效时间'},{type:'',percentUsed:20}]};
+    context.nativePermission={mode:'default',observedAt:at};
+    if(source==='首轮旧缓存'){
+      context.claudeRateLimits=reading;assert.equal(context.nativeHealth,undefined);
+    }else{
+      await h.run('turn.start',{turnId:'seed'});
+      if(source==='健康快照')context.nativeHealth.claudeRateLimits=reading;
+      else{
+        await h.run('session.measure',{changed:['rateLimits'],rateLimits:[{kind:'five_hour',percentUsed:1}]});
+        Object.assign(context.nativeHealth.claudeRateLimits,reading);delete context.nativeHealth;
+      }
+    }
+    await h.run('turn.start',{turnId:'restored'});await h.snapshot();
+    const expected={at,foreignReading:'保留',windows:[valid]};
+    assert.deepEqual(h.calls.at(-1).nativeHealth.claudeRateLimits,expected,source);
+    assert.deepEqual(context.nativePermission,{mode:'default',observedAt:at});
+    h.response('answer',{request_id:'restored-question',status:'answered'});
+    const result=await h.run('tool.call',{tool:'mcp__nxbridge__answer_question',request_id:'restored-question',answers:{问题:'答案'},rationale:'理由',tool_use_id:'restored-answer'});
+    assert.equal(JSON.parse(result.result).status,'answered');
+    assert.deepEqual(h.calls.findLast(c=>c.operation==='answer').nativeHealth.claudeRateLimits,expected);
+    t.mock.timers.tick(1000);await h.run('turn.start',{turnId:'carried'});await h.snapshot();
+    assert.deepEqual(h.calls.at(-1).nativeHealth.claudeRateLimits,expected,'后续轮次继续沿用清理后的原时间');
+  }
+});
+
+test('旧内存 Mod 的报文经兼容入口完成 MCP 提问、答题及成员流式等待，负额度窗口不改变来源或表单租约',async()=>{
+  for(const source of ['MCP 用户','成员','成员答复','用户代答']){
+    const h=await harness(),operations:string[]=[],canonical={at:Date.now(),windows:[{type:'five_hour',percentUsed:42}]};
+    h.response('context-start',{owner:'user',paired:true});h.response('register',{owner:'user',paired:true});
+    await h.run('session.start',{});await h.run('session.measure',{changed:['rateLimits'],rateLimits:[{kind:'five_hour',percentUsed:42}]});
+    const adapt=(text:string)=>{
+      const current=JSON.parse(text);sentQuestionSchema.parse(current);
+
+      const legacy={...current,claudeRateLimits:{at:canonical.at+100,windows:[{type:'five_hour',percentUsed:99}]},
+        nativeHealth:{...current.nativeHealth,claudeRateLimits:{...current.nativeHealth.claudeRateLimits,windows:[...current.nativeHealth.claudeRateLimits.windows,{type:'five_hour',percentUsed:-1}]}}};
+      assert.equal(sentQuestionSchema.safeParse(legacy).success,false);
+      const parsed=modQuestionControlSchema.parse(JSON.parse(JSON.stringify(legacy)));
+      assert.deepEqual(parsed,current);assert.deepEqual(parsed.nativeHealth?.claudeRateLimits?.windows,canonical.windows);
+      operations.push(parsed.operation);return JSON.stringify(parsed);
+    };
+    const processRun=h.$.process.run,processSpawn=h.$.process.spawn;
+    h.$.process.run=(args,options)=>processRun(args,args.at(-1)==='question-control'?{...options,stdin:adapt(options!.stdin!)}:options);
+    h.$.process.spawn=async function*(options){return yield* processSpawn({...options,input:adapt(options.input)});};
+    const text=source==='成员'?'[nxbridge message_id=1234-abcd]成员任务':'用户任务';
+    await h.run('prompt.submit',{origin:{kind:source==='成员'?'peer':'composer'},text});
+    if(source==='成员')await h.run('session.append',{origin:{kind:'peer'}},async()=>({uuid:'old-row',message:{role:'user',content:text}}));
+    await h.run('turn.start',{turnId:'old-wire',text});
+    const questions=[{id:'q1',question:'问题',header:'决定',options:[{label:'甲',description:'一'},{label:'乙',description:'二'}],isOther:true,multiSelect:false}];
+    h.response('user',{request_id:'old-user',status:'awaiting_user',inline_form:{lease:'old-lease',expires_at:Date.now()+5000,question_items:questions}});
+    h.response('user_submit',{request_id:'old-user',status:'answered',answers:{问题:'用户答案'}});h.nativeResult({result:{answers:{问题:'甲'}}});
+    h.response('origin',{message_id:'1234-abcd',body:'成员任务'});h.response('create',{request_id:'old-peer',status:'pending'});
+    h.waitResult({request_id:'old-peer',status:'answered',answers:{问题:'成员答案'},rationale:'成员理由'});
+    if(source==='成员答复'||source==='用户代答'){
+      h.response('answer',source==='成员答复'?{request_id:'old-question',status:'answered'}:{request_id:'old-question',status:'awaiting_user',form_lease:'old-answer-lease',questions});
+      h.response('answer_user',{request_id:'old-question',status:'answered'});
+      const result=await h.run('tool.call',{tool:'mcp__nxbridge__answer_question',request_id:'old-question',action:source==='成员答复'?'answer':'needs_user',
+        ...(source==='成员答复'?{answers:{问题:'成员答案'}}:{}),rationale:'成员理由',tool_use_id:'old-answer'});
+      assert.equal(result.deny,undefined);const receipt=JSON.parse(result.result);assert.equal(receipt.status,'answered');
+      assert.equal(h.nativeCalls.length,source==='成员答复'?0:1);
+      const answer=h.calls.findLast(c=>c.operation==='answer');assert.equal(answer.turn_id,'old-wire');assert.equal(answer.input.request_id,'old-question');
+      if(source==='用户代答'){
+        assert.deepEqual(receipt.user_answers,{问题:'甲'});
+        const submitted=h.calls.findLast(c=>c.operation==='answer_user');assert.equal(submitted.form_lease,'old-answer-lease');assert.equal(submitted.callId,'old-answer:user');
+        assert.deepEqual(submitted.input.answers,{问题:'甲'});
+      }else assert.deepEqual(answer.input.answers,{问题:'成员答案'});
+      assert.deepEqual(operations,source==='成员答复'?['answer']:['answer','answer_user']);continue;
+    }
+    const result=await h.run('tool.call',{tool:source==='MCP 用户'?'mcp__nxbridge__ask_user':'AskUserQuestion',questions,tool_use_id:'old-call'});
+    assert.equal(result.deny,undefined);
+    if(source==='MCP 用户'){assert.equal(JSON.parse(result.result).status,'answered');assert.equal(h.nativeCalls.length,1);}
+    else{assert.deepEqual(result.result.answers,{问题:'成员答案'});assert.equal(h.nativeCalls.length,0);assert.match(result.context[0],/answered by a member/);}
+    assert.deepEqual(operations,source==='MCP 用户'?['user','user_submit']:['origin','create','wait']);
+  }
 });
 
 test('Mod 延后核对仍拒绝正文冒用，来源核对期间换对话、轮次或追加正文时不弹出旧问题',async()=>{
@@ -2717,6 +2884,28 @@ test('未组队的 Claude 保留本人根轮次的内建表单，后续未核验
   h.error('create',{code:'room_respondent_required',message:'须指定答题成员'});
   const held=await invoke('unverified');assert.equal(native,1);assert.match(held.deny,/SendMessage with \[reply\]/);
   assert.equal(h.calls.filter(c=>c.operation==='user').length,1);
+});
+
+for(const kind of ['command','bridge','fold'])test('用户窗口保留原生提问且不增加人工额度：'+kind,async()=>{
+  const h=await harness();
+  h.response('register',{owner:'user'});h.response('context-start',{owner:'user'});
+  await h.run('session.start',{});
+  const turnId='local',text=kind==='command'?'/review':'用户补充',origin={kind:kind==='bridge'?'bridge':'composer'};
+  if(kind==='fold')await h.run('turn.start',{turnId,text:'上一项'});
+  await h.run('prompt.submit',{origin,text,...(kind==='command'?{command:{name:'review'}}:kind==='fold'?{turnId}:{})});
+  if(kind==='fold')await h.run('session.append',{origin,door:'delivery'},async()=>({message:{type:'attachment',role:'user',
+    name:'queued_command',content:[{type:'text',text:'while you were working:\n'+text+'\n\nThis is how Claude Code surfaces'}]}}));
+  else await h.run('turn.start',{turnId,text:kind==='command'?'<command-name>/review</command-name>':text});
+  let native=0;
+  await h.run('tool.call',{tool:'AskUserQuestion',questions:[],tool_use_id:'ask'},async()=>{native++;return{};});
+  assert.equal(native,1);assert.ok(!h.calls.some(c=>c.operation==='create'||c.human_turn_id));
+});
+
+test('问题提交时后台刚关闭，沿用关闭回执',async()=>{
+  const h=await harness();await h.run('session.start',{});
+  h.response('user',{disabled:true,code:'member_disabled'});
+  const result=await h.run('tool.call',{tool:'mcp__nxbridge__ask_user',questions:[],tool_use_id:'disabled'});
+  assert.equal(JSON.parse(result.result).disabled,true);
 });
 
 test('Mod 升级用保存的问题原生提问，经内部入口回填，重试不再弹表单',async()=>{
@@ -2827,6 +3016,22 @@ test('真实问答控制入口显式输出模型错误字段，Mod 保留原因�
   const h=await harness();await h.run('session.start',{});h.error('answer',{...detail,message:'不能将人类中文错误作为模型提示'});
   const result=await h.run('tool.call',{tool:'mcp__nxbridge__answer_question',request_id:'q',answers:{问题:'答案'},rationale:'理由',tool_use_id:'answer'});
   assert.ok(result.deny.endsWith(detail.model_message));assert.doesNotMatch(result.deny,/不能将人类中文错误/);
+});
+
+test('真实问答辅助程序忽略未知字段和伪造身份，始终要求原生身份',()=>{
+  const entry=path.join(PACKAGE_ROOT,'dist','question-control.js'),legacy={operation:'user',version:1,sessionId:'unregistered-legacy-window',inbox:'legacy-inbox',
+    turn_id:'legacy-turn',questions:[{question:'旧窗口的问题'}],claudeRateLimits:{at:1,windows:[]},
+    nativeHealth:{turnId:'legacy-turn',state:'running',lastProgressAt:1,lastEventAt:1,tools:[],claudeRateLimits:{at:1,windows:[{type:'five_hour',percentUsed:-1}]}}};
+  const invoke=(input:unknown)=>{
+    const child=spawnSync(process.execPath,['--no-warnings',entry],{input:JSON.stringify(input),encoding:'utf8',windowsHide:true});
+    assert.equal(child.status,1);return JSON.parse(child.stderr.trim());
+  };
+  const accepted=invoke(legacy);
+  assert.notEqual(accepted.code,'invalid_arguments','已知旧缓存应通过协议适配，继续执行原有原生身份核验');
+  assert.ok(['claude_identity_missing','claude_session_unverified','process_identity_unknown'].includes(accepted.code),accepted.code);
+  for(const extra of [{unexpected:'未知字段'},{actor:{host:'claude'},composer_credential:'forged'}]){
+    assert.equal(invoke({...legacy,...extra}).code,accepted.code);
+  }
 });
 
 test('Mod 根模型状态去重，数字零保留，子代理 step 不污染；只捕获完成的最终答案',async()=>{
@@ -4662,6 +4867,12 @@ test('登记带上接收图片的模型事实：模型、服务方式和 base_ur
   const login=()=>{identityReads++;return{kind:'claude.ai',email:'person@example.com',organizationId:'org-1'};};
   let {h,start}=await receiver(h=>{h.response('session-model','claude-opus-x');h.response('session-identity',login);h.response('env',{ANTHROPIC_BASE_URL:'https://user:secret@gateway.example:8443/v1/path?key=abc'});});
   assert.deepEqual(start,{model:'claude-opus-x',provider_mode:'anthropic',base_url:'https://gateway.example:8443'});
+  for(const [suffix,expected] of [['','/'],['/v1/','/v1'],['/private',undefined],['/v1?token=test',undefined]] as const){
+    const base='https://gateway.example';
+    const observed=(await receiver(h=>h.response('env',{ANTHROPIC_BASE_URL:base+suffix}))).start;
+    assert.equal(observed.base_url,base);
+    assert.equal(observed.base_path,expected);
+  }
   for(const [flag,value,mode] of [['CLAUDE_CODE_USE_BEDROCK','1','bedrock'],['CLAUDE_CODE_USE_VERTEX','TRUE','vertex'],['CLAUDE_CODE_USE_FOUNDRY','yes','foundry'],['CLAUDE_CODE_USE_BEDROCK','On','bedrock']] as const)
     assert.equal((await receiver(h=>h.response('env',{[flag]:value}))).start.provider_mode,mode,flag+'='+value);
   assert.equal((await receiver(h=>h.response('env',{CLAUDE_CODE_USE_BEDROCK:'0'}))).start.provider_mode,'anthropic');
@@ -5058,6 +5269,16 @@ test('房间成员的权限请求：只在本窗口空闲时弹出，状态栏�
   await popTick(other.h);
   assert.deepEqual(other.h.nativeCalls.at(-1).questions[0].options.map((o:any)=>o.label),['允许 (allow_once)','都不选（取消这一步）']);
   assert.equal(nativeOps(other.h).at(-1).action,'decline');assert.equal(Object.hasOwn(nativeOps(other.h).at(-1),'content'),false);
+});
+
+test('同名权限按显示文字区分，取消文字始终表示拒绝',async()=>{
+  const {h}=await nativeHarness([nativeRequest('repeated')]);
+  h.response('native-user-claim',{request_id:'repeated',lease:'lease',kind:'permission',expires_at:Date.now()+300_000,
+    options:[{id:'a',label:'同名'},{id:'b',label:'同名'},{id:'c',label:'都不选（取消这一步）'}]});
+  h.nativeResult((input:any)=>({result:{answers:{[input.questions[0].question]:'同名 #2'}}}));
+  await popTick(h);
+  assert.deepEqual(h.nativeCalls.at(-1).questions[0].options.map((o:any)=>o.label),['同名','同名 #2','都不选（取消这一步） #2','都不选（取消这一步）']);
+  assert.deepEqual(nativeOps(h).at(-1).content,{option:'b'});
 });
 
 test('房间成员的表单请求：按字段填写后提交为 accept，选“拒绝”为 decline，必填项没填不回答',async()=>{

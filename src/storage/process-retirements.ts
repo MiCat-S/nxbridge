@@ -14,7 +14,7 @@ export interface ClaudeNativeRetirement {
   detachedMod?:true;
   settled?:{native?:ClaudeNativeReservation['native'];recordIds:string[]};
 }
-export interface RetirementRecord {attempts:number;nextAt:number;error?:string;code?:string;claudeNative?:ClaudeNativeRetirement}
+export interface RetirementRecord {attempts:number;nextAt:number;recheckAt?:number;error?:string;code?:string;claudeNative?:ClaudeNativeRetirement}
 export interface NativeRetirementRef {readonly peerId:string;readonly launchId:string;readonly sessionId:string}
 export interface NativeRetirementNote extends NativeRetirementRef {readonly index:number}
 export const processRetirementsKey='processRetirements';

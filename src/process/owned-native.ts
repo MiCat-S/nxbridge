@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, unlinkSync } from 'node:fs';
 import {atomicJson,readJson} from '../shared/files.js';
 import {readJsonAfterWrite} from '../shared/file-observation.js';
-import { claudeBackgroundHost, matchesProcess, processAncestors, processIdentity, type ProcessIdentity } from './process.js';
+import { generationFormat, claudeBackgroundHost, matchesProcess, processAncestors, processIdentity, type ProcessIdentity } from './process.js';
 import { ownedProcessState } from './process-stop.js';
 import { currentLinuxBootId, ownedProcesses, ownedRecordMatchesGeneration, predatesLinuxBoot, prepareProcessRegistry, processRegistryDirectory, recordOwnedProcess } from './owned-processes.js';
 import {BridgeError,describeError} from '../shared/errors.js';
@@ -21,7 +21,7 @@ interface NativeStopReceipt {
 }
 export interface NativeOwnership {
   version:1;id:string;home:string;peerId:string;configHome:string;phase:'intent'|'bound'|'failed'|'unproven';createdAt:number;failure?:string;
-  sessionId?:string;handle?:string;scope?:string;native?:{pid:number;startedAt:string};nativeImage?:string;supervisor?:{pid:number;startedAt:string};releasedToUser?:boolean;
+  sessionId?:string;handle?:string;scope?:string;native?:Pick<ProcessIdentity,'pid'|'startedAt'|'generationFormat'>;nativeImage?:string;supervisor?:{pid:number;startedAt:string};releasedToUser?:boolean;
   executable?:string;profileId?:string;hostVersion?:string;bootId?:string;stopReceipt?:NativeStopReceipt;
 }
 export const NATIVE_RESUME_HANDBACK='resume-handback:';
@@ -187,7 +187,7 @@ export async function captureNativeProcess(binding:NativeOwnership,agent:{id?:st
   const ownership=nativeOwnership(binding.home,binding.peerId);
   if(ownership?.id!==binding.id||ownership.releasedToUser)throw new BridgeError('process_record_changed','后台归属在核验期间已改变，未覆盖后继启动或用户接管记录。');
   remainingTime(processDeadline,Infinity);guard?.();
-  const result={...binding,bootId:currentLinuxBootId(),...(linked?{supervisor:{pid:supervisor!.pid,startedAt:supervisor!.startedAt}}:{}),native:{pid:identity.pid,startedAt:identity.startedAt},nativeImage:identity.image,stopReceipt:ownership.stopReceipt};saveNativeOwnership(result);observe?.(current,identity);return result;
+  const result={...binding,bootId:currentLinuxBootId(),...(linked?{supervisor:{pid:supervisor!.pid,startedAt:supervisor!.startedAt}}:{}),native:{pid:identity.pid,startedAt:identity.startedAt,generationFormat},nativeImage:identity.image,stopReceipt:ownership.stopReceipt};saveNativeOwnership(result);observe?.(current,identity);return result;
 }
 export function forgetNativeOwnership(value:NativeOwnership):void{
   if(nativeOwnership(value.home,value.peerId,{includePreviousBoot:true})?.id!==value.id)throw new BridgeError('process_record_changed','后台归属记录已经变化，保留新记录。');

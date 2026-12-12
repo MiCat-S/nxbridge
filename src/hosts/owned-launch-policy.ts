@@ -57,7 +57,6 @@ export async function startOwnedCodex(rpc:RpcClient,cwd:string,source:Permission
       automatic=false;result=await start(true);
     }
     const evidence=codexRuntimeEvidence(result);
-    if(profile.model!==undefined&&result.model!==profile.model||profile.effort!==undefined&&result.reasoningEffort!==profile.effort)throw new BridgeError('profile_verification_failed','宿主未采用新后台要求的模型或 effort，原任务未提交。');
     if(automatic?classifyCodexPermission(evidence)!=='prompting':classifyCodexPermission(evidence)!=='bypass')throw new BridgeError('autonomous_policy_unavailable','宿主没有采用新后台要求的无人审批策略，未提交任务；请检查原生管理策略。');
     return result;
   }catch(error){

@@ -52,6 +52,11 @@ test('发布清单按文件名和摘要核验，保留旧版本的构建编号',
   atomicJson(filename,{...canonical,files,dependencies});
   assert.equal(verifyPublish(source).buildId,canonical.buildId);
 
+  writeFileSync(path.join(source,'plugins','.DS_Store'),'访达元数据');
+  writeFileSync(path.join(source,'Thumbs.db'),'缩略图');
+  const staged=new Map<string,Buffer>();
+  assert.equal(verifyPublish(source,staged).buildId,canonical.buildId);
+  assert.equal(staged.has('plugins/.DS_Store'),false);assert.equal(staged.has('Thumbs.db'),false);
   const legacyId=canonical.version+'-'+createHash('sha256').update(JSON.stringify({files,dependencies})).digest('hex').slice(0,12);
   assert.notEqual(canonical.buildId,legacyId);
   atomicJson(filename,{...canonical,files,dependencies,buildId:legacyId});

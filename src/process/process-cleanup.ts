@@ -90,7 +90,7 @@ async function releaseRecordedClaude(store:Store,claude:ClaudeAdapter,peer:Peer,
     store.endpoints(other.id).filter(ep=>ep.active&&ep.configHome&&sameDirectory(ep.configHome,reservation.configHome)));
   const competitors=new Set<string>();
   if(!retirement.settled)for(const ep of competing()){
-    if(!ep.pid||!ep.procStart||await ownedProcessState({pid:ep.pid,startedAt:ep.procStart},{deadline})!=='dead')throw changed();
+    if(!ep.pid||!ep.procStart||await ownedProcessState({pid:ep.pid,startedAt:ep.procStart,generationFormat:ep.generationFormat},{deadline})!=='dead')throw changed();
     competitors.add(JSON.stringify([ep.peerId,retirementRoute(ep)]));
   }
   const guard=()=>{
@@ -140,14 +140,29 @@ async function releaseRecordedClaude(store:Store,claude:ClaudeAdapter,peer:Peer,
   return{peerId:id,launchId:reservation.launchId,sessionId:reservation.sessionId};
 }
 
+export type OfflineLedgerIssue='corrupt'|'busy'|'schema_newer'|'schema_outdated'|'access'|'unavailable';
 
-export async function releaseOwnedOfflineStatus(home:string,config:BridgeConfig,options:{purge?:boolean}={}):Promise<{notes:string[];pending:boolean;settledClaude?:NativeRetirementRef[]}>{
+
+export async function releaseOwnedOfflineStatus(home:string,config:BridgeConfig,options:{purge?:boolean}={}):Promise<{
+  notes:string[];pending:boolean;settledClaude?:NativeRetirementRef[];ledgerIssue?:OfflineLedgerIssue;
+}>{
   const notes:string[]=[],information:string[]=[],filename=path.join(home,'nxbridge.db');let store:Store|undefined;
+  let ledgerIssue:OfflineLedgerIssue|undefined;
   const settledClaude:NativeRetirementRef[]=[];
   const heldClaude=new Set<string>();
   if((await Promise.all(ownedProcesses(home).records.filter(value=>value.role==='broker').map(value=>ownedRecordState(value)))).some(state=>state!=='dead'))
     return{notes:['仍有登记的协调器未确认退出，已保留账本以供核验。'],pending:true};
-  if(existsSync(filename))try{store=Store.openMaintenance(filename);}catch(error){notes.push('配对账本无法读取，保留原文件；仅按可核验的外部归属处理：'+describeError(error));}
+  if(existsSync(filename))try{store=Store.openMaintenance(filename);}catch(error){
+    const {code,errcode}=(error as {code?:unknown;errcode?:unknown}|null)??{};
+    const primary=typeof errcode==='number'?errcode&255:undefined;
+
+    if(code==='schema_newer'||code==='schema_outdated')ledgerIssue=code;
+    else if(primary===11||primary===26)ledgerIssue='corrupt';
+    else if(primary===5||primary===6)ledgerIssue='busy';
+    else if(primary===3||primary===8||primary===14||code==='EACCES'||code==='EPERM')ledgerIssue='access';
+    else ledgerIssue='unavailable';
+    notes.push('配对账本无法读取，保留原文件；仅按可核验的外部归属处理：'+describeError(error));
+  }
   const codex=new CodexAdapter(config,home),claude=new ClaudeAdapter(config,home);
   codex.on('diagnostic',(message:string)=>information.push(message));
   try{
@@ -209,10 +224,10 @@ export async function releaseOwnedOfflineStatus(home:string,config:BridgeConfig,
     for(const record of ownedProcesses(home).records.filter(value=>!value.releasedToUser&&['host-control','proxy','claude-worker','claude-child','test-daemon'].includes(value.role)&&!protectedProcess(value)))
       try{await releaseOwnedProcess(record);}catch(error){notes.push(`自有进程 ${record.identity.pid} 回收未完成：${describeError(error)}`);}
     const remaining=ownedProcesses(home);notes.push(...remaining.notes);
-    for(const record of remaining.records)if(!record.releasedToUser&&await ownedRecordState(record)!=='dead')notes.push(`保留进程 ${record.identity.pid}/${record.identity.startedAt}：归属证据位于 ${processRegistryDirectory(home)}，请从外部终端重试卸载。`);
+    for(const record of remaining.records)if(!record.releasedToUser&&await ownedRecordState(record)!=='dead')notes.push(`保留进程 ${record.identity.pid}/${record.identity.startedAt}：归属证据位于 ${processRegistryDirectory(home)}${ledgerIssue?'。':'，请从外部终端重试卸载。'}`);
   }finally{codex.close();claude.close();store?.close();}
   const completed=settledClaude.filter(value=>!heldClaude.has(value.peerId));
-  return{notes:[...information,...notes],pending:notes.length>0,...(completed.length?{settledClaude:completed}:{})};
+  return{notes:[...information,...notes],pending:notes.length>0,...(completed.length?{settledClaude:completed}:{}),...(ledgerIssue?{ledgerIssue}:{})};
 }
 
 export async function pruneProcessOwnership(home:string,purge=false):Promise<{directory:string;removed:boolean;pending:boolean;notes:string[];orphanReceiptsRemoved:number}>{
@@ -222,11 +237,11 @@ export async function pruneProcessOwnership(home:string,purge=false):Promise<{di
   catch(error){return{directory,removed:false,pending:true,notes:['进程归属无法完整读取，保留证据：'+describeError(error)],orphanReceiptsRemoved:0};}
   const notes=[...snapshot.notes];
   let orphanReceiptsRemoved=0,pending=notes.length>0;
-  const userFiles=new Set<string>();
+  const retainedFiles=new Set<string>();
   const block=(note:string)=>{pending=true;notes.push(note);};
-  const retain=(note:string,userOwned:boolean,...files:string[])=>{
-    if(purge||!userOwned)block(note);
-    else{for(const file of files)userFiles.add(file);notes.push(note);}
+  const retain=(note:string,informational:boolean,...files:string[])=>{
+    if(purge||!informational)block(note);
+    else{for(const file of files)retainedFiles.add(file);notes.push(note);}
   };
   let bindings:ReturnType<typeof nativeOwnershipRecords>=[],bindingsUnreadable=false;
   const unreadablePeers=new Set<string>();
@@ -250,12 +265,13 @@ export async function pruneProcessOwnership(home:string,purge=false):Promise<{di
   }
   for(const binding of bindings){
     try{
+      const remaining=ownedProcesses(home);
+      const detached=!remaining.notes.length&&!remaining.records.some(record=>record.peerId===binding.peerId||record.proof.launchId===binding.id);
       if(isNativeResumeObservation(binding)){
-        const remaining=ownedProcesses(home);
-        if(purge&&!remaining.notes.length&&!remaining.records.some(record=>record.peerId===binding.peerId||record.proof.launchId===binding.id))
+        if(purge&&detached)
           forgetNativeOwnership(binding);
         else retain(`保留 Claude ${binding.peerId} 的恢复回执观察记录：回执未证明进程归属，也未作为停止依据。`,
-          binding.releasedToUser===true,'native-'+binding.peerId+'.json');
+          true,'native-'+binding.peerId+'.json');
         continue;
       }
 
@@ -263,9 +279,7 @@ export async function pruneProcessOwnership(home:string,purge=false):Promise<{di
         block(`保留 Claude ${binding.peerId} 的启动归属：尚未通过原生清单核验预约已经停止。`);
         continue;
       }
-      if(predatesLinuxBoot(binding.bootId))continue;
-      const records=ownedProcesses(home).records.filter(value=>value.peerId===binding.peerId);
-      if(!records.length&&binding.releasedToUser&&purge)forgetNativeOwnership(binding);
+      if(detached&&(binding.releasedToUser&&purge||binding.phase==='failed'||binding.phase==='intent'&&predatesLinuxBoot(binding.bootId)))forgetNativeOwnership(binding);
       else retain(`保留 Claude ${binding.peerId} 的启动归属：${binding.phase==='intent'?'启动结果尚未核验':'仍有对应进程或用户窗口'}。`,
         binding.releasedToUser===true,'native-'+binding.peerId+'.json');
     }catch(error){block(`Claude ${binding.peerId} 的归属清理未完成：${describeError(error)}`);}
@@ -283,7 +297,7 @@ export async function pruneProcessOwnership(home:string,purge=false):Promise<{di
   }catch(error){block('孤立容器凭据清理未完成：'+describeError(error));}
 
   if(!pending)try{
-    if(existsSync(directory)&&readdirSync(directory).some(name=>!userFiles.has(name)))block('归属目录存在无法核验的文件，未删除。');
+    if(existsSync(directory)&&readdirSync(directory).some(name=>!retainedFiles.has(name)))block('归属目录存在无法核验的文件，未删除。');
   }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')block('进程归属无法完整读取，保留证据：'+describeError(error));}
   if(!notes.length){
     const root=processRegistryRoot(),emptyParents=process.env.NXBRIDGE_PROCESS_REGISTRY?[]:[path.dirname(root)];

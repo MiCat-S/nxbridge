@@ -271,36 +271,30 @@ test('可信的当前 Codex 载体可等待自然规则回执，缺失或失去�
   assert.equal(f.calls.length,0);
 });
 
-for(const verdict of ['trusted','unknown'] as const)test(`已确认扩员等待协调器冷启动的原生信任结算：${verdict}`,async t=>{
+for(const verdict of ['trusted','unknown'] as const)test(`扩员不等待冷启动信任探测或规则回执：${verdict}`,async t=>{
   const f=harness(t),peer=f.store.updatePeer(f.x.id,{state:'busy'});
   f.mark();Object.assign(f.hooks,{nativeActive:()=>true});await f.sweep();
-  let controller=f.controller,adopted=false;
+  let controller=f.controller;
   const binding=f.store.bindings.current(f.c.id),actor={host:'claude' as const,memberId:f.c.id,sessionId:f.c.sessionId!,callId:'cold-formation',
     formationCapability:2 as const,...(binding?{binding:{key:binding.key,epoch:binding.epoch}}:{})};
   const formation=new RoomFormation(f.store,{
     policies:()=>['claude','codex','agy'].map(host=>({host:host as Peer['host'],installed:true,enabled:true,canAttach:false,canCreate:true})),
-    observe:async()=>({complete:true,candidates:[]}),supportsRoom:()=>true,rulesAdopted:member=>member.id!==peer.id||adopted,
+    observe:async()=>({complete:true,candidates:[]}),supportsRoom:()=>true,rulesAdopted:member=>member.id!==peer.id,
     rulesHold:(member,queued)=>controller.formationRuleHold(member,queued),authorizeNative:()=>assert.fail('自动扩员无需表单'),
     withRosterChange:async(_ids,work)=>work(),reserve:()=>{},acceptDraft:()=>assert.fail('扩员没有草稿'),committed:()=>{},
   });
   const plan=await formation.prepare(actor);
-  assert.equal((await formation.submit(actor,plan)).status,'queued');
   let entered!:()=>void,finish!:(value:HookTrust)=>void;
   const started=new Promise<void>(resolve=>{entered=resolve;}),probe=new Promise<HookTrust>(resolve=>{finish=resolve;});
   const coldTrust=new CodexHookTrust(async()=>{entered();return probe;});
   controller=new CodexHooks(f.store,{...DEFAULT_CONFIG,codexHome:f.home},f.home,coldTrust,f.hooks);
-  await formation.advance(()=>true);
-  assert.equal(formation.inspect(actor,plan.plan_id).status,'queued','刷新账本和信任缓存尚未建立');
   const refreshing=controller.refresh();await started;
+  try{
+    assert.equal((await formation.submit(actor,plan)).status,'committed');
+  }finally{finish(verdict);await refreshing;await f.settle();}
   await formation.advance(()=>true);
-  assert.equal(formation.inspect(actor,plan.plan_id).status,'queued','信任检查已出发，等它结算');
-  finish(verdict);await refreshing;await f.settle();
-  await formation.advance(()=>true);
-  assert.equal(formation.inspect(actor,plan.plan_id).status,verdict==='trusted'?'queued':'blocked');
-  if(verdict==='trusted'){
-    adopted=true;await formation.advance(()=>true);
-    assert.equal(formation.inspect(actor,plan.plan_id).status,'committed');
-  }
+  assert.equal(formation.inspect(actor,plan.plan_id).status,'committed');
+  assert.equal(f.calls.length,0,'忙碌期间不因组队重启 Codex');
 });
 
 for(const code of ['profile_unavailable','restart_profile_unverified','history_not_persisted'])test('配置或历史核验失败不借快照自身变化重启循环，同一进展仅重试一次：'+code,async t=>{
@@ -631,7 +625,7 @@ test('确定未重启的回执在协调器重建后释放预约，结果不明�
   f.hooks.restart=async(peer,endpoint,onRequest)=>{f.calls.push({peerId:peer.id,endpoint});requestId=randomUUID();onRequest(requestId);f.store.event('codex.restart.requested',{requestId});f.controller.requested(requestId);return{text:'等待原请求核验'};};
   await f.sweep();assert.equal(f.controller.deliveryHold(f.x.id),'restart_incomplete');
   const pair=f.store.pair(f.c.id,f.x.id),message=f.store.accept(pair,f.c,'仍需保留的正文','held-pickup');
-  (f.broker as any).codexHooks=f.reload();t.mock.method(f.broker.profiles,'blocks',()=>false);
+  (f.broker as any).codexHooks=f.reload();
   const received=f.broker.receive({host:'codex',sessionId:'x',callId:'held-pickup'}) as any;
   assert.deepEqual(received.messages,[]);assert.equal(received.reason,'restart_incomplete');assert.equal(f.store.message(message.id).state,'accepted');
   assert.equal((f.broker as any).subagentContextAllowed(f.store.peer(f.x.id),false),false);

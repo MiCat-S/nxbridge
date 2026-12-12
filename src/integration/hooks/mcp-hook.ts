@@ -38,7 +38,7 @@ export class McpHook {
       for(let attempt=0;;attempt++){
         const timeout=remaining();
         let reply;
-        try{reply=await this.connection.request('hook.client.mcp',{hook_pid:process.pid,config_home:codexHome(),cwd:process.cwd(),started_at:began,elapsed_ms:Date.now()-began,thread_id:threadId,...(mcpForm===undefined?{}:{mcp_form:mcpForm}),input},{timeout,mutation:true});}
+        try{reply=await this.connection.request('hook.client.mcp',{hook_pid:process.pid,config_home:codexHome(),cwd:process.cwd(),started_at:began,elapsed_ms:Date.now()-began,thread_id:threadId,room_capability:1,...(mcpForm===undefined?{}:{mcp_form:mcpForm}),input},{timeout,mutation:true});}
         catch(error){
           const detail=error as {code?:string;uncertain?:boolean};
           if(detail.code!=='starting'||detail.uncertain!==false)throw error;

@@ -99,7 +99,8 @@ export interface Endpoint {
   mcpForm?: boolean;
   configHome?: string;
   launchProfileId?: string;
-  native?: {pid:number;procStart:string};
+  generationFormat?:import('./process/process.js').GenerationFormat;
+  native?: {pid:number;procStart:string;generationFormat?:import('./process/process.js').GenerationFormat};
   bridge?: {pid:number;procStart:string};
   bindingEpoch?: string;
   runtimeId?: string;

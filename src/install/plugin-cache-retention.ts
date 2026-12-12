@@ -106,13 +106,17 @@ export function compareCacheVersions(left:string,right:string):number{
   return 0;
 }
 
-export async function withRetainedCodexCaches<T>(home:string,hostHomes:string[],targetVersion:string,work:()=>Promise<T>):Promise<{value:T;restored:string[];unretained:string[]}>{
-  return withSetupRecoveryLock(home,()=>retainCodexCaches(home,hostHomes,targetVersion,work));
+export async function withRetainedCodexCaches<T>(home:string,hostHomes:string[],targetVersion:string,work:()=>Promise<T>,onUnowned?:(directory:string)=>T):Promise<{value:T;restored:string[];unretained:string[]}>{
+  return withSetupRecoveryLock(home,()=>retainCodexCaches(home,hostHomes,targetVersion,work,onUnowned));
 }
-async function retainCodexCaches<T>(home:string,hostHomes:string[],targetVersion:string,work:()=>Promise<T>):Promise<{value:T;restored:string[];unretained:string[]}>{
+async function retainCodexCaches<T>(home:string,hostHomes:string[],targetVersion:string,work:()=>Promise<T>,onUnowned?:(directory:string)=>T):Promise<{value:T;restored:string[];unretained:string[]}>{
   if(existsSync(pendingFile(home)))fail(pendingFile(home),'上次缓存保留尚未恢复');
   const all=[...new Set(hostHomes.flatMap(hostHome=>installedCacheDirectories(hostHome,'codex')))];
-  for(const directory of all)if(!cacheBelongsTo(directory,'codex',home))fail(directory,'旧缓存无法核验为本次安装所有');
+  for(const directory of all)if(!cacheBelongsTo(directory,'codex',home)){
+
+    if(onUnowned)return{value:onUnowned(directory),restored:[],unretained:[]};
+    fail(directory,'旧缓存无法核验为本次安装所有');
+  }
   const directories=all.filter(directory=>compareCacheVersions(path.basename(directory),targetVersion)<0),unretained=all.filter(directory=>compareCacheVersions(path.basename(directory),targetVersion)>=0);
   const root=path.join(home,'cache-retention-backups',randomUUID()),caches:SavedCache[]=[];
   let published=false;

@@ -10,7 +10,8 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import net from 'node:net';
 import { readOnlyNodeFixture, temporaryDirectory } from './support/temporary.js';
-import { processIdentity } from '../process/process.js';
+import { generationFormat, processIdentity } from '../process/process.js';
+import {differentGeneration} from './support/process-generation.js';
 import { ownedProcessState, stopOwnedProcess } from '../process/process-stop.js';
 import { ownedProcesses, processRegistryDirectory, processRegistryRoot, recordOwnedProcess, releaseOwnedProcess, rememberOwnedChild, transferOwnedPeerToUser, recordSpawnedProcess, ownedRecordState, forgetOwnedProcess, declareOwnedNative, ownedRecordPredatesBoot, ownedContainerComplete, ownedContainerRetirementReady, completeOwnedContainer, retireDeadOwnedProcess, type OwnedProcessRecord } from '../process/owned-processes.js';
 import { spawnPosixSupervisor } from '../process/posix/posix-supervisor.js';
@@ -173,8 +174,11 @@ test('并发回收已经退休并清除完成凭据的 POSIX 容器时，旧快�
 test('PID 仍存活但代次改变时不发送终止信号；用户接管的记录也不释放',async t=>{
   const {home,identity,parent}=await scope(t);
   const record=await recordOwnedProcess(home,{role:'claude-child',identity,parent,peerId:'测试搭档',proof:{kind:'spawn'}});
-  await assert.rejects(releaseOwnedProcess({...record,identity:{...identity,startedAt:'失效代次'}}),{code:'process_record_changed'});
-  await stopOwnedProcess({...identity,startedAt:'失效代次'});
+  const invalid={...identity,startedAt:'失效代次'};
+  await assert.rejects(releaseOwnedProcess({...record,identity:invalid}),{code:'process_record_changed'});
+  if(process.platform==='win32')await stopOwnedProcess(invalid);
+  else await assert.rejects(stopOwnedProcess(invalid),{code:'process_identity_unknown'});
+  await stopOwnedProcess({...identity,generationFormat,startedAt:differentGeneration(identity.startedAt)});
   assert.equal(await ownedProcessState(identity),'alive');
   assert.equal(ownedProcesses(home).records.length,1);
   transferOwnedPeerToUser(home,'测试搭档');

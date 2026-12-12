@@ -12,6 +12,7 @@ import type {Actor,Host,Peer} from '../types.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {registration} from './support/registration.js';
 import {temporaryDirectory} from './support/temporary.js';
+import {legacyFormationWait} from './support/legacy-formation.js';
 
 function fixture(t:TestContext,initiator:Host='claude'){
   const store=new Store(':memory:');t.after(()=>store.close());
@@ -100,14 +101,14 @@ for(const initiator of HOSTS)test(`每个 ${initiator} 发起者按相同宿主�
   assert.ok(f.reservations[0]?.every(activation=>activation.requestedProfile===undefined));
 });
 
-test('未核实的宿主挡住整组，刷新停用配置后才可组成房间',async t=>{
+test('清单未核实时要求原生选择，停用宿主后仅补齐其余空槽',async t=>{
   const f=fixture(t),actor=f.actor('availability');
   f.uncertain.add('agy');
   const initial=await f.formation.prepare(actor);
   assert.equal(initial.reason_code,undefined);
   assert.equal(f.slots(initial).agy?.reason_code,'inventory_unverified');
-  assert.equal(f.slots(initial).agy?.mode,'unavailable');
-  await assert.rejects(f.formation.commitAutomatic(actor,initial),{code:'inventory_unverified'});
+  assert.equal(f.slots(initial).agy?.mode,'choose');
+  await assert.rejects(f.formation.commitAutomatic(actor,initial),{code:'formation_choice_required'});
   assert.equal(f.store.peers().length,1);
   f.hostPolicies.find(policy=>policy.host==='agy')!.enabled=false;
   const refreshed=await f.formation.refresh(actor,initial);
@@ -127,7 +128,7 @@ test('空槽核验之后若出现候选，不擅自启动后台或提交原草�
   assert.equal(f.slots(refreshed).codex?.mode,'choose');
 });
 
-test('现有窗口的规则缺口在提交前和提交事务内都阻止加入，原草稿可继续使用',async t=>{
+test('未收到规则的候选仍须在提交事务内保持房间能力，确认后只提交一次',async t=>{
   const f=fixture(t),actor=f.actor('candidate-rules'),target=f.register('codex','原窗口');
   f.waiting.add(target.id);
   const plan=await f.formation.prepare(actor,{draft:{message:'等规则后继续'}});
@@ -136,18 +137,13 @@ test('现有窗口的规则缺口在提交前和提交事务内都阻止加入�
   assert.equal(slot.candidates[0]?.facts.rules_ready,false);
   assert.deepEqual(slot.candidates.map(item=>item.kind),['attach','new']);
   const form=await f.formation.claim(actor,plan,f.proof),choice={...form,selections:{codex:slot.candidates[0]!.key}};
-  const notReady={code:'formation_candidate_not_ready',user_text:/Codex「原窗口」还没换上新规则/};
-  await assert.rejects(f.formation.commit(actor,choice,f.proof),notReady);
-  assert.ok(!f.observed.some(input=>input.selected?.peerId===target.id));
-  f.waiting.delete(target.id);
-  const roster=f.ports.withRosterChange;
-  f.ports.withRosterChange=async(_ids,work)=>{f.waiting.add(target.id);return work();};
-  await assert.rejects(f.formation.commit(actor,choice,f.proof),notReady);
+  f.ports.withRosterChange=async(_ids,work)=>{f.unsupported.add(target.id);return work();};
+  await assert.rejects(f.formation.commit(actor,choice,f.proof),{code:'formation_changed'});
   assert.ok(f.observed.some(input=>input.selected?.peerId===target.id));
   assert.equal(f.store.rooms.list().length,0);
   assert.equal(f.reservations.length,0);
   assert.equal(f.formation.inspect(actor,plan.plan_id).status,'pending');
-  f.ports.withRosterChange=roster;f.waiting.delete(target.id);
+  f.ports.withRosterChange=async(_ids,work)=>work();f.unsupported.clear();
   const receipt=await f.formation.commit(actor,choice,f.proof);
   assert.equal(receipt.members.find(member=>member.host==='codex')?.member_id,target.id);
   assert.equal(f.store.rooms.message(receipt.draft_message_id!)?.body,'等规则后继续');
@@ -184,14 +180,14 @@ for(const transition of ['直接核实为空','先无法核实','先停用宿主
   if(transition==='先无法核实'){
     f.uncertain.add('codex');
     before=await f.formation.refresh(actor,before);
-    assert.equal(f.slots(before).codex?.mode,'unavailable');
+    assert.equal(f.slots(before).codex?.mode,'choose');
     f.uncertain.clear();
   }else if(transition==='先停用宿主'){
     const policy=f.hostPolicies.find(candidate=>candidate.host==='codex')!;
     policy.enabled=false;f.uncertain.add('agy');
     before=await f.formation.refresh(actor,before);
     assert.equal(f.slots(before).codex,undefined);
-    assert.equal(f.slots(before).agy?.mode,'unavailable');
+    assert.equal(f.slots(before).agy?.mode,'choose');
     policy.enabled=true;f.uncertain.clear();
   }
   const refreshed=await f.formation.refresh(actor,before),slot=f.slots(refreshed).codex!;
@@ -199,17 +195,18 @@ for(const transition of ['直接核实为空','先无法核实','先停用宿主
   assert.deepEqual(slot.candidates.map(candidate=>candidate.kind),['new']);
   await assert.rejects(f.formation.commitAutomatic(actor,refreshed),{code:'formation_choice_required'});
   assert.equal(f.store.rooms.list().length,0);
-  const receipt=await f.formation.commit(actor,{...form,version:refreshed.version,selections:{codex:slot.candidates[0]!.key}},f.proof);
+  const selections=Object.fromEntries(refreshed.slots.filter(value=>value.mode==='choose').map(value=>[value.slot_id,value.candidates[0]!.key]));
+  const receipt=await f.formation.commit(actor,{...form,version:refreshed.version,selections},f.proof);
   assert.equal(receipt.members.find(member=>member.host==='codex')?.kind,'new');
   assert.equal(f.store.rooms.message(receipt.draft_message_id!)?.body,'保留原草稿');
 });
 
-test('已有候选时库存仍须全部核实，歧义只影响对应宿主',async t=>{
+test('核验不完整时保留已确认候选，未登记房间能力的窗口只能跳过',async t=>{
   const f=fixture(t),actor=f.actor('incomplete'),candidate=f.register('codex','verified-codex');
   f.uncertain.add('codex');
   const plan=await f.formation.prepare(actor);
-  assert.deepEqual(f.slots(plan).codex?.candidates,[]);
-  assert.equal(f.slots(plan).codex?.mode,'unavailable');
+  assert.deepEqual(f.slots(plan).codex?.candidates.map(candidate=>candidate.kind),['attach','new']);
+  assert.equal(f.slots(plan).codex?.mode,'choose');
   assert.equal(f.slots(plan).agy?.mode,'auto_create');
   f.uncertain.clear();
   const endpoint=f.store.endpoint(candidate.id)!;
@@ -219,8 +216,9 @@ test('已有候选时库存仍须全部核实，歧义只影响对应宿主',asy
   assert.equal(f.slots(ambiguous).agy?.mode,'auto_create');
   f.store.deactivate(candidate.id,'ambiguous');f.unsupported.add(candidate.id);
   const unsupported=await f.formation.refresh(actor,ambiguous);
-  assert.deepEqual(f.slots(unsupported).codex?.candidates,[]);
-  assert.equal(f.slots(unsupported).codex?.reason_code,'inventory_unverified');
+  assert.deepEqual(f.slots(unsupported).codex?.candidates.map(candidate=>candidate.kind),['new']);
+  assert.equal(f.slots(unsupported).codex?.reason_code,undefined);
+  assert.match(f.slots(unsupported).codex!.status_text!.zh,/暂时不能加入房间/);
   f.unsupported.delete(candidate.id);
   const verified=await f.formation.refresh(actor,unsupported);
   assert.equal(f.slots(verified).codex?.mode,'choose');
@@ -414,11 +412,10 @@ test('已授权的自动扩员跨重启和表单到期继续，原配对升级�
   t.after(async()=>{store.close();await temp.cleanup();});
   const claude=store.register(registration('claude','queued-origin')),codex=store.register(registration('codex','retained-codex'));
   const pair=store.rooms.create([claude.id,codex.id],{kind:'pair'}),actor={...f.actor('grow',claude),formationCapability:2 as const};
-  f.waiting.add(codex.id);
-  f.ports.rulesHold=()=>({code:'waiting_rules',automatic:true});
   f.ports.sourcePermission=()=> 'prompting';
   const formation=new RoomFormation(store,f.ports),plan=await formation.prepare(actor);
   assert.equal(plan.reason_code,undefined);
+  legacyFormationWait(t,formation);
   assert.equal((await formation.submit(actor,plan)).status,'queued');
   assert.equal(formation.inspect({...actor,formationCapability:1},plan.plan_id).status,'pending','旧客户端继续收到可识别的计划');
   assert.equal(f.reservations.length,0);
@@ -426,10 +423,8 @@ test('已授权的自动扩员跨重启和表单到期继续，原配对升级�
   const resumed=new RoomFormation(store,{...f.ports,reserve:()=>{}});
   t.mock.timers.tick(1_201_000);store.selections.maintain();
   assert.equal(resumed.inspect(actor,plan.plan_id).status,'queued');
-  await resumed.advance(()=>true);
   assert.equal(store.rooms.members(pair.id).length,2);
   store.rooms.adoptPair(pair.id,pair.revision);
-  f.waiting.delete(codex.id);
   await resumed.advance(()=>true);await resumed.advance(()=>true);
   const result=await resumed.submit(actor,plan);
   assert.equal(result.status,'committed');
@@ -441,7 +436,7 @@ test('已授权的自动扩员跨重启和表单到期继续，原配对升级�
 test('队列保持原生选择和原草稿，取消与后台提交相撞时只应用一次授权',async t=>{
   const f=fixture(t),actor={...f.actor('queued-draft'),formationCapability:2 as const};
   const first=f.register('codex','first-candidate'),second=f.register('codex','second-candidate');
-  f.waiting.add(first.id);f.ports.rulesHold=()=>({code:'waiting_rules',automatic:true});
+  legacyFormationWait(t,f.formation);
   const plan=await f.formation.prepare(actor,{draft:{message:'原消息'}}),form=await f.formation.claim(actor,plan,f.proof);
   const slot=f.slots(plan).codex!,original=slot.candidates.find(item=>item.facts.name===first.name)!;
   const choice={...form,selections:{codex:original.key}};
@@ -450,7 +445,6 @@ test('队列保持原生选择和原草稿，取消与后台提交相撞时只�
   assert.equal(queued.status,'queued');
   assert.deepEqual(await f.formation.submit(actor,plan,choice,{}),queued);
   const manage=await f.formation.claim(actor,plan,f.proof);
-  f.waiting.delete(first.id);
   let atRoster!:()=>void,allowRoster!:()=>void;
   const reached=new Promise<void>(resolve=>{atRoster=resolve;}),apply=new Promise<void>(resolve=>{allowRoster=resolve;});
   const change=f.ports.withRosterChange;
@@ -471,7 +465,9 @@ test('队列保持原生选择和原草稿，取消与后台提交相撞时只�
 test('状态起点从组队排队算起，重复提交和等待期间保持',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000});
   const f=fixture(t),actor={...f.actor('formation-since'),formationCapability:2 as const};
-  f.waiting.add(f.self.id);f.ports.rulesHold=()=>({code:'waiting_rules',automatic:true});
+  const other=f.register('codex','待结算');
+  const pair=f.store.pair(f.self.id,other.id),message=f.store.accept(pair,f.self,'未结算原稿','pending');
+  assert.ok(f.store.claim(message.id));
   const plan=await f.formation.prepare(actor);
   t.mock.timers.tick(60_000);
   assert.equal((await f.formation.submit(actor,plan)).status,'queued');
@@ -482,20 +478,16 @@ test('状态起点从组队排队算起，重复提交和等待期间保持',asy
   assert.equal(f.formation.status(f.self)?.since,61_000);
 });
 
-test('真正不可自动解决的规则缺口立即返回原因，已确认计划的条件改变也会停止',async t=>{
+test('规则缺口不阻止旧方案继续，宿主停用时保留已确认的原草稿',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000});
   const f=fixture(t),actor={...f.actor('queued-blocked'),formationCapability:2 as const};
-  f.waiting.add(f.self.id);f.ports.rulesHold=()=>({code:'rules_carrier_unsupported'});
+  legacyFormationWait(t,f.formation);
   const plan=await f.formation.prepare(actor,{draft:{message:'仍待处理的原草稿'}});
-  assert.equal(plan.reason_code,'rules_carrier_unsupported');
-  await assert.rejects(f.formation.submit(actor,plan),{code:'rules_carrier_unsupported'});
-  f.ports.rulesHold=()=>({code:'waiting_rules',automatic:true});
-  const refreshed=await f.formation.refresh(actor,plan);
-  assert.equal((await f.formation.submit(actor,refreshed)).status,'queued');
-  f.ports.rulesHold=()=>({code:'rules_carrier_unsupported'});
+  assert.equal((await f.formation.submit(actor,plan)).status,'queued');
+  f.hostPolicies.find(policy=>policy.host==='codex')!.enabled=false;
   await f.formation.advance(()=>true);
   const blocked=f.formation.inspect(actor,plan.plan_id);
-  assert.equal(blocked.status,'blocked');assert.equal(blocked.reason_code,'rules_carrier_unsupported');
+  assert.equal(blocked.status,'blocked');assert.equal(blocked.reason_code,'host_disabled');
   t.mock.timers.tick(1_207_000);f.store.selections.maintain();
   assert.deepEqual(f.formation.waiting(actor),{plan:blocked,pending_plan:true,pending_draft:true});
   await assert.rejects(f.formation.prepare({...actor,callId:'later'},{draft:{message:'后来消息'}}),{code:'formation_pending'});
@@ -513,13 +505,12 @@ for(const draft of [false,true])test(`原生清空对话后${draft?'原草稿授
   const room=f.store.rooms.create([peer.id,retained.id]);
   const binding=f.store.bindings.current(peer.id)!;
   const actor={...f.actor('before-clear',peer),formationCapability:2 as const,binding:{key:binding.key,epoch:binding.epoch}};
-  f.waiting.add(retained.id);f.ports.rulesHold=()=>({code:'waiting_rules',automatic:true});
+  legacyFormationWait(t,f.formation);
   f.ports.sourcePermission=peer=>sourcePermission(f.store,peer);
   f.ports.reserve=activation=>reserveFormationActivation(f.store,activation);
   const plan=await f.formation.prepare(actor,draft?{draft:{message:'只属于旧对话'}}:{});
   assert.equal((await f.formation.submit(actor,plan)).status,'queued');
   assert.equal(f.store.endContext(actor,'reset'),true);
-  f.waiting.delete(retained.id);
   await f.formation.advance(()=>true);
   assert.equal(f.formation.status(peer)?.status,'queued');
   const cleared=register('after-clear');assert.equal(cleared.id,peer.id);
@@ -538,11 +529,11 @@ for(const draft of [false,true])test(`原生清空对话后${draft?'原草稿授
 
 test('管理表单打开时自动提交，放回、取消和重新选择都返回原回执',async t=>{
   const f=fixture(t),actor={...f.actor('manage-race'),formationCapability:2 as const};
-  f.waiting.add(f.self.id);f.ports.rulesHold=()=>({code:'waiting_rules',automatic:true});
+  legacyFormationWait(t,f.formation);
   const plan=await f.formation.prepare(actor);
   assert.equal((await f.formation.submit(actor,plan)).status,'queued');
   const manage=await f.formation.claim(actor,plan,f.proof);
-  f.waiting.delete(f.self.id);await f.formation.advance(()=>true);
+  await f.formation.advance(()=>true);
   const committed=f.formation.inspect(actor,plan.plan_id);
   assert.equal(committed.status,'committed');assert.equal(f.reservations.length,1);
   assert.deepEqual(await f.formation.release(actor,manage),committed);
@@ -554,10 +545,9 @@ for(const expired of [false,true])test(`补处理旧版规则等待不会替用�
   t.mock.timers.enable({apis:['Date'],now:1000});
   const f=fixture(t),actor={...f.actor('old-carrier'),formationCapability:2 as const};
   if(!expired)f.register('codex','待人工选择');
-  f.waiting.add(f.self.id);f.ports.rulesHold=()=>({code:'rules_session_unverified'});
+  legacyFormationWait(t,f.formation,true);
   const plan=await f.formation.prepare(actor);
   if(expired)t.mock.timers.tick(601000);
-  f.ports.rulesHold=()=>({code:'waiting_rules',automatic:true});
   await f.formation.advance(()=>true);
   assert.equal(f.formation.inspect(actor,plan.plan_id).status,expired?'expired':'pending');
   assert.equal(f.store.rooms.list().length,0);
@@ -565,25 +555,23 @@ for(const expired of [false,true])test(`补处理旧版规则等待不会替用�
 
 for(const deferred of [false,true])test(`旧自动方案缺少权限快照时沿用保守限制：${deferred}`,async t=>{
   const f=fixture(t),actor={...f.actor('old-permission'),formationCapability:2 as const};
-  f.waiting.add(f.self.id);f.ports.rulesHold=()=>({code:'rules_session_unverified'});
+  legacyFormationWait(t,f.formation,true);
   f.ports.sourcePermission=()=> 'prompting';
   const plan=await f.formation.prepare(actor);
   f.ports.sourcePermission=()=> 'bypass';
-  f.ports.rulesHold=()=>({code:'waiting_rules',automatic:true});
-  if(!deferred)f.waiting.clear();
+  if(deferred)legacyFormationWait(t,f.formation);
   await f.formation.advance(()=>true);
   assert.equal(f.formation.inspect(actor,plan.plan_id).status,deferred?'queued':'committed');
-  f.waiting.clear();await f.formation.advance(()=>true);
+  await f.formation.advance(()=>true);
   assert.equal(f.reservations[0]?.find(activation=>activation.peer.host==='codex')?.sourcePermission,'unknown');
 });
 
 for(const deferred of [false,true])test(`旧自动方案在等名单锁时过期，不再组队或排队：${deferred}`,async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000});
   const f=fixture(t),actor={...f.actor('old-deadline'),formationCapability:2 as const};
-  f.waiting.add(f.self.id);f.ports.rulesHold=()=>({code:'rules_session_unverified'});
+  legacyFormationWait(t,f.formation,true);
   const plan=await f.formation.prepare(actor);
-  f.ports.rulesHold=()=>({code:'waiting_rules',automatic:true});
-  if(!deferred)f.waiting.clear();
+  if(deferred)legacyFormationWait(t,f.formation);
   let entered!:()=>void,unlock!:()=>void;
   const locking=new Promise<void>(resolve=>{entered=resolve;}),gate=new Promise<void>(resolve=>{unlock=resolve;});
   f.ports.withRosterChange=async(_ids,work)=>{entered();await gate;return work();};
@@ -651,12 +639,11 @@ test('历史 Gemini 候选只接续经核验的同一原生会话和成员归属
   assert.notEqual(restored?.member.id,oldMembership.id);
 });
 
-test('已有房间只有在全体现有成员采用新规则之后才能扩容',async t=>{
+test('已有成员未采用新规则仍可扩容，成员和宿主开关继续生效',async t=>{
   const f=fixture(t),other=f.register('codex','current-room'),room=f.store.rooms.create([f.self.id,other.id]),actor=f.actor('growth');
   f.waiting.add(other.id);
   const plan=await f.formation.prepare(actor,{mode:'grow'});
-  assert.equal(plan.reason_code,'waiting_rules');
-  await assert.rejects(f.formation.commitAutomatic(actor,plan),{code:'waiting_rules'});
+  assert.equal(plan.reason_code,undefined);
   assert.equal(f.store.rooms.members(room.id).length,2);
   const otherPolicy=f.hostPolicies.find(value=>value.host===other.host)!;
   otherPolicy.enabled=false;
@@ -669,7 +656,6 @@ test('已有房间只有在全体现有成员采用新规则之后才能扩容',
   assert.equal(disabled.reason_code,'member_disabled');
   await assert.rejects(f.formation.commitAutomatic(actor,disabled),{code:'member_disabled'});
   f.store.updatePeer(other.id,{enabled:true});
-  f.waiting.clear();
   const refreshed=await f.formation.refresh(actor,disabled);
   const receipt=await f.formation.commitAutomatic(actor,refreshed);
   assert.equal(receipt.room_id,room.id);assert.equal(f.store.rooms.members(room.id).length,3);

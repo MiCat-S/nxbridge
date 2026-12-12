@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {appendFileSync,readFileSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test,{type TestContext} from 'node:test';
@@ -498,7 +500,11 @@ test('独立 App Server 只凭已核验的原生身份使用规则载体，首�
   await observe({...input,transcript_path:path.join(home,'other',session_id+'.jsonl')});
   assert.equal(f.store.endpoint(peer.id)?.native,undefined);
 
-  const old={pid:process.pid,procStart:'old-generation'},endpoint=f.store.endpoint(peer.id)!;
+
+  const previous=spawn(process.execPath,['-e','process.stdin.resume()'],{windowsHide:true});
+  const exited=once(previous,'exit'),prior=await processIdentity(previous.pid!).finally(()=>previous.stdin.end());
+  await exited;
+  const old={pid:prior.pid,procStart:prior.startedAt},endpoint=f.store.endpoint(peer.id)!;
   f.store.saveEndpoint({...endpoint,native:old,bridge:old});
   f.store.deactivate(peer.id);
   assert.equal(f.store.register(registrationInput).id,peer.id);
@@ -580,7 +586,7 @@ test('ACP 只确认实际发送的规则快照，途中模型变化和旧代次�
   assert.deepEqual(rules.prepareAgy({...route,membershipId:f.store.rooms.membership(room.id,g.id)!.id}),unknown);
 });
 
-test('N2 升级须两端采用同版规则且没有运行中旧预约，保留成员、消息和回复编号',t=>{
+test('N2 升级不等待规则回执，仍须结算运行中旧预约，保留成员、消息和回复编号',t=>{
   const f=setup(t),before=f.store.rooms.members(f.pair.id);
   const message=f.store.rooms.accept({roomId:f.pair.id,expectedRevision:f.store.rooms.room(f.pair.id)!.revision,senderId:f.c.id,
     callId:'before-adoption',body:'升级前的原文',addressees:[{peerId:f.x.id,replyRequired:true}]}).message;
@@ -617,15 +623,16 @@ for(const state of ['sending','runtimeQueued','held','unknown'] as const)test(`�
   assert.equal(f.store.rooms.deliveryFor(original.id,f.x.id)?.state,'contextObserved');
 });
 
-test('仅有旧房间能力或旧规则版本不能启用中立执行路径',t=>{
+test('升级必须确认房间能力，无须两端规则版本一致',t=>{
   const f=setup(t),endpoint=f.store.endpoint(f.c.id)!;
   confirmFull(f);
   const admission=new RoomEngineAdmission(f.store,f.rules,()=>true);
-  f.store.saveEndpoint({...endpoint,neutralRulesCapability:undefined});
-  assert.deepEqual(admission.poll(),[]);
-  f.store.saveEndpoint({...endpoint,neutralRulesRevision:'older-client'});
+  f.store.saveEndpoint({...endpoint,roomCapability:undefined});
   assert.deepEqual(admission.poll(),[]);
   assert.equal(f.store.pairFor(f.x.id)?.id,f.pair.id);
+  f.store.saveEndpoint({...endpoint,neutralRulesCapability:undefined,neutralRulesRevision:'older-client'});
+  assert.equal(f.rules.adopted(f.c),false);
+  assert.equal(admission.poll()[0]?.id,f.pair.id);
 });
 
 test('协调器在旧执行路径空闲后自动采用中立双人引擎，无需重建成员',async t=>{

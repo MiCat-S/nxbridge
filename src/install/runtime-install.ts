@@ -9,7 +9,7 @@ import path from 'node:path';
 import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {CLI_PATH,PACKAGE_ROOT} from '../shared/package-location.js';
 import { cacheBelongsTo, inside, managedMarker, matchesManagedMarker } from './installation.js';
-import { liveProcess, processIdentity,processArguments,probeProcesses,type ProcessIdentity } from '../process/process.js';
+import { generationFormat,compareGeneration, processIdentity,processArguments,probeProcesses,type ProcessIdentity } from '../process/process.js';
 import {ownedProcesses,ownedRecordPredatesBoot,currentLinuxBootId} from '../process/owned-processes.js';
 import type {BrokerOwnerRecord} from '../ipc/broker-owner.js';
 import {BridgeError} from '../shared/errors.js';
@@ -26,7 +26,7 @@ export interface RuntimeManifest {owner:typeof OWNER;buildId:string;version:stri
 export interface RuntimeCandidate extends RuntimeReference {manifest:RuntimeManifest;reused:boolean;source:string}
 export interface RuntimePointer extends RuntimeReference {owner:string;node:string;home:string;source?:string;previous?:RuntimeReference}
 export interface RuntimeProcess {
-  owner:string;pid:number;generation:string;entry:string;buildId?:string;
+  owner:string;pid:number;generation:string;generationFormat?:ProcessIdentity['generationFormat'];entry:string;buildId?:string;
   role?:'broker'|'claude-worker';lockAware?:1;
 }
 export interface InstallReceipt {owner:string;buildId:string;roots:{directory:string;files:Record<string,string>}[]}
@@ -78,9 +78,11 @@ export function activeRuntime(home:string):RuntimePointer|undefined{
   try{const value=readJson<RuntimePointer>(path.join(home,'bin','runtime.json'));return matchesManagedMarker(value.owner,home)?value:undefined;}catch{return;}
 }
 
-export function pendingBrokerRuntime(home:string,buildId:string):{entry:string;manifest:RuntimeManifest}|undefined{
+export function pendingBrokerRuntime(home:string,buildId:string|undefined):{entry:string;manifest:RuntimeManifest}|undefined{
+  if(typeof buildId!=='string'||!buildId)return;
   const current=activeRuntime(home);
-  if(!current||current.buildId!==buildId||!ownsRuntime(home,current.directory))return;
+  if(!current||current.buildId!==buildId||typeof current.directory!=='string'||!current.directory||
+    typeof current.entry!=='string'||!current.entry||!ownsRuntime(home,current.directory))return;
   const entry=path.join(current.directory,'nxbridge.mjs'),manifest=runtimeManifest(current.directory);
   if(manifest?.buildId!==buildId||!manifest.files['nxbridge.mjs']||!sameDirectory(current.entry,entry)||
     !lstatSync(entry,{throwIfNoEntry:false})?.isFile())return;
@@ -126,6 +128,13 @@ export function verifyPublish(root:string,contents?:Map<string,Buffer>):RuntimeM
   if(!manifest)throw new BridgeError('publish_missing','没有找到构建好的 publish 目录。请在工程目录里先运行 npm run build:publish，或用 --from 指定一个 publish 目录。');
   if(!/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(manifest.version))throw new BridgeError('publish_invalid','发布版本号无效。');
   const files=fileHashes(root,['publish.json','.nxbridge-runtime.json'],contents);
+
+  for(const relative of Object.keys(files)){
+    const name=path.posix.basename(relative);
+    if((name==='.DS_Store'||name==='Thumbs.db')&&!Object.hasOwn(manifest.files,relative)){
+      delete files[relative];contents?.delete(relative);
+    }
+  }
   const drift=()=>new BridgeError('runtime_drift','发布目录与构建清单不一致，未切换当前版本。');
   const entries=Object.entries(files);
   if(entries.length!==Object.keys(manifest.files).length||entries.some(([name,hash])=>!Object.hasOwn(manifest.files,name)||manifest.files[name]!==hash))throw drift();
@@ -180,7 +189,7 @@ export function pointerDetails(home:string,candidate:RuntimeCandidate):Record<st
 }
 export async function registerRuntimeProcess(home:string,options?:{role:'broker';lockAware:true}|{role:'claude-worker'}):Promise<{file:string;record:RuntimeProcess}>{
   const generation=(await processIdentity(process.pid)).startedAt,buildId=runtimeManifest()?.buildId;
-  const record:RuntimeProcess={owner:managedMarker(home),pid:process.pid,generation,entry:CLI_PATH,
+  const record:RuntimeProcess={owner:managedMarker(home),pid:process.pid,generation,generationFormat,entry:CLI_PATH,
     ...(buildId?{buildId}:{}),...(options?{role:options.role}:{}),...(options?.role==='broker'?{lockAware:1}:{})};
   const file=runtimeProcessFile(home,process.pid,generation);atomicJson(file,record);return{file,record};
 }
@@ -210,13 +219,13 @@ export function runtimeProcessRecords(home:string):{records:{file:string;record:
 
 
 export async function requireNoOtherBroker(home:string,self?:Pick<ProcessIdentity,'pid'|'startedAt'>,previous?:BrokerOwnerRecord):Promise<void>{
-  const snapshot=ownedProcesses(home),identities=new Map<string,{pid:number;procStart:string}>();
+  const snapshot=ownedProcesses(home),identities=new Map<string,{pid:number;procStart:string;generationFormat?:ProcessIdentity['generationFormat']}>();
   if(snapshot.notes.length)throw new BridgeError('broker_legacy_unverified','协调器归属记录无法核验；未启动第二个协调器。请运行 nxbridge repair 查看状态。');
-  const add=(pid:number,startedAt:string)=>{
+  const add=(pid:number,startedAt:string,format?:ProcessIdentity['generationFormat'])=>{
     if(previous?.state==='released'&&previous.pid===pid&&previous.startedAt===startedAt)return;
-    if(self?.pid!==pid||self.startedAt!==startedAt)identities.set(pid+':'+startedAt,{pid,procStart:startedAt});
+    if(self?.pid!==pid||self.startedAt!==startedAt)identities.set(pid+':'+startedAt,{pid,procStart:startedAt,generationFormat:format??identities.get(pid+':'+startedAt)?.generationFormat});
   };
-  for(const record of snapshot.records)if(record.role==='broker'&&!ownedRecordPredatesBoot(record))add(record.identity.pid,record.identity.startedAt);
+  for(const record of snapshot.records)if(record.role==='broker'&&!ownedRecordPredatesBoot(record))add(record.identity.pid,record.identity.startedAt,record.identity.generationFormat);
   const runtime=runtimeProcessRecords(home);
   if(runtime.notes.length){
     const joined=runtime.notes.join('；');
@@ -229,12 +238,14 @@ export async function requireNoOtherBroker(home:string,self?:Pick<ProcessIdentit
       if(known&&known.role!=='broker')continue;
       if(!known)try{
         const identity=await processIdentity(row.pid);
-        if(identity.startedAt!==row.generation)continue;
+        const state=compareGeneration(row.generation,row.generationFormat,{generation:identity.startedAt});
+        if(state==='dead')continue;
+        if(state==='unknown'){add(row.pid,row.generation,row.generationFormat);continue;}
         const args=await processArguments(identity,1500),entry=args.findIndex(arg=>sameDirectory(arg,row.entry));
         if(entry>=0&&args[entry+1]==='claude-worker')continue;
       }catch(error){if((error as {code?:string}).code==='process_missing')continue;}
     }
-    add(row.pid,row.generation);
+    add(row.pid,row.generation,row.generationFormat);
   }
   if(previous&&previous.state!=='released'&&!(previous.bootId&&currentLinuxBootId()&&previous.bootId!==currentLinuxBootId()))add(previous.pid,previous.startedAt);
   const candidates=[...identities.values()],states=await probeProcesses(candidates,1500);
@@ -247,11 +258,17 @@ export async function pruneRuntimes(home:string,removeAll=false):Promise<{remove
   if(!existsSync(root))return{removed,protected:[],notes};
   const realRoot=realpathSync.native(root);
   const directories=readdirSync(root,{withFileTypes:true}).filter(item=>item.isDirectory()&&!item.name.startsWith('.')).map(item=>path.join(root,item.name));
+  const records:{file:string;record:RuntimeProcess}[]=[];
   if(existsSync(run))for(const name of readdirSync(run).filter(name=>/^runtime-.*\.json$/.test(name))){
     const file=path.join(run,name);let record:RuntimeProcess;try{record=readJson(file);}catch{continue;}
     if(!matchesManagedMarker(record.owner,home))continue;
-    let alive=liveProcess(record.pid);
-    if(alive)try{alive=(await processIdentity(record.pid)).startedAt===record.generation;}catch{notes.push(`无法核验进程 ${record.pid} 的运行时引用，暂时保留。`);}
+    records.push({file,record});
+  }
+  const states=await probeProcesses(records.map(({record})=>({pid:record.pid,procStart:record.generation,generationFormat:record.generationFormat})));
+  for(const [index,{file,record}] of records.entries()){
+    const state=states[index];
+    const alive=state!=='dead';
+    if(state==='unknown'){notes.push(`无法核验进程 ${record.pid} 的运行时引用，暂时保留。`);}
     if(!alive){try{unlinkSync(file);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}continue;}
 
 

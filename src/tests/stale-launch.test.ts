@@ -77,15 +77,15 @@ test('原启动证明的 home 消失时拒绝恢复，不通过显式程序创�
   assert.throws(()=>selectHostLaunch('claude',DEFAULT_CONFIG,{...options,configHome:home,record:record(foreign,process.execPath)}),{code:'launch_profile_missing'});
 });
 
-test('多 hash 证明按实际环境与全部映像复用，仅固定 home 仍核验，显式程序可直接选择',async t=>{
+test('多 hash 目录保留原程序时仅探测原入口，按环境和目录变化更新证明，仅固定 home 仍核验，显式程序可直接选择',async t=>{
   const home=temporary(t),first=desktop(home,'2.1.325','aaaa'),second=desktop(home,'2.1.325','bbbb');saveUserProfile(home,record(home,first));
   const options={home,cwd:home,baseline:{PATH:''},current:{}},choose=()=>selectHostLaunch('claude',DEFAULT_CONFIG,options);let probes=0;
-  const probe=async()=>{probes++;return'2.1.325 (Claude Code)';};
-  await Promise.all([verifyLaunchImages(choose(),probe),verifyLaunchImages(choose(),probe)]);assert.equal(probes,2);
+  const probe=async(image:string)=>{assert.equal(image,first);probes++;return'2.1.325 (Claude Code)';};
+  await Promise.all([verifyLaunchImages(choose(),probe),verifyLaunchImages(choose(),probe)]);assert.equal(probes,1);
   const peer={host:'claude' as const,sessionId:first,cwd:home},before=launchInputFingerprint(home,DEFAULT_CONFIG,peer,home,{executable:first});
   writeFileSync(second,Buffer.concat([readFileSync(second),Buffer.from('更新')]),{mode:0o755});
-  assert.notEqual(launchInputFingerprint(home,DEFAULT_CONFIG,peer,home,{executable:first}),before);await verifyLaunchImages(choose(),probe);assert.equal(probes,4);
-  const changed=choose();changed.env={...changed.env,LANG:'新的语言'};await verifyLaunchImages(changed,probe);assert.equal(probes,6);
-  const homeOnly=selectHostLaunch('claude',{...DEFAULT_CONFIG,claudeHome:home},{...options,executable:first,configHome:home});homeOnly.env={...homeOnly.env,LANG:'仅固定 home'};await verifyLaunchImages(homeOnly,probe);assert.equal(probes,8);
+  assert.notEqual(launchInputFingerprint(home,DEFAULT_CONFIG,peer,home,{executable:first}),before);await verifyLaunchImages(choose(),probe);assert.equal(probes,2);
+  const changed=choose();changed.env={...changed.env,LANG:'新的语言'};await verifyLaunchImages(changed,probe);assert.equal(probes,3);
+  const homeOnly=selectHostLaunch('claude',{...DEFAULT_CONFIG,claudeHome:home},{...options,executable:first,configHome:home});homeOnly.env={...homeOnly.env,LANG:'仅固定 home'};await verifyLaunchImages(homeOnly,probe);assert.equal(probes,4);
   const pinned=selectHostLaunch('claude',{...DEFAULT_CONFIG,claudeBinary:first,claudeHome:home},options);await verifyLaunchImages(pinned,async()=>{throw Error('显式入口不需要比较其他 hash');});assert.equal(pinned.executable.command,first);
 });

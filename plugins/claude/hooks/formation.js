@@ -100,7 +100,7 @@ export function formationQuestions(plan,now=Date.now()){
     for(const option of options){const count=(labels.get(option.label)??0)+1;labels.set(option.label,count);if(count>1)option.label+=` #${count}`;}
 
     const nth=(perHost.get(slot.host)??0)+1;perHost.set(slot.host,nth);
-    const question=`这个房间里的${nth>1?`第 ${nth} 个`:''} ${host} 用哪个？`+(existing.length>shown.length?`共有 ${existing.length} 个可选，下面列出最近活动的 ${shown.length} 个；要用别的，直接输入它的名字。`:'');
+    const question=`这个房间里的${nth>1?`第 ${nth} 个`:''} ${host} 用哪个？`+(existing.length>shown.length?`共有 ${existing.length} 个可选，下面列出最近活动的 ${shown.length} 个；要用别的，直接输入它的名字。`:'')+(slot.status_text?.zh?'\n'+slot.status_text.zh:'');
     return{slot_id:slot.slot_id,header:host.slice(0,12),question,options,existing};
   });
 }
@@ -115,7 +115,7 @@ export function resolveAnswer(question,answer){
 
 export function blockedSlots(plan){
   return plan.slots.filter(slot=>slot.mode==='unavailable'||slot.mode==='choose'&&!slot.candidates.length||!['self','choose','auto_create','unavailable'].includes(slot.mode))
-    .map(slot=>({slot_id:slot.slot_id,host:slot.host,reason_code:slot.reason_code??(slot.mode==='choose'?'no_candidates':slot.mode)}));
+    .map(slot=>({slot_id:slot.slot_id,host:slot.host,...(slot.status_text?{status_text:slot.status_text}:{}),reason_code:slot.reason_code??(slot.mode==='choose'?'no_candidates':slot.mode)}));
 }
 const nativeQuestion=({header,question,options})=>({header,question,options:options.map(({label,description})=>({label,description})),multiSelect:false});
 
@@ -326,7 +326,7 @@ export function receiptModel(receipt,{draft=false,pending=false}={}){
 export const currentText=outcome=>'已在房间里：'+outcome.members.map(member=>memberText(member,{activation:false})).join('、')+'。';
 
 export const currentModel=outcome=>`already in room ${outcome.room_id}: `+outcome.members.map(member=>`${member.name} (${hostModel(member.host)})`).join(', ');
-const blockedText=slots=>slots.map(slot=>`${hostLabel(slot.host)} 暂时加不进来（${slotReason(slot.reason_code,slot.host)}）`).join('；');
+const blockedText=slots=>slots.map(slot=>`${hostLabel(slot.host)} 暂时加不进来（${slot.status_text?.zh??slotReason(slot.reason_code,slot.host)}）`).join('；');
 
 export function formationText(outcome,{draft=false,pending=false}={}){
   if(outcome.plan)return formationPlanText(outcome.plan)+(pending?'这次的新消息没有发出或排队。':'');

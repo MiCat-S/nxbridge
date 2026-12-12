@@ -14,6 +14,7 @@ import {imageReadGrant, isImageAdmissionRejection, type ImageReceiverEvidence} f
 import {renderImages} from '../media/render.js';
 import {ImageSnapshots} from '../media/snapshots.js';
 import type {ImageAsset, ImageOrigin} from '../shared/room-model.js';
+import {BridgeError} from '../shared/errors.js';
 import {Store} from '../storage/store.js';
 import {registration} from './support/registration.js';
 import {temporary} from './support/temporary.js';
@@ -68,6 +69,35 @@ test('PNG/JPEG 完整验证，WebP/GIF 保留原始格式及尺寸', async () =>
   await assert.rejects(inspectCapturedImage(webp.subarray(0,-1)),{code:'image_invalid'});
   const gifAnimation = Buffer.concat([gif.subarray(0,-1),gif.subarray(19)]);
   assert.deepEqual(await inspectCapturedImage(gifAnimation),{mimeType:'image/gif',width:1,height:1});
+});
+
+test('自定义线路首次只交付引用，确认后方能发图，拒绝同时撤销其他会话可复用的证据',async t=>{
+  const home=temporary(t),store=new Store(':memory:');
+  t.after(()=>store.close());
+  const peer=store.register(registration('claude','custom')),endpoint=store.endpoint(peer.id)!;
+  const state={sessionId:peer.sessionId!,model:'custom-vision',providerMode:'anthropic' as const,baseUrl:'https://gateway.test'};
+  const evidence=claudeImageEvidence(peer,endpoint,'claude-mod',state,true)!;
+  let calls=0;
+  const make=()=>new RoomImages(home,store,{receiverEvidence:()=>({...evidence,probe:async()=>{calls++;return true;}})});
+  const media=make();
+  const capture=await media.captureClaude(peer,{host:'claude',sessionId:peer.sessionId!,turnId:'turn',callId:'capture'},
+    {phase:'capture',images:[{sourceImageId:'paste',label:'截图',mediaType:'image/png',data:png().toString('base64')}]});
+  if(capture.status!=='captured')throw Error('采集未完成');
+  const asset=store.media.get(capture.images[0]!.id)!;
+  const fail=(code:string)=>new RoomImages(home,store,{receiverEvidence:()=>{throw new BridgeError(code,'读取失败');}});
+  assert.deepEqual((await fail('timeout').render(peer,endpoint,'claude-mod','正文',[asset])).remainingRefs,[asset.id]);
+  await assert.rejects(fail('member_disabled').render(peer,endpoint,'claude-mod','正文',[asset]),{code:'member_disabled'});
+  await media.render(peer,endpoint,'claude-mod','正文',[]);
+  await media.render(peer,endpoint,'claude-mod','正文',[{...asset,mimeType:'image/gif'}]);
+  assert.equal(calls,0);
+  assert.deepEqual((await media.render(peer,endpoint,'claude-mod','正文',[asset])).remainingRefs,[asset.id]);
+  await new Promise(resolve=>setImmediate(resolve));
+  const granted=await make().render(peer,endpoint,'claude-mod','正文',[asset]);
+  assert.deepEqual(granted.renderedRefs,[asset.id]);
+  assert.ok(media.recordNativeRejection(peer,granted.scopeRevision!,{status:415}));
+  evidence.routeGeneration='new-generation';
+  assert.deepEqual((await make().render(peer,endpoint,'claude-mod','正文',[asset])).remainingRefs,[asset.id]);
+  assert.equal(calls,1);
 });
 
 test('原生采集快照保留原字节、同源复用、权限及引用保留', async t => {
@@ -440,6 +470,9 @@ test('实际模型线路和渲染代次改变时停发像素；仅图片拒绝�
   store.rooms.create([peer.id, other.id]);
   const endpoint = store.endpoint(peer.id)!;
   const state = {sessionId:peer.sessionId!, model:'claude-opus-4-6', providerMode:'anthropic' as const, baseUrl:null};
+  const modern={...state,model:'claude-opus-5-5'};
+  assert.equal(imageReadGrant(claudeImageEvidence(peer,endpoint,'claude-mod',modern,true)).mode,'pixels');
+  assert.equal(imageReadGrant(claudeImageEvidence(peer,endpoint,'claude-mod',{...modern,inputModalities:['text']},true)).mode,'reference');
   let current = state, reads = 0, switched = false;
   const make = () => new RoomImages(home,store,{receiverEvidence:(peer, endpoint, format) => {
     if (++reads === 2 && switched) current = {...state, model:'not-in-catalog'};
@@ -468,10 +501,10 @@ test('实际模型线路和渲染代次改变时停发像素；仅图片拒绝�
   assert.equal(resumed.rejectExposed(peer,endpoint,'native-turn',{status:415}),true);
   assert.equal(resumed.status(peer).rejected_scopes.length,1);
   assert.deepEqual((await resumed.render(peer,endpoint,'claude-mod','正文',assets)).remainingRefs,[id]);
-  assert.equal(await resumed.wakePaused(peer,endpoint,'mcp'),true);
+  assert.deepEqual((await resumed.render(peer,endpoint,'mcp','正文',assets)).remainingRefs,[id]);
   current = {...state,model:'claude-sonnet-4-6'};
   assert.deepEqual((await resumed.render(peer,endpoint,'claude-mod','正文',assets)).renderedRefs,[id]);
-  assert.equal(await resumed.wakePaused(peer,endpoint,'mcp'),false);
+  assert.deepEqual((await resumed.render(peer,endpoint,'mcp','正文',assets)).renderedRefs,[id]);
   const newEndpoint={...endpoint,epoch:'new-generation'};
   store.deactivate(peer.id,endpoint.epoch);
   store.saveEndpoint(newEndpoint);
@@ -482,6 +515,14 @@ test('实际模型线路和渲染代次改变时停发像素；仅图片拒绝�
   const codex = store.endpoint(other.id)!;
   const activeCodex = {sessionId:other.sessionId!, model:'gpt-6.2-sol', providerId:'openai', cliVersion:'0.170.0', config:{}};
   assert.equal(imageReadGrant(await codexImageEvidence(other,codex,'codex-function',activeCodex,true)).mode,'pixels');
+  const future = {...activeCodex,cliVersion:'0.180.1',configHome:home};
+  assert.equal(imageReadGrant(await codexImageEvidence(other,codex,'mcp',future,true)).mode,'pixels');
+  await writeFile(path.join(home,'models_cache.json'),JSON.stringify({models:[
+    {slug:'future-model',input_modalities:['text','image','audio']},
+    {slug:activeCodex.model,input_modalities:['text']},
+  ]}),'utf8');
+  assert.equal(imageReadGrant(await codexImageEvidence(other,codex,'mcp',future,true)).mode,'reference');
+  assert.equal(imageReadGrant(await codexImageEvidence(other,codex,'mcp',{...future,model:'future-model'},true)).mode,'pixels');
   const gateway = await codexImageEvidence(other,codex,'codex-function',{
     ...activeCodex, providerId:'gateway', inputModalities:['text','image'], config:{model_providers:{gateway:{base_url:'https://gateway.test/v1'}}},
   },true);
@@ -497,6 +538,8 @@ test('实际模型线路和渲染代次改变时停发像素；仅图片拒绝�
   assert.equal(imageReadGrant(agyImageEvidence(agy,agyEndpoint,'agy-acp',{...native,inputModalities:['text']},true)).mode,'reference');
   assert.equal(imageReadGrant(agyImageEvidence(agy,agyEndpoint,'agy-acp',{...native,sessionId:'former'},true)).mode,'reference');
   const customAgy=agyImageEvidence(agy,agyEndpoint,'agy-acp',{...native,configuredBaseUrl:'https://gateway.test/v1'},true);
+  assert.equal(imageReadGrant(agyImageEvidence(agy,agyEndpoint,'agy-acp',{...native,
+    configuredBaseUrl:'https://gateway.test/v1',inputModalities:['text','image']},true)).mode,'pixels');
   assert.ok(customAgy);
   assert.deepEqual(imageReadGrant(customAgy),refGrant);
   assert.equal(imageReadGrant(customAgy,{userOptIn:{providerScope:customAgy.provider.scope,model:native.model}}).mode,'pixels');

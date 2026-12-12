@@ -14,7 +14,7 @@ import type {
   AgyStopReason, AgyTranscriptRoot, AgyTurnProgress, AgyAcpHostIdentity,
 } from './contracts.js';
 import {pinAgyTranscriptRoot,refreshPinnedTranscriptRoot} from './hook-bundle.js';
-import {capabilitiesOf, contextUsage, decisionResult, modelProgress, offersCompact, permissionOptions, profileOptions, sessionProfileOptions, stopReasonOf, toolActivity,
+import {activeModelInput, capabilitiesOf, configOptionsOf, contextUsage, decisionResult, knownSessionProfileOptions, modelProgress, offersCompact, permissionOptions, profileOptions, profileOptionsShape, sessionProfileOptions, stopReasonOf, toolActivity,
   type AgyContextUsage, type AgyOption} from './protocol.js';
 import {AGY_CONTEXT_TARGET, agyContextAllowsCompaction, agyContextPreferences} from './context-policy.js';
 import {AgyRuntimeRecords, decodeTranscriptRoot, encodeTranscriptRoot, scopeKey, type AgyRuntimeRecord} from './runtime-record.js';
@@ -56,6 +56,7 @@ interface Runtime {
   state: AgyReadyState;
   native: Map<string, PendingNative>;
   options: AgyOption[];
+  profileOptionsKnown?:boolean;
   modelUnverified?:boolean;
   enabled: boolean;
   closing: boolean;
@@ -328,7 +329,8 @@ export class AgyAdapter implements AgyHostOps {
       if (!response || !openedSession) {
         throw new DeliveryError('agy_open_unverified', 'AGY 打开回执无法证明目标会话。', true);
       }
-      if(Array.isArray(response.configOptions)||rpcObject(response.models))current.options=sessionProfileOptions(response);
+      if(configOptionsOf(response)!==undefined||rpcObject(response.models))current.options=sessionProfileOptions(response);
+      current.profileOptionsKnown=knownSessionProfileOptions(response);
       if(input.customLaunch&&input.expectedNativeImage&&wire.contained)
         current.pinnedAcpHost=await pinAgyAcpHost(owned,input.expectedNativeImage,input.addDirs??[]);
       input.authorize?.();
@@ -345,6 +347,9 @@ export class AgyAdapter implements AgyHostOps {
       current.idleProof=true;
       current.opening=false;
       this.refreshIdle(current);
+      const route=this.route(current);
+      if(route)this.report(()=>this.events.profileOptionsObserved?.(route,{
+        ...(/^\d+(?:\.\d+){1,3}$/.test(capabilities.agentVersion??'')?{agentVersion:capabilities.agentVersion}:{}),...profileOptionsShape(response)}));
       this.reportProfile(current);
       return this.openResult(current);
     } catch (error) {
@@ -423,7 +428,8 @@ export class AgyAdapter implements AgyHostOps {
       if(update?.sessionUpdate==='usage_update'&&runtime.promptSent&&runtime.attempt?.origin)
         runtime.turnUsage=contextUsage(update);
       if (update?.sessionUpdate === 'config_option_update'){
-        const options=profileOptions(update.configOptions);
+        runtime.profileOptionsKnown=knownSessionProfileOptions(update);
+        const options=profileOptions(configOptionsOf(update));
         if(options)this.observeOptions(runtime,options);
       }
       if (!runtime.replaying) {
@@ -828,9 +834,12 @@ export class AgyAdapter implements AgyHostOps {
     return this.readObservedProfile(this.forPeer(peer))??{};
   }
 
-  roomProfile(peer:Peer,endpoint:Endpoint):ModelProfile|undefined {
+  roomProfile(peer:Peer,endpoint:Endpoint):(ModelProfile & {inputModalities?:readonly string[]})|undefined {
     const runtime=this.forPeer(peer,endpoint),profile=this.readObservedProfile(runtime);
-    return profile&&runtime?.modelUnverified?{...profile,model:undefined}:profile;
+    if(!profile||!runtime)return;
+    if(runtime.modelUnverified)return {...profile,model:undefined};
+    const inputModalities=activeModelInput(runtime.options);
+    return inputModalities?{...profile,inputModalities}:profile;
   }
 
   private observeOptions(runtime:Runtime,options:AgyOption[]):void{
@@ -864,6 +873,7 @@ export class AgyAdapter implements AgyHostOps {
     const unavailableRecommendations:RecommendedProfileField[]=[];
     const locate = (category: AgyOption['category'], value: string | number) => {
       const option = runtime.options.find(option => option.category === category);
+      if(option?.current===String(value))return{option,value:option.current};
       const exact = option?.values.find(choice => choice.id === String(value));
       const byLabel = option?.values.filter(choice => choice.name.toLowerCase() === String(value).toLowerCase()) ?? [];
       const choice = exact ?? (byLabel.length === 1 ? byLabel[0] : undefined);
@@ -877,6 +887,9 @@ export class AgyAdapter implements AgyHostOps {
         if (value === undefined) continue;
         const selected = locate(category, value);
         if(!selected){
+          const option=runtime.options.find(option=>option.category===category);
+          if(!runtime.profileOptionsKnown||option?.valuesKnown===false||option&&!option.values.length)
+            throw Object.assign(new DeliveryError('agy_profile_unverified','AGY 的模型选项尚无法识别，继续使用当前会话设置。',true),{phase:'prepare'});
           if(application.optionalRecommendations?.includes(field)){unavailableRecommendations.push(field);continue;}
           throw hold('agy_profile_unsupported', 'AGY 当前会话未提供所请求的模型设置。');
         }
@@ -892,18 +905,19 @@ export class AgyAdapter implements AgyHostOps {
           const response=rpcObject(await this.control(runtime.wire,legacy?'session/set_model':'session/set_config_option',legacy?
             {sessionId:runtime.record.sessionId,modelId:selected.value}:
             {sessionId:runtime.record.sessionId,configId:selected.option.id,value:selected.value},()=>{answered=true;}));
-          options=profileOptions(response?.configOptions);
+          if(configOptionsOf(response)!==undefined)runtime.profileOptionsKnown=knownSessionProfileOptions(response);
+          options=profileOptions(configOptionsOf(response));
 
           if(legacy&&response&&!options)options=runtime.options.map(option=>option.id===selected.option.id?{...option,current:selected.value}:option);
-          if (!options) throw new DeliveryError('agy_profile_unverified', 'AGY 未返回当前模型设置。', true);
+          if (!options?.some(option=>option.id===selected.option.id))
+            throw new DeliveryError('agy_profile_unverified', 'AGY 未返回当前模型设置。', true);
         } catch (error) {
           if (error instanceof AgyRpcError && (error.rpcCode === -32601 || error.rpcCode === -32602)) {
             throw hold('agy_profile_unsupported', 'AGY 拒绝了当前会话的模型设置。');
           }
           if(!answered&&!(error instanceof DeliveryError&&error.uncertain))throw error;
           if(category==='model')runtime.modelUnverified=true;
-          runtime.idleProof=false;
-          runtime.recoveryPending=answered?'terminal':'config_unverified';
+
           this.refreshIdle(runtime);
           throw error;
         }

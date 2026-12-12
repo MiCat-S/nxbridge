@@ -1,4 +1,4 @@
-import { liveProcess, probeProcesses, processAncestry, processIdentity, type ProcessIdentity, type ProcessAncestry } from './process.js';
+import { compareGeneration, liveProcess, probeProcesses, processAncestry, processIdentity, type ProcessIdentity, type ProcessAncestry } from './process.js';
 import {delay} from '../shared/time.js';
 import { stopWindowsProcess } from './windows/windows-hook-identity.js';
 import { execFile } from 'node:child_process';
@@ -7,7 +7,7 @@ import {psEnvironment,selectLinuxProcesses} from './posix/posix-process.js';
 import {BridgeError} from '../shared/errors.js';
 import {remainingTime} from '../shared/time-budget.js';
 
-export type OwnedIdentity=Pick<ProcessIdentity,'pid'|'startedAt'>;
+export type OwnedIdentity=Pick<ProcessIdentity,'pid'|'startedAt'|'generationFormat'>;
 export type ProcessState='alive'|'dead'|'unknown';
 
 
@@ -31,23 +31,26 @@ export function ownedDrainWait(expiresAt:number){
 export function ownedProcessState(identity:OwnedIdentity):Promise<ProcessState>;
 export function ownedProcessState(identity:OwnedIdentity,options:{deadline?:number}):Promise<ProcessState>;
 export async function ownedProcessState(identity:OwnedIdentity,options?:{deadline?:number}):Promise<ProcessState>{
-  if(!Number.isSafeInteger(identity.pid)||identity.pid<=0||!identity.startedAt)return'unknown';
+  if(!Number.isSafeInteger(identity.pid)||identity.pid<=0)return'unknown';
   try{
     const {deadline}=options??{};
     remainingTime(deadline,10000);
     if(!liveProcess(identity.pid))return'dead';
     if(process.platform==='win32'&&identity.pid!==process.pid){
-      const [state]=await probeProcesses([{pid:identity.pid,procStart:identity.startedAt}],10000,deadline);
+      const [state]=await probeProcesses([{pid:identity.pid,procStart:identity.startedAt,generationFormat:identity.generationFormat}],10000,deadline);
       remainingTime(deadline,10000);return state!;
     }
     const current=await processIdentity(identity.pid,{deadline});remainingTime(deadline,10000);
-    return current.startedAt===identity.startedAt&&!['Z','X'].includes(current.state??'')?'alive':'dead';
+    if(['Z','X'].includes(current.state??''))return 'dead';
+    return compareGeneration(identity.startedAt,identity.generationFormat,{generation:current.startedAt,localTicks:current.procStart,
+      ticks:current.procStartFt?String(BigInt(current.procStartFt)+504911232000000000n):undefined});
   }
   catch(error){return(error as BridgeError).code==='process_missing'?'dead':'unknown';}
 }
 
 export function verifyStopAncestry(identity:OwnedIdentity,chain:ProcessAncestry):void{
-  if(chain.ancestors.some(value=>value.pid===identity.pid&&value.startedAt===identity.startedAt))throw new BridgeError('process_is_caller','要停止的是当前命令自身或它的上级进程，未停止。请在外部终端重新执行。');
+  if(chain.ancestors.some(value=>value.pid===identity.pid))
+    throw new BridgeError('process_is_caller','要停止的是当前命令自身或它的上级进程，未停止。请在外部终端重新执行。');
   if(chain.complete)return;
 
   const oldest=chain.ancestors.at(-1)?.startedAt;
@@ -93,7 +96,8 @@ export async function ownedGroupState(identity:OwnedIdentity,deadline?:number):P
   try{
     try{
       const leader=await processIdentity(identity.pid,{deadline});remainingTime(deadline,2000);
-      if(leader.startedAt!==identity.startedAt)return'dead';
+      const state=compareGeneration(identity.startedAt,identity.generationFormat,{generation:leader.startedAt});
+      if(state!=='alive')return state;
       if(!['Z','X'].includes(leader.state??''))return'alive';
     }catch(error){if((error as BridgeError).code!=='process_missing')throw error;}
 

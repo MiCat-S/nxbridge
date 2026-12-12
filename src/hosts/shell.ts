@@ -59,7 +59,7 @@ export function wrapperBlock(shell:WrapperShell,node=process.execPath,entry=CLI_
   const command=shell==='powershell'?[
     'function global:codex {',
     `    $nxbridgeNode = ${psQuote(node)}`,
-    `    if (-not (Test-Path -LiteralPath $nxbridgeNode -PathType Leaf)) { $nxbridgeNode = & "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -EncodedCommand ${encodedNodeDiscovery()}; if ($LASTEXITCODE -ne 0 -or -not $nxbridgeNode) { throw '找不到 Node.js 24～26；请安装兼容版本后运行 nxbridge 私有目录中的 bin/nxbridge.cjs update。' } }`,
+    `    if (-not (Test-Path -LiteralPath $nxbridgeNode -PathType Leaf)) { $nxbridgeNode = & "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -EncodedCommand ${encodedNodeDiscovery()}; if ($LASTEXITCODE -ne 0 -or -not $nxbridgeNode) { throw '找不到 Node.js 24 或更高版本；请安装兼容版本后运行 nxbridge 私有目录中的 bin/nxbridge.cjs update。' } }`,
     '    $nxbridgeArguments = @($args | ForEach-Object { [string]$_ })',
     '    $nxbridgeJson = ConvertTo-Json -InputObject $nxbridgeArguments -Compress',
     '    $nxbridgeEncoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($nxbridgeJson))',
@@ -108,7 +108,7 @@ export function removeWrapper(options:{file:string;home?:string}):{removed:boole
   return{...result,file};
 }
 
-export function removeInstalledWrappers(home=bridgeHome()):{removed:string[];notes:string[]}{
+export function removeInstalledWrappers(home=bridgeHome()){
   const state=readState(home),removed:string[]=[],notes:string[]=[],keep:WrapperRecord[]=[];
   for(const record of state.profiles){
     try{
@@ -118,7 +118,7 @@ export function removeInstalledWrappers(home=bridgeHome()):{removed:string[];not
     }catch(error){keep.push(record);notes.push(`保留 ${record.file}：${String(error)}`);}
   }
   state.profiles=keep;saveState(home,state);
-  return{removed,notes};
+  return{removed,notes,remaining:keep.map(record=>record.file)};
 }
 
 export function updateInstalledWrappers(home=bridgeHome()):{updated:string[];notes:string[]}{

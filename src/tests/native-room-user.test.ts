@@ -82,7 +82,7 @@ test('原生表单校验字符串格式和基本字段，无效输入保留同�
   const f=setup(t);
   const properties={email:{type:'string',format:'email'},uri:{type:'string',format:'uri'},date:{type:'string',format:'date'},
     time:{type:'string',format:'date-time'},count:{type:'integer',minimum:1},enabled:{type:'boolean'},
-    tags:{type:'array',items:{type:'string',enum:['a','b']}}};
+    custom:{type:'string',format:'host-extension'},tags:{type:'array',items:{type:'string',enum:['a','b']}}};
   const requestedSchema={type:'object',properties,required:Object.keys(properties)};
   const request=f.present({...f.scope,kind:'form',message:'填写运行参数',requestedSchema});
   const claim=f.native.claim(f.actor,request.id);
@@ -91,7 +91,7 @@ test('原生表单校验字符串格式和基本字段，无效输入保留同�
   assert.equal('options'in claim,false);
   assert.deepEqual(claim.requested_schema,requestedSchema);
   const fields={email:'test@example.org',uri:'urn:isbn:0451450523',date:'2024-02-29',time:'2024-02-29T16:15:00+08:00',
-    count:2,enabled:false,tags:['b','a']};
+    custom:'自定义',count:2,enabled:false,tags:['b','a']};
   const answer=(content:Record<string,unknown>)=>f.native.answer(f.actor,{request_id:request.id,lease:claim.lease,action:'accept',content});
   for(const invalid of [{email:'missing-address'}, {uri:'example.org/path'}, {date:'2023-02-29'}, {time:'2024-02-29T16:15:00'},
     {count:0}, {tags:['unknown']}, {extra:'unexpected'}])
@@ -105,7 +105,8 @@ test('原生表单校验字符串格式和基本字段，无效输入保留同�
 test('丢失界面可在租约到期后重新领取，原生请求到期或断线后不能作答',async t=>{
   const f=setup(t),base=Date.now();let elapsed=0;
   t.mock.method(Date,'now',()=>base+elapsed);
-  const request=f.present(),claim=f.native.claim(f.actor,request.id);
+  const request=f.present(undefined,base+600_000),claim=f.native.claim(f.actor,request.id);
+  assert.equal(claim.expires_at,base+300_000);
   elapsed=claim.expires_at-base;
   assert.equal(f.native.status(f.c.id)[0]?.claimed,false);
   assert.throws(()=>f.native.answer(f.actor,{request_id:request.id,lease:claim.lease,action:'accept',content:{option:'once'}}),
@@ -114,7 +115,7 @@ test('丢失界面可在租约到期后重新领取，原生请求到期或断�
   const renewed=f.native.claim(f.actor,request.id);
   assert.notEqual(renewed.lease,claim.lease);
   assert.throws(()=>f.native.release(f.actor,request.id,claim.lease),{code:'native_request_expired'});
-  elapsed=120_000;
+  elapsed=600_000;
   assert.throws(()=>f.native.answer(f.actor,{request_id:request.id,lease:renewed.lease,action:'accept',content:{option:'once'}}),
     {code:'native_request_expired'});
   assert.equal(await request.result,undefined);

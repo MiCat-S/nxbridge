@@ -5,8 +5,8 @@ import { claudeBackgroundMode } from '../hosts/claude/claude-capability.js';
 import {ownedSocketDirectory} from '../shared/local-paths.js';
 
 test('版本按数字比较，Codex 最低为 0.164，Claude 保留能力预检',()=>{
-  for(const version of ['codex-cli 0.99.0','codex-cli 0.163.9','unknown'])assert.throws(()=>requireCodexVersion(version),{code:'codex_version'});
-  for(const version of ['codex-cli 0.164.0','codex-cli 0.166.0','codex-cli 0.200.0'])assert.doesNotThrow(()=>requireCodexVersion(version));
+  for(const version of ['codex-cli 0.99.0','codex-cli 0.163.9'])assert.throws(()=>requireCodexVersion(version),{code:'codex_version'});
+  for(const version of ['unknown','codex-cli 0.164.0','codex-cli 0.166.0','codex-cli 0.200.0'])assert.doesNotThrow(()=>requireCodexVersion(version));
   assert.equal(versionCompatibility('codex','codex-cli 0.99.0').status,'older-than-tested');
   assert.equal(versionCompatibility('codex','codex-cli 0.164.0').status,'tested');
   assert.equal(versionCompatibility('codex','codex-cli 0.165.0').status,'untested');
@@ -23,7 +23,7 @@ test('macOS 明确未验收，原生后台不可用时不能启用 Linux 子进�
 });
 
 test('Claude 规则载体版本缺口只给说明，不拒绝旧通信；开发版使用基础版本',()=>{
-  assert.match(versionCompatibility('claude','2.1.329 (Claude Code)').notice,/已有的房间照常通信.*不会组新房间/);
+  assert.match(versionCompatibility('claude','2.1.329 (Claude Code)').notice,/无法确认 Claude 已收到成员规则.*不影响配对、组房间或加入新成员/);
   assert.match(versionCompatibility('claude','unknown').notice,/读不到可识别的 Claude Code 版本/);
   for(const [reported,status] of [['2.1.332 (Claude Code)','tested'],['2.1.337 (Claude Code)','tested'],['2.1.337-dev (Claude Code)','untested']] as const){
     const result=versionCompatibility('claude',reported);

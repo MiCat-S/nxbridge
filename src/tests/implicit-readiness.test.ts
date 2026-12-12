@@ -102,7 +102,8 @@ test('候选核验暂时失败时保留原草稿，核验恢复后同一次选�
   const selection=await broker.dispatch('send',{actor,message:'等待原窗口恢复'}) as any;let available=false;
   codex.probe=async peer=>peer.id===window.id&&!available?{state:'unknown',nativeState:'unknown',reasons:['临时无法核验'],checked_at:Date.now()}:{state:'reachable',reasons:[],checked_at:Date.now()};
   codex.create=async()=>assert.fail('候选尚未核验时不允许新建');
-  await assert.rejects(broker.dispatch('pair.selection.resolve',{actor,selection_id:selection.selection_id}),{code:'inventory_unverified'});
+  const held=await broker.dispatch('pair.selection.resolve',{actor,selection_id:selection.selection_id}) as {status:string;candidates:unknown[]};
+  assert.equal(held.status,'selection_required');assert.deepEqual(held.candidates,[]);
   assert.equal(store.peer(window.id).state,'ready');
   assert.equal(store.selections.automaticDraft(actor,selection.selection_id,broker.config)?.message,'等待原窗口恢复');
   available=true;

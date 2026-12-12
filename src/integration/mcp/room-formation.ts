@@ -8,11 +8,11 @@ import {blockedFormation,formationHoldText,formationQuestions,formationReceiptMo
 import {confirmFormation,formationCode,type FormationDisplay,type FormationOutcome,type FormationRequired,type FormationRpc} from '../room-formation-confirm.js';
 import {errors} from './model-error.js';
 
-const profiles=z.object({claude:modelProfileSchema.strict().optional(),
-  codex:modelProfileSchema.extend({service_tier:z.string().min(1).optional()}).strict().optional(),
-  agy:modelProfileSchema.strict().optional()}).strict();
+const profiles=z.object({claude:modelProfileSchema.optional(),
+  codex:modelProfileSchema.extend({service_tier:z.string().min(1).optional()}).optional(),
+  agy:modelProfileSchema.optional()});
 export const formationChooseInput=z.object({mode:z.enum(['form','grow']).optional(),plan_id:z.string().min(1).optional(),
-  profiles:profiles.optional()}).strict();
+  profiles:profiles.optional(),lease_id:z.never().optional(),selections:z.never().optional()});
 const profileFields={type:'object',properties:{model:{type:'string'},effort:modelProfileEffortJson},
   additionalProperties:false};
 export const formationChooseProperties={
@@ -92,7 +92,7 @@ export async function elicitRoomFormation(server:Pick<Server,'getClientCapabilit
   if(plan.status==='expired')return{status:'formation_expired',plan,message:'The room plan expired. A fresh send creates a new plan.'+skipped};
   const terminal=memberId?`nxbridge room form --member ${memberId} --plan ${plan.plan_id}`:'nxbridge room form --member <member_id>';
   const message=reason==='unavailable'?`This window cannot show the native form. The user can confirm the same plan in an independent terminal with \`${terminal}\`.`:
-    reason==='blocked'?state??`Room formation is pending. ${formationHoldText(plan.reason_code??plan.slots.find(slot=>slot.reason_code)?.reason_code,'en')}.`:
+    reason==='blocked'?plan.slots.find(slot=>slot.mode==='unavailable'&&slot.status_text)?.status_text?.en??state??`Room formation is pending. ${formationHoldText(plan.reason_code??plan.slots.find(slot=>slot.reason_code)?.reason_code,'en')}.`:
     reason==='candidate_not_ready'?errors.formation_candidate_not_ready:
     reason==='held'?'A native form is already open for this plan.':
     reason==='changed'?'The plan changed while the form was open. Use choose_partner with this plan ID to review the current choices.':

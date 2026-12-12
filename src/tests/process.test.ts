@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {chmodSync,copyFileSync,mkdirSync,readFileSync,realpathSync,unlinkSync} from 'node:fs';
 import path from 'node:path';
-import {nativeDescendant,processAncestors,processIdentity,selectNativeHost,codexDedicatedEndpointArguments,codexStartupArguments,probeProcesses,processProbeStatus,codexArguments,readDarwinProcessArguments} from '../process/process.js';
+import {compareGeneration,generationFormat,nativeDescendant,processAncestors,processIdentity,selectNativeHost,codexDedicatedEndpointArguments,codexStartupArguments,probeProcesses,processProbeStatus,codexArguments,readDarwinProcessArguments} from '../process/process.js';
 import {readDarwinArguments} from '../process/posix/darwin-native.js';
 import { readOnlyNodeFixture, temporary } from './support/temporary.js';
 
@@ -78,7 +78,7 @@ test('Linux 自更新删除旧二进制后仍能观察内核映像，代次保�
 
 test('同一轮多组健康探测合并查询，分别保留正确和错误代次结果',async()=>{
   const identity=await processIdentity(process.pid),before=processProbeStatus();
-  const results=await Promise.all(Array.from({length:12},(_,index)=>probeProcesses([{pid:process.pid,procStart:index%2?'wrong':identity.startedAt}])));
+  const results=await Promise.all(Array.from({length:12},(_,index)=>probeProcesses([{pid:process.pid,generationFormat,procStart:index%2?(process.platform==='darwin'?'Mon Jan  1 00:00:00 2001':String(BigInt(identity.startedAt)+1n)):identity.startedAt}])));
   assert.deepEqual(results.map(r=>r[0]),Array.from({length:12},(_,i)=>i%2?'dead':'alive'));assert.equal(processProbeStatus().batches-before.batches,1);assert.equal(processProbeStatus().requests-before.requests,12);
 });
 
@@ -151,4 +151,21 @@ test('Linux 无 ps 和 pgrep 时能发现原生后代，保留 C locale 下完�
     Object.assign(process.env,{LC_ALL:'C',LANG:'C',PATH:root});
     const native=await nativeDescendant(process.pid,'codex',Date.now()-10000);assert.equal(native.image,binary);assert.equal(native.startedAt,(await processIdentity(child.pid!)).startedAt);
   }finally{for(const [key,value]of Object.entries(saved))if(value===undefined)delete process.env[key];else process.env[key]=value;child.kill();await closed;}
+});
+test('只有同格式有效代次不同才能证明 PID 复用，旧时间格式仅接受已知等价形式',async()=>{
+  const win={generation:'134415364225911437',ticks:'639326596225911437',localTicks:'639326884225911430'};
+  for(const value of Object.values(win))assert.equal(compareGeneration(value,undefined,win,'win-filetime'),'alive');
+  for(const value of ['',undefined,123,'invalid','639326884225911440','2026-12-12T00:00:00Z'])
+    assert.equal(compareGeneration(value,undefined,win,'win-filetime'),'unknown');
+  assert.equal(compareGeneration('18446744073709551616','win-filetime',win,'win-filetime'),'unknown');
+  assert.equal(compareGeneration('123','linux-starttime',win,'win-filetime'),'unknown');
+  assert.equal(compareGeneration('134415364225911438','win-filetime',win,'win-filetime'),'dead');
+  assert.equal(compareGeneration('bad','linux-starttime',{generation:'123'},'linux-starttime'),'unknown');
+  assert.equal(compareGeneration('124','linux-starttime',{generation:'123'},'linux-starttime'),'dead');
+  const mac={generation:'Mon Jan  1 00:00:00 2001'};
+  assert.equal(compareGeneration(' Mon  Jan 1 00:00:00 2001 ',undefined,mac,'darwin-lstart'),'alive');
+  assert.equal(compareGeneration('Mon Jan  1 00:00:01 2001','darwin-lstart',mac,'darwin-lstart'),'dead');
+  assert.equal(compareGeneration('Sun Feb 31 03:24:30 2026','darwin-lstart',mac,'darwin-lstart'),'unknown');
+  const live=await processIdentity(process.pid);
+  assert.deepEqual(await probeProcesses([{pid:live.pid,procStart:live.startedAt,generationFormat}],1500,performance.now()-1),['unknown']);
 });

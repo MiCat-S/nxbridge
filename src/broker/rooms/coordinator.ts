@@ -285,8 +285,6 @@ export class RoomCoordinator {
       throw new BridgeError('room_required','管理广播、回复和话题结案需要已有配对或房间。');
     if(route.selectors.includes('all')&&route.selectors.length!==1)throw routingConflict();
     if(route.required&&!route.selectors.length)throw respondersNotAddressed();
-    if(input.reply_expected&&!route.selectors.length)
-      throw new BridgeError('room_addressee_required','需要回复时，请指定负责回答的成员。');
     if(sender&&groups){
       const all=route.selectors.includes('all');
       const addressed=new Set(route.selectors.filter(selector=>selector!=='all').map(selector=>formationAddressSlot(selector,sender,groups)));
@@ -381,7 +379,7 @@ export class RoomCoordinator {
       }));
       if(explicit.some(item=>item.id!==explicit[0]!.id))throw routingConflict();
       const counterpart=pair?members.find(candidate=>candidate.id!==member.id):undefined;
-      let addressees=explicitAll?members.filter(candidate=>candidate.id!==member.id):named.map(value=>this.resolveMember(members,value));
+      let addressees=explicitAll||all&&input.reply_expected?members.filter(candidate=>candidate.id!==member.id):named.map(value=>this.resolveMember(members,value));
       const reply=explicit[0],resolves=route.resolves&&this.resolveRequests(room,member,route.resolves);
       if(!addressees.length&&!operator&&!all&&!route.close){
         const requesters=resolves?.map(id=>ledger.message(id)!.senderId)??[];

@@ -248,7 +248,7 @@ export async function stopCodexRuntime(options:CodexStopOptions):Promise<{oldPid
     guard();
     const preserve=options.restoring||options.beforeStop||options.borrowLostSocket?prepareRestartProfile(home,saved,profile,{...(profile.live?{}:{recycle:true as const}),...(saved.kind==='legacy'&&options.acquire?{legacy:true as const}:{})}):undefined;
     if(options.beforeStop)await timeCodexRestart('before_stop',()=>options.beforeStop!());
-    if(options.restoring)await timeCodexRestart('profile_recheck',()=>verifyRestartProfileCurrent(profile,options));
+    if(options.restoring)profile=await timeCodexRestart('profile_recheck',()=>verifyRestartProfileCurrent(profile,options));
     if(options.beforeStop||options.borrowLostSocket){
 
       await inspectWorkload?.();
