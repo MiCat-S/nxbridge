@@ -13,7 +13,7 @@ import {PACKAGE_ROOT} from '../shared/package-location.js';
 import { windowKey } from '../integration/hooks/session-bindings.js';
 import { openModReadReceipt, bindModReadReceipt } from '../integration/mod/mod-read-receipt.js';
 import { FETCH_BLOCKED_PORTS, ModReadServer, type ModReadTransport } from '../integration/mod/mod-read-server.js';
-import { MOD_RELOAD_STABLE_MS, type ReloadAction } from '../integration/mod/mod-reload.js';
+import { MOD_RELOAD_STABLE_MS, type ReloadAction, type ReloadUpdate } from '../integration/mod/mod-reload.js';
 import { MOD_REVISION } from '../mod-revision.js';
 import { acknowledgeRuntimeNotice } from '../broker/health/runtime-monitor.js';
 import { Store } from '../storage/store.js';
@@ -24,14 +24,16 @@ import { ForegroundHealth } from '../broker/health/foreground-health.js';
 import type http from 'node:http';
 import {claudeChildFile} from '../hosts/claude/claude-child.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
+import {processIdentity,type ProcessIdentity} from '../process/process.js';
 
-async function window(home:string,configHome:string,pid:number,revision?:string){
+async function window(home:string,configHome:string,native:number|ProcessIdentity,revision?:string){
+  const pid=typeof native==='number'?native:native.pid;
   mkdirSync(path.join(configHome,'sessions'),{recursive:true});
-  const record={sessionId:'same-conversation',cwd:configHome,procStart:'generation-'+pid};
+  const record={sessionId:'same-conversation',cwd:configHome,procStart:typeof native==='number'?'generation-'+pid:native.startedAt};
   writeFileSync(path.join(configHome,'sessions',pid+'.json'),JSON.stringify(record),'utf8');
   const credential=await openModReadReceipt(home,configHome,{pid,record,native:{pid,parentPid:1,name:'claude',startedAt:record.procStart,procStart:record.procStart}},revision);
   const actor:Actor={host:'claude',sessionId:record.sessionId,callId:randomUUID(),binding:{key:windowKey({host:'claude',configHome,pid,procStart:record.procStart}),epoch:'binding-'+pid}};
-  return{credential,actor,record,receipt:bindModReadReceipt(home,credential,record.sessionId,actor.binding)};
+  return{pid,credential,actor,record,receipt:bindModReadReceipt(home,credential,record.sessionId,actor.binding)};
 }
 function request(transport:ModReadTransport,operation:'status'|'monitor',change:Record<string,unknown>={}){
   return{body:JSON.stringify({operation,...change}),headers:{'Content-Type':'application/json','X-Nxbridge-Id':transport.id,Authorization:'Bearer '+transport.secret}};
@@ -112,6 +114,7 @@ test('Mod 等待读取凭据时切换对话会取消旧发送，长正文证据�
   let sessionId='before',entered!:()=>void,release!:()=>void;
   const started=new Promise<void>(resolve=>entered=resolve),gate=new Promise<void>(resolve=>release=resolve),calls:{operation:string;args:string[];options:any;input:any}[]=[];
   const sdk={session:{id:async()=>sessionId,cwd:async()=>'/project'},env:{get:async(key:string)=>key==='CLAUDE_CODE_MESSAGING_SOCKET'?'/inbox':undefined},plugin:{root:'/plugin'},
+    fs:{read:async()=>JSON.stringify({home:'/bridge-home'})},
     http:{fetch:async()=>{}},clock:{now:async()=>Date.now(),sleep:async()=>{}},process:{run:async(args:string[],options:any)=>{
       const input=JSON.parse(options?.stdin??args.at(-1)!);calls.push({operation:input.operation,args,options,input});
       if(input.operation==='control-open'){entered();await gate;}
@@ -130,6 +133,7 @@ test('Stop 建议的总截止时间涵盖凭据准备；准备晚到后不会再
   const native=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-control.js')).href);native.setModVersion(undefined);
   let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;}),calls:{operation:string;timeout?:number}[]=[];
   const sdk={session:{id:async()=>'deadline-session',cwd:async()=>'/project'},env:{get:async()=>undefined},plugin:{root:'/plugin'},
+    fs:{read:async()=>JSON.stringify({home:'/bridge-home'})},
     clock:{sleep:(ms:number,options:{signal:AbortSignal})=>sleep(ms,undefined,options)},process:{run:async(args:string[],options:any)=>{
       const input=JSON.parse(options?.stdin??args.at(-1)!);calls.push({operation:input.operation,timeout:options?.timeoutMs});
       if(input.operation==='control-open')await gate;
@@ -147,6 +151,7 @@ test('Stop 已报告超时后即使墙钟仍在截止前，迟到凭据也不能
   let entered!:()=>void,release!:()=>void,expire!:()=>void;
   const started=new Promise<void>(resolve=>entered=resolve),credentials=new Promise<void>(resolve=>release=resolve),timer=new Promise<void>(resolve=>expire=resolve),calls:string[]=[];
   const sdk={session:{id:async()=>'cancelled-stop',cwd:async()=>'/project'},env:{get:async()=>undefined},plugin:{root:'/plugin'},
+    fs:{read:async()=>JSON.stringify({home:'/bridge-home'})},
     clock:{sleep:()=>timer},process:{run:async(args:string[],options:any)=>{
       const operation=JSON.parse(options?.stdin??args.at(-1)!).operation;calls.push(operation);
       if(operation==='control-open'){entered();await credentials;}
@@ -167,7 +172,7 @@ test('去重与事务合并保持同序列状态和通知等价，每次响应�
     const file=path.join(home,'equivalence.sqlite'),store=new Store(file),broker=new Broker(store,DEFAULT_CONFIG,{codex:new FakeAdapter(),claude:new FakeAdapter()} as unknown as Adapters,home);
     let stopped=false;
     try{
-      const a=await window(home,configHome,104),c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'isolated',epoch:'native',pid:104,procStart:a.record.procStart,configHome,questionSupport:true}})),x=store.register(registration('codex','partner',{cwd:configHome}));store.pair(c.id,x.id);
+      const a=await window(home,configHome,await processIdentity(process.pid)),c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'isolated',epoch:'native',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true}})),x=store.register(registration('codex','partner',{cwd:configHome}));store.pair(c.id,x.id);
       const binding=store.bindings.current(c.id)!,actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}},transport=await broker.dispatch('mod.read.open',{actor,credential:a.credential}) as ModReadTransport;
       if(legacy){
 
@@ -277,8 +282,9 @@ test('Mod 只读投影不读取正文，绑定、端点及加载版本变化撤�
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),configHome=path.join(temp.directory,'claude');await ensureHome(home);
   const store=new Store(path.join(home,'nxbridge.db')),codex=new FakeAdapter(),claude=new FakeAdapter(),broker=new Broker(store,DEFAULT_CONFIG,{codex,claude} as unknown as Adapters,home);
   t.after(async()=>{await broker.stop();store.close();await temp.cleanup();});
-  const a=await window(home,configHome,104);
-  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'isolated-inbox',epoch:'endpoint-104',pid:104,procStart:a.record.procStart,configHome,questionSupport:true}}));
+
+  const a=await window(home,configHome,await processIdentity(process.pid));
+  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'isolated-inbox',epoch:'endpoint-104',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true}}));
   const x=store.register(registration('codex','other',{cwd:configHome})),pair=store.pair(c.id,x.id),binding=store.bindings.current(c.id)!;
   const actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
   store.accept(pair,x,'私有正文不得进入快通道','private-body');
@@ -296,11 +302,11 @@ test('Mod 只读投影不读取正文，绑定、端点及加载版本变化撤�
   assert.equal(broker.deliveryHealth.get(pair.id,c.id,'pending-read')?.state,'pending','HTTP 响应丢失不能令原有回退路径丢失通知信号');
   assert.deepEqual(await (await send(transport,request(transport,'monitor'))).json(),{notices:[{id:'pending-read',tier:3,wake:false}]});
   assert.equal(store.endpoint(c.id)?.nativeHealth?.lastProgressAt,nativeHealth.lastProgressAt,'只读时钟和心跳不能重置原生进展');
-  const official=path.join(configHome,'sessions','104.json');
+  const official=path.join(configHome,'sessions',a.pid+'.json');
   writeFileSync(official,JSON.stringify({...a.record,sessionId:'same-pid-new-session'}),'utf8');
   await assert.rejects(broker.dispatch('health.monitor',{actor,notice_id:'pending-read',admit:true}),{code:'session_changed'});
   assert.equal(broker.deliveryHealth.get(pair.id,c.id,'pending-read')?.admitted,undefined,'同 PID 切换会话后，旧 actor 的下一次领取必须重新核验官方记录');
-  await assert.rejects(acknowledgeRuntimeNotice(home,'claude',a.actor.sessionId,{pid:104,procStart:a.record.procStart},'pending-read','submitted'),{code:'session_changed'});
+  await assert.rejects(acknowledgeRuntimeNotice(home,'claude',a.actor.sessionId,{pid:a.pid,procStart:a.record.procStart},'pending-read','submitted'),{code:'session_changed'});
   assert.equal(broker.deliveryHealth.get(pair.id,c.id,'pending-read')?.state,'pending','旧会话的迟到确认不能消费当前窗口的通知');
   writeFileSync(official,JSON.stringify(a.record),'utf8');
   const endpoint=store.endpoint(c.id)!;store.deactivate(c.id,endpoint.epoch);store.saveEndpoint({...endpoint,epoch:'replacement-endpoint'});
@@ -317,29 +323,36 @@ test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接
   const agyAdapter=new AgyAdapter(home,{},async()=>{throw new Error('此夹具不会启动原生后台。');});
   const broker=new Broker(store,{...DEFAULT_CONFIG,agyRooms:false},{codex,claude,agy:agyAdapter} as unknown as Adapters,home);
   t.after(async()=>{await broker.stop();store.close();await temp.cleanup();});
-  const old='a'.repeat(16),a=await window(home,configHome,109,old);
-  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'room-inbox',epoch:'first',pid:109,procStart:a.record.procStart,configHome,questionSupport:true,modVersion:'0.0.1',modRevision:old}}));
+  const old='a'.repeat(16),native=await processIdentity(process.pid),a=await window(home,configHome,native,old);
+  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'room-inbox',epoch:'first',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true,modVersion:'0.0.1',modRevision:old}}));
   const x=store.register(registration('codex','room-member',{cwd:configHome}));
   const agy=store.placeholder('agy',configHome),room=store.rooms.create([c.id,x.id,agy.id]);
   broker.installRoomSupport();
   assert.equal(store.legacyPairFor(c.id),undefined);
   const binding=store.bindings.current(c.id)!,actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
   const open=(credential=a.credential)=>broker.dispatch('mod.read.open',{actor,credential}) as Promise<ModReadTransport>;
-  type Status={room_id:string;members:unknown[];self:{id:string};integrationIssues:{code:string;peerId:string}[];integrationAction?:ReloadAction};
+  type Status={room_id:string;members:unknown[];self:{id:string};integrationIssues:{code:string;peerId:string}[];integrationAction?:ReloadAction;
+    integrationReloadOutcome?:{kind:string;human_message:string;model_message?:string}};
   const read=async(transport:ModReadTransport)=>{
     const response=await send(transport,request(transport,'status'));
     assert.equal(response.status,200);
     return await response.json() as Status;
   };
-  const report=(action:ReloadAction,target=action.targetRevision)=>broker.dispatch('mod.reload.attempt',{actor:{...actor,callId:randomUUID()},attempt_id:action.attemptId,target_revision:target});
+  const report=(action:ReloadAction,target=action.targetRevision,update?:ReloadUpdate)=>broker.dispatch('mod.reload.attempt',{
+    actor:{...actor,callId:randomUUID()},attempt_id:action.attemptId,target_revision:target,update});
   const ownStale=(status:Status)=>status.integrationIssues.filter(issue=>issue.code==='mod_stale').map(issue=>issue.peerId);
   const original=await open(),initial=await read(original);
   assert.equal(initial.room_id,room.id);assert.equal(initial.members.length,3);assert.equal(initial.self.id,c.id);
   assert.deepEqual(ownStale(initial),[c.id]);assert.equal(initial.integrationAction,undefined);
-  assert.deepEqual(ownStale(await broker.dispatch('status',{actor}) as Status),[c.id],'备用状态同样支持本窗口的手动重载工具');
+  const initialFallback=await broker.dispatch('status',{actor}) as Status;
+  assert.deepEqual(ownStale(initialFallback),[c.id],'备用状态同样支持本窗口的手动重载工具');
+  assert.equal(initial.integrationReloadOutcome?.kind,'pending');
+  assert.ok(initial.integrationReloadOutcome?.human_message);
+  assert.deepEqual(initialFallback.integrationReloadOutcome,initial.integrationReloadOutcome);
   t.mock.timers.tick(MOD_RELOAD_STABLE_MS);
   const previous=(await read(original)).integrationAction!;
   assert.equal(previous.targetRevision,MOD_REVISION);
+  assert.deepEqual((await broker.dispatch('status',{actor,heartbeat:true}) as Status).integrationAction,previous);
   assert.deepEqual((await read(original)).integrationAction,previous);
   await assert.rejects(report(previous,'b'.repeat(16)),{code:'reload_attempt_stale'});
 
@@ -353,7 +366,7 @@ test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接
   assert.notEqual(offer.attemptId,previous.attemptId);
   await assert.rejects(report(previous),{code:'reload_attempt_stale'});
 
-  const installed=await window(home,configHome,109,MOD_REVISION);
+  const installed=await window(home,configHome,native,MOD_REVISION);
   const {modVersion:_previousVersion,...registeredEndpoint}=store.endpoint(c.id)!;
   store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{...registeredEndpoint,modRevision:MOD_REVISION}}));
   assert.equal(store.endpoint(c.id)?.modVersion,undefined,'当前修订号的登记不能继承旧修订号的包版本');
@@ -362,7 +375,7 @@ test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接
   assert.deepEqual(ownStale(await broker.dispatch('status',{actor}) as Status),[]);
   await assert.rejects(report(offer),{code:'reload_attempt_stale'});
   store.saveEndpoint({...store.endpoint(c.id)!,modRevision:old});
-  const rollback=await window(home,configHome,109,old),transport=await open(rollback.credential);
+  const rollback=await window(home,configHome,native,old),transport=await open(rollback.credential);
   const late=await read(transport);
   assert.deepEqual(ownStale(late),[]);assert.equal(late.integrationAction,undefined,'旧环境的迟到心跳不能将当前修订降级');
   t.mock.timers.tick(121_000);
@@ -372,9 +385,17 @@ test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接
   const ready=(await read(transport)).integrationAction!;
   assert.notEqual(ready.attemptId,offer.attemptId);
   await assert.rejects(report(offer),{code:'reload_attempt_stale'});
-  assert.deepEqual(await report(ready),{recorded:true});
+  const completed_at=Date.now();
+  assert.deepEqual(await report(ready,MOD_REVISION,{kind:'reserve',completed_at}),{recorded:true});
+  assert.deepEqual(await report(ready,MOD_REVISION,{kind:'unavailable',completed_at,text:"/reload-plugins isn't available over a remote connection in this session."}),{recorded:true});
   await assert.rejects(report(ready),{code:'reload_attempt_stale'});
-  assert.equal((await read(transport)).integrationAction,undefined);
+  const refusal=await read(transport),fallback=await broker.dispatch('status',{actor,heartbeat:true}) as Status;
+  assert.equal(refusal.integrationAction,undefined);
+  assert.equal(refusal.integrationReloadOutcome?.kind,'unavailable');
+  assert.match(refusal.integrationReloadOutcome!.human_message,/这个 Claude 会话不支持插件自动重载/);
+  assert.match(refusal.integrationReloadOutcome!.model_message!,/does not support automatic plugin reload/);
+  assert.doesNotMatch(refusal.integrationReloadOutcome!.human_message,/远程/);
+  assert.deepEqual(fallback.integrationReloadOutcome,refusal.integrationReloadOutcome);
 });
 
 test('Mod 缺失原生接口或收到无效响应时回退，不改写业务上下文',async()=>{
@@ -415,8 +436,8 @@ test('Mod 快速读取与完整 status 的成员事实同源，状态栏读取�
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),configHome=path.join(temp.directory,'claude');await ensureHome(home);
   const store=new Store(path.join(home,'nxbridge.db')),codex=new FakeAdapter(),claude=new FakeAdapter(),broker=new Broker(store,DEFAULT_CONFIG,{codex,claude} as unknown as Adapters,home);
   t.after(async()=>{await broker.stop();store.close();await temp.cleanup();});
-  const a=await window(home,configHome,105);
-  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'isolated-inbox',epoch:'endpoint-105',pid:105,procStart:a.record.procStart,configHome,questionSupport:true}}));
+  const a=await window(home,configHome,await processIdentity(process.pid));
+  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'isolated-inbox',epoch:'endpoint-105',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true}}));
   const x=store.register(registration('codex','other',{cwd:configHome})),pair=store.pair(c.id,x.id),binding=store.bindings.current(c.id)!;
   const actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
   store.setSetting('codexRecycleUserLine:'+c.id,{pairId:pair.id,incidentId:'stuck-1',line:'卡住会话的处理结果'});
@@ -436,8 +457,8 @@ test('一份托管记录无法核验时全局状态和 Mod 只标记该成员未
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),configHome=path.join(temp.directory,'claude');await ensureHome(home);
   const store=new Store(path.join(home,'nxbridge.db')),codex=new FakeAdapter(),claude=new FakeAdapter(),broker=new Broker(store,DEFAULT_CONFIG,{codex,claude} as unknown as Adapters,home);
   t.after(async()=>{await broker.stop();store.close();await temp.cleanup();});
-  const a=await window(home,configHome,106);
-  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'isolated-inbox',epoch:'endpoint-106',pid:106,procStart:a.record.procStart,configHome,questionSupport:true}}));
+  const a=await window(home,configHome,await processIdentity(process.pid));
+  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'isolated-inbox',epoch:'endpoint-106',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true}}));
   const x=store.register(registration('codex','other',{cwd:configHome}));store.pair(c.id,x.id);
   const binding=store.bindings.current(c.id)!,actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
   const transport=await broker.dispatch('mod.read.open',{actor,credential:a.credential}) as ModReadTransport;

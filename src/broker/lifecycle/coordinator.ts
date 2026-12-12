@@ -1,7 +1,8 @@
 import type {Store} from '../../storage/store.js';
 import type {CooperationMembership,RoomDelivery} from '../../shared/room-model.js';
-import {pairMemberIds,partnerOf,type BridgeConfig,type Endpoint,type Peer,type RegisterInput} from '../../types.js';
+import {pairMemberIds,partnerOf,type BridgeConfig,type Endpoint,type ModelProfile,type Peer,type RegisterInput,type SessionBinding} from '../../types.js';
 import type {Adapters} from '../coordinator.js';
+import type {ClaudeReleaseGeneration} from '../../hosts/claude/adapter.js';
 import type {DeletedSessions} from '../deleted-sessions.js';
 import type {PartnerProfileCoordination} from '../profiles/coordination.js';
 import type {BrokerHealthCoordinator} from '../health/coordinator.js';
@@ -10,15 +11,18 @@ import type {CodexDaemons} from '../../hosts/codex/codex-daemon.js';
 import {takeoverMembershipMatches,type TakeoverReturn,type Takeovers} from '../recovery/takeover.js';
 import type {TakeoverPermissions} from '../recovery/takeover-permission.js';
 import {hostingRecord,writeHosting,closeHostedWindow,type SessionTransfers} from '../recovery/session-hosting.js';
-import {managedRecoveryKey,recoveryAttemptUnsettled,recoveryPrecondition,recoveryResultUncertain,recoveryUserStep,type ManagedRecovery,type ManagedIncident,type RecoveryAuthorization} from '../recovery/managed-recovery.js';
+import {managedRecoveryKey,recoveryAttemptUnsettled,recoveryPrecondition,recoveryResultUncertain,recoveryUserStep,recoveryExitFor,unknownRecoveryUserStep,type ManagedRecovery,type ManagedIncident,type RecoveryAuthorization} from '../recovery/managed-recovery.js';
 import {returnLegacyTakeover} from '../recovery/legacy-takeover.js';
 import {type ManagedConflict,clearManagedConflict} from '../recovery/managed-conflicts.js';
 import {reconcileManagedCodexConflict} from '../../hosts/managed-registration.js';
 import {claudeAutoHolds,claudeAutoKey,observeClaudeAuto,type ClaudeAutoFallback} from '../../hosts/claude/claude-auto-mode.js';
 import {claudeChild,childHandoff,claudeChildLaunchCause,type ClaudeChildRecord,type ClaudeChildLaunchCause} from '../../hosts/claude/claude-child.js';
-import {CLAUDE_UNRESOLVED_LAUNCH_NOTICE} from '../../hosts/claude/claude-capability.js';
-import {nativeOwnership,nativeOwnershipRecords} from '../../process/owned-native.js';
-import {ownedProcesses,ownedRecordState} from '../../process/owned-processes.js';
+import {CLAUDE_LAUNCH_DIAGNOSTICS,CLAUDE_UNRESOLVED_LAUNCH_NOTICE} from '../../hosts/claude/claude-capability.js';
+import {assertClaudeSession,assertClaudeUnwatched} from '../../hosts/claude/claude-session.js';
+import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagCopy} from '../../hosts/claude/claude-resume.js';
+import {isNativeResumeObservation,nativeOwnership,nativeOwnershipRecords,NATIVE_RESUME_HANDBACK,saveNativeOwnership,type NativeOwnership} from '../../process/owned-native.js';
+import {sameHostImage} from '../../hosts/host-launch.js';
+import {ownedProcesses,ownedRecordState,predatesLinuxBoot} from '../../process/owned-processes.js';
 import {creationBootChanged,currentCreationBoot} from '../../process/creation-boot.js';
 import {probeProcesses,liveProcess} from '../../process/process.js';
 import {hasCodexSocketPath} from '../health/probe.js';
@@ -33,6 +37,7 @@ import {memberEnabled,requireMemberEnabled} from '../member-control.js';
 import {hostEnabled,requireHostEnabled} from '../../config/host-enabled.js';
 import {BridgeError,DeliveryError,RuntimeRecoveryHold,describeError,sessionObservationPending} from '../../shared/errors.js';
 import {sameDirectory} from '../../shared/files.js';
+import {exitWaitingStep} from '../../shared/recovery-exit.js';
 import {delay,displayTimestamp} from '../../shared/time.js';
 import {randomUUID} from 'node:crypto';
 import {SKIPPED} from '../fault-boundary.js';
@@ -44,15 +49,19 @@ import type {CodexRecycleAcceptance} from '../recovery/codex-recycle.js';
 import type {OwnedCodexRoute} from '../../hosts/codex/codex-owned-routes.js';
 import {codexSocketAlias} from '../../ipc/unix-socket.js';
 import {codexDeliveryHoldText} from '../delivery/codex-delivery-hold-text.js';
-import {claudeQuotaDeliveryAt} from '../delivery/claude-quota.js';
 import type {SessionProfile} from '../../hosts/codex/codex-session-profile.js';
 import {codexRestartPending,exitedRestartProfileSource,pendingCodexRestartSource} from '../../hosts/codex/codex-restart-profile.js';
-import type {RetirementRecord} from '../recovery/retirement-state.js';
+import {processRetirementsKey,retirementRoute,type ClaudeNativeReservation,type ClaudeNativeRetirement,type RetirementRecord} from '../../storage/process-retirements.js';
 import {detachedFormationLaunch,finishDetachedFormationLaunch,finishFormationActivation,formationActivation,formationCreationPermission,holdRejectedFormationCreation,updateFormationActivation,
   verifyFormationActivationOrigin,verifyFormationActivationTarget,type FormationActivation} from '../rooms/formation-activation.js';
 import {bindImplicitPartnerCreation,clearImplicitPartner,implicitPartner,implicitPartnerOrigins,implicitPartnerPending,implicitPartnerWork,markImplicitPartnerCreation,resetImplicitPartnerCreation} from '../pairing/implicit-partner.js';
 import {implicitPartnerMayHaveStarted} from '../../storage/settings.js';
 import {markOwnedCreationAbsent,ownedCreationWasAbsent} from '../../hosts/owned-launch-policy.js';
+import {reloadOutcome,MOD_RELOAD_SETTLE_MS,type ModReloadEvidence} from '../../integration/mod/mod-reload.js';
+import {legacyOwnedModReloadStatus,matchesModSource,matchModRefreshPermissions,MOD_RESUME_IDENTITY_HOLD,modResumeIdentityText,modOpenStopUnconfirmed,modRefreshPermissions,modRefreshRecoveryReason,modRefreshStatusView,modStopUnsettled,ownedModRefresh,pendingOwnedModLaunch,pendingOwnedModStop,writeOwnedModRefresh,type ModStopActuator,type OwnedModRefresh} from '../../integration/mod/owned-mod-refresh.js';
+import {currentMemberEndpoint} from '../rooms/member-facts.js';
+import {MOD_REVISION} from '../../mod-revision.js';
+import {VERSION} from '../../version.js';
 
 interface LifecycleEnvironment {readonly store:Store;readonly config:BridgeConfig;readonly adapters:Adapters;readonly home:string;}
 interface LifecycleServices {
@@ -81,16 +90,29 @@ interface LifecycleHooks {
   roomNoticeScope?(peer:Peer):string;
   creationDeliveryHeld?(delivery:RoomDelivery):void;
   observeRuntimeDuplicates?(snapshot:Awaited<ReturnType<typeof reconcileManagedRuntimeConflicts>>):void;
+  modReloadEvidence?(peer:Peer):ModReloadEvidence|undefined;
 }
 export type StoredLaunchProof=ManagedIncident['proof']&{sessionId:string;restorePairId?:string};
+const CLAUDE_OPEN_WAIT_MS=10000;
+const validModUuid=(value:string|undefined)=>!!value&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+const resultConfigMatches=(proof:{sessionId?:string;configHome?:string;profileId?:string;executable?:string}|undefined,value:OwnedModRefresh)=>
+  proof?.sessionId===value.sessionId&&!!proof.configHome&&!!value.affinity?.configHome&&sameDirectory(proof.configHome,value.affinity.configHome)&&
+  (!value.affinity.profileId||value.affinity.profileId===proof.profileId)&&
+  (!value.affinity.executable||!!proof.executable&&sameHostImage(value.affinity.executable,proof.executable,'claude'));
+const MOD_REFRESH_WORKLOAD_PROOF_MS=5000;
 
 export function codexRequester(store:Store,peer:Peer):string|undefined{const pair=store.pairFor(peer.id);return pair?store.peer(pair.claude).sessionId??undefined:undefined;}
 function legacyRetirementHost(peer:Peer):boolean{return peer.host==='claude'||peer.host==='codex';}
+function matchesClaudeLease(binding:SessionBinding|undefined,sessionId:string|null,source:Pick<Endpoint,'bindingEpoch'|'pid'|'procStart'>):binding is SessionBinding{
+  return !!binding&&binding.host==='claude'&&binding.sessionId===sessionId&&
+    binding.epoch===source.bindingEpoch&&binding.pid===source.pid&&binding.procStart===source.procStart;
+}
 export function isCodexIdentityError(error:unknown):error is BridgeError{return error instanceof BridgeError&&error.code.startsWith('codex_identity_');}
 
 
 export class BrokerLifecycleCoordinator {
   private memberRecoveries=new Map<string,Promise<boolean>>();
+  private modRefreshPreflights=new Map<string,Promise<boolean>>();
   private restoringMembers=new Set<string>();
   private recoveryDeliveryWaits=new WeakSet<Promise<boolean>>();
   private preparing=new Map<string,Promise<ClaudeChildLaunchCause|void>>();
@@ -122,17 +144,28 @@ export class BrokerLifecycleCoordinator {
     if(this.hooks.producersPaused())return;
     void this.services.runtimeHealth.trackHealth(this.pumpStage(stage,work));
   }
-  get pending():boolean{return !!(this.memberRecoveries.size||this.fastObserving||this.preparing.size||this.creationChecks.size||this.restarting.size||this.restartChecks.size||this.releases.size||this.codexRecycle.pending());}
+  get pending():boolean{return !!(this.memberRecoveries.size||this.modRefreshPreflights.size||this.fastObserving||this.preparing.size||this.creationChecks.size||this.restarting.size||this.restartChecks.size||this.releases.size||this.codexRecycle.pending());}
   isPreparing(id:string):boolean{return this.preparing.has(id)||this.creationChecks.has(id);}
-  isRestarting(id:string):boolean{return this.restarting.has(id)||this.codexRecycle.fenced(id);}
+  isRestarting(id:string):boolean{
+    if(this.restarting.has(id)||this.codexRecycle.fenced(id)||this.pendingClaudeStop(id)||this.pendingClaudeLaunch(id))return true;
+    const peer=this.environment.store.getPeer(id),refresh=peer&&this.ownedModRefresh(peer);
+    return !!refresh?.committed&&!['ready','failed'].includes(refresh.phase);
+  }
   isRestartChecking(id:string):boolean{return this.restartChecks.has(id);}
   isRetiring(id:string):boolean{return this.retiring.has(id);}
   deliveryActivationHold(id:string):'startup_route_pending'|'restart_in_progress'|'restart_incomplete'|'peer_retiring'|'session_conflict'|'permission_restore_unverified'|undefined{
     if(this.hooks.startupBlocked?.(id))return'startup_route_pending';
     if(this.services.takeoverPermissions.holdsDelivery(id))return'permission_restore_unverified';
     const hooks=this.hooks.codexHookHold?.(id);if(hooks)return hooks;
+    const launch=this.pendingClaudeLaunch(id);
+    if(launch?.code&&['claude_mod_permission_changed','claude_mod_permission_unverified','claude_bypass_disabled','claude_inbound_restricted'].includes(launch.code))
+      return'permission_restore_unverified';
     if(this.isRestarting(id))return'restart_in_progress';
     const peer=this.environment.store.getPeer(id);
+    if(peer&&this.unprovenModResume(peer))return'permission_restore_unverified';
+    const refresh=peer&&this.ownedModRefresh(peer);
+    if(refresh?.committed&&refresh.phase==='failed'&&!matchesModSource(refresh.source,this.environment.store.endpoint(id))&&
+      (!peer||!this.servingPriorMod(peer,refresh)))return'permission_restore_unverified';
     if(peer?.host==='codex'&&peer.owner==='nxbridge'&&peer.sessionId&&codexRestartPending(this.environment.home,id,peer.sessionId))return'restart_incomplete';
     if(this.isRetiring(id))return'peer_retiring';
     if(this.environment.store.setting('managedSessionConflict:'+id))return'session_conflict';
@@ -146,12 +179,42 @@ export class BrokerLifecycleCoordinator {
   isRestoring(id:string):boolean{return this.restoringMembers.has(id);}
   preparation(id:string):Promise<ClaudeChildLaunchCause|void>|undefined{return this.preparing.get(id);}
   recoveryWork(id:string):Promise<boolean>|undefined{return this.memberRecoveries.get(id);}
+  modRefreshWork(id:string):Promise<boolean>|undefined{return this.modRefreshPreflights.get(id);}
+  restoringWork(id:string):Promise<boolean>|undefined{
+    if(this.isRestoring(id))return this.modRefreshWork(id)??this.recoveryWork(id);
+  }
   async waitForRelease(id:string):Promise<void>{await this.releases.get(id);}
   async waitForReleases():Promise<void>{await Promise.allSettled(this.releases.values());}
   beginRestart(id:string):()=>void{
     this.codexRecycle.requireUnfenced(id);
-    if(this.restartChecks.has(id))throw new BridgeError('restart_in_progress','这个会话正在检查能不能重启，请稍后再试。');
+    if(this.restartChecks.has(id)||this.pendingClaudeStop(id)||this.pendingClaudeLaunch(id))throw new BridgeError('restart_in_progress','这个会话正在检查能不能重启，请稍后再试。');
     return this.holdRestart(id);
+  }
+  async beginClaudeOpen(peer:Peer,membership:CooperationMembership):Promise<()=>void>{
+    const {store}=this.environment,until=performance.now()+CLAUDE_OPEN_WAIT_MS;
+    while(true){
+      const current=store.getPeer(peer.id);
+      if(!current||current.owner!==peer.owner||current.sessionId!==peer.sessionId||!store.membershipMatches(peer.id,membership)||this.hooks.stopped())
+        throw new BridgeError('session_changed','等待打开期间原会话或成员归属已经改变。');
+      this.requireEnabled(current);
+      const stopPending=this.pendingClaudeStop(peer.id);
+      const launchPending=this.pendingClaudeLaunch(peer.id);
+      if(this.unprovenModResume(current))throw this.modLaunchHold(current,true);
+      if(launchPending?.launchOutcomeUnknown)throw this.modLaunchHold(current,true);
+      if(!this.isRestarting(peer.id)&&!this.restartChecks.has(peer.id))
+        return this.beginRestart(peer.id);
+      const remaining=until-performance.now();
+      if(remaining<=0){
+        if(launchPending)throw this.modLaunchHold(current,true);
+        if(stopPending){
+          const verified=this.modStopForStatus(current,stopPending);
+          const text=modOpenStopUnconfirmed(verified);
+          throw Object.assign(new BridgeError('claude_open_wait_timeout',text.zh),{model_message:text.en});
+        }
+        throw new BridgeError('claude_open_wait_timeout','后台 Claude 正在重启或切换前后台，等了 10 秒仍未完成，这次没有打开。请稍后再运行同样的命令。');
+      }
+      await delay(Math.min(remaining,100));
+    }
   }
   private holdRestart(id:string):()=>void{
     this.restarting.set(id,(this.restarting.get(id)??0)+1);let held=true;
@@ -165,7 +228,9 @@ export class BrokerLifecycleCoordinator {
     return{
       hold:()=>{
         if(this.restartChecks.get(id)!==token)throw new BridgeError('session_changed','重启前的检查已经取消，原会话没有被停止。');
-        this.codexRecycle.requireUnfenced(id);releaseHold??=this.holdRestart(id);
+        this.codexRecycle.requireUnfenced(id);
+        if(this.pendingClaudeStop(id)||this.pendingClaudeLaunch(id))throw new BridgeError('restart_in_progress','原后台重启结果仍需核验。');
+        releaseHold??=this.holdRestart(id);
       },
       release:()=>{if(this.restartChecks.get(id)!==token)return;this.restartChecks.delete(id);releaseHold?.();},
     };
@@ -180,6 +245,12 @@ export class BrokerLifecycleCoordinator {
   clearRetryDelay(id:string):void{this.retryAt.delete(id);this.recoveryAt.delete(id);}
   clearBackoff(id:string):void{this.clearRetryDelay(id);this.recoveryFailures.delete(id);}
   launchInputsChanged(id?:string):void{if(id===undefined)this.parkChecks.clear();else this.parkChecks.delete(id);}
+
+  private launchParkHeld(peer:Peer,park:NonNullable<ManagedIncident['launchPark']>,configHome:string,proof:ManagedIncident['proof']):boolean{
+    if((this.parkChecks.get(peer.id)??0)>performance.now())return true;
+    this.parkChecks.set(peer.id,performance.now()+30000);
+    return launchInputFingerprint(this.environment.home,this.environment.config,peer,configHome,proof,park.code)===park.fingerprint;
+  }
 
   async reconcileMembersAtStartup(runtimeEndpoint:(id:string)=>Endpoint|undefined):Promise<void>{
     const {store,adapters}=this.environment;
@@ -234,8 +305,10 @@ export class BrokerLifecycleCoordinator {
     if(!current.sessionId&&formation?.kind!=='new')throw new BridgeError('room_session_required','该成员没有可核验的原会话，未创建替代后台。');
     if(formation?.state==='blocked'||formation?.nextAt&&formation.nextAt>Date.now())
       throw new RuntimeRecoveryHold('room_recovery_held','组队成员暂时暂停启动，原文已保留。');
-    if(this.blockUnresolvedNativeLaunch(current))
-      throw new RuntimeRecoveryHold('claude_release_unresolved',CLAUDE_UNRESOLVED_LAUNCH_NOTICE);
+    if(this.blockUnresolvedNativeLaunch(current)){
+      const incident=this.services.managedRecovery.get(current.id),step=incident&&recoveryUserStep(store,current,incident);
+      throw new RuntimeRecoveryHold('claude_release_unresolved',CLAUDE_UNRESOLVED_LAUNCH_NOTICE+(step??''));
+    }
     if(room.paused||['paused','needsHuman'].includes(current.state)||this.hooks.producersPaused()||this.isRestarting(peer.id))
       throw new RuntimeRecoveryHold('room_recovery_held','房间成员暂时暂停恢复，原文已保留。');
     if(!current.sessionId&&formation?.state==='submitted'){
@@ -413,20 +486,27 @@ export class BrokerLifecycleCoordinator {
     }
   }
 
-  async prepare(peer:Peer,{extraReason,provisional,claimedAttempt,migration,authorization,formation}:{
-    extraReason?:string;provisional?:{peerId:string;sessionId:string;authorize?:()=>void;beforeCreate?:()=>void;persistDraft?:()=>void};
+  async prepare(peer:Peer,{extraReason,provisional,claimedAttempt,migration,authorization,formation,modRefresh,openingClaude}:{
+    extraReason?:string;provisional?:{peerId:string;sessionId:string;authorize?:()=>void;authorizeCreation?:()=>void;beforeCreate?:()=>void;persistDraft?:()=>void};
     claimedAttempt?:string;migration?:TransportMigration;authorization?:RecoveryAuthorization;formation?:FormationActivation;
+    modRefresh?:{affinity?:OwnedModRefresh['affinity'];guard:()=>void;claim:(workerLaunchId?:string)=>void};
+    openingClaude?:true;
   }={},room?:CooperationMembership):Promise<ClaudeChildLaunchCause|void>{
     if(this.hooks.startupBlocked?.(peer.id))throw new RuntimeRecoveryHold('startup_route_pending','原生历史正在补证，尚未启动或唤醒会话。');
     const {store,adapters}=this.environment;
     this.requireEnabled(peer);
+    const refresh=this.ownedModRefresh(peer);
+    const normalRefreshRecovery=refresh&&this.modRefreshRecoveryIncident(peer,refresh);
+    if(!modRefresh&&(this.pendingClaudeLaunch(peer.id)||this.unprovenModResume(peer)))throw this.modLaunchHold(peer);
+    if(this.pendingClaudeStop(peer.id)||refresh?.committed&&refresh.phase!=='ready'&&!modRefresh&&!normalRefreshRecovery&&!(refresh.phase==='failed'&&authorization))
+      throw new RuntimeRecoveryHold('claude_mod_restart_pending',(refresh?this.modLaunchStatusView(peer,refresh).status_text?.zh:undefined)??'后台 Claude 插件更新的原生结果仍需核验；nxbridge 会继续核对，原会话和消息保留原状态。');
     if(this.services.takeovers.get(peer.id))throw new BridgeError('foreground_active','前台接管仍在使用原后台，未启动另一运行时。');
     this.codexRecycle.requireUnfenced(peer.id);
-    try{this.services.profileCoordination.profiles.initialize(peer);}catch(error){store.updatePeer(peer.id,{state:'offline',launchFailure:{at:Date.now(),...(error instanceof BridgeError?{code:error.code}:{}),message:describeError(error).slice(0,1200)}});throw error;}
+    try{this.services.profileCoordination.profiles.initialize(peer);}catch(error){if(!modRefresh&&!normalRefreshRecovery)store.updatePeer(peer.id,{state:'offline',launchFailure:{at:Date.now(),...(error instanceof BridgeError?{code:error.code}:{}),message:describeError(error).slice(0,1200)}});throw error;}
     if(claudeAutoHolds(store,peer))throw new BridgeError('claude_start_pending','自动权限恢复尚未结算，未重复启动原会话；请运行 nxbridge open claude 或 doctor。');
     if(hostingRecord(store,peer)?.released)throw new BridgeError('awaiting_window','后台托管已释放，请按平时方式打开原会话；未自动恢复后台。');
     if(store.endpoint(peer.id)?.pendingContext&&peer.owner==='user')return;
-    if(this.hooks.stopped()||this.retiring.has(peer.id)||!(room?store.membershipMatches(peer.id,room):store.pairFor(peer.id))&&!provisional)
+    if(this.hooks.stopped()||this.retiring.has(peer.id)||store.claudeRetirement(peer.id)||!(room?store.membershipMatches(peer.id,room):store.pairFor(peer.id))&&!provisional)
       throw new BridgeError('peer_releasing','成员已离开当前协作会话，未启动后台进程。');
     const pending=this.preparing.get(peer.id);if(pending)return pending;
     if(peer.host==='codex'){
@@ -470,7 +550,7 @@ export class BrokerLifecycleCoordinator {
       if(this.services.takeovers.get(peer.id))throw new BridgeError('foreground_active','前台接管仍在使用原后台，未启动另一运行时。');
       if(claudeAutoHolds(store,current))throw new BridgeError('claude_start_pending','自动权限恢复尚未结算，未重复启动原会话；请运行 nxbridge open claude 或 doctor。');
       const membershipChanged=room?!store.membershipMatches(peer.id,room)||store.cooperationFor(peer.id)?.paused||
-        this.hooks.producersPaused()||this.isRestarting(peer.id)&&!claimedAttempt&&!migration||['paused','needsHuman'].includes(current.state):
+        this.hooks.producersPaused()||this.isRestarting(peer.id)&&!claimedAttempt&&!migration&&!modRefresh&&!openingClaude||['paused','needsHuman'].includes(current.state):
         !selected&&pair?.id!==pairId||pair?.paused;
       if(this.hooks.stopped()||membershipChanged||!provisional&&current.sessionId!==(createdSessionId??sessionId)||provisional&&(!this.enabled(provisional.peerId)||store.peer(provisional.peerId).sessionId!==provisional.sessionId||!selected&&(intent?.peerId!==peer.id||intent.sessionId!==provisional.sessionId||store.cooperationFor(provisional.peerId)))||current.owner!==peer.owner||this.retiring.has(peer.id)||store.setting('managedSessionConflict:'+peer.id))throw new BridgeError('session_changed','恢复期间成员、归属或会话已经改变，未启动。');
       if(formation){
@@ -479,13 +559,15 @@ export class BrokerLifecycleCoordinator {
         if(!creationMarked)return verifyFormationActivationOrigin(store,this.environment.config,formation);
       }
     };
-    const guard=()=>{guardScope();};
+    const guard=()=>{guardScope();modRefresh?.guard();};
     let launchCause:ClaudeChildLaunchCause|undefined;
     let recovery=peer.owner==='nxbridge'&&peer.sessionId?this.services.managedRecovery.get(peer.id):undefined;
-    const beforeLaunch=async(cause?:ClaudeChildLaunchCause)=>{
+    const beforeLaunch=async(cause?:ClaudeChildLaunchCause,workerLaunchId?:string)=>{
       guard();await this.assertNoLiveSessionHolder(peer);guard();
+      if(!modRefresh&&(this.pendingClaudeLaunch(peer.id)||this.unprovenModResume(peer)))throw this.modLaunchHold(peer);
       if(!provisional&&peer.owner==='nxbridge'&&peer.sessionId){
         if(hostingRecord(store,peer)?.phase==='adopting')return;
+        if(modRefresh){modRefresh.claim(workerLaunchId);return;}
         if(migration){this.transportMigrations.launchGuard(migration);return;}
         if(cause==='foreground-handback'){launchCause=cause;return;}
         const incident=this.recoveryIncident(peer,room);
@@ -504,6 +586,13 @@ export class BrokerLifecycleCoordinator {
         const targetHost=peer.host==='claude'?'claude':'codex';
         const permission=formation?formationCreationPermission(store,formation,source!,targetHost):source?.permission??'unknown';
         const beforeCreate=(scope?:CodexCreationScope)=>{
+
+          if(paired&&!provisional&&!formation){
+            guard();
+            const requester=store.getPeer(partnerOf(paired,peer.id));
+            if(!requester||!this.enabled(requester.id))throw new BridgeError('member_disabled','发起成员或宿主已停用，未继续创建后台。');
+          }
+          provisional?.authorizeCreation?.();
           if(provisional?.beforeCreate){
             store.transaction(()=>{
               provisional.beforeCreate!();
@@ -631,12 +720,14 @@ export class BrokerLifecycleCoordinator {
           },true);
         }
       }else if(peer.owner==='nxbridge'){
-        const saved=store.setting<ManagedIncident['proof']&{sessionId:string}>('managedLaunchProof:'+peer.id),interrupted=this.transportMigrations.get(peer.id),affinity={...(saved?.sessionId===peer.sessionId?saved:{}),configHome:partnerConfigHome(store,peer),...(interrupted?.sessionId===peer.sessionId&&interrupted.attempts&&['unknown','restarting'].includes(interrupted.state)?{modelProfile:interrupted.profile}:{})};
-        guard();await adapters.claude.wake(peer,undefined,undefined,beforeLaunch,affinity);guard();const registration=await adapters.claude.discover(peer.sessionId,peer.id);
+        const saved=store.setting<ManagedIncident['proof']&{sessionId:string}>('managedLaunchProof:'+peer.id),interrupted=this.transportMigrations.get(peer.id),affinity=modRefresh?.affinity??(normalRefreshRecovery?refresh.affinity:undefined)??{...(saved?.sessionId===peer.sessionId?saved:{}),configHome:partnerConfigHome(store,peer),...(interrupted?.sessionId===peer.sessionId&&interrupted.attempts&&['unknown','restarting'].includes(interrupted.state)?{modelProfile:interrupted.profile}:{})};
+        guard();await adapters.claude.wake(peer,undefined,undefined,beforeLaunch,affinity);guard();
+        if(modRefresh)return;
+        const registration=await adapters.claude.discover(peer.sessionId,peer.id);
         if(!registration)throw new BridgeError('plugin_unavailable','恢复的 Claude 尚未发布同一会话的 inbox。');
         store.adopt(peer.id,registration);
       }
-    })().then(async()=>{if(room)guard();await this.verifyOwnedClaudeLaunch(peer.id);if(room)guard();const actual=store.peer(peer.id);if(actual.host==='codex')this.services.profileCoordination.profiles.observed(actual,actual);await this.services.profileCoordination.verifyInitial(actual,true);if(room)guard();await this.services.profileCoordination.reconcile(store.peer(peer.id));if(formation){guard();finishFormationActivation(store,peer.id,formation);}return launchCause;});
+    })().then(async()=>{if(room)guard();if(modRefresh)return launchCause;await this.verifyOwnedClaudeLaunch(peer.id);if(room)guard();const actual=store.peer(peer.id);if(actual.host==='codex')this.services.profileCoordination.profiles.observed(actual,actual);await this.services.profileCoordination.verifyInitial(actual,true);if(room)guard();await this.services.profileCoordination.reconcile(store.peer(peer.id));if(formation){guard();finishFormationActivation(store,peer.id,formation);}return launchCause;});
     this.preparing.set(peer.id,work);let handoffToTakeover=false;
     try{
       const cause=await work;if(provisional)guard();
@@ -646,7 +737,7 @@ export class BrokerLifecycleCoordinator {
       }
       if(peer.host==='codex')this.rememberManagedLaunch(peer.id);
       this.retryAt.delete(peer.id);this.recoveryAt.delete(peer.id);this.recoveryFailures.delete(peer.id);
-      if(!migration&&!cause&&recovery?.state==='recovering'&&recovery.sessionId===sessionId&&recovery.pairId===store.cooperationFor(peer.id)?.id&&
+      if(!migration&&!modRefresh&&!cause&&recovery?.state==='recovering'&&recovery.sessionId===sessionId&&recovery.pairId===store.cooperationFor(peer.id)?.id&&
         (!room||store.membershipMatches(peer.id,room)))
         this.services.managedRecovery.settled(recovery);
       const saved=store.setting<StoredLaunchProof>('managedLaunchProof:'+peer.id);
@@ -665,7 +756,7 @@ export class BrokerLifecycleCoordinator {
       });
       if(peer.host==='codex'&&failure instanceof BridgeError&&failure.code==='foreground_active'&&this.services.takeovers.get(peer.id)?.kind==='remote')handoffToTakeover=true;
       else{
-        if(failure instanceof RuntimeRecoveryHold&&store.cooperationFor(peer.id)&&(!room||store.membershipMatches(peer.id,room))){
+        if(!modRefresh&&failure instanceof RuntimeRecoveryHold&&store.cooperationFor(peer.id)&&(!room||store.membershipMatches(peer.id,room))){
           if(!migration)this.codexRecycle.noteHold(peer,failure);
           const incident=this.recoveryIncident(peer);
           if(sessionObservationPending(failure.code)&&recoveryAttemptUnsettled(incident))this.services.managedRecovery.settled(incident,failure,true);
@@ -673,7 +764,7 @@ export class BrokerLifecycleCoordinator {
           this.publishRecovery(incident,peer,describeError(failure));
           throw failure;
         }
-        const error=this.services.profileCoordination.profiles.launchError(store.getPeer(peer.id)??peer,failure);if(peer.owner==='nxbridge'&&this.enabled(peer.id)&&!isCodexIdentityError(error)&&
+        const error=this.services.profileCoordination.profiles.launchError(store.getPeer(peer.id)??peer,failure);if(!modRefresh&&!normalRefreshRecovery&&peer.owner==='nxbridge'&&this.enabled(peer.id)&&!isCodexIdentityError(error)&&
           (!room||store.membershipMatches(peer.id,room)&&store.getPeer(peer.id)?.owner==='nxbridge'&&store.getPeer(peer.id)?.sessionId===sessionId&&
             !['paused','needsHuman'].includes(store.peer(peer.id).state))){store.updatePeer(peer.id,{state:'offline',launchFailure:{at:Date.now(),...(error instanceof BridgeError?{code:error.code}:{}),message:describeError(error).slice(0,1200)}});if(error instanceof BridgeError&&error.code==='bootstrap_policy_unsupported'&&store.pairFor(peer.id)){const key=(error as BridgeError&{bootstrapProbeKey?:string}).bootstrapProbeKey;writeHosting(store,peer,{verifying:false,reason:error.code,userStep:error.message,bootstrapProbeKey:key,nextAt:key?Number.MAX_SAFE_INTEGER:Date.now()+30000});}}throw creationAbsent?markOwnedCreationAbsent(error):error;
       }
@@ -724,7 +815,7 @@ export class BrokerLifecycleCoordinator {
     const {store}=this.environment;
     const membership=store.cooperationFor(peer.id);
     const current=()=>{const target=store.getPeer(peer.id);return target?.sessionId===peer.sessionId&&target?.owner===peer.owner&&store.membershipMatches(peer.id,membership);};
-    if(this.hooks.startupBlocked?.(peer.id))return false;
+    if(this.hooks.startupBlocked?.(peer.id)||this.pendingClaudeStop(peer.id)||this.pendingClaudeLaunch(peer.id)||this.unprovenModResume(peer))return false;
     if(!this.enabled(peer.id)||!membership||membership.paused||peer.host==='agy')return false;
     if(this.codexRecycle.fenced(peer.id))return false;
     if(peer.owner==='user'&&store.setting('legacyTakeoverNeedsUser:'+peer.id))return false;
@@ -733,10 +824,8 @@ export class BrokerLifecycleCoordinator {
     if(park){
       const retryable=retryableRestartConfigFailure(park.code)||launchReadFailureNeedsRecheck(park.code);
       if(!retryable){
-        if((this.parkChecks.get(peer.id)??0)>performance.now())return false;
-        this.parkChecks.set(peer.id,performance.now()+30000);
         const proof=park.proof??store.setting<ManagedIncident['proof']>('managedLaunchProof:'+peer.id)??previousIncident?.proof??{},configHome=park.configHome??hosting?.configHome??previousIncident?.configHome??'';
-        if(launchInputFingerprint(this.environment.home,this.environment.config,peer,configHome,proof)===park.fingerprint)return false;
+        if(this.launchParkHeld(peer,park,configHome,proof))return false;
       }
       if(hosting?.launchPark)writeHosting(store,peer,{launchPark:undefined,bootstrapProbeKey:undefined,reason:undefined,userStep:undefined,nextAt:undefined});
       if(previousIncident?.launchPark)this.services.managedRecovery.rearm(previousIncident);
@@ -757,7 +846,7 @@ export class BrokerLifecycleCoordinator {
       if(peer.owner==='nxbridge'){
         const active=store.endpoint(peer.id);
         const issue=active?(await this.services.runtimeHealth.probeRuntime(peer)).deliveryIssue:undefined;
-        if(!current())return false;
+        if(!current()||this.pendingClaudeStop(peer.id)||this.pendingClaudeLaunch(peer.id))return false;
         if(peer.host==='claude'&&active&&issue==='claude_inbox_missing'){
           await this.repairClaudeInbox(peer,active,extraReason);
           const restored=store.endpoint(peer.id);return !!restored&&restored.epoch!==active.epoch;
@@ -791,6 +880,10 @@ export class BrokerLifecycleCoordinator {
       if(!current()||error instanceof RuntimeRecoveryHold||isCodexIdentityError(error))return false;
       if(peer.owner==='nxbridge'&&peer.sessionId)incident=this.recoveryIncident(peer);
       if(incident){
+        const refresh=this.ownedModRefresh(peer);
+        const failureCause=(error as BridgeError|null)?.code;
+        if(refresh&&refresh.failureCause!==failureCause&&this.modRefreshRecoveryIncident(peer,refresh))
+          writeOwnedModRefresh(store,peer.id,{...refresh,failureCause});
         if(recoveryPrecondition(error))this.services.managedRecovery.blocked(incident,error,parkLaunchFailure(error,this.environment.home,this.environment.config,peer,incident.configHome,incident.proof));
         else if(!['recovery_backoff','recovery_exhausted','recovery_rate_limited','recovery_not_exhausted'].includes((error as BridgeError).code)){
           const migration=this.transportMigrations.get(peer.id),interrupted=migration?.sessionId===peer.sessionId&&migration.attempts>0&&['unknown','restarting'].includes(migration.state);
@@ -830,18 +923,20 @@ export class BrokerLifecycleCoordinator {
     if(!membership||membership.id!==incident.pairId||incident.membershipId!==undefined&&incident.membershipId!==membership.membershipId||incident.sessionId!==peer.sessionId)return;
     const recipients=store.cooperationMembers(membership.id).filter(id=>id!==peer.id).map(id=>store.peer(id));
     if(!recipients.length)return;
-    let bootstrapToClaude=false;
+    let bootstrapToClaude=false,modelStep:string|undefined;
     const published=this.services.managedRecovery.publishNotice(incident,current=>{
       if(current.recycle&&(current.recycle.phase!=='handback'||current.state==='ready'))return;
       bootstrapToClaude=current.state==='blocked'&&current.preconditionCode==='bootstrap_required'&&recipients.length===1&&recipients[0]?.host==='claude';
       const counts=store.incomingDeliveryCounts(peer.id),extra=current.state==='exhausted'&&current.attempts.filter(row=>!row.extra&&!row.user).length===3&&!current.attempts.some(row=>row.extra),unfinished=current.state==='ready'&&current.attempts.length>0&&!!current.notice?.interrupted;
       const prior={...current.notice!};delete prior.ai_action;delete prior.user_step;
-      const step=recoveryUserStep(peer,current);
-      return{...prior,incident_id:current.id,partner:peer.name,nxbridge_did:did,msgs:{held:counts.held+counts.accepted,uncertain:counts.unknown+counts.sending+counts.runtimeQueued},wake:!current.wakeAdmitted&&(extra||unfinished),...(bootstrapToClaude?{ai_action:'attempt nxbridge bootstrap once; it verifies independent launch before handover. If refused, tell the user in the originating window to run nxbridge bootstrap in ordinary PowerShell outside Claude/Codex. Keep pending messages; do not resend.'}:extra?{ai_action:'inspect recovery; request recover_partner retry once with recorded reason'}:unfinished?{ai_action:'inspect original history, partial work and unresolved effects; decide whether a NEW authorized check-progress instruction is needed'}:{}),...(step?{user_step:step}:{})};
+      const view=this.publicRecoveryIncident(peer,current),facts={...view,preconditionCode:current.preconditionCode};
+      const step=recoveryUserStep(store,peer,facts);
+      modelStep=recoveryUserStep(store,peer,facts,false);
+      return{...prior,incident_id:current.id,partner:peer.name,nxbridge_did:view===current||current.state==='ready'?did:view.error??view.precondition??'read-only reconciliation',msgs:{held:counts.held+counts.accepted,uncertain:counts.unknown+counts.sending+counts.runtimeQueued},wake:!current.wakeAdmitted&&(extra||unfinished),...(bootstrapToClaude?{ai_action:'attempt nxbridge bootstrap once; it verifies independent launch before handover. If refused, tell the user in the originating window to run nxbridge bootstrap in ordinary PowerShell outside Claude/Codex. Keep pending messages; do not resend.'}:extra?{ai_action:'inspect recovery; request recover_partner retry once with recorded reason'}:unfinished?{ai_action:'inspect original history, partial work and unresolved effects; decide whether a NEW authorized check-progress instruction is needed'}:{}),...(step?{user_step:step}:{})};
     });
     if(!published)return;
     const payload=published.notice;
-    const message='nxbridge runtime notice (not partner task or user approval): '+JSON.stringify(payload)+'; to stop managed recovery, human may use nxbridge off '+peer.host+' or unpair.';
+    const message='nxbridge runtime notice (not partner task or user approval): '+JSON.stringify({...payload,user_step:modelStep});
     if(!published.noticeAdmitted||payload.wake)for(const recipient of recipients)
       this.services.deliveryHealth.enqueue(membership.id,recipient.id,{id:published.noticeId+(published.noticeAdmitted?':action':''),message,state:'pending',source:'managed_recovery',kind:(pair?'':'room:')+'managed_recovery:'+peer.id,scope:pair?this.services.runtimeHealth.noticeScope(pair,recipient):this.hooks.roomNoticeScope?.(recipient),incidentId:published.id,recovery:payload,wake:payload.wake,tier:bootstrapToClaude?3:undefined});
   }
@@ -905,10 +1000,17 @@ export class BrokerLifecycleCoordinator {
   }
   recoveryStatus(peer:Peer){
     const {store}=this.environment;
-    if(store.setting('managedSessionConflict:'+peer.id))return{incident_id:'conflict:'+peer.id,state:'blocked',attempts_used:0,attempts_max:3,precondition:'session_conflict',user_step:'nxbridge pair',held:0,uncertain:0};
+    if(store.setting('managedSessionConflict:'+peer.id)){
+      const scope=store.cooperationFor(peer.id),exit=scope?.kind==='room'?recoveryExitFor(store,peer.id):undefined;
+      const user_step=exit?'如果不想继续等待，'+exitWaitingStep(exit):scope?.kind==='pair'?'nxbridge pair':undefined;
+      return{incident_id:'conflict:'+peer.id,state:'blocked',attempts_used:0,attempts_max:3,precondition:'session_conflict',user_step,held:0,uncertain:0};
+    }
     const legacy=store.setting<{sessionId:string;user_step:string}>('legacyTakeoverNeedsUser:'+peer.id);if(legacy?.sessionId===peer.sessionId)return{incident_id:'legacy:'+peer.id,state:'blocked',attempts_used:0,attempts_max:3,precondition:'legacy_takeover_unverified',user_step:legacy.user_step,held:0,uncertain:0};
     const adopted=store.setting<{at:number;sessionId:string}>('managedAdopted:'+peer.id);if(adopted?.sessionId===peer.sessionId&&Date.now()-adopted.at<60000)return{incident_id:'adopted:'+peer.id,state:'ready',attempts_used:0,attempts_max:3,held:0,uncertain:0,adopted:true};
     const value=this.services.managedRecovery.get(peer.id);if(!value||value.sessionId!==peer.sessionId||value.state==='closed')return undefined;
+    const launch=this.pendingClaudeLaunch(peer.id);
+    const unproven=this.unprovenModResume(peer);
+    if(value.state==='unknown'&&(unproven?.recoveryId===value.id||launch&&!launch.launchOutcomeUnknown&&this.modRefreshRecoveryIncident(peer,launch)?.id===value.id))return undefined;
     const room=store.cooperationFor(peer.id);
     if(!room||value.pairId!==room.id||value.membershipId!==undefined&&value.membershipId!==room.membershipId)return undefined;
     if(value.state==='blocked'&&['owned_subscription_waiting','owned_subscription_waiting_idle'].includes(value.preconditionCode??'')&&['busy','ready'].includes(peer.state)){
@@ -917,9 +1019,9 @@ export class BrokerLifecycleCoordinator {
       if(endpoint?.active&&pid&&liveProcess(pid))return undefined;
     }
     const counts=store.incomingDeliveryCounts(peer.id);
-    const userStep=recoveryUserStep(peer,value);
-    return{incident_id:value.id,state:value.state==='pending'?'recovering':value.state,attempts_used:value.attempts.filter(row=>!row.extra&&!row.user).length,attempts_max:3,extra_used:value.attempts.some(row=>row.extra),next_at:value.nextAt||undefined,precondition:value.preconditionCode,user_step:userStep,held:(counts?.held??0)+(counts?.accepted??0),uncertain:(counts?.unknown??0)+(counts?.sending??0)+(counts?.runtimeQueued??0),
-      ...(value.state==='exhausted'&&value.error?{error:value.error}:{}),
+    const view=this.publicRecoveryIncident(peer,value),userStep=recoveryUserStep(store,peer,{...view,preconditionCode:value.preconditionCode});
+    return{incident_id:value.id,since:value.openedAt,state:value.state==='pending'?'recovering':value.state,attempts_used:value.attempts.filter(row=>!row.extra&&!row.user).length,attempts_max:3,extra_used:value.attempts.some(row=>row.extra),next_at:value.nextAt||undefined,precondition:view.preconditionCode,user_step:userStep,held:(counts?.held??0)+(counts?.accepted??0),uncertain:(counts?.unknown??0)+(counts?.sending??0)+(counts?.runtimeQueued??0),
+      ...(value.state==='exhausted'&&view.error?{error:view.error}:{}),
       ...(value.recycle?{recycle:this.codexRecycle.summary(peer,value)}:{})};
   }
   async acceptCodexRecycle(peer:Peer,acceptance:CodexRecycleAcceptance):Promise<string|undefined>{
@@ -1028,14 +1130,14 @@ export class BrokerLifecycleCoordinator {
         value={...value,mode_checked:true,...(endpoint.nativePermission.mode!=='default'?{phase:'unknown' as const,error:'副本首次上报的实际权限不是手动模式，未再次创建副本。'}:{})};store.setSetting(claudeAutoKey(peer.id),value);
       }
       if(['ready','resolved','unknown','blocked'].includes(value.phase)){this.notifyClaudeAuto(peer,value);continue;}
-      if(pair.paused||this.hooks.startupBlocked?.(peer.id)||!this.enabled(pair.claude)||!this.enabled(pair.codex)||peer.owner!=='nxbridge'||this.retiring.has(peer.id)||this.restarting.has(peer.id)||this.preparing.has(peer.id)||this.services.takeovers.get(peer.id))continue;
+      if(pair.paused||this.hooks.startupBlocked?.(peer.id)||!this.enabled(pair.claude)||!this.enabled(pair.codex)||peer.owner!=='nxbridge'||this.retiring.has(peer.id)||this.isRestarting(peer.id)||this.preparing.has(peer.id)||this.services.takeovers.get(peer.id))continue;
       const save=(patch:Partial<ClaudeAutoFallback>)=>{
         if(JSON.stringify(store.setting(claudeAutoKey(peer.id)))!==JSON.stringify(value))throw new BridgeError('fallback_changed','权限恢复状态已经改变，未覆盖较新的处理结果。');
         value={...value!,...(patch.phase&&patch.phase!==value!.phase?{phase_at:Date.now()}:{}),...patch};store.setSetting(claudeAutoKey(peer.id),value);
       };
       const guard=()=>{
         const current=store.peer(peer.id),active=store.pairFor(peer.id);
-        if(this.hooks.stopped()||!this.enabled(peer.id)||!this.enabled(pair.codex)||current.owner!=='nxbridge'||current.sessionId!==value!.old_session_id||active?.id!==pair.id||active.paused||this.services.takeovers.get(peer.id)||this.retiring.has(peer.id))throw new BridgeError('session_changed','权限恢复期间配对、后台归属或会话已经改变。');
+        if(this.hooks.stopped()||!this.enabled(peer.id)||!this.enabled(pair.codex)||current.owner!=='nxbridge'||current.sessionId!==value!.old_session_id||active?.id!==pair.id||active.paused||this.pendingClaudeStop(peer.id)||this.services.takeovers.get(peer.id)||this.retiring.has(peer.id))throw new BridgeError('session_changed','权限恢复期间配对、后台归属或会话已经改变。');
       };
       let stopIssued=false;
       const releaseRestart=this.holdRestart(peer.id);
@@ -1056,10 +1158,11 @@ export class BrokerLifecycleCoordinator {
         if(value.phase==='stopping'){
           guard();
           const oldGone=!nativeOwnership(home,peer.id)&&!ownedProcesses(home).records.some(record=>record.peerId===peer.id&&record.role==='claude-native')&&value.source?.native&&(await probeProcesses([{pid:value.source.native.pid,procStart:value.source.native.startedAt}]))[0]==='dead';
+          const stop=()=>{guard();stopIssued=true;};
           if(!oldGone)await this.environment.adapters.claude.release(peer,agent=>{
             guard();const fresh=store.peer(peer.id),ep=store.endpoint(peer.id);
             if(agent.status!=='idle'||fresh.state!=='ready'||ep?.epoch!==value!.source_epoch||ep.nativeBackground?.tasks!==0||ep.nativeBackground.crons!==0||ep.nativeBackground.observedAt<value!.denied_at||store.restartUnsettled(peer.id)||store.questions(true).some(q=>q.from===peer.id||q.to===peer.id))throw new BridgeError('session_busy','后台尚有工作、审批或未结算投递，等待空闲后处理自动模式故障。');
-            stopIssued=true;
+            return stop;
           });
           guard();store.deactivate(peer.id);save({phase:'launching',requested_mode:'default'});
 
@@ -1067,7 +1170,7 @@ export class BrokerLifecycleCoordinator {
           save({phase:'binding',session_id:sessionId});
         }else if(value.phase==='launching'){
           const proof=nativeOwnership(home,peer.id);
-          if(!proof?.handle){save({phase:'unknown',error:'上次手动审批后台的启动结果不明，未重复启动；请运行 nxbridge doctor 核对原生后台清单。'});continue;}
+          if(!proof?.handle){save({phase:'unknown',error:CLAUDE_LAUNCH_DIAGNOSTICS.manualOutcomeUnknown.zh});continue;}
           save({phase:'binding'});
         }
         if(value.phase==='binding'){
@@ -1132,8 +1235,22 @@ export class BrokerLifecycleCoordinator {
     const {store}=this.environment;
     const peer=store.getPeer(id),pair=store.pairFor(id);
     if(this.hooks.stopped()||!peer)return;
+    if(this.pendingClaudeStop(id)&&await this.reconcileDetachedClaudeStop(peer))return;
+    if(this.pendingClaudeLaunch(id)){await this.reconcileModLaunch(peer);return;}
+    if(this.unprovenModResume(peer)){await this.reconcileUnprovenModResume(peer);return;}
+    if(peer.host==='claude'&&peer.owner==='nxbridge'){
+      const refresh=this.ownedModRefresh(peer);
+      if(this.modRefreshPreflights.has(id)){
+        if(refresh?.committed)return;
+      }else if(!refresh?.committed&&currentMemberEndpoint(store,peer)){
+
+        const work=this.pumpStage('claude_mod_refresh:'+id,()=>this.advanceOwnedModRefresh(peer))
+          .finally(()=>{if(this.modRefreshPreflights.get(id)===work)this.modRefreshPreflights.delete(id);});
+        this.modRefreshPreflights.set(id,work);
+      }else if(await this.advanceOwnedModRefresh(peer))return;
+    }
     if(this.blockUnresolvedNativeLaunch(peer))return;
-    if(!pair||pair.paused||!this.enabled(id)||claudeAutoHolds(store,peer)||this.retiring.has(id)||this.restarting.has(id)
+    if(!pair||pair.paused||!this.enabled(id)||claudeAutoHolds(store,peer)||this.retiring.has(id)||this.isRestarting(id)
       ||store.setting('managedSessionConflict:'+id)||hostingRecord(store,peer)?.released||peer.state==='needsHuman'
       ||peer.state==='paused'&&!(peer.host==='codex'&&peer.owner==='nxbridge'&&peer.pauseReason==='restart_incomplete')){
       if(peer.host==='codex')this.codexRecycle.reconcileAuthority(peer);
@@ -1166,6 +1283,7 @@ export class BrokerLifecycleCoordinator {
         ||(recovery.get(id)?.state??'closed')!=='closed');
 
       const availability=needsProbe?await health.probeRuntime(peer,!!failedProbe):undefined;
+      if(this.pendingClaudeStop(id)||this.pendingClaudeLaunch(id))return;
       if(availability?.deliveryIssue==='claude_inbox_missing'){
         this.services.managedRecovery.ready(id,false);
         await this.repairClaudeInbox(peer,endpoint!);return;
@@ -1300,75 +1418,1045 @@ export class BrokerLifecycleCoordinator {
 
   private async repairClaudeInbox(peer:Peer,endpoint:Endpoint,extraReason?:string,migration?:TransportMigration):Promise<void>{
     if(this.hooks.startupBlocked?.(peer.id))return;
-    const {store,home,adapters}=this.environment,legacy=store.pairFor(peer.id),pair=store.cooperationFor(peer.id),current=store.peer(peer.id);
-    if(this.hooks.stopped()||!pair||pair.paused||current.owner!=='nxbridge'||current.sessionId!==peer.sessionId||store.endpoint(peer.id)?.epoch!==endpoint.epoch||this.restarting.has(peer.id)||this.retiring.has(peer.id)||this.services.takeovers.get(peer.id))return;
+    const {store}=this.environment,pair=store.cooperationFor(peer.id),current=store.peer(peer.id);
+    if(this.hooks.stopped()||!pair||pair.paused||current.owner!=='nxbridge'||current.sessionId!==peer.sessionId||store.endpoint(peer.id)?.epoch!==endpoint.epoch||this.isRestarting(peer.id)||this.retiring.has(peer.id)||this.services.takeovers.get(peer.id))return;
     peer=current;
-    const incident=migration?undefined:this.recoveryIncident(peer),engine=this.services.managedRecovery;
+    const engine=this.services.managedRecovery;
+    let incident=migration?undefined:this.recoveryIncident(peer);
+    const parked=engine.get(peer.id);
+    if(parked?.launchPark?.code===CLAUDE_RESUME_FLAG_HOLD&&parked.sessionId===peer.sessionId){
+      if(this.launchParkHeld(peer,parked.launchPark,parked.configHome,parked.proof))return;
+      engine.rearm(parked);
+      if(!migration)incident=engine.get(peer.id);
+    }
     if(!migration&&!extraReason&&!engine.due(incident!))return;
     const blocked=(code:string,message:string)=>{
       if(migration)this.transportMigrations.hold(migration,code,message,code==='claude_inbox_migration_unsupported');
       else{engine.blocked(incident!,new BridgeError(code,message));this.publishRecovery(incident!,peer,message);}
     };
-    if(peer.state!=='ready'){if(migration)blocked('session_busy','等待原会话空闲后迁移，当前连接继续使用。');return;}
-    const health=endpoint.nativeHealth,background=endpoint.nativeBackground;
-    if(!health){blocked('claude_inbox_idle_unverified','缺少原生轮次的空闲快照，未停止原会话；等待原生窗口发布完整空闲证据。');return;}
-    if(!['ready','failed'].includes(health.state)||health.tools.length){if(migration)blocked('session_busy','原会话仍在工作，等待完整空闲快照后迁移。');return;}
-    if(background?.tasks===undefined||background.crons===undefined){blocked('claude_inbox_idle_unverified','无法核验后台任务和定时任务，未停止原会话；等待原生窗口发布完整空闲快照。');return;}
-    if(background.tasks||background.crons||background.observedAt<health.lastProgressAt){blocked('claude_inbox_scheduled_work','等待原会话的后台任务、定时任务和当前轮次结束后自动处理，已保留原会话。');return;}
-    if(store.restartUnsettled(peer.id)){blocked('claude_inbox_delivery_unsettled','原会话还有未结算的投递，未停止或重放；请核对 nxbridge status 中原消息的接收情况。');return;}
-    if(store.questions(true).some(q=>q.from===peer.id||q.to===peer.id))return;
-    const proof=nativeOwnership(home,peer.id),child=claudeChild(home,peer.id);
-    const childOwned=!!child&&child.phase==='active'&&child.sessionId===peer.sessionId&&child.native?.pid===endpoint.pid&&child.native.startedAt===endpoint.procStart&&!!child.worker;
-    if(child?!childOwned:!proof||proof.phase!=='bound'||proof.releasedToUser||proof.sessionId!==peer.sessionId||proof.native?.pid!==endpoint.pid||proof.native.startedAt!==endpoint.procStart){blocked('claude_inbox_owner_unverified','无法核验原生后台的启动归属，未停止任何进程。');return;}
-    const guard=()=>{
-      const current=store.peer(peer.id);
-      if(this.hooks.stopped()||current.owner!=='nxbridge'||current.sessionId!==peer.sessionId||!store.membershipMatches(peer.id,pair)||store.cooperationFor(peer.id)?.paused||!this.enabled(peer.id)||legacy&&!this.enabled(legacy.codex)||this.services.takeovers.get(peer.id)||this.retiring.has(peer.id)||claudeAutoHolds(store,current))throw new BridgeError('session_changed','消息连接恢复期间房间、会话或后台归属已改变。');
-    };
-    const releaseRestart=this.holdRestart(peer.id);this.restoringMembers.add(peer.id);
+    let attemptId:string|undefined,stopSubmitted=false;
     try{
-      guard();const profile=await adapters.claude.preflightRestart(peer,endpoint);guard();
-      if(migration&&profile)this.transportMigrations.rememberProfile(migration,profile);
-      this.rememberManagedLaunch(peer.id);
-      let attemptId:string|undefined;
-      await adapters.claude.release(peer,async agent=>{
-        const idle=()=>{
-          guard();const current=store.peer(peer.id),ep=store.endpoint(peer.id),source=nativeOwnership(home,peer.id),worker=claudeChild(home,peer.id);
-          if(agent.status!=='idle'||agent.pid!==endpoint.pid||ep?.epoch!==endpoint.epoch||current.state!=='ready'||!ep.nativeHealth||!['ready','failed'].includes(ep.nativeHealth.state)||ep.nativeHealth.tools.length||ep.nativeBackground?.tasks!==0||ep.nativeBackground.crons!==0||ep.nativeBackground.observedAt<ep.nativeHealth.lastProgressAt||store.restartUnsettled(peer.id)||store.questions(true).some(q=>q.from===peer.id||q.to===peer.id))throw new BridgeError('session_busy','后台尚有工作、审批或未结算投递，等待安全空闲点恢复消息连接。');
-          if(childOwned){
-            if(worker?.worker?.pid!==child!.worker!.pid||worker.worker.startedAt!==child!.worker!.startedAt||worker.native?.pid!==endpoint.pid||worker.native.startedAt!==endpoint.procStart)throw new BridgeError('process_record_changed','Claude worker 或原生进程代次已改变，未停止。');
-          }else if(source?.id!==proof!.id||source.native?.pid!==endpoint.pid||source.native.startedAt!==endpoint.procStart)throw new BridgeError('process_record_changed','消息连接恢复前原生进程代次已改变，未停止后继会话。');
-        };
-        idle();await adapters.claude.assertIdleWorkload(peer,endpoint);idle();
-
-        if(migration)this.transportMigrations.claim(migration,store.peer(peer.id),store.endpoint(peer.id)!,pair.id);
-        else attemptId=engine.claim(incident!,extraReason).id;
-      });
-      guard();store.deactivate(peer.id,endpoint.epoch);store.updatePeer(peer.id,{state:'offline'});
-      if(migration)this.transportMigrations.launching(migration);
-      await this.prepare(store.peer(peer.id),{claimedAttempt:attemptId,migration},pair.kind==='room'?pair:undefined);
-      const replacement=store.endpoint(peer.id);if(migration&&replacement)this.observeTransport(store.peer(peer.id),replacement);
-      if(!migration){
-        const recovered=engine.get(peer.id);
-        if(recovered?.state==='ready'&&recovered.id===incident!.id&&recovered.attempts.at(-1)?.id===attemptId)
-          this.publishRecovery(recovered,store.peer(peer.id),'restored same session after missing inbox; only safely unsent messages will flush');
-      }
+      await this.restartIdleClaude(peer,endpoint,pair,{
+        blocked:(code,message)=>{if(migration||!['session_busy','question_pending'].includes(code))blocked(code,message);},
+        prepared:profile=>{if(migration&&profile)this.transportMigrations.rememberProfile(migration,profile);},
+        commit:()=>{if(migration)this.transportMigrations.claim(migration,store.peer(peer.id),store.endpoint(peer.id)!,pair.id);else attemptId=engine.claim(incident!,extraReason).id;stopSubmitted=true;},
+        resume:async()=>{
+          const submitted=migration?.attempts?migration:undefined;
+          if(submitted)this.transportMigrations.launching(submitted);
+          await this.prepare(store.peer(peer.id),{claimedAttempt:attemptId,migration:submitted},pair.kind==='room'?pair:undefined);
+          const replacement=store.endpoint(peer.id);if(migration&&replacement)this.observeTransport(store.peer(peer.id),replacement);
+          if(!migration){
+            const recovered=engine.get(peer.id);
+            if(recovered?.state==='ready'&&recovered.id===incident!.id&&recovered.attempts.at(-1)?.id===attemptId)
+              this.publishRecovery(recovered,store.peer(peer.id),'restored same session after missing inbox; only safely unsent messages will flush');
+          }
+        }});
     }catch(error){
+      if(!stopSubmitted&&error instanceof BridgeError&&error.code===CLAUDE_RESUME_FLAG_HOLD){
+        const failure=incident??this.recoveryIncident(peer);
+        engine.blocked(failure,error,parkLaunchFailure(error,this.environment.home,this.environment.config,peer,failure.configHome,failure.proof));
+        if(migration)blocked(error.code,describeError(error));
+        else this.publishRecovery(failure,store.peer(peer.id),'message connection recovery held: '+describeError(error));
+        return;
+      }
+      if(!stopSubmitted&&error instanceof BridgeError&&error.code==='session_busy'){
+        if(migration)blocked(error.code,describeError(error));
+        return;
+      }
       if(migration){if((error as BridgeError).code==='claude_inbox_migration_unsupported')blocked((error as BridgeError).code,describeError(error));else this.transportMigrations.failed(migration,error);}
       else{
         if(!recoveryAttemptUnsettled(incident!)||recoveryPrecondition(error)||['runtime_workload_active','runtime_workload_unverified','session_busy'].includes((error as BridgeError).code))engine.blocked(incident!,error);
         else if(!['recovery_exhausted','recovery_rate_limited','recovery_uncertain'].includes((error as BridgeError).code))engine.settled(incident!,error,recoveryResultUncertain(error));
         this.publishRecovery(incident!,store.peer(peer.id),'message connection recovery held: '+describeError(error));
       }
-    }finally{releaseRestart();this.restoringMembers.delete(peer.id);}
+    }
   }
+
+  private claudeRestartHold(peer:Peer,endpoint:Endpoint):[code:string,message:string]|undefined{
+    const {store}=this.environment;
+    const health=endpoint.nativeHealth,background=endpoint.nativeBackground;
+    if(peer.state!=='ready'||health&&(!['ready','failed'].includes(health.state)||health.tools.length||health.humanRequests?.length))
+      return ['session_busy','等待原会话结束当前工作并发布完整空闲快照。'];
+    if(!health||background?.tasks===undefined||background.crons===undefined)
+      return ['claude_inbox_idle_unverified','等待 Claude 发布能核验轮次、后台任务和定时任务的完整空闲快照。'];
+    if(background.tasks||background.crons||background.observedAt<health.lastProgressAt)
+      return ['claude_inbox_scheduled_work','等待后台任务、定时任务结束和空闲快照更新。'];
+    if(store.restartUnsettled(peer.id))
+      return ['claude_inbox_delivery_unsettled','原会话还有未结算的投递；可用 nxbridge status 查看接收情况。'];
+    if(store.questions(true).some(q=>q.from===peer.id||q.to===peer.id))
+      return ['question_pending','等待原会话的问题结算。'];
+    if(store.peers().some(child=>child.kind==='subagent'&&['busy','starting','needsHuman','unknown'].includes(child.state)&&
+      (child.rootPeerId===peer.id||child.parentId===peer.sessionId)))
+      return ['runtime_workload_active','等待原会话的子代理结束工作。'];
+  }
+
+  private claudeRestartAuthority(peer:Peer,pair:CooperationMembership):boolean{
+    const {store}=this.environment,legacy=store.pairFor(peer.id),current=store.getPeer(peer.id);
+    return !!current&&current.owner==='nxbridge'&&current.sessionId===peer.sessionId&&store.membershipMatches(peer.id,pair)&&
+      !store.cooperationFor(peer.id)?.paused&&!['paused','needsHuman'].includes(current.state)&&this.enabled(peer.id)&&
+      (!legacy||this.enabled(legacy.codex))&&!this.hooks.stopped()&&!this.hooks.producersPaused()&&!this.hooks.startupBlocked?.(peer.id)&&
+      !this.services.takeovers.get(peer.id)&&!this.services.takeoverPermissions.holdsDelivery(peer.id)&&!this.retiring.has(peer.id)&&!this.releases.has(peer.id)&&
+      !claudeAutoHolds(store,current)&&!hostingRecord(store,current)?.released&&!store.setting('managedSessionConflict:'+peer.id);
+  }
+
+  private claudeOwnedGeneration(peer:Peer,endpoint:Endpoint){
+    if(!endpoint.pid||!endpoint.procStart)return;
+    const surface=endpoint.nativeSession?.userSurface;
+    const {home}=this.environment,child=claudeChild(home,peer.id);
+    if(child)return !endpoint.nativeSession?.interactive&&!surface&&child.configHome&&child.phase==='active'&&child.sessionId===peer.sessionId&&child.native?.pid===endpoint.pid&&child.native.startedAt===endpoint.procStart&&child.worker
+      ?{kind:'child' as const,proof:child}:undefined;
+
+    if(surface!==undefined&&surface!=='composer')return;
+    const proof=nativeOwnership(home,peer.id);
+    if(proof?.phase==='bound'&&!proof.releasedToUser&&proof.sessionId===peer.sessionId&&proof.native?.pid===endpoint.pid&&proof.native.startedAt===endpoint.procStart)
+      return {kind:'native' as const,proof};
+  }
+
+  private async restartIdleClaude(peer:Peer,endpoint:Endpoint,pair:CooperationMembership,operation:{
+    blocked:(code:string,message:string)=>void;
+    prepared:(profile:ModelProfile|undefined,source:NonNullable<OwnedModRefresh['affinity']>)=>void;
+    check?:()=>void;
+    retry?:OwnedModRefresh;
+    commit:(actuator?:ModStopActuator)=>void;
+    resume:()=>Promise<void>;
+  }):Promise<void>{
+    const {store,adapters}=this.environment;
+    const canStop=()=>{
+      const pending=this.pendingClaudeStop(peer.id),retry=operation.retry;
+      if(this.pendingClaudeLaunch(peer.id))return false;
+      if(!pending||!retry)return !pending&&!retry;
+      return pending.phase==='failed'&&pending.code==='claude_mod_stop_unconfirmed'&&pending.stopActuator!==undefined&&
+        (pending.stopAttempts??1)===1&&matchesModSource(pending.source,endpoint)&&JSON.stringify(pending)===JSON.stringify(retry);
+    };
+    if(!canStop()||!this.claudeRestartAuthority(peer,pair)||this.preparing.has(peer.id)||this.restarting.has(peer.id)||this.restartChecks.has(peer.id))return;
+    const blocked=this.claudeRestartHold(store.peer(peer.id),endpoint);
+    if(blocked){operation.blocked(...blocked);return;}
+    const source=this.claudeOwnedGeneration(peer,endpoint),configHome=source?.proof.configHome;
+    const matchingConfig=(ep:Endpoint)=>!!configHome&&(ep.configHome?sameDirectory(configHome,ep.configHome):source?.kind==='child');
+    if(!source||!configHome||!matchingConfig(endpoint)){
+      operation.blocked('claude_inbox_owner_unverified','等待核验原生后台的启动归属，已保留原会话。');return;
+    }
+    const assertUnwatched=()=>{
+      if(source.kind==='native')assertClaudeUnwatched(configHome,source.proof.sessionId!,{pid:endpoint.pid!,procStart:endpoint.procStart!});
+    };
+    const actuator:ModStopActuator|undefined=source.kind==='native'
+      ?source.proof.handle?{kind:'native',launchId:source.proof.id,handle:source.proof.handle}:undefined
+      :source.proof.launchId?{kind:'child',launchId:source.proof.launchId,worker:{pid:source.proof.worker!.pid,startedAt:source.proof.worker!.startedAt}}:undefined;
+    const retryActuator=operation.retry?.stopActuator;
+    if(operation.retry&&(!operation.retry.affinity||!sameDirectory(operation.retry.affinity.configHome,configHome)||
+      !actuator||!retryActuator||retryActuator.launchId!==actuator.launchId||
+      (actuator.kind==='native'?retryActuator.kind!=='native'||retryActuator.handle!==actuator.handle:
+        retryActuator.kind!=='child'||retryActuator.worker.pid!==actuator.worker.pid||retryActuator.worker.startedAt!==actuator.worker.startedAt)))return;
+    const guard=()=>{
+      if(!this.claudeRestartAuthority(peer,pair))throw new BridgeError('session_changed','操作期间房间、会话或后台归属已改变。');
+    };
+    let releaseRestart:(()=>void)|undefined;
+    const idle=()=>{
+      guard();operation.check?.();
+      if(!canStop())throw new BridgeError('session_busy','原后台停止结果仍需核验，未再次停止。');
+      if(!releaseRestart&&(this.preparing.has(peer.id)||this.restarting.has(peer.id)||this.restartChecks.has(peer.id)))
+        throw new BridgeError('session_busy','原会话已有另一项操作，未停止。');
+      const current=store.peer(peer.id),ep=store.endpoint(peer.id);
+      if(!ep||ep.pendingContext||ep.epoch!==endpoint.epoch||ep.bindingEpoch!==endpoint.bindingEpoch||ep.pid!==endpoint.pid||ep.procStart!==endpoint.procStart)
+        throw new BridgeError('session_changed','后台连接或原生代次已改变，未停止会话。');
+      const held=this.claudeRestartHold(current,ep);if(held)throw new BridgeError(...held);
+      const live=this.claudeOwnedGeneration(current,ep);
+      if(!matchingConfig(ep)||!live?.proof.configHome||!sameDirectory(live.proof.configHome,configHome)||(source.kind==='child'?live.kind!=='child'||live.proof.launchId!==source.proof.launchId||
+        live.proof.worker?.pid!==source.proof.worker!.pid||live.proof.worker?.startedAt!==source.proof.worker!.startedAt:
+        live.kind!=='native'||live.proof.id!==source.proof.id||live.proof.handle!==source.proof.handle))
+        throw new BridgeError('process_record_changed','操作前原生归属或 worker 已改变，未停止会话。');
+    };
+    const takeFence=()=>{
+      if(releaseRestart)return;
+      guard();
+      if(this.preparing.has(peer.id)||this.restarting.has(peer.id)||this.restartChecks.has(peer.id))
+        throw new BridgeError('session_busy','原会话已有另一项操作，未停止。');
+      releaseRestart=this.holdRestart(peer.id);this.restoringMembers.add(peer.id);
+    };
+    try{
+      guard();
+      try{assertUnwatched();}
+      catch(error){
+        if(error instanceof BridgeError&&error.code==='claude_attachment_unverified'){operation.blocked(error.code,error.message);return;}
+        throw error;
+      }
+      const profile=await adapters.claude.preflightRestart(peer,endpoint);idle();
+      operation.prepared(profile,{configHome,executable:source.proof.executable,profileId:source.proof.profileId,modelProfile:profile});
+      this.rememberManagedLaunch(peer.id);
+      await adapters.claude.release(peer,async agent=>{
+        if(agent.status!=='idle'||agent.pid!==endpoint.pid)throw new BridgeError('session_busy','原生 Claude 并未确认空闲，已保留原会话。');
+        const checkedActuator=actuator&&(actuator.kind==='native'?actuator.handle===agent.id:
+          actuator.launchId===agent.worker?.launchId&&actuator.worker.pid===agent.worker?.worker?.pid&&
+          actuator.worker.startedAt===agent.worker?.worker?.startedAt)?actuator:undefined;
+        if(operation.retry&&!checkedActuator)throw new BridgeError('process_record_changed','本次停止执行器与原请求不符，未再次停止。');
+        idle();
+        const progress=store.endpoint(peer.id)!.nativeHealth!.lastEventAt;
+        await adapters.claude.assertIdleWorkload(peer,endpoint);
+        const sampled=performance.now();
+
+        return()=>{
+          takeFence();idle();
+          if(store.endpoint(peer.id)?.nativeHealth?.lastEventAt!==progress||performance.now()-sampled>MOD_REFRESH_WORKLOAD_PROOF_MS)
+            throw new BridgeError('session_busy','停止前的工作状态证据已有变化，等待重新核验。');
+          assertUnwatched();
+          operation.commit(checkedActuator);
+        };
+      },{guard,retainNativeProof:source.kind==='native'});
+      takeFence();guard();store.deactivate(peer.id,endpoint.epoch);
+      if(!store.endpoint(peer.id))store.updatePeer(peer.id,{state:'offline'});
+      await operation.resume();
+    }finally{if(releaseRestart){releaseRestart();this.restoringMembers.delete(peer.id);}}
+  }
+
+  private ownedModRefresh(peer:Peer):OwnedModRefresh|undefined{
+    const {store}=this.environment;return ownedModRefresh(store,peer,store.cooperationFor(peer.id));
+  }
+
+  private pendingClaudeStop(id:string):OwnedModRefresh|undefined{
+    return pendingOwnedModStop(this.environment.store,id);
+  }
+  private pendingClaudeLaunch(id:string):OwnedModRefresh|undefined{
+    return pendingOwnedModLaunch(this.environment.store,id);
+  }
+  private unprovenModResume(peer:Peer):OwnedModRefresh|undefined{
+    const value=this.environment.store.setting<OwnedModRefresh>('modReloadRestart:'+peer.id);
+    if(peer.host==='claude'&&peer.owner==='nxbridge'&&value?.sessionId===peer.sessionId&&value.code===MOD_RESUME_IDENTITY_HOLD)return value;
+  }
+
+  private async reconcileUnprovenModResume(peer:Peer):Promise<void>{
+    const {store,home,config,adapters}=this.environment,id=peer.id,value=this.unprovenModResume(peer),scope=store.cooperationFor(id);
+    if(!value||!scope||!this.claudeRestartAuthority(peer,scope)||store.endpoint(id)||(value.retryAt??0)>Date.now())return;
+    const readProof=()=>nativeOwnership(home,id,{includePreviousBoot:true});
+    const proof=readProof(),incident=this.modRefreshRecoveryIncident(peer,value),park=incident?.launchPark;
+    if(!proof?.handle||!isNativeResumeObservation(proof)||proof.sessionId!==peer.sessionId||proof.releasedToUser||
+      !resultConfigMatches(proof,value)||!incident||park?.code!==CLAUDE_RESUME_FLAG_HOLD)return;
+    const fingerprint=()=>launchInputFingerprint(home,config,peer,proof.configHome,park.proof,park.code);
+    const changed=fingerprint();
+    if(changed===park.fingerprint)return;
+    const receipt=NATIVE_RESUME_HANDBACK+JSON.stringify([incident.id,proof.id,proof.handle,scope.id,scope.membershipId,park.fingerprint,changed]);
+    const replay=proof.phase==='failed'&&proof.failure===receipt;
+    const engine=this.services.managedRecovery;
+    const engineIncidentCurrent=()=>{
+      const latest=this.modRefreshRecoveryIncident(peer,value),before=incident.attempts.at(-1),after=latest?.attempts.at(-1);
+      return latest?.id===incident.id&&latest.state===incident.state&&latest.configHome===incident.configHome&&
+        latest.launchPark?.code===park.code&&latest.launchPark.fingerprint===park.fingerprint&&before?.id===after?.id&&before?.state===after?.state;
+    };
+    const current=()=>this.claudeRestartAuthority(peer,scope)&&!store.endpoint(id)&&JSON.stringify(this.unprovenModResume(peer))===JSON.stringify(value)&&
+      JSON.stringify(readProof())===JSON.stringify(proof)&&engineIncidentCurrent();
+    if(!replay){
+      const oldProcessGone=predatesLinuxBoot(proof.bootId)||(await probeProcesses([{pid:value.source.pid,procStart:value.source.procStart}]))[0]==='dead';
+      const observation=oldProcessGone?await adapters.claude.observeResumeHandle?.(proof)?.catch(()=>undefined):undefined;
+      const noHolder=observation?.originalAbsent&&await this.assertNoLiveSessionHolder(peer).then(()=>true,()=>false);
+      if(!current()||fingerprint()!==changed)return;
+      if(!noHolder){writeOwnedModRefresh(store,id,{...value,retryAt:Date.now()+30000});return;}
+
+      saveNativeOwnership({...proof,phase:'failed',failure:receipt});
+    }else if(!current())return;
+    store.transaction(()=>{
+      engine.rearm(incident);engine.absent(incident);
+
+      const recovery=this.recoveryIncident(store.peer(id),scope);
+      if(!recovery.ownedModRefreshProjection)store.setSetting(managedRecoveryKey(id),{...recovery,ownedModRefreshProjection:true});
+      writeOwnedModRefresh(store,id,{...value,roomId:scope.id,membershipId:scope.membershipId,recoveryId:recovery.id,
+        code:'claude_mod_launch_failed',retryAt:undefined});
+    });
+  }
+  private modLaunchHold(peer:Peer,opening=false):RuntimeRecoveryHold{
+    const pending=this.pendingClaudeLaunch(peer.id)??this.unprovenModResume(peer),incident=pending&&this.modRefreshRecoveryIncident(peer,pending);
+    if(pending?.launchOutcomeUnknown&&pending.code!==MOD_RESUME_IDENTITY_HOLD){
+      return Object.assign(new RuntimeRecoveryHold('claude_mod_restart_pending',this.modUnknownLaunchStep(peer,pending,incident)!),
+        {model_message:this.modUnknownLaunchStep(peer,pending,incident,false)});
+    }
+    const text=pending&&this.modLaunchStatusView(peer,pending.phase==='launching'?{...pending,code:undefined}:pending).status_text;
+    const zh=text?.zh??'后台 Claude 正在重启以加载新版插件，重启后接续原会话。';
+    const en=text?.en??'Background Claude is restarting in the same session to load the updated plugin.';
+    const parked=pending?.code===MOD_RESUME_IDENTITY_HOLD;
+    return Object.assign(new RuntimeRecoveryHold('claude_mod_restart_pending',!opening?zh:parked?'这次没有打开。'+zh:zh+'这次没有打开，请稍后再运行同样的命令。'),
+      {model_message:!opening?en:parked?'This open request did not open a window. '+en:en+' This open request did not open a window. Tell the user: run the same command again shortly.'});
+  }
+  private modUnknownLaunchStep(peer:Peer,refresh?:OwnedModRefresh,incident?:ManagedIncident,human=true):string|undefined{
+    const {store}=this.environment;
+    if(incident?.state==='unknown')return recoveryUserStep(store,peer,incident,human);
+    if(refresh){
+      const exit=peer.sessionId===refresh.sessionId?recoveryExitFor(store,peer.id,{pairId:refresh.roomId,membershipId:refresh.membershipId}):undefined;
+      return unknownRecoveryUserStep(refresh.sessionId,exit,human);
+    }
+  }
+
+  private modResumeProof(peer:Peer,value:OwnedModRefresh,claimed:boolean){
+    const {home}=this.environment;
+    const successor=(identity:{pid:number;startedAt:string}|undefined)=>!!identity&&
+      (identity.pid!==value.source.pid||identity.startedAt!==value.source.procStart);
+    if(!value.workerLaunchId&&(!claimed||validModUuid(value.nativeLaunchId))){
+      const proof=nativeOwnership(home,peer.id);
+      if(proof&&!proof.releasedToUser&&resultConfigMatches(proof,value)&&(claimed?proof.id===value.nativeLaunchId:proof.phase==='bound'&&successor(proof.native)))
+        return {kind:'native' as const,proof};
+    }
+    if(!value.nativeLaunchId&&(!claimed||validModUuid(value.workerLaunchId))){
+      const proof=claudeChild(home,peer.id);
+      if(proof&&resultConfigMatches(proof,value)&&(claimed?proof.launchId===value.workerLaunchId:proof.phase==='active'&&!!proof.worker&&successor(proof.native)))
+        return {kind:'child' as const,proof};
+    }
+  }
+
+  private modLaunchStatusView(peer:Peer,value:OwnedModRefresh){
+    if(value.code===MOD_RESUME_IDENTITY_HOLD){
+      const exit=recoveryExitFor(this.environment.store,peer.id);
+      const configured=!!exit&&!!this.environment.config.claudeCommand?.length,park=this.modRefreshRecoveryIncident(peer,value)?.launchPark;
+      const status=modResumeIdentityText(configured,!!exit&&!!park?.proof?.executable);
+      return {state:value.phase,target_revision:value.targetRevision,hold_code:value.code,status_text:exit?
+        {zh:status.zh+'不想等的话，'+exitWaitingStep(exit),en:status.en+' To stop waiting, '+exitWaitingStep(exit,false)+'.'}:status,
+        user_step:undefined,reason:undefined};
+    }
+    let handle:string|undefined;
+    const {store}=this.environment,pair=store.cooperationFor(peer.id);
+    if(value.phase==='verifying'&&Date.now()-(value.launchPendingSince??value.at)>=MOD_RELOAD_SETTLE_MS&&
+      pair&&this.ownedModRefresh(peer)?.scope===value.scope&&this.claudeRestartAuthority(peer,pair)){
+      try{
+        const resume=this.modResumeProof(peer,value,!!this.pendingClaudeLaunch(peer.id));
+        if(resume?.kind==='native'){
+          const {proof}=resume,identity=proof.native;
+          if(proof.phase==='bound'&&proof.handle&&identity&&liveProcess(identity.pid)&&
+            (identity.pid!==value.source.pid||identity.startedAt!==value.source.procStart)){
+            const record=assertClaudeSession(proof.configHome,value.sessionId,{pid:identity.pid,procStart:identity.startedAt});
+            if(record.pid===identity.pid&&record.kind==='bg')handle=proof.handle;
+          }
+        }
+      }catch{                          }
+    }
+    return modRefreshStatusView(value,peer.name,handle);
+  }
+
+  private async reconcileModLaunch(peer:Peer,localSpawnAbsent=false,observed?:OwnedModRefresh):Promise<void>{
+    const {store,home,config,adapters}=this.environment,id=peer.id,launch=this.pendingClaudeLaunch(id),initial=launch??observed;
+    if(!initial||!localSpawnAbsent&&(this.isPreparing(id)||this.restarting.has(id)||this.restartChecks.has(id)||!this.enabled(id)))return;
+    const current=()=>{
+      const member=store.getPeer(id);
+      return member?.host==='claude'&&member.owner==='nxbridge'&&member.sessionId===initial.sessionId&&
+        (localSpawnAbsent||this.enabled(id)&&!this.hooks.stopped()&&!this.hooks.producersPaused())&&!this.services.takeovers.get(id)&&
+        JSON.stringify(launch?this.pendingClaudeLaunch(id):this.ownedModRefresh(member))===JSON.stringify(initial)?member:undefined;
+    };
+    if(!current())return;
+    const sameScope=()=>{const member=current();return member&&this.ownedModRefresh(member);};
+    const resume=()=>this.modResumeProof(peer,initial,!!launch);
+    const generation=(ep:Endpoint|undefined,member:Peer)=>{
+      if(ep?.mode!=='claude-inbox'||!ep.pid||!ep.procStart||ep.pid===initial.source.pid&&ep.procStart===initial.source.procStart)return;
+      const proof=this.claudeOwnedGeneration(member,ep),exact=resume();
+      if(proof?.kind==='native'&&exact?.kind==='native'&&exact.proof.id===proof.proof.id||
+        proof?.kind==='child'&&exact?.kind==='child'&&exact.proof.launchId===proof.proof.launchId)
+        return {epoch:ep.epoch,bindingEpoch:ep.bindingEpoch,pid:ep.pid,procStart:ep.procStart};
+    };
+    const engine=this.services.managedRecovery;
+    const finish=(result:'failed'|'ready'|'old',replacement?:OwnedModRefresh['replacement'])=>{
+      const member=current();if(!member)return;
+      const scoped=sameScope(),membership=store.cooperationFor(id);
+      store.transaction(()=>{
+        if(result==='failed'&&replacement){
+          const active=store.endpoints(id).find(ep=>ep.active&&matchesModSource(replacement,ep));
+          if(active)store.deactivate(id,active.epoch);
+          const binding=store.bindings.current(id);
+          if(binding&&binding.epoch===replacement.bindingEpoch&&binding.pid===replacement.pid&&binding.procStart===replacement.procStart)
+            store.bindings.save({...binding,active:false});
+          if(!store.endpoint(id))store.updatePeer(id,{state:'offline'});
+        }
+        let incident=this.modRefreshRecoveryIncident(member,initial);
+        if(result==='failed'&&scoped&&membership)incident??=this.recoveryIncident(member,membership);
+        if(incident?.state==='unknown'){
+          if(result==='failed')engine.absent(incident);else engine.settled(incident);
+        }
+        if(result==='failed'&&!scoped){writeOwnedModRefresh(store,id,null);return;}
+        if(result==='failed'&&incident&&!incident.ownedModRefreshProjection)
+          store.setSetting(managedRecoveryKey(id),{...incident,ownedModRefreshProjection:true});
+        writeOwnedModRefresh(store,id,{...initial,
+          ...(membership?{roomId:membership.id,membershipId:membership.membershipId}:{}),
+          phase:result==='ready'?'ready':'failed',at:Date.now(),launchPendingSince:undefined,launchOutcomeUnknown:undefined,
+          nativeLaunchId:undefined,workerLaunchId:undefined,
+          recoveryId:scoped?incident?.id:undefined,reason:undefined,failureCause:undefined,retryAt:undefined,retries:undefined,
+          replacement:result==='failed'?undefined:replacement,servingPriorMod:result==='old'?replacement:undefined,
+          failureSource:result==='ready'?undefined:'exited',
+          code:result==='failed'?'claude_mod_launch_failed':result==='old'?'claude_mod_update_not_loaded':undefined});
+      });
+    };
+    const update=(patch:Partial<OwnedModRefresh>)=>{
+      if(!current())return;
+      const next={...initial,...patch};
+      if(JSON.stringify(initial)!==JSON.stringify(next))writeOwnedModRefresh(store,id,next);
+    };
+    const elapsed=Date.now()-(initial.launchPendingSince??initial.at),timedOut=elapsed>=MOD_RELOAD_SETTLE_MS||
+      initial.launchOutcomeUnknown===true||initial.nativeLaunchId!==undefined&&!validModUuid(initial.nativeLaunchId)||
+      initial.workerLaunchId!==undefined&&!validModUuid(initial.workerLaunchId);
+    const lapse=(code='claude_mod_launch_identity_unverified')=>{
+      if(!launch)return;
+      const member=current();if(!member)return;
+      const membership=store.cooperationFor(id),scoped=sameScope();
+      store.transaction(()=>{
+        const prior=this.modRefreshRecoveryIncident(member,initial);
+        const incident=prior??(scoped&&membership?this.recoveryIncident(member,membership):undefined);
+        if(incident&&incident.state!=='unknown')engine.settled(incident,new BridgeError(code,'后台 Claude 启动结果尚未确认。'),true);
+        if(incident&&!incident.ownedModRefreshProjection)store.setSetting(managedRecoveryKey(id),{...incident,ownedModRefreshProjection:true});
+        update({phase:'failed',code,failureSource:'exited',launchOutcomeUnknown:true,recoveryId:incident?.id});
+      });
+    };
+
+
+    if(localSpawnAbsent){finish('failed');return;}
+    const proof=resume(),exact=proof?.kind==='native'?proof.proof:undefined,child=proof?.kind==='child'?proof.proof:undefined;
+    if(launch&&exact?.handle&&(exact.phase==='unproven'||exact.phase==='intent'&&(initial.code==='resume_identity_mismatch'||timedOut))){
+      if((initial.retryAt??0)>Date.now())return;
+      const observe=()=>adapters.claude.observeResumeHandle?.(exact)?.catch(()=>undefined);
+      const observation=exact.phase==='unproven'?undefined:await observe(),member=current();
+      const exactCurrent=()=>{const value=resume();return value?.kind==='native'&&JSON.stringify(value.proof)===JSON.stringify(exact);};
+      if(!member||!exactCurrent())return;
+      if(exact.phase==='unproven'||observation?.differentSession){
+        const prior=this.modRefreshRecoveryIncident(member,initial),park=prior?.launchPark;
+        const error=new BridgeError(CLAUDE_RESUME_FLAG_HOLD,'');
+        const pair=store.cooperationFor(id);
+        if(exact.phase==='intent')saveNativeOwnership({...exact,phase:'unproven'});
+        store.transaction(()=>{
+          const incident=prior??(pair?this.recoveryIncident(member,pair):engine.observe(member,
+            {id:initial.roomId,membershipId:initial.membershipId},undefined,initial.affinity));
+          if(incident.state!=='unknown')engine.settled(incident,error,true);
+          const launchPark=park??parkLaunchFailure(error,home,config,member,exact.configHome,
+            {...initial.affinity,executable:exact.executable??initial.affinity?.executable});
+          store.setSetting(managedRecoveryKey(id),{...incident,launchPark,ownedModRefreshProjection:true});
+
+          update({phase:'failed',code:MOD_RESUME_IDENTITY_HOLD,launchPendingSince:undefined,launchOutcomeUnknown:undefined,
+            nativeLaunchId:undefined,workerLaunchId:undefined,roomId:incident.pairId,membershipId:incident.membershipId??null,
+            recoveryId:incident.id,retryAt:undefined,retries:undefined});
+        });return;
+      }
+    }
+    const identity=proof?.proof.native;
+    let ep=currentMemberEndpoint(store,peer);
+    const routed=generation(ep,peer),submittedGeneration=routed??initial.replacement;
+    if((exact?.phase==='failed'||child?.phase==='failed')&&!store.endpoint(id)){
+      finish('failed');return;
+    }
+    let alive=false;
+    if(identity&&(identity.pid!==initial.source.pid||identity.startedAt!==initial.source.procStart)){
+      const [state]=await probeProcesses([{pid:identity.pid,procStart:identity.startedAt}]);
+      const member=current(),latest=resume()?.proof.native;
+      if(!member||latest?.pid!==identity.pid||latest.startedAt!==identity.startedAt)return;
+      if(state==='dead'){
+        const active=store.endpoint(id);
+        if(active&&(!submittedGeneration||!matchesModSource(submittedGeneration,active)))return;
+        finish('failed',submittedGeneration);return;
+      }
+      if(state!=='alive'){if(timedOut)lapse();return;}
+      alive=true;
+      ep=currentMemberEndpoint(store,member);
+    }
+    if(!ep&&!store.endpoint(id)&&(initial.retryAt??0)<=Date.now()&&(exact?.handle||child?.phase==='active')){
+      let input;
+      try{input=exact?await adapters.claude.discover(initial.sessionId,id,exact.id):child?.registration;}
+      catch{                  }
+      const member=current();if(!member)return;
+      const candidate=input&&{...input.endpoint,peerId:id,seenAt:Date.now(),active:true};
+      if(input?.sessionId===initial.sessionId&&candidate&&generation(candidate,member)&&!store.endpoint(id)){
+        store.adopt(id,input);
+        ep=currentMemberEndpoint(store,store.peer(id));
+      }else if(alive||!timedOut||initial.launchOutcomeUnknown){
+        const retries=Math.min((initial.retries??0)+1,5);
+        update({...(alive?{phase:'verifying' as const,code:'plugin_unavailable',launchOutcomeUnknown:undefined,failureSource:undefined}:{}),
+          retryAt:Date.now()+Math.min(60000,5000*2**(retries-1)),retries});return;
+      }
+    }
+    const member=current();if(!member)return;
+    const replacement=generation(ep,member);
+    if(!ep||!replacement){
+      if(alive)update({phase:'verifying',code:'plugin_unavailable',launchOutcomeUnknown:undefined,failureSource:undefined});
+      else if(timedOut){
+        if(!launch&&!proof&&!ep&&await this.nativeSessionState(member)==='dead'){
+          if(current()&&!store.endpoint(id))finish('failed');
+        }else lapse();
+      }
+      return;
+    }
+    const policy=matchModRefreshPermissions(initial.permissions,modRefreshPermissions(ep));
+    if(policy==='changed'){
+      update({phase:'failed',code:'claude_mod_permission_changed',failureSource:alive?'running':'exited',replacement,launchOutcomeUnknown:undefined});return;
+    }
+    if(policy==='same'&&!this.ownedClaudeLaunchReady(member)){
+      try{await this.verifyOwnedClaudeLaunch(id,false);}
+      catch(error){
+        const code=(error as BridgeError).code;
+        if(['claude_bypass_disabled','claude_inbound_restricted'].includes(code)){
+          update({phase:'failed',code,failureSource:alive?'running':'exited',replacement,launchOutcomeUnknown:undefined});return;
+        }
+      }
+    }
+    if(policy==='same'&&ep.modRevision&&this.ownedClaudeLaunchReady(member)){
+      const healthy=await this.services.runtimeHealth.probeRuntime(member,true).then(value=>value.state==='reachable',()=>false);
+      const refreshed=current(),active=refreshed&&currentMemberEndpoint(store,refreshed);
+      if(!refreshed||!active||active.address!==ep.address||!generation(active,refreshed)||!matchesModSource(replacement,active))return;
+      if(healthy&&active.modRevision&&this.ownedClaudeLaunchReady(refreshed)&&matchModRefreshPermissions(initial.permissions,modRefreshPermissions(active))==='same'){
+        const updated=active.modRevision===MOD_REVISION&&(!active.modVersion||active.modVersion===VERSION)||
+          initial.targetRevision!==MOD_REVISION&&active.modRevision===initial.targetRevision;
+        if(updated||timedOut){finish(updated?'ready':'old',replacement);return;}
+      }
+    }
+    if(!alive&&timedOut){lapse();return;}
+    const code=policy==='pending'||!this.ownedClaudeLaunchReady(member)?'claude_mod_permission_unverified':
+      !ep.modRevision?'claude_mod_relaunch_unconfirmed':timedOut?'claude_mod_connection_unverified':undefined;
+    update({phase:'verifying',replacement,code,launchOutcomeUnknown:undefined,failureSource:undefined});
+  }
+
+  private modStopReservation(peer:Peer,pending:OwnedModRefresh):{
+    reservation:ClaudeNativeReservation;legacy?:true;source:Endpoint;lease?:ClaudeNativeRetirement['lease'];
+  }|undefined{
+    const {store,home}=this.environment,id=peer.id;
+    const endpoints=store.endpoints(id),binding=store.bindings.current(id);
+    const source=endpoints.find(ep=>ep.mode==='claude-inbox'&&matchesModSource(pending.source,ep));
+    if(peer.host!=='claude'||peer.owner!=='nxbridge'||peer.sessionId!==pending.sessionId||!source?.configHome||
+      (binding?!matchesClaudeLease(binding,pending.sessionId,pending.source)||!sameDirectory(binding.configHome,source.configHome):!!pending.source.bindingEpoch)||
+      endpoints.some(ep=>ep.active&&ep!==source)||claudeChild(home,id))return;
+    const proof=nativeOwnership(home,id,{includePreviousBoot:true}),actuator=pending.stopActuator;
+    const lease=binding&&{key:binding.key,epoch:binding.epoch,sessionId:binding.sessionId,pid:binding.pid,
+      procStart:binding.procStart,configHome:binding.configHome};
+    const native={pid:pending.source.pid,startedAt:pending.source.procStart};
+    if(proof){
+      if(proof.phase!=='bound'||proof.releasedToUser||proof.peerId!==id||!sameDirectory(proof.home,home)||
+        proof.sessionId!==pending.sessionId||!proof.handle||!sameDirectory(source.configHome,proof.configHome)||
+        actuator&&(actuator.kind!=='native'||proof.id!==actuator.launchId||proof.handle!==actuator.handle)||
+        pending.stopHandle&&pending.stopHandle!==proof.handle)return;
+      return{source,lease,reservation:{launchId:proof.id,handle:proof.handle,sessionId:pending.sessionId,
+        configHome:proof.configHome,bootId:proof.bootId,native}};
+    }
+
+    if(!pending.committed||actuator?.kind!=='native'||!validModUuid(actuator.launchId)||!validModUuid(pending.sessionId)||
+      !/^[0-9a-f-]{8,36}$/i.test(actuator.handle)||!Number.isSafeInteger(native.pid)||native.pid<=0||
+      typeof native.startedAt!=='string'||!native.startedAt||
+      pending.stopHandle&&pending.stopHandle!==actuator.handle||!pending.affinity?.configHome||
+      !sameDirectory(source.configHome,pending.affinity.configHome))return;
+    return{source,lease,legacy:true,reservation:{launchId:actuator.launchId,handle:actuator.handle,sessionId:pending.sessionId,
+      configHome:pending.affinity.configHome,native}};
+  }
+  private async reconcileDetachedClaudeStop(peer:Peer):Promise<boolean>{
+    const {store,home}=this.environment,id=peer.id,pending=this.pendingClaudeStop(id);
+    if(!pending||this.ownedModRefresh(peer))return false;
+    const membership=store.cooperationFor(id);
+    if(membership&&this.releases.has(id))return true;
+    if(this.restarting.has(id)||(await probeProcesses([{pid:pending.source.pid,procStart:pending.source.procStart}]))[0]!=='dead')return true;
+    const current=this.pendingClaudeStop(id),member=store.getPeer(id);
+    if(!current||JSON.stringify(current)!==JSON.stringify(pending))return !!current;
+    if(member&&this.ownedModRefresh(member)||this.restarting.has(id)||!store.membershipMatches(id,membership))return true;
+    const proof=nativeOwnership(home,id,{includePreviousBoot:true});
+    if(pending.stopActuator?.kind==='native'||pending.stopHandle||proof?.phase==='bound'&&!claudeChild(home,id)){
+      if(member?.owner!=='nxbridge'||member.sessionId!==pending.sessionId||
+        this.services.takeovers.get(id))return true;
+      const saved=store.claudeRetirement(id),observed=!saved&&this.modStopReservation(member,pending);
+      const retirement=saved??(observed&&{memberSessionId:pending.sessionId,reservation:observed.reservation,
+        lease:observed.lease,routes:observed.source.active?[retirementRoute(observed.source)]:[]});
+      if(!retirement)return true;
+      const {reservation,lease}=retirement;
+      if(reservation.sessionId!==pending.sessionId||retirement.memberSessionId!==pending.sessionId||
+        reservation.native?.pid!==pending.source.pid||reservation.native.startedAt!==pending.source.procStart||
+        lease?.epoch!==pending.source.bindingEpoch||
+        pending.affinity&&!sameDirectory(reservation.configHome,pending.affinity.configHome)||
+        pending.stopActuator?.kind==='native'&&(reservation.launchId!==pending.stopActuator.launchId||reservation.handle!==pending.stopActuator.handle)||
+        pending.stopHandle&&reservation.handle!==pending.stopHandle)return true;
+      if(!saved?.detachedMod)this.updateRetirement(id,{claudeNative:{...retirement,detachedMod:true}});
+      if(membership){
+        const retirement=store.claudeRetirement(id)!;
+        const active=this.releases.get(id);
+        if(active)return true;
+        const work=Promise.resolve().then(async()=>{
+          try{
+            await this.releaseClaudeNative(member,retirement,()=>{},true,membership);
+            return [];
+          }catch(error){return [describeError(error)];}
+        }).finally(()=>{if(this.releases.get(id)===work)this.releases.delete(id);});
+        this.releases.set(id,work);
+        return (await work).length>0;
+      }
+      return false;
+    }
+
+    store.transaction(()=>{
+      if(member?.owner==='nxbridge'&&member.sessionId===pending.sessionId&&!this.services.takeovers.get(id)){
+        const binding=store.bindings.current(id);
+        if(!binding||matchesClaudeLease(binding,pending.sessionId,pending.source)){
+          if(store.endpoints(id).some(ep=>ep.active&&matchesModSource(pending.source,ep)))store.deactivate(id,pending.source.epoch);
+          if(binding)store.bindings.save({...binding,active:false});
+          if(!store.endpoint(id))store.updatePeer(id,{state:'offline'});
+        }
+      }
+      writeOwnedModRefresh(store,id,null);
+    });
+    return false;
+  }
+
+  private servingPriorMod(peer:Peer,refresh:OwnedModRefresh):boolean{
+    if(refresh.phase!=='failed'||!refresh.servingPriorMod)return false;
+    const ep=currentMemberEndpoint(this.environment.store,peer);
+    if(!ep||!matchesModSource(refresh.servingPriorMod,ep)||!ep.modRevision||!this.ownedClaudeLaunchReady(peer))return false;
+    const proof=this.claudeOwnedGeneration(peer,ep);
+    return !!proof?.proof.configHome&&(!refresh.affinity||sameDirectory(refresh.affinity.configHome,proof.proof.configHome))&&
+      matchModRefreshPermissions(refresh.permissions,modRefreshPermissions(ep))==='same';
+  }
+
+  private modRefreshRecoveryIncident(peer:Peer,refresh:OwnedModRefresh):ManagedIncident|undefined{
+    const incident=refresh.recoveryId&&this.services.managedRecovery.get(peer.id);
+    if(incident&&incident.id===refresh.recoveryId&&incident.sessionId===refresh.sessionId&&
+      incident.pairId===refresh.roomId&&(incident.membershipId??null)===refresh.membershipId)return incident;
+  }
+
+  publicRecoveryIncident(peer:Peer,incident:ManagedIncident):ManagedIncident{
+    if(incident.preconditionCode===CLAUDE_RESUME_FLAG_HOLD){
+      const refresh=this.ownedModRefresh(peer),ep=currentMemberEndpoint(this.environment.store,peer);
+      const alive=!!refresh&&!refresh.committed&&!!ep?.pid&&liveProcess(ep.pid)&&matchesModSource(refresh.source,ep);
+      const message=claudeResumeFlagCopy(incident.precondition??'',alive).zh;
+      return{...incident,launchPark:undefined,precondition:message,error:message};
+    }
+    const refresh=this.ownedModRefresh(peer)??this.unprovenModResume(peer);
+    if(!incident.ownedModRefreshProjection||refresh?.recoveryId!==incident.id||!this.modRefreshRecoveryIncident(peer,refresh))return incident;
+    if(incident.state==='unknown'&&(refresh.code===MOD_RESUME_IDENTITY_HOLD||!refresh.launchOutcomeUnknown&&this.pendingClaudeLaunch(peer.id))){
+      const projection=this.modLaunchStatusView(peer,refresh);
+      const notice=incident.notice?{...incident.notice,user_step:projection.user_step,nxbridge_did:projection.status_text?.zh??incident.notice.nxbridge_did}:undefined;
+      return{...incident,state:'blocked',notice,launchPark:undefined,preconditionCode:projection.hold_code,precondition:projection.reason,error:undefined};
+    }
+    const view=modRefreshRecoveryReason(incident.preconditionCode??(refresh?.recoveryId===incident.id?refresh.failureCause:undefined));
+    const userStep=recoveryUserStep(this.environment.store,peer,{...incident,precondition:view.reason});
+    const notice=incident.notice?{...incident.notice,user_step:userStep,
+      nxbridge_did:['restored same session; no task replayed','read-only reconciliation'].includes(incident.notice.nxbridge_did)?incident.notice.nxbridge_did:view.reason}:undefined;
+
+    return{...incident,notice,launchPark:undefined,
+      preconditionCode:incident.preconditionCode?view.code:undefined,
+      precondition:incident.precondition?view.reason:undefined,error:incident.error?view.reason:undefined,
+      attempts:incident.attempts.map(row=>row.error?{...row,error:modRefreshRecoveryReason().reason}:row)};
+  }
+
+  private modStopForStatus(peer:Peer,value:OwnedModRefresh):OwnedModRefresh{
+    if(!value.stopHandle||!modStopUnsettled(value))return value;
+    const ep=currentMemberEndpoint(this.environment.store,peer),proof=ep&&this.claudeOwnedGeneration(peer,ep);
+    return matchesModSource(value.source,ep)&&proof?.kind==='native'&&proof.proof.handle===value.stopHandle&&
+      value.stopActuator?.kind==='native'&&proof.proof.id===value.stopActuator.launchId?value:{...value,stopHandle:undefined};
+  }
+
+  private legacyOwnedModStatus(peer:Peer){
+    if(peer.host!=='claude'||peer.owner!=='nxbridge'||!peer.sessionId||!this.enabled(peer.id))return;
+    const {store,home}=this.environment,pair=store.cooperationFor(peer.id),ep=currentMemberEndpoint(store,peer);
+    if(!pair||!ep||ep.modRevision===MOD_REVISION&&(!ep.modVersion||ep.modVersion===VERSION))return;
+    const stale=this.hooks.modReloadEvidence?.(peer);
+    if(!stale||!reloadOutcome(store,peer.id,MOD_REVISION,stale)?.legacy)return;
+    let handle:string|undefined;
+
+    if(this.claudeRestartAuthority(peer,pair)&&ep.pid&&ep.procStart&&ep.configHome&&liveProcess(ep.pid)){
+      try{
+        const source=this.claudeOwnedGeneration(peer,ep);
+        if(source?.kind==='native'&&source.proof.id&&source.proof.handle&&source.proof.peerId===peer.id&&
+          sameDirectory(source.proof.home,home)&&sameDirectory(source.proof.configHome,ep.configHome)){
+          const record=assertClaudeSession(source.proof.configHome,peer.sessionId,{pid:ep.pid,procStart:ep.procStart});
+          if(record.pid===ep.pid&&record.kind==='bg')handle=source.proof.handle;
+        }
+      }catch{                                 }
+    }
+    return legacyOwnedModReloadStatus(handle);
+  }
+
+  modRefreshStatus(peer:Peer){
+    const value=this.ownedModRefresh(peer)??this.pendingClaudeStop(peer.id)??this.pendingClaudeLaunch(peer.id)??this.unprovenModResume(peer);
+    if(!value)return this.legacyOwnedModStatus(peer);
+    if(value.code===MOD_RESUME_IDENTITY_HOLD)return this.modLaunchStatusView(peer,value);
+    const incident=this.modRefreshRecoveryIncident(peer,value);
+    if(value.launchOutcomeUnknown&&(!incident||!this.ownedModRefresh(peer)||incident.state!=='unknown')){
+      const view=modRefreshStatusView(value,peer.name);
+      const step=this.modUnknownLaunchStep(peer,value,incident)!;
+      return{...view,user_step:step,status_text:{zh:'后台 Claude 的启动结果尚未确认。'+step,
+        en:`Background Claude's launch outcome is unconfirmed. ${this.modUnknownLaunchStep(peer,value,incident,false)}`}};
+    }
+    if(incident&&value.phase!=='ready'&&(value.launchOutcomeUnknown||!this.pendingClaudeLaunch(peer.id))&&
+      ![CLAUDE_RESUME_FLAG_HOLD,'claude_mod_permission_changed','claude_mod_permission_unverified','claude_mod_update_not_loaded','claude_bypass_disabled','claude_inbound_restricted'].includes(value.code??''))return;
+    if(value.servingPriorMod&&value.code==='claude_mod_update_not_loaded'&&!this.servingPriorMod(peer,value))
+      return modRefreshStatusView({...value,code:'claude_mod_permission_unverified',servingPriorMod:undefined},peer.name);
+    if(value.phase!=='waiting')return this.modLaunchStatusView(peer,this.modStopForStatus(peer,value));
+    const {store}=this.environment,id=peer.id,endpoint=currentMemberEndpoint(store,peer),background=endpoint?.nativeBackground,health=endpoint?.nativeHealth;
+    let code=value.code;
+    if(store.cooperationFor(id)?.paused||peer.state==='paused')code='claude_mod_paused';
+    else if(this.services.takeovers.get(id))code='claude_mod_takeover';
+    else if(peer.state==='needsHuman')code='claude_mod_needs_human';
+    else if(this.isPreparing(id)||this.restarting.has(id)||this.restartChecks.has(id))code='claude_mod_operation_pending';
+    else if(!endpoint||!matchesModSource(value.source,endpoint)||!this.hooks.modReloadEvidence?.(peer))code='claude_mod_connection_unverified';
+    else if(code==='claude_inbox_scheduled_work'&&(!background||!health||background.observedAt<health.lastProgressAt||!background.tasks&&!background.crons))
+      code='claude_inbox_idle_unverified';
+    return modRefreshStatusView({...value,code});
+  }
+
+  private async advanceOwnedModRefresh(peer:Peer):Promise<boolean>{
+    const {store,home,config,adapters}=this.environment,id=peer.id,pair=store.cooperationFor(id);
+    if(!pair||!peer.sessionId||!['root','fork'].includes(peer.kind))return false;
+    let value=ownedModRefresh(store,peer,pair);
+    if(!value&&this.pendingClaudeLaunch(id))return true;
+    if(!this.enabled(id))return !!value?.committed;
+    const endpoint=currentMemberEndpoint(store,peer);
+    const currentMod=(ep:Endpoint|undefined)=>ep?.modRevision===MOD_REVISION&&(!ep.modVersion||ep.modVersion===VERSION);
+    const evidence=()=>this.hooks.modReloadEvidence?.(store.peer(id));
+    const needsRestart=(stale:ModReloadEvidence|undefined)=>{
+      if(!stale)return false;
+      const outcome=reloadOutcome(store,id,MOD_REVISION,stale);
+      return !outcome?.legacy&&(outcome?.kind==='unavailable'||outcome?.kind==='unconfirmed_limit');
+    };
+    if(value&&!value.committed&&endpoint&&(!matchesModSource(value.source,endpoint)||currentMod(endpoint))){
+      writeOwnedModRefresh(store,id,null);value=undefined;
+    }
+    const parked=this.services.managedRecovery.get(id),park=parked?.launchPark;
+    if(value?.phase==='waiting'&&value.code===CLAUDE_RESUME_FLAG_HOLD&&park?.code===CLAUDE_RESUME_FLAG_HOLD&&parked?.sessionId===peer.sessionId){
+      if(this.launchParkHeld(peer,park,park.configHome??parked.configHome,park.proof??parked.proof))return false;
+      this.services.managedRecovery.rearm(parked);this.parkChecks.delete(id);
+      if(!value.committed&&endpoint&&matchesModSource(value.source,endpoint))this.services.managedRecovery.settled(parked);
+    }
+    if(!value){
+      const stale=evidence();
+      if(!endpoint?.pid||!endpoint.procStart||!stale||!needsRestart(stale))return false;
+      const startedAt=Date.now();
+      value={targetRevision:MOD_REVISION,sessionId:peer.sessionId,roomId:pair.id,membershipId:pair.membershipId,
+        scope:stale.scope,source:{epoch:endpoint.epoch,bindingEpoch:endpoint.bindingEpoch,pid:endpoint.pid,procStart:endpoint.procStart},phase:'waiting',at:startedAt,startedAt};
+      writeOwnedModRefresh(store,id,value);
+    }
+    const initial=value;
+    const scopeCurrent=()=>{
+      const current=store.getPeer(id),refresh=current&&this.ownedModRefresh(current);
+      return !!current&&current.owner==='nxbridge'&&current.sessionId===peer.sessionId&&store.membershipMatches(id,pair)&&
+        refresh?.scope===initial.scope&&(!value?.committed||!modStopUnsettled(value)||JSON.stringify(refresh)===JSON.stringify(value));
+    };
+    const save=(phase:OwnedModRefresh['phase'],patch:Partial<OwnedModRefresh>={})=>{
+      if(!scopeCurrent())return;
+      const next={...value!,phase,at:phase===value!.phase?value!.at:Date.now(),code:undefined,reason:undefined,
+        ...(phase!==value!.phase?{retryAt:undefined,retries:undefined}:{}),
+        failureSource:undefined,failureCause:undefined,...patch};
+      if(JSON.stringify(next)!==JSON.stringify(value))writeOwnedModRefresh(store,id,next);
+      value=next;
+    };
+    const retryLater=(code:string|undefined,reason:string|undefined)=>{
+      const retries=Math.min((value!.retries??0)+1,5),retryAt=Date.now()+Math.min(60000,5000*2**(retries-1));
+      save(value!.phase,{...value,code,reason,retryAt,retries});
+    };
+    const fail=(code:string,reason:string|undefined,failureSource?:OwnedModRefresh['failureSource'],failureCause?:string)=>{
+      save('failed',{code,reason,failureSource,failureCause});
+      if(scopeCurrent()){
+        const view=modRefreshStatusView(value!);
+        store.event('claude.mod_restart.failed',{peerId:id,target:value!.targetRevision,code:view.hold_code,reason:view.reason});
+      }
+    };
+    const handToRecovery=(code:string,reason:string|undefined,exited?:OwnedModRefresh['replacement'])=>{
+      if(!scopeCurrent())return;
+
+      store.transaction(()=>{
+        const current=store.peer(id),previous=exited&&this.modRefreshRecoveryIncident(current,value!);
+        if(exited){
+          store.deactivate(id,exited.epoch);
+          const binding=store.bindings.current(id);
+          if(binding&&binding.epoch===exited.bindingEpoch&&binding.pid===exited.pid&&binding.procStart===exited.procStart)
+            store.bindings.save({...binding,active:false});
+          if(!store.endpoint(id))store.updatePeer(id,{state:'offline'});
+          if(previous?.state==='ready')this.services.managedRecovery.settled(previous,new BridgeError(code,'已接回的 Claude 原生代次已退出。'));
+        }
+        const associated=this.modRefreshRecoveryIncident(store.peer(id),value!);
+        const incident=associated&&associated.state!=='closed'?associated:this.recoveryIncident(store.peer(id),pair);
+        if(!incident.ownedModRefreshProjection){
+          this.environment.store.setSetting(managedRecoveryKey(id),{...incident,ownedModRefreshProjection:true});
+        }
+        save('failed',{code,reason,failureSource:'exited',recoveryId:incident.id,
+          ...(exited?{replacement:undefined,servingPriorMod:undefined,retryAt:undefined,retries:undefined}:{})});
+      });
+    };
+    const replacementGeneration=(ep:Endpoint|undefined)=>ep?.mode==='claude-inbox'&&ep.pid&&ep.procStart&&
+      (ep.pid!==initial.source.pid||ep.procStart!==initial.source.procStart);
+    const replacement=(ep:Endpoint|undefined)=>ep?.bindingEpoch&&replacementGeneration(ep);
+    const replacementProof=(current:Peer,ep:Endpoint|undefined)=>{
+      if(!ep||!replacement(ep))return;
+      const proof=this.claudeOwnedGeneration(current,ep);
+      if(proof?.proof.configHome&&(!value?.affinity?.configHome||sameDirectory(proof.proof.configHome,value.affinity.configHome)))return proof;
+    };
+    const replacementPolicy=(current:Peer,ep:Endpoint|undefined)=>{
+      if(!ep||!replacementProof(current,ep))return;
+      const result=matchModRefreshPermissions(value?.permissions,modRefreshPermissions(ep));
+      return result==='same'&&!this.ownedClaudeLaunchReady(current)?'pending':result;
+    };
+    const ready=()=>{
+      const current=store.peer(id),ep=currentMemberEndpoint(store,current);
+
+      const permissions=replacementPolicy(current,ep);
+      if(!permissions)return false;
+      if(permissions!=='same'){
+        if(permissions==='changed'&&value?.code!=='claude_mod_permission_changed')
+          fail('claude_mod_permission_changed',undefined,'exited');
+        else if(permissions==='pending'&&currentMod(ep)&&value?.phase!=='failed'&&value?.code!=='claude_mod_permission_unverified')
+          save('verifying',{code:'claude_mod_permission_unverified',reason:'新连接已加载当前插件，正在核对原会话的权限和入站策略。'});
+        return false;
+      }
+      if(!currentMod(ep)&&!(initial.targetRevision!==MOD_REVISION&&ep?.modRevision===initial.targetRevision))return false;
+      return true;
+    };
+    const canReconcile=()=>scopeCurrent()&&this.claudeRestartAuthority(peer,pair);
+    const recovery=this.modRefreshRecoveryIncident(peer,value);
+    const trackRoomStability=pair.kind==='room'&&recovery?.state==='ready';
+    let liveReplacement:OwnedModRefresh['replacement'];
+    const observeRoomStability=(healthy:boolean)=>{
+      if(trackRoomStability){
+        const current=this.modRefreshRecoveryIncident(store.peer(id),value!);
+        if(current?.id===recovery?.id&&current?.state==='ready')this.services.managedRecovery.ready(id,healthy);
+      }
+    };
+    const keepPriorMod=async(ep:Endpoint)=>{
+      const alreadyServing=!!value!.servingPriorMod&&matchesModSource(value!.servingPriorMod,ep)&&this.servingPriorMod(peer,value!);
+      if(alreadyServing&&!trackRoomStability)return true;
+      if(!ep.modRevision||(value!.retryAt??0)>Date.now())return false;
+      const serving={epoch:ep.epoch,bindingEpoch:ep.bindingEpoch,pid:ep.pid!,procStart:ep.procStart!};
+      const address=ep.address;
+      let reachable=false;
+      try{reachable=(await this.services.runtimeHealth.probeRuntime(peer,!alreadyServing)).state==='reachable';}
+      catch(error){
+        observeRoomStability(false);
+        if(!alreadyServing&&canReconcile())retryLater(value!.code,describeError(error).slice(0,1200));
+        return false;
+      }
+      if(!canReconcile()){observeRoomStability(false);return false;}
+      const current=store.peer(id),active=currentMemberEndpoint(store,current);
+      const sameRoute=!!active?.modRevision&&active.address===address&&matchesModSource(serving,active)&&replacementPolicy(current,active)==='same';
+      observeRoomStability(reachable&&sameRoute&&!!liveReplacement&&matchesModSource(liveReplacement,active));
+      if(!sameRoute||!reachable){
+        if(!alreadyServing)retryLater(value!.code,value!.reason);
+        return alreadyServing&&sameRoute;
+      }
+      const updated=ready();
+      if(updated)save('ready',{servingPriorMod:undefined});
+      else if(!alreadyServing)save('failed',{code:'claude_mod_update_not_loaded',failureSource:'exited',servingPriorMod:serving,retryAt:undefined,retries:undefined});
+      return true;
+    };
+    const probeLateStop=value.phase==='failed'&&value.code==='claude_mod_stop_unconfirmed';
+    const observeLateLaunch=value.phase==='failed'&&value.committed&&!probeLateStop;
+    if(value.phase==='ready')return false;
+    if(value.committed&&endpoint&&replacementProof(peer,endpoint)&&(!value.replacement||!matchesModSource(value.replacement,endpoint)))
+      save(value.phase,{...value,replacement:{epoch:endpoint.epoch,bindingEpoch:endpoint.bindingEpoch,pid:endpoint.pid!,procStart:endpoint.procStart!}});
+    const guard=()=>{
+      if(!canReconcile())
+        throw new BridgeError('session_changed','更新插件期间原会话、房间或后台归属已改变。');
+    };
+    const resume=async()=>{
+      await this.prepare(store.peer(id),{modRefresh:{affinity:value!.affinity,guard,claim:workerLaunchId=>{
+        if(value!.phase!=='stopped')throw new BridgeError('claude_mod_restart_pending','原会话已有未结算的启动请求，等待核验。');
+        const active=store.endpoint(id);
+        if(active)throw new BridgeError('session_changed','原会话已重新发布连接，等待核验当前进程。');
+        const native=nativeOwnership(home,id);
+        save('launching',{launchPendingSince:Date.now(),...(workerLaunchId?{workerLaunchId}:native?.phase==='intent'&&native.sessionId===peer.sessionId?{nativeLaunchId:native.id}:{})});
+      }}},pair.kind==='room'?pair:undefined);
+      if(!this.pendingClaudeLaunch(id)){
+
+        save('verifying',{code:store.endpoint(id)?undefined:'plugin_unavailable'});
+        if(ready())save('ready');
+      }
+    };
+    const stopped=async()=>{
+      const native={pid:initial.source.pid,procStart:initial.source.procStart};
+      const state=(await probeProcesses([native]))[0];guard();
+      if(state!=='dead'){
+        const failureSource=state==='alive'?'running':'exit_unverified';
+        if(value!.phase!=='failed'&&Date.now()-value!.at>=MOD_RELOAD_SETTLE_MS)fail('claude_mod_stop_unconfirmed',value!.reason,failureSource);
+        else if(value!.phase==='failed'&&value!.failureSource!==failureSource)
+          save('failed',{code:value!.code,reason:value!.reason,failureSource});
+        return false;
+      }
+      if(value!.stopActuator?.kind==='native'){
+        const initialReservation=this.modStopReservation(peer,value!);
+        if(!initialReservation){
+          if(value!.phase!=='failed'&&Date.now()-value!.at>=MOD_RELOAD_SETTLE_MS)
+            fail('claude_mod_stop_unconfirmed','缺少原生停止回执所需的配置目录、执行器或原窗口代次。','exit_unverified');
+          return false;
+        }
+        const {reservation,legacy,lease,source}=initialReservation;
+        const check=()=>{
+          guard();
+          const fresh=this.modStopReservation(store.peer(id),value!);
+          if(!fresh||JSON.stringify(fresh.reservation)!==JSON.stringify(reservation)||fresh.legacy!==legacy||
+            JSON.stringify(fresh.lease)!==JSON.stringify(lease)||retirementRoute(fresh.source)!==retirementRoute(source))
+            throw new BridgeError('retirement_authority_changed','原生停止回执与当前窗口归属不符，保留后继窗口。');
+        };
+        let terminal=false;
+        try{
+          await adapters.claude.release(peer,undefined,{guard:check,observeStopOnly:true,legacyStopObservation:legacy,
+            generation:{kind:'native',peerId:id,...reservation},
+            settled:receipt=>{terminal=!!receipt;}});
+          if(terminal)check();
+        }catch(error){
+          if(!(error instanceof BridgeError)||!['claude_native_retirement_waiting','process_record_changed','retirement_authority_changed'].includes(error.code))
+            throw error;
+          terminal=false;
+        }
+        if(!terminal)return false;
+      }
+      store.deactivate(id,initial.source.epoch);
+      if(!store.endpoint(id))store.updatePeer(id,{state:'offline'});
+      save('stopped');
+      return true;
+    };
+    const retryStopEvidence=(ep:Endpoint|undefined):boolean=>{
+      const stale=evidence();
+      return !!ep&&!!ep.modRevision&&!currentMod(ep)&&stale?.scope===initial.scope&&needsRestart(stale)&&
+        matchesModSource(initial.source,ep)&&matchModRefreshPermissions(value!.permissions,modRefreshPermissions(ep))==='same';
+    };
+    try{
+      const priorReplacement=value.replacement;
+      if(value.committed&&value.phase!=='stopping'&&!probeLateStop){
+        if(priorReplacement&&(!endpoint||matchesModSource(priorReplacement,endpoint))){
+          if(this.preparing.has(id)||this.restarting.has(id)||this.restartChecks.has(id)||!canReconcile()){observeRoomStability(false);return true;}
+          const [state]=await probeProcesses([{pid:priorReplacement.pid,procStart:priorReplacement.procStart}]);
+          if(this.preparing.has(id)||this.restarting.has(id)||this.restartChecks.has(id)||!canReconcile()){observeRoomStability(false);return true;}
+          const fresh=store.endpoint(id);
+          if(fresh&&!matchesModSource(priorReplacement,fresh)){observeRoomStability(false);return true;}
+          if(state==='dead'){
+            handToRecovery('claude_mod_launch_failed',value.reason,priorReplacement);return true;
+          }
+          if(state!=='alive'){observeRoomStability(false);return true;}
+          liveReplacement=priorReplacement;
+        }
+        if(ready()){
+          save('ready',{servingPriorMod:undefined});return false;
+        }
+        if(value.targetRevision!==MOD_REVISION&&this.servingPriorMod(store.peer(id),value)&&needsRestart(evidence())){
+
+          writeOwnedModRefresh(store,id,null);return false;
+        }
+      }
+      if(recovery){
+        if(this.preparing.has(id)||this.isRestarting(id)||this.restartChecks.has(id)||!canReconcile()){observeRoomStability(false);return true;}
+        if(endpoint&&replacement(endpoint)){
+          const policy=replacementPolicy(peer,endpoint);
+          if(policy==='same')return !await keepPriorMod(endpoint);
+          observeRoomStability(false);
+          const code=policy==='changed'?'claude_mod_permission_changed':'claude_mod_permission_unverified';
+          if(value.code!==code)save('failed',{code,failureSource:'exited'});
+        }else{
+          observeRoomStability(false);
+
+          if(!this.blockUnresolvedNativeLaunch(peer))await this.recover(peer);
+        }
+        return true;
+      }
+      if(value.phase==='failed'&&!probeLateStop&&!observeLateLaunch)return !!value.committed;
+      if(this.preparing.has(id)||this.restarting.has(id)||this.restartChecks.has(id)||!canReconcile())return !!value.committed;
+      if(!probeLateStop&&(value.retryAt??0)>Date.now())return !!value.committed;
+      if(value.phase==='waiting'){
+        const stale=evidence();
+        if(!endpoint||!matchesModSource(value.source,endpoint))return false;
+        if(stale&&stale.scope!==value.scope){writeOwnedModRefresh(store,id,null);return false;}
+        if(!needsRestart(stale))return false;
+        let affinity:OwnedModRefresh['affinity'];
+        let permissions=modRefreshPermissions(endpoint);
+        if(!permissions){
+          if(value.code!=='claude_mod_permission_unverified')save('waiting',{code:'claude_mod_permission_unverified',reason:'等待原后台发布可核验的原生权限和入站策略。'});
+          return false;
+        }
+        await this.restartIdleClaude(peer,endpoint,pair,{
+          blocked:(code,reason)=>{if(value?.code!==code||value.reason!==reason)save('waiting',{code,reason});},
+          check:()=>{const fresh=evidence(),ep=store.endpoint(id);
+            if(fresh?.scope!==initial.scope||!needsRestart(fresh)||!ep)
+              throw new BridgeError('session_changed','当前插件或过期证据已改变，未停止原会话。');
+            const observed=modRefreshPermissions(ep);
+            if(matchModRefreshPermissions(permissions,observed)!=='same')
+              throw new BridgeError('claude_mod_permission_unverified','原生权限或入站策略的证据已变化，等待重新核验。');
+            permissions=observed;},
+          prepared:(_profile,source)=>{affinity=source;},
+          commit:stopActuator=>save('stopping',{affinity,permissions,committed:true,stopAttempts:1,
+            stopActuator,stopHandle:stopActuator?.kind==='native'?stopActuator.handle:undefined}),
+          resume:async()=>{
+            if(!value!.committed)save('stopping',{affinity,permissions,committed:true});
+            if(!await stopped())return;
+            if(replacement(store.endpoint(id))){
+              save('verifying');
+              if(ready())save('ready');
+            }
+            else await resume();
+          }
+        });
+      }else if(value.phase==='stopping'||value.phase==='stopped'||probeLateStop){
+        if(value.phase!=='stopped'&&!await stopped()){
+          const fresh=currentMemberEndpoint(store,store.peer(id));
+          if(value.phase==='failed'&&value.failureSource==='running'&&(value.stopAttempts??1)<2&&fresh&&
+            (value.retryAt??0)<=Date.now()&&retryStopEvidence(fresh)){
+
+            await this.restartIdleClaude(peer,fresh,pair,{
+              blocked:()=>{},prepared:()=>{},retry:value,
+              check:()=>{if(!retryStopEvidence(currentMemberEndpoint(store,store.peer(id))))
+                throw new BridgeError('session_busy','当前插件、原进程的工作状态或权限已有变化，等待重新核验。');},
+              commit:()=>save('stopping',{stopAttempts:2,at:Date.now()}),
+              resume:async()=>{if(await stopped())await resume();}
+            });
+          }
+          return true;
+        }
+        if(replacement(store.endpoint(id))){
+          save('verifying');
+          if(ready()){save('ready');return false;}
+          return true;
+        }
+        const release=this.holdRestart(id);this.restoringMembers.add(id);
+        try{await resume();}finally{release();this.restoringMembers.delete(id);}
+      }else{
+        if(!endpoint&&value.phase==='verifying'){
+          await this.reconcileModLaunch(peer,false,value);return true;
+        }
+        if(replacement(endpoint)&&currentMod(endpoint)&&!this.ownedClaudeLaunchReady(peer)){
+          try{await this.verifyOwnedClaudeLaunch(id,false);}catch(error){
+            const code=(error as BridgeError).code;
+            if(['claude_bypass_disabled','claude_inbound_restricted'].includes(code)&&replacementProof(store.peer(id),store.endpoint(id))){
+              if(value.code!==code)fail(code,undefined,'exited');
+              return true;
+            }
+            if(!observeLateLaunch)save(value.phase,{code,reason:describeError(error).slice(0,1200)});
+          }
+          if(ready()){save('ready');return false;}
+        }
+        if(endpoint?.modRevision&&replacementPolicy(peer,endpoint)==='same'&&
+          (value.phase==='failed'||Date.now()-value.at>=MOD_RELOAD_SETTLE_MS)&&await keepPriorMod(endpoint))return false;
+        if(Date.now()-value.at>=MOD_RELOAD_SETTLE_MS&&this.ownedModRefresh(store.peer(id))?.phase!=='failed'){
+          fail('claude_mod_relaunch_unconfirmed',value.reason,'exited',value.code);
+        }
+      }
+    }catch(error){
+      const code=(error as BridgeError).code??'claude_mod_restart_failed',reason=describeError(error).slice(0,1200);
+      const phase=value!.phase;
+      const pending=this.pendingClaudeLaunch(id),latest=store.getPeer(id);
+      if(phase==='launching'&&ownedCreationWasAbsent(error)&&latest&&JSON.stringify(pending)===JSON.stringify(value)){
+        await this.reconcileModLaunch(latest,true);return !!this.pendingClaudeLaunch(id);
+      }
+      if(!scopeCurrent())return false;
+      if(!this.enabled(id)||code==='member_disabled'||code==='host_disabled')return !!value!.committed;
+      if(phase==='waiting'&&code===CLAUDE_RESUME_FLAG_HOLD){
+        if(this.claudeRestartAuthority(peer,pair)){
+          const incident=this.recoveryIncident(peer,pair),parked=parkLaunchFailure(error,home,config,peer,incident.configHome,incident.proof);
+          this.services.managedRecovery.blocked(incident,error,parked);
+          save('waiting',{code,reason,retryAt:undefined,retries:undefined});
+        }
+      }else if(phase==='waiting'&&!['session_not_found','claude_idle_stop_unsupported'].includes(code)){
+        if(this.claudeRestartAuthority(peer,pair))retryLater(code,reason);
+      }else if(phase==='stopping'&&(value!.stopAttempts??1)===1&&error instanceof BridgeError&&code==='session_busy'){
+        save('waiting',{committed:undefined,stopAttempts:undefined,stopHandle:undefined,stopActuator:undefined,code,reason});
+        retryLater(code,reason);
+      }else if(probeLateStop&&phase==='failed')retryLater(value!.code,value!.reason);
+      else if(phase==='launching'&&['claude_bypass_disabled','claude_inbound_restricted'].includes(code)&&replacementProof(store.peer(id),store.endpoint(id))){
+        fail(code,undefined,'exited');
+      }else if(phase==='stopping'||phase==='launching'){
+        if(value!.code!==code||value!.reason!==reason)save(phase,{code,reason});
+      }else if(code!=='session_changed'||this.claudeRestartAuthority(peer,pair)){
+        if(phase==='stopped')handToRecovery(code,reason);
+        else fail(code,reason,phase==='waiting'?'not_stopped':phase==='verifying'?'exited':value!.failureSource);
+      }
+    }
+    const latest=this.ownedModRefresh(store.peer(id));
+    return !!latest?.committed&&latest.phase!=='ready';
+  }
+
   schedulePairedRecovery(id:string,hasPending:boolean):Promise<boolean>{
     const pending=this.memberRecoveries.get(id);if(pending)return pending;
     if(this.hooks.producersPaused()||(this.hooks.startupRecoveryBlocked??this.hooks.startupBlocked)?.(id))return Promise.resolve(false);
     const peer=this.environment.store.getPeer(id);
-    if(peer&&claudeQuotaDeliveryAt(this.environment.store,peer))return Promise.resolve(false);
 
     if(peer?.host==='codex'&&peer.owner==='nxbridge'&&peer.sessionId&&(peer.pauseReason==='restart_incomplete'||this.hooks.codexHookHold?.(id)==='restart_incomplete'||codexRestartPending(this.environment.home,id,peer.sessionId)))this.restoringMembers.add(id);
-    const work=this.pumpStage('member_recovery:'+id,()=>this.recoverPairedPeer(id,hasPending)).finally(()=>{this.restoringMembers.delete(id);if(this.memberRecoveries.get(id)===work)this.memberRecoveries.delete(id);});
+    const work=this.pumpStage('member_recovery:'+id,()=>this.recoverPairedPeer(id,hasPending)).finally(()=>{
+      if(!this.modRefreshPreflights.has(id))this.restoringMembers.delete(id);
+      if(this.memberRecoveries.get(id)===work)this.memberRecoveries.delete(id);
+    });
     this.memberRecoveries.set(id,work);return work;
   }
 
@@ -1405,7 +2493,12 @@ export class BrokerLifecycleCoordinator {
       const accepted=targets?undefined:new Set(this.environment.store.pendingRecipients());
       for(const pair of this.environment.store.pairs())for(const id of pairMemberIds(pair))
         recoveries.set(id,this.schedulePairedRecovery(id,targets?.has(id)??this.hooks.queuedDelivery(id,accepted?.has(id))));
+      for(const id of this.environment.store.activeGroupMembers()){
+        const peer=this.environment.store.peer(id);
+        if(peer.host==='claude'&&peer.owner==='nxbridge')recoveries.set(id,this.schedulePairedRecovery(id,false));
+      }
       for(const id of this.environment.store.ongoingCodexRecycles())if(!recoveries.has(id))recoveries.set(id,this.schedulePairedRecovery(id,false));
+      for(const id of this.environment.store.ownedModRefreshMembers())if(!recoveries.has(id)&&this.pendingClaudeLaunch(id))recoveries.set(id,this.schedulePairedRecovery(id,false));
     });
     return recoveries;
   }
@@ -1421,22 +2514,27 @@ export class BrokerLifecycleCoordinator {
     if(proof?.phase!=='bound'||proof.releasedToUser||proof.sessionId!==peer.sessionId)return;
     this.environment.store.setSetting('managedLaunchProof:'+id,{sessionId:peer.sessionId,nativeLaunchId:proof.id,configHome:proof.configHome,executable:proof.executable,profileId:proof.profileId,version:proof.hostVersion});
   }
-  retirements():Record<string,RetirementRecord>{return this.environment.store.setting<Record<string,RetirementRecord>>('processRetirements')??{};}
+  retirements():Record<string,RetirementRecord>{return this.environment.store.setting<Record<string,RetirementRecord>>(processRetirementsKey)??{};}
   submittedLaunchPending(id:string):boolean{
     const {store,home}=this.environment,peer=store.getPeer(id);
     return !!detachedFormationLaunch(store,id)||implicitPartnerOrigins(store,id).some(({reservation})=>implicitPartnerMayHaveStarted(reservation))||
       peer?.host==='codex'&&!peer.sessionId&&managedRuntimes(home).some(({value})=>value.peerId===id&&!!(value.unregisteredCreation||value.sessionId));
   }
-  private saveRetirements(pending:Record<string,RetirementRecord>):void{this.environment.store.setSetting('processRetirements',pending);}
+  private saveRetirements(pending:Record<string,RetirementRecord>):void{this.environment.store.setSetting(processRetirementsKey,pending);}
   cancelRetirements(ids:readonly string[]):void{
-    const pending=this.retirements();for(const id of ids)delete pending[id];this.saveRetirements(pending);
+    const pending=this.retirements();for(const id of ids)if(!pending[id]?.claudeNative)delete pending[id];this.saveRetirements(pending);
   }
   resetRetirement(id:string):void{
-    const pending=this.retirements();pending[id]={attempts:0,nextAt:0};this.saveRetirements(pending);
+    this.updateRetirement(id,{attempts:0,nextAt:0,error:undefined,code:undefined});
+  }
+  private updateRetirement(id:string,update:Partial<RetirementRecord>):void{
+    const pending=this.retirements();
+    pending[id]={attempts:0,nextAt:0,...pending[id],...update};
+    this.saveRetirements(pending);
   }
   scheduleDueRetirements():void{
     const {store}=this.environment;
-    const due=Object.entries(this.retirements()).filter(([id,value])=>value.nextAt<=Date.now()&&this.enabled(id)&&legacyRetirementHost(store.peer(id))).map(([id])=>id);
+    const due=Object.entries(this.retirements()).filter(([id,value])=>value.nextAt<=Date.now()&&this.enabled(id)&&!store.cooperationFor(id)&&legacyRetirementHost(store.peer(id))).map(([id])=>id);
     if(due.length)this.background('retirements',()=>this.releaseOwned(due));
   }
   queueRetirements(ids:string[]):string[]{
@@ -1451,9 +2549,199 @@ export class BrokerLifecycleCoordinator {
       const peer=this.environment.store.getPeer(id);
       if(!peer||!legacyRetirementHost(peer))return [];
       const active=this.releases.get(id);if(active)return active;
+      if(peer.host==='claude'&&peer.owner==='nxbridge'&&!this.environment.store.cooperationFor(id)&&!this.preparing.has(id)&&!this.restarting.has(id))
+        this.fenceClaudeReservation(peer);
       this.retiring.add(id);
       const work=this.releaseMember(id).finally(()=>{this.retiring.delete(id);this.releases.delete(id);});this.releases.set(id,work);return work;
     }))).flat();
+  }
+  private fenceClaudeReservation(peer:Peer):void{
+    const {store,home}=this.environment;
+    if(store.claudeRetirement(peer.id))return;
+    try{
+      const proof=nativeOwnership(home,peer.id,{includePreviousBoot:true});
+      if(proof?.sessionId!==peer.sessionId)return;
+      const retirement=this.newClaudeRetirement(peer,proof);
+      if(retirement)this.updateRetirement(peer.id,{claudeNative:retirement});
+    }catch{                          }
+  }
+  private newClaudeRetirement(peer:Peer,native:NativeOwnership|undefined,priorCopy?:NativeOwnership):ClaudeNativeRetirement|undefined{
+    const {store,home}=this.environment,id=peer.id;
+    if(!peer.sessionId||native?.phase!=='bound'||native.releasedToUser||native.peerId!==id||!native.handle||!native.sessionId||
+      claudeChild(home,id)||!sameDirectory(native.home,home))return;
+    const initial=store.bindings.current(id);
+    const route=initial&&store.endpoints(id).find(ep=>ep.mode==='claude-inbox'&&matchesClaudeLease(initial,native.sessionId!,ep));
+    const leased=!!(initial&&route&&native.native?.pid===initial.pid&&native.native.startedAt===initial.procStart&&
+      sameDirectory(native.configHome,initial.configHome)&&(!route.nativeSession?.userSurface||route.nativeSession.userSurface==='composer'));
+
+    const previousRoute=initial&&store.endpoints(id).find(ep=>ep.mode==='claude-inbox'&&matchesClaudeLease(initial,peer.sessionId,ep));
+    const abandonedCopy=priorCopy?.phase==='bound'&&!priorCopy.releasedToUser&&priorCopy.id!==native.id&&priorCopy.sessionId===peer.sessionId&&
+      !!priorCopy.native&&sameDirectory(priorCopy.configHome,native.configHome);
+    const preserveLease=!!(abandonedCopy&&
+      initial&&previousRoute&&(!previousRoute.nativeSession?.userSurface||previousRoute.nativeSession.userSurface==='composer')&&
+      priorCopy!.native?.pid===initial.pid&&priorCopy!.native.startedAt===initial.procStart&&sameDirectory(priorCopy!.configHome,initial.configHome));
+    const routes=store.endpoints(id).filter(ep=>ep.active);
+    const sourceRoute=(ep:Endpoint)=>!!abandonedCopy&&ep.mode==='claude-inbox'&&!!ep.configHome&&sameDirectory(ep.configHome,priorCopy!.configHome)&&
+      ep.pid===priorCopy!.native!.pid&&ep.procStart===priorCopy!.native!.startedAt&&(!ep.nativeSession?.userSurface||ep.nativeSession.userSurface==='composer');
+    if(initial&&!leased&&!preserveLease||routes.some(ep=>!sourceRoute(ep)&&
+      (ep.mode!=='claude-inbox'||!ep.configHome||!sameDirectory(ep.configHome,native.configHome)||ep.pid!==native.native?.pid||ep.procStart!==native.native?.startedAt)))return;
+    const {key,epoch,sessionId,pid,procStart,configHome}=initial??{};
+    return{
+      memberSessionId:peer.sessionId,reservation:{launchId:native.id,handle:native.handle,sessionId:native.sessionId,
+        configHome:native.configHome,bootId:native.bootId,native:native.native},
+      ...(key&&epoch&&sessionId&&pid&&procStart&&configHome?{lease:{key,epoch,sessionId,pid,procStart,configHome}}:{}),
+      ...(preserveLease?{preserveLease:true}:{}),
+      routes:routes.map(retirementRoute),
+    };
+  }
+  private async releaseClaudeNative(peer:Peer,retirement:ClaudeNativeRetirement,finishReservations:()=>void,
+    observeStopOnly=false,membership?:CooperationMembership):Promise<void>{
+    const {store,adapters}=this.environment,id=peer.id,{reservation,lease,routes}=retirement;
+    const pending=retirement.detachedMod?this.pendingClaudeStop(id):undefined;
+    const observation=pending&&!retirement.settled?this.modStopReservation(peer,pending):undefined;
+    const changed=()=>new BridgeError('retirement_authority_changed','成员归属已变化，保留后台。');
+    const competitors=()=>store.peersForSession('claude',reservation.sessionId).flatMap(other=>other.id===id?[]:
+      store.endpoints(other.id).filter(ep=>ep.active&&ep.configHome&&sameDirectory(ep.configHome,reservation.configHome)&&
+        !(reservation.sessionId!==retirement.memberSessionId&&!store.cooperationFor(other.id)&&ep.mode==='claude-inbox'&&
+          ep.pid===reservation.native?.pid&&ep.procStart===reservation.native?.startedAt)));
+    const key=(ep:Endpoint)=>JSON.stringify([ep.peerId,retirementRoute(ep)]);
+    const dead=new Set<string>();
+    const guard=()=>{
+      const member=store.getPeer(id),binding=store.bindings.current(id),record=store.claudeRetirement(id);
+      if(JSON.stringify(record)!==JSON.stringify(retirement)||member?.owner!=='nxbridge'||member.sessionId!==retirement.memberSessionId||
+        !this.enabled(id)||!store.membershipMatches(id,membership)||this.services.takeovers.get(id)||hostingRecord(store,member)?.released||
+        store.setting('managedSessionConflict:'+id)||this.pendingClaudeLaunch(id)||
+        (retirement.detachedMod?JSON.stringify(this.pendingClaudeStop(id))!==JSON.stringify(pending):!observeStopOnly&&this.pendingClaudeStop(id))||
+        (retirement.settled&&!retirement.preserveLease||!lease?!!binding:!binding||binding.key!==lease.key||
+          !matchesClaudeLease(binding,lease.sessionId,{bindingEpoch:lease.epoch,pid:lease.pid,procStart:lease.procStart})||
+          !sameDirectory(binding.configHome,lease.configHome))||
+        store.endpoints(id).some(ep=>ep.active&&!routes.includes(retirementRoute(ep))))
+        throw changed();
+      if(retirement.detachedMod&&!retirement.settled){
+        const fresh=pending&&this.modStopReservation(member,pending);
+        if(!observation||!fresh||fresh.legacy!==observation.legacy||retirementRoute(fresh.source)!==retirementRoute(observation.source)||
+          fresh.reservation.launchId!==reservation.launchId||fresh.reservation.handle!==reservation.handle||
+          fresh.reservation.sessionId!==reservation.sessionId||!sameDirectory(fresh.reservation.configHome,reservation.configHome)||
+          !fresh.legacy&&fresh.reservation.bootId!==reservation.bootId||
+          fresh.reservation.native?.pid!==reservation.native?.pid||fresh.reservation.native?.startedAt!==reservation.native?.startedAt)
+          throw new BridgeError('claude_native_retirement_waiting','原生停止回执与当前窗口归属不符，保留预约并等待核验。');
+      }
+      if(!retirement.settled&&competitors().some(ep=>!dead.has(key(ep))))
+        throw new BridgeError('claude_native_retirement_waiting','同一 Claude 会话还有窗口或后台待核验，未停止原预约。');
+    };
+    if(!retirement.settled){
+      const known=competitors().filter((ep):ep is Endpoint&{pid:number;procStart:string}=>!!ep.pid&&!!ep.procStart);
+      if(known.length){
+        const states=await probeProcesses(known);
+        for(const [index,ep] of known.entries())if(states[index]==='dead')dead.add(key(ep));
+      }
+    }
+    guard();
+    if(!retirement.settled){
+      const target={...peer,sessionId:reservation.sessionId};
+      await adapters.claude.release(target,undefined,{generation:{kind:'native',peerId:id,...reservation},guard,
+        observeStopOnly:observeStopOnly||retirement.stopAcknowledged===true,
+        legacyStopObservation:observation?.legacy,
+        acknowledgeStop:()=>{
+          guard();retirement.stopAcknowledged=true;this.updateRetirement(id,{claudeNative:retirement});
+        },
+        settled:receipt=>{
+          if(!receipt)return;
+          store.transaction(()=>{
+            guard();
+            const current=store.bindings.current(id);
+            if(current&&!retirement.preserveLease)store.bindings.save({...current,active:false});
+            for(const ep of store.endpoints(id))if(ep.active&&routes.includes(retirementRoute(ep))&&
+              !(retirement.preserveLease&&matchesClaudeLease(current,retirement.memberSessionId,ep)))store.deactivate(id,ep.epoch);
+            if(!store.endpoint(id))store.updatePeer(id,{state:'offline'});
+            finishReservations();
+            this.updateRetirement(id,{claudeNative:{...retirement,settled:receipt}});
+          });
+          retirement.settled=receipt;
+        }});
+      if(!retirement.settled)throw new BridgeError('claude_native_retirement_waiting','尚未确认 Claude 后台预约和进程已经退出，已保留原窗口租约。');
+    }
+    adapters.claude.cleanupNativeRetirement(id,reservation,retirement.settled,guard);
+    if(retirement.detachedMod)store.transaction(()=>{
+      guard();
+      writeOwnedModRefresh(store,id,null);
+      if(membership){
+        const retirements=this.retirements();delete retirements[id];this.saveRetirements(retirements);
+      }
+    });
+  }
+  private async releaseClaudeMember(peer:Peer,submitted:boolean,finishReservations:()=>void):Promise<void>{
+    const {store,home,adapters}=this.environment,id=peer.id,initial=store.bindings.current(id);
+    const auto=store.setting<ClaudeAutoFallback>(claudeAutoKey(id));
+    let native=nativeOwnership(home,id,{includePreviousBoot:true});
+    const saved=store.claudeRetirement(id);
+    const finish=()=>{
+      if(auto)store.setSetting(claudeAutoKey(id),{...auto,phase:'resolved'});
+      finishReservations();
+    };
+    if(saved){
+      await this.releaseClaudeNative(peer,saved,finish,saved.detachedMod===true);
+      return;
+    }
+    const authorityChanged=()=>new BridgeError('retirement_authority_changed','成员归属已变化，保留后台。');
+
+    const routeId=(ep:Endpoint)=>JSON.stringify([ep.epoch,ep.bindingEpoch,ep.pid,ep.procStart,ep.address,ep.mode,ep.configHome]);
+    const previousRoutes=new Set(store.endpoints(id).filter(ep=>ep.active).map(routeId));
+    const guard=()=>{
+      const member=store.getPeer(id),binding=store.bindings.current(id);
+      if(member?.owner!=='nxbridge'||member.sessionId!==peer.sessionId||!this.enabled(id)||store.cooperationFor(id)||this.services.takeovers.get(id)||
+        this.pendingClaudeStop(id)||this.pendingClaudeLaunch(id)||hostingRecord(store,member)?.released||store.setting('managedSessionConflict:'+id)||
+        binding?.key!==initial?.key||binding?.epoch!==initial?.epoch||binding?.sessionId!==initial?.sessionId||
+        store.endpoints(id).some(ep=>ep.active&&!previousRoutes.has(routeId(ep))))
+        throw authorityChanged();
+    };
+    const replacement=!!(auto?.source&&native&&native.id!==auto.source.id);
+    guard();
+    if(replacement&&!native?.sessionId&&native?.handle){await adapters.claude.manualCopyRegistration(peer);guard();native=nativeOwnership(home,id,{includePreviousBoot:true});}
+    const target=replacement&&native?.sessionId?{...peer,sessionId:native.sessionId}:peer;
+    const child=claudeChild(home,id);
+    const nativeRetirement=target.sessionId===native?.sessionId&&this.newClaudeRetirement(peer,native,replacement?auto?.source:undefined);
+    if(nativeRetirement){
+      this.updateRetirement(id,{claudeNative:nativeRetirement});
+      return this.releaseClaudeNative(peer,nativeRetirement,finish);
+    }
+    const ownership=child?(child.peerId===id&&!child.foreground&&!['handoff','user'].includes(child.phase)?child:undefined):
+      native?.phase==='bound'&&!native.releasedToUser&&native.peerId===id?native:undefined;
+    const route=initial&&store.endpoints(id).find(ep=>ep.mode==='claude-inbox'&&matchesClaudeLease(initial,target.sessionId,ep));
+    const owned=!!(initial&&route&&ownership?.sessionId===target.sessionId&&ownership.native?.pid===initial.pid&&
+      ownership.native.startedAt===initial.procStart&&ownership.configHome&&sameDirectory(ownership.configHome,initial.configHome)&&
+      (!route.nativeSession?.userSurface||!child&&route.nativeSession.userSurface==='composer')&&(!child||!route.nativeSession?.interactive));
+    let generation:ClaudeReleaseGeneration|undefined;
+    if(owned||child&&!initial){
+      if(child?.launchId&&child.worker&&child.native&&child.configHome)generation={
+        kind:'child',peerId:id,sessionId:child.sessionId,configHome:child.configHome,address:child.address,
+        launchId:child.launchId,bootId:child.bootId,worker:child.worker,native:child.native,wrapper:child.wrapper,
+      };
+      else throw new BridgeError('claude_release_pending','无法确认 Claude 后台的停止代次，已保留窗口与会话。');
+    }
+
+    const source=auto?.source,priorCopy=replacement&&initial&&source?.phase==='bound'&&!source.releasedToUser&&source.sessionId===peer.sessionId&&
+      initial.sessionId===peer.sessionId&&source.native?.pid===initial.pid&&source.native.startedAt===initial.procStart&&
+      sameDirectory(source.configHome,initial.configHome);
+    if(!child&&native?.phase==='bound'&&!native.releasedToUser&&(native.handle||native.native)||
+      initial&&!owned&&!priorCopy&&(initial.transitioning||submitted||child||native?.native))
+      throw new BridgeError('claude_release_pending','无法确认当前窗口属于要回收的 Claude 后台，已保留窗口与会话。');
+    const settle=()=>store.transaction(()=>{
+      guard();
+      if(owned&&initial){
+        const current=store.bindings.current(id)!;
+        store.bindings.save({...current,active:false});
+      }
+      if(!initial||owned){
+        store.deactivate(id);store.updatePeer(id,{state:'offline'});
+      }
+      finish();
+    });
+
+    let confirmed=false;
+    await adapters.claude.release(target,undefined,{guard,...(generation?{generation,settled:()=>{confirmed=true;}}:{})});
+    if(generation&&!confirmed)throw new BridgeError('claude_release_pending','尚未确认 Claude 后台代次已经退出，已保留原窗口租约。');
+    settle();
   }
   private async releaseMember(id:string):Promise<string[]>{
     const {store,adapters}=this.environment;
@@ -1462,25 +2750,29 @@ export class BrokerLifecycleCoordinator {
       await this.creationChecks.get(id)?.catch(()=>{});
       while(this.restarting.has(id))await delay(20);
       const cooperation=store.cooperationFor(id),peer=store.peer(id);
+      if(!store.membershipMatches(id,cooperation))return[];
       const implicit=implicitPartnerOrigins(store,id);
       const detached=detachedFormationLaunch(store,id);
       const submitted=!!detached||implicit.some(({reservation})=>implicitPartnerMayHaveStarted(reservation));
-      let failure:unknown;
+      let failure:unknown,completed=false;
       const guard=()=>{
         const current=store.getPeer(id);
         if(!current||current.owner!=='nxbridge'||current.sessionId!==peer.sessionId||!this.enabled(id)||store.cooperationFor(id)||
-          store.bindings.current(id)||this.services.takeovers.get(id))
+          store.bindings.current(id)||this.pendingClaudeStop(id)||this.services.takeovers.get(id))
           throw new BridgeError('retirement_authority_changed','成员归属已变化，保留后台。');
       };
       try{
         if(peer.owner!=='nxbridge'||cooperation||!memberEnabled(store,peer))return[];
         if(this.services.takeovers.get(id))throw new BridgeError('foreground_active','接管窗口仍存活，未回收后台。');
-        if(submitted)guard();
+        if(this.pendingClaudeLaunch(id)||this.pendingClaudeStop(id)&&await this.reconcileDetachedClaudeStop(peer))
+          throw new BridgeError('claude_native_retirement_waiting','Claude 原生启动或停止结果仍待核验，退役将在核验后继续。');
+        if(submitted&&peer.host!=='claude')guard();
         const ep=store.endpoint(id)??store.endpoints(id).filter(value=>value.mode==='app-server').sort((a,b)=>b.seenAt-a.seenAt)[0];
         const sourceRuntime=peer.host==='codex'&&(!peer.sessionId||!ep?.address)?
           runtimeFor(this.environment.home,{peerId:id})?.value:undefined;
         if(!peer.sessionId&&(submitted||sourceRuntime?.unregisteredCreation||sourceRuntime?.sessionId)){
           await this.reconcileUnregisteredCreation(peer,'retire');
+          completed=true;
           return[];
         }
         if(submitted&&
@@ -1488,13 +2780,14 @@ export class BrokerLifecycleCoordinator {
           throw new BridgeError('session_unverified','创建请求可能已提交，但缺少可核验的原生归属，已保留预约。请用 nxbridge status 查看或等待原生登记。');
         this.rememberManagedLaunch(id);
         if(peer.host==='claude'){
-          const auto=store.setting<ClaudeAutoFallback>(claudeAutoKey(id));let proof=nativeOwnership(this.environment.home,id);
-          if(auto?.source&&proof&&proof.id!==auto.source.id){if(!proof.sessionId&&proof.handle){await adapters.claude.manualCopyRegistration(peer);proof=nativeOwnership(this.environment.home,id);}if(store.cooperationFor(id))return[];if(submitted)guard();await adapters.claude.release({...peer,sessionId:proof?.sessionId??peer.sessionId});}
-          else await adapters.claude.release(peer);
-          if(auto)store.setSetting(claudeAutoKey(id),{...auto,phase:'resolved'});
-        }else{
-          guard();if(ep&&(!submitted||peer.sessionId))await adapters.codex.release(peer,ep,guard);guard();
+          await this.releaseClaudeMember(peer,submitted,()=>{
+            for(const {sourceId,reservation} of implicit)clearImplicitPartner(store,sourceId,reservation);
+            if(detached)finishDetachedFormationLaunch(store,id,detached);
+          });
+          completed=true;
+          return[];
         }
+        guard();if(ep&&(!submitted||peer.sessionId))await adapters.codex.release(peer,ep,guard);guard();
         store.deactivate(id);store.updatePeer(id,{state:'offline'});
         if(peer.host==='codex'){
           const references=store.peers().filter(value=>(value.owner==='user'||!!store.cooperationFor(value.id))&&!(value.host==='codex'&&value.kind==='subagent')).flatMap(value=>store.endpoints(value.id));
@@ -1528,20 +2821,27 @@ export class BrokerLifecycleCoordinator {
             if(detached)finishDetachedFormationLaunch(store,id,detached);
           });
         }
-      }catch(error){if(!(error instanceof BridgeError)||error.code!=='retirement_authority_changed')failure=error;}
+        completed=true;
+      }catch(error){
+        if(!(error instanceof BridgeError)||error.code!=='retirement_authority_changed'||store.claudeRetirement(id)&&
+          store.getPeer(id)?.owner==='nxbridge'&&store.getPeer(id)?.sessionId===peer.sessionId&&!store.cooperationFor(id))
+          failure=error;
+      }
       finally{
 
         const pending=this.retirements();
         const current=store.getPeer(id),disabled=current?.owner==='nxbridge'&&current.sessionId===peer.sessionId&&!store.cooperationFor(id)&&!this.enabled(id);
         if(!disabled){
           if(failure){
-            const attempts=(pending[id]?.attempts??0)+1,wait=[0,30000,120000][attempts]??120000;
             const code=failure instanceof BridgeError?failure.code:undefined;
-            const exhausted=attempts>=3||code==='claude_release_unresolved'||code==='creation_evidence_missing';
-            pending[id]={attempts,nextAt:exhausted?Number.MAX_SAFE_INTEGER:Date.now()+wait,error:describeError(failure),code};
-            store.event('release.failed',{peerId:id,retryInMs:exhausted?null:wait,exhausted,error:describeError(failure)});
+            const observing=code==='claude_native_retirement_waiting';
+            const attempts=(pending[id]?.attempts??0)+(observing?0:1),wait=observing?2000:[0,30000,120000][attempts]??120000;
+            const exhausted=!observing&&attempts>=3||code==='claude_release_unresolved'||code==='creation_evidence_missing';
+            const error=describeError(failure),first=pending[id]?.code!==code||pending[id]?.error!==error;
+            pending[id]={...pending[id],attempts,nextAt:exhausted?Number.MAX_SAFE_INTEGER:Date.now()+wait,error,code};
+            if(first||!observing)store.event('release.failed',{peerId:id,retryInMs:exhausted?null:wait,exhausted,error});
           }
-          else delete pending[id];
+          else if(completed||!pending[id]?.claudeNative)delete pending[id];
           this.saveRetirements(pending);
         }
       }

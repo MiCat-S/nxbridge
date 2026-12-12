@@ -104,13 +104,78 @@ test('状态超过默认原生输出容量时保留整份规则文件，未发�
   assert.equal(readFileSync(next.path,'utf8'),memberRulesHeader(copy.MEMBER_RULES_REVISION)+'共享规则');
 });
 
-test('无原生钩子的 Codex 可以取回全文，但保持规则未采用',t=>{
-  const f=setup(t),rules=new RoomInstructions(f.store,f.copy,()=> 'gpt',f.broker.home);
+test('完整规则优先于过长的模型状态，保留用户待办并在真实采用后恢复完整状态',t=>{
+  const f=setup(t),rules=new RoomInstructions(f.store,MEMBER_RULES,()=> 'gpt',f.broker.home);
+  const endpoint=f.store.endpoint(f.x.id)!;
+  rules.observeCodexCarrier(f.x,`${endpoint.pid}:${endpoint.procStart}:${f.x.sessionId}`);
+  const problem={owner:'user',member_id:f.c.id,en:'Run the supplied repair command.'},request={request_id:'user-form',kind:'permission'};
+  const full={room_id:f.pair.id,roster_revision:1,self_member_id:f.x.id,members:[{history:'x'.repeat(40000)}],
+    problems:[problem,{owner:'auto',en:'Pending.'}],native_requests:[request]};
+  const result=rules.codexStatus(f.x,full),packet=result.member_rules as MemberRulesPull;
+  assert.equal(packet.text,memberRulesHeader(MEMBER_RULES.MEMBER_RULES_REVISION)+composeMemberRules('codex','gpt'));
+  assert.deepEqual(result.problems,[problem]);assert.deepEqual(result.native_requests,[request]);
+  assert.equal(result.room_id,full.room_id);assert.equal(result.roster_revision,full.roster_revision);
+  assert.equal(result.self_member_id,full.self_member_id);
+  assert.match(String(result.notice),/Read the rules, then call status again/);
+  assert.equal(rules.adopted(f.x),false,'返回全文不等于已经进入原生模型上下文');
+  assert.ok(Buffer.byteLength(JSON.stringify({type:'input_text',text:JSON.stringify(result)}))<=36000);
+  assert.equal(full.members[0]!.history.length,40000,'缩短模型输出不能修改原始状态');
+  rules.confirmCodexPull(f.x,[{id:packet.receipt_id,fingerprint:memberRulesPullFingerprint(packet)}]);
+  assert.equal(rules.adopted(f.x),true);
+  assert.deepEqual(rules.codexStatus(f.x,full),full);
+});
+
+test('当前所有模型系列的完整规则和待办均能放进一次原生状态回执',t=>{
+  const f=setup(t);
+  for(const family of ['claude','gpt','gemini','unknown'] as ModelFamily[]){
+    const rules=new RoomInstructions(f.store,MEMBER_RULES,()=>family,f.broker.home);
+    const endpoint=f.store.endpoint(f.x.id)!;
+    rules.observeCodexCarrier(f.x,`${endpoint.pid}:${endpoint.procStart}:${f.x.sessionId}`);
+    const scope={room_id:f.pair.id,roster_revision:1,self_member_id:f.x.id};
+    const result=rules.codexStatus(f.x,{...scope,members:[{history:'x'.repeat(40000)}],
+      problems:[{owner:'user',en:'A user decision is waiting.'}]});
+    const packet=result.member_rules as MemberRulesPull;
+    assert.equal(packet.text,memberRulesHeader(MEMBER_RULES.MEMBER_RULES_REVISION)+composeMemberRules('codex',family),family);
+    for(const key of Object.keys(scope) as (keyof typeof scope)[])assert.equal(result[key],scope[key],family);
+    assert.ok(Buffer.byteLength(JSON.stringify({type:'input_text',text:JSON.stringify(result)}))<=36000,family);
+    assert.equal(rules.adopted(f.x),false,family);
+    const legacy=rules.codexStatus(f.x,{pair_id:f.pair.id,members:[{history:'x'.repeat(40000)}]});
+    assert.equal(legacy.pair_id,f.pair.id,family);
+    assert.ok(Buffer.byteLength(JSON.stringify({type:'input_text',text:JSON.stringify(legacy)}))<=36000,family);
+  }
+});
+
+test('用户待办也超出预算时保留原状态，不能声称已经附上全文',t=>{
+  const f=setup(t),rules=new RoomInstructions(f.store,MEMBER_RULES,()=> 'gpt',f.broker.home);
+  const original={room_id:f.pair.id,members:[{member_id:f.x.id}],notice:'Original status.',
+    problems:[{owner:'user',en:'x'.repeat(40000)}],pair_lost:{restore_command:'nxbridge pair --restore original'}};
+  const result=rules.codexStatus(f.x,original),packet=result.member_rules as {reason:string};
+  assert.equal(packet.reason,'tool_output_budget');
+  const {member_rules:_rules,...status}=result;
+  assert.deepEqual(status,original);
+  assert.equal(rules.hasCodexPull(f.x),false);
+});
+
+test('无原生钩子的 Codex 首次取全文，后续保留可在压缩后重读的指引，规则仍未采用',t=>{
+  const f=setup(t);let family:ModelFamily='gpt';
+  const rules=new RoomInstructions(f.store,f.copy,()=>family,f.broker.home);
   const packet=rules.codexPull(f.x,{}) as MemberRulesPull;
   assert.equal(packet.text,memberRulesHeader(f.copy.MEMBER_RULES_REVISION)+f.copy.composeMemberRules('codex','gpt'));
   rules.confirmCodexPull(f.x,[{id:packet.receipt_id,fingerprint:memberRulesPullFingerprint(packet)}]);
   assert.equal(rules.adopted(f.x),false);
-  assert.deepEqual(rules.codexPull(f.x,{}),packet);
+  const reference=rules.codexPull(f.x,{})!;
+  assert.equal('text'in reference,false);assert.equal('receipt_id'in reference,false);
+  assert.equal('reason'in reference&&reference.reason,'hookless_reference');
+  assert.equal(reference.path,packet.path);
+  assert.match('instruction'in reference?reference.instruction!:'',new RegExp('nxbridge rules rev '+packet.revision));
+  assert.match('instruction'in reference?reference.instruction!:'',/after compaction.*in full now/);
+  assert.equal(rules.adopted(f.x),false);
+  family='claude';assert.equal((rules.codexPull(f.x,{}) as MemberRulesPull).model_family,'claude');
+  f.copy.MEMBER_RULES_REVISION='mr:fixture-2';
+  assert.ok((rules.codexPull(f.x,{}) as MemberRulesPull).text);
+  const endpoint=f.store.endpoint(f.x.id)!;
+  rules.observeCodexCarrier(f.x,`${endpoint.pid}:${endpoint.procStart}:${f.x.sessionId}`);
+  assert.ok((rules.codexPull(f.x,{}) as MemberRulesPull).text,'有真实钩子载体后继续发完整包，不能沿用仅引用模式');
 });
 
 test('没有状态取件时按原生上下文节流规则指引，超预算不消耗提示间隔',t=>{
@@ -381,7 +446,7 @@ test('独立 App Server 只凭已核验的原生身份使用规则载体，首�
   const run=async(hook_event_name:string)=>{
     const input={session_id,hook_event_name,source:'startup',model:'gpt-5.1-codex',transcript_path:transcriptPath};
     let ack:(()=>Promise<void>)|undefined;
-    const execution:HookExecution={home,configHome:home,runtime:native,
+    const execution:HookExecution={home,configHome:home,runtime:native,startedAt:Date.now(),
       call:(async(method:string,params:unknown)=>{calls.push(method);return f.broker.dispatch(method,params);}) as HookExecution['call']};
     const result=await hook('codex',input,value=>{ack=value;},execution);
     return{output:codexSessionAnchor(input,result),ack};

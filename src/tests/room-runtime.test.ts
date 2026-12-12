@@ -9,10 +9,8 @@ import {roomInboxReceipt} from '../broker/rooms/presentation.js';
 import type {RoomServices} from '../broker/rooms/services.js';
 import {roomWakeWork} from '../broker/rooms/wake-policy.js';
 import {deliveryHealthKey,type RuntimeNotice} from '../broker/health/contracts.js';
-import {claudeQuotaDelaysStaleQueue,claudeQuotaDeliveryAt,observeClaudeQuota} from '../broker/delivery/claude-quota.js';
-import type {TurnHealth} from '../broker/health/turn-health.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
-import {CodexAdapter,codexContextReceipts} from '../hosts/codex/adapter.js';
+import {CodexAdapter,codexContextReceipts,type ConfirmCodexTailTurn} from '../hosts/codex/adapter.js';
 import {CodexDirectDelivery} from '../hosts/codex/codex-direct.js';
 import {codexToolOutputReceipts,readCodexHistory,type HistoryReceipt} from '../hosts/codex/codex-history.js';
 import type {CodexFunctionOutput,DeliveryMessage} from '../hosts/host-contract.js';
@@ -21,9 +19,6 @@ import {managedMarker} from '../install/installation.js';
 import {DeliveryError} from '../shared/errors.js';
 import {codexRoomHookIdentities} from '../shared/codex-room-hook-frame.js';
 import {RpcClient} from '../ipc/rpc.js';
-import {mod,type ModExecution} from '../integration/mod/mod-control.js';
-import {formatStatus} from '../integration/mcp/presentation.js';
-import {Store} from '../storage/store.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 import type {Endpoint,Peer} from '../types.js';
@@ -84,134 +79,63 @@ function brokerRuntime(f:ReturnType<typeof setup>):RoomRuntime{
   return (f.broker as unknown as {roomServices:RoomServices}).roomServices.runtime;
 }
 
-test('Claude 限额期间不唤醒，恢复时间加 30 秒后按正常批次投递',async t=>{
-  t.mock.timers.enable({apis:['Date'],now:1_000_000});
-  const f=setup(t,{allowed:peer=>peer.sessionId!=='y'}),reset=Date.now()+600_000;
-  const failed:TurnHealth={turnId:'limited',state:'failed',completion:'failed',tools:[],lastProgressAt:Date.now(),lastEventAt:Date.now(),usageLimitResetAt:reset};
-  const first=f.send(f.x,'queued-first',f.c),second=f.send(f.x,'queued-second',f.c),other=f.send(f.y,'other-receiver',f.x);
-  assert.equal(observeClaudeQuota(f.store,f.c,failed),'held');
-  f.runtime.poll();await settle(f.runtime);
-  assert.equal(f.claude.delivered.length,0);
-  assert.equal(f.delivery(other.id).state,'contextObserved');
-  assert.deepEqual([first,second].map(m=>f.delivery(m.id,f.c).attempts),[0,0]);
-
-  const restarted=f.createRuntime();
-  t.mock.timers.setTime(reset+29_999);
-  restarted.poll();await settle(restarted);
-  assert.equal(f.claude.delivered.length,0);
-  t.mock.timers.tick(1);
-  restarted.poll();await settle(restarted);
-  assert.equal(f.claude.delivered.length,1);
-  assert.match(f.claude.delivered[0]!.body,/queued-first[\s\S]*queued-second/);
-  assert.deepEqual([first,second].map(m=>f.delivery(m.id,f.c).attempts),[1,1]);
-
-  const later=f.send(f.x,'reheld',f.c),newReset=Date.now()+2_000_000;
-  assert.equal(observeClaudeQuota(f.store,f.c,{...failed,lastEventAt:Date.now(),usageLimitResetAt:newReset}),'held');
-  restarted.poll();await settle(restarted);
-  assert.equal(f.delivery(later.id,f.c).attempts,0);
-  t.mock.timers.tick(1);
-  const success:TurnHealth={...failed,turnId:'manual',state:'ready',completion:'completed',lastEventAt:Date.now(),observedProgressAt:Date.now(),usageLimitResetAt:undefined};
-  assert.equal(observeClaudeQuota(f.store,f.c,{...success,completion:'interrupted'}),undefined);
-  assert.equal(observeClaudeQuota(f.store,f.c,{...success,observedProgressAt:undefined}),undefined);
-  assert.equal(claudeQuotaDeliveryAt(f.store,f.c),newReset+30_000);
-  assert.equal(observeClaudeQuota(f.store,f.c,success),'released');
-  assert.equal(claudeQuotaDelaysStaleQueue(f.store,f.c,Date.now()-1),true);
-  assert.equal(claudeQuotaDelaysStaleQueue(f.store,f.c,Date.now()),false);
-  assert.equal(observeClaudeQuota(f.store,f.c,{...failed,lastEventAt:Date.now()-1,usageLimitResetAt:newReset}),undefined);
-  restarted.poll();await settle(restarted);
-  restarted.poll();await settle(restarted);
-  assert.equal(f.delivery(later.id,f.c).attempts,1);
-});
-
-test('Claude 原生失败回执从对应 transcript 行暂存消息，房间只收到一次通知',async t=>{
-  t.mock.timers.enable({apis:['Date'],now:1_800_000_000_000});
-  const f=setup(t),runtime=brokerRuntime(f),endpoint=f.endpoint(f.c.id),sessionId=f.c.sessionId!,pid=endpoint.pid!,procStart=endpoint.procStart!;
-  t.mock.method(f.broker,'pump',async()=>{});
-  f.store.updatePeer(f.y.id,{state:'paused'});
-  const deliveryCall=t.mock.method(f.claude,'deliver');
-  const execution:ModExecution={home:f.broker.home,configHome:f.broker.home,
-    identity:{pid,record:{sessionId,cwd:f.c.cwd,procStart},native:{pid,parentPid:1,name:'claude',startedAt:procStart}},
-    request:(method,params)=>f.broker.dispatch(method,params) as never};
-  const transcriptPath=path.join(f.broker.home,sessionId+'.jsonl'),errorId=randomUUID();
-  const resetAt=Date.now()+600_000;
-  const nativeHealth:TurnHealth={turnId:'limited',state:'failed',completion:'failed',tools:[],lastProgressAt:Date.now(),lastEventAt:Date.now()};
-  const record=(health:TurnHealth,usage_limit_error_id?:string)=>mod({operation:'state',state:'ready',sessionId,inbox:endpoint.address,
-    nativeHealth:health,nativeSession:{transcriptPath},usage_limit_error_id},execution);
-  const transcript=[
-    {sessionId,type:'assistant',uuid:randomUUID(),isApiErrorMessage:true,apiError:'usage_limit_reached',quotaLimits:{resetsAt:resetAt/1000+3600}},
-    {sessionId,type:'assistant',uuid:errorId,isApiErrorMessage:true,apiError:'usage_limit_reached',apiErrorParams:{rate_limit_info:{resetsAt:resetAt/1000}}},
-  ].map(row=>JSON.stringify(row)).join('\n')+'\n';
-
-  const receipt=record(nativeHealth,errorId);
-  await delay(1);
-  writeFileSync(transcriptPath,transcript);
-  await receipt;
-  t.mock.timers.tick(1);
-  await record({...nativeHealth,lastEventAt:Date.now()},errorId);
-  assert.equal(claudeQuotaDeliveryAt(f.store,f.store.peer(f.c.id)),resetAt+30_000);
-  const status=f.broker.status({host:'codex',sessionId:'x',callId:'status'}) as {members:{member_id:string;claude_quota?:{deliver_at:number}}[]};
-  assert.equal(status.members.find(member=>member.member_id===f.c.id)?.claude_quota?.deliver_at,resetAt+30_000);
-  assert.match(formatStatus(status),/额度用完，消息暂存到 \d\d:\d\d 后送达/);
-  const quotaNotices=(peer:Peer)=>f.store.setting<{notices:RuntimeNotice[]}>(deliveryHealthKey(f.room.id,peer.id))?.notices.filter(n=>n.kind==='room:claude_quota');
-  for(const member of [f.x,f.y]){
-    const notices=quotaNotices(member);
-    assert.equal(notices?.length,1);
-    assert.match(notices![0]!.message,/local time.*No resend needed/);
-  }
-  const queued=f.send(f.x,'quota-queued',f.c);
+test('房间 Codex 沿用生命周期投递保护，冲突解除后原文只投递一次',async t=>{
+  const f=setup(t);
+  f.store.updatePeer(f.x.id,{owner:'nxbridge'});
+  f.store.saveEndpoint({...f.endpoint(f.x.id),address:loopbackAddress});recordLoopback(f,true);
+  Object.assign(f.codex,f.transport);
+  const runtime=brokerRuntime(f),message=f.send(f.c,'held-session');
+  f.store.setSetting('managedSessionConflict:'+f.x.id,{sessionId:f.x.sessionId});
+  assert.equal(lifecycle(f.broker).deliveryActivationHold(f.x.id),'session_conflict');
+  const conflict=lifecycle(f.broker).recoveryStatus(f.store.peer(f.x.id));
+  assert.match(conflict?.user_step??'',/如果不想继续等待/);
+  assert.ok(conflict?.user_step?.includes(`nxbridge room leave --room ${f.room.id} --member ${f.x.id}`));
+  assert.doesNotMatch(conflict?.user_step??'',/nxbridge pair/);
   runtime.poll();await settle(runtime);
-  assert.equal(deliveryCall.mock.callCount(),0);
-  assert.equal(f.delivery(queued.id,f.c).state,'accepted');
-  t.mock.timers.tick(1);
-  await record({...nativeHealth,turnId:'manual-success',state:'ready',completion:'completed',lastEventAt:Date.now(),observedProgressAt:Date.now()});
-  assert.equal(claudeQuotaDeliveryAt(f.store,f.store.peer(f.c.id)),undefined);
-  const previousNotice=quotaNotices(f.y)![0]!;
-  assert.equal(previousNotice.state,'pending');
-  f.store.updatePeer(f.y.id,{state:'ready'});
-  const received=runtime.received({host:'codex',sessionId:'y',callId:'after-release'},f.y);
-  assert.ok(!('notices'in received)||!received.notices?.some(notice=>notice.notice_id===previousNotice.id));
-  assert.equal(quotaNotices(f.y)![0]!.state,'denied');
-
-  t.mock.timers.tick(1);
-  const retryErrorId=randomUUID();
-  writeFileSync(transcriptPath,transcript+JSON.stringify({sessionId,type:'assistant',uuid:retryErrorId,isApiErrorMessage:true,
-    apiError:'usage_limit_reached',quotaLimits:{resetsAt:resetAt/1000}})+'\n');
-  await record({...nativeHealth,turnId:'limited-again',lastEventAt:Date.now()},retryErrorId);
-  assert.equal(claudeQuotaDeliveryAt(f.store,f.store.peer(f.c.id)),resetAt+30_000);
-  const newNotice=quotaNotices(f.y)?.find(notice=>notice.state==='pending');
-  assert.ok(newNotice);
-  assert.notEqual(newNotice.id,previousNotice.id);
+  assert.equal(f.wires.length,0);assert.equal(f.delivery(message.id).attempts,0);
+  assert.equal(f.delivery(message.id).state,'accepted');
+  f.store.setSetting('managedSessionConflict:'+f.x.id,null);
+  runtime.nativeReady(f.store.peer(f.x.id),f.endpoint(f.x.id));runtime.poll();await settle(runtime);
+  assert.equal(f.wires.length,1);assert.equal(f.delivery(message.id).attempts,1);
+  assert.equal(f.delivery(message.id).state,'contextObserved');
 });
 
-test('Claude 限额暂存随数据库重启保留，按会话区分，过期或缺少恢复时间的失败不建立暂存',t=>{
-  const f=fixture(t),db=path.join(f.broker.home,'quota-restart.db'),store=new Store(db);
-  const peer=store.register(registration('claude','persistence'));
-  const now=1_000_000,reset=now+100_000;
-  const failed:TurnHealth={turnId:'limited',state:'failed',completion:'failed',tools:[],lastProgressAt:now,lastEventAt:now};
-  assert.equal(observeClaudeQuota(store,peer,failed,now),undefined);
-  assert.equal(observeClaudeQuota(store,peer,{...failed,usageLimitResetAt:now},now),undefined);
-  assert.equal(observeClaudeQuota(store,peer,{...failed,usageLimitResetAt:now+36*24*60*60*1000},now),undefined);
-  assert.equal(observeClaudeQuota(store,peer,{...failed,usageLimitResetAt:reset},now),'held');
-  store.close();
-  const reopened=new Store(db);
-  try{
-    assert.equal(claudeQuotaDeliveryAt(reopened,reopened.peer(peer.id),reset+1),reset+30_000);
-    assert.equal(claudeQuotaDeliveryAt(reopened,{...peer,sessionId:'replaced'},now),undefined);
-    assert.equal(claudeQuotaDeliveryAt(reopened,peer,reset+30_000),undefined);
-  }finally{reopened.close();}
-});
-
-test('旧配对的 Codex 也收到 Claude 限额暂存提醒',async t=>{
-  const f=fixture(t,{},undefined,true),pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.c.id)!;
-  t.mock.method(f.broker,'pump',async()=>{});
-  const now=Date.now();
-  const nativeHealth:TurnHealth={turnId:'pair-limit',state:'failed',completion:'failed',tools:[],lastProgressAt:now,
-    lastEventAt:now,usageLimitResetAt:now+600_000};
-  await f.broker.dispatch('register',registration('claude',f.c.sessionId!,{endpoint:{...endpoint,nativeHealth}}));
-  const notices=f.store.setting<{notices:RuntimeNotice[]}>(deliveryHealthKey(pair.id,f.x.id))?.notices;
-  assert.equal(notices?.length,1);
-  assert.equal(notices[0]!.wake,true);
-  assert.match(notices[0]!.message,/Messages held until/);
+test('Claude 可证周额度暂停保留新原文与旧回执，到期前也接受同会话真实成功',async t=>{
+  const f=setup(t),runtime=brokerRuntime(f),now=Date.now();
+  const earlier=f.send(f.x,'previous-attempt',f.c);
+  f.store.rooms.transition(f.delivery(earlier.id,f.c),'unknown');
+  const transcript=path.join(f.broker.home,'claude-quota.jsonl'),reset=Math.floor((now+7*86400000)/1000);
+  writeFileSync(transcript,JSON.stringify({type:'assistant',isApiErrorMessage:true,error:'rate_limit',apiErrorStatus:429,
+    quotaLimits:{status:'rejected',rateLimitType:'seven_day',resetsAt:reset},sessionId:f.c.sessionId,timestamp:new Date(now).toISOString()})+'\n','utf8');
+  const parked={turnId:'quota-turn',state:'failed' as const,completion:'failed',source:'native-mod' as const,
+    tools:[],lastProgressAt:now,lastEventAt:now,providerFailureKind:'rate_limit' as const};
+  const route={...f.endpoint(f.c.id),nativeSession:{transcriptPath:transcript},nativeHealth:parked};
+  f.store.saveEndpoint(route);
+  await f.broker.pump();
+  while(f.broker.providerPauses.pending)await delay(5);
+  const hold=f.broker.providerPauses.project(f.c);
+  assert.equal(hold?.resetsAt,reset*1000);
+  assert.equal(hold?.windowLabel,'weekly');
+  const accepted=f.send(f.x,'after-quota',f.c);
+  runtime.poll();await settle(runtime);
+  assert.equal(f.delivery(accepted.id,f.c).state,'accepted');
+  assert.equal(f.delivery(accepted.id,f.c).attempts,0);
+  assert.equal(f.broker.providerPauses.project(f.c)?.heldCount,1);
+  await f.broker.pump();
+  for(const target of [f.x,f.y]){
+    const notices=f.store.setting<{notices:RuntimeNotice[]}>(deliveryHealthKey(f.room.id,target.id))?.notices??[];
+    const hits=notices.filter(notice=>notice.kind==='room:health:'+f.c.id+':provider_pause');
+    assert.equal(hits.length,1);
+    const delivery=f.broker.deliveryHealth.get(f.room.id,target.id,hits[0]!.id);
+    assert.equal(delivery?.tier,3);
+    assert.equal(delivery?.wake,false);
+  }
+  f.store.saveEndpoint({...route,nativeHealth:{...parked,state:'ready',completion:'completed',lastEventAt:now+1}});
+  await f.broker.pump();await settle(runtime);
+  assert.equal(f.broker.providerPauses.project(f.c),undefined);
+  assert.equal(f.delivery(accepted.id,f.c).state,'runtimeQueued');
+  assert.equal(f.delivery(accepted.id,f.c).attempts,1);
+  assert.equal(f.delivery(earlier.id,f.c).state,'unknown');
 });
 
 test('Codex 工具边界先取用户转达的 FIFO 前缀，超限原文保留给取件，重复边界不领取新信',t=>{
@@ -342,6 +266,67 @@ test('同一共享进程及原生会话重新加入房间，旧成员批次证�
   const replay=f.runtime.codexHookOriginals(f.x,{turnId,toolUseId:'same-tool',carrier:'mcp'},2500,()=>true)!;
   assert.deepEqual([...codexRoomHookIdentities(replay)],[]);
   assert.equal(f.delivery(later.id).attempts,0);
+});
+
+test('历史钩子补证只结算副本，当前原生回调才提供同轮原文编号',t=>{
+  const seen:(readonly string[]|undefined)[]=[];
+  const f=setup(t,{contextObserved:(_peer,_turn,ids)=>seen.push(ids)}),message=f.send(f.c,'current-original');
+  const turnId='live-native-turn',context=f.runtime.codexHookOriginals(f.x,{turnId,toolUseId:'issued-tool',carrier:'mcp'},2500,()=>true)!;
+  const [identity]=[...codexRoomHookIdentities(context)];assert.ok(identity);
+  const frame={...identity,turnId,itemId:'native-hook-item',carrier:'mcp' as const,historySequence:8,sampledThroughSequence:9};
+  assert.equal(f.runtime.observed(f.x,{messageId:identity.token.anchor,roomReceipt:identity.token,turnId,itemId:frame.itemId},
+    {sessionId:f.x.sessionId!,durable:true,wholeBatch:true,messageIds:frame.messageIds,hookFrame:frame}),true);
+  assert.deepEqual(seen,[undefined]);
+  f.runtime.observedCurrentCodexHooks(f.x,f.endpoint(f.x.id),turnId,[frame]);
+  assert.deepEqual(seen,[undefined,[message.id]],'先被巡检结算不应丢掉随后同轮原生回调的来源');
+  f.runtime.observedCurrentCodexHooks(f.x,f.endpoint(f.x.id),'other-turn',[frame]);
+  assert.equal(seen.length,2);
+  f.runtime.observedCurrentCodexHooks(f.x,f.endpoint(f.x.id),turnId,[{...frame,fingerprint:'伪造整帧'}]);
+  assert.equal(seen.length,2);
+  f.store.saveEndpoint({...f.endpoint(f.x.id),bindingEpoch:'other-native-binding'});
+  f.runtime.observedCurrentCodexHooks(f.x,f.endpoint(f.x.id),turnId,[frame]);
+  assert.equal(seen.length,2,'同一地址和轮次也不能跨原生绑定借用任务来源');
+  const endpoint=f.endpoint(f.x.id);f.store.deactivate(f.x.id,endpoint.epoch);f.store.saveEndpoint({...endpoint,epoch:'new-binding'});
+  f.runtime.observedCurrentCodexHooks(f.x,f.endpoint(f.x.id),turnId,[frame]);
+  assert.equal(seen.length,2,'重绑后的回调不能借用上一端点的任务来源');
+});
+
+for(const scenario of ['prefix-gap','historical-gap','latest-gap','tail-gap','tail-unverified','latest-offered','historical-offered','mixed-ordinary'] as const)test('停止前只按原生轮次核验未知钩子原文：'+scenario,async t=>{
+  const f=setup(t),runtime=brokerRuntime(f),turnId='target-native-turn',message=f.send(f.c,'hook-copy');
+  const context=runtime.codexHookOriginals(f.x,{turnId,toolUseId:'native-tool',carrier:'mcp'},2500,()=>true);
+  assert.ok(context);
+  if(scenario==='mixed-ordinary'){
+    const ordinary=f.send(f.c,'ordinary-copy');
+    f.store.rooms.claim(f.delivery(ordinary.id),'ordinary-route');
+    f.store.rooms.transition(f.delivery(ordinary.id),'unknown');
+  }
+  const file=path.join(f.broker.home,'hook-restart.jsonl'),at=new Date().toISOString();
+  const event=(type:string,turn_id:string)=>JSON.stringify({type:'event_msg',timestamp:at,payload:{type,turn_id}})+'\n';
+  const broken='{"broken":\n';
+  const offered=JSON.stringify({type:'response_item',timestamp:at,payload:{type:'message',role:'developer',id:'hook-item',
+    content:[{type:'input_text',text:context}],internal_chat_message_metadata_passthrough:{turn_id:turnId,
+      content_item_kinds:['hooks.additional_context'],content_item_metadata:[{provenance:{type:'tool'}}]}}})+'\n';
+  writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:f.x.sessionId}})+'\n'+
+    (scenario==='prefix-gap'||scenario==='mixed-ordinary'?broken:'')+event('task_started',turnId)+
+    (scenario.endsWith('-offered')?offered+JSON.stringify({type:'compacted',timestamp:at,payload:{}})+'\n':'')+
+    (scenario==='historical-gap'||scenario==='latest-gap'?broken:'')+event('task_complete',turnId)+
+    (scenario.startsWith('tail-')?broken:'')+
+    (scenario.startsWith('historical-')?event('task_started','later')+event('task_complete','later'):''),'utf8');
+  const verifier=f.broker as unknown as {verifyCodexRestartHistory(peer:Peer,thread:{id:string;cwd:string;path:string},guard:()=>void,confirm?:ConfirmCodexTailTurn):Promise<Set<string>>};
+  let confirmations=0;
+  const confirm:ConfirmCodexTailTurn=async(id,terminal)=>{
+    confirmations++;
+    assert.equal(id,f.x.sessionId);
+    assert.deepEqual(terminal,{turnId,status:'completed'});
+  };
+  const verify=()=>verifier.verifyCodexRestartHistory(f.x,{id:f.x.sessionId!,cwd:f.x.cwd,path:file},()=>{},scenario==='tail-unverified'?undefined:confirm);
+  if(scenario==='latest-gap'||scenario==='tail-unverified')await assert.rejects(verify(),{code:'history_read_unverified'});
+  else if(scenario==='mixed-ordinary')await assert.rejects(verify(),{code:'delivery_unsettled'});
+  else assert.deepEqual(await verify(),new Set([message.id]));
+  assert.equal(confirmations,scenario==='tail-gap'?1:0);
+  assert.equal(f.delivery(message.id).state,'unknown');
+  assert.equal(f.delivery(message.id).attempts,1);
+  assert.deepEqual(f.wires,[]);
 });
 
 test('重绑端点使历史定位有歧义时，原生结束轮次仍处理欠答并保留未知原文',async t=>{
@@ -667,6 +652,7 @@ test('R1 回归：Claude 纯通知整批携带两条通知时，只传首通知 
     prepareNotice:(_peer,id)=>{const n=id===n1.id?n1:id===n2.id?n2:undefined;if(n)outcomes.set(n.id,'unknown');return n;},
     noticeOutcome:(_peer,id,state)=>{outcomes.set(id,state);},
   });
+  f.store.saveEndpoint({...f.endpoint(f.c.id),modVersion:'fixture',nativeInbound:{policy:'accept',observedAt:Date.now()}});
   f.runtime.poll();await settle(f.runtime);
   const wire=f.claude.delivered[0] as DeliveryMessage;
   assert.ok(wire?.roomHeader);
@@ -723,6 +709,7 @@ for(const host of ['claude','codex'] as const)test('排空保留当前用户请�
     noticeOutcome:(_peer,id,state)=>outcomes.set(id,state),noticeCanContinue:()=>true,
   });
   const recipient=host==='claude'?f.c:f.x,sender=host==='claude'?f.x:f.c,work=f.send(sender,'queued-work',recipient);
+  if(host==='claude')f.store.saveEndpoint({...f.endpoint(recipient.id),modVersion:'fixture',nativeInbound:{policy:'accept',observedAt:Date.now()}});
   facts.set('ordinary',{id:'ordinary',kind:'room:member_joined',state:'pending',message:'普通提醒',wake:true});
   f.runtime.drain(true);f.runtime.poll();await settle(f.runtime);
   assert.equal(f.wires.length+f.claude.delivered.length,0);

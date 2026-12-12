@@ -55,31 +55,6 @@ test('缺少 is_error 的结构化中断仍结束轮次，失败证据继续优�
   }
 });
 
-test('Claude 子进程只在根轮次确认限额失败时采用拒绝事件或该轮 transcript 的恢复时间',()=>{
-  const read:string[]=[],health=new ClaudeStreamHealth(()=>1000,id=>{read.push(id);return 500_000;});
-  const limit=(status:string,parent_tool_use_id?:string)=>health.observe({type:'rate_limit_event',parent_tool_use_id,rate_limit_info:{status,resetsAt:300}});
-  const terminal=(terminal_reason:string,is_error=true)=>health.observe({type:'result',terminal_reason,is_error});
-  limit('rejected','subagent');terminal('blocking_limit');
-  assert.equal(health.get()?.usageLimitResetAt,undefined);
-  limit('allowed_warning');terminal('api_error');
-  assert.equal(health.get()?.usageLimitResetAt,undefined);
-  limit('rejected');terminal('blocking_limit');
-  assert.equal(health.get()?.usageLimitResetAt,300_000);
-  terminal('blocking_limit');
-  assert.equal(health.get()?.usageLimitResetAt,undefined);
-  limit('rejected');terminal('end_turn',false);
-  assert.equal(health.get()?.usageLimitResetAt,undefined);
-  health.observe({type:'assistant',uuid:'root',error:'billing_error',is_api_error_message:true});
-  terminal('budget_exhausted');
-  assert.deepEqual(read,['root']);
-  assert.equal(health.get()?.usageLimitResetAt,500_000);
-  terminal('end_turn',false);
-  assert.equal(health.get()?.observedProgressAt,undefined);
-  health.observe({type:'assistant',uuid:'successful-root',message:{content:[{type:'text',text:'Done'}]}});
-  terminal('end_turn',false);
-  assert.equal(health.get()?.observedProgressAt,1000);
-});
-
 test('旧 Claude worker 的矛盾结果在状态里仍显示失败，原记录和轮次时间保留',t=>{
   const {broker,store,c,x}=fixture(t);store.pair(c.id,x.id);store.updatePeer(c.id,{owner:'nxbridge'});
   const file=claudeChildFile(broker.home,c.id);

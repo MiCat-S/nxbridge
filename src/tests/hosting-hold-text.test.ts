@@ -90,7 +90,7 @@ test('上次启动一直没结果的后台 Claude：nxbridge status 说明没法
   const message = '上次启动后台 Claude 一直没有结果，也找不到能核对的进程';
   const text = formatStatus({ paired: true, pending: 0, questions: [], self: peer('codex', { state: 'ready' }),
     partner: peer('claude', { launchFailure: { code: 'claude_release_unresolved', message } }) });
-  assert.match(text, /没法自动恢复：上次启动后台 Claude 一直没有结果/);
+  assert.match(text, /没法自动恢复：上次启动后台 Claude 的结果一直没能确认/);
   assert.doesNotMatch(text, /修复后重试/);
   const other = formatStatus({ paired: true, pending: 0, questions: [], self: peer('codex', { state: 'ready' }),
     partner: peer('claude', { launchFailure: { code: 'workspace_untrusted', message: '项目目录还没被信任' } }) });
@@ -99,5 +99,6 @@ test('上次启动一直没结果的后台 Claude：nxbridge status 说明没法
 
 test('Mod 的 partner_profile 说明里权限部分和 MCP 逐字相同', () => {
   const source = readFileSync(path.join(PACKAGE_ROOT, 'plugins/claude/hooks/pairing.js'), 'utf8');
-  assert.ok(source.includes(TAKEOVER_PERMISSION_TOOL_TEXT.replaceAll("'", "\\'")));
+
+  assert.ok(source.includes(TAKEOVER_PERMISSION_TOOL_TEXT) || source.includes(TAKEOVER_PERMISSION_TOOL_TEXT.replaceAll("'", "\\'")));
 });

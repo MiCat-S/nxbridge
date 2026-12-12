@@ -68,18 +68,64 @@ interface PosixReader {
   stat:(pid:number)=>string;
   image:(pid:number)=>string;
 }
+interface PosixCommandError {
+  code?:string|number|null;
+  stdout?:string;
+  stderr?:string;
+  signal?:string|null;
+  killed?:boolean;
+}
 const reader:PosixReader={platform:process.platform,ps:execute,stat:linuxStat,image:linuxImage};
 const missing=(error:unknown)=>['ENOENT','ESRCH'].includes((error as NodeJS.ErrnoException).code??'');
 const ended=(row:ProcessIdentity)=>['Z','X'].includes(row.state??'');
+function psPidsOutOfRange(error:unknown,pids:number[]):Set<string>|undefined{
+  const value=error as PosixCommandError|undefined;
+  if(value?.code!==1||value.killed||value.signal)return;
+  const diagnosed=new Set<string>();
+  for(const line of value.stderr?.trim().split(/\r?\n/)??[]){
+    const match=/^ps: process id too large: ([1-9][0-9]*)$/.exec(line);
+    if(!match||!pids.some(pid=>String(pid)===match[1]))return;
+    diagnosed.add(match[1]!);
+  }
+  if(diagnosed.size)return diagnosed;
+}
 export async function readPosixAncestry(pid:number,depth:number,deadline:number,io:PosixReader=reader):Promise<ProcessAncestry>{
   const ancestors:ProcessIdentity[]=[],seen=new Set<number>();let current=pid,complete=false,reason='depth';
-  const readPs=async(pids:number[],fields=PS_IDENTITY_FIELDS):Promise<Map<number,ProcessIdentity>>=>{
+  const readOutput=async(command:string,args:string[],maxBuffer:number,allowPartial=false):Promise<string>=>{
+    const timeout=remainingTime(deadline,2000);
     let stdout:string;
-    try{({stdout}=await io.ps(io.platform==='darwin'?'/bin/ps':'ps',['-ww','-o',fields,'-p',pids.join(',')],{timeout:remainingTime(deadline,2000),env:psEnvironment(io.platform),maxBuffer:16*1024*1024}));}
-    catch(error){const value=error as {code?:number;stdout?:string};if(value.code===1&&!value.stdout?.trim())return new Map();throw error;}
-    const rows=stdout.split('\n').flatMap(line=>{const row=parsePsProcess(line);return row?[row]:[];});
-    if(stdout.trim()&&!rows.length)throw new BridgeError('process_identity_unknown','系统进程快照无法解析。');
-    return new Map(rows.map(row=>[row.pid,row]));
+    try{({stdout}=await io.ps(command,args,{timeout,env:psEnvironment(io.platform),maxBuffer}));}
+    catch(error){
+      const value=error as PosixCommandError|null|undefined;
+
+      if(value?.killed===true&&(value.code===null||typeof value.code==='number'))
+        throw new BridgeError('timeout','系统进程身份查询超时。');
+      if(value?.code!==1||value.signal||(!allowPartial&&(value.stdout?.trim()||value.stderr?.trim())))throw error;
+      stdout=value.stdout??'';
+    }
+    remainingTime(deadline,2000);
+    return stdout;
+  };
+  const readPs=async(pids:number[],fields=PS_IDENTITY_FIELDS):Promise<Map<number,ProcessIdentity>>=>{
+    const rows=new Map<number,ProcessIdentity>();let pending=pids;
+    while(pending.length){
+      let stdout:string,absent:Set<string>|undefined;
+      try{stdout=await readOutput(io.platform==='darwin'?'/bin/ps':'ps',['-ww','-o',fields,'-p',pending.join(',')],16*1024*1024);}
+      catch(error){
+        absent=io.platform==='darwin'?psPidsOutOfRange(error,pending):undefined;
+        if(!absent)throw error;
+        remainingTime(deadline,2000);stdout=(error as PosixCommandError).stdout??'';
+      }
+      const parsed=stdout.split('\n').flatMap(line=>{const row=parsePsProcess(line);return row?[row]:[];});
+      const requested=parsed.filter(row=>pending.includes(row.pid));
+      if(stdout.trim()&&!requested.length||parsed.some(row=>absent?.has(String(row.pid))))
+        throw new BridgeError('process_identity_unknown','系统进程快照无法解析。');
+      for(const row of requested)rows.set(row.pid,row);
+      if(!absent)break;
+
+      pending=pending.filter(pid=>!absent.has(String(pid))&&!rows.has(pid));
+    }
+    return rows;
   };
   while(current>0&&ancestors.length<depth){
     remainingTime(deadline,2000);
@@ -104,9 +150,8 @@ export async function readPosixAncestry(pid:number,depth:number,deadline:number,
   const renamed=io.platform==='darwin'?ancestors.filter(value=>!value.image&&!ended(value)):[];
   if(renamed.length){
     const pids=renamed.map(value=>value.pid),kernel=await readPs(pids,PS_IDENTITY_FIELDS.replace('comm=','ucomm='));
-    let stdout:string;
-    try{({stdout}=await io.ps('/usr/sbin/lsof',['-nP','-a','-p',pids.join(','),'-d','txt','-F0pftn'],{timeout:remainingTime(deadline,2000),env:psEnvironment('darwin'),maxBuffer:1024*1024}));}
-    catch(error){const value=error as {code?:number;stdout?:string;signal?:unknown;killed?:boolean};if(value.code!==1||value.signal||value.killed)throw error;stdout=value.stdout??'';}
+
+    const stdout=await readOutput('/usr/sbin/lsof',['-nP','-a','-p',pids.join(','),'-d','txt','-F0pftn'],1024*1024,true);
     const images=new Map<number,Set<string>>();
     for(const {pid,fd,type,name} of parseLsofFields(stdout)){
       if(fd!=='txt'||type!=='REG'||!name||!path.posix.isAbsolute(name)||!matchesKernelName(kernel.get(pid)?.name,path.posix.basename(name)))continue;

@@ -7,6 +7,10 @@ import {writeSetting} from './settings.js';
 import {ROOM_SCHEMA_VERSION} from '../shared/room-schema-version.js';
 
 const marker='roomSchemaMigrated';
+const roomReplyClosureIndex=`CREATE INDEX IF NOT EXISTS room_reply_closure
+  ON room_messages(room_id,in_reply_to,sender_membership_id,topic_id) WHERE intent='close'`;
+const roomReceiptPendingIndex=`CREATE INDEX IF NOT EXISTS room_receipt_pending
+  ON message_recipients(membership_id,message_id) WHERE state IN ('sending','runtimeQueued','held','unknown')`;
 export const pairRoomMessageColumns=`m.accepted_order AS rowid,m.id,m.room_id AS pair_id,m.sender_id AS sender,
   d.peer_id AS recipient,m.in_reply_to,m.original_reply_to,m.reply_source,d.reply_required AS reply_expected,
   m.via,m.call_id,d.state,m.created_at,d.updated_at,d.evidence,d.error,d.attempts,d.delivery_epoch,m.snapshot_required`;
@@ -15,6 +19,8 @@ export function repairRoomSchema(db:DatabaseSync):void{
   clearLegacyOwnership(db);
 
   db.exec('CREATE INDEX IF NOT EXISTS room_recipient_state ON message_recipients(state,room_id,message_id)');
+  db.exec(roomReplyClosureIndex);
+  db.exec(roomReceiptPendingIndex);
 }
 
 export function ledgerVersion(db:DatabaseSync):number{
@@ -70,6 +76,7 @@ function createRooms(db:DatabaseSync):void{
       FOREIGN KEY(room_id,in_reply_to) REFERENCES room_messages(room_id,id));
     CREATE INDEX room_message_order ON room_messages(room_id,accepted_order);
     CREATE INDEX room_message_topic_order ON room_messages(topic_id,accepted_order) WHERE topic_id IS NOT NULL;
+    ${roomReplyClosureIndex};
     CREATE TABLE image_assets(id TEXT PRIMARY KEY,origin_peer_id TEXT NOT NULL REFERENCES peers(id),
       source_session_id TEXT NOT NULL,source_epoch TEXT,source_turn_id TEXT NOT NULL,source_image_id TEXT NOT NULL,label TEXT NOT NULL,
       mime_type TEXT NOT NULL,byte_length INTEGER NOT NULL CHECK(byte_length>0),width INTEGER NOT NULL CHECK(width>0),
@@ -91,6 +98,7 @@ function createRooms(db:DatabaseSync):void{
     CREATE INDEX recipient_dispatch ON message_recipients(peer_id,state,eligibility,room_id);
     CREATE INDEX room_delivery_recipient ON message_recipients(room_id,peer_id,state);
     CREATE INDEX member_delivery_history ON message_recipients(membership_id,message_id);
+    ${roomReceiptPendingIndex};
     CREATE TABLE topic_participants(topic_id TEXT NOT NULL,room_id TEXT NOT NULL,membership_id TEXT NOT NULL,
       joined_at INTEGER NOT NULL,PRIMARY KEY(topic_id,membership_id),
       FOREIGN KEY(room_id,topic_id) REFERENCES work_topics(room_id,id) ON DELETE CASCADE,

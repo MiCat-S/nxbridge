@@ -10,8 +10,32 @@ import { ClaudeAdapter } from '../hosts/claude/adapter.js';
 import { Broker } from '../broker/coordinator.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { Store } from '../storage/store.js';
-import { beginNativeLaunch, bindNativeLaunch, captureNativeProcess, failNativeLaunch, forgetNativeOwnership, nativeLaunchHandle, nativeOwnership, saveNativeOwnership } from '../process/owned-native.js';
+import { beginNativeLaunch, bindNativeLaunch, captureNativeProcess, failNativeLaunch, forgetNativeOwnership, nativeLaunchHandle, nativeOwnership, nativeSupervisorIdentity, saveNativeOwnership, verifyNativeSupervisorIdentity } from '../process/owned-native.js';
 import { hostControlFailure } from '../hosts/host-control.js';
+import {processIdentity} from '../process/process.js';
+import {randomUUID} from 'node:crypto';
+import {atomicJson} from '../shared/files.js';
+
+test('只将原生管理器登记缺失或有效旧代次消失视为没有管理器',async t=>{
+  const home=temporary(t),filename=path.join(home,'daemon.status.json'),identity=await processIdentity(process.pid);
+  const generation=identity.procStartFt??identity.procStart!;
+  assert.equal(await verifyNativeSupervisorIdentity(home),undefined);
+  for(const invalid of [{},{pid:identity.pid},{pid:-1,procStart:generation},{pid:1.5,procStart:generation},
+    {pid:String(identity.pid),procStart:generation},{pid:identity.pid,procStart:42},{pid:identity.pid,procStart:'invalid'},
+    {supervisorPid:identity.pid,pid:identity.pid,procStart:generation}]){
+    atomicJson(filename,invalid);
+    await assert.rejects(verifyNativeSupervisorIdentity(home),{code:'claude_session_unverified'});
+  }
+  assert.deepEqual(await nativeSupervisorIdentity(home),identity,'普通核验仍兼容旧字段的代次回退');
+  atomicJson(filename,{supervisorPid:identity.pid});
+  assert.equal(await nativeSupervisorIdentity(home),undefined,'普通核验把不完整登记作为没有可用身份处理');
+  writeFileSync(filename,'{','utf8');
+  await assert.rejects(verifyNativeSupervisorIdentity(home,performance.now()),{code:'claude_session_unverified'});
+  atomicJson(filename,{supervisorPid:identity.pid,supervisorProcStart:generation});
+  assert.deepEqual(await verifyNativeSupervisorIdentity(home),identity);
+  atomicJson(filename,{pid:identity.pid,procStart:process.platform==='darwin'?'Mon Jan  1 00:00:00 2024':'1'});
+  assert.equal(await verifyNativeSupervisorIdentity(home),undefined);
+});
 
 test('后台意图登记后权限关闭或提交守卫拒绝均立即结算，不留下每分钟重试的无身份意图',async t=>{
   const home=temporary(t),store=new Store(':memory:'),peer=store.placeholder('claude',home),adapter=new ClaudeAdapter(DEFAULT_CONFIG,home);t.after(()=>{adapter.close();store.close();});
@@ -27,6 +51,64 @@ test('后台意图登记后权限关闭或提交守卫拒绝均立即结算，�
   await assert.rejects((adapter as any).submitLaunch(peer,intent,launch,[]),{code:'member_disabled'});assert.equal(nativeOwnership(home,peer.id)?.phase,'failed');
   adapter.setEnabled(peer,undefined,true);intent=await beginNativeLaunch(home,peer,home);
   await assert.rejects((adapter as any).submitLaunch(peer,intent,launch,[],()=>{throw new Error('提交前已解除配对');}),/提交前已解除配对/);assert.equal(nativeOwnership(home,peer.id)?.phase,'failed');
+});
+
+test('空闲停止保留未核实的原生预约，确认终态与代次退出后才清理登记',async t=>{
+  const home=temporary(t),store=new Store(':memory:'),adapter=new ClaudeAdapter({...DEFAULT_CONFIG,claudeHome:home},home);
+  t.after(()=>{store.close();adapter.close();});
+  const peer=store.updatePeer(store.placeholder('claude',home).id,{sessionId:randomUUID()});
+  const native=await processIdentity(process.pid);
+  const proof={version:1 as const,id:randomUUID(),home,peerId:peer.id,sessionId:peer.sessionId!,configHome:home,
+    phase:'bound' as const,createdAt:Date.now(),handle:'已登记但未在后台清单出现',native};
+  const guard=()=>{assert.fail('没有原生空闲 handle 时不得提交停止');};
+  saveNativeOwnership(proof);
+  await assert.rejects(adapter.release(peer,guard),{code:'claude_native_retirement_waiting'});
+  assert.equal(nativeOwnership(home,peer.id)?.id,proof.id);
+
+  const supervisor=await processIdentity(process.ppid);
+  atomicJson(path.join(home,'daemon.status.json'),{supervisorPid:supervisor.pid,supervisorProcStart:supervisor.procStartFt??supervisor.procStart});
+  let rotate=false;
+  t.mock.method(adapter as any,'officialNativeInventory',async(scope:{sessionId:string;handle:string},observed:typeof supervisor)=>{
+    assert.equal(scope.sessionId,proof.sessionId);assert.equal(scope.handle,proof.handle);
+    assert.equal(observed.startedAt,supervisor.startedAt);
+
+    if(rotate)saveNativeOwnership(proof);
+    return{agents:[{id:proof.handle,sessionId:proof.sessionId,kind:'background',state:'stopped'}],supervisor:observed,launch:{}};
+  });
+  await assert.rejects(adapter.release(peer,guard),{code:'claude_native_retirement_waiting'});
+  assert.equal(nativeOwnership(home,peer.id)?.native?.startedAt,native.startedAt);
+  const dead={...proof,native:{...native,startedAt:'已退出的进程代次'}};
+  saveNativeOwnership(dead);rotate=true;
+  await assert.rejects(adapter.release(peer,guard),{code:'claude_native_retirement_waiting'});
+  assert.equal(nativeOwnership(home,peer.id)?.native?.startedAt,native.startedAt);
+  saveNativeOwnership(dead);rotate=false;
+  await adapter.release(peer,guard);
+  assert.equal(nativeOwnership(home,peer.id),undefined);
+});
+
+test('指定启动编号的发现只查看匹配归属，错误选择不会退回通用查询或唤醒',async t=>{
+  const home=temporary(t),store=new Store(':memory:'),adapter=new ClaudeAdapter({...DEFAULT_CONFIG,claudeHome:home},home);
+  t.after(()=>{store.close();adapter.close();});
+  const peer=store.updatePeer(store.placeholder('claude',home).id,{sessionId:randomUUID()});
+  const launchId=randomUUID(),foreign=randomUUID();
+  const intent={version:1 as const,id:launchId,home,peerId:peer.id,sessionId:peer.sessionId!,configHome:home,phase:'intent' as const,
+    createdAt:Date.now(),handle:'只用于精确选择的原生回执'};
+  saveNativeOwnership(intent);
+  let allowExactLookup=false;
+  t.mock.method(adapter,'list',async()=>assert.fail('确切启动的发现不能退回通用启动器查询'));
+  t.mock.method(adapter as any,'officialResumeInventory',async(proof:typeof intent)=>{
+    assert.ok(allowExactLookup,'选择不明确时不枚举原生后台');assert.equal(proof.sessionId,peer.sessionId);
+    assert.equal(proof.id,launchId);assert.equal(proof.configHome,home);
+    saveNativeOwnership({...intent,phase:'bound',native:{pid:process.pid,startedAt:'并行登记的后继代次'}});
+    return[{id:intent.handle,sessionId:proof.sessionId,kind:'background',pid:process.pid}];
+  });
+  t.mock.method(adapter,'wake',async()=>assert.fail('只读确认不提交任何原生启动'));
+  for(const [sessionId,peerId,selector] of [[peer.sessionId!,peer.id,''],[peer.sessionId!,peer.id,'坏编号'],
+    [peer.sessionId!,peer.id,foreign],[foreign,peer.id,launchId],[peer.sessionId!,undefined,launchId]] as const)
+    assert.equal(await adapter.discover(sessionId,peerId,selector),undefined);
+  allowExactLookup=true;
+  assert.equal(await adapter.discover(peer.sessionId!,peer.id,launchId),undefined);
+  assert.equal(nativeOwnership(home,peer.id)?.native?.startedAt,'并行登记的后继代次');
 });
 
 test('原生启动回执先于 PID 时持久绑定；前台、错误 handle 和陈旧回执不能认领',{timeout:30000},async t=>{

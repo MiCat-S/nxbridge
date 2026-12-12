@@ -106,11 +106,80 @@ test('Darwin 映像补读后仍核验代次，单个 PID 退出和超时都不�
       return{stdout:`8 1 S Sat Jan  3 12:00:0${reads===3&&mode==='generation'?1:0} 2026 ${args.includes('pid=,ppid=,stat=,lstart=,ucomm=')?'claude.exe':'后台标题'}`};
     }};
     if(mode==='exit'){const value=await readPosixAncestry(8,1,performance.now()+1000,io);assert.equal(value.reason,'missing');assert.deepEqual(value.ancestors,[]);}
-    else await assert.rejects(readPosixAncestry(8,1,performance.now()+1000,io),mode==='generation'?{code:'process_identity_unknown'}:{killed:true});
+    else await assert.rejects(readPosixAncestry(8,1,performance.now()+1000,io),{code:mode==='generation'?'process_identity_unknown':'timeout'});
   }
 });
 
+test('Darwin 初次查询和批量复核的超时都拒绝使用已有进程输出',async()=>{
+  const rows='8 7 S Sat Jan  3 12:00:01 2026 /bin/node\n7 1 S Sat Jan  3 12:00:00 2026 /bin/node';
+  for(const target of ['8','8,7']){
+    const io={platform:'darwin' as const,stat:missing,image:missing,ps:async(_command:string,args:string[])=>{
+      if(args.at(-1)===target)throw Object.assign(Error('子进程已终止'),{code:null,killed:true,signal:'SIGTERM',stdout:rows});
+      return{stdout:rows};
+    }};
+    await assert.rejects(readPosixAncestry(8,10,performance.now()+1000,io),{code:'timeout'});
+  }
+});
 
+test('Darwin 仅将无诊断的正常空结果视为退出，保留其他命令错误',async()=>{
+  let failure=Object.assign(Error('没有匹配的进程'),{code:1 as string|number|null,stdout:'',stderr:'',signal:null as string|null,killed:false});
+  const io={platform:'darwin' as const,stat:missing,image:missing,ps:async()=>{throw failure;}};
+  const read=()=>readPosixAncestry(8,1,performance.now()+1000,io);
+  assert.equal((await read()).reason,'missing');
+  for(const detail of [{code:'EACCES'},{code:'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',killed:true},{code:null,signal:'SIGTERM'},{code:1,stderr:'无法查询进程表'}]){
+    failure=Object.assign(Error('进程表查询失败'),{code:1,stdout:'',stderr:'',signal:null,killed:false},detail);
+    await assert.rejects(read(),error=>error===failure);
+  }
+});
+
+test('Darwin 查询结果晚于共享截止点时保留未知',async t=>{
+  let now=100;
+  t.mock.method(performance,'now',()=>now);
+  const io={platform:'darwin' as const,stat:missing,image:missing,ps:async(_command:string,_args:string[],options:{timeout:number})=>{
+    assert.equal(options.timeout,25);
+    now+=26;
+    return{stdout:'8 1 S Sat Jan  3 12:00:00 2026 /bin/node'};
+  }};
+  await assert.rejects(readPosixAncestry(8,1,125,io),{code:'timeout'});
+});
+
+test('Darwin 明确超出 PID 范围时视为缺失，混合诊断和部分输出仍拒绝负证明',async()=>{
+  for(const pid of [2147483647,123456789]){
+    let failure=Object.assign(Error('进程查询失败'),{code:1 as string|number|null,stdout:'',stderr:`ps: process id too large: ${pid}\n`,signal:null as string|null,killed:false});
+    const io={platform:'darwin' as const,stat:missing,image:missing,ps:async()=>{throw failure;}};
+    const read=()=>readPosixAncestry(pid,1,performance.now()+1000,io);
+    assert.equal((await read()).reason,'missing');
+    for(const detail of [{code:'EACCES'},{signal:'SIGTERM'},
+      {stderr:`ps: process id too large: ${pid}\nps: permission denied`},{stderr:'ps: process id too large: 42'}]){
+      failure=Object.assign(Error('进程查询失败'),{code:1,stdout:'',stderr:`ps: process id too large: ${pid}`,signal:null,killed:false},detail);
+      await assert.rejects(read(),error=>error===failure);
+    }
+    failure=Object.assign(Error('部分输出无法核验'),{code:1,stdout:'不完整的进程输出',stderr:`ps: process id too large: ${pid}`,signal:null,killed:false});
+    await assert.rejects(read(),{code:'process_identity_unknown'});
+    failure=Object.assign(Error('进程查询超时'),{code:null,stdout:'',stderr:`ps: process id too large: ${pid}`,signal:'SIGTERM',killed:true});
+    await assert.rejects(read(),{code:'timeout'});
+  }
+  for(const partial of [true,false]){
+    const row8='8 7 S Sat Jan  3 12:00:02 2026 /bin/node',row7='7 2147483647 S Sat Jan  3 12:00:01 2026 /bin/node';
+    const rowLarge='2147483647 1 S Sat Jan  3 12:00:00 2026 /bin/node',calls:string[]=[];
+    const io={platform:'darwin' as const,stat:missing,image:missing,ps:async(_command:string,args:string[])=>{
+      const target=args.at(-1)!;calls.push(target);
+      if(target==='8,7,2147483647')throw Object.assign(Error('范围错误'),{code:1,stdout:partial?row8:'',stderr:'ps: process id too large: 2147483647'});
+      return{stdout:target==='8'?row8:target==='7'?row7:target==='2147483647'?rowLarge:row8+'\n'+row7};
+    }};
+    const value=await readPosixAncestry(8,10,performance.now()+1000,io);
+    assert.deepEqual(value.ancestors.map(row=>row.pid),[8,7]);assert.equal(value.reason,'parent_missing');
+    assert.equal(calls.at(-1),partial?'7':'8,7');
+  }
+});
+
+test('Darwin 的 PID 范围诊断迟于原预算时仍保留超时',async t=>{
+  let now=100;t.mock.method(performance,'now',()=>now);
+  const io={platform:'darwin' as const,stat:missing,image:missing,ps:async()=>{
+    now=126;throw Object.assign(Error('进程查询迟到'),{code:1,stdout:'',stderr:'ps: process id too large: 2147483647'});
+  }};
+  await assert.rejects(readPosixAncestry(2147483647,1,125,io),{code:'timeout'});
+});
 
 test('停止保护拒绝当前祖先和未知负证明；完整断链与严格较新代次仍可正常回收',()=>{
   verifyStopAncestry({pid:99,startedAt:'100'},verified);

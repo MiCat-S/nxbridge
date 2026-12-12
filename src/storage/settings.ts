@@ -6,33 +6,37 @@ export const STORAGE_SCHEMA_MARKER='schema:storage-20261205';
 export const startupRecoveryFamilies=[
   'hosting','managedRuntimeConflict','managedSessionConflict','managedRecovery','managedAdopted',
   'managedLaunchProof','legacyTakeoverNeedsUser','takeover','takeoverPermission','codexIdentity',
-  'pairLoss','sessionHistory','sessionDeleted','deletedReplacement','implicitPartner',
+  'pairLoss','sessionHistory','sessionDeleted','deletedReplacement','implicitPartner','nativeContinuation','continuationRepair',
 ] as const;
 export const memberMapKeys=['windowRecoveryPending','processRetirements','legacyTakeoverMigration:v2'] as const;
 const peerFamilies=[
   ...startupRecoveryFamilies,
-  'agyRoomStatus','checkpoint','claudeAutoFallback','claudeHealth','claudeQuota','claudeTurnStart','codexDirect','codexFailedRecovery',
+  'agyRoomStatus','checkpoint','claudeAutoFallback','claudeHealth','claudeReceiptFloor','claudeTurnStart','codexDirect','codexFailedRecovery',
   'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence',
   'codexRecycleAt','codexRecycleCandidate','codexRecycleDeliveredTurn','codexRecycleUserLine','codexTranscript',
   'codexWake','communicationTips','communicationTurn','completionWakeBudget','cooperation','cooperationUnpaired',
   'daemonContinuity','embeddedWake','functionalDelivery','healthNoticeAdmission','hookCallFailure','idleNotice',
-  'integration','legacyTakeoverReturned','managedLaunchSourceReported','memberRuleDelivery','memberRulesAdoption','modReceiptDiagnostic','modReload','ownedClaudePolicy','pairChange','pairIssues',
-  'partnerProfile','pendingHintTurn','providerRecovery','recoveryRevision','replyContract','roomFormationActivation','runtimeIncident',
+  'integration','legacyTakeoverReturned','managedLaunchSourceReported','memberRuleDelivery','memberRulesAdoption','modReceiptDiagnostic','modReadDiagnostic','modReload','ownedClaudePolicy','pairChange','pairIssues',
+  'partnerProfile','pendingHintTurn','providerRecovery','providerPause','providerPauseProof','providerPauseBypass','providerPauseFailure','groupHealthFacts',
+  'questionHumanTurn','recoveryRevision','replyContract','roomFormationActivation','runtimeIncident',
   'subagentCompletions','transportMigration','turnEndFact','turnEndForeground','turnEndIntervention',
   'turnEndOrigins','turnEndStop','roomDeliveryStatus','roomCodexWake','roomBatchHookBoundary',
 ] as const;
 const cachedPeerFamilies=['receive','ref:agent','subagentCompletionSeen'] as const;
-const pairFamilies=['brokerDegraded','daemonWakeConsent','turnHealthIncident'] as const;
+const pairFamilies=['brokerDegraded','daemonWakeConsent','turnHealthIncident','explicitPairChoice'] as const;
+export const explicitPairChoiceKey=(pairId:string)=>'explicitPairChoice:'+pairId;
 const pairMemberFamilies=['turnHealthDelivery'] as const;
 const messageFamilies=['agyOrigin','claudeApproval','communicationTip:message','syncTip:message','ref:message','roomBatch','roomLegacyDelivery','roomReply'] as const;
 const legacyMessageAliases=['communicationTip:message','syncTip:message'] as const;
 const agedFamilies=['codexRecovery','roomReplyCall'] as const;
 const hookAttemptsKey='codexHookRestarts',hookArchiveFamily=hookAttemptsKey+'.invalid';
 const processFamilies=['codexForegroundEnd','daemonNativeContext','providerRetries'] as const;
-const retiredForwardingFamilies=['codexFinalForward','codexFinalForwardStreak'] as const;
+const retiredForwardingFamilies=['claudeQuota','codexFinalForward','codexFinalForwardStreak'] as const;
+export const AGY_PROMPT_BATCH_CUTOFF_KEY='agyPromptBatchCutoff';
 const globalKeys=[
   ...memberMapKeys,STORAGE_SCHEMA_MARKER,'codexForegroundWindows',hookAttemptsKey,'lastHook',
   'ownedProcessMigrationComplete','ownedProcessMigrationSnapshot','questionContinuity','turnEndUpgrade:1',
+  AGY_PROMPT_BATCH_CUTOFF_KEY,
 ] as const;
 
 const nullIsAbsent=new Set<string>(globalKeys);

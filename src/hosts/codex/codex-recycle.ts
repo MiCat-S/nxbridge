@@ -5,7 +5,7 @@ import { isCodexRecycleTransientObservation, recycleEvidenceReadFailure, type Co
 import { removeOwnedSocket } from '../../ipc/home.js';
 import type { RpcClient } from '../../ipc/rpc.js';
 import { currentLinuxBootId, ownedProcesses, ownedRecordState, retireDeadOwnedProcess } from '../../process/owned-processes.js';
-import { ownedProcessState, stopOwnedProcess } from '../../process/process-stop.js';
+import { ownedDrainWait, ownedProcessState, stopOwnedProcess } from '../../process/process-stop.js';
 import { liveProcess, nativeConfigHome, processIdentity } from '../../process/process.js';
 import { assertRuntimeWorkloadIdle, configuredMcpInfrastructure, mcpCommands, nxbridgeMcpCommands, nxbridgeRuntimeInfrastructure, ownedWindowsConsoleInfrastructure } from '../../process/runtime-workload.js';
 import { BridgeError } from '../../shared/errors.js';
@@ -291,15 +291,42 @@ export async function stopCodexRecycleOld(home:string,old:CodexRecycleGeneration
 }
 
 
-export async function retireCodexRecycleOld(home:string,old:CodexRecycleGeneration,guard:()=>void,work?:CodexRecycleWork):Promise<string|undefined> {
+export async function retireCodexRecycleOld(home:string,old:CodexRecycleGeneration,guard:()=>void,work?:CodexRecycleWork,drainUntil=0):Promise<string|undefined> {
+  const drain=ownedDrainWait(drainUntil);
   if(await inspectCodexRecycleOld(home,old)!=='dead')throw authorityError();
-  const record=exactOld(home,old);
-  const scope=owners(home,old);
-  const [ownersState,unattested]=await Promise.all([Promise.all(scope.map(ownedRecordState)),
-    Promise.all((work?.unattested??[]).map(holder=>ownedProcessState({pid:holder.pid,startedAt:holder.procStart})))]);
-  const leftover=unattested.filter(state=>state==='alive').length;
-  if(unattested.some(state=>state!=='dead')||ownersState.some(state=>state!=='dead')||record&&await managedRuntimeState(home,record.value)!=='dead')
-    throw Object.assign(new BridgeError('codex_recycle_old_holder','原后台还有未核验结束的监督进程或后代，暂停恢复同一会话。'),{leftover});
+  let record:ReturnType<typeof exactOld>,scope:ReturnType<typeof owners>;
+
+  let deadline=drain.current();
+  for(;;){
+    guard();
+    record=exactOld(home,old);scope=owners(home,old);
+    const [ownersState,unattested]=await Promise.all([Promise.all(scope.map(owner=>ownedRecordState(owner,{deadline}))),
+      Promise.all((work?.unattested??[]).map(holder=>ownedProcessState({pid:holder.pid,startedAt:holder.procStart},{deadline})))]);
+    const leftover=unattested.filter(state=>state==='alive').length;
+    const remaining=scope.filter((_,index)=>ownersState[index]!=='dead'),unverified=unattested.some(state=>state!=='dead');
+    const runtimeState=!unverified&&!remaining.length&&record?await managedRuntimeState(home,record.value,undefined,deadline):undefined;
+    if(!unverified&&!remaining.length&&(!runtimeState||runtimeState==='dead'))break;
+
+    const owner=remaining.length===1?remaining[0]:undefined,runtime=record?.value;
+    const draining=!unverified&&owner?.role==='codex-runtime'&&owner.proof.kind==='spawn'&&runtime
+      &&owner.peerId===runtime.peerId&&owner.identity.pid===runtime.wrapperPid&&owner.identity.startedAt===runtime.wrapperProcStart
+      &&owner.native?.pid===old.pid&&owner.native.startedAt===old.procStart
+      &&(owner.posixGroup&&owner.posixControl||owner.windowsJob&&owner.windowsHolder);
+    if(draining&&(deadline=await drain.next())!==undefined)continue;
+    throw Object.assign(new BridgeError('codex_recycle_old_holder','原后台还有未核验结束的监督进程或后代，暂停恢复同一会话。'),{
+      leftover,cleanupProcesses:[...new Map([
+        ...remaining.map(owner=>({pid:owner.identity.pid,procStart:owner.identity.startedAt})),
+        ...(work?.unattested??[]).filter((_,index)=>unattested[index]!=='dead').map(({pid,procStart})=>({pid,procStart})),
+        ...(runtimeState&&runtimeState!=='dead'&&record?.value.wrapperPid&&record.value.wrapperProcStart
+          ?[{pid:record.value.wrapperPid,procStart:record.value.wrapperProcStart}]:[]),
+      ].map(process=>[JSON.stringify([process.pid,process.procStart]),process])).values()].sort((a,b)=>a.pid-b.pid||a.procStart.localeCompare(b.procStart)),oldHolderEvidence:{
+        owners:scope.map((owner,index)=>({role:owner.role,pid:owner.identity.pid,procStart:owner.identity.startedAt,
+          container:owner.posixGroup?'posix_group':owner.windowsJob?'windows_job':undefined,state:ownersState[index]})),
+        unattested:work?.unattested?.map(({pid,procStart,role,parentPid},index)=>({pid,procStart,role,parentPid,state:unattested[index]})),
+        runtime:record&&{state:runtimeState??'not_checked',nativeExited:record.value.nativeExited,wrapperPid:record.value.wrapperPid,wrapperProcStart:record.value.wrapperProcStart}
+      }
+    });
+  }
   guard();
   for(const owner of scope){
     if(!owners(home,old).some(current=>current.id===owner.id))continue;

@@ -219,8 +219,12 @@ test('已有候选时库存仍须全部核实，歧义只影响对应宿主',asy
   assert.equal(f.slots(ambiguous).agy?.mode,'auto_create');
   f.store.deactivate(candidate.id,'ambiguous');f.unsupported.add(candidate.id);
   const unsupported=await f.formation.refresh(actor,ambiguous);
-  assert.deepEqual(f.slots(unsupported).codex?.candidates.map(item=>item.kind),['new']);
-  assert.equal(f.slots(unsupported).codex?.mode,'auto_create');
+  assert.deepEqual(f.slots(unsupported).codex?.candidates,[]);
+  assert.equal(f.slots(unsupported).codex?.reason_code,'inventory_unverified');
+  f.unsupported.delete(candidate.id);
+  const verified=await f.formation.refresh(actor,unsupported);
+  assert.equal(f.slots(verified).codex?.mode,'choose');
+  assert.deepEqual(f.slots(verified).codex?.candidates.map(item=>item.kind),['attach','new']);
 });
 
 test('已核实的现有窗口和已知启动故障分开描述',async t=>{
@@ -462,6 +466,20 @@ test('队列保持原生选择和原草稿，取消与后台提交相撞时只�
   assert.equal(f.store.rooms.history(receipt.room_id)[0]?.body,'原消息');
   assert.equal(receipt.members.find(value=>value.host==='codex')?.member_id,second.id);
   assert.equal(f.reservations.length,1);
+});
+
+test('状态起点从组队排队算起，重复提交和等待期间保持',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000});
+  const f=fixture(t),actor={...f.actor('formation-since'),formationCapability:2 as const};
+  f.waiting.add(f.self.id);f.ports.rulesHold=()=>({code:'waiting_rules',automatic:true});
+  const plan=await f.formation.prepare(actor);
+  t.mock.timers.tick(60_000);
+  assert.equal((await f.formation.submit(actor,plan)).status,'queued');
+  assert.equal(f.formation.status(f.self)?.since,61_000);
+  t.mock.timers.tick(120_000);
+  assert.equal((await f.formation.submit(actor,plan)).status,'queued');
+  await f.formation.advance(()=>true);
+  assert.equal(f.formation.status(f.self)?.since,61_000);
 });
 
 test('真正不可自动解决的规则缺口立即返回原因，已确认计划的条件改变也会停止',async t=>{

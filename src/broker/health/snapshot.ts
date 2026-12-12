@@ -16,8 +16,7 @@ import {type DeliveryCounts,emptyDeliveryCounts,type HealthStorage,noticeScope,r
 import {DeliveryHealth} from './delivery.js';
 import {observedClaudeImageEvidence} from '../rooms/image-evidence.js';
 import {imagePauseKey,imageRejections,imageWakePaused,type ImageReceiverPauses} from '../rooms/image-pauses.js';
-import {claudeQuotaDeliveryAt} from '../delivery/claude-quota.js';
-export interface HealthSnapshot {pair:Pair;sender:Peer;partner:Peer;senderEndpoint?:Endpoint;endpoint?:Endpoint;scope:string;binding?:Actor['binding'];loss?:PairLoss;change?:PairChange;imageWakePaused?:boolean;claudeQuotaDeliveryAt?:number}
+export interface HealthSnapshot {pair:Pair;sender:Peer;partner:Peer;senderEndpoint?:Endpoint;endpoint?:Endpoint;scope:string;binding?:Actor['binding'];loss?:PairLoss;change?:PairChange;imageWakePaused?:boolean}
 export interface RoomHealthSnapshot {roomId:string;membershipId:string;sender:Peer;senderEndpoint:Endpoint;scope:string;binding:NonNullable<Actor['binding']>}
 interface HealthDeliverySnapshot extends HealthSnapshot {counts:DeliveryCounts;dependencySince?:number}
 function assertSnapshotSession(value:Pick<HealthSnapshot,'sender'|'senderEndpoint'>):void{
@@ -113,7 +112,6 @@ export function readHealthSnapshot(home:string,host:Host,sessionId:string,contex
   return readSnapshot(home,db=>{
     const sender=snapshotSender(db,host,sessionId,native),value=sender&&snapshot(db,sender,sessionId,contextKey);
     if(checkImageWake&&value?.senderEndpoint&&host==='claude'){
-      value.claudeQuotaDeliveryAt=claudeQuotaDeliveryAt(healthStorage(db),value.sender);
       const evidence=observedClaudeImageEvidence(value.sender,value.senderEndpoint,'claude-mod');
       if(evidence){
         const row=statement(db,'SELECT value FROM settings WHERE key=?').get(imagePauseKey(value.sender));

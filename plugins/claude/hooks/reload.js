@@ -1,54 +1,163 @@
-import { read } from './mod-control.js';
+import { call, captureContext, isCurrentContext, isModAgentBlocker, isOff, modAgentBlocker, ownedProfileContext, read } from './mod-control.js';
 
 
 
-
-const SPEC={name:'reload_plugins',isDeferred:true,description:"this window only: reload Claude plugins once when current turn ends. use only when nxbridge says THIS window's Claude Mod is stale/old or msg receipts keep failing; call once, no retry loop; next status shows result",inputSchema:{type:'object',properties:{},additionalProperties:false}};
-let tool,pending=false,ran;
-
-
-async function runReload($){
-  try{const result=await $.command.run({command:'reload-plugins'});ran={at:Date.now(),text:typeof result?.text==='string'?result.text.trim().slice(0,160):''};}
-  catch(error){ran={at:Date.now(),text:String(error?.message??error).slice(0,160)};$.ui.status(reloadUnappliedText(ran));}
+const SPEC={name:'reload_plugins',isDeferred:true,description:"this window only: schedule plugin reload for a clean turn end. use once when nxbridge says THIS window's Claude Mod is stale; check next status",inputSchema:{type:'object',properties:{},additionalProperties:false}};
+let tool;
+const states=new WeakMap();
+function reloadState(context){
+  let state=states.get(context);
+  if(!state){state={};states.set(context,state);}
+  return state;
 }
-export function reloadUnapplied(){return ran&&Date.now()-ran.at>=5000?ran:undefined;}
-export const reloadUnappliedText=value=>'本窗口没能自动重新加载插件'+(value.text?'（Claude 返回：'+value.text+'）':'')+'：远程连接时不能重新加载，回到电脑上在这个窗口执行 /reload-plugins，或关闭后重新打开本窗口（/resume 可回到原会话）';
-export async function reloadStart($){tool=(await $.tool.register(SPEC)).tool;pending=false;ran=undefined;}
+const UNKNOWN_LIMIT=3;
+const terminal=value=>['executed','unavailable','unconfirmed_limit'].includes(value?.kind);
 
-
-async function needed($,cause){
-  const current=cause();if(current==='host_update')return false;if(current==='receipts')return true;
-  let status;try{status=await read($,'status');}catch{return;}
-  if(!status||typeof status!=='object')return;
-  const self=status.self?.id;return!!self&&(status.integrationIssues??[]).some(issue=>issue?.code==='mod_stale'&&issue.peerId===self);
+async function runReload($,force){
+  let kind,text;
+  try{
+    const result=await $.command.run({command:'reload-plugins',...(force?{args:'--force'}:{})});
+    text=typeof result?.text==='string'?result.text.trim():'';
+    if(text.startsWith('Reloaded: ')||text==='Reloaded on remote.'||text.startsWith('Reloaded on remote: '))kind='executed';
+    else if(text==="/reload-plugins isn't available over a remote connection in this session."||text==="/reload-plugins isn't available in this session.")kind='unavailable';
+    else if(!force&&text.startsWith('This reload ')&&text.endsWith('Run /reload-plugins --force to apply.'))kind='force_required';
+    else if(/^Skipped (?:the scheduled )?\/reload-plugins\b/.test(text))
+      kind=/may not run on its own|can't start it/.test(text)?'auto_refused':'deferred';
+  }catch(error){
+    text=String(error?.message??error).trim();
+    if(/(?:^|: )(?:no command named \/reload-plugins in this session|\/reload-plugins runs in the attached session)$/.test(text))kind='unavailable';
+    else if(text.endsWith('the command left the queue as text for the model; it did not run'))kind='manual_required';
+    else if(/would wait on the turn this hook is holding|the session was stopped and nobody has sent input since|the command was removed from the queue before it ran|the turn was interrupted before the command ran|the command did not go through command\.run/.test(text))kind='deferred';
+  }
+  const detail=text?.split(/\r?\n/,1)[0].slice(0,160);
+  return{kind:kind??'unknown',...(detail?{text:detail}:{})};
 }
+function reloadUnapplied(context,status){
+  const outcome=status?.integrationReloadOutcome;
+  return context&&(terminal(outcome)?outcome:states.get(context)?.outcome??outcome);
+}
+export async function reloadStart($){tool=(await $.tool.register(SPEC)).tool;}
+
+function versionNeeded(status){
+  if(status?.integrationReloadOutcome)return true;
+  const self=status?.self?.id;
+  if(typeof self==='string'&&Array.isArray(status.integrationIssues))
+    return status.integrationIssues.some(issue=>issue?.code==='mod_stale'&&issue.peerId===self);
+}
+async function reloadStatus($){try{return await read($,'status');}catch{}}
 export async function reloadCall($,e,next,cause){
   if(!tool||e.tool!==tool)return next(e);
   if(e.agentId)return{deny:'nxbridge reload_plugins: root session only'};
 
   if(cause()==='host_update')return{result:"not scheduled: Claude app was updated while this window ran; reload can't fix; tell user to reopen this window (/resume keeps session)"};
-  if(pending)return{result:'already scheduled: plugins reload once when this turn ends; do not call again'};
+  const context=await captureContext($),state=reloadState(context);
+  const waiting='already scheduled: waiting for a clean turn end or the Claude command result. Check the next status.';
+  if(state.inFlight)return{result:waiting};
+  const status=await reloadStatus($),need=versionNeeded(status);
+  if(await captureContext($)!==context||isOff())return{result:'not scheduled: the original window context is no longer active for nxbridge'};
+  const restart=status?.integrationIssues?.find(issue=>issue?.code==='claude_mod_restart'&&issue.peerId===status.self?.id);
+  if(restart?.model_message)return{result:'not scheduled: '+restart.model_message};
+  if(need===false)return{result:'not needed: this window\'s nxbridge Mod is current'};
+  if(need===undefined)return{result:'not scheduled: could not verify this window\'s Claude Mod version. Check the next nxbridge status.'};
+  const outcome=reloadUnapplied(context,status);
+  if(terminal(outcome)){
+    state.manual=false;
 
-  const unapplied=reloadUnapplied(),need=await needed($,cause);
-  if(unapplied&&need!==false)return{result:'not scheduled: reload already ran in this window but did not take effect'+(unapplied.text?' (Claude said: '+unapplied.text+')':'')+', likely unavailable over remote connection; tell user: run /reload-plugins in this window on the computer, or close + reopen it (/resume keeps session)'};
-  if(need===false)return{result:'not needed: this window\'s nxbridge Mod is current and receipts work; nothing scheduled'};
-  pending=true;
-  return{result:'scheduled: plugins reload once when this turn ends (current turn unaffected); do not call again; if next status still shows stale, tell user to run /reload-plugins'};
+    if(ownedProfileContext(context)||status?.self?.owner==='nxbridge')
+      return{result:'not scheduled: this background Claude is managed by nxbridge. Check nxbridge status for the update.'};
+
+    const resume=/^[a-zA-Z0-9_-]+$/.test(context.sessionId)?' (claude --resume '+context.sessionId+')':'';
+    return{result:'not scheduled: '+(outcome.model_message??'Tell the user: reopen this Claude session'+resume+' to load the new plugin.')};
+  }
+  if(state.manual||status?.integrationAction?.outcomes===true&&state.action)return{result:waiting};
+  state.manual=true;
+
+  return{result:'scheduled: reload waits for a clean turn end and any background agents to finish. Independent shells, monitors, and crons do not block it. Check the next status.'};
+}
+function report($,context,action,update){
+  return call($,'reload-attempt',{context,attempt_id:action.attemptId,target_revision:action.targetRevision,update});
 }
 
+export async function serviceReload($,context,idle,cause,status,trigger='turn'){
+  const state=reloadState(context);
+  if(status){
+    const action=status.integrationAction;
+    state.action=action?.kind==='reload_plugins'&&action.outcomes===true?action:undefined;
+    if(state.action&&state.action.attemptId!==state.attemptId){
+      state.attemptId=state.action.attemptId;
+      state.accepted=false;state.outcome=undefined;state.force=false;state.unknowns=0;state.retryTrigger=undefined;state.blockedAt=undefined;
+    }
+    const outcome=status.integrationReloadOutcome;
+    if(terminal(outcome)){state.outcome=outcome;state.manual=false;}
+    else if(outcome&&!state.outcome)state.outcome=outcome;
+    if(versionNeeded(status)===false){state.manual=false;state.outcome=undefined;state.force=false;state.unknowns=0;state.retryTrigger=undefined;}
+  }
+  const action=state.action,attemptId=state.attemptId,completedAt=idle?.completedAt;
+  if(state.inFlight||isOff()||cause()==='host_update'||!action&&!state.manual&&!state.result)return;
+  state.inFlight=true;
+  try{
+    if(state.result){
+      const {action,update}=state.result;
+      try{await report($,context,action,update);}
+      catch(error){if(error?.code!=='reload_attempt_stale')return;}
+      state.result=undefined;
+    }
+    if(terminal(state.outcome))return;
+    const current=()=>isCurrentContext(context)&&state.attemptId===attemptId&&idle?.current()&&cause()!=='host_update';
+    let stopBlocker=idle?.blocker;
+    if(isModAgentBlocker(stopBlocker)&&trigger==='status'&&current()){
+      stopBlocker=await modAgentBlocker($);
+      if(!current())return;
+    }
+    if(stopBlocker){
+      if(action&&state.blockedAt!==completedAt&&idle.current()&&
+        (await report($,context,action,{kind:'blocked',completed_at:completedAt,blocker:stopBlocker}))?.recorded===true){
+        state.blockedAt=completedAt;state.accepted=true;
+      }
+      return;
+    }
+    const retryTrigger=state.retryTrigger??action?.retryTrigger;
+    if(retryTrigger&&trigger!==retryTrigger)return;
+    if(!idle?.current()||completedAt<=(state.completedAt??-1)||completedAt<=(action?.completedAfter??-1)){
+      if(action&&!state.accepted)state.accepted=(await report($,context,action,{kind:'waiting'}))?.recorded===true;
+      return;
+    }
+    const latest=action?undefined:status??await reloadStatus($);
 
+    if(!action&&latest?.integrationReloadOutcome)return;
+    const need=!!action||versionNeeded(latest);
+    if(need===false){state.manual=false;return;}
+    if(!need||await $.session.id()!==context.sessionId||!current())return;
+    if(action){
+      if((await report($,context,action,{kind:'reserve',completed_at:completedAt}))?.recorded!==true)return;
+      if(state.attemptId===attemptId)state.accepted=true;
+    }
+    state.completedAt=completedAt;
+    const sameSession=await $.session.id()===context.sessionId;
+    const blocker=sameSession&&current()?await modAgentBlocker($):undefined;
+    const result=sameSession&&current()&&!blocker?await runReload($,action?.force||state.force):{kind:'deferred',...(blocker?{blocker}:{})};
+    if(await captureContext($)!==context)return;
 
-const attempted=new Set();
-export async function autoReload($,action,report){
-  if(action?.kind!=='reload_plugins'||typeof action.attemptId!=='string'||pending||attempted.has(action.attemptId))return;
-  attempted.add(action.attemptId);
-  try{await report(action);}catch{return;}
-  await runReload($);
-}
-
-export async function reloadComplete($,e,cause){
-  if(!pending||e.agentId||e.isAborted)return;
-  pending=false;
-  if(await needed($,cause)===false)return;
-  await runReload($);
+    if(state.attemptId===attemptId){
+      if(result.kind!=='unknown')state.unknowns=0;
+      if(result.kind==='force_required'){
+        state.force=true;state.outcome=undefined;
+      }else if(result.kind==='auto_refused'&&!retryTrigger){
+        state.retryTrigger=trigger==='turn'?'status':'turn';
+        state.outcome=undefined;
+      }else{
+        if(!action&&result.kind==='unknown')state.unknowns=(state.unknowns??0)+1;
+        state.outcome=result.kind==='deferred'?undefined
+          :result.kind==='auto_refused'||result.kind==='manual_required'?{...result,kind:'unavailable'}
+          :result.kind==='unknown'&&state.unknowns>=UNKNOWN_LIMIT?{...result,kind:'unconfirmed_limit'}:result;
+        if(terminal(state.outcome))state.manual=false;
+      }
+    }
+    if(action){
+      const update={...result,completed_at:completedAt,...(result.kind==='auto_refused'?{trigger}:{})};
+      state.result={action,update};
+      try{await report($,context,action,update);state.result=undefined;}
+      catch(error){if(error?.code==='reload_attempt_stale')state.result=undefined;}
+    }
+  }catch{}finally{state.inFlight=false;}
 }

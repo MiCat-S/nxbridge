@@ -26,7 +26,7 @@ import {ROOM_SCHEMA_VERSION} from '../shared/room-schema-version.js';
 import {canTransitionDelivery,RoomLedger,type OutstandingDeliveryFact} from './rooms.js';
 import {MediaLedger} from './media.js';
 import type {CooperationMembership,RoomAttachment,RoomDelivery} from '../shared/room-model.js';
-import { hookContextMatches, registrationWindow, SessionBindings, windowKey } from '../integration/hooks/session-bindings.js';
+import { claudeRecoveryBoundary, claudeRecoveryWorkChanged, hookContextMatches, registrationWindow, SessionBindings, windowKey } from '../integration/hooks/session-bindings.js';
 import { PairSelections } from '../broker/pairing/pair-selection.js';
 import { memberEnabled } from '../broker/member-control.js';
 import type { NativeApproval } from '../hosts/claude/claude-inbound.js';
@@ -34,6 +34,7 @@ import { codexEvidenceContext, observeCodexPermission } from '../hosts/codex/cod
 import { forgetPeerRecovery, repairPeerRecovery } from '../broker/recovery/peer-recovery-state.js';
 import { FaultBoundary } from '../broker/fault-boundary.js';
 import { deleteSetting, familyRange, retireForwardingSettings, writeSetting } from './settings.js';
+import {processRetirementsKey,type RetirementRecord} from './process-retirements.js';
 
 type Row = Record<string, unknown>;
 export type MessageFacts=Pick<Message,'id'|'pairId'|'from'|'to'|'state'|'createdAt'|'updatedAt'|'inReplyTo'|'replyExpected'>;
@@ -105,7 +106,7 @@ export class Store {
         const transaction=<T>(work:()=>T)=>this.transaction(work);
         this.mediaLedger=new MediaLedger(this.db,transaction);
         this.roomLedger=new RoomLedger(this.db,transaction,this.mediaLedger,(copy,requireRetired)=>this.legacyDeliveryContext(copy,requireRetired),
-          id=>this.recordDeliveryTransition(this.message(id)));
+          id=>this.recordDeliveryTransition(this.message(id)),id=>this.assertAcquirable(id));
       }
       this.bindings = new SessionBindings(this.db,!!this.roomLedger);
       this.selections = new PairSelections(this.db,this);
@@ -235,7 +236,9 @@ export class Store {
         const from=this.roomLedger.membership(q.pairId,q.from),to=this.roomLedger.membership(q.pairId,q.to);
         if(!from||!to||from.id===to.id&&!q.userOnly||this.roomLedger.room(q.pairId)?.archived)throw new BridgeError('room_membership_changed','问题的房间成员已变化。');
 
-        if(!q.userOnly){
+        const deferredForward=q.userAudience==='forward'&&!q.messageId&&q.userOrigin?.peerId===q.to&&q.userRouting?.origin?.peerId===q.to&&
+          (q.userRouting.resumeOnHuman||q.userRouting.state==='held'||q.userRouting.plainTextRelay);
+        if(!q.userOnly&&!deferredForward){
           const notice=this.roomLedger.message(q.messageId),delivery=this.roomLedger.delivery({messageId:q.messageId,membershipId:to.id});
           if(notice?.roomId!==q.pairId||notice.senderMembershipId!==from.id||!delivery?.addressed)
             throw new BridgeError('question_changed','问题通知不属于本次指定的房间成员。');
@@ -274,17 +277,30 @@ export class Store {
     });
   }
   setting<T>(key: string): T | undefined { const value=this.rawSetting(key);if(value===undefined)return;try{return JSON.parse(value) as T;}catch{throw new BridgeError('record_invalid','状态记录无法解析：'+key);} }
+  roomBatches<T>(membershipId:string,transport:'codex'|'claude'|'agy'):{anchor:string;batch:T}[]{
+    return statement(this.db,`SELECT s.key,member.value FROM settings s JOIN json_each(s.value) member
+      WHERE s.key>='roomBatch:' AND s.key<'roomBatch;' AND member.key=? AND json_extract(member.value,'$.transport')=?`)
+      .all(membershipId,transport).map(row=>({anchor:String(row.key).slice('roomBatch:'.length),batch:JSON.parse(String(row.value)) as T}));
+  }
   codexRoomBatches<T>(membershipId:string):T[]{
-    return statement(this.db,`SELECT member.value FROM settings s JOIN json_each(s.value) member
-      WHERE s.key>='roomBatch:' AND s.key<'roomBatch;' AND member.key=? AND json_extract(member.value,'$.transport')='codex'`)
-      .all(membershipId).map(row=>JSON.parse(String(row.value)) as T);
+    return this.roomBatches<T>(membershipId,'codex').map(entry=>entry.batch);
   }
   setSetting(key:string,value:unknown):void{writeSetting(this.db,key,value);}
   deleteSetting(key:string):void{deleteSetting(this.db,key);}
+  settingKeys(prefix:string):string[]{
+    const [lower,upper]=familyRange(prefix);
+    return statement(this.db,'SELECT key FROM settings WHERE key>=? AND key<?').all(lower,upper).map(row=>String(row.key));
+  }
   ongoingCodexRecycles():string[]{
     return statement(this.db,`SELECT json_extract(value,'$.peerId') AS id FROM settings
       WHERE key>='managedRecovery:' AND key<'managedRecovery;' AND CASE WHEN json_valid(value) THEN json_extract(value,'$.state')<>'closed'
       AND json_extract(value,'$.recycle.phase') IS NOT NULL END`).all().map(row=>String(row.id));
+  }
+  ownedModRefreshMembers():string[]{
+    return statement(this.db,`SELECT substr(key,length('modReloadRestart:')+1) AS id FROM settings
+      WHERE key>='modReloadRestart:' AND key<'modReloadRestart;' AND CASE WHEN json_valid(value)
+      THEN json_extract(value,'$.committed')=1 AND json_extract(value,'$.phase') NOT IN ('ready','waiting','stopped','stopping') END`)
+      .all().map(row=>String(row.id));
   }
   retireFinalForwarding():void { retireForwardingSettings(this.db); }
   warnHookContext(contextKey:string|undefined,sessionId:string,event:string,reason:string,peerId?:string):void{
@@ -360,6 +376,14 @@ export class Store {
       const parent=input.kind==='subagent'&&input.parentId!==undefined?this.peersForSession(input.host,input.parentId).find(p=>p.id===expected?.peerId||p.rootBinding?.key===expected?.key&&p.rootBinding?.epoch===expected?.epoch):undefined;
       if(!expected?.active||expected.host!==input.host||expected.epoch!==input.expectedBinding.epoch||!native||expected.key!==windowKey(native)||(input.kind==='subagent'?!parent:expected.sessionId!==input.sessionId))throw new BridgeError('stale_context','原操作所属上下文已经改变。');
     }
+    const recovery=input.expectedContextRecovery;
+    if(recovery){
+      const boundary=binding&&claudeRecoveryBoundary(binding),peer=binding&&this.getPeer(binding.peerId);
+      if(input.kind!=='root'||!input.contextStart||!input.expectedBinding||!boundary||!peer||boundary.floorAt!==recovery.floorAt||
+        boundary.endedAt!==recovery.endedAt||boundary.startedAt!==recovery.startedAt||recovery.completedAt<boundary.startedAt||
+        recovery.completedAt>Date.now()||(input.boundaryStartedAt??-1)<recovery.completedAt||claudeRecoveryWorkChanged(peer,recovery.completedAt))
+        throw new BridgeError('stale_context','原操作所属上下文已经改变。');
+    }
     if(binding?.active&&input.boundaryStartedAt!==undefined&&!this.bindings.acceptsBoundary(binding,input.sessionId,input.boundaryStartedAt,input.contextStart))throw new BridgeError('stale_context','原生回调开始后对话已经切换，未更新新上下文。');
     let previous=adoptId?this.peer(adoptId):binding?.active?this.peer(binding.peerId):undefined;
     let pendingMcpForm:boolean|undefined;
@@ -394,6 +418,9 @@ export class Store {
       else if(matches.length===1&&!this.bindings.current(matches[0]!.id)&&this.endpoints(matches[0]!.id).some(e=>e.mode!=='app-server'&&e.pid===window.pid&&e.procStart===window.procStart))previous=matches[0];
     }
     if(binding?.active&&binding.sessionId!==input.sessionId&&this.bindings.known(binding.peerId,input.sessionId)&&!input.contextStart)throw new BridgeError('stale_context','旧对话调用已经失效，请从当前原生对话重试。');
+    const retirement=previous&&window?this.claudeRetirement(previous.id):undefined;
+    if(retirement?.settled&&!retirement.preserveLease)
+      throw new BridgeError('stale_context','原生后台预约已经结束，旧观察不能重新打开窗口租约。');
     const firstEndpoint=previous?.owner==='nxbridge'&&!this.endpoints(previous.id).length;
     const peer:Peer={...previous,id:previous?.id ?? randomUUID(),host:input.host,sessionId:input.sessionId,cwd:input.cwd,name:input.name ?? previous?.name ?? input.host,kind:input.kind ?? previous?.kind ?? 'root',parentId:input.parentId ?? previous?.parentId ?? null,owner:previous?.owner ?? 'user',state:reopen?'ready':previous?.state==='paused'?'paused':input.state ?? (previous?.state==='offline'||firstEndpoint?'ready':previous?.state) ?? 'ready',permission:input.permission&&input.permission!=='unknown'?input.permission:previous?.permission??'unknown',...runtimeProfile(previous??{},input),updatedAt:Date.now()};
     const sameWindowSession = binding?.active && binding.sessionId === input.sessionId && binding.peerId === peer.id;
@@ -402,6 +429,7 @@ export class Store {
       : undefined;
     if (t3ThreadId) peer.t3ThreadId = t3ThreadId;
     else delete peer.t3ThreadId;
+    if(recovery&&(peer.state==='needsHuman'||peer.state==='busy'))peer.state='ready';
     if(peer.kind==='subagent'&&peer.parentId){
       const native=registrationWindow({...input,kind:'root'}),root=native?this.bindings.get(windowKey(native)):undefined;
       const parents=this.peersForSession(input.host,peer.parentId).filter(p=>root?p.id===root.peerId||p.rootBinding?.key===root.key:this.endpoints(p.id).some(e=>e.address===input.endpoint.address));
@@ -414,7 +442,12 @@ export class Store {
       if(!binding?.active||binding.sessionId!==input.sessionId){
 
         const reason=input.contextReason&&input.contextReason!=='unknown'?input.contextReason:binding?.active?binding.transitionReason??'unknown':'unknown';
-        current=this.bindings.activate(window,peer.id,input.sessionId,reason);
+
+        const knownClaude=binding?.active&&input.host==='claude'&&this.bindings.known(binding.peerId,input.sessionId);
+        const contextStartFloorAt=knownClaude?Math.max(binding.activatedAt??0,binding.lifecycleBoundaryAt??0):0;
+        const startAt=knownClaude&&input.contextStart&&input.boundaryStartedAt!==undefined?Math.min(input.boundaryStartedAt,Date.now()):undefined;
+        const successor=startAt!==undefined?{startedAt:startAt,endedAt:binding?.transitioning?binding.contextEndAt:undefined}:undefined;
+        current=this.bindings.activate(window,peer.id,input.sessionId,reason,contextStartFloorAt,successor);
         if(binding?.active&&binding.sessionId!==input.sessionId){
           this.rotateContext(peer.id,binding,reason);
         }
@@ -422,10 +455,21 @@ export class Store {
       }else{
 
         const now=Date.now(),transitioning=input.host==='claude'&&binding.transitioning&&!input.contextStart;
+        const startAt=input.host==='claude'&&input.contextStart?Math.min(input.boundaryStartedAt??now,now):undefined;
         this.bindings.save({...binding,observedAt:now,transitioning,transitionReason:input.contextStart?undefined:binding.transitionReason,
-          ...(input.host==='claude'&&input.contextStart?{lifecycleBoundaryAt:Math.min(input.boundaryStartedAt??now,now)}:{})});
+
+          ...(startAt===undefined?{}:{lifecycleBoundaryAt:Math.max(binding.lifecycleBoundaryAt??0,startAt),
+            contextFirstStartedAt:binding.transitioning?startAt:Math.min(binding.contextFirstStartedAt??binding.lifecycleBoundaryAt??startAt,startAt),
+            contextStartFloorAt:binding.contextStartFloorAt??binding.lifecycleBoundaryAt??0,
+            ...(binding.contextRecoveryStartedAt===undefined&&(binding.contextEndAt!==undefined||
+              binding.lifecycleBoundaryAt===undefined&&(binding.contextStartFloorAt??0)>0)?{contextRecoveryStartedAt:startAt}:{})})});
       }
     }
+
+    if(input.host==='claude'&&input.contextStart&&(current?.epoch!==binding?.epoch||input.expectedContextRecovery||
+      !!input.endpoint.modRevision&&input.boundaryStartedAt!==undefined&&
+      input.boundaryStartedAt>=Math.max(binding?.contextStartFloorAt??0,binding?.contextEndAt??0))&&
+      this.setting('claudeContextHold:'+peer.id))this.setSetting('claudeContextHold:'+peer.id,null);
     for(const old of this.endpoints(peer.id))if(old.active&&old.pid&&(!liveProcess(old.pid)||(old.pid===input.endpoint.pid&&old.mode===input.endpoint.mode&&old.epoch!==input.endpoint.epoch)))this.deactivate(peer.id,old.epoch);
     const oldEndpoint=this.endpoints(peer.id).find(e=>e.epoch===input.endpoint.epoch);
     const questionSupport=oldEndpoint?.questionSupport===true?true:input.endpoint.questionSupport??oldEndpoint?.questionSupport;
@@ -460,6 +504,7 @@ export class Store {
     if(sameRuntimeContext&&!endpoint.managedSessionId)endpoint.managedSessionId=oldEndpoint.managedSessionId;
     if(sameModContext){
       endpoint.mcpForm=input.endpoint.mcpForm??oldEndpoint?.mcpForm;
+      endpoint.processKind=input.endpoint.processKind??oldEndpoint?.processKind;
       endpoint.roomCapability=input.endpoint.roomCapability??oldEndpoint?.roomCapability;
       endpoint.imageReceiver=input.endpoint.imageReceiver??oldEndpoint?.imageReceiver;
     }
@@ -493,7 +538,7 @@ export class Store {
     if(input.replyContract===1)this.adoptReplyContract(peer.id,'mcp');
     return peer;
   }
-  rotateContext(peerId:string,before:{sessionId:string;epoch:string},reason:ContextChangeReason):void{
+  rotateContext(peerId:string,before:{sessionId:string;epoch:string},reason:ContextChangeReason,options:{continuation?:true}={}):void{
     this.peer(peerId);const current=this.bindings.current(peerId);if(!current)throw new BridgeError('context_changed','上下文接续缺少当前租约。');
     const pair=this.pairFor(peerId),room=this.roomLedger?.roomFor(peerId),roomId=room?.id??pair?.id;
     const member=room&&this.roomLedger?.membership(room.id,peerId);
@@ -502,16 +547,16 @@ export class Store {
     const idOf=(m:(typeof messages)[number])=>'id'in m?m.id:m.messageId;
     const unanswered=messages.filter(m=>['runtimeQueued','contextObserved','held'].includes(m.state)).map(idOf);
     const uncertain=messages.filter(m=>['sending','unknown'].includes(m.state)).map(idOf);
-    const rotation:ContextRotation={id:randomUUID(),peerId,...(roomId?{pairId:roomId}:{}),oldSessionId:before.sessionId,sessionId:current.sessionId,oldEpoch:before.epoch,epoch:current.epoch,reason,at:Date.now(),unanswered:pair?unanswered:unanswered.slice(-8),uncertain:pair?uncertain:uncertain.slice(-8)};
+    const rotation:ContextRotation={id:randomUUID(),peerId,...(roomId?{pairId:roomId}:{}),oldSessionId:before.sessionId,sessionId:current.sessionId,oldEpoch:before.epoch,epoch:current.epoch,reason,...(options.continuation?{continuation:true}:{}),at:Date.now(),unanswered:pair?unanswered:unanswered.slice(-8),uncertain:pair?uncertain:uncertain.slice(-8)};
     for(const message of messages)if(message.state==='sending'){
       if('id'in message)this.transition(message.id,'unknown','目标对话切换，传输结果待核对');
       else this.roomLedger!.transition(message,'unknown',{evidence:'目标对话切换，传输结果待核对',expected:message});
     }
     this.selections.invalidate(peerId);this.applyRotation?.(rotation);this.event('context.rotated',rotation);
-    if(room&&this.roomLedger){
+    if(!rotation.continuation&&room&&this.roomLedger){
       const put=statement(this.db,'INSERT INTO context_notices(id,pair_id,recipient,recipient_membership_id,data) VALUES(?,?,?,?,?)'),data=JSON.stringify(rotation);
       for(const recipient of this.roomLedger.members(room.id))if(recipient.peerId!==peerId)put.run(rotation.id,room.id,recipient.peerId,recipient.id,data);
-    }else if(pair)statement(this.db,'INSERT INTO context_notices(id,pair_id,recipient,data) VALUES(?,?,?,?)').run(rotation.id,pair.id,partnerOf(pair,peerId),JSON.stringify(rotation));
+    }else if(!rotation.continuation&&pair)statement(this.db,'INSERT INTO context_notices(id,pair_id,recipient,data) VALUES(?,?,?,?)').run(rotation.id,pair.id,partnerOf(pair,peerId),JSON.stringify(rotation));
     if(this.onRotation)this.afterCommit('context_rotated',()=>this.onRotation?.(rotation));
   }
   saveEndpoint(endpoint: Endpoint): void { statement(this.db,'INSERT INTO endpoints(peer_id,epoch,data) VALUES(?,?,?) ON CONFLICT(peer_id,epoch) DO UPDATE SET data=excluded.data').run(endpoint.peerId,endpoint.epoch,JSON.stringify(endpoint)); }
@@ -543,26 +588,32 @@ export class Store {
   }
   deactivate(peerId: string, epoch?: string): void { for(const ep of this.endpoints(peerId))if(!epoch||ep.epoch===epoch)this.saveEndpoint({...ep,active:false}); }
   placeholder(host: Host, cwd: string, name=legacyManagedPeerName(host)): Peer { return this.savePeer({id:randomUUID(),host,sessionId:null,cwd,name,kind:'root',parentId:null,owner:'nxbridge',state:'starting',permission:'unknown',updatedAt:Date.now()}); }
-  adopt(id: string, input: RegisterInput, provisionalId?:string): Peer {
+  adopt(id: string, input: RegisterInput, provisionalId?:string,options:{continuation?:true}={}): Peer {
     return this.transaction(()=>{
       const target=this.peer(id);
+      this.assertAcquirable(id);
       if(target.host!==input.host)throw new BridgeError('invalid_adoption','接续成员的宿主不一致。');
       const window=registrationWindow(input),binding=window&&this.bindings.get(windowKey(window));
       const existing=provisionalId?this.peer(provisionalId):binding?.active?this.peer(binding.peerId):this.peersForSession(input.host,input.sessionId).find(p=>p.id!==id&&!this.bindings.current(p.id)&&this.endpoints(p.id).some(e=>e.epoch===input.endpoint.epoch&&e.address===input.endpoint.address));
       if(existing && existing.id!==id){
+        this.assertAcquirable(existing.id);
         const sameNative=window?this.endpoints(existing.id).some(e=>e.pid===window.pid&&e.procStart===window.procStart&&e.configHome&&windowKey({...window,configHome:e.configHome})===windowKey(window)):input.endpoint.mode==='app-server'&&input.endpoint.pid&&input.endpoint.procStart&&input.endpoint.configHome&&!this.bindings.current(existing.id)&&existing.sessionId===input.sessionId&&this.endpoints(existing.id).some(e=>e.mode==='app-server'&&e.address===input.endpoint.address&&e.epoch===input.endpoint.epoch&&e.pid===input.endpoint.pid&&e.procStart===input.endpoint.procStart&&e.configHome&&sameDirectory(e.configHome,input.endpoint.configHome!));
         if(provisionalId&&(existing.host!==input.host||!sameNative))throw new BridgeError('context_changed','临时成员不属于本次核验的原生窗口。');
         if(this.hasPairHistory(existing.id))throw new BridgeError('peer_already_paired','恢复发现的会话已参与其他配对，不能收养。');
 
         for(const old of this.bindings.all())if(old.peerId===id&&old.active&&old.key!==binding?.key)this.bindings.save({...old,active:false});
-        this.selections.rebind(existing.id,id);
+        this.selections.rebind(existing.id,id,options.continuation?{sessionId:input.sessionId,epoch:binding?.epoch,cooperation:this.cooperationFor(id)}:undefined);
+        if(binding?.sessionId===input.sessionId)this.mediaLedger?.rebindOrigin(existing.id,id,input.sessionId,binding.epoch);
         for(const endpoint of this.endpoints(existing.id))this.saveEndpoint({...endpoint,peerId:id});
         for(const current of this.bindings.all())if(current.peerId===existing.id)this.bindings.save({...current,peerId:id});
         statement(this.db,'UPDATE session_lineage SET peer_id=? WHERE peer_id=?').run(id,existing.id);
         for(const child of this.peers())if(child.rootPeerId===existing.id)this.updatePeer(child.id,{rootPeerId:id});
         forgetPeerRecovery(this.db,existing.id,id);
         statement(this.db,'DELETE FROM endpoints WHERE peer_id=?').run(existing.id);
-        statement(this.db,'DELETE FROM peers WHERE id=?').run(existing.id);
+
+        const retainedMedia=this.mediaLedger&&statement(this.db,'SELECT 1 FROM image_assets WHERE origin_peer_id=? LIMIT 1').get(existing.id);
+        if(retainedMedia)this.updatePeer(existing.id,{state:'offline',sessionId:null});
+        else statement(this.db,'DELETE FROM peers WHERE id=?').run(existing.id);
         if(window){const key='pendingCodex:'+windowKey(window),pending=this.setting<Record<string,unknown>>(key);if(pending)this.setSetting(key,{...pending,peerId:id,confirmed:true});}
       }
 
@@ -586,6 +637,7 @@ export class Store {
       if([claude,codex].some(id=>this.cooperationFor(id)?.kind==='room'))throw new BridgeError('pair_exists','所选窗口已在房间中，请先在房间里调整成员。');
       const old=[...new Map([this.pairFor(claude),this.pairFor(codex)].filter((p):p is Pair=>!!p).map(p=>[p.id,p])).values()];
       if(old.length===1&&old[0]!.claude===claude&&old[0]!.codex===codex)return old[0]!;
+      this.assertAcquirable(claude);
       if(old.length&&!replace)throw new BridgeError('pair_exists','所选窗口已有搭档；替换必须由人显式指定 --replace。');
       for(const p of old)this.archivePair(p.id);
       const pair:Pair={id:randomUUID(),claude,codex,paused:false,archived:false,createdAt:Date.now()};
@@ -618,13 +670,28 @@ export class Store {
       if(!pair.archived)return pair;
       const members=pairMemberIds(pair);
       if(members.some(id=>this.cooperationFor(id)))throw new BridgeError('pair_exists','原成员已有其他搭档，不能恢复旧配对。');
+      this.assertAcquirable(pair.claude);
       if(this.roomLedger)this.roomLedger.restore(id);
       else statement(this.db,'UPDATE pairs SET archived=0,archived_at=NULL WHERE id=?').run(id);
       for(const member of members){this.setSetting(pairLossKey(member),null);this.selections.invalidate(member);}
       this.event('pair.restored',{pairId:id},members);return{...pair,archived:false};
     });
   }
-  candidates(host: Host,cwd: string): Peer[] {return this.peers().filter(p=>p.enabled!==false&&p.host===host&&(p.sessionId||this.endpoint(p.id)?.pendingContext)&&!this.cooperationFor(p.id)&&['root','fork'].includes(p.kind)&&['ready','busy','needsHuman','paused'].includes(p.state)&&!this.bindings.current(p.id)?.transitioning&&sameDirectory(p.cwd,cwd));}
+  claudeRetirement(id:string){
+    return this.setting<Record<string,RetirementRecord>>(processRetirementsKey)?.[id]?.claudeNative;
+  }
+  private assertAcquirable(id:string):void{
+    if(this.claudeRetirement(id))throw new BridgeError('peer_releasing','Claude 原生后台仍在退役，等待核验原会话后再接续。');
+  }
+  candidateWindows(host:Host,cwd:string):Peer[]{
+    return this.peers().filter(peer=>peer.enabled!==false&&peer.host===host&&peer.state!=='offline'&&
+      ['root','fork'].includes(peer.kind)&&!this.cooperationFor(peer.id)&&!this.claudeRetirement(peer.id)&&
+      sameDirectory(peer.cwd,cwd)&&(peer.sessionId||this.endpoint(peer.id)?.pendingContext));
+  }
+  candidates(host:Host,cwd:string):Peer[]{
+    return this.candidateWindows(host,cwd).filter(peer=>['ready','busy','needsHuman','paused'].includes(peer.state)&&
+      !this.bindings.current(peer.id)?.transitioning);
+  }
   endContext(actor:Actor,reason:ContextChangeReason='unknown'):boolean{return this.transaction(()=>{
     const peer=this.resolve(actor),binding=peer&&this.bindings.current(peer.id);
     if(!peer||peer.sessionId!==actor.sessionId)return false;
@@ -633,26 +700,28 @@ export class Store {
     return this.stageContextEnd(peer,binding,reason);
   });}
 
-  endBoundContext(expected:SessionBinding,reason:ContextChangeReason,startedAt:number):boolean{return this.transaction(()=>{
+  endBoundContext(expected:SessionBinding,reason:ContextChangeReason,startedAt:number,options:{preserveQuestions?:true}={}):boolean{return this.transaction(()=>{
     const binding=this.bindings.get(expected.key);
     if(!binding?.active||binding.epoch!==expected.epoch||binding.sessionId!==expected.sessionId)return false;
     const peer=this.getPeer(binding.peerId);
     if(!peer||peer.sessionId!==binding.sessionId)return false;
-    const boundary=binding.lifecycleBoundaryAt;
-    if(startedAt<(binding.activatedAt??0)||boundary!==undefined&&(startedAt<boundary||startedAt===boundary&&!binding.transitioning))return false;
+    const boundary=binding.contextFirstStartedAt??binding.lifecycleBoundaryAt;
+    const activated=binding.activatedAt??0;
+    if(startedAt<activated||boundary!==undefined&&(startedAt<boundary||startedAt===boundary&&!binding.transitioning))return false;
     if(binding.transitioning){
       if(reason!=='unknown'&&(!binding.transitionReason||binding.transitionReason==='unknown'))this.bindings.save({...binding,transitionReason:reason});
       return false;
     }
-    return this.stageContextEnd(peer,binding,reason,startedAt);
+    return this.stageContextEnd(peer,binding,reason,startedAt,options.preserveQuestions);
   });}
-  private stageContextEnd(peer:Peer,binding:SessionBinding|undefined,reason:ContextChangeReason,startedAt=Date.now()):boolean{
+  private stageContextEnd(peer:Peer,binding:SessionBinding|undefined,reason:ContextChangeReason,startedAt=Date.now(),preserveQuestions=false):boolean{
     if(binding){
-      const now=Date.now();
+      const now=Date.now(),endedAt=Math.min(startedAt,now);
       this.bindings.save({...binding,transitioning:true,transitionReason:reason!=='unknown'?reason:binding.transitionReason??reason,observedAt:now,
-        ...(binding.host==='claude'?{lifecycleBoundaryAt:Math.min(startedAt,now)}:{})});
+        ...(binding.host==='claude'?{lifecycleBoundaryAt:endedAt,contextStartFloorAt:endedAt,contextEndAt:endedAt,
+          contextFirstStartedAt:undefined,contextRecoveryStartedAt:undefined}:{})});
     }
-    this.selections.invalidate(peer.id);this.applyContextEnd?.(peer.id);
+    this.selections.invalidate(peer.id);if(!preserveQuestions)this.applyContextEnd?.(peer.id);
     if(this.onContextEnd)this.afterCommit('context_ended',()=>this.onContextEnd?.(peer.id));
     return true;
   }
@@ -690,7 +759,7 @@ export class Store {
         if(record)this.roomLedger!.retry(pair.id,record.senderMembershipId,sender.id,callId,'',routing?.requestKey,true);
         return m;
       }
-      validateMessageText(body);
+      validateMessageText(body,attachments.length>0);
       const to=resolveRoomRecipient(pairMemberIds(pair),sender.id);
       if(!to)throw new BridgeError('unpaired','当前会话不是已配对成员。');
       if(this.pairFor(sender.id)?.id!==pair.id)throw new BridgeError('unpaired','原配对已解除，不能向旧搭档发送。');
@@ -774,6 +843,13 @@ export class Store {
     return expectedReplyRows(this.db,pairId,peerId,since,contract,limit).map(factsFrom);
   }
   deliveryIssueFacts(pairId:string,recipient:string):MessageFacts[]{
+    const member=this.cooperationFor(recipient);
+
+    if(member?.id===pairId&&member.kind==='room'&&member.membershipId)return statement(this.db,
+      'SELECT '+pairRoomMessageColumns+roomDeliverySource+
+      " WHERE d.membership_id=? AND (d.eligibility='ready' AND d.state IN ('accepted','sending','runtimeQueued','held') OR "+
+      "d.state IN ('unknown','refused','expired') AND m.accepted_order>COALESCE((SELECT MAX(history.accepted_order) FROM message_recipients seen JOIN room_messages history ON history.id=seen.message_id WHERE seen.membership_id=? AND seen.state IN ('contextObserved','responded')),0))"+
+      ' ORDER BY m.accepted_order').all(member.membershipId,member.membershipId).map(factsFrom);
     return deliveryIssueRows(this.db,pairId,recipient).map(factsFrom);
   }
   recycleDeliveryFacts(pairId:string,recipient:string):MessageFacts[]{
@@ -935,7 +1011,16 @@ export class Store {
   firstPendingId(peerId:string):string|undefined{return statement(this.db,'SELECT m.id'+this.pendingPairSource+' AND m.recipient=? ORDER BY m.rowid LIMIT 1').get(peerId)?.id as string|undefined;}
 
   pendingMessage(facts:PendingMessageFacts):Message|undefined{const row=statement(this.db,'SELECT '+joinedMessageFields+this.pendingPairSource+' AND m.id=? AND m.pair_id=? AND m.recipient=? AND m.attempts=?').get(facts.id,facts.pairId,facts.to,facts.attempts);return row?messageFrom(row):undefined;}
-  inboundApprovals():{message:Message;approval:NativeApproval}[]{return statement(this.db,'SELECT '+joinedMessageFields+",s.value AS approval FROM settings s JOIN messages m ON s.key='claudeApproval:'||m.id WHERE s.value<>'null'").all().flatMap(row=>{const approval=this.decode<NativeApproval>('inbound_approval',String(row.id),String(row.approval));return approval?[{message:messageFrom(row),approval}]:[];});}
+  inboundApprovals():{message:Message;approval:NativeApproval}[]{
+    const family='claudeApproval',[lower,upper]=familyRange(family);
+
+    return statement(this.db,'SELECT '+joinedMessageFields+`,s.value AS approval FROM settings s
+      CROSS JOIN messages m ON m.id=substr(s.key,?) WHERE s.key>=? AND s.key<? AND s.value<>'null'`)
+      .all(lower.length+1,lower,upper).flatMap(row=>{
+        const approval=this.decode<NativeApproval>('inbound_approval',String(row.id),String(row.approval));
+        return approval?[{message:messageFrom(row),approval}]:[];
+      });
+  }
   pendingCount(peerId?:string):number{return Number(statement(this.db,'SELECT count(*) AS n'+this.pendingPairSource+(peerId?' AND m.recipient=?':'')).get(...(peerId?[peerId]:[]))!.n);}
   unsettledDeliveryFacts(pairId:string,senderId:string):{id:string;state:string}[]{return statement(this.db,"SELECT id,state FROM messages WHERE pair_id=? AND sender=? AND state IN ('accepted','sending','runtimeQueued','held','unknown') ORDER BY id").all(pairId,senderId).map(row=>({id:row.id as string,state:row.state as string}));}
   claim(id:string):boolean{

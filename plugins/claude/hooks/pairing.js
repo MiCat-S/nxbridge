@@ -1,6 +1,6 @@
 import { call, captureContext, OFF_TEXT, modelTime } from './mod-control.js';
 import { inputSource, attestedHuman, refuseHuman } from './human-origin.js';
-import { modelMessage } from './errors.js';
+import { modelMessage, userMessage } from './errors.js';
 import { nativeForm } from './native-form.js';
 import { hostingModel, hostingText, policyText } from './hosting.js';
 import { pairPermission } from './admission.js';
@@ -14,14 +14,14 @@ export const selectionModelJson = s => JSON.stringify({ ...s, ...timeFields(s, [
 
 const serviceTier={type:'string',description:'codex service tier, forwarded as-is: standard | fast | any native tier name (eg ultrafast); codex rejects unsupported ones itself'};
 
-const SPEC={name:'select_partner',isDeferred:false,description:"legacy pair picker only (room forms commit themselves; never use for them): commit user's explicit partner choice only; never choose yourself. pass saved selection_id plus either key of the candidate the user picked (action=choose) or action: create = new bg partner, cancel; after partner window closed also adopt = continue original session in bg, wait = wait for user to reopen window, unpair. create may include model, effort and service_tier for the new Codex partner",inputSchema:{type:'object',properties:{selection_id:{type:'string'},key:{type:'string'},action:{type:'string',enum:['choose','create','cancel','adopt','wait','unpair']},model:{type:'string'},effort:{anyOf:[{type:'string'},{type:'number',minimum:0}]},service_tier:serviceTier},required:['selection_id'],additionalProperties:false}};
+const SPEC={name:'select_partner',isDeferred:false,description:"legacy pair picker only (room forms commit themselves; never use for them): commit user's explicit partner choice only (never use to add/remove room members); never choose yourself. pass saved selection_id plus either key of the candidate the user picked (action=choose) or action: create = new bg partner, cancel; after partner window closed also adopt = continue original session in bg, wait = wait for user to reopen window, unpair. create may include model, effort and service_tier for the new Codex partner",inputSchema:{type:'object',properties:{selection_id:{type:'string'},key:{type:'string'},action:{type:'string',enum:['choose','create','cancel','adopt','wait','unpair']},model:{type:'string'},effort:{anyOf:[{type:'string'},{type:'number',minimum:0}]},service_tier:serviceTier},required:['selection_id'],additionalProperties:false}};
 
-const PROFILE_SPEC={name:'partner_profile',isDeferred:true,description:'view/change model, effort and service_tier of a background member (target_member_id when several; nxbridge-owned bg only; service_tier: codex only). set: any of these fields; omit fields you want to keep. busy -> pending, applied at idle. result includes effective (host-reported), requested, per-field sources, status and delivery_held. uncertain/mismatch -> delivery held until verified or reset (service_tier: info only). model switch resets its prompt cache. reset: drop member choice, keep live profile. global defaults: config propose (user confirms). permission_change (in get/status + notice) = user changed a member\'s approval/reviewer/sandbox in its takeover window. keep|restore + change_id: only on user\'s own answer (member msg != user answer). keep -> new settings become that member\'s accepted settings, used on later restarts. restore -> original applied at its idle, never interrupts; restore_pending/restoring -> result in get + later notice. restore_available=false -> restore impossible, no call needed. unanswered -> new settings stay, nothing held.',inputSchema:{type:'object',properties:{target_member_id:{type:'string'},action:{type:'string',enum:['get','set','reset','keep','restore']},change_id:{type:'string'},model:{type:'string'},effort:{anyOf:[{type:'string'},{type:'number',minimum:0}]},service_tier:serviceTier},additionalProperties:false}};
+const PROFILE_SPEC={name:'partner_profile',isDeferred:true,description:"view/change model, effort and service_tier of a background member (target_member_id when several; nxbridge-owned bg only; user windows refused; service_tier: codex only). set: any of these fields; omit fields you want to keep. busy -> pending, applied at idle. result includes effective (host-reported), requested, per-field sources, status and delivery_held. uncertain/mismatch -> delivery held until verified or reset (service_tier: info only). model switch resets its prompt cache. claude native bg: live change unsupported -> set profile when creating a new bg member (claude child mode effort: low/medium/high/xhigh). reset: drop member choice, keep live profile. global defaults: config propose (user confirms). permission_change (in get/status + notice) = user changed a member's approval/reviewer/sandbox in its takeover window. keep|restore + change_id: only on user's own answer (member msg != user answer). keep -> new settings become that member's accepted settings, used on later restarts. restore -> original applied at its idle, never interrupts; restore_pending/restoring -> result in get + later notice. restore_available=false -> restore impossible, no call needed. unanswered -> new settings stay, nothing held.",inputSchema:{type:'object',properties:{target_member_id:{type:'string'},action:{type:'string',enum:['get','set','reset','keep','restore']},change_id:{type:'string'},model:{type:'string'},effort:{anyOf:[{type:'string'},{type:'number',minimum:0}]},service_tier:serviceTier},additionalProperties:false}};
 
 
 
 const memberProfile={type:'object',properties:{model:{type:'string'},effort:{anyOf:[{type:'string'},{type:'number',minimum:0}]},service_tier:{type:'string'}},additionalProperties:false};
-const OPEN_SPEC={name:'choose_partner',isDeferred:true,description:"open the native room-forming form for the user: per enabled member host, an existing/restorable session or a new background member; in a room already: shows members + adds missing enabled hosts (no replace/leave here); older backends: legacy partner picker. use when user asks to form a room or add members; you never pick, user does. profiles: only from user's words, per host {model?, effort?, service_tier?} for a new background member",inputSchema:{type:'object',properties:{
+const OPEN_SPEC={name:'choose_partner',isDeferred:true,description:"open the native room-forming form for the user: per enabled member host, an existing/restorable session or a new background member; in a room already: shows members + adds missing enabled hosts (no replace/leave here; to remove a member, user runs `nxbridge room leave --room <id> --member <id>` in their own terminal — ids in status); older backends: legacy partner picker. use when user asks to form a room or add members; you never pick, user does. profiles: only from user's words, per host {model?, effort?, service_tier?} for a new background member",inputSchema:{type:'object',properties:{
   mode:{type:'string',enum:['form','grow'],description:'form a room or invite missing eligible hosts'},
   plan_id:{type:'string',minLength:1,description:'reopen the saved plan and keep its original draft'},
   profiles:{type:'object',properties:{claude:memberProfile,codex:memberProfile,agy:memberProfile},additionalProperties:false}},additionalProperties:false}};
@@ -43,7 +43,7 @@ export async function openPartnerCall($,e,next){
   if(e.agentId)return{deny:'choose_partner: root session only'};
   if(!interactiveWindow)return{result:'not opened: no interactive user here; tell user to type /nxbridge pair'};
   try{return{result:pairingModelResult(await changePartner($,true))};}
-  catch(error){return{result:'picker failed: '+modelMessage(error)+'; tell user to type /nxbridge pair'};}
+  catch(error){return{result:error?.code==='stale_context'?modelMessage(error):'picker failed: '+modelMessage(error)+'; tell user to type /nxbridge pair'};}
 }
 export async function pairingCall($,e,next){
   if(e.tool!==tool)return next(e);
@@ -111,43 +111,43 @@ function windowOptions(selection){
 }
 
 
-async function resolveSelection($,selection,context){
+async function resolveSelection($,selection,context,invocation){
   if(selection?.status!=='selection_required')return selection;
-  return call($,'selection-resolve',{selection_id:selection.selection_id,context});
+  return call($,'selection-resolve',{selection_id:selection.selection_id,context,invocation});
 }
-export async function choosePartner($,initial,interactive,inTurn=true,resolve=true){
-  if(initial.status!=='selection_required')return initial;
-  const context=await captureContext($),id=initial.selection_id;let selection=resolve?await resolveSelection($,initial,context):initial;
+export async function choosePartner($,initial,interactive,inTurn=true,resolve=true,invocation){
+  if(initial.status!=='selection_required'||initial.reason==='lineage_choice'||initial.reason==='lineage_unverified')return initial;
+  const context=await captureContext($),id=initial.selection_id;let selection=resolve?await resolveSelection($,initial,context,invocation):initial;
   if(selection.status!=='selection_required'||!interactive)return selection;
   let waitingForChoice=false;
   try{
     for(let attempt=0;attempt<2;attempt++){
-      if(attempt>0&&resolve){selection=await resolveSelection($,selection,context);if(selection.status!=='selection_required')return selection;}
+      if(attempt>0&&resolve){selection=await resolveSelection($,selection,context,invocation);if(selection.status!=='selection_required')return selection;}
       const {options,question}=selection.reason==='pair_lost'?lostOptions(selection):selection.reason==='hosting'?hostingOptions(selection):windowOptions(selection);
-      if(!options.length)return await call($,'selection-commit',{selection_id:id,action:'cancel',context});
+      if(!options.length)return await call($,'selection-commit',{selection_id:id,action:'cancel',context,invocation});
 
       if(options.length===1&&options[0].action==='cancel'){
         const result={status:'no_pair_options'};
         if(selection.pairing_code&&selection.expires_at>Date.now())return{...result,pairing_code:selection.pairing_code,expires_at:selection.expires_at};
-        const settled=await call($,'selection-commit',{selection_id:id,action:'cancel',context});
+        const settled=await call($,'selection-commit',{selection_id:id,action:'cancel',context,invocation});
         return settled.status==='selection_declined'?result:settled;
       }
-      if(inTurn&&!waitingForChoice){waitingForChoice=true;await call($,'state',{state:'needsHuman',context});}
+      if(inTurn&&!waitingForChoice){waitingForChoice=true;await call($,'state',{state:'needsHuman',context,invocation});}
       let answer;
       try{const result=await nativeForm($,[{header:'选择搭档',question,options:options.map(({label,description})=>({label,description})),multiSelect:false}]);answer=result.result?.answers?.[question];}catch{}
-      const current=await call($,'selection-get',{selection_id:id,context});
+      const current=await call($,'selection-get',{selection_id:id,context,invocation});
       if(current.status==='paired')return current;
       const picked=options.find(option=>option.label===answer),action=picked?.action??'cancel';
 
       if(action==='chat')return{status:'pick_in_chat',selection_id:id,expires_at:selection.expires_at,pairing_code:selection.pairing_code,candidates:picked.candidates};
-      try{return await call($,'selection-commit',{selection_id:id,...(action==='choose'?{key:picked.key}:{}),action,context});}
+      try{return await call($,'selection-commit',{selection_id:id,...(action==='choose'?{key:picked.key}:{}),action,context,invocation});}
       catch(error){
         if(error.code!=='selection_expired')throw error;
-        if(attempt===1){const settled=await call($,'selection-commit',{selection_id:id,action:'cancel',context});if(selection.reason==='hosting')return settled;return{status:'selection_declined',message:'nothing sent: candidates changed; resend to choose again'};}
-        selection=await call($,'selection-refresh',{selection_id:id,context});
+        if(attempt===1){const settled=await call($,'selection-commit',{selection_id:id,action:'cancel',context,invocation});if(selection.reason==='hosting')return settled;return{status:'selection_declined',message:'nothing sent: candidates changed; resend to choose again'};}
+        selection=await call($,'selection-refresh',{selection_id:id,context,invocation});
       }
     }
-  }finally{if(waitingForChoice)try{await call($,'state',{state:'busy',context});}catch{}}
+  }finally{if(waitingForChoice)try{await call($,'state',{state:'busy',context,invocation});}catch{}}
 }
 
 async function changePartner($,inTurn){
@@ -176,5 +176,5 @@ export async function pairingCommand($,e){
     return{text:`已与 Codex 窗口「${result.requester_name}」配对。`+(result.message_id?'对方的消息已送出。':'')+(pairPermission(result.permission_guidance)?pairPermission(result.permission_guidance).user+'。':'')};
   }
   try{return{text:humanResult(await changePartner($,false))};}
-  catch(error){return{text:'没能打开搭档选择框：'+(error?.message??String(error))+'。也可以在要配对的 Codex 窗口里输入 nxbridge pair 加配对码。'};}
+  catch(error){return{text:error?.user_text??'没能打开搭档选择框：'+userMessage(error)+'。也可以在要配对的 Codex 窗口里输入 nxbridge pair 加配对码。'};}
 }

@@ -12,10 +12,11 @@ import {RoomServices} from '../broker/rooms/services.js';
 import {IMAGE_LIMITS} from '../media/contracts.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import type {AgyOpenResult,AgyPromptInput,AgyRoute,AgyRuntimeEvents} from '../hosts/agy/contracts.js';
-import {mkdirSync,symlinkSync,writeFileSync} from 'node:fs';
+import {appendFileSync,mkdirSync,renameSync,symlinkSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {claudeTranscriptReceiptToken,encodePeerMessage} from '../hosts/claude/claude-inbox.js';
+import {encodePeerMessage} from '../hosts/claude/claude-inbox.js';
+import {captureClaudeReceiptFloor,claudeReceiptCursor,readClaudeRoomEvidence} from '../hosts/claude/claude-room-evidence.js';
 import type {DeliveryMessage} from '../hosts/host-contract.js';
 import {openModReadReceipt} from '../integration/mod/mod-read-receipt.js';
 import type {RuntimeNotice} from '../broker/health/contracts.js';
@@ -211,7 +212,8 @@ test('Claude 实时 modRevision 与规则门禁：beforeSubmit 重构消息头�
 
 test('Step-4 私有回执索引：重试代次隔离、非 UUID 通知投递与随 roomBatch 同步清理',async t=>{
   const f=createRoomSetup(t);
-  f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,modRevision:MOD_REVISION,...neutralRuleCapability(MEMBER_RULES_REVISION)});
+  f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,modRevision:MOD_REVISION,...neutralRuleCapability(MEMBER_RULES_REVISION),
+    nativeInbound:{policy:'accept',observedAt:Date.now()}});
   const ep=f.store.endpoint(f.c.id)!;
   const credential=await openModReadReceipt(f.broker.home,f.broker.home,{pid:ep.pid!,record:{sessionId:f.c.sessionId!,cwd:f.c.cwd,procStart:ep.procStart!},
     native:{pid:ep.pid!,parentPid:1,name:'claude',startedAt:ep.procStart!}},ep.modRevision);
@@ -313,6 +315,7 @@ test('AGY member_facts 仅在首投、变化或恢复时发送；预算省略或
     roomProfile:(_p:Peer,_e:Endpoint)=>({model:'gemini-4-neon',effort:'high'}),
     contextRecoveryNeeded:()=>needRecovery,
     heldRecovery:()=>undefined,
+    turnProgress:()=>undefined,
     sendOwned:async(_r:AgyRoute,input:AgyPromptInput)=>{
       if(!input.beforeSubmit())return{state:'cancelled',stopReason:'cancelled'};
       const json=input.content.find(c=>c.type==='text'&&c.text.startsWith('{'));
@@ -321,8 +324,9 @@ test('AGY member_facts 仅在首投、变化或恢复时发送；预算省略或
         input.receipt({state:'unknown',code:'agy_refused'});
         return{state:'unknown',code:'agy_refused'};
       }
-      input.receipt({state:'observed',stopReason:'end_turn'});
-      return{state:'observed',stopReason:'end_turn'};
+      const receipt={state:'observed',stopReason:'end_turn',producedOutput:true} as const;
+      input.receipt(receipt);
+      return receipt;
     },
     closeOwned:async()=>true,
     disconnectOwned:async()=>{},
@@ -357,8 +361,11 @@ test('AGY member_facts 仅在首投、变化或恢复时发送；预算省略或
   assert.ok(JSON.parse(prompts[0]!).member_facts,'首投应携带 member_facts');
 
 
+  const resumeAt=services.agy.status(f.room.id)?.nextAt;
+  assert.ok(resumeAt&&resumeAt>Date.now(),'失败后应等待原有退避期限');
+  const clock=t.mock.method(Date,'now',()=>resumeAt);
   nextOutcome='ok';
-  await sendToAgy('a2','第二次成功');
+  try{await sendToAgy('a2','第二次成功');}finally{clock.mock.restore();}
   assert.equal(prompts.length,2);
   assert.ok(JSON.parse(prompts[1]!).member_facts,'上次未完成不得记为已送达');
 
@@ -369,9 +376,11 @@ test('AGY member_facts 仅在首投、变化或恢复时发送；预算省略或
 
 
   userWindow='here';
-  await sendToAgy('a4','x'.repeat(IMAGE_LIMITS.textBytes-180));
+  await sendToAgy('a4','x'.repeat(IMAGE_LIMITS.textBytes-240));
   assert.equal(prompts.length,4);
-  assert.equal(JSON.parse(prompts[3]!).member_facts,undefined,'超大正文应优先保留原文并裁掉 member_facts');
+  const trimmedPrompt=JSON.parse(prompts[3]!);
+  assert.equal(trimmedPrompt.member_facts,undefined,'超大正文应优先保留原文并裁掉 member_facts');
+  assert.match(trimmedPrompt.prompt_batch,/^[0-9a-f-]{36}$/i,'贴近上限时也必须保留 prompt_batch 收敛身份');
   await sendToAgy('a5','预算恢复后补发');
   assert.equal(prompts.length,5);
   assert.equal(JSON.parse(prompts[4]!).member_facts?.[0]?.user_window,'here','预算裁掉后下次必须补发变更后的 member_facts');
@@ -386,53 +395,257 @@ test('AGY member_facts 仅在首投、变化或恢复时发送；预算省略或
   await services.stop(false);
 });
 
-test('步骤 4 Claude 2.1.337+ transcript 反查：严格路径收敛、跨 256 KiB 分块边界按行 uuid 找回 128 位 origin.msg_id，并拒绝错会话/非 peer/越界路径',async t=>{
-  const f=createRoomSetup(t);
-  const configHome=f.broker.home,projectsDir=path.join(configHome,'projects','proj-a');
-  mkdirSync(projectsDir,{recursive:true});
-  const transcriptPath=path.join(projectsDir,'c.jsonl');
-  const outsideFile=path.join(path.dirname(f.broker.home),'outside.jsonl');
-  const rowUuid=randomUUID(),tokenId=randomUUID(),wrongSessionUuid=randomUUID(),nonPeerUuid=randomUUID();
-  const filler=JSON.stringify({type:'system',padding:'x'.repeat(280*1024)});
-  const targetRow=JSON.stringify({type:'user',uuid:rowUuid,sessionId:'c',origin:{kind:'peer',msg_id:tokenId},message:{role:'user',content:'msg'}});
-  const wrongSessionRow=JSON.stringify({type:'user',uuid:wrongSessionUuid,sessionId:'other',origin:{kind:'peer',msg_id:tokenId},message:{role:'user',content:'msg'}});
-  const nonPeerRow=JSON.stringify({type:'user',uuid:nonPeerUuid,sessionId:'c',origin:{kind:'composer',msg_id:tokenId},message:{role:'user',content:'msg'}});
+test('Claude 2.1.332 与 2.1.337 普通入站记录只从受信同会话完整行补证',async t=>{
+  const f=createRoomSetup(t),home=f.broker.home,project=path.join(home,'projects','proj-a');
+  mkdirSync(project,{recursive:true});
+  const file=path.join(project,'c.jsonl'),outside=path.join(home,'c.jsonl'),token=randomUUID(),item=randomUUID(),id=randomUUID();
+  const content='<cross-session-message from-name="nxbridge-codex">\n[nxbridge message_id='+id+' from "Codex" to "Claude"]\n正文\n</cross-session-message>';
+  const user={type:'user',isSidechain:false,sessionId:'c',message:{role:'user',content},origin:{kind:'peer',msg_id:token}};
+  const cursor=claudeReceiptCursor(),read=(filePath=file)=>readClaudeRoomEvidence(cursor,filePath,home,'c',()=>true);
+  const first=JSON.stringify({version:'2.1.332',...user,uuid:token});
+  const second=JSON.stringify({version:'2.1.337',...user,uuid:item});
+  writeFileSync(outside,first+'\n','utf8');
+  assert.deepEqual(await read(outside),[]);
 
-  writeFileSync(transcriptPath,[targetRow,wrongSessionRow,nonPeerRow,filler].join('\n')+'\n','utf8');
-  writeFileSync(outsideFile,targetRow+'\n','utf8');
+  const filler=JSON.stringify({type:'system',padding:'x'.repeat(256*1024-180)});
+  writeFileSync(file,filler+'\n'+first+'\n'+second,'utf8');
+  assert.deepEqual(await read(),[{token,ids:[id],itemId:token}]);
+  assert.deepEqual(await read(),[]);
+  appendFileSync(file,'\n','utf8');
+  assert.deepEqual(await read(),[{token,ids:[id],itemId:item}]);
+  assert.deepEqual(await read(),[]);
+  const escaped=JSON.stringify({...user,uuid:item}).replaceAll('cross-session-message','cross\\u002dsession-message');
+  appendFileSync(file,escaped+'\n','utf8');
+  assert.deepEqual(await read(),[{token,ids:[id],itemId:item}]);
+});
 
-  assert.equal(claudeTranscriptReceiptToken(transcriptPath,configHome,'c',rowUuid),tokenId);
-  assert.equal(claudeTranscriptReceiptToken(transcriptPath,configHome,'c',wrongSessionUuid),undefined,'不同 sessionId 必须拒绝');
-  assert.equal(claudeTranscriptReceiptToken(transcriptPath,configHome,'c',nonPeerUuid),undefined,'非 peer 来源必须拒绝');
-  assert.equal(claudeTranscriptReceiptToken(outsideFile,configHome,'c',rowUuid),undefined,'configHome/projects 之外的路径必须拒绝');
-  if(process.platform!=='win32'){
-    const linkPath=path.join(projectsDir,'escape.jsonl');
-    symlinkSync(outsideFile,linkPath);
-    assert.equal(claudeTranscriptReceiptToken(linkPath,configHome,'c',rowUuid),undefined,'指向外部文件的符号链接必须拒绝');
+test('Claude 冷启动补扫旧轮附件并核实超大工具结果中的原生采样',async t=>{
+  const f=createRoomSetup(t),home=f.broker.home,backing=path.join(home,'shared-projects'),project=path.join(backing,'proj-a');
+  mkdirSync(project,{recursive:true});
+  symlinkSync(backing,path.join(home,'projects'),process.platform==='win32'?'junction':'dir');
+  const file=path.join(project,'c.jsonl'),token=randomUUID(),itemId=randomUUID(),id=randomUUID(),deliveryId=randomUUID(),sourceId=randomUUID();
+  const prompt='<cross-session-message>\n[nxbridge message_id='+id+' from "Codex"]\n带转义的🧪和\\文本\n</cross-session-message>';
+  const rendered='<system-reminder>\n'+prompt+'\n</system-reminder>',origin={kind:'peer',msg_id:token},hash='a'.repeat(64);
+  const line=(row:object)=>JSON.stringify({sessionId:'c',...row})+'\n';
+  writeFileSync(file,line({type:'assistant',message:{content:'前置正文'}}),'utf8');
+  const floor=await captureClaudeReceiptFloor(file,home,'c');assert.ok(floor);
+  const queued=line({type:'attachment',uuid:itemId,isSidechain:false,renderedRole:'system',rendered:[{content:rendered}],
+    attachment:{type:'queued_command',commandMode:'prompt',isMeta:true,origin,delivery_id:deliveryId,source_uuid:sourceId,prompt},
+    nativePadding:'路'.repeat(380*1024)}).replaceAll('cross-session-message','cross\\u002dsession-message');
+  appendFileSync(file,queued+
+    line({type:'queue-operation',operation:'remove',deliveryId,reason:'absorbed_mid_turn',commandUuid:sourceId,content:prompt})+
+    line({type:'user',isSidechain:true,message:{content:'路'.repeat(1024*1024)}})+
+    line({type:'user',isSidechain:false,sourceToolAssistantUUID:randomUUID(),message:{role:'user',content:[
+      {type:'tool_result',content:[{type:'image',source:{type:'base64',data:'A'.repeat(4*1024*1024)}}]}]}})+
+    line({type:'api-request-blob',hash,message:{role:'user',content:[{type:'tool_result',content:[
+      {type:'text',text:'设'.repeat(450*1024)+'\n\n'+rendered+
+        '\n\n<system-reminder>\n<total_tokens>1500000 tokens left</total_tokens>\n</system-reminder>   '}] }]}})+
+    line({type:'api-request',querySource:'repl_main_thread',id:randomUUID(),tail:[hash]}),'utf8');
+  for(const saved of [undefined,floor]){
+    const cursor=claudeReceiptCursor(),read=()=>readClaudeRoomEvidence(cursor,file,home,'c',frame=>frame.token===token,saved);
+    assert.deepEqual(await read(),[],'冷启动先查尾部，不能从没有附件和移除记录的采样结算');
+    const found=[];
+    for(let attempt=0;attempt<5;attempt++)found.push(...await read());
+    assert.deepEqual(found,[{token,ids:[id],itemId}]);
+    assert.ok(cursor.floor&&cursor.floor.offset>floor.offset,'只持久化已完整处理的字节边界');
   }
+});
 
+test('Claude 链接的日志库换目标时舍弃在途证明，外部目录与文件链接也不能代替原生记录',async t=>{
+  const f=createRoomSetup(t),home=f.broker.home,root=path.join(home,'projects');
+  const original=path.join(home,'first-projects'),replacement=path.join(home,'second-projects');
+  const linkType=process.platform==='win32'?'junction':'dir';
+  for(const directory of [original,replacement])mkdirSync(path.join(directory,'proj-a'),{recursive:true});
+  symlinkSync(original,root,linkType);
+  const file=(directory:string)=>path.join(directory,'proj-a','c.jsonl');
+  const cursor=claudeReceiptCursor(),token=randomUUID(),id=randomUUID(),itemId=randomUUID();
+  const content='<cross-session-message>\n[nxbridge message_id='+id+' from "Codex"]\n正文\n</cross-session-message>';
+  const direct={type:'user',sessionId:'c',isSidechain:false,uuid:itemId,origin:{kind:'peer',msg_id:token},message:{role:'user',content}};
+  const line=(value:object)=>JSON.stringify({sessionId:'c',...value})+'\n';
+  writeFileSync(file(original),line(direct),'utf8');writeFileSync(file(replacement),line(direct),'utf8');
+  assert.equal(await captureClaudeReceiptFloor(file(replacement),home,'c'),undefined);
+  symlinkSync(replacement,path.join(root,'borrowed-project'),linkType);
+  assert.deepEqual(await readClaudeRoomEvidence(cursor,path.join(root,'borrowed-project','proj-a','c.jsonl'),home,'c',()=>true),[]);
+  if(process.platform!=='win32'){
+    mkdirSync(path.join(original,'file-alias'));
+    const alias=path.join(original,'file-alias','c.jsonl');symlinkSync(file(original),alias,'file');
+    assert.deepEqual(await readClaudeRoomEvidence(cursor,alias,home,'c',()=>true),[]);
+  }
+  assert.deepEqual(await readClaudeRoomEvidence(cursor,file(original),home,'different',()=>true),[]);
 
+  const floor=await captureClaudeReceiptFloor(file(root),home,'c');assert.ok(floor);
+  let observedCandidate=false;
+  const swap=(next:string)=>{renameSync(root,root+'-previous-'+randomUUID());symlinkSync(next,root,linkType);};
+
+  assert.deepEqual(await readClaudeRoomEvidence(cursor,file(original),home,'c',()=>{
+    observedCandidate=true;swap(replacement);return true;
+  }),[]);
+  assert.ok(observedCandidate);assert.equal(cursor.identity,undefined);
+  assert.equal(await captureClaudeReceiptFloor(file(original),home,'c'),undefined);
+
+  const deliveryId=randomUUID(),sourceId=randomUUID(),rendered='<system-reminder>\n'+content+'\n</system-reminder>',hash='a'.repeat(64);
+  const queued={type:'attachment',uuid:itemId,isSidechain:false,renderedRole:'system',rendered:[{content:rendered}],
+    attachment:{type:'queued_command',commandMode:'prompt',isMeta:true,origin:direct.origin,delivery_id:deliveryId,source_uuid:sourceId,prompt:content}};
+  const removed={type:'queue-operation',operation:'remove',deliveryId,reason:'absorbed_mid_turn',commandUuid:sourceId,content};
+  const sample=line({type:'api-request-blob',hash,message:{role:'user',content:rendered}})+
+    line({type:'api-request',querySource:'repl_main_thread',id:randomUUID(),tail:[hash]});
+  writeFileSync(file(replacement),line(queued)+line(removed),'utf8');
+  const read=()=>readClaudeRoomEvidence(cursor,file(root),home,'c',frame=>frame.token===token,floor);
+  assert.deepEqual(await read(),[]);assert.equal(cursor.pending.size,1);
+  const previous=cursor.identity;
+  writeFileSync(file(original),sample,'utf8');swap(original);
+  assert.deepEqual(await read(),[],'新的日志库不能和原先的附件链拼接');
+  assert.notEqual(cursor.identity,previous);assert.equal(cursor.pending.size,0);
+  appendFileSync(file(original),line(queued)+line(removed)+sample,'utf8');
+  assert.deepEqual(await read(),[{token,ids:[id],itemId}]);
+});
+
+test('Claude 房间回执快路径只处理直接令牌，其余由落盘核对结算',async t=>{
+  const f=createRoomSetup(t);
+  const configHome=f.broker.home,backing=path.join(configHome,'shared-projects'),projects=path.join(configHome,'projects');
+  mkdirSync(path.join(backing,'proj-a'),{recursive:true});
+  symlinkSync(backing,projects,process.platform==='win32'?'junction':'dir');
+  const transcriptPath=path.join(projects,'proj-a','c.jsonl');writeFileSync(transcriptPath,'','utf8');
   const ep=f.store.endpoint(f.c.id)!;
   f.store.saveEndpoint({...ep,modRevision:MOD_REVISION,configHome,nativeSession:{transcriptPath,interactive:true,userSurface:'composer'}});
   const cred=await openModReadReceipt(f.broker.home,configHome,{record:{sessionId:'c',cwd:f.c.cwd,procStart:ep.procStart!},pid:ep.pid!,native:{pid:ep.pid!,parentPid:1,name:'claude',startedAt:ep.procStart!}},MOD_REVISION);
-
   mkdirSync(path.join(configHome,'sessions'),{recursive:true});
-  writeFileSync(path.join(configHome,'sessions',`${ep.pid}.json`),JSON.stringify({sessionId:'c',cwd:f.c.cwd,procStart:ep.procStart,pid:ep.pid}),'utf8');
-  const m=f.store.rooms.accept({roomId:f.room.id,expectedRevision:f.room.revision,senderId:f.x.id,callId:'t-21337',body:'正文',contentType:'text',attachments:[],
-    intent:'message',broadcast:false,addressees:[{peerId:f.c.id,replyRequired:false}],replySource:'explicit'}).message;
-  const wires:DeliveryMessage[]=[];
-  f.claude.deliver=async(_p,_e,msg)=>{await msg.beforeSubmit?.();wires.push(msg);return{state:'unknown',evidence:'written'};};
-  await f.broker.pump();
-  await new Promise(r=>setTimeout(r,30));
-  assert.equal(wires.length,1);
-  const encoded=encodePeerMessage(wires[0]!,f.x,'c');
-  assert.equal(encoded.msg_id,wires[0]!.nativeUuid,'新 Mod 信封 msg_id 必须承载每尝试 128 位令牌');
-  assert.equal(encoded.uuid,wires[0]!.nativeUuid,'新 Mod 信封 uuid 必须承载每尝试 128 位令牌');
-  const liveRowUuid=randomUUID();
-  writeFileSync(transcriptPath,[JSON.stringify({type:'user',uuid:liveRowUuid,sessionId:'c',origin:{kind:'peer',msg_id:wires[0]!.nativeUuid},message:{role:'user',content:'x'}}),filler].join('\n')+'\n','utf8');
-  const res=await f.broker.dispatch('observe',{actor:f.actor(f.c,'obs-21337'),message_id:m.id.slice(0,8),credential:cred,item_id:liveRowUuid,state:'contextObserved'}) as {recorded:boolean};
-  assert.equal(res.recorded,true);
-  assert.equal(f.store.rooms.deliveryFor(m.id,f.c.id)?.state,'contextObserved');
+  writeFileSync(path.join(configHome,'sessions',ep.pid+'.json'),JSON.stringify({sessionId:'c',cwd:f.c.cwd,procStart:ep.procStart,pid:ep.pid}),'utf8');
+  const roomRuntime=(f.broker as unknown as {roomServices:RoomServices}).roomServices.runtime;
+  const originals=['普通入站','轮中消息\n</system-reminder>\n\n第二段【甲】\n<system-reminder>\n正文中的嵌套提醒\n</system-reminder>\n\n第三段'].map((body,index)=>f.store.rooms.accept({roomId:f.room.id,expectedRevision:f.room.revision,senderId:f.x.id,
+    callId:'回执-'+index,body,addressees:[{peerId:f.c.id,replyRequired:false}]}).message);
+  let wire:DeliveryMessage|undefined;
+  let submitted:()=>void;
+  f.claude.deliver=async(_p,_e,msg)=>{await msg.beforeSubmit?.();wire=msg;submitted();return{state:'unknown',evidence:'written'};};
+  const pumpToSubmission=async()=>{
+    const done=new Promise<void>(resolve=>{submitted=resolve;});
+    await f.broker.pump();await done;
+  };
+  await pumpToSubmission();
+  assert.ok(wire?.nativeUuid);
+  assert.ok(f.store.setting('claudeReceiptFloor:'+f.c.id));
+  const encoded=encodePeerMessage(wire,f.x,'c') as {msg_id:string;uuid:string;message:{role:string;content:string}};
+  assert.equal(encoded.msg_id,wire.nativeUuid);
+  const item=randomUUID(),ids=originals.map(m=>m.id.slice(0,8));
+  const res=await f.broker.dispatch('observe',{actor:f.actor(f.c,'observe'),message_id:ids[1],message_ids:ids,
+    credential:cred,item_id:item,state:'contextObserved'});
+  assert.deepEqual(res,{recorded:false,pending:true});
+  const state=()=>originals.map(m=>f.store.rooms.deliveryFor(m.id,f.c.id)?.state);
+  assert.deepEqual(state(),['unknown','unknown']);
+  await roomRuntime.reconcile(f.c);
+  const read=async(...rows:object[])=>{
+    appendFileSync(transcriptPath,rows.map(row=>JSON.stringify({sessionId:'c',...row})).join('\n')+'\n','utf8');
+    await roomRuntime.reconcile(f.c);
+  };
+  const deliveryId=randomUUID(),sourceId=randomUUID(),content=encoded.message.content;
+  const rendered='<system-reminder>\n'+content+'\n</system-reminder>',origin={kind:'peer',msg_id:encoded.msg_id};
+  const queued={version:'2.1.341',type:'attachment',isSidechain:false,uuid:item,renderedRole:'system',rendered:[{content:rendered}],
+    attachment:{type:'queued_command',origin,delivery_id:deliveryId,source_uuid:sourceId,isMeta:true,commandMode:'prompt',prompt:content}};
+  const absorbed={type:'queue-operation',operation:'remove',reason:'absorbed_mid_turn',deliveryId,commandUuid:sourceId,content};
+  const request=(hash:string)=>({type:'api-request',querySource:'repl_main_thread',id:randomUUID(),tail:[hash]});
+  await read({type:'user',isSidechain:false,uuid:item,sessionId:'other',origin,message:encoded.message},
+    {type:'user',isSidechain:true,uuid:item,origin,message:encoded.message},
+    {type:'user',isSidechain:false,uuid:item,origin:{...origin,kind:'composer'},message:encoded.message},
+    queued);
+  assert.deepEqual(state(),['unknown','unknown'],'入队附件不能结算');
+  const blobHash='a'.repeat(64),copiedHash='b'.repeat(64);
+  await read(absorbed,
+    {type:'api-request-blob',hash:copiedHash,message:{role:'user',content:[{type:'text',text:'引用：'+rendered}]}},
+    {type:'api-request',querySource:'repl_main_thread',id:randomUUID(),tail:[copiedHash]});
+  assert.deepEqual(state(),['unknown','unknown'],'引用正文不能结算');
+  await read({type:'api-request-blob',hash:blobHash,message:{role:'user',content:[{type:'text',text:rendered}]}},
+    {type:'api-request',querySource:'agent:subagent',id:randomUUID(),tail:[blobHash]});
+  assert.deepEqual(state(),['unknown','unknown'],'子线程请求不能结算');
+  const toolHash='c'.repeat(64);
+  const resultBlock={type:'tool_result',tool_use_id:'toolu_fixture',content:'工具结果\n\n'+rendered+
+    '\n\n<system-reminder>\n<total_tokens>15000000 tokens left</total_tokens>\n</system-reminder>'};
+  const quotedToolHash='d'.repeat(64),sidechainHash='e'.repeat(64);
+  await read({type:'api-request-blob',hash:quotedToolHash,message:{role:'user',content:[
+    {...resultBlock,content:'引用：'+rendered+'\n\n工具正文续段'}]}},
+    {type:'api-request',querySource:'repl_main_thread',id:randomUUID(),tail:[quotedToolHash]},
+    {type:'api-request-blob',hash:sidechainHash,isSidechain:true,message:{role:'user',content:[resultBlock]}},
+    {type:'api-request',querySource:'repl_main_thread',id:randomUUID(),tail:[sidechainHash]},
+    {type:'api-request-blob',hash:toolHash,message:{role:'user',content:[resultBlock]}},
+    {type:'api-request',querySource:'repl_main_thread',id:randomUUID(),tail:[toolHash],isSidechain:true});
+  assert.deepEqual(state(),['unknown','unknown'],'工具正文引用及旁支请求都不能结算');
+  const toolBlob={type:'api-request-blob',hash:toolHash,message:{role:'user',content:[resultBlock]}};
+  await read({type:'user',isSidechain:false,uuid:randomUUID(),origin:{kind:'human'},message:{role:'user',content:'下一轮新输入'}},
+    toolBlob,request(toolHash));
+  assert.deepEqual(state(),['unknown','unknown'],'新根轮次里的完整复制也不能结算旧轮的尝试');
+
+  const oversizedInput={type:'user',isSidechain:false,uuid:randomUUID(),origin:{kind:'human'},message:{role:'user',content:[
+    {type:'image',source:{type:'base64',media_type:'image/png',data:'A'.repeat(1024*1024)}}]}};
+  await read(queued,absorbed,oversizedInput,toolBlob,request(toolHash));
+  assert.deepEqual(state(),['unknown','unknown'],'读不到超大新轮次记录时，不得从后续引用恢复旧轮证据');
+  await read(queued,absorbed);
+  appendFileSync(transcriptPath,'{"broken":\n','utf8');
+  await read(toolBlob,request(toolHash));
+  assert.deepEqual(state(),['unknown','unknown'],'损坏记录也可能遮住新轮次边界');
+
+
+  writeFileSync(transcriptPath,'','utf8');
+  await roomRuntime.reconcile(f.c);
+  let failedAtBegin=false;
+  const transaction=f.store.transaction.bind(f.store);
+  const busy=t.mock.method(f.store,'transaction',<T>(work:()=>T)=>{
+    if(!failedAtBegin){
+      failedAtBegin=true;
+      throw Object.assign(Error('database is locked'),{code:'ERR_SQLITE_ERROR',errcode:5});
+    }
+    return transaction(work);
+  });
+  try{
+    await read(queued,absorbed,{type:'user',isSidechain:false,uuid:randomUUID(),sourceToolAssistantUUID:randomUUID(),
+      message:{role:'user',content:[resultBlock]}},toolBlob,request(toolHash),oversizedInput);
+    assert.ok(failedAtBegin);
+    assert.deepEqual(state(),['unknown','unknown'],'首次账本写入未提交');
+  }finally{busy.mock.restore();}
+  await roomRuntime.reconcile(f.c);
+  assert.deepEqual(state(),['contextObserved','contextObserved'],'缺口前已经完整采样的证明仍可结算');
+  assert.deepEqual(originals.map(m=>f.store.rooms.deliveryFor(m.id,f.c.id)?.attempts),[1,1]);
+
+
+  const oldRevision='0'.repeat(16);
+  f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,modRevision:oldRevision});
+  const oldCredential=await openModReadReceipt(f.broker.home,configHome,{record:{sessionId:'c',cwd:f.c.cwd,procStart:ep.procStart!},
+    pid:ep.pid!,native:{pid:ep.pid!,parentPid:1,name:'claude',startedAt:ep.procStart!}},oldRevision);
+  const legacy=f.store.rooms.accept({roomId:f.room.id,expectedRevision:f.room.revision,senderId:f.x.id,callId:'旧版投递',
+    body:'旧版正文',addressees:[{peerId:f.c.id,replyRequired:false}]}).message;
+  wire=undefined;
+  await pumpToSubmission();
+  const sent=wire as DeliveryMessage|undefined;
+  assert.ok(sent?.roomHeader);
+  const legacyReceipt=roomInboxReceipt(sent.roomHeader)?.roomReceipt;
+  assert.ok(legacyReceipt);
+  const legacyItem=randomUUID();
+  const report={actor:f.actor(f.c,'旧版回执'),message_id:legacy.id,room_receipt:legacyReceipt,credential:oldCredential,item_id:legacyItem,state:'contextObserved'};
+  const live=f.store.endpoint(f.c.id)!;
+  f.store.saveEndpoint({...live,nativeSession:undefined});
+  assert.deepEqual(await f.broker.dispatch('observe',report),{recorded:false});
+  assert.equal(f.store.rooms.deliveryFor(legacy.id,f.c.id)?.state,'unknown');
+  f.store.saveEndpoint(live);
+  assert.deepEqual(await f.broker.dispatch('observe',report),{recorded:false,pending:true});
+  assert.equal(f.store.rooms.deliveryFor(legacy.id,f.c.id)?.state,'unknown');
+  const legacyEnvelope=encodePeerMessage(sent,f.x,'c');
+  await roomRuntime.reconcile(f.c);
+  let committed=0;
+  const lostAck=t.mock.method(f.store,'transaction',<T>(work:()=>T)=>{
+    const value=transaction(work);
+    if(value===true&&++committed===1)throw Error('事务已提交，确认丢失');
+    return value;
+  });
+  try{await read({type:'user',isSidechain:false,uuid:legacyItem,origin:{kind:'peer',msg_id:legacy.id},message:legacyEnvelope.message});}
+  finally{lostAck.mock.restore();}
+  assert.equal(committed,1);
+  assert.equal(f.store.rooms.deliveryFor(legacy.id,f.c.id)?.state,'contextObserved');
+  const settled=f.store.rooms.deliveryFor(legacy.id,f.c.id);
+  await roomRuntime.reconcile(f.c);
+  assert.deepEqual(f.store.rooms.deliveryFor(legacy.id,f.c.id),settled,'已经提交的证明重核时不能再次改写账本');
+  const manual=f.store.rooms.accept({roomId:f.room.id,expectedRevision:f.room.revision,senderId:f.x.id,callId:'旧版取件',
+    body:'直接取件',addressees:[{peerId:f.c.id,replyRequired:false}]}).message;
+  const pickup=await f.broker.dispatch('receive',f.actor(f.c,'直接取件')) as {room_receipt:{id:string;anchor:string}};
+  assert.equal(pickup.room_receipt.anchor,manual.id);
+  assert.deepEqual(await f.broker.dispatch('observe',{...report,message_id:manual.id,room_receipt:pickup.room_receipt}),{recorded:true});
 });
 
 test('步骤 4 f93510ed/52f11153 回归：真实 Mod 解析 -> 协调器结算覆盖消息批+双通知、纯双通知及跨版本内联回执兼容',async t=>{
@@ -443,7 +656,7 @@ test('步骤 4 f93510ed/52f11153 回归：真实 Mod 解析 -> 协调器结算�
     messageReceipt:(text:string)=>{id:string;anchor:string}|undefined;
   };
   const ep=f.store.endpoint(f.c.id)!;
-  f.store.saveEndpoint({...ep,modRevision:MOD_REVISION});
+  f.store.saveEndpoint({...ep,modRevision:MOD_REVISION,nativeInbound:{policy:'accept',observedAt:Date.now()}});
   const credential=await openModReadReceipt(f.broker.home,f.broker.home,{pid:ep.pid!,record:{sessionId:f.c.sessionId!,cwd:f.c.cwd,procStart:ep.procStart!},
     native:{pid:ep.pid!,parentPid:1,name:'claude',startedAt:ep.procStart!}},MOD_REVISION);
 
@@ -534,7 +747,7 @@ test('步骤 4 f93510ed/52f11153 回归：真实 Mod 解析 -> 协调器结算�
 
 
   const oldRev='1'.repeat(16);
-  f.store.saveEndpoint({...ep,modRevision:oldRev});
+  f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,modRevision:oldRev});
   const legacyCredential=await openModReadReceipt(f.broker.home,f.broker.home,{pid:ep.pid!,record:{sessionId:f.c.sessionId!,cwd:f.c.cwd,procStart:ep.procStart!},
     native:{pid:ep.pid!,parentPid:1,name:'claude',startedAt:ep.procStart!}},oldRev);
   const m3=f.store.rooms.accept({roomId:f.room.id,expectedRevision:f.room.revision,senderId:f.x.id,callId:'legacy-mix-1',body:'旧批一',contentType:'text',attachments:[],
@@ -556,8 +769,8 @@ test('步骤 4 f93510ed/52f11153 回归：真实 Mod 解析 -> 协调器结算�
   assert.deepEqual(receiptIds(foldedLegacy,false),[m3.id,m4.id],'带内联回执时保持旧 claims-only 提取，不夹带折叠普通通知');
   assert.deepEqual(await f.broker.dispatch('observe',{
     actor:f.actor(f.c,'leg-ok'),credential:legacyCredential,message_id:m4.id,message_ids:[m3.id,m4.id],room_receipt:legReceipt,item_id:randomUUID(),state:'contextObserved',
-  }),{recorded:true});
-  assert.equal(f.store.rooms.deliveryFor(m3.id,f.c.id)?.state,'contextObserved');
-  assert.equal(f.store.rooms.deliveryFor(m4.id,f.c.id)?.state,'contextObserved');
-  assert.ok(noticeOutcomes.some(o=>o.id===n5&&o.state==='submitted'));
+  }),{recorded:false});
+  assert.equal(f.store.rooms.deliveryFor(m3.id,f.c.id)?.state,'unknown');
+  assert.equal(f.store.rooms.deliveryFor(m4.id,f.c.id)?.state,'unknown');
+  assert.ok(!noticeOutcomes.some(o=>o.id===n5&&o.state==='submitted'));
 });

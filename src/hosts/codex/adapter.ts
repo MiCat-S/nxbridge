@@ -89,10 +89,13 @@ function sameRecycleProfile(source:RecycleLaunchProof,current:LaunchProfileAffin
   if(source.profileSource&&current.profileSource&&current.profileSourceDecision!=='fallback')return false;
   return source.profileId===current.profileId||current.profileSource?.kind==='managed'&&current.profileSource.sessionId===sessionId;
 }
+export type ConfirmCodexTailTurn=(threadId:string,terminal:import('./codex-turn-evidence.js').CodexTerminalTurn)=>Promise<void>;
+export type VerifyCodexRestartDeliveries=(thread:CodexThread,children?:readonly CodexThread[],confirmTailTurn?:ConfirmCodexTailTurn)=>Promise<void>;
+
 export interface CodexRestartOptions {
   identityMigration?:boolean;verificationRecovery?:boolean;lostSocketRecovery?:boolean;requesterSession?:string;
   profileReadGuard?:()=>void;claimStop?:()=>void;
-  deliveryChildren?:readonly string[];verifyDelivery?:(thread:CodexThread,children?:readonly CodexThread[])=>Promise<void>;
+  deliveryChildren?:readonly string[];verifyDelivery?:VerifyCodexRestartDeliveries;
   beforeStop?:()=>void|Promise<void>;beforeLaunch?:()=>void|Promise<void>;beforeCommit?:()=>Promise<void>;onStopSubmitted?:()=>void;
 }
 interface AppServerConnectionProof {runtimeId:string;image:string;socket:UnixSocketProof}
@@ -732,7 +735,8 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
     this.hookWorkRevisions.set(endpoint,(this.hookWorkRevisions.get(endpoint)??0)+1);
     const rpc=threadId&&this.clients.get(endpoint),subscription=rpc&&threadId?
       this.userTurnSubscription(endpoint,threadId,rpc)??(runtime&&this.ownedRoutes.nativeLease(endpoint,threadId,rpc,runtime)):undefined;
-    this.emit('native',{address:endpoint,message,subscription,...(runtime?{runtime:{runtimeId:runtime.id,pid:runtime.pid??null,procStart:runtime.procStart??null}}:{})});
+    const runtimeIdentity=runtime?{runtimeId:runtime.id,pid:runtime.pid??null,procStart:runtime.procStart??null}:undefined;
+    this.emit('native',{address:endpoint,message,subscription,...(runtimeIdentity?{runtime:runtimeIdentity}:{})});
     if(message.method==='thread/started'&&p.thread){
       const rpc=this.clients.get(endpoint);if(rpc)observeCodexThreadIdentity(rpc,p.thread);
       this.nativeStates.set(endpoint+'|'+p.thread.id,{state:codexThreadState(p.thread),revision:++this.nativeStateRevision});this.record(p.thread,endpoint);
@@ -767,7 +771,8 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
     if(message.method==='turn/completed'&&p.turn?.status==='interrupted'){this.nativeStates.set(endpoint+'|'+p.threadId,{state:'paused',revision:++this.nativeStateRevision});this.emit('interrupted',p.threadId,endpoint,p.turn.id);}
     if(message.method==='item/completed'){
       this.emit('item',p);
-      if(typeof p.threadId==='string')for(const receipt of codexContextReceipts(p.item,p.turnId))this.emit('contextObserved',{...receipt,sessionId:p.threadId,address:endpoint});
+      if(typeof p.threadId==='string')for(const receipt of codexContextReceipts(p.item,p.turnId))
+        this.emit('contextObserved',{...receipt,sessionId:p.threadId,address:endpoint,...(runtimeIdentity?{runtime:runtimeIdentity}:{})});
     }
   }
 
@@ -1555,10 +1560,10 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       },
       inspectOld:old=>this.inspectRecycleOld(old),
       stop:(old,deadline,_guard,markSignal,force)=>stopCodexRecycleOld(home,old,deadline,markSignal,force),
-      retireOld:async(old,guard,work)=>{
+      retireOld:async(old,guard,work,drainUntil)=>{
         guard();
         this.clients.get(old.endpoint)?.close();
-        this.reportSocketCleanup(await retireCodexRecycleOld(home,old,guard,work));
+        this.reportSocketCleanup(await retireCodexRecycleOld(home,old,guard,work,drainUntil));
       },
       prepareLaunch:async source=>{
         if(!source.launch)throw new BridgeError('launch_provenance_missing','原启动记录不完整，未启动替代后台。');

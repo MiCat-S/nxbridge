@@ -12,7 +12,6 @@ import {roomAddressRank,roomAlias,roomMemberName,type RoomRouteMember} from './p
 import {resolveRoomMessageId} from './message-ids.js';
 import {ambiguousMessageError} from '../../shared/message-ids.js';
 import {observedMemberFacts} from './member-facts.js';
-import {claudeQuotaStatus} from '../delivery/claude-quota.js';
 
 export interface RoomSendRequest {
   actor:Actor;
@@ -62,9 +61,11 @@ export interface RoomCoordinatorPorts {
   hostEnabled?(host:Host):boolean;
   topics:RoomTopicPolicy;
   authorizeRoster(change:RoomRosterChange,actor:Actor|undefined,proof:unknown):void|Promise<void>;
-  changeRoster<T>(change:RoomRosterChange,memberIds:string[],work:()=>T):Promise<T>;
+  changeRoster<T>(change:RoomRosterChange,memberIds:string[],work:()=>T,actor?:Actor):Promise<T>;
   rosterChanged?(room:Room,peerIds:string[]):void;
   memberFacts?(peer:Peer):RoomMemberFacts;
+  memberHealth?(peer:Peer):RoomMemberView['health'];
+  providerFacts?(peer:Peer):Pick<RoomMemberView,'provider_pause'|'turn_failure'|'health_issues'>;
   unavailableRecommendations?(peer:Peer):RoomMemberView['unavailable_recommendations'];
   memberFactsChanged?(room:Room,change:RoomMemberFactChange):void;
   imageAttachments?(peer:Peer,actor:Actor,refs:readonly string[],prepared?:PreparedRoomImages):RoomAttachment[];
@@ -190,7 +191,7 @@ export class RoomCoordinator {
     return{room,member,peer};
   }
 
-  status(actor:Actor){
+  status(actor:Actor,withHealth=true){
     const peer=this.store.resolve(actor);
     if(!peer)throw new BridgeError('unregistered','当前会话尚未登记。');
     if(actor.via||!['root','fork'].includes(peer.kind))throw new BridgeError('subagent_denied','此房间入口只接受当前根会话。');
@@ -198,21 +199,22 @@ export class RoomCoordinator {
     const cooperation=this.store.cooperationFor(peer.id);
     if(!cooperation)return{capabilities:this.capabilities,room:null};
     const room=this.store.rooms.room(cooperation.id)!;
-    return{capabilities:this.capabilities,room,self_member_id:peer.id,members:this.memberViews(room.id,peer.host)};
+    return{capabilities:this.capabilities,room,self_member_id:peer.id,members:this.memberViews(room.id,peer.host,withHealth)};
   }
 
-  memberViews(roomId:string,viewerHost?:Host):RoomMemberView[]{
+  memberViews(roomId:string,viewerHost?:Host,withHealth=true):RoomMemberView[]{
     return this.store.rooms.members(roomId).map(member=>{
       const current=this.store.peer(member.peerId);
       const address=roomAlias(this.store,roomId,current.id);
       const hostEnabled=this.ports.hostEnabled?.(current.host)??true;
       const unavailable=this.ports.unavailableRecommendations?.(current);
-      const quota=claudeQuotaStatus(this.store,current);
+      const health=withHealth?this.ports.memberHealth?.(current):undefined;
       return{member_id:current.id,membership_id:member.id,name:roomMemberName(current),host:current.host,state:current.state,enabled:current.enabled!==false&&hostEnabled,
-        ...(quota?{claude_quota:quota}:{}),
         ...(unavailable?.length?{unavailable_recommendations:unavailable}:{}),
+        ...(health?{health}:{}),
+        ...this.ports.providerFacts?.(current),
         ...(this.ports.hostEnabled?{host_enabled:hostEnabled}:{}),
-        ...(current.launchFailure?{launch_failure:{code:current.launchFailure.code??'launch_failed'}}:{}),
+        ...(current.launchFailure?{launch_failure:{code:current.launchFailure.code??'launch_failed',at:current.launchFailure.at}}:{}),
         ...this.memberFacts(current),address,reply_syntax:viewerHost==='claude'?`nxbridge:${address}#<id8>`:`to=${address}, in_reply_to=<message_id>`};
     });
   }
@@ -324,7 +326,7 @@ export class RoomCoordinator {
       message:route.body,...(route.required?{reply_expected:true}:{}),...(replies[0]?{in_reply_to:replies[0].id}:{})}};
   }
 
-  send(input:RoomSendRequest,verifiedSender?:Peer,prepared?:PreparedRoomImages):RoomAcceptance{
+  send(input:RoomSendRequest,verifiedSender?:Peer,prepared?:PreparedRoomImages,retainedAttachments?:readonly RoomAttachment[]):RoomAcceptance{
     const context=this.context(input.actor,verifiedSender,verifiedSender!==undefined);
     const {room,member,peer}=context;
     const route=parseRoute(input),operator=route.selectors.includes('op'),pair=room.kind==='pair';
@@ -357,7 +359,7 @@ export class RoomCoordinator {
       const replies=route.references.map(value=>this.resolveReply(room.id,value));
       if(replies.some(reply=>reply.id!==replies[0]?.id))throw routingConflict();
       const content=roomImageSelection(route.body,input.image_refs??[],prepared?.sourceRefs);
-      const attachments=content.refs.length?this.ports.imageAttachments?.(peer,input.actor,content.refs,prepared):[];
+      const attachments=retainedAttachments??(content.refs.length?this.ports.imageAttachments?.(peer,input.actor,content.refs,prepared):[]);
       if(!attachments)throw new BridgeError('room_images_unavailable','当前房间入口无法核验图片引用。');
       return ledger.accept({roomId:room.id,expectedRevision:room.revision,senderId:peer.id,callId:legacy.callId,actorScope:'',
         body:content.body,contentType:attachments.length?'text_images':'text',attachments,intent:legacy.intent,broadcast:legacy.broadcast,
@@ -397,8 +399,8 @@ export class RoomCoordinator {
         room,members,sender:{id:peer.id},addressees:address,reply,intent,all,close:route.close,now
       });
       const content=roomImageSelection(route.body,input.image_refs??[],prepared?.sourceRefs);
-      if(content.refs.length&&!this.ports.imageAttachments)throw new BridgeError('room_images_unavailable','当前房间入口无法接收图片引用。');
-      const attachments=content.refs.length?this.ports.imageAttachments!(peer,input.actor,content.refs,prepared):[];
+      if(content.refs.length&&!this.ports.imageAttachments&&!retainedAttachments)throw new BridgeError('room_images_unavailable','当前房间入口无法接收图片引用。');
+      const attachments=retainedAttachments??(content.refs.length?this.ports.imageAttachments!(peer,input.actor,content.refs,prepared):[]);
       const saved=ledger.accept({roomId:room.id,senderId:peer.id,expectedRevision:room.revision,callId,actorScope:scope,requestKey,
         body:content.body,contentType:attachments.length?'text_images':'text',attachments,intent,broadcast:all||route.close,
         via:input.actor.via,inReplyTo:reply?.id,replySource:'explicit',addressees:address,
@@ -443,7 +445,7 @@ export class RoomCoordinator {
     await this.ports.authorizeRoster(change,actor,proof);
     const ids=change.action==='create'?change.peerIds:this.store.rooms.members(change.roomId).map(m=>m.peerId);
     if(change.action==='join'&&!ids.includes(change.peerId))ids.push(change.peerId);
-    return this.ports.changeRoster(change,ids,()=>this.applyRoster(change,actor));
+    return this.ports.changeRoster(change,ids,()=>this.applyRoster(change,actor),actor);
   }
 
   // Internal callers hold the roster change scope and supply their own authorization.

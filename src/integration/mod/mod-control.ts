@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { z } from 'zod';
 import { brokerCall } from '../../ipc/ipc.js';
 import {claudeIdentity,claudeRegistration} from '../../hosts/claude/identity.js';
@@ -11,7 +12,7 @@ import { collectRuntimeNotices, acknowledgeRuntimeNotice } from '../../broker/he
 import { configurationArguments } from '../../config/config-in-host.js';
 import { formatStatus } from '../mcp/presentation.js';
 import { deliveryClockView, modelCheckpointResult, modelConfigResult, modelRecoveryResult, profileClockView } from '../mcp/model-output.js';
-import { claudeHumanPromptSchema, claudeTurnCompletedSchema, claudeTurnStopSchema, modContextSchema, modMonitorAdmission, modResponse } from './mod-protocol.js';
+import { claudeHumanPromptSchema, claudeTurnCompletedSchema, claudeTurnStopSchema, modContextRecoverySchema, modContextSchema, modMonitorAdmission, modResponse } from './mod-protocol.js';
 import { openModReadReceipt, readModReadReceipt } from './mod-read-receipt.js';
 import { queueRuntimeNotice } from '../../broker/health/runtime-notice-delivery.js';
 import { claudeObservedPermission } from '../../hosts/claude/claude-inbound.js';
@@ -20,8 +21,6 @@ import { preSubmitError } from '../../storage/storage-errors.js';
 import { nativeT3ThreadId } from '../../shared/t3-thread.js';
 import {waitForPartnerQuestion} from '../mcp/question-wait.js';
 import {claudeSendError} from '../mcp/model-error.js';
-import {claudeTranscriptQuota} from '../../hosts/claude/claude-quota-evidence.js';
-import {settleFileRead} from '../../shared/file-observation.js';
 
 
 const OFF_ALLOWED=['switch','status','status-human'];
@@ -34,6 +33,13 @@ function switchParams(input:any){
 }
 
 export interface ModExecution {home:string;configHome:string;identity:Awaited<ReturnType<typeof claudeIdentity>>;request:typeof brokerCall}
+
+export function claudeModConfigHome(cwd:unknown):string{
+  const override=process.env.CLAUDE_CONFIG_DIR;
+  if(!override||path.isAbsolute(override))return claudeHome();
+  if(typeof cwd!=='string'||!path.isAbsolute(cwd))throw new BridgeError('claude_session_unverified','Claude 原生会话登记暂时无法核验，未采用旧上下文。');
+  return path.resolve(cwd,override);
+}
 export async function mod(input:any,execution?:ModExecution):Promise<unknown>{
   try{return await modNow(input,execution);}
   catch(error){
@@ -45,7 +51,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   const stop=input.operation==='turn-stop-check'?claudeTurnStopSchema.parse({turn_id:input.turn_id,stop_hook_active:input.stop_hook_active,stats:input.stats,background:input.background,deadline_at:input.deadline_at}):undefined;
   const heartbeat=input.operation==='status'&&input.heartbeat===true&&input.model_view!==true;
   if(stop&&!stop.stop_hook_active&&(stop.deadline_at===undefined||stop.deadline_at<=Date.now()))return{};
-  const home=execution?.home??bridgeHome(),configHome=execution?.configHome??claudeHome(),rawRequest=execution?.request??brokerCall;
+  const home=execution?.home??bridgeHome(),configHome=execution?.configHome??claudeModConfigHome(input.cwd),rawRequest=execution?.request??brokerCall;
   if(input.operation==='context-end'){
     const sessionId=z.string().parse(input.sessionId),binding=modContextSchema.shape.binding.parse(input.binding);
     const result=await claudeSessionEndMod({session_id:sessionId,reason:input.reason,binding,
@@ -57,12 +63,12 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     if(receipt&&receipt.sessionId===input.sessionId&&disabledMember(home,{host:'claude',sessionId:receipt.sessionId,pid:receipt.native.pid,procStart:receipt.native.procStart,configHome}))return offValue('monitor');
     if(receipt&&receipt.sessionId===input.sessionId)return{notices:await collectRuntimeNotices(home,'claude',receipt.sessionId,receipt.native,undefined,input.mod_version,receipt.revision,{admit:false,...(input.binding?{binding:input.binding}:{})})};
   }
-  const identity=execution?.identity??await claudeIdentity(z.string().parse(input.sessionId));
+  const identity=execution?.identity??await claudeIdentity(z.string().parse(input.sessionId),{home:configHome});
   if(input.operation==='control-open'){
     const credential=await openModReadReceipt(home,configHome,identity,input.mod_revision);
     return{credential,...(readModReadReceipt(home,credential).composer?{composer:true}:{})};
   }
-  const registration=claudeRegistration(identity,z.string().min(1).parse(input.inbox),true,execution?{configHome}:undefined);
+  const registration=claudeRegistration(identity,z.string().min(1).parse(input.inbox),true,execution?{configHome}:undefined,configHome);
   if(!execution)registration.t3ThreadId=nativeT3ThreadId();
   const disabled=disabledMember(home,{host:'claude',sessionId:identity.record.sessionId,pid:identity.pid,procStart:registration.endpoint.procStart??undefined,configHome});
   if(disabled){
@@ -75,7 +81,12 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   if(typeof input.mod_version==='string'&&input.mod_version.length<100)registration.endpoint.modVersion=input.mod_version;
   if(typeof input.mod_revision==='string'&&/^[a-f0-9]{16}$/.test(input.mod_revision))registration.endpoint.modRevision=input.mod_revision;
   const observation=modContextSchema.shape.nativePermission.parse(input.nativePermission),decision=modContextSchema.shape.nativeDecision.parse(input.nativeDecision),permission=claudeObservedPermission(observation?.mode,decision);
-  if(observation||decision){registration.permission=permission;registration.endpoint.nativePermission={permission,mode:observation?.mode??'unknown',observedAt:Math.max(observation?.observedAt??0,decision?.observedAt??0)};}
+  if(observation||decision){
+    registration.permission=permission;
+
+    registration.endpoint.nativePermission={permission,mode:observation?.mode??'unknown',
+      ...(observation?{modeObservedAt:observation.observedAt}:{}),observedAt:Math.max(observation?.observedAt??0,decision?.observedAt??0)};
+  }
   if(decision)registration.endpoint.nativeDecision=decision;
   const autoMode=modContextSchema.shape.nativeAutoMode.parse(input.nativeAutoMode);
   if(autoMode)registration.endpoint.nativeAutoMode=autoMode;
@@ -100,21 +111,16 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   if(nativeHealth)registration.endpoint.nativeHealth={...nativeHealth,source:'native-mod'};
   const nativeSession=modContextSchema.shape.nativeSession.parse(input.nativeSession);
   if(nativeSession)registration.endpoint.nativeSession=nativeSession;
-  const errorId=input.operation==='state'&&nativeHealth?.state==='failed'&&z.string().uuid().safeParse(input.usage_limit_error_id).data;
-  if(errorId&&nativeHealth&&nativeSession?.transcriptPath){
-    // StopFailure can run before Claude appends its error assistant to the transcript.
-    const file=nativeSession.transcriptPath;
-    try{
-      const limit=await settleFileRead(()=>claudeTranscriptQuota(file,identity.record.sessionId,errorId),
-        value=>value===undefined,performance.now()+1000);
-      if(limit?.resetAt!==undefined)registration.endpoint.nativeHealth!.usageLimitResetAt=limit.resetAt;
-    }catch(error){process.stderr.write('nxbridge Claude 限额记录读取：'+describeError(error)+'\n');}
-  }
   const native={pid:identity.pid,procStart:registration.endpoint.procStart!};
   const binding=modContextSchema.shape.binding.parse(input.binding);
+  if(input.operation==='context-recovery-check'){
+    if(input.contextStart!==true||input.agentId||input.via)return{};
+    return rawRequest('mod.context-recovery.check',{session_id:identity.record.sessionId,credential:input.read_credential,binding,
+      boundary_started_at:input.boundary_started_at,completed_at:input.completed_at,blocker:input.blocker},{start:false,timeout:3500});
+  }
   if(input.operation==='monitor-enqueue')return queueRuntimeNotice(home,identity.record.sessionId,native,z.object({key:z.string(),epoch:z.string()}).parse(binding),z.string().min(1).parse(input.inbox),z.string().min(1).max(128).parse(input.notice_id),z.string().regex(/^[a-f0-9]{16}$/).parse(input.mod_revision),observation||decision?permission:undefined);
 
-  const passive=['register','prompt','state','observe','tip-agent','tip-sync','ref-capture','turn-stop-check','turn-completed'].includes(input.operation);
+  const passive=['register','prompt','state','observe','tip-agent','tip-sync','ref-capture','turn-stop-check','turn-completed','native-user-status'].includes(input.operation);
   const request=<T=any>(method:string,params:any,options:Parameters<typeof brokerCall>[2]={})=>rawRequest<T>(method,params,{...options,...(passive?{start:false,timeout:options?.timeout??2000}:{})});
 
   if(input.operation==='monitor'||input.operation==='monitor-prepare'){
@@ -128,8 +134,11 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   registration.contextStart=input.operation==='context-start'||input.contextStart===true;
   if(registration.contextStart)registration.boundaryStartedAt=z.number().finite().optional().parse(input.boundary_started_at)??performance.timeOrigin;
   if(binding)registration.expectedBinding=binding;
+  if(input.operation==='context-start'&&input.recovery_boundary!==undefined)registration.expectedContextRecovery=modContextRecoverySchema.parse(input.recovery_boundary);
   if(['reset','switch','fork','unknown'].includes(input.contextReason))registration.contextReason=input.contextReason;
-  const registered=await request<{binding?:Actor['binding'];owner?:'user'|'nxbridge'}>('register',{...registration,mod_operation:input.operation,...(input.mod_diagnostics?{mod_diagnostics:input.mod_diagnostics}:{}),...(input.question_diagnostics?{question_diagnostics:input.question_diagnostics}:{})});
+  const registered=await request<{binding?:Actor['binding'];owner?:'user'|'nxbridge'}>('register',{...registration,mod_operation:input.operation,
+    ...(registration.contextStart&&!input.agentId&&!input.via&&input.context_recovery_credential?{contextRecoveryCredential:input.context_recovery_credential}:{}),
+    ...(input.mod_diagnostics?{mod_diagnostics:input.mod_diagnostics}:{}),...(input.mod_read_diagnostics?{mod_read_diagnostics:input.mod_read_diagnostics}:{}),...(input.question_diagnostics?{question_diagnostics:input.question_diagnostics}:{})});
 
   if(!execution&&(registration.contextStart||input.operation==='register'&&!Object.hasOwn(input,'contextStart')))try{await request('launch.capture',await currentLaunchCapture('claude',identity.record.sessionId,{pid:identity.pid,procStart:identity.native.startedAt}));}catch(error){process.stderr.write('nxbridge 启动环境登记：'+describeError(error)+'\n');}
   const actor:Actor={host:'claude',sessionId:identity.record.sessionId,callId:typeof input.callId==='string'?input.callId:randomUUID(),...(registered.binding?{binding:registered.binding}:{}),...(typeof input.turnId==='string'?{turnId:input.turnId}:{})};
@@ -143,9 +152,12 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   const execute=async()=>{switch(input.operation){
     case'question-create':case'question-user':case'question-get':case'question-answer':case'question-answer_user':case'question-cancel':case'question-cancel_turn':case'question-origin':case'question-wait':{
       const operation=input.operation.slice('question-'.length) as 'create'|'user'|'get'|'answer'|'answer_user'|'cancel'|'cancel_turn'|'origin'|'wait';
-      const params={actor,...(input.form_lease?{form_lease:input.form_lease}:{}),...(operation==='create'||operation==='user'?{questions:input.questions,request_id:input.request_id,turn_id:input.turn_id,tool_use_id:input.tool_use_id,task_message_id:input.task_message_id}:operation==='origin'?{message_id:input.message_id}:operation==='cancel_turn'?{turn_id:input.turn_id}:operation==='answer'||operation==='answer_user'?{input:input.input}:{request_id:input.request_id})};
-      return operation==='wait'?waitForPartnerQuestion(params,home):request('question.'+operation,params,{mutation:['create','user','answer','answer_user','cancel','cancel_turn'].includes(operation)});
+      const params={actor,...(input.form_lease?{form_lease:input.form_lease}:{}),...(operation==='create'||operation==='user'?{questions:input.questions,request_id:input.request_id,turn_id:input.turn_id,tool_use_id:input.tool_use_id,task_message_id:input.task_message_id,task_message_ids:input.task_message_ids}:operation==='origin'?{message_id:input.message_id,message_ids:input.message_ids}:operation==='cancel_turn'?{turn_id:input.turn_id}:operation==='answer'||operation==='answer_user'?{input:input.input,tool_form:input.tool_form}:{request_id:input.request_id})};
+      return operation==='wait'?waitForPartnerQuestion({...params,stop_on_user_routing:input.stop_on_user_routing},home,input.stop_on_user_routing===true):
+        request('question.'+(operation==='create'&&input.peer_routing?'peer':operation),{...params,...(input.version===1?{version:1,form_supported:input.form_supported,local_only:input.local_only}:{})},
+          {mutation:['create','user','answer','answer_user','cancel','cancel_turn'].includes(operation)});
     }
+    case'question-user_submit':return request('question.user.submit',{actor,request_id:input.request_id,lease:input.lease,action:input.action,content:input.content,annotations:input.annotations,reason:input.reason},{mutation:true});
     case'checkpoint':return request('checkpoint',{actor,input:input.input},{mutation:true}).then(modelCheckpointResult);
     case'recovery':return request('recovery.facts',{actor},{start:false,timeout:2000});
     case'room-status':return request('room.status',{actor});
@@ -165,7 +177,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
       const operation=input.operation.slice('native-user-'.length);
       return request('native-user.'+operation,{actor,source:'mod',credential:input.read_credential,...(operation==='status'?{}:{request_id:input.request_id}),
         ...(['answer','release'].includes(operation)?{lease:input.lease}:{}),...(operation==='release'&&input.reason?{reason:input.reason}:{}),
-        ...(operation==='answer'?{action:input.action,content:input.content}:{})},{mutation:operation!=='status'});
+        ...(operation==='answer'?{action:input.action,content:input.content,annotations:input.annotations}:{})},{mutation:operation!=='status'});
     }
     case'read-messages':{
       const health=registration.endpoint.nativeHealth;
@@ -186,7 +198,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     case'status':return request('status',{actor,model_view:input.model_view===true,...(heartbeat?{heartbeat:true}:{})});
     case'status-human':return{text:formatStatus(await request('status',{actor}))};
     case'observe':return request('observe',{actor,message_id:input.message_id,message_ids:input.message_ids,room_receipt:input.room_receipt,
-      credential:input.read_credential,turn_id:input.turn_id,item_id:input.item_id,receipt_token:input.receipt_token,state:input.state,admission:input.admission});
+      credential:input.read_credential,turn_id:input.turn_id,item_id:input.item_id,receipt_token:input.receipt_token,state:input.state,admission:input.admission},{mutation:true});
     case'state':return request('peer.state',{actor,state:input.state,model:input.model,effort:input.effort});
     case'prompt':{
       const {human_origin,human_turn_id,human_input_at}=input;
@@ -212,7 +224,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     case'ref-expand':return request('ref.expand',{actor,text:input.text});
     case'tip-agent':return request('tip.agent',{actor,text:input.text});
     case'tip-sync':return request('tip.sync',{actor,usage:input.usage,compaction:input.compaction});
-    case'reload-attempt':return request('mod.reload.attempt',{actor,attempt_id:input.attempt_id,target_revision:input.target_revision},{mutation:true});
+    case'reload-attempt':return request('mod.reload.attempt',{actor,attempt_id:input.attempt_id,target_revision:input.target_revision,update:input.update},{mutation:true});
     case'ref-capture':{
       const agents=z.array(z.object({id:z.string(),parentId:z.string().optional()})).parse(input.agents);
       let id=z.string().parse(input.agent_id);const seen=new Set<string>();

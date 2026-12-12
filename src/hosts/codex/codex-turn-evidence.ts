@@ -27,10 +27,26 @@ export interface CodexTurnEvidence {
   roomHooks?:SampledRoomHookFrame[];
   memberRules?:MemberRulesPullProof[];
   reason?:string;
+  completedTargets?:readonly string[];
+  hookSnapshot?:{complete:boolean;covered:readonly string[];historical:readonly string[];tailGap?:HookTailGap};
 }
 
+export interface CodexTerminalTurn {turnId:string;status:'completed'|'failed'|'interrupted'}
+interface HookTailGap {terminal:CodexTerminalTurn;closed:readonly string[]}
+
 export interface CodexRoomHookEvidence {
-  status:CodexTurnEvidence['status'];caughtUp:boolean;roomHooks:SampledRoomHookFrame[];bytesRead:number;reason?:string;
+  status:CodexTurnEvidence['status'];caughtUp:boolean;snapshotComplete:boolean;roomHooks:SampledRoomHookFrame[];
+  covered:readonly string[];historical:readonly string[];bytesRead:number;reason?:string;
+  tailGap?:HookTailGap;
+}
+
+interface HookTurnCoverage {closed:boolean;damaged:boolean;boundary?:number;completion?:number;cleanClose?:number}
+interface HookTurnStart {turnId:string;at:number;offset:number}
+interface FullHookScan {
+  requested:ReadonlyMap<string,string>;turns:Map<string,HookTurnCoverage>;retained:Map<string,number>;candidates:Map<string,number>;
+  overflow:Set<string>;active?:HookTurnStart;
+  tail?:{terminal:CodexTerminalTurn;offset:number;gap:boolean};
+  tailFloor?:number;
 }
 
 interface ActiveTurn extends Omit<CodexCompletedTurn,'completedAt'> {
@@ -46,11 +62,12 @@ interface Cursor {
   idleBoundary:boolean;queuedAgentMetadata:boolean;lastCompletedAt?:number;latestTurnId?:string;
   active?:ActiveTurn;turns:CodexCompletedTurn[];
   latestTurnEnd?:CodexTurnEvidence['latestTurnEnd'];
+  targets?:{requested:ReadonlySet<string>;completed:Set<string>;fallback?:'tail'|'queued'};
   offeredCall?:{id:string;sequence:number};offeredInjection?:Injection;
   hookFrames:Map<string,{frame:RoomHookFrame;offset:number}>;
   sampledHooks:Map<string,{frame:SampledRoomHookFrame;offset:number}>;
   sampledRules:Map<string,{proof:MemberRulesPullProof;offset:number}>;
-  fullHooks?:{requested:ReadonlySet<string>;retained:Map<string,number>;candidates:Map<string,number>;gap?:string};
+  fullHooks?:FullHookScan;
 }
 
 const SCAN_BYTES=8*1024*1024,SCAN_MS=60;
@@ -58,6 +75,7 @@ const HOOK_VARIANTS_PER_TOKEN=8;
 const cursors=new Map<string,Cursor>(),pending=new Map<string,{stat:BigIntStats;work:Promise<CodexTurnEvidence>}>();
 const startEvents=new Set(['task_started','turn_started']);
 const completeEvents=new Set(['task_complete','turn_complete']);
+const ordinaryHookEvents=new Set(['user_message','agent_reasoning','agent_message','token_count','item_started','item_completed']);
 const workItems=new Set(['CommandExecution','FileChange','WebSearch','ImageGeneration','ImageView','CollabAgentToolCall']);
 const workCalls=new Set(['function_call','custom_tool_call','local_shell_call','web_search_call','image_generation_call','computer_call']);
 const systemUserKinds=new Set(['multi_agent.subagent_notification']);
@@ -65,7 +83,10 @@ const systemUserSources=new Set(['agents_md','harness','skills']);
 const id=(value:unknown):value is string=>typeof value==='string'&&value.length>0;
 const sequence=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0;
 const sendTool=(name:string)=>name==='send_message'||name==='mcp__claude__send_message';
-const sampleModel=(p:any)=>p.type==='reasoning'||p.role==='assistant'&&p.type==='message'||workCalls.has(p.type);
+const modelSampleType=(type:string,role?:string)=>type==='reasoning'||type==='message'&&role==='assistant'||workCalls.has(type);
+const sampleModel=(p:any)=>modelSampleType(p.type,p.role);
+const hookEvidenceType=(type:unknown,role?:string)=>typeof type!=='string'||modelSampleType(type,role)||
+  type==='tool_search_call'||type==='message'&&(role==='developer'||role===undefined);
 
 function clearHookCandidates(cursor:Cursor):void{
   cursor.hookFrames.clear();
@@ -77,31 +98,21 @@ function changeHookCount(counts:Map<string,number>,token:string,delta:number):vo
   if(count)counts.set(token,count);else counts.delete(token);
 }
 
-function resetEvidence(cursor:Cursor):void{
-  if(cursor.fullHooks){
-    cursor.fullHooks.gap??='原生钩子历史包含损坏记录或无法核验的轮次边界';
-    cursor.fullHooks.retained.clear();
-  }
+function resetEvidence(cursor:Cursor,invalidatedTurns?:readonly string[]):void{
   cursor.idleBoundary=false;
   cursor.queuedAgentMetadata=false;
   cursor.active=cursor.offeredCall=cursor.offeredInjection=undefined;
   cursor.latestTurnId=cursor.lastCompletedAt=undefined;
   cursor.latestTurnEnd=undefined;
   cursor.turns=[];
+  if(invalidatedTurns)for(const turnId of invalidatedTurns)cursor.targets?.completed.delete(turnId);
+  else cursor.targets?.completed.clear();
   clearHookCandidates(cursor);
   cursor.sampledHooks.clear();
   cursor.sampledRules.clear();
 }
 
-function missHookHistory(cursor:Cursor,full:NonNullable<Cursor['fullHooks']>):void{
-  full.gap??='原生钩子历史包含损坏记录或无法核验的轮次边界';
-  clearHookCandidates(cursor);
-}
-
-function abortHookTurn(cursor:Cursor,turnId:unknown,at:number,full:NonNullable<Cursor['fullHooks']>):void{
-  if(!id(turnId)||cursor.active?.turnId!==turnId||at<cursor.active.startedAt)return resetEvidence(cursor);
-  cursor.active=undefined;
-  clearHookCandidates(cursor);
+function forgetSampledHookTurn(cursor:Cursor,full:FullHookScan,turnId:string):void{
   for(const [key,{frame}] of cursor.sampledHooks){
     if(frame.turnId!==turnId)continue;
     cursor.sampledHooks.delete(key);
@@ -109,12 +120,111 @@ function abortHookTurn(cursor:Cursor,turnId:unknown,at:number,full:NonNullable<C
   }
 }
 
+function damageHookTurn(cursor:Cursor,full:FullHookScan,turnId:string):void{
+  const target=full.turns.get(turnId);
+  if(!target)return;
+  target.damaged=true;
+  target.completion=target.cleanClose=undefined;
+  if(full.tail?.terminal.turnId===turnId)full.tail=undefined;
+  forgetSampledHookTurn(cursor,full,turnId);
+  if(full.active?.turnId===turnId)clearHookCandidates(cursor);
+}
+
+function lateHookTurn(cursor:Cursor,full:FullHookScan,turnId:string,offset:number):void{
+  const target=full.turns.get(turnId);
+  if(target?.boundary===undefined)return;
+  damageHookTurn(cursor,full,turnId);
+  target.boundary=offset;
+}
+
+function revokeTailActivity(full:FullHookScan,turnId:unknown,offset:number):void{
+  if(id(turnId)){
+    if(full.active?.turnId===turnId)return;
+    const turn=full.turns.get(turnId);
+    if(turn?.closed){
+      turn.cleanClose=undefined;
+      if(full.tail?.terminal.turnId===turnId)full.tail=undefined;
+      return;
+    }
+  }else if(full.active)return;
+
+  full.tail=undefined;
+  full.tailFloor=offset;
+}
+
+function scopeHookEvent(cursor:Cursor,full:FullHookScan,event:unknown,thread:unknown,turn:unknown,sessionId:string,offset:number){
+  const threadId=id(thread)&&thread.trim()===thread?thread:undefined;
+  if(threadId&&threadId!==sessionId)return 'skip';
+  if(typeof event==='string'&&ordinaryHookEvents.has(event)){
+    if(event!=='token_count')revokeTailActivity(full,id(turn)&&turn.trim()===turn?turn:undefined,offset);
+    return 'ordinary';
+  }
+  if(thread!==undefined&&!threadId){
+    full.tail=undefined;
+    gapInHookHistory(cursor,full);
+    return 'skip';
+  }
+  return 'other';
+}
+
+function gapInHookHistory(cursor:Cursor,full:FullHookScan):void{
+
+  if(full.tail)full.tail.gap=true;
+  for(const target of full.turns.values())if(target.boundary!==undefined){
+    target.damaged=true;
+    target.completion=undefined;
+  }
+  full.retained.clear();
+  full.active=undefined;
+  resetEvidence(cursor);
+}
+
+function hookTurnBoundary(cursor:Cursor,full:FullHookScan,p:any,at:number,offset:number):void{
+  const {type,turn_id:turnId}=p;
+  full.tail=undefined;
+  if(!id(turnId))return gapInHookHistory(cursor,full);
+  let target=full.turns.get(turnId);
+  if(!target)full.turns.set(turnId,target={closed:false,damaged:false});
+  const prior=full.active;
+  if(target.closed||target.boundary!==undefined&&startEvents.has(type))damageHookTurn(cursor,full,turnId);
+  target.boundary=offset;
+  if(!Number.isFinite(at))return gapInHookHistory(cursor,full);
+  if(startEvents.has(type)){
+    if(prior)damageHookTurn(cursor,full,prior.turnId);
+
+    full.active={turnId,at,offset};
+    return;
+  }
+  if(prior?.turnId!==turnId||at<prior.at){
+    if(prior)damageHookTurn(cursor,full,prior.turnId);
+    damageHookTurn(cursor,full,turnId);
+    full.active=undefined;
+    clearHookCandidates(cursor);
+    return;
+  }
+  target.closed=true;
+  if(type==='turn_aborted')forgetSampledHookTurn(cursor,full,turnId);
+  else if(!target.damaged&&p.error==null&&(p.status==null||p.status==='completed'))target.completion=prior.offset;
+  let status:CodexTerminalTurn['status']|undefined;
+  if(type==='turn_aborted'){
+    if(p.status==null||p.status==='interrupted')status='interrupted';
+  }else if(p.status==='failed'||p.status==='interrupted')status=p.status;
+  else if(p.status==null)status=p.error==null?'completed':'failed';
+  else if(p.status==='completed'&&p.error==null)status='completed';
+  if(!target.damaged&&status){
+    target.cleanClose=offset;
+    full.tail={terminal:{turnId,status},offset,gap:false};
+  }
+  full.active=undefined;
+  clearHookCandidates(cursor);
+}
+
 function start(cursor:Cursor,p:any,at:number):void{
   if(!id(p.turn_id))return resetEvidence(cursor);
   const earlier=cursor.active;
-  if(earlier||cursor.turns.some(turn=>turn.turnId===p.turn_id)){
+  if(earlier||cursor.targets?.completed.has(p.turn_id)||cursor.turns.some(turn=>turn.turnId===p.turn_id)){
 
-    resetEvidence(cursor);cursor.latestTurnId=p.turn_id;return;
+    resetEvidence(cursor,[p.turn_id,...(earlier?[earlier.turnId]:[])]);cursor.latestTurnId=p.turn_id;return;
   }
   const attribution=p.turn_attribution?.turn_id===p.turn_id?p.turn_attribution:undefined;
   clearHookCandidates(cursor);
@@ -131,10 +241,13 @@ function start(cursor:Cursor,p:any,at:number):void{
 function complete(cursor:Cursor,p:any,at:number):void{
   const turn=cursor.active;
   if(!id(p.turn_id))return resetEvidence(cursor);
-  if(turn&&turn.turnId!==p.turn_id)return resetEvidence(cursor);
-  if(cursor.fullHooks&&(!turn||at<turn.startedAt))return resetEvidence(cursor);
+  if(turn&&turn.turnId!==p.turn_id)return resetEvidence(cursor,[turn.turnId,p.turn_id]);
   cursor.latestTurnId=p.turn_id;
   const failed=p.error!=null||p.status!=null&&p.status!=='completed';
+  if(cursor.targets?.requested.has(p.turn_id)){
+    if(!failed&&(!turn||at>=turn.startedAt))cursor.targets.completed.add(p.turn_id);
+    else cursor.targets.completed.delete(p.turn_id);
+  }
   cursor.latestTurnEnd=!turn||at>=turn.startedAt?{turnId:p.turn_id,state:failed?'failed':'completed',completedAt:at}:undefined;
   cursor.active=undefined;
   clearHookCandidates(cursor);
@@ -223,7 +336,7 @@ function childContext(p:any):string[]|undefined{
 function roomHookEvidence(cursor:Cursor,p:any,m:any,offset:number):void{
   const native=p.internal_chat_message_metadata_passthrough,turnId=native?.turn_id,full=cursor.fullHooks;
   if(!id(turnId)||!sequence(m?.history_sequence)||m.client_authored===true||
-    (full||cursor.latestTurnId!==undefined)&&cursor.active?.turnId!==turnId)return;
+    (full?full.active?.turnId!==turnId:cursor.latestTurnId!==undefined&&cursor.active?.turnId!==turnId))return;
   const sampled=m.sampled_through_sequence;
   if((sampleModel(p)||p.type==='tool_search_call')&&sequence(sampled)&&sampled<m.history_sequence){
 
@@ -243,12 +356,12 @@ function roomHookEvidence(cursor:Cursor,p:any,m:any,offset:number):void{
     const carrier=source?.type==='tool'?'mcp':source?.type==='harness'&&source.hook===true?'command':undefined;
     if(!carrier||native?.content_item_kinds?.[index]!=='hooks.additional_context'||part?.type!=='input_text'||typeof part.text!=='string')continue;
     for(const frame of codexRoomHookIdentities(part.text)){
-      if(full&&!full.requested.has(frame.token.id))continue;
+      if(full&&(full.requested.get(frame.token.id)!==turnId||full.turns.get(turnId)?.damaged))continue;
       const key=JSON.stringify([turnId,frame.token.id,frame.fingerprint,carrier]);
       if(cursor.hookFrames.has(key)||cursor.sampledHooks.has(key))continue;
       if(full){
         const variants=(full.retained.get(frame.token.id)??0)+(full.candidates.get(frame.token.id)??0);
-        if(variants>=HOOK_VARIANTS_PER_TOKEN){full.gap??='原生钩子历史的回执变体超出保留范围';continue;}
+        if(variants>=HOOK_VARIANTS_PER_TOKEN){full.overflow.add(frame.token.id);continue;}
         changeHookCount(full.candidates,frame.token.id,1);
       }
       cursor.hookFrames.set(key,{frame:{...frame,turnId,itemId:p.id,carrier,historySequence:m.history_sequence},offset});
@@ -278,10 +391,6 @@ function pulledRulesEvidence(cursor:Cursor,turn:ActiveTurn,p:any,m:any,offset:nu
 
 function response(cursor:Cursor,p:any,m:any,at:number,queued:boolean,offset:number):void{
   if(m?.compaction_output)return;
-  if(cursor.fullHooks){
-    if(cursor.active&&at>=cursor.active.startedAt)roomHookEvidence(cursor,p,m,offset);
-    return;
-  }
   roomHookEvidence(cursor,p,m,offset);
   const turn=cursor.active;
   if(!turn)return evidenceOfInjection(cursor,p,m,at);
@@ -314,11 +423,17 @@ function response(cursor:Cursor,p:any,m:any,at:number,queued:boolean,offset:numb
 }
 
 function accept(cursor:Cursor,frame:Extract<RolloutFrame,{kind:'line'}>,sessionId:string):void{
-  const row=parseCodexRolloutRecord(frame.bytes);
+  let row:ReturnType<typeof parseCodexRolloutRecord>;
+  try{row=parseCodexRolloutRecord(frame.bytes);}
+  catch(error){
+    if(cursor.fullHooks&&(error as {code?:string}).code==='history_invalid_utf8')return gapInHookHistory(cursor,cursor.fullHooks);
+    throw error;
+  }
   if(row===undefined)return;
+  if(cursor.fullHooks)return acceptHookHistory(cursor,cursor.fullHooks,row,frame.start,sessionId);
   if(row===null)return resetEvidence(cursor);
   const p=row?.payload,queued=cursor.queuedAgentMetadata;
-  if(!cursor.fullHooks)cursor.queuedAgentMetadata=codexQueuedAgentMetadata(row);
+  cursor.queuedAgentMetadata=codexQueuedAgentMetadata(row);
   if(row?.type==='compacted'){
     cursor.offeredCall=cursor.offeredInjection=undefined;
     clearHookCandidates(cursor);
@@ -329,40 +444,94 @@ function accept(cursor:Cursor,frame:Extract<RolloutFrame,{kind:'line'}>,sessionI
     cursor.sampledRules.clear();
     return;
   }
-  if(cursor.fullHooks&&row.type==='event_msg'&&typeof p?.type!=='string')return resetEvidence(cursor);
-  if(cursor.fullHooks&&row.type==='response_item'&&typeof p?.type!=='string')return missHookHistory(cursor,cursor.fullHooks);
   if(!p||typeof p.type!=='string')return;
   const at=typeof row.timestamp==='string'?Date.parse(row.timestamp):NaN;
   if(row.type==='event_msg'){
-    if(p.type==='turn_aborted'&&cursor.fullHooks&&Number.isFinite(at))return abortHookTurn(cursor,p.turn_id,at,cursor.fullHooks);
-    if(p.type==='thread_rolled_back'||p.type==='turn_aborted')return resetEvidence(cursor);
+    if(cursor.targets&&p.thread_id!==undefined&&p.thread_id!==sessionId)return;
+
+    if(p.type==='turn_aborted'&&id(p.turn_id)&&Number.isFinite(at))return resetEvidence(cursor,[p.turn_id]);
+
+    if(p.type==='thread_rolled_back')return resetEvidence(cursor,
+      Number.isFinite(at)&&Number.isSafeInteger(p.num_turns)&&p.num_turns>=0?[]:undefined);
+    if(p.type==='turn_aborted')return resetEvidence(cursor);
     if(startEvents.has(p.type))return Number.isFinite(at)?start(cursor,p,at):resetEvidence(cursor);
     if(completeEvents.has(p.type))return Number.isFinite(at)?complete(cursor,p,at):resetEvidence(cursor);
-    if(cursor.fullHooks)return;
     if(p.type==='user_message'&&cursor.active){recordInput(cursor.active,p);return;}
     if(p.type==='item_completed'){
       if(p.item?.type==='UserMessage'&&(!id(p.thread_id)||!id(p.turn_id)||!Number.isFinite(at)))return resetEvidence(cursor);
       if(Number.isFinite(at))itemCompleted(cursor.active,p,at,sessionId);
     }
   }else if(row.type==='response_item'){
-    if(cursor.fullHooks&&!Number.isFinite(at))return missHookHistory(cursor,cursor.fullHooks);
     if(p.role==='user'&&!Number.isFinite(at))return resetEvidence(cursor);
     if(Number.isFinite(at))response(cursor,p,row.metadata,at,queued,frame.start);
   }
 }
 
-function oversized(cursor:Cursor,frame:Extract<RolloutFrame,{kind:'oversize'}>):void{
+function acceptHookRecordType(cursor:Cursor,full:FullHookScan,type:unknown,event:unknown,fullEvent?:()=>void):boolean{
+  if(type==='response_item')return true;
+  if(type==='compacted'){
+    full.tail=undefined;
+    clearHookCandidates(cursor);
+  }
+  else if(type==='event_msg'){
+    if(event==='thread_rolled_back'){
+      full.tail=undefined;
+      for(const turn of full.turns.values())turn.cleanClose=undefined;
+      gapInHookHistory(cursor,full);
+    }else if(typeof event!=='string')gapInHookHistory(cursor,full);
+    else if(startEvents.has(event)||completeEvents.has(event)||event==='turn_aborted'){
+      if(fullEvent)fullEvent();
+      else{full.tail=undefined;gapInHookHistory(cursor,full);}
+    }else if(!ordinaryHookEvents.has(event)){
+
+      if(event!=='thread_settings_applied')full.tail=undefined;
+      if(!fullEvent)gapInHookHistory(cursor,full);
+    }
+  }else{
+    full.tail=undefined;
+    if(!fullEvent)gapInHookHistory(cursor,full);
+  }
+  return false;
+}
+
+function acceptHookHistory(cursor:Cursor,full:FullHookScan,row:Record<string,any>|null,offset:number,sessionId:string):void{
+  if(!row)return gapInHookHistory(cursor,full);
+  const p=row.payload,at=typeof row.timestamp==='string'?Date.parse(row.timestamp):NaN;
+  if(row.type==='event_msg'&&scopeHookEvent(cursor,full,p?.type,p?.thread_id,p?.turn_id,sessionId,offset)==='skip')return;
+  if(!acceptHookRecordType(cursor,full,row.type,p?.type,()=>hookTurnBoundary(cursor,full,p,at,offset))||row.metadata?.compaction_output)return;
+  const active=full.active,turnId=p?.internal_chat_message_metadata_passthrough?.turn_id;
+  if(row.metadata?.client_authored!==true&&hookEvidenceType(p?.type,p?.role))revokeTailActivity(full,turnId,offset);
+  if(id(turnId)&&turnId!==active?.turnId&&!row.metadata?.client_authored&&hookEvidenceType(p?.type,p?.role)){
+
+    lateHookTurn(cursor,full,turnId,offset);
+    return;
+  }
+  if(typeof p?.type!=='string'||!Number.isFinite(at)){
+    if(active)damageHookTurn(cursor,full,active.turnId);
+    return;
+  }
+  if(active&&at>=active.at)roomHookEvidence(cursor,p,row.metadata,offset);
+}
+
+function oversized(cursor:Cursor,frame:Extract<RolloutFrame,{kind:'oversize'}>,sessionId:string):void{
+  const full=cursor.fullHooks;
+  if(full){
+    const projection=frame.projection;
+    if(!projection?.type)return gapInHookHistory(cursor,full);
+    const {type,payloadType,role,turnId,clientAuthored,compactionOutput,eventThreadId,eventTurnId}=projection;
+    if(type==='event_msg'&&scopeHookEvent(cursor,full,payloadType,eventThreadId,eventTurnId,sessionId,frame.start)!=='other')return;
+    if(!acceptHookRecordType(cursor,full,type,payloadType)||compactionOutput||clientAuthored||!hookEvidenceType(payloadType,role))return;
+    revokeTailActivity(full,turnId,frame.start);
+    if(turnId&&turnId!==full.active?.turnId)lateHookTurn(cursor,full,turnId,frame.start);
+    else if(full.active)damageHookTurn(cursor,full,full.active.turnId);
+    return;
+  }
   if(frame.nul)return resetEvidence(cursor);
   const {type,payload}=rolloutRecordPrefix(frame.head);
 
   if(type==='response_item'&&(payload.type==='function_call_output'||payload.type==='custom_tool_call_output')
     &&(cursor.active||!cursor.offeredCall||payload.call_id!==undefined&&payload.call_id!==cursor.offeredCall.id)){
     cursor.queuedAgentMetadata=false;
-  }else if(cursor.fullHooks&&type==='event_msg'&&(payload.type==='agent_reasoning'||payload.type==='agent_message')){
-
-    return;
-  }else if(cursor.fullHooks&&type==='response_item'){
-    missHookHistory(cursor,cursor.fullHooks);
   }else resetEvidence(cursor);
 }
 
@@ -374,52 +543,59 @@ export async function readCodexTurnEvidence(file:unknown,sessionId:string,maxByt
 }
 
 
-export async function readCodexRoomHookEvidence(file:unknown,sessionId:string,requestedTokenIds:ReadonlySet<string>,current?:()=>boolean):Promise<CodexRoomHookEvidence>{
-  if(current?.()===false)return{status:'unavailable',caughtUp:false,roomHooks:[],bytesRead:0};
-  const evidence=await readEvidence(file,sessionId,SCAN_BYTES,[...requestedTokenIds].sort());
-  if(current?.()===false)return{status:'unavailable',caughtUp:false,roomHooks:[],bytesRead:evidence.bytesRead};
-  const {status,caughtUp,roomHooks=[],bytesRead,reason}=evidence;
-  return{status,caughtUp,roomHooks,bytesRead,...(reason?{reason}:{})};
+export async function readCodexRoomHookEvidence(file:unknown,sessionId:string,requested:ReadonlyMap<string,string>,current?:()=>boolean):Promise<CodexRoomHookEvidence>{
+  const unavailable=(bytesRead:number):CodexRoomHookEvidence=>({status:'unavailable',caughtUp:false,snapshotComplete:false,roomHooks:[],covered:[],historical:[],bytesRead});
+  if(current?.()===false)return unavailable(0);
+  const evidence=await readEvidence(file,sessionId,SCAN_BYTES,[...requested].sort(([left],[right])=>left.localeCompare(right)));
+  if(current?.()===false)return unavailable(evidence.bytesRead);
+  const {status,caughtUp,roomHooks=[],bytesRead,reason,hookSnapshot}=evidence;
+  return{status,caughtUp,snapshotComplete:hookSnapshot?.complete===true,roomHooks,covered:hookSnapshot?.covered??[],
+    historical:hookSnapshot?.historical??[],bytesRead,...(reason?{reason}:{}),...(hookSnapshot?.tailGap?{tailGap:hookSnapshot.tailGap}:{})};
 }
 
-async function readEvidence(file:unknown,sessionId:string,maxBytes:number,requested?:readonly string[]):Promise<CodexTurnEvidence>{
+async function readEvidence(file:unknown,sessionId:string,maxBytes:number,requested?:readonly [string,string][],targets?:readonly string[]):Promise<CodexTurnEvidence>{
   if(!id(file)||!id(sessionId))return empty('unavailable');
   const fd=await open(file,'r').catch(()=>undefined);if(!fd)return empty('unavailable');
   const stat=await fd.stat({bigint:true}).catch(()=>undefined);
   if(!stat){await fd.close();return empty('unavailable');}
-  const key=JSON.stringify(requested?[file,sessionId,requested]:[file,sessionId]),running=pending.get(key);
+  const key=JSON.stringify(targets?[file,sessionId,'turns',targets]:requested?[file,sessionId,requested]:[file,sessionId]),running=pending.get(key);
   if(running){
     await fd.close();
     if(sameRolloutVersion(running.stat,stat))return running.work;
     await running.work;
-    return readEvidence(file,sessionId,maxBytes,requested);
+    return readEvidence(file,sessionId,maxBytes,requested,targets);
   }
-  const work=read(file,sessionId,key,fd,stat,maxBytes,requested).finally(()=>pending.delete(key));pending.set(key,{stat,work});return work;
+  const work=read(file,sessionId,key,fd,stat,maxBytes,requested,targets).finally(()=>pending.delete(key));pending.set(key,{stat,work});return work;
 }
 
 
-export async function catchUpCodexTurnEvidence(file:unknown,sessionId:string,current?:()=>boolean):Promise<CodexTurnEvidence>{
-  let result=await readCodexTurnEvidence(file,sessionId),bytes=result.bytesRead;
+export async function catchUpCodexTurnEvidence(file:unknown,sessionId:string,current?:()=>boolean,targets?:readonly string[]):Promise<CodexTurnEvidence>{
+  const requested=targets?.length?[...new Set(targets)].sort():undefined;
+  const read=(maxBytes:number)=>readEvidence(file,sessionId,maxBytes,undefined,requested);
+  let result=await read(SCAN_BYTES),bytes=result.bytesRead;
   while(result.status==='supported'&&!result.caughtUp&&result.bytesRead&&bytes<SCAN_BYTES&&current?.()!==false){
     await yieldToIo();if(current?.()===false)break;
-    result=await readCodexTurnEvidence(file,sessionId,SCAN_BYTES-bytes);bytes+=result.bytesRead;
+    result=await read(SCAN_BYTES-bytes);bytes+=result.bytesRead;
   }
   return{...result,bytesRead:bytes};
 }
 
-async function read(file:string,sessionId:string,key:string,fd:FileHandle,stat:BigIntStats,maxBytes:number,requested?:readonly string[]):Promise<CodexTurnEvidence>{
+async function read(file:string,sessionId:string,key:string,fd:FileHandle,stat:BigIntStats,maxBytes:number,requested?:readonly [string,string][],targets?:readonly string[]):Promise<CodexTurnEvidence>{
   try{
     const size=Number(stat.size),read=rolloutReads(fd);let cursor=cursors.get(key);
     if(!stat.isFile()||!Number.isSafeInteger(size))return empty('unavailable');
     if(cursor&&!sameRolloutVersion(cursor.stat,stat)&&(!sameRollout(cursor.stat,stat)||stat.size<=cursor.stat.size||!cursor.seam||!await matchesRolloutSeam(read,cursor.seam))){
       cursors.delete(key);cursor=undefined;
     }
-    if(!cursor){
+    const fromHeader=cursor?.targets?.fallback==='queued';
+    if(!cursor||fromHeader){
       const header=await rolloutHeader(read,size,sessionId);if(!header)return empty('unsupported');
-      const offset=requested?header.end:Math.max(header.end,size-SCAN_BYTES),skip=offset>header.end&&(await read(offset-1,1))[0]!==10;
-      cursor={stat,frames:new RolloutFrames(offset,undefined,skip),idleBoundary:offset===header.end,queuedAgentMetadata:false,turns:[],
+      const offset=requested||fromHeader?header.end:Math.max(header.end,size-SCAN_BYTES),skip=offset>header.end&&(await read(offset-1,1))[0]!==10;
+      cursor={stat,frames:new RolloutFrames(offset,undefined,skip,!!requested),idleBoundary:offset===header.end,queuedAgentMetadata:false,turns:[],
         hookFrames:new Map(),sampledHooks:new Map(),sampledRules:new Map(),
-        ...(requested?{fullHooks:{requested:new Set(requested),retained:new Map(),candidates:new Map()}}:{})};
+        ...(targets?{targets:{requested:new Set(targets),completed:new Set<string>(),...(offset>header.end?{fallback:'tail' as const}:{})}}:{}),
+        ...(requested?{fullHooks:{requested:new Map(requested),turns:new Map(requested.map(([,turnId])=>[turnId,{closed:false,damaged:false}])),
+          retained:new Map(),candidates:new Map(),overflow:new Set()}}:{})};
     }
     cursors.delete(key);cursors.set(key,cursor);
     if(cursors.size>16)cursors.delete(cursors.keys().next().value!);
@@ -429,22 +605,39 @@ async function read(file:string,sessionId:string,key:string,fd:FileHandle,stat:B
       snapshotSeam??=await readRolloutSeam(read,limit);
       bytesRead=await scanRollout(read,frames,limit,frame=>{
         if(frame.kind==='line')accept(active,frame,sessionId);
-        else if(frame.kind==='oversize')oversized(active,frame);
+        else if(frame.kind==='oversize')oversized(active,frame,sessionId);
       },performance.now()+SCAN_MS);
       cursor.seam=frames.offset===snapshotSeam.end?snapshotSeam:await readRolloutSeam(read,frames.offset);
     }
     cursor.seam??=await readRolloutSeam(read,frames.offset);
     const current=snapshotSeam?await settleRollout(file,stat,read,snapshotSeam):currentRollout(file,stat,true);
     cursor.stat=stat;
-    const reason=cursor.fullHooks?.gap;
-    const caughtUp=!reason&&frames.offset===size&&!frames.partial&&current.size===stat.size;
+    const complete=frames.offset===size&&!frames.partial&&current.size===stat.size;
+    const full=cursor.fullHooks,covered:string[]=[],historical:string[]=[],closedBeforeGap:string[]=[];
+    const tail=full?.tail?.gap?full.tail:undefined;
+    if(complete&&full){
+      let later=-1;
+      for(const turn of full.turns.values())if(turn.completion!==undefined)later=Math.max(later,turn.completion);
+      for(const [token,turnId] of full.requested){
+        const state=full.turns.get(turnId)!;
+        if(state.closed&&!state.damaged&&!full.overflow.has(token))covered.push(token);
+        if(state.boundary!==undefined&&later>state.boundary)historical.push(token);
+        if(tail&&state.cleanClose!==undefined&&state.cleanClose>(full.tailFloor??-1)&&state.cleanClose<=tail.offset)closedBeforeGap.push(token);
+      }
+    }
+    const caughtUp=complete&&(!full||covered.length===full.requested.size);
+    const reason=complete&&full&&!caughtUp?(full.overflow.size?'原生钩子历史的回执变体超出保留范围':'原生钩子历史包含损坏记录或无法核验的轮次边界'):undefined;
+    if(caughtUp&&cursor.targets?.fallback==='tail'&&cursor.targets.completed.size<cursor.targets.requested.size)
+      cursor.targets.fallback='queued';
     if(!cursor.fullHooks)for(const map of [cursor.hookFrames,cursor.sampledHooks])
       for(const [key,{offset}] of map)if(offset<frames.offset-SCAN_BYTES)map.delete(key);
     for(const [key,{offset}] of cursor.sampledRules)if(offset<frames.offset-SCAN_BYTES)cursor.sampledRules.delete(key);
     const roomHooks=[...cursor.sampledHooks.values()].map(value=>value.frame);
     const memberRules=[...cursor.sampledRules.values()].map(value=>value.proof);
     return{status:'supported',caughtUp,latestTurnId:cursor.latestTurnId,latestTurnEnd:cursor.latestTurnEnd,openTurnId:cursor.active?.turnId,
-      turns:[...cursor.turns],bytesRead,...(roomHooks.length?{roomHooks}:{}),...(memberRules.length?{memberRules}:{}),...(reason?{reason}:{})};
+      turns:[...cursor.turns],bytesRead,...(cursor.targets?{completedTargets:[...cursor.targets.completed]}:{}),
+      ...(full?{hookSnapshot:{complete,covered,historical,...(tail&&closedBeforeGap.length?{tailGap:{terminal:tail.terminal,closed:closedBeforeGap}}:{})}}:{}),
+      ...(roomHooks.length?{roomHooks}:{}),...(memberRules.length?{memberRules}:{}),...(reason?{reason}:{})};
   }catch{cursors.delete(key);return empty('unavailable');}
   finally{if(fd.fd!==-1)await fd.close();}
 }

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, openSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
-import {atomicJson,readJson} from '../../shared/files.js';
+import {atomicJson,readJson,sameDirectory} from '../../shared/files.js';
 import {readJsonAfterWrite} from '../../shared/file-observation.js';
 import {bridgeHome} from '../../shared/local-paths.js';
 import {delay} from '../../shared/time.js';
@@ -12,16 +12,16 @@ import {ensureHome} from '../../ipc/home.js';
 import {loadConfig} from '../../config/load.js';
 import { connectBroker, listenWorkerSocket } from '../../ipc/ipc.js';
 import { installedEntry, registerRuntimeProcess } from '../../install/runtime-install.js';
-import { neutralEnvironment } from '../../process/environment.js';
+import { configHomeFor, neutralEnvironment } from '../../process/environment.js';
 import {prepareOwnedLaunch,recordHostLaunch,spawnSelectedHost} from '../host-launch.js';
-import { selectSessionLaunch,sessionEvidenceFile } from '../session-launch.js';
+import { selectSessionLaunch } from '../session-launch.js';
 import { liveProcess, matchesProcess, nativeDescendant, processIdentity, type ProcessIdentity } from '../../process/process.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
 import {type BridgeConfig,type Peer,type RegisterInput} from '../../types.js';
 import { ClaudeStreamHealth } from './claude-stream.js';
-import { claudeTranscriptQuota } from './claude-quota-evidence.js';
 import type { TurnHealth } from '../../broker/health/turn-health.js';
 import {currentLinuxBootId,isCurrentLinuxBoot,ownedProcesses,ownedRecordMatchesGeneration,predatesLinuxBoot,recordOwnedProcess,registerCurrentProcess,releaseOwnedProcess,rememberOwnedChild,type OwnedProcessRecord} from '../../process/owned-processes.js';
+import {forgetNativeOwnership,isNativeResumeObservation,nativeOwnership} from '../../process/owned-native.js';
 import { ownedProcessState, stopOwnedProcess } from '../../process/process-stop.js';
 import { disabledMember } from '../../broker/member-control.js';
 import { markOwnedCreationAbsent, ownedClaudeArgs, claudeInboxLaunchArgs } from '../owned-launch-policy.js';
@@ -40,13 +40,36 @@ export interface ClaudeChildRecord {
   worker?:ProcessIdentity;wrapper?:ProcessIdentity;native?:ProcessIdentity;
   foreground?:Pick<ProcessIdentity,'pid'|'startedAt'>;
   configHome?:string;executable?:string;profileId?:string;registration?:RegisterInput;health?:TurnHealth;human?:{kind:'approval'|'question';tool:string};
-  handoffId?:string;error?:string;updatedAt:number;
+  handoffId?:string;error?:string;errorCode?:'original_home_changed';updatedAt:number;
 
   outputDropped?:{count:number;at:number};
   launchSourcePermission?:PermissionClass;
   modelProfile?:ModelProfile;
   idleStop?:true;
   launchId?:string;bootId?:string;
+}
+type ChildProcessGeneration=Pick<ProcessIdentity,'pid'|'startedAt'>;
+export interface ClaudeChildStopGeneration {
+  readonly peerId:string;readonly sessionId:string;readonly configHome:string;readonly address:string;
+  readonly launchId:string;readonly bootId?:string;
+  readonly worker:Readonly<ChildProcessGeneration>;readonly native:Readonly<ChildProcessGeneration>;
+  readonly wrapper?:Readonly<ChildProcessGeneration>;
+}
+export function assertClaudeChildStopGeneration(record:ClaudeChildRecord|undefined,expected:ClaudeChildStopGeneration):void{
+  const same=(a?:ChildProcessGeneration,b?:ChildProcessGeneration)=>a?.pid===b?.pid&&a?.startedAt===b?.startedAt;
+  if(!record||record.peerId!==expected.peerId||record.sessionId!==expected.sessionId||record.address!==expected.address||
+    record.launchId!==expected.launchId||record.bootId!==expected.bootId||!record.configHome||!sameDirectory(record.configHome,expected.configHome)||
+    !same(record.worker,expected.worker)||!same(record.native,expected.native)||!same(record.wrapper,expected.wrapper)||
+    record.foreground||record.phase==='handoff'||record.phase==='user')
+    throw new BridgeError('process_record_changed','托管 Claude 的停止归属已经变化，已保留当前进程。');
+}
+export function assertClaudeChildRelease(home:string,expected:ClaudeChildRecord):void{
+  const current=claudeChild(home,expected.peerId);
+  const generation=(record:ClaudeChildRecord)=>[record.peerId,record.sessionId,record.configHome,record.address,
+    record.launchId,record.bootId,...[record.native,record.worker,record.wrapper].map(identity=>identity&&[identity.pid,identity.startedAt])];
+  if(!current||current.foreground||['handoff','user'].includes(current.phase)||current.handoffId!==expected.handoffId||
+    JSON.stringify(generation(current))!==JSON.stringify(generation(expected)))
+    throw new BridgeError('process_record_changed','托管 Claude 的停止归属已经变化，已保留当前进程。');
 }
 export type ClaudeChildLaunchCause='foreground-handback';
 export function claudeChildLaunchCause(record?:ClaudeChildRecord):ClaudeChildLaunchCause|undefined{
@@ -67,6 +90,7 @@ export function claudeChild(home:string,id:string):ClaudeChildRecord|undefined{
   return readChildRecord(home,claudeChildFile(home,id),id);
 }
 const unverifiedChildRecord=()=>new BridgeError('claude_child_unverified','托管 Claude 的运行记录无法核验，原有进程和记录已保留，未另起后台。');
+const childLaunchFailure=(record:ClaudeChildRecord)=>new BridgeError(record.errorCode??'claude_child_failed',record.error??'托管 Claude 启动失败。');
 function readChildRecord(home:string,file:string,peerId?:string):ClaudeChildRecord|undefined{
   let value:ClaudeChildRecord;
   try{value=readJson<ClaudeChildRecord>(file);}
@@ -151,19 +175,22 @@ export function recordClaudeForeground(home:string,id:string,pid:number,startedA
   const record=claudeChild(home,id);if(record?.phase!=='user'||record.foreground?.pid===pid&&record.foreground.startedAt===startedAt)return;
   atomicJson(claudeChildFile(home,id),{...record,bootId:predatesLinuxBoot(record.bootId)?currentLinuxBootId():record.bootId,foreground:{pid,startedAt},updatedAt:Date.now()});
 }
-export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Peer,beforeLaunch?:(cause?:ClaudeChildLaunchCause)=>void|Promise<void>,sourcePermission?:PermissionClass,beforeCreate?:()=>void|Promise<void>,profile?:ModelProfile):Promise<ClaudeChildRecord>{
+export interface ClaudeChildLaunchAffinity {configHome?:string;executable?:string;profileId?:string;modelProfile?:ModelProfile}
+export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Peer,beforeLaunch?:(cause?:ClaudeChildLaunchCause,workerLaunchId?:string)=>void|Promise<void>,sourcePermission?:PermissionClass,beforeCreate?:()=>void|Promise<void>,affinity?:ClaudeChildLaunchAffinity):Promise<ClaudeChildRecord>{
   const requireEnabled=()=>{if(disabledMember(home,{host:'claude',memberId:peer.id}))throw new BridgeError('member_disabled','此成员的 nxbridge 已关闭，未启动或恢复后台。');};requireEnabled();
   if(process.platform!=='linux')throw new BridgeError('claude_child_unsupported','此平台尚不支持托管 Claude 子进程。');
   await ensureHome(home);let previous=claudeChild(home,peer.id);
   if(previous?.phase==='starting'&&!previous.worker)previous=await reconcileStartingChild(home,previous);
   const previousGeneration=childGeneration(previous);
   if(previous&&peer.sessionId&&previous.sessionId!==peer.sessionId)throw new BridgeError('session_changed','托管 Claude 记录与当前配对会话不符。');
+  if(previous?.configHome&&affinity?.configHome&&!sameDirectory(previous.configHome,affinity.configHome))
+    throw new BridgeError('original_home_changed','托管 Claude 记录所在目录与原会话不同，已保留原会话。');
   if(previous&&['handoff','user'].includes(previous.phase))throw new BridgeError('claude_handoff','Claude 正在等待前台接管；运行 nxbridge open claude 完成接管。');
   if(previous?.foreground&&!await waitDead([previous.foreground]))throw new BridgeError('claude_foreground_active','原生前台窗口尚未退出，未恢复第二个 Claude 实例。');
   let workerAlive=!!previous&&await alive(previous.worker);
   if(previous&&workerAlive){
     const current=await childCall(home,previous,'status');if(current.phase==='active'&&current.registration)return current;
-    if(current.phase==='failed')throw new BridgeError('claude_child_failed',current.error??'托管 Claude 启动失败。');
+    if(current.phase==='failed')throw childLaunchFailure(current);
 
     workerAlive=await alive(previous.worker);
   }
@@ -176,20 +203,37 @@ export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Pee
     requireEnabled();await stopProcess(home,previous,previous.native);requireEnabled();await stopProcess(home,previous,previous.wrapper);
   }
   if(!previous||!workerAlive){
-    const launch=await prepareOwnedLaunch(await selectSessionLaunch('claude',config,{home,cwd:peer.cwd,sessionId:peer.sessionId??undefined,configHome:previous?.configHome,executable:previous?.executable,profileId:previous?.profileId}));
+    const launch=await prepareOwnedLaunch(await selectSessionLaunch('claude',config,{home,cwd:peer.cwd,sessionId:peer.sessionId??undefined,
+      configHome:affinity?.configHome??previous?.configHome,executable:previous?.executable??affinity?.executable,profileId:previous?.profileId??affinity?.profileId}));
     if(peer.sessionId&&await restoreState(peer,launch.configHome)==='gone')throw new BridgeError('session_not_found','原配置目录中没有该 Claude 会话，请先恢复原会话文件。');
     const launchId=randomUUID(),controlName=workerSocketName(peer.id,launchId),directory=persistentSocketDirectory(home,controlName),hasSession=previous?.hasSession||!!(previous?.configHome&&claudeHistoryExists(previous.configHome,previous.sessionId))||!previous&&!!peer.sessionId,record:ClaudeChildRecord={version:1,bootId:currentLinuxBootId(),launchId,peerId:peer.id,sessionId:peer.sessionId??previous?.sessionId??randomUUID(),cwd:peer.cwd,address:path.join(directory,controlName),phase:'starting',hasSession,configHome:launch.configHome,executable:launch.executable.command,profileId:launch.profile?.id,updatedAt:Date.now()};
 
     record.launchSourcePermission=previous?.launchSourcePermission??(!hasSession?sourcePermission:undefined);
-    record.modelProfile=profile??previous?.modelProfile;
+    record.modelProfile=affinity?.modelProfile??previous?.modelProfile;
     if(record.launchSourcePermission!==undefined)requireClaudeBypassConsent(launch.configHome,peer.cwd);
-    requireEnabled();await beforeLaunch?.(claudeChildLaunchCause(previous));requireEnabled();
-    if(childGeneration(claudeChild(home,peer.id))!==previousGeneration)throw new BridgeError('claude_child_pending','启动核验期间原 worker 已发布新身份，未覆盖它的记录；稍后会重新核验。');
-    atomicJson(claudeChildFile(home,peer.id),record);const runtime=installedEntry(home),env=neutralEnvironment({NXBRIDGE_HOME:home}).env,log=path.join(home,'run','claude-child.log');const fd=openSync(log,'a',0o600);
+    const runtime=installedEntry(home),env=neutralEnvironment({NXBRIDGE_HOME:home}).env,log=path.join(home,'run','claude-child.log');
+    const fd=openSync(log,'a',0o600);
+    const resumeObservation=()=>{
+      const observation=nativeOwnership(home,peer.id,{includePreviousBoot:true});
+      if(!observation||!isNativeResumeObservation(observation))return;
+      if(observation.phase==='unproven')throw new BridgeError('resume_identity_mismatch','还没核实原会话的恢复条件，未启动托管 Claude。');
+      if(observation.releasedToUser)throw new BridgeError('process_owned_by_user','该后台会话已经交给用户窗口，未启动托管 Claude。');
+      if(observation.sessionId!==record.sessionId)throw new BridgeError('session_changed','恢复观察记录属于其他会话，未启动托管 Claude。');
+      if(!sameDirectory(observation.configHome,launch.configHome))throw new BridgeError('original_home_changed','恢复观察记录所在目录与托管 Claude 的启动目录不同，未启动托管 Claude。');
+      return observation;
+    };
 
-    let child:ReturnType<typeof spawn>,marked=false;
-    try{await beforeCreate?.();marked=!!beforeCreate;child=spawn(runtime.node,['--no-warnings',runtime.entry,'claude-worker',peer.id],{cwd:home,env,detached:true,windowsHide:true,stdio:['ignore',fd,fd]});}
-    catch(error){failedChildSpawn(home,record,error);throw marked?markOwnedCreationAbsent(error):error;}
+    let child:ReturnType<typeof spawn>,marked=false,claimed=false;
+    try{
+      requireEnabled();await beforeLaunch?.(claudeChildLaunchCause(previous),launchId);claimed=!!beforeLaunch;requireEnabled();
+      if(childGeneration(claudeChild(home,peer.id))!==previousGeneration)throw new BridgeError('claude_child_pending','启动核验期间原 worker 已发布新身份，未覆盖它的记录；稍后会重新核验。');
+      let observation=resumeObservation();
+      atomicJson(claudeChildFile(home,peer.id),record);
+      if(beforeCreate){await beforeCreate();marked=true;observation=resumeObservation();}
+
+      if(observation)forgetNativeOwnership(observation);
+      child=spawn(runtime.node,['--no-warnings',runtime.entry,'claude-worker',peer.id],{cwd:home,env,detached:true,windowsHide:true,stdio:['ignore',fd,fd]});
+    }catch(error){failedChildSpawn(home,record,error);throw marked||claimed?markOwnedCreationAbsent(error):error;}
     finally{closeSync(fd);}
     child.on('error',error=>{if(!child.pid)failedChildSpawn(home,record,error);});child.unref();previous=record;
     try{await rememberOwnedChild(home,child,'claude-worker',{peerId:peer.id,sessionId:record.sessionId,configHome:record.configHome,posixGroup:true});}
@@ -199,19 +243,22 @@ export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Pee
   while(Date.now()<end){
     const current=claudeChild(home,peer.id);
     if(current?.phase==='active'&&current.registration&&await alive(current.worker))return current;
-    if(current?.phase==='failed')throw new BridgeError('claude_child_failed',current.error??'托管 Claude 启动失败。');
+    if(current?.phase==='failed')throw childLaunchFailure(current);
     await delay(100);
   }
   throw new BridgeError('claude_child_pending','托管 Claude 尚未发布原生 inbox；消息仍保留，请运行 doctor 检查启动命令或打开前台 Claude。');
 }
 interface IdleStop {native:Pick<ProcessIdentity,'pid'|'startedAt'>;lastEventAt:number}
-export async function stopClaudeChild(home:string,record:ClaudeChildRecord,handoffId?:string,idle?:IdleStop,guard?:()=>void):Promise<ClaudeChildRecord>{
+export async function stopClaudeChild(home:string,record:ClaudeChildRecord,handoffId?:string,idle?:IdleStop,guard?:()=>void,commit?:()=>void,expected?:ClaudeChildStopGeneration):Promise<ClaudeChildRecord>{
   record=currentChildState(record);
+  if(idle&&!record.idleStop)throw new BridgeError('claude_idle_stop_unsupported','当前 Claude worker 不支持核验空闲边界后停止，已保留原会话。');
   if(await alive(record.worker)){
-    try{const result=await childCall<ClaudeChildRecord>(home,record,'stop',{...(handoffId?{handoffId}:{}),...(idle&&record.idleStop?{idle}:{})},12000,guard);
+    try{const result=await childCall<ClaudeChildRecord>(home,record,'stop',{...(handoffId?{handoffId}:{}),...(idle?{idle}:{}),...(expected?{expected}:{})},12000,commit??guard);
+      if(expected)assertClaudeChildStopGeneration(result,expected);
       if(!await waitDead([result.worker,result.wrapper,result.native]))throw new BridgeError('claude_child_stopping','Claude 托管进程尚未完全退出，未启动前台副本。');await stopProcess(home,result,result.worker,guard);return result;
     }catch(error){if(record.phase!=='failed'||!await waitDead([record.worker,record.wrapper,record.native]))throw error;}
   }
+  if(idle)throw new BridgeError('claude_idle_stop_unverified','Claude worker 已离开核验过的空闲边界，未提交停止。');
   if(record.foreground&&await alive(record.foreground))throw new BridgeError('process_owned_by_user','原生前台窗口仍在运行，未停止用户窗口。');
   for(const identity of [record.native,record.wrapper,record.worker])if(identity){
     const ownership=childProcessOwnership(home,record,identity);
@@ -226,11 +273,7 @@ export async function stopClaudeChild(home:string,record:ClaudeChildRecord,hando
 export async function runClaudeWorker(peerId:string):Promise<void>{
   const home=bridgeHome(),file=claudeChildFile(home,peerId);let record=claudeChild(home,peerId);
   if(!record||record.phase!=='starting')throw new BridgeError('claude_worker_record','缺少有效的托管 Claude 启动记录。');
-  const state=record,health=new ClaudeStreamHealth(Date.now,errorId=>{
-    const file=state.configHome&&sessionEvidenceFile('claude',state.configHome,state.sessionId);
-    if(file)try{return claudeTranscriptQuota(file,state.sessionId,errorId)?.resetAt;}
-    catch(error){process.stderr.write('nxbridge Claude 限额记录读取：'+describeError(error)+'\n');}
-  }),pending=new Map<string,{resolve:(value?:unknown)=>void;reject:(e:Error)=>void;timer:NodeJS.Timeout}>();
+  const state=record,health=new ClaudeStreamHealth(),pending=new Map<string,{resolve:(value?:unknown)=>void;reject:(e:Error)=>void;timer:NodeJS.Timeout}>();
   let stopping=false,closed=false,inputBroken=false,checking=false,dirty=false,finished=false,child:ReturnType<typeof spawnSelectedHost>|undefined,timer:NodeJS.Timeout|undefined,server:Awaited<ReturnType<typeof listenWorkerSocket>>|undefined,runtime:Awaited<ReturnType<typeof registerRuntimeProcess>>|undefined,ownership:OwnedProcessRecord|undefined,stoppingWork:Promise<ClaudeChildRecord>|undefined;
   const snapshot=()=>{if(!state.hasSession&&state.configHome&&claudeHistoryExists(state.configHome,state.sessionId)){state.hasSession=true;dirty=true;}state.health=health.get();state.human=health.human;state.updatedAt=Date.now();};
 
@@ -257,7 +300,8 @@ export async function runClaudeWorker(peerId:string):Promise<void>{
     const profile=modelProfileSchema.strict().parse(params);
 
     const current=health.get();if(current&&!['ready','failed'].includes(current.state)||health.human)throw new BridgeError('session_busy','搭档仍在工作，设置将在安全空闲点应用。');
-    if(profile.effort!==undefined&&!['low','medium','high','xhigh'].includes(String(profile.effort)))throw new BridgeError('profile_change_unsupported','此 Claude 控制接口不支持这档推理强度；请在新建后台时指定。');
+    if(profile.effort!==undefined&&!['low','medium','high','xhigh'].includes(String(profile.effort)))
+    throw Object.assign(new BridgeError('profile_change_unsupported',`此 Claude 控制接口只支持 low、medium、high、xhigh 四档推理强度（成员 ${peerId}）；请改用其中一档，或在新建后台时指定。`),{model_message:`Claude child control interface (${peerId}) supports effort low, medium, high, or xhigh only; pass one of those values or set it when creating a new bg member`});
     let accepted=false;try{
       await controlRequest({subtype:'apply_flag_settings',settings:{...(profile.model?{model:profile.model}:{}),...(profile.effort!==undefined?{effortLevel:profile.effort,ultracode:false}:{})}});
       accepted=true;
@@ -284,13 +328,18 @@ export async function runClaudeWorker(peerId:string):Promise<void>{
   const finish=async()=>{if(finished)return;finished=true;stopping=true;if(state.phase==='failed')process.exitCode=1;clearInterval(timer);for(const p of pending.values()){clearTimeout(p.timer);p.reject(new BridgeError('claude_child_offline','托管 Claude 已退出。'));}pending.clear();try{await server?.close();if(runtime)try{unlinkSync(runtime.file);}catch{}}finally{supervisor.stop();}};
   const supervisor=await supervisePosixGroup(async()=>{try{await stop();}catch(error){state.error=describeError(error);save();}finally{await finish();}});
   try{
-    server=await listenWorkerSocket(home,async(method,params:any)=>{if(method==='ping')return{pid:process.pid};if(method==='status'){snapshot();return state;}if(method==='profile.get')return readProfile();if(method==='profile')return setProfile(params);if(method==='interrupt'){await interrupt();save();return state;}if(method==='stop')return stop(typeof params?.handoffId==='string'?params.handoffId:undefined,params?.idle);throw new BridgeError('unknown_method','不支持的托管 Claude 控制命令。');},state.address);
+    server=await listenWorkerSocket(home,async(method,params:any)=>{if(method==='ping')return{pid:process.pid};if(method==='status'){snapshot();return state;}if(method==='profile.get')return readProfile();if(method==='profile')return setProfile(params);if(method==='interrupt'){await interrupt();save();return state;}if(method==='stop'){
+      if(params?.expected!==undefined)assertClaudeChildStopGeneration(state,params.expected);
+      return stop(typeof params?.handoffId==='string'?params.handoffId:undefined,params?.idle);
+    }throw new BridgeError('unknown_method','不支持的托管 Claude 控制命令。');},state.address);
     state.worker=await processIdentity(process.pid);state.idleStop=true;runtime=await registerRuntimeProcess(home,{role:'claude-worker'});ownership=await registerCurrentProcess(home,'claude-worker',{peerId,sessionId:state.sessionId,configHome:state.configHome,posixGroup:true});save();
-    const launch=await prepareOwnedLaunch(await selectSessionLaunch('claude',loadConfig(home),{cwd:state.cwd,home,sessionId:state.hasSession?state.sessionId:undefined,configHome:state.configHome,executable:state.executable,profileId:state.profileId}));
+    const resuming=state.hasSession;
+    const launch=await prepareOwnedLaunch(await selectSessionLaunch('claude',loadConfig(home),{cwd:state.cwd,home,sessionId:resuming?state.sessionId:undefined,configHome:state.configHome,executable:state.executable,profileId:state.profileId}));
+    const originalHome=resuming?launch.configHome:undefined;
     if(disabledMember(home,{host:'claude',memberId:peerId}))throw new BridgeError('member_disabled','此成员的 nxbridge 已关闭，未启动原生后台。');
     const profile=state.modelProfile??{},settings=claudeProfileSettings(profile),permissionArgs=state.launchSourcePermission!==undefined?ownedClaudeArgs(state.launchSourcePermission,profile):Object.keys(settings).length?['--settings',JSON.stringify(settings)]:[];
     const inboxArgs=await claudeInboxLaunchArgs(home,launch);
-    child=spawnSelectedHost(launch,['-p',state.hasSession?'--resume':'--session-id',state.sessionId,'--input-format','stream-json','--output-format','stream-json','--verbose','--include-partial-messages','--permission-prompt-tool','stdio',...permissionArgs,...claudeProfileArgs(profile),...inboxArgs],{stdio:['pipe','pipe','pipe']});
+    child=spawnSelectedHost(launch,['-p',resuming?'--resume':'--session-id',state.sessionId,'--input-format','stream-json','--output-format','stream-json','--verbose','--include-partial-messages','--permission-prompt-tool','stdio',...permissionArgs,...claudeProfileArgs(profile),...inboxArgs],{stdio:['pipe','pipe','pipe']});
 
     child.stdin!.on('error',()=>{inputBroken=true;});
 
@@ -316,7 +365,17 @@ export async function runClaudeWorker(peerId:string):Promise<void>{
         let env:string[];
         try{env=readFileSync('/proc/'+native.pid+'/environ','utf8').split('\0');}
         catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;throw new BridgeError('claude_identity_pending',describeError(error));}
-        const configHome=env.find(v=>v.startsWith('CLAUDE_CONFIG_DIR='))?.slice('CLAUDE_CONFIG_DIR='.length)??launch.configHome;
+        const value=(key:string)=>env.find(entry=>entry.startsWith(key+'='))?.slice(key.length+1);
+        let configHome=value('CLAUDE_CONFIG_DIR');
+        if(originalHome){
+
+          const home=value('HOME');
+          if(!configHome&&home&&path.isAbsolute(home))configHome=configHomeFor('claude',{HOME:home});
+          if(!configHome||!path.isAbsolute(configHome))throw new BridgeError('claude_identity_pending','等待核验原生 Claude 的配置目录。');
+          if(!sameDirectory(originalHome,configHome))
+            throw new BridgeError('original_home_changed','原生 Claude 启动后使用了不同的配置目录，请让启动命令沿用原会话目录。');
+        }
+        configHome??=launch.configHome;
         state.configHome=configHome;save();let official:{sessionId:string;cwd:string;pid?:number;procStart?:string;messagingSocketPath?:string};
 
         try{official=await readJsonAfterWrite(path.join(configHome,'sessions',native.pid+'.json'),Math.min(deadline,performance.now()+150),{missing:true});}
@@ -357,6 +416,8 @@ export async function runClaudeWorker(peerId:string):Promise<void>{
     },500);
   }catch(error){
 
-    if(server){state.phase='failed';state.error=describeError(error);save();for(const identity of [state.native,state.wrapper])try{await stopProcess(home,state,identity);}catch(cleanup){process.stderr.write('托管启动失败后的回收未完成：'+describeError(cleanup)+'\n');}try{await finish();}catch(cleanup){process.stderr.write('托管 worker 关闭未完成：'+describeError(cleanup)+'\n');}}else supervisor.stop();throw error;
+    if(server){state.phase='failed';state.error=describeError(error);
+      if(error instanceof BridgeError&&error.code==='original_home_changed')state.errorCode=error.code;
+      save();for(const identity of [state.native,state.wrapper])try{await stopProcess(home,state,identity);}catch(cleanup){process.stderr.write('托管启动失败后的回收未完成：'+describeError(cleanup)+'\n');}try{await finish();}catch(cleanup){process.stderr.write('托管 worker 关闭未完成：'+describeError(cleanup)+'\n');}}else supervisor.stop();throw error;
   }
 }

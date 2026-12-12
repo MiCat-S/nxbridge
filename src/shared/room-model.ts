@@ -59,8 +59,12 @@ export interface RoomMemberView extends RoomMemberFacts {
   state:PeerState;
   enabled:boolean;
   host_enabled?:boolean;
-  launch_failure?:{code:string};
-  claude_quota?:{deliver_at:number;status_text:{en:string;zh:string}};
+  launch_failure?:{code:string;at?:number};
+  health?:{state:string;completion?:string;modelRequest?:{state:string;kind:string;statusCode?:number;blocking?:boolean;at:number}};
+  provider_pause?:{kind:string;scope:'member'|'account';windowLabel?:string;resetsAt?:number;resumeAt?:number;
+    model?:string;modelGroup?:string;alternativeGroups?:{name:string;remainingPct:number}[];heldCount:number;observedAt?:number};
+  turn_failure?:{turnId:string;at:number;error?:string};
+  health_issues?:readonly {kind:string;message:string;firstSeenAt?:number}[];
   unavailable_recommendations?:readonly ('model'|'effort')[];
   address:string;
   reply_syntax:string;
@@ -167,3 +171,16 @@ export interface RoomTopicRelease {
   membershipIds?:readonly string[];
   nextReleaseAt?:number|null;
 }
+
+
+export function isPassiveRoomCopy({message,delivery}:{
+  message:Pick<RoomMessage,'intent'|'broadcast'>;
+  delivery:Pick<RoomDelivery,'addressed'|'replyRequired'>;
+}):boolean{
+  return !delivery.addressed&&!delivery.replyRequired&&
+    message.intent!=='operator'&&(!message.broadcast||message.intent==='close');
+}
+
+
+export const PASSIVE_ROOM_COPY_SQL=
+  "d.addressed=0 AND d.reply_required=0 AND m.intent<>'operator' AND (m.broadcast=0 OR m.intent='close')";

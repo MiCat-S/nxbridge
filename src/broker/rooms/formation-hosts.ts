@@ -14,7 +14,6 @@ import {ownedPartnerRestoreState} from '../pairing/pair-restore.js';
 import {hasProfile,type PartnerProfiles} from '../profiles/partner-profile.js';
 import {resolveProfileDefaults} from '../profiles/frozen-profile.js';
 import {agyExecutable} from './agy-runtime.js';
-import {currentMemberEndpoint} from './member-facts.js';
 import {hostEnabled} from '../../config/host-enabled.js';
 import {finishDetachedFormationLaunch,formationActivation,nextFormationRetry,recordFormationFailure,reserveFormationActivation,scopedDetachedFormationLaunches}
   from './formation-activation.js';
@@ -97,7 +96,7 @@ export class RoomFormationHosts {
     const record=await settled(scope);
     if(!peer.sessionId)return record==='unverified'?'formation_launch_pending':undefined;
     if(!record||record==='unverified'||record.sessionId!==peer.sessionId||
-      !sameDirectory(record.cwd,peer.cwd)||!sameDirectory(record.executable,agyExecutable(this.ports.config)))return'unverified';
+      !sameDirectory(record.cwd,peer.cwd))return'unverified';
     return{...scope,generation:record.generation,sessionId:record.sessionId,sourceState:record.phase==='closed'?'closed':'dead'};
   }
 
@@ -120,7 +119,8 @@ export class RoomFormationHosts {
     const {store}=this.ports,{policy}=input,candidates:RoomFormationObservedCandidate[]=[];
     let complete=true;
     const checks=input.attachable.map(peer=>{
-      const endpoint=currentMemberEndpoint(store,peer),process=endpoint?.native??endpoint;
+
+      const endpoint=store.endpoint(peer.id),process=endpoint?.native??endpoint;
       return{peer,...(process?.pid&&process.procStart?{identity:{pid:process.pid,procStart:process.procStart}}:{})};
     });
     if(checks.some(value=>!value.identity))complete=false;

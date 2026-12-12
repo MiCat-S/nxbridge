@@ -25,7 +25,7 @@ async function setup(t:TestContext){
   const proof:NativeOwnership={version:1,id:randomUUID(),home,peerId:c.id,configHome:source.endpoint.configHome!,phase:'bound',createdAt:1,handle:'11111111',sessionId:c.sessionId!,native:{pid:process.pid,startedAt:'test'}};saveNativeOwnership(proof);
   let launches=0,stops=0;
   const target: RegisterInput={...registration('claude',randomUUID(),{state:'ready'}),contextReason:'fork',endpoint:{...source.endpoint,epoch:'new-generation',pid:process.pid+1,procStart:'new-generation',nativePermission:{mode:'default',permission:'prompting',observedAt:4},nativeAutoMode:{observedAt:4}}};
-  (claude as any).release=async(_peer:unknown,guard:Function)=>{await guard({status:'idle'});stops++;};
+  (claude as any).release=async(_peer:unknown,guard:Function)=>{const commit=await guard({status:'idle'});commit?.();stops++;};
   (claude as any).createManualCopy=async(_peer:unknown,_source:unknown,guard:Function)=>{await guard();launches++;saveNativeOwnership({...proof,id:randomUUID(),sessionId:target.sessionId,handle:'22222222',native:{pid:target.endpoint.pid!,startedAt:target.endpoint.procStart!}});store.register(target);return target.sessionId;};
   (claude as any).manualCopyRegistration=async()=>target;
   const sweep=()=> lifecycle(broker).sweepClaudeAuto() as Promise<void>;
@@ -107,7 +107,7 @@ test('空闲副本可凭原生启动证明接续；实际模式矛盾时保留�
 test('等待期间关闭成员以及停止后关闭配对都不会创建替代后台',async t=>{
   const f=await setup(t);f.store.updatePeer(f.c.id,{enabled:false});await f.sweep();assert.deepEqual(f.counts(),{launches:0,stops:0});
   f.store.updatePeer(f.c.id,{enabled:true});
-  (f.claude as any).release=async(_peer:unknown,guard:Function)=>{await guard({status:'idle'});f.store.setPaused(true,f.pair.id);};
+  (f.claude as any).release=async(_peer:unknown,guard:Function)=>{const commit=await guard({status:'idle'});commit?.();f.store.setPaused(true,f.pair.id);};
   await f.sweep();assert.equal(claudeAutoStatus(f.store,f.c)?.phase,'unknown');assert.deepEqual(f.counts(),{launches:0,stops:0});
 });
 
@@ -144,8 +144,15 @@ test('首次核验手动模式后用户可切换模式；超时重载先检查�
 test('解除配对时回收已启动副本；旧故障状态不影响用户窗口或新配对',async t=>{
   const f=await setup(t);(f.claude as any).manualCopyRegistration=async()=>undefined;
   await f.sweep();assert.equal(claudeAutoStatus(f.store,f.c)?.phase,'binding');
-  const released:string[]=[];(f.claude as any).release=async(peer:any)=>released.push(peer.sessionId);
-  f.store.unpair(f.pair.id);await lifecycle(f.broker).releaseOwned([f.c.id]);assert.deepEqual(released,[f.target.sessionId]);assert.equal(claudeAutoHolds(f.store,f.c),false);
+  const released:string[]=[];
+  (f.claude as any).release=async(peer:any,_before:unknown,control:any)=>{
+    control.guard();released.push(peer.sessionId);control.settled({native:control.generation.native,recordIds:[]});
+  };
+  (f.claude as any).cleanupNativeRetirement=()=>{};
+  f.store.unpair(f.pair.id);
+  const notes=await lifecycle(f.broker).releaseOwned([f.c.id]);
+  assert.deepEqual(notes,[]);
+  assert.deepEqual(released,[f.target.sessionId]);assert.equal(claudeAutoHolds(f.store,f.c),false);
   f.store.pair(f.c.id,f.x.id);assert.equal(claudeAutoStatus(f.store,f.c),undefined);
   f.store.updatePeer(f.c.id,{owner:'user'});assert.equal(claudeAutoHolds(f.store,f.store.peer(f.c.id)),false);
 });

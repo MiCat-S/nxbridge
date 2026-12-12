@@ -11,9 +11,9 @@ import {managedRuntimes} from '../../hosts/managed-runtimes.js';
 import {codexHookRefreshRecords,completeCodexHookRefresh,codexHookInstallPending,type CodexHookRefreshRecord} from '../../hosts/codex/codex-hook-refresh.js';
 import {codexRuntimeEndpoint,codexRuntimeRoute,type CodexRuntimeRoute} from '../../hosts/codex/codex-lineage.js';
 import {codexOpenRestartEligible} from '../../hosts/codex/codex-open.js';
-import {configHookTrustMessage,codexResumeCommand,hookRefreshMessage,hookRefreshRetryLimitMessage,hookRefreshUnavailableMessage,staleUserWindowsMessage,unpairCommand,userWindowReloadText,type HookRefreshState,type HookRefreshWorkBlocker} from '../../hosts/codex/codex-hook-text.js';
+import {configHookTrustMessage,codexResumeCommand,hookRefreshMessage,hookRefreshRetryLimitMessage,hookRefreshUnavailableMessage,staleUserWindowsMessage,userWindowReloadText,type HookRefreshState,type HookRefreshWorkBlocker} from '../../hosts/codex/codex-hook-text.js';
 import {parseCodexNativeWorkBlocker,type CodexNativeWorkBlocker} from '../../shared/codex-native-work.js';
-import {hookApprovalRequired,type CodexHookTrust} from '../../hosts/codex/codex-hook-trust.js';
+import {hookApprovalRequired,type CodexHookTrust,type HookTrustObservation} from '../../hosts/codex/codex-hook-trust.js';
 import {CodexUserHookGenerations,codexUserHookCandidates,isCodexUserHookStorageBusy,type CodexUserHookWindow} from '../../hosts/codex/codex-user-hook-generations.js';
 import type {IntegrationEvidence} from '../pairing/pair-anomalies.js';
 import {ownedProcessState} from '../../process/process-stop.js';
@@ -21,7 +21,7 @@ import {codexHome} from '../../shared/local-paths.js';
 import {activeRuntime} from '../../install/runtime-install.js';
 import {intactCodexRestartSource} from '../../hosts/codex/codex-restart-profile.js';
 import {deterministicEntryFailure,retryableRestartConfigFailure} from '../../hosts/launch-failure.js';
-import {managedRecoveryKey,type ManagedIncident} from '../recovery/managed-recovery.js';
+import {managedRecoveryKey,recoveryExitFor,type ManagedIncident} from '../recovery/managed-recovery.js';
 import {hostingRecord} from '../recovery/session-hosting.js';
 
 interface Hooks {
@@ -29,7 +29,7 @@ interface Hooks {
   autoRefresh():boolean;
   servingBuildId():string|undefined;
   inFlight(requestId:string):boolean;
-  endpoint(peer:Peer):Endpoint|undefined;evidence(peer:Peer):IntegrationEvidence;
+  endpoint(peer:Peer):Endpoint|undefined;evidence(peer:Peer,record?:boolean):IntegrationEvidence;
   nativeActive?(peer:Peer,endpoint:Endpoint):boolean;
   progress(peer:Peer,endpoint:Endpoint):unknown;
   workProgress?(peer:Peer,endpoint:Endpoint):unknown;
@@ -39,7 +39,7 @@ interface Hooks {
 }
 interface Target {peer:Peer;endpoint:Endpoint;configHome:string}
 interface RequestBroker {pid:number;startedAt:string}
-interface Attempt {peerId:string;sessionId:string;source:CodexRuntimeRoute;configHome:string;progress:string;held:boolean;phase?:'preflight'|'committing'|'stopping';requestId?:string;requestBroker?:RequestBroker;submitted?:boolean;maintenanceResumeFailures?:number;maintenanceResumeFailureRequestId?:string;readiness?:string;retryUsed?:boolean;retryProgress?:string;blocked?:boolean;error?:string;code?:string;pausedBefore?:boolean;pausedByFailure?:boolean;quarantined?:boolean;blocker?:{pid:number;procStart:string;image?:string};nativeWork?:CodexNativeWorkBlocker;nativeWorkAt?:number;workProgress?:string}
+interface Attempt {peerId:string;sessionId:string;source:CodexRuntimeRoute;configHome:string;progress:string;startedAt?:number;held:boolean;phase?:'preflight'|'committing'|'stopping';requestId?:string;requestBroker?:RequestBroker;submitted?:boolean;maintenanceResumeFailures?:number;maintenanceResumeFailureRequestId?:string;readiness?:string;retryUsed?:boolean;retryProgress?:string;blocked?:boolean;error?:string;code?:string;pausedBefore?:boolean;pausedByFailure?:boolean;quarantined?:boolean;blocker?:{pid:number;procStart:string;image?:string};nativeWork?:CodexNativeWorkBlocker;nativeWorkAt?:number;workProgress?:string}
 const parseRequestBroker=(value:unknown):RequestBroker|undefined=>{
   const broker=value as Partial<RequestBroker>|null|undefined,pid=broker?.pid,startedAt=broker?.startedAt;
   if(typeof pid!=='number'||!Number.isSafeInteger(pid)||pid<=0||typeof startedAt!=='string'||!startedAt)return;
@@ -73,6 +73,7 @@ export class CodexHooks {
   private userRecordsError?:string;
   private userRecordsBusy?:{since:number;error:string};
   private userRefresh?:{at:number;candidates:string};
+  private configObservation?:HookTrustObservation;
   private readinessRetries=new Map<string,{due:number;delay:number;resetAt:number}>();
   constructor(private store:Store,private config:BridgeConfig,private home:string,private trust:CodexHookTrust,private hooks:Hooks,private now=()=>performance.now(),private users:Pick<CodexUserHookGenerations,'refresh'|'observeTrust'|'windows'|'liveWindows'|'ledgerPath'|'quarantinedFiles'>=new CodexUserHookGenerations(home)){
     const raw=store.rawSetting(attemptsKey);
@@ -109,32 +110,38 @@ export class CodexHooks {
   }
   get pending():boolean{return!!(this.work||this.checking);}
   private serviceOutdated():boolean{return activeRuntime(this.home)?.buildId!==this.hooks.servingBuildId();}
+  private configTargets(peer:Peer):Target[]{
+    if(peer.host!=='codex'||!this.hooks.enabled(peer.id))return[];
+    return this.store.endpoints(peer.id).filter(endpoint=>endpoint.active).flatMap(endpoint=>{
+      const configHome=endpoint.configHome??this.config.codexHome;return configHome?[{peer,endpoint,configHome}]:[];
+    });
+  }
   private targets(ids?:readonly string[]):Target[]{
-    return this.store.peers().filter(peer=>peer.host==='codex'&&this.hooks.enabled(peer.id)&&(!ids||ids.includes(peer.id))).flatMap(peer=>
-      this.store.endpoints(peer.id).filter(endpoint=>endpoint.active).flatMap(endpoint=>{
-        const configHome=endpoint.configHome??this.config.codexHome;return configHome?[{peer,endpoint,configHome}]:[];
-      }));
+    return this.store.peers().filter(peer=>!ids||ids.includes(peer.id)).flatMap(peer=>this.configTargets(peer));
   }
   private userCandidates(){return codexUserHookCandidates(this.store.peers(),this.store.endpoints(),this.store.bindings.all());}
-  private userConfigIssues(ids?:readonly string[],human=false){
+  private userConfigIssues(trust:HookTrustObservation,targets:Target[],ids?:readonly string[],human=false,memberScope=false){
     const key=(window:CodexUserHookWindow)=>JSON.stringify([window.configHome,window.sessionId,window.pid,window.procStart]);
-    const windows=new Map(this.users.windows().map(window=>[key(window),window]));
-    for(const window of this.users.liveWindows())if(this.trust.current(window.configHome,window.cwd)==='required'){
+    const visible=(window:{peerId:string})=>!memberScope||!ids||ids.includes(window.peerId);
+    const windows=new Map(this.users.windows().filter(visible).map(window=>[key(window),window]));
+    for(const window of this.users.liveWindows())if(visible(window)&&trust.current(window.configHome,window.cwd)==='required'){
       const value:CodexUserHookWindow={...window,cause:'trust_change',recovery:window.mode==='embedded'?'resume_window':'reload_backend_then_resume'};
       if(!windows.has(key(value)))windows.set(key(value),value);
     }
-    const homes=ids?[...this.targets(ids).map(value=>value.configHome),...[...windows.values()].filter(window=>ids.includes(window.peerId)).map(window=>window.configHome)]:undefined;
+    const homes=ids?[...targets.map(value=>value.configHome),...[...windows.values()].filter(window=>ids.includes(window.peerId)).map(window=>window.configHome)]:undefined;
     if(homes&&!homes.length&&ids!.some(id=>this.store.getPeer(id)?.host==='claude'))homes.push(this.config.codexHome??codexHome());
+    const configKeys=homes&&new Set(homes.map(trust.configKey));
     const groups=new Map<string,CodexUserHookWindow[]>();
     for(const window of windows.values()){
-      if(homes&&!homes.some(home=>sameDirectory(home,window.configHome)))continue;
+      if(configKeys&&!configKeys.has(trust.configKey(window.configHome)))continue;
       const group=groups.get(window.configHome)??[];group.push(window);groups.set(window.configHome,group);
     }
-    const displayHomes=[...this.targets(ids).map(target=>target.configHome),this.config.codexHome??codexHome(),...this.store.endpoints().filter(endpoint=>this.store.getPeer(endpoint.peerId)?.host==='codex').flatMap(endpoint=>endpoint.configHome?[endpoint.configHome]:[]),...this.store.bindings.all().filter(binding=>binding.host==='codex').map(binding=>binding.configHome)];
+    if(!groups.size)return[];
+    const displayHomes=[...targets.map(target=>target.configHome),this.config.codexHome??codexHome(),...this.store.endpoints().filter(endpoint=>this.store.getPeer(endpoint.peerId)?.host==='codex').flatMap(endpoint=>endpoint.configHome?[endpoint.configHome]:[]),...this.store.bindings.all().filter(binding=>binding.host==='codex').map(binding=>binding.configHome)];
     return [...groups].map(([configHome,group])=>{
-      const displayHome=displayHomes.find(home=>sameDirectory(home,configHome))??configHome;
-      const states=group.map(window=>this.trust.current(configHome,window.cwd));
-      const trust=states.some(state=>state==='required')?'required' as const:states.every(state=>state==='trusted')?'trusted' as const:'unknown' as const;
+      const configKey=trust.configKey(configHome),displayHome=displayHomes.find(home=>trust.configKey(home)===configKey)??configHome;
+      const states=group.map(window=>trust.current(configHome,window.cwd));
+      const state=states.some(state=>state==='required')?'required' as const:states.every(state=>state==='trusted')?'trusted' as const:'unknown' as const;
       const userWindows=group.map(window=>{
         const peer=this.store.getPeer(window.peerId),evidence=peer?.sessionId===window.sessionId?this.hooks.evidence(peer):undefined;
         const endpoint=evidence?.hookRuntime?this.store.endpoints(window.peerId).find(value=>{
@@ -144,25 +151,56 @@ export class CodexHooks {
         const certainty=endpoint&&evidence?.hookError&&hookApprovalRequired(evidence.hookError)?'confirmed' as const:'possible' as const;
         return{peer_id:window.peerId,name:window.name,session_id:window.sessionId,pid:window.pid,proc_start:window.procStart,cwd:window.cwd,mode:window.mode,certainty,recovery:window.recovery,resume_command:codexResumeCommand(window.sessionId,displayHome,process.platform,window.cwd)};
       });
-      return{scope:'config' as const,code:'hooks_restart_required' as const,owner:'user' as const,tier:1 as const,config_home:displayHome,trust,user_windows:userWindows,message:staleUserWindowsMessage(displayHome,trust,userWindows,human)};
+      return{scope:'config' as const,code:'hooks_restart_required' as const,owner:'user' as const,tier:1 as const,config_home:displayHome,trust:state,user_windows:userWindows,message:staleUserWindowsMessage(displayHome,state,userWindows,human)};
     });
   }
-  configIssues(ids?:readonly string[],human=false){
-    const targets=this.targets(ids),seen:string[]=[],groups=this.userConfigIssues(ids,human);
-    const issues=targets.flatMap(target=>{
-      if(seen.some(home=>sameDirectory(home,target.configHome))||this.trust.current(target.configHome,target.peer.cwd)!=='required')return[];seen.push(target.configHome);
-      const users=this.targets().filter(value=>value.peer.owner==='user'&&['root','fork'].includes(value.peer.kind)&&sameDirectory(value.configHome,target.configHome));
-      const group=groups.find(value=>sameDirectory(value.config_home,target.configHome));
+  private requiredConfigTargets(targets:Target[],trust:HookTrustObservation){
+    const seen=new Set<string>();
+    return targets.filter(target=>{
+      const key=trust.configKey(target.configHome);
+      if(seen.has(key)||trust.current(target.configHome,target.peer.cwd)!=='required')return false;
+      seen.add(key);return true;
+    });
+  }
+
+  withConfigObservation<T>(work:(trust:HookTrustObservation)=>T):T{
+    if(this.configObservation)return work(this.configObservation);
+    return this.trust.observe(trust=>{
+      this.configObservation=trust;
+      try{return work(trust);}finally{this.configObservation=undefined;}
+    });
+  }
+  configNoticeIssues(peerId:string){
+    const peer=this.store.getPeer(peerId);
+    const required=peer?this.withConfigObservation(trust=>this.requiredConfigTargets(this.configTargets(peer),trust).map(({configHome})=>
+      ({code:'hooks_trust_required',message:configHookTrustMessage(configHome)}))):[];
+    const {records,attempts}=this.managedConfigIssues(false);
+    return [...required,...records,...attempts];
+  }
+  configIssues(ids?:readonly string[],human=false,memberScope=false){
+    return this.withConfigObservation(trust=>this.readConfigIssues(trust,ids,human,memberScope));
+  }
+  private readConfigIssues(trust:HookTrustObservation,ids:readonly string[]|undefined,human:boolean,memberScope:boolean){
+    const targets=this.targets(ids),groups=this.userConfigIssues(trust,targets,ids,human,memberScope);
+    const issues=this.requiredConfigTargets(targets,trust).map(target=>{
+      const key=trust.configKey(target.configHome),group=groups.find(value=>trust.configKey(value.config_home)===key);
+      const users=group?[]:this.targets(memberScope?ids:undefined).filter(value=>value.peer.owner==='user'&&['root','fork'].includes(value.peer.kind)&&trust.configKey(value.configHome)===key);
       const userWindows=group?.user_windows??[...new Map(users.map(({peer})=>[peer.id,{name:peer.name,...(peer.sessionId?{session_id:peer.sessionId,resume_command:codexResumeCommand(peer.sessionId,target.configHome)}:{})}])).values()];
       const manual=human&&!group?userWindowReloadText(userWindows):undefined;
-      return[{scope:'config' as const,code:'hooks_trust_required' as const,config_home:target.configHome,message:configHookTrustMessage(target.configHome,human)+(manual?' '+manual:''),...(userWindows.length?{user_windows:userWindows}:{})}];
+      return{scope:'config' as const,code:'hooks_trust_required' as const,config_home:target.configHome,message:configHookTrustMessage(target.configHome,human)+(manual?' '+manual:''),...(userWindows.length?{user_windows:userWindows}:{})};
     });
     const userRecordIssues=[
       ...this.users.quarantinedFiles().map(file=>({reason:'user_records_quarantined' as const,file})),
       ...(this.userRecordsError?[{reason:'user_records_invalid' as const,file:this.users.ledgerPath,error:this.userRecordsError}]:[]),
       ...(!this.userRecordsError&&this.userRecordsBusy&&this.now()-this.userRecordsBusy.since>=5*60_000?[{reason:'user_records_busy' as const,file:this.users.ledgerPath,error:this.userRecordsBusy.error}]:[]),
     ].map(issue=>({scope:'config' as const,code:'hooks_refresh_unavailable' as const,owner:'user' as const,tier:1 as const,...issue,message:hookRefreshUnavailableMessage(issue.reason,issue.file,human)}));
-    return[...issues,...groups,...this.recordErrors.map(file=>({scope:'config' as const,code:'hooks_refresh_unavailable' as const,reason:'records_invalid' as const,file,message:hookRefreshUnavailableMessage('records_invalid',file,human)})),...userRecordIssues,...(this.invalidAttemptsFile?[{scope:'config' as const,code:'hooks_refresh_unavailable' as const,reason:'attempts_invalid' as const,file:this.invalidAttemptsFile,message:hookRefreshUnavailableMessage('attempts_invalid',this.invalidAttemptsFile,human,this.invalidAttemptsKey),...(this.invalidAttemptsKey?{archive_key:this.invalidAttemptsKey}:{}),...(this.archiveError?{error:this.archiveError}:{})}]:[])];
+    const {records,attempts}=this.managedConfigIssues(human);
+    return[...issues,...groups,...records,...userRecordIssues,...attempts];
+  }
+  private managedConfigIssues(human:boolean){
+    const records=this.recordErrors.map(file=>({scope:'config' as const,code:'hooks_refresh_unavailable' as const,reason:'records_invalid' as const,file,message:hookRefreshUnavailableMessage('records_invalid',file,human)}));
+    const attempts=this.invalidAttemptsFile?[{scope:'config' as const,code:'hooks_refresh_unavailable' as const,reason:'attempts_invalid' as const,file:this.invalidAttemptsFile,message:hookRefreshUnavailableMessage('attempts_invalid',this.invalidAttemptsFile,human,this.invalidAttemptsKey),...(this.invalidAttemptsKey?{archive_key:this.invalidAttemptsKey}:{}),...(this.archiveError?{error:this.archiveError}:{})}]:[];
+    return{records,attempts};
   }
   private reloadRecords():void{
     const runtimes=managedRuntimes(this.home).map(record=>record.value);
@@ -305,30 +343,51 @@ export class CodexHooks {
     if(!configHome)throw new BridgeError('runtime_unverified','无法核验原会话的配置目录，未自动停止。');
     if(!this.stale(peer,endpoint,configHome))throw new BridgeError('hooks_refresh_changed','原 Codex 代次已没有待刷新的插件或 hook 故障，未停止它。');
   }
-  private marked(peer:Peer,endpoint:Endpoint,configHome:string):boolean{
-    return this.records.some(record=>sameDirectory(record.value.configHome,configHome)&&record.value.runtimes.some(runtime=>
+  private refreshMatches(record:CodexHookRefreshRecord,peer:Peer,endpoint:Endpoint,configHome:string):boolean{
+    return sameDirectory(record.value.configHome,configHome)&&record.value.runtimes.some(runtime=>
       runtime.id===endpoint.runtimeId&&runtime.endpoint===endpoint.address&&(!runtime.peerId||runtime.peerId===peer.id)&&(!runtime.sessionId||runtime.sessionId===peer.sessionId)&&
-      (!runtime.pid||runtime.pid===endpoint.pid&&runtime.procStart===endpoint.procStart)));
+      (!runtime.pid||runtime.pid===endpoint.pid&&runtime.procStart===endpoint.procStart));
+  }
+  private marked(peer:Peer,endpoint:Endpoint,configHome:string):boolean{
+    return this.records.some(record=>this.refreshMatches(record,peer,endpoint,configHome));
+  }
+  private markedSince(peer:Peer,endpoint:Endpoint,configHome:string):number|undefined{
+    let oldest:number|undefined;
+    for(const record of this.records){
+      if(!this.refreshMatches(record,peer,endpoint,configHome))continue;
+      const at=record.value.createdAt;
+
+      if(at===undefined||!Number.isFinite(at))return;
+      oldest=oldest===undefined?at:Math.min(oldest,at);
+    }
+    return oldest;
   }
   runtimeIssues(ids?:readonly string[],human=false){
+    const peers=ids?[...new Set(ids)].flatMap(id=>{const peer=this.store.getPeer(id);return peer?[peer]:[];}):this.store.peers();
+    const owned=peers.filter(peer=>peer.host==='codex'&&peer.owner==='nxbridge');
+    if(!owned.length)return[];
     const outdated=this.serviceOutdated();
-    return this.store.peers().filter(peer=>peer.host==='codex'&&peer.owner==='nxbridge'&&(!ids||ids.includes(peer.id))).flatMap(peer=>{
+    return owned.flatMap(peer=>{
       const endpoint=this.hooks.endpoint(peer),attempt=[...this.attempts.values()].find(value=>value.peerId===peer.id&&value.sessionId===peer.sessionId&&value.held)??(endpoint?this.attempts.get(JSON.stringify(codexRuntimeRoute(endpoint))):undefined),configHome=attempt?.configHome??endpoint?.configHome??this.config.codexHome;
-      if(!attempt?.held&&!this.store.cooperationFor(peer.id))return[];
+      const scope=this.store.cooperationFor(peer.id);
+      if(!attempt?.held&&!scope)return[];
       if(!configHome||!attempt?.held&&(!endpoint||!this.stale(peer,endpoint,configHome)))return[];
       const restartIncomplete=peer.pauseReason==='restart_incomplete',exhausted=!restartIncomplete&&!attempt?.held&&this.maintenanceExhausted(attempt);
       const automatic=this.hooks.autoRefresh(),route=automaticRoute(endpoint),state:HookRefreshState=restartIncomplete||exhausted?'held':attempt?.held?(this.activeRuntime===attempt.source.runtimeId?(attempt.phase==='committing'?'waiting_idle':'restarting'):'held'):!automatic?'bootstrap_required':outdated?'service_outdated':route&&attempt?.blocked?'blocked':'waiting_idle';
       const workBlocker=this.workBlocker(attempt);
-      const saved=this.store.setting<ManagedIncident>(managedRecoveryKey(peer.id)),incident=saved?.sessionId===peer.sessionId&&saved.pairId===this.store.cooperationFor(peer.id)?.id&&!['ready','closed'].includes(saved.state)?saved:undefined;
+      const saved=this.store.setting<ManagedIncident>(managedRecoveryKey(peer.id)),incident=saved?.sessionId===peer.sessionId&&saved.pairId===scope?.id&&
+        (saved.membershipId===undefined||saved.membershipId===scope?.membershipId)&&!['ready','closed'].includes(saved.state)?saved:undefined;
       const failure=restartIncomplete?'restart_incomplete':incident?.preconditionCode??hostingRecord(this.store,peer)?.verificationError?.code??attempt?.code;
       const coldExhausted=state==='held'&&!route&&managedRuntimes(this.home).some(({value})=>value.peerId===peer.id&&value.sessionId===peer.sessionId&&value.state!=='failed'
         &&value.coldResumeUnconfirmed?.sessionId===peer.sessionId&&value.coldResumeUnconfirmed.pid===value.pid&&value.coldResumeUnconfirmed.procStart===value.procStart&&value.coldResumeUnconfirmed.attempts===2);
-      const exit=state==='held'&&!exhausted&&(coldExhausted||incident?.state==='unknown'||deterministicEntryFailure(failure)||retryableRestartConfigFailure(failure)||['owned_profile_unverified','restart_profile_unverified','restart_profile_changed','profile_verification_failed','original_home_changed','restart_config_probe_unsupported'].includes(failure??''));
-      const command=exit?unpairCommand(peer.id):state==='bootstrap_required'?'nxbridge bootstrap':state==='service_outdated'?'nxbridge update':state==='held'?(route?'nxbridge restart codex --member ':'nxbridge open codex --member ')+peer.id:state==='blocked'&&!workBlocker&&manualRetryCodes.has(attempt?.code??'')?'nxbridge restart codex --member '+peer.id:undefined;
+      const exitOnly=state==='held'&&!exhausted&&(coldExhausted||incident?.state==='unknown'||deterministicEntryFailure(failure)||retryableRestartConfigFailure(failure)||['owned_profile_unverified','restart_profile_unverified','restart_profile_changed','profile_verification_failed','original_home_changed','restart_config_probe_unsupported'].includes(failure??''));
+      const exit=exitOnly?recoveryExitFor(this.store,peer.id):undefined;
+      const command=exitOnly||!scope?undefined:state==='bootstrap_required'?'nxbridge bootstrap':state==='service_outdated'?'nxbridge update':state==='held'?(route?'nxbridge restart codex --member ':'nxbridge open codex --member ')+peer.id:state==='blocked'&&!workBlocker&&manualRetryCodes.has(attempt?.code??'')?'nxbridge restart codex --member '+peer.id:undefined;
       const reason=restartIncomplete?undefined:attempt?.error;
-      const message=exhausted?hookRefreshRetryLimitMessage(command??'',human):hookRefreshMessage(state,command??'',human,attempt?.blocker,reason,workBlocker);
+      const message=exhausted?hookRefreshRetryLimitMessage(command??'',human):hookRefreshMessage(state,exit??command??'',human,attempt?.blocker,reason,workBlocker);
       const errorCode=restartIncomplete?'restart_incomplete':exhausted?'hooks_refresh_retry_limit':attempt?.code;
-      return[{scope:'runtime' as const,code:'hooks_refresh_pending',peerId:peer.id,owner:'nxbridge' as const,config_home:configHome,state,...(command&&!exit?{retry_command:command}:{}),...(command&&exit?{exit_command:command}:{}),message,...(workBlocker?{work_blocker:workBlocker}:{}),...(attempt?.held&&attempt.requestId?{request_id:attempt.requestId}:{}),...(attempt?.quarantined?{quarantined:true as const}:{}),...(attempt?.blocker?{blocker:{pid:attempt.blocker.pid,...(attempt.blocker.image?{image:attempt.blocker.image}:{})}}:{}),...(reason?{error:reason}:{}),...(errorCode?{error_code:errorCode}:{}),...(exhausted?{human_message:hookRefreshRetryLimitMessage(command??'',true)}:{}),...(attempt?.maintenanceResumeFailures?{maintenance_attempts:attempt.maintenanceResumeFailures}:{})}];
+      const since=attempt?attempt.startedAt:endpoint?this.markedSince(peer,endpoint,configHome):undefined;
+      return[{scope:'runtime' as const,code:'hooks_refresh_pending',peerId:peer.id,owner:'nxbridge' as const,config_home:configHome,state,...(since!==undefined?{since}:{}),...(command?{retry_command:command}:{}),...(exit?{exit_command:exit.command,exit_scope:exit.kind}:{}),message,...(workBlocker?{work_blocker:workBlocker}:{}),...(attempt?.held&&attempt.requestId?{request_id:attempt.requestId}:{}),...(attempt?.quarantined?{quarantined:true as const}:{}),...(attempt?.blocker?{blocker:{pid:attempt.blocker.pid,...(attempt.blocker.image?{image:attempt.blocker.image}:{})}}:{}),...(reason?{error:reason}:{}),...(errorCode?{error_code:errorCode}:{}),...(exhausted?{human_message:hookRefreshRetryLimitMessage(command??'',true)}:{}),...(attempt?.maintenanceResumeFailures?{maintenance_attempts:attempt.maintenanceResumeFailures}:{})}];
     });
   }
   deliveryHold(id:string):'restart_in_progress'|'restart_incomplete'|undefined{
@@ -345,9 +404,9 @@ export class CodexHooks {
   }
 
 
-  formationRuleHold(peer:Peer,queued=false,carrier?:Endpoint):{code:string;automatic?:true}{
+  formationRuleHold(peer:Peer,queued=false,carrier?:Endpoint,readOnly=false):{code:string;automatic?:true;restart?:true}{
     const attempt=[...this.attempts.values()].find(value=>value.peerId===peer.id&&value.sessionId===peer.sessionId&&value.held);
-    if(attempt)return this.activeRuntime===attempt.source.runtimeId?{code:'waiting_rules',automatic:true}:{code:'rules_restart_incomplete'};
+    if(attempt)return this.activeRuntime===attempt.source.runtimeId?{code:'waiting_rules',automatic:true,restart:true}:{code:'rules_restart_incomplete'};
     const refreshTarget=this.automaticTarget(peer,this.hooks.endpoint(peer)),carrierHome=carrier?.configHome??this.config.codexHome;
     const target=carrier&&carrierHome?{endpoint:carrier,configHome:carrierHome}:refreshTarget;
     if(!target)return{code:'rules_session_unverified'};
@@ -360,14 +419,20 @@ export class CodexHooks {
       const initial=!this.refreshCompleted&&!this.observed.has(key)&&existsSync(path.join(target.configHome,'plugins','cache','nxbridge-local','nxbridge'));
       const checking=!!this.checking&&!!trust.revision&&trust.checkedAt===undefined;
 
-      if((initial||checking)&&this.now()-(this.refreshStartedAt??(this.formationObservedAt??=this.now()))<30_000)
-        return{code:'waiting_rules',automatic:true};
+      if(initial||checking){
+        const now=this.now(),observedAt=this.refreshStartedAt??this.formationObservedAt;
+        if(readOnly&&observedAt===undefined)return{code:'rules_session_unverified'};
+        const startedAt=observedAt??(this.formationObservedAt=now);
+        if(now-startedAt<30_000)return{code:'waiting_rules',automatic:true};
+      }
     }
     if(trust.trust!=='trusted')return{code:'rules_session_unverified'};
-    const stale=this.stale(peer,target.endpoint,target.configHome);
-    if(carrier===target.endpoint&&!stale&&!this.hooks.evidence(peer).hookError)return{code:'waiting_rules',automatic:true};
+    const evidence=this.hooks.evidence(peer,!readOnly),stale=this.stale(peer,target.endpoint,target.configHome,evidence);
+    if(carrier===target.endpoint&&!stale&&!evidence.hookError)return{code:'waiting_rules',automatic:true};
     if(!refreshTarget||!stale||!codexRuntimeEndpoint(refreshTarget.endpoint,target.endpoint,'route'))return{code:'rules_session_unverified'};
     if(!this.hooks.autoRefresh())return{code:'rules_refresh_unavailable'};
+
+    if(readOnly&&this.maintenanceExhausted(prior))return{code:'rules_refresh_unavailable'};
     const work=prior?.nativeWork;
     const nativeWork=work?.kind==='active'||work?.kind==='queue'||!!work&&'verdict'in work&&work.verdict==='verified_live';
     const retry=this.readinessRetries.get(route),checkingTimeout=prior?.code==='timeout'&&!!retry&&this.now()<retry.resetAt;
@@ -375,10 +440,9 @@ export class CodexHooks {
       return{code:'rules_refresh_unavailable'};
     if(!codexOpenRestartEligible(peer)&&!(peer.state==='busy'&&(nativeWork||this.hooks.nativeActive?.(peer,target.endpoint))))
       return{code:'rules_session_unverified'};
-    return{code:'waiting_rules',automatic:true};
+    return{code:'waiting_rules',automatic:true,restart:true};
   }
-  private stale(peer:Peer,endpoint:Endpoint,configHome:string):boolean{
-    const evidence=this.hooks.evidence(peer);
+  private stale(peer:Peer,endpoint:Endpoint,configHome:string,evidence=this.hooks.evidence(peer)):boolean{
     return this.marked(peer,endpoint,configHome)||evidence.hookTrustIssue==='hooks_restart_required'&&!!evidence.hookRuntime&&codexRuntimeEndpoint(endpoint,evidence.hookRuntime,'route');
   }
   refresh():Promise<void>{
@@ -406,14 +470,21 @@ export class CodexHooks {
     for(const target of targets)if(existsSync(path.join(target.configHome,'plugins','cache','nxbridge-local','nxbridge')))
       checks.set(JSON.stringify([path.resolve(target.configHome),path.resolve(target.peer.cwd)]),{configHome:target.configHome,cwd:target.peer.cwd});
     for(const window of [...this.users.windows(),...this.users.liveWindows()])checks.set(JSON.stringify([path.resolve(window.configHome),path.resolve(window.cwd)]),{configHome:window.configHome,cwd:window.cwd});
-    await Promise.all([...checks.entries()].map(async([key,target])=>{
-      const before=this.observed.get(key),active=this.records.some(record=>sameDirectory(record.value.configHome,target.configHome))||targets.some(value=>sameDirectory(value.configHome,target.configHome)&&!!this.hooks.evidence(value.peer).hookError);
-      const after=await this.trust.check(target.configHome,target.cwd,{refreshExpired:active});
+    const changedHomes=new Set<string>();
+    const observations=this.trust.observe(trust=>{
+      const activeHomes=new Set([
+        ...this.records.map(record=>trust.configKey(record.value.configHome)),
+        ...targets.filter(value=>!!this.hooks.evidence(value.peer).hookError).map(value=>trust.configKey(value.configHome)),
+      ]);
+      return [...checks.entries()].map(([key,target])=>({key,target,work:trust.check(target.configHome,target.cwd,{refreshExpired:activeHomes.has(trust.configKey(target.configHome))})}));
+    });
+    await Promise.all(observations.map(async({key,target,work})=>{
+      const before=this.observed.get(key),after=await work;
       if(this.hooks.paused())return;
       this.observed.set(key,after);
       try{this.users.observeTrust(target.configHome,target.cwd,after,candidates);}
       catch(error){userErrors.push(error);}
-      if(before!==after)for(const value of this.targets())if(sameDirectory(value.configHome,target.configHome))this.hooks.changed(value.peer);
+      if(before!==after)changedHomes.add(target.configHome);
     }));
     if(this.hooks.paused())return;
     if(userRefreshed&&!userErrors.length){this.userRecordsError=undefined;this.userRecordsBusy=undefined;}
@@ -421,7 +492,18 @@ export class CodexHooks {
       if(isCodexUserHookStorageBusy(error))this.userRecordsBusy??={since:this.now(),error:describeError(error)};
       else this.userRecordsError=describeError(error);
     }
-    if(before!==JSON.stringify(this.users.windows()))for(const id of new Set([...candidates.map(window=>window.peerId),...this.users.windows().map(window=>window.peerId)])){const peer=this.store.getPeer(id);if(peer)this.hooks.changed(peer);}
+    this.withConfigObservation(trust=>{
+
+      const affected=new Map<string,Peer>();
+      if(changedHomes.size){
+        const changed=new Set([...changedHomes].map(trust.configKey));
+        for(const target of this.targets())if(changed.has(trust.configKey(target.configHome)))affected.set(target.peer.id,target.peer);
+      }
+      if(before!==JSON.stringify(this.users.windows()))for(const id of new Set([...candidates.map(window=>window.peerId),...this.users.windows().map(window=>window.peerId)])){
+        const peer=this.store.getPeer(id);if(peer)affected.set(id,peer);
+      }
+      for(const peer of affected.values())this.hooks.changed(peer);
+    });
     this.schedule();
   }
   schedule():void{
@@ -440,6 +522,7 @@ export class CodexHooks {
         if(this.trust.current(configHome,peer.cwd)!=='trusted'||!this.stale(peer,endpoint,configHome))continue;
         if([...this.attempts.values()].some(attempt=>attempt.held&&attempt.peerId===peer.id&&attempt.sessionId===peer.sessionId))continue;
         const key=JSON.stringify(codexRuntimeRoute(endpoint)),previous=this.attempts.get(key);
+        const startedAt=previous?previous.startedAt:this.markedSince(peer,endpoint,configHome);
         if(this.maintenanceExhausted(previous))continue;
         const trustRevision=this.trust.snapshot(configHome,peer.cwd).revision;
         const readinessProgress=JSON.stringify([this.hooks.progress(peer,endpoint),trustRevision]);
@@ -461,14 +544,14 @@ export class CodexHooks {
         }
         catch(error){
           const message=describeError(error);
-          this.attempts.set(key,{peerId:peer.id,sessionId:peer.sessionId!,source:codexRuntimeRoute(endpoint),configHome,progress:previous?.progress??'readiness_unknown',retryUsed:previous?.retryUsed,retryProgress:previous?.retryProgress,maintenanceResumeFailures:previous?.maintenanceResumeFailures,maintenanceResumeFailureRequestId:previous?.maintenanceResumeFailureRequestId,readiness:readinessProgress,workProgress,held:false,blocked:true,error:message,code:'hooks_readiness_unavailable'});this.saveAttempts();this.deferReadiness(key);
+          this.attempts.set(key,{peerId:peer.id,sessionId:peer.sessionId!,source:codexRuntimeRoute(endpoint),configHome,startedAt,progress:previous?.progress??'readiness_unknown',retryUsed:previous?.retryUsed,retryProgress:previous?.retryProgress,maintenanceResumeFailures:previous?.maintenanceResumeFailures,maintenanceResumeFailureRequestId:previous?.maintenanceResumeFailureRequestId,readiness:readinessProgress,workProgress,held:false,blocked:true,error:message,code:'hooks_readiness_unavailable'});this.saveAttempts();this.deferReadiness(key);
           if(previous?.error!==message)this.store.event('codex.hooks.readiness_held',{peerId:peer.id,error:message});
           continue;
         }
         if(this.hooks.paused())return;
         if(!this.store.membershipMatches(peer.id,membership))continue;
         if(!readiness.ready){
-          const attempt:Attempt={peerId:peer.id,sessionId:peer.sessionId!,source:codexRuntimeRoute(endpoint),configHome,progress:'native_work_pending',readiness:readinessProgress,held:false,phase:'preflight',workProgress,
+          const attempt:Attempt={peerId:peer.id,sessionId:peer.sessionId!,source:codexRuntimeRoute(endpoint),configHome,startedAt,progress:'native_work_pending',readiness:readinessProgress,held:false,phase:'preflight',workProgress,
             retryProgress:previous?.retryProgress,retryUsed:previous?.retryUsed,maintenanceResumeFailures:previous?.maintenanceResumeFailures,maintenanceResumeFailureRequestId:previous?.maintenanceResumeFailureRequestId,blocked:!!readiness.blocker&&this.workBlocked(readiness.blocker),error:readiness.error,code:readiness.code};
           if(readiness.blocker){
             if(previous?.nativeWork&&this.workIdentity(previous.nativeWork)!==this.workIdentity(readiness.blocker))this.readinessRetries.delete(key);
@@ -484,7 +567,7 @@ export class CodexHooks {
 
         if(previous&&(previous.held||identical&&(!reevaluate||previous.retryUsed&&!retryExpired))){if(reevaluate)this.deferReadiness(key);continue;}
         if(retryExpired)this.readinessRetries.delete(key);
-        const attempt:Attempt={peerId:peer.id,sessionId:peer.sessionId!,source:codexRuntimeRoute(endpoint),configHome,progress,readiness:readinessProgress,retryUsed:identical&&!retryExpired,maintenanceResumeFailures:previous?.maintenanceResumeFailures,maintenanceResumeFailureRequestId:previous?.maintenanceResumeFailureRequestId,held:false,phase:'preflight',submitted:false,pausedBefore:peer.state==='paused'};this.attempts.set(key,attempt);
+        const attempt:Attempt={peerId:peer.id,sessionId:peer.sessionId!,source:codexRuntimeRoute(endpoint),configHome,startedAt,progress,readiness:readinessProgress,retryUsed:identical&&!retryExpired,maintenanceResumeFailures:previous?.maintenanceResumeFailures,maintenanceResumeFailureRequestId:previous?.maintenanceResumeFailureRequestId,held:false,phase:'preflight',submitted:false,pausedBefore:peer.state==='paused'};this.attempts.set(key,attempt);
         this.activeRuntime=endpoint.runtimeId;
         try{
           const result=await this.hooks.restart(peer,endpoint,requestId=>{attempt.requestId=requestId;this.saveAttempts();},membership);

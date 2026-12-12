@@ -3,8 +3,18 @@ import { existsSync, realpathSync, readFileSync, readdirSync, statSync, openSync
 import {BridgeError} from '../shared/errors.js';
 import {type Host} from '../types.js';
 import { profileVersionSupported } from './host-version.js';
+import {LAUNCH_VERSION_PROBE_TEXT} from './launch-failure.js';
 
 const nativeVersion=/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
+const standaloneClaude=/^(.*)\/\.local\/share\/claude\/versions\/([^/]+)$/;
+export function isStandaloneClaudeImage(image:string):boolean{
+  const location=path.posix.isAbsolute(image)?standaloneClaude.exec(image):undefined;
+  return !!location&&nativeVersion.test(location[2]!);
+}
+export function isRenamedWindowsHostImage(image:string,host:Host):boolean{
+  const name=path.win32.basename(image),prefix=host+'.exe.old.';
+  return name.toLowerCase().startsWith(prefix)&&/^\d+$/.test(name.slice(prefix.length));
+}
 interface DesktopLocation {root:string;version:string;layout:'windows'|'macos'}
 export interface DesktopHostImages {version:string;images:string[];architecture?:string;revision:string}
 export interface VerifiedHostImage {image:string;version?:string}
@@ -100,7 +110,7 @@ export function desktopHostImages(image:string,host:Host):DesktopHostImages|unde
 
 function desktopProbeFailure(exe:string,cause:unknown):BridgeError{
   const detail=cause instanceof Error?cause.message:String(cause);
-  return Object.assign(new BridgeError('launch_probe_unavailable',`暂时没能运行 ${exe} 核验版本（${detail}），所以没有启动，稍后会自动重试。一直不行的话，运行 nxbridge doctor 查看。`),{cause});
+  return Object.assign(new BridgeError('launch_probe_unavailable',LAUNCH_VERSION_PROBE_TEXT.desktop(exe,detail)),{cause});
 }
 
 
@@ -120,9 +130,8 @@ export async function verifyHostImage(candidates:DesktopHostImages,probe:ImagePr
 
 
 export function relaunchHostImage(image:string,host:Host,platform=process.platform):string{
-  if(platform!=='win32')return updatedHostEntry(image,host)??image;
-  const basename=path.win32.basename(image),prefix=host+'.exe.old.';
-  return basename.toLowerCase().startsWith(prefix)&&/^\d+$/.test(basename.slice(prefix.length))?path.win32.join(path.win32.dirname(image),host+'.exe'):updatedHostEntry(image,host)??image;
+  if(platform==='win32'&&isRenamedWindowsHostImage(image,host))return path.win32.join(path.win32.dirname(image),host+'.exe');
+  return updatedHostEntry(image,host)??image;
 }
 
 
@@ -158,7 +167,7 @@ export function updatedHostEntry(image:string,host:Host):string|undefined{
     candidates=kind==='Cellar'?[base+'/opt/'+pkg+'/'+suffix,base+'/bin/'+host]:[base+'/bin/'+host];
     allowed=relative=>versionedEntry(relative,kind+'/'+pkg+'/',suffix);
   }else{
-    const native=host==='claude'?/^(.*)\/\.local\/share\/claude\/versions\/([^/]+)$/.exec(normalized):undefined;
+    const native=host==='claude'?standaloneClaude.exec(normalized):undefined;
     if(!native)return;
     base=native[1]!;
     const prefix='.local/share/claude/versions/';

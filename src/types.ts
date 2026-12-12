@@ -35,6 +35,10 @@ export interface SessionBinding extends WindowIdentity {
   observedAt: number;
   activatedAt?: number;
   lifecycleBoundaryAt?: number;
+  contextStartFloorAt?: number;
+  contextEndAt?: number;
+  contextRecoveryStartedAt?: number;
+  contextFirstStartedAt?: number;
 }
 
 export interface ContextRotation {
@@ -46,6 +50,7 @@ export interface ContextRotation {
   oldEpoch: string;
   epoch: string;
   reason: ContextChangeReason;
+  continuation?:true;
   at: number;
   unanswered: string[];
   uncertain: string[];
@@ -104,7 +109,7 @@ export interface Endpoint {
   daemon?: {address:string;rootSessionId?:string;forkedFromId?:string;sandbox?:string;approval?:PermissionClass;autoReview?:boolean};
   modVersion?: string;
   modRevision?: string;
-  nativePermission?: {permission:PermissionClass;mode?:string;observedAt:number};
+  nativePermission?: {permission:PermissionClass;mode?:string;modeObservedAt?:number;observedAt:number};
   nativeDecision?: import('./integration/mod/mod-protocol.js').NativeDecision;
   nativeAutoMode?: import('./hosts/claude/claude-auto-mode.js').NativeAutoMode;
   nativeBackground?:{tasks?:number;crons?:number;observedAt:number};
@@ -186,6 +191,7 @@ export interface RegisterInput {
   contextReason?: ContextChangeReason;
   expectedBinding?: {key:string;epoch:string};
   t3ThreadId?: string;
+  expectedContextRecovery?: {floorAt:number;startedAt:number;endedAt?:number;completedAt:number};
 }
 
 export interface Actor {
@@ -212,6 +218,7 @@ export interface BridgeConfig {
   codexBinary?: string;
   claudeBinary?: string;
   agyBinary?: string;
+  agyCommand?: string[];
   codexHome?: string;
   claudeHome?: string;
   codexCommand?: string[];

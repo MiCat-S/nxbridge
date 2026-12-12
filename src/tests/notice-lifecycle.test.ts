@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fixture } from './support/broker-fixture.js';
+import { fixture,lifecycle } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
 import {DeliveryHealth} from '../broker/health/delivery.js';
 import {emptyDeliveryCounts} from '../broker/health/contracts.js';
@@ -23,6 +23,92 @@ for(const blocker of ['startup','hosting'] as const)test('主动健康提醒按�
 });
 
 const availability=(blocked:boolean)=>({state:blocked?'blocked' as const:'reachable' as const,reasons:blocked?['隔离故障']:[],checked_at:Date.now()});
+
+test('离线健康通知入口没有新鲜问题核验时不能领取文字转交，按编号也不能绕过',t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),offline=new DeliveryHealth(f.store),id='question-relay:offline';
+  const live=new DeliveryHealth(f.store,()=>({scope:'question-scope',visible:()=>true}));
+  live.enqueue(pair.id,f.x.id,{id,kind:'room:question_relay',scope:'question-scope',tier:3,wake:false,state:'pending',message:'完整用户问题'});
+  assert.ok(live.get(pair.id,f.x.id,id));
+  assert.equal(offline.get(pair.id,f.x.id,id),undefined);
+  assert.deepEqual(offline.take(pair.id,f.x.id,true),[]);
+  assert.equal(offline.prepare(pair.id,f.x.id,id,'question-scope',true),undefined);
+  assert.equal(offline.prepare(pair.id,f.x.id,id,'question-scope'),undefined);
+  assert.equal(live.prepare(pair.id,f.x.id,id,'question-scope',true),undefined);
+  assert.ok(live.prepare(pair.id,f.x.id,id,'question-scope'));
+});
+
+for(const change of ['hold','route','transition'] as const)test('主动通知在最终异步准备后沿用正文围栏，未发送的提醒保留：'+change,async t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),runtime=(f.broker as any).runtimeHealth,health=f.broker.deliveryHealth;
+  const id='late-notice-'+change,endpoint=f.store.endpoint(f.c.id)!;
+  health.enqueue(pair.id,f.c.id,{id,kind:'explicit_recovery',factKey:'one',tier:4,wake:true,state:'pending',message:'处理故障主体'});
+  const prepare=runtime.prepareNotices.bind(runtime);
+  t.mock.method(runtime,'prepareNotices',async(...args:any[])=>{
+    const fresh=await prepare(...args);
+    if(change==='transition'){
+      const binding=f.store.bindings.current(f.c.id)!;
+      assert.equal(f.store.endBoundContext(binding,'switch',Math.max(Date.now(),binding.activatedAt??0,binding.lifecycleBoundaryAt??0)+1),true);
+    }else if(change==='hold')f.store.setSetting('managedSessionConflict:'+f.c.id,{sessionId:f.c.sessionId});
+    else f.store.saveEndpoint({...endpoint,address:'改变后的通知收件地址'});
+    return fresh;
+  });
+  assert.equal(await runtime.healthNotice(pair.id,f.x,id,'处理故障主体'),'pending');
+  assert.equal(f.claude.delivered.length,0);
+  assert.equal(health.get(pair.id,f.c.id,id)?.state,'pending');
+  if(change==='hold')assert.equal(lifecycle(f.broker).deliveryActivationHold(f.c.id),'session_conflict');
+});
+
+for(const tier of [3,4] as const)test('重启清点摘要保留在状态提示中，只有可投递通知算作待处理：'+tier,t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),health=f.broker.deliveryHealth;
+  health.restarted(pair,f.x,{...emptyDeliveryCounts(),unknown:1},[{id:'unconfirmed',state:'unknown'}],1);
+  const saved=f.store.setting<{notices:{id:string;kind:string;state:string}[]}>('turnHealthDelivery:'+pair.id+':'+f.x.id)!;
+  const summary=saved.notices.find(notice=>notice.kind==='bridge_restart')!;
+  assert.equal(summary.state,'pending');
+  assert.equal(health.hasPending(pair.id,f.x.id),false,'信息摘要不需要原生投递，不能挡住重启');
+  assert.deepEqual(health.peek(pair.id,f.x.id),[]);
+  assert.match(health.notes(pair.id,f.x.id,f.x.id)[0]!.text,/bridge restarted/);
+  assert.deepEqual(health.notes(pair.id,f.x.id,f.x.id),[],'同一查看者只看一次摘要');
+  assert.equal(health.noticeState(pair.id,f.x.id,summary.id),'pending','查看提示不伪造原生提交回执');
+
+  health.enqueue(pair.id,f.x.id,{id:'action',kind:'room:delivery_terminal',tier,state:'pending',message:'需要接收方处理的故障'});
+  assert.equal(health.hasPending(pair.id,f.x.id),true);
+  const [notice]=health.take(pair.id,f.x.id);
+  assert.ok(notice);
+  assert.equal(health.noticeState(pair.id,f.x.id,'action'),'sending');
+  assert.equal(health.hasPending(pair.id,f.x.id),true,'已领取但未提交的通知仍待处理');
+  health.outcome(pair.id,f.x.id,notice.id,'submitted');
+  assert.equal(health.hasPending(pair.id,f.x.id),false);
+  assert.match(health.notes(pair.id,f.x.id,f.c.id)[0]!.text,/bridge restarted/,'其他查看者仍能看到原摘要');
+});
+
+for(const otherAction of [false,true])test('已准入混合批次按当前原生请求核验续跑，并保留其他行动：'+otherAction,t=>{
+  const f=fixture(t),room=f.store.rooms.create([f.c.id,f.x.id]);
+  let pending=true,inMod=false,reads=0;
+  const health=new DeliveryHealth(f.store,recipient=>{
+    assert.equal(recipient,f.x.id);reads++;
+    return{scope:'native-room-scope',visible:()=>pending&&!inMod};
+  });
+  health.enqueue(room.id,f.x.id,{id:'info',kind:'room:delivery_terminal',tier:otherAction?4:3,scope:'ordinary-health-scope',state:'pending',message:'其他事实'});
+  health.enqueue(room.id,f.x.id,{id:'native',kind:'room:native_user',tier:4,scope:'native-room-scope',state:'pending',message:'用户请求'});
+  health.enqueue(room.id,f.x.id,{id:'unrelated',kind:'explicit_recovery',tier:4,readyOnly:true,scope:'ordinary-health-scope',state:'pending',message:'另一批行动'});
+  const batch=health.prepare(room.id,f.x.id,'info','ordinary-health-scope')!;
+  assert.deepEqual(batch.componentIds,['info','native']);
+  assert.equal(health.noticeState(room.id,f.x.id,'native'),'unknown');
+  reads=0;
+  const writes=t.mock.method(f.store,'setSetting');
+  assert.equal(health.recordedCanWake(room.id,f.x.id,'unrelated'),true);
+  assert.equal(reads,0,'其他批次的原生分量不能触发快照读取');
+  assert.equal(health.recordedCanWake(room.id,f.x.id,batch.id),true);
+  inMod=true;
+  assert.equal(health.recordedCanWake(room.id,f.x.id,batch.id),otherAction);
+  assert.equal(health.recordedCanWake(room.id,f.x.id,'native'),false);
+  inMod=false;
+  assert.equal(health.recordedCanWake(room.id,f.x.id,batch.id),true);
+  pending=false;
+  assert.equal(health.recordedCanWake(room.id,f.x.id,batch.id),otherAction);
+  assert.equal(health.recordedCanWake(room.id,f.x.id,'native'),false);
+  assert.equal(health.noticeState(room.id,f.x.id,'native'),'unknown');
+  assert.equal(writes.mock.callCount(),0,'续跑判断只读取快照，不能重新准入或结算通知');
+});
 
 test('未上报 revision 的旧 Mod 获取已准入正文，继续遵守统一一分钟闸门',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
