@@ -4,7 +4,7 @@ import {BridgeError,DeliveryError,describeError} from '../../shared/errors.js';
 import {type BridgeConfig,type ModelProfile,type Peer} from '../../types.js';
 import { captureFrozenProfile, freezesProfile, profileFields, resolveProfileDefaults, type ProfileField, type ProfileSources } from './frozen-profile.js';
 import { TAKEOVER_PERMISSION_TOOL_TEXT } from '../recovery/takeover-permission-copy.js';
-import { sameServiceTier, serviceTierNotice } from '../../hosts/codex/codex-service-tier.js';
+import { effectiveServiceTier, sameServiceTier, serviceTierNotice } from '../../hosts/codex/codex-service-tier.js';
 import { hostControlResult } from '../../shared/host-control-error.js';
 import type { EffectiveModelProfile,RecommendedProfileField } from '../../hosts/host-contract.js';
 import {takeoverMembershipMatches,type Takeover} from '../recovery/takeover.js';
@@ -236,9 +236,11 @@ export class PartnerProfiles {
     const intent=this.intent(peer),fields=profileFields.filter(field=>peer[field]!==undefined);
     const legacyMismatch=intent?.error?.code==='profile_verification_failed';
     const sources=Object.fromEntries(fields.filter(field=>intent?.requested[field]===undefined).map(field=>[field,'host']));
-    const notice=peer.host==='codex'&&intent?.status==='applied'?serviceTierNotice(intent.requested.serviceTier,peer.serviceTier):undefined;
+    const notice=peer.host==='codex'&&(!intent||intent.status==='applied')?serviceTierNotice(intent?.requested.serviceTier,peer.serviceTier):undefined;
     const unavailable=intent?.unavailableRecommendations;
-    return{effective:Object.fromEntries(fields.map(field=>[field,peer[field]])),sources:{...sources,...intent?.sources,...Object.fromEntries(unavailable?.map(field=>[field,'host'])??[])},
+    const effective=Object.fromEntries(fields.map(field=>[field,peer[field]]));
+    if(peer.host==='codex'&&peer.serviceTier!==undefined)effective.serviceTier=effectiveServiceTier(peer.serviceTier);
+    return{effective,sources:{...sources,...intent?.sources,...Object.fromEntries(unavailable?.map(field=>[field,'host'])??[])},
       ...(unavailable?.length?{unavailable_recommendations:unavailable}:{}),delivery_held:false,verification_pending:this.verificationPending(peer),...(notice?{tier_notice:notice}:{}),...(intent?{requested:intent.requested,status:legacyMismatch?'applied' as const:intent.status,source:intent.source,at:intent.at,...(intent.error&&!legacyMismatch?{error:intent.error}:{}),...(legacyMismatch?{warnings:[...new Set([...(intent.warnings??[]),verificationMessage(peer)])]}:intent.warnings?.length?{warnings:intent.warnings}:{})}:{status:'host' as const})};
   }
 }

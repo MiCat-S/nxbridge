@@ -1589,12 +1589,13 @@ export class BrokerLifecycleCoordinator {
     }
     if(!migration&&!extraReason&&!engine.due(incident!))return;
     const blocked=(code:string,message:string)=>{
-      if(migration)this.transportMigrations.hold(migration,code,message,code==='claude_inbox_migration_unsupported');
+      if(migration)this.transportMigrations.hold(migration,code,message);
       else{engine.blocked(incident!,new BridgeError(code,message));this.publishRecovery(incident!,peer,message);}
     };
     let attemptId:string|undefined,stopSubmitted=false;
     try{
       await this.restartIdleClaude(peer,endpoint,pair,{
+        migrateInbox:!!migration,
         blocked:(code,message)=>{if(migration||!['session_busy','question_pending'].includes(code))blocked(code,message);},
         prepared:profile=>{if(migration&&profile)this.transportMigrations.rememberProfile(migration,profile);},
         commit:()=>{if(migration)this.transportMigrations.claim(migration,store.peer(peer.id),store.endpoint(peer.id)!,pair.id);else attemptId=this.claimRecovery(incident!,extraReason).id;stopSubmitted=true;},
@@ -1621,7 +1622,7 @@ export class BrokerLifecycleCoordinator {
         if(migration)blocked(error.code,describeError(error));
         return;
       }
-      if(migration){if((error as BridgeError).code==='claude_inbox_migration_unsupported')blocked((error as BridgeError).code,describeError(error));else this.transportMigrations.failed(migration,error);}
+      if(migration)this.transportMigrations.failed(migration,error);
       else{
         if(!recoveryAttemptUnsettled(incident!)||recoveryPrecondition(error)||['runtime_workload_active','runtime_workload_unverified','session_busy'].includes((error as BridgeError).code))engine.blocked(incident!,error);
         else if(!['recovery_exhausted','recovery_rate_limited','recovery_uncertain'].includes((error as BridgeError).code))engine.settled(incident!,error,recoveryResultUncertain(error));
@@ -1676,6 +1677,7 @@ export class BrokerLifecycleCoordinator {
   }
 
   private async restartIdleClaude(peer:Peer,endpoint:Endpoint,pair:CooperationMembership,operation:{
+    migrateInbox?:boolean;
     blocked:(code:string,message:string)=>void;
     prepared:(profile:ModelProfile|undefined,source:NonNullable<OwnedModRefresh['affinity']>)=>void;
     check?:()=>void;
@@ -1743,7 +1745,7 @@ export class BrokerLifecycleCoordinator {
         if(error instanceof BridgeError&&error.code==='claude_attachment_unverified'){operation.blocked(error.code,error.message);return;}
         throw error;
       }
-      const profile=await adapters.claude.preflightRestart(peer,endpoint);idle();
+      const profile=await adapters.claude.preflightRestart(peer,endpoint,operation.migrateInbox);idle();
       operation.prepared(profile,{configHome,executable:source.proof.executable,profileId:source.proof.profileId,modelProfile:profile});
       this.rememberManagedLaunch(peer.id);
       await adapters.claude.release(peer,async agent=>{

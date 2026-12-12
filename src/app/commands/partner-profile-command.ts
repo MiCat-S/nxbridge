@@ -28,7 +28,7 @@ type DisplayProfile=Omit<ModelProfile,'serviceTier'>&{serviceTier?:string|null};
 interface ProfileView {host:Host;effective:DisplayProfile;requested?:DisplayProfile;status:'pending'|'applied'|'failed'|'unknown'|'host';delivery_held?:boolean;warnings?:string[];verification_pending?:boolean;source?:'defaults'|'explicit';sources?:Record<string,string>;session_id?:string|null;error?:{code:string;message:string};tier_notice?:{message:string}}
 const describe=(profile:DisplayProfile|undefined,sources?:Record<string,string>)=>[['model','模型'],['effort','推理强度'],['serviceTier','服务档位']].flatMap(([key,label])=>{
   const value=profile?.[key as keyof DisplayProfile];if(value===undefined)return[];
-  const source=PROFILE_SOURCE_LABELS[sources?.[key!]??''];return[`${label} ${value??'未指定'}${source?'（'+source+'）':''}`];
+  const source=PROFILE_SOURCE_LABELS[sources?.[key!]??''];return[`${label} ${value??'未确认'}${source?'（'+source+'）':''}`];
 }).join('，');
 const reason=(view:ProfileView)=>(view.error?.message??'原因未知').trim().replace(/[。.]+$/,'');
 

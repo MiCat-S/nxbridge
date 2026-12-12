@@ -319,7 +319,7 @@ nxbridge 不会替你批准。
 
 也可以在 nxbridge 配置里直接写明某一项：`partners.codex.model`、`partners.codex.effort`、`partners.codex.service_tier`，Claude 是 `partners.claude.model` 和 `partners.claude.effort`，Gemini 是 `partners.agy.model` 和 `partners.agy.effort`。写明的项优先于上面的默认值。
 
-服务档位填 Codex 的档位名：`standard` 标准，`fast` 优先处理（更快，费用更高），Codex 提供的其他档位（例如 `ultrafast`）也可以直接写。nxbridge 不判断当前模型有没有这一档，不支持时由 Codex 报错。
+服务档位填 Codex 的档位名：`standard` 标准，`fast` 优先处理（更快，费用更高），Codex 提供的其他档位（例如 `ultrafast`）也可以直接写。nxbridge 不判断当前模型有没有这一档，不支持时由 Codex 报错。Codex 没确认实际在用的档位时（实测 `ultrafast` 就是这样），`nxbridge status` 里的实际档位显示为未确认，并另外列出 Codex 保存的档位名，不影响使用。
 
 推荐的模型在你的模型服务里用不了时，新建会报错并说明原因，不会换成别的模型，按上面任一方式换一个就行。
 

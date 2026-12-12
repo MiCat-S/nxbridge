@@ -1950,6 +1950,8 @@ test('Mod 上报加载时的插件版本，状态栏按集成问题给出用户�
   h.response('status',{...status([]),partner:{state:'paused',owner:'nxbridge',pause_reason:'restart_incomplete'}});await h.tick();assert.match(h.statuses.at(-1)!,/后台 Codex 的重启没有完整完成.*nxbridge status/);
   const tier={status:'applied',delivery_held:false,tier_notice:{message:'服务档位：要求 ultrafast，Codex 未报告实际档位'}};
   h.response('status',{...status([]),partner:{state:'ready',owner:'nxbridge',partner_profile:tier}});await h.tick();assert.equal(h.statuses.at(-1),tier.tier_notice.message);
+  const savedTier={...tier,tier_notice:{...tier.tier_notice,saved:'ultrafast'}};
+  h.response('status',{...status([]),partner:{state:'ready',owner:'nxbridge',partner_profile:savedTier}});await h.tick();assert.notEqual(h.statuses.at(-1),tier.tier_notice.message);
   h.response('status',{...status([]),partner:{state:'paused',owner:'nxbridge',partner_profile:tier,pause_reason:'restart_incomplete',pause_detail:{code:'service_tier_mismatch',saved:'standard',live:'fast'}}});await h.tick();assert.match(h.statuses.at(-1)!,/服务档位和原来对不上（原来 standard，现在 fast）.*已暂停投递，消息已保留/);
   h.response('status',{...status([]),partner:{state:'paused',owner:'nxbridge',pause_reason:'restart_incomplete',pause_detail:{code:'service_tier_unverified'}}});await h.tick();assert.match(h.statuses.at(-1)!,/没能确认服务档位和原来一致.*已暂停投递/);
   h.response('status',{...status([]),partner:{state:'paused',owner:'nxbridge'}});await h.tick();assert.equal(h.statuses.at(-1),'后台 Codex 已暂停，消息已保留（运行 nxbridge status 查看原因）');

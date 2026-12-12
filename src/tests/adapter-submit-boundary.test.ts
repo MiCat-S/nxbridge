@@ -7,7 +7,8 @@ import path from 'node:path';
 import { Store } from '../storage/store.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { temporary } from './support/temporary.js';
-import { beginNativeLaunch, nativeOwnership, forgetNativeOwnership } from '../process/owned-native.js';
+import { beginNativeLaunch, nativeOwnership, forgetNativeOwnership, saveNativeOwnership } from '../process/owned-native.js';
+import { registration } from './support/registration.js';
 
 for(const disable of [undefined,'connect','thread/start','thread/name/set'])test('新 Codex 后台只在真实原生变更前执行守卫，关闭状态不会穿过异步边界：'+disable,async t=>{
   const home=temporary(t),adapter=new CodexAdapter(DEFAULT_CONFIG,home),store=new Store(':memory:'),peer=store.placeholder('codex',home),calls:string[]=[];
@@ -39,15 +40,23 @@ test('已有 Claude 启动记录的异步核验期间关闭成员，不能继续
   await assert.rejects(adapter.create(peer),{code:'member_disabled'});
 });
 
-test('POSIX 自有 Claude 恢复将持久收件地址附加到原会话 ID',{skip:process.platform==='win32'},async t=>{
+for(const source of ['首次转后台','已停止的作业','原生归属','重启预检','协调器启动记录'])test('POSIX Claude 恢复只给首次转后台的会话指定持久地址：'+source,{skip:process.platform==='win32'},async t=>{
   const home=temporary(t),configHome=path.join(home,'claude'),projects=path.join(configHome,'projects'),program=path.join(home,'claude.cjs'),argumentsFile=path.join(home,'arguments.json');
   const sessionId='00000000-0000-4000-8000-000000000001';
   mkdirSync(projects,{recursive:true});writeFileSync(path.join(projects,sessionId+'.jsonl'),'','utf8');
   writeFileSync(program,`const args=process.argv.slice(2);if(args[0]==='--version')console.log('2.1.332 (Claude Code)');else if(args.at(-1)==='--nxbridge-capability-probe'){console.error("error: unknown option '--nxbridge-capability-probe'");process.exitCode=1;}else{require('node:fs').writeFileSync(${JSON.stringify(argumentsFile)},JSON.stringify(args));process.exitCode=1;}`,'utf8');
   const store=new Store(':memory:'),peer={...store.placeholder('claude',home),sessionId},adapter=new ClaudeAdapter({...DEFAULT_CONFIG,claudeHome:configHome,claudeBinary:program},home);
   t.after(()=>{adapter.close();store.close();});
-  await assert.rejects(adapter.wake(peer));
+  if(source==='已停止的作业')adapter.list=async()=>[{kind:'background',state:'stopped',id:'00000000',sessionId}];
+  if(source==='原生归属')saveNativeOwnership({...await beginNativeLaunch(home,peer,configHome),phase:'bound',handle:'00000000'});
+  if(source==='重启预检')await adapter.preflightRestart(peer,{...registration('claude',sessionId).endpoint,peerId:peer.id,configHome,active:true,seenAt:Date.now()});
+  const affinity=source==='协调器启动记录'?{configHome,nativeLaunchId:'original-launch'}:undefined;
+  await assert.rejects(adapter.wake(peer,undefined,undefined,undefined,affinity));
   const args=JSON.parse(readFileSync(argumentsFile,'utf8')) as string[];
+  if(source!=='首次转后台'){
+    assert.deepEqual(args,['--resume',sessionId,'--bg']);
+    return;
+  }
   assert.deepEqual(args.slice(0,4),['--resume',sessionId,'--bg','--messaging-socket-path']);
   const address=args[4]!;
   assert.match(path.basename(address),/^ci-[a-f0-9]{16}\.sock$/);

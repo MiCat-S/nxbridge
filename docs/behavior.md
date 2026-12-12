@@ -400,7 +400,8 @@ Unix 上，Claude 用一个 socket 文件接收别的会话发来的消息，nxb
 
 **放在哪里**
 
-- **nxbridge 启动的后台 Claude 不放在临时目录。** 启动时用 `--messaging-socket-path` 把 socket 放进 nxbridge 自己的持久目录 `~/.nxbridge/run`；路径太长时改用主目录下一个固定的短目录，不退回临时目录。只改这次启动的参数，不改环境变量和全局设置。
+- **nxbridge 新启动的后台 Claude 不放在临时目录。** 新建后台（包括第一次从 `-p` 转为后台）时用 `--messaging-socket-path` 把 socket 放进 nxbridge 自己的持久目录 `~/.nxbridge/run`；路径太长时改用主目录下一个固定的短目录，不退回临时目录。只改这次启动的参数，不改环境变量和全局设置。
+- 之后按原会话恢复已有的后台 Claude（`--resume <会话 ID> --bg`）时不带这个参数：实测恢复时带上它，Claude 会分叉出一个新会话。所以恢复后收件 socket 的位置可能回到 Claude 默认的临时目录，会话和后台任务本身不变。
 - 这个参数不是所有 Claude 都认识（实测 2.1.145 不认识，2.1.308、2.1.316、2.1.328 认识）。启动前用所选的 Claude 实际试一下，不按版本号推断；不认识时仍按 Claude 的默认位置启动。
 - 长期运行的后台控制 socket（托管子进程、后台 Codex 的监督进程）也放在持久目录。
 - 后台 Codex：Linux 和 Windows 上新启动的后台 Codex 在支持时改用带令牌认证的本机 WebSocket，不经过 socket 文件。macOS 上不这样做：令牌文件同一用户可读，会让 Codex 沙箱里的命令绕过沙箱对这个目录的限制。所以 macOS 上后台 Codex 的 socket 只能留在 `/tmp`，`status` 里记为 `native_fixed_directory`。
@@ -409,7 +410,8 @@ Unix 上，Claude 用一个 socket 文件接收别的会话发来的消息，nxb
 
 **更新后自动迁移**
 
-- 更新后，nxbridge 自己启动、socket 还在临时目录的后台（Claude 的收件 socket、托管子进程和监督进程的控制 socket）会自动迁到持久目录。正在监听的 socket 没法原地搬，只能在同一会话里重启一次。
+- 已在运行的原生后台 Claude 不为迁移收件 socket 而重启：没有既能换位置又不分叉会话的办法，所以直接记为 `not_migratable`，不尝试、不重启，正常运行的进程保持不动；socket 真被删时按下面“丢失之后”处理。
+- 更新后，nxbridge 自己启动、socket 还在临时目录的其他后台（托管子进程和监督进程的控制 socket）会自动迁到持久目录。正在监听的 socket 没法原地搬，只能在同一会话里重启一次。
 - 只在确认安全时重启：
   - 归属和进程代次核验无误；
   - 空闲：没有正在执行的工具，后台任务和定时任务都是 0，没有未结算的投递，也没有待回答的问题；
@@ -569,6 +571,7 @@ nxbridge setup --clear-claude-command
    - `frozen`：记下下一个新建搭档实际用上的值，以后新建的都沿用。记下的值存在 nxbridge 私有状态里；改回别的值会清除它。这份记录损坏或结构不对时只给出警告，原文件不改，缺的固定值沿用宿主设置，照常新建后台搭档。
 
 - 服务档位填 Codex 的档位名，nxbridge 原样转给 Codex，不判断当前模型有没有这一档：`standard`（标准）和 `fast`（优先处理，更快，费用更高）换成 Codex 的 `default` 和 `priority`，其他档位名（例如 `ultrafast`）原样传过去。模型不支持时由 Codex 报错，nxbridge 照原文显示。
+- 实际在用哪个档位，只认 Codex 自己报出来的结果。实测 Codex 0.177.3 对 `standard`、`fast`、`flex` 会如实报出；对 `ultrafast` 和它不认识的档位名，会照样保存设置，但不报出实际档位，也不把它发给模型服务。这时 `nxbridge status` 和 `partner_profile` 把实际档位显示为未确认，并另外列出 Codex 保存的档位名，不常驻状态栏；不影响使用。
 - 新建或修改后，Codex 报告的档位和要求的不一样，或者没有报告档位时，搭档照常工作，状态里写明“要求的档位”和“Codex 报告的档位（或未报告）”。
 - nxbridge 推荐的模型在你的模型服务里用不了时，报告宿主给出的原因，不改用别的模型。可以新建时指定别的模型，或把 `profile_source` 改成 `host`。
 - `status`、`doctor` 和 `config get` / `config list` 按项显示实际值和来源：nxbridge 推荐、nxbridge 配置、此搭档单独指定、宿主自己定的、冻结。

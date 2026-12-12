@@ -130,7 +130,8 @@ export class Recovery {
     const {recent,outstanding,outstandingMore}=rooms.recoveryIds(roomId,memberId);
     const inlined:string[]=[],inlinedIds=new Set<string>();
     if(options.includeMessages){
-      const rawIds=options.messageIds??[...outstanding,...recent];
+
+      const rawIds=options.messageIds?.toReversed()??[...outstanding,...recent];
       const ids=[...new Set(rawIds.flatMap(raw=>{
         const resolved=resolveRoomMessageId(this.store,roomId,raw,message=>!!rooms.recoveryMessage(roomId,memberId,message.id));
         return resolved.status==='ok'?[resolved.message.id]:[];
@@ -146,7 +147,8 @@ export class Recovery {
         const reply=message.inReplyTo?shortRoomMessageId(this.store,roomId,message.inReplyTo):undefined;
         const entry=JSON.stringify({id:shortId,from,...(reply?{re:reply}:{}),body}),bytes=Buffer.byteLength(entry);
         if(bytes>remaining)continue;
-        inlined.push(entry);
+        if(options.messageIds)inlined.unshift(entry);
+        else inlined.push(entry);
         inlinedIds.add(message.id);
         remaining-=bytes+1;
       }

@@ -10,7 +10,7 @@ import {DeliveryError} from '../shared/errors.js';
 import {type Endpoint,type ModelProfile,type Peer} from '../types.js';
 import { Store } from '../storage/store.js';
 import { frozenProfileStatus, recommendedProfile } from '../broker/profiles/frozen-profile.js';
-import { PROFILE_SOURCE_LABELS, formatStatus } from '../integration/mcp/presentation.js';
+import { PROFILE_SOURCE_LABELS, formatGlobalStatus, formatStatus } from '../integration/mcp/presentation.js';
 import { ownedCodexPolicy, startOwnedCodex } from '../hosts/owned-launch-policy.js';
 import type { RpcClient } from '../ipc/rpc.js';
 import { CodexAdapter } from '../hosts/codex/adapter.js';
@@ -211,9 +211,39 @@ test('Codex 已接收的档位差异只提示，模型和推理强度偏离也�
   assert.deepEqual(view().tier_notice,{requested:'ultrafast',reported:'flex',message:different});
   assert.deepEqual(f.broker.profiles.requested(f.store.peer(f.x.id)),selected);
   f.codex.emit('profile',session,{serviceTier:'ultrafast'},address);
-  assert.equal(view().tier_notice,undefined);
+  assert.equal(view().effective.serviceTier,null);
+  assert.equal(view().tier_notice?.saved,'ultrafast');
+  assert.match(view().tier_notice!.message,/服务档位设为 ultrafast，Codex 还没确认/);
+  const status=f.broker.status() as any;
+  assert.equal(status.peers.find((p:Peer)=>p.id===f.x.id).serviceTier,null);
+  assert.match(formatGlobalStatus(status),/还没确认实际在用哪个档位/);
+  const member={member_id:f.x.id,host:'codex',partner_profile:view()};
+  assert.match(formatStatus({room:{kind:'room'},members:[member]}),/还没确认实际在用哪个档位/);
+  f.codex.emit('profile',session,{serviceTier:'future-tier'},address);
+  assert.equal(view().tier_notice?.saved,'future-tier');
+  assert.match(view().tier_notice!.message,/要求 ultrafast，Codex 记下的是 future-tier/);
   f.codex.emit('profile',session,{effort:'low'},address);
   assert.equal(view().status,'applied');assert.equal(view().delivery_held,false);
+});
+
+test('后台和显式查询都可补全迟到的档位，不能覆盖新的选择或重发设置',async t=>{
+  const f=owned(t),peer=()=>f.store.peer(f.x.id),profiles=f.broker.profiles;
+  const missing=()=>{
+    profiles.set(peer(),{serviceTier:'future'});
+    profiles.applied(peer(),{serviceTier:null});
+  };
+  missing();
+  (f.codex as any).publishedTier=async()=> 'native-saved';
+  await (f.broker as any).profileCoordination.synchronize(f.x.id);
+  assert.equal(profiles.view(peer()).tier_notice?.saved,'native-saved');
+  missing();
+  const get=()=>f.broker.dispatch('partner.profile',{actor,action:'get'}) as Promise<any>;
+  assert.equal((await get()).tier_notice.saved,'native-saved');
+  missing();
+  (f.codex as any).publishedTier=async()=>{profiles.set(peer(),{serviceTier:'fast'});return 'old';};
+  const newer=await get();
+  assert.equal(newer.status,'pending');assert.equal(newer.requested.serviceTier,'fast');
+  assert.equal(peer().serviceTier,null);assert.deepEqual(f.calls,[]);
 });
 
 test('Codex 档位别名在回读时等价，不产生差异提示',t=>{
@@ -446,10 +476,11 @@ test('Codex 设置回读只使用对应原生证据；缺报时清除旧档位�
     writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:peer.sessionId}})+'\n'+line({...nativeSettings,service_tier:'previous-tier'})+latest,'utf8');
     const adapter=new CodexAdapter(DEFAULT_CONFIG,home);t.after(()=>adapter.close());
     const calls:{method:string;params:any}[]=[];
+    let publish=true;
     const rpc={closed:false,close:()=>{},request:async(method:string,params:any,options?:{beforeSend?:()=>void;writeAhead?:()=>void})=>{
       options?.beforeSend?.();options?.writeAhead?.();
       calls.push({method,params});
-      if(method==='thread/settings/update')appendFileSync(file,latest,'utf8');
+      if(method==='thread/settings/update'&&publish)appendFileSync(file,latest,'utf8');
       return{thread:{id:peer.sessionId,path:file,status:{type:'idle'},model:'chosen',reasoningEffort:'high'},model:'chosen',reasoningEffort:'high',serviceTier:null,approvalPolicy:'never'};
     }};
     const current=store.peer(peer.id);
@@ -462,6 +493,16 @@ test('Codex 设置回读只使用对应原生证据；缺报时清除旧档位�
     calls.length=0;
     assert.deepEqual(await adapter.setProfile(current,endpoint,{serviceTier:'ultrafast'},()=>{}),actual);
     assert.deepEqual(calls.filter(call=>call.method==='thread/settings/update').map(call=>call.params),[{threadId:peer.sessionId,serviceTier:'ultrafast'}]);
+    publish=false;
+    const delayed=await adapter.setProfile(current,endpoint,{serviceTier:'future'},()=>{});
+    assert.equal(delayed.serviceTier,null);
+    const after={...current,...delayed},count=calls.length;
+    assert.equal(await adapter.publishedTier(after,endpoint,false),undefined,'同模型旧档位不能作为本次回报');
+    appendFileSync(file,line({...nativeSettings,service_tier:'actual'}),'utf8');
+    assert.equal(await adapter.publishedTier(after,endpoint,false),undefined,'后台只补读一次');
+    assert.equal(await adapter.publishedTier(after,endpoint,true),'actual');
+    assert.equal(await adapter.publishedTier(after,endpoint,true),undefined);
+    assert.equal(calls.length,count,'补读不得调用原生接口');
   }
 });
 

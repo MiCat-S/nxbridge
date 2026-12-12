@@ -15,7 +15,7 @@ interface ProfileEnvironment {
   readonly store:Store;
   readonly config:BridgeConfig;
   readonly adapters:Readonly<Record<Host,Pick<CommonHostOps,'modelProfile'|'setProfile'>>>&{
-    readonly codex:Pick<CodexAdapter,'readProfile'>;
+    readonly codex:Pick<CodexAdapter,'readProfile'|'publishedTier'>;
     readonly claude:Pick<ClaudeAdapter,'readProfile'>;
   };
   readonly home:string;
@@ -127,12 +127,26 @@ export class PartnerProfileCoordination {
       if(this.profiles.adoptObserved(store.peer(peer.id),actual,startedAt,true,lease))this.profiles.applied(store.peer(peer.id),actual);
     }catch(error){if((error as BridgeError).code!=='session_changed')store.event('partner.profile.return_observation_unavailable',{peerId:peer.id,error:describeError(error)});}
   }
+  private async refreshTier(peer:Peer,intent:PartnerProfileIntent,explicit:boolean):Promise<void>{
+    const {store,adapters}=this.environment;
+    if(peer.host!=='codex'||peer.owner!=='nxbridge'||peer.serviceTier!==null||intent.status!=='applied'||!this.ready(peer))return;
+    const endpoint=store.endpoint(peer.id);
+    if(!endpoint||intent.context!==this.profiles.context(peer))return;
+    const {current}=this.operation(peer,intent);
+    if(!current())return;
+    const tier=await adapters.codex.publishedTier(peer,endpoint,explicit);
+    if(tier===undefined)return;
+    const latest=current();
+    if(latest?.serviceTier===null&&latest.model===peer.model&&latest.effort===peer.effort)
+      store.updatePeer(peer.id,{serviceTier:tier});
+  }
   async reconcile(peer:Peer):Promise<void>{
     const {store,adapters,home}=this.environment,intent=this.profiles.intent(peer),endpoint=store.endpoint(peer.id),room=store.cooperationFor(peer.id);
     if(intent?.status==='failed'&&intent.error?.code==='agy_profile_unsupported')return;
     if(!intent||!hasProfile(intent.requested)||peer.owner!=='nxbridge'||!endpoint||!this.ready(peer)||!room||room.paused)return;
     const state=this.hooks.lifecycle(peer.id);
-    if(!state.enabled||state.restarting||state.retiring||state.takingOver||hostingGate(store,peer)||!this.profiles.needsReconciliation(peer,intent))return;
+    if(!state.enabled||state.restarting||state.retiring||state.takingOver||hostingGate(store,peer))return;
+    if(!this.profiles.needsReconciliation(peer,intent))return this.refreshTier(peer,intent,false);
     const operation=this.operation(peer,intent),previous=this.profileChecks.get(peer.id),now=Date.now();
     if(previous?.intentAt===intent.at&&previous.next>now)return;
     this.profileChecks.set(peer.id,{intentAt:intent.at,next:now+5000});
@@ -149,7 +163,10 @@ export class PartnerProfileCoordination {
   }
   async command(peer:Peer,action:'get'|'set'|'reset',profile:ModelProfile):Promise<unknown>{
     if(profile.serviceTier!==undefined&&(peer.host!=='codex'||action!=='set'))throw new BridgeError('invalid_arguments','service_tier 只能用于修改 Codex 后台搭档。');
-    if(action!=='get'){
+    if(action==='get'){
+      const intent=this.profiles.intent(peer);
+      if(intent)await this.refreshTier(peer,intent,true);
+    }else{
       if(peer.owner!=='nxbridge')throw new BridgeError('process_owned_by_user','只能修改 nxbridge 自己启动的后台搭档的模型和推理强度；你自己打开的窗口请在那个窗口里设置。');
       if(action==='set'&&!hasProfile(profile))throw new BridgeError('invalid_arguments','修改时至少要指定模型、推理强度或 Codex 服务档位其中一项。');
       if(action!=='reset'&&peer.sessionId&&peer.host==='claude'&&!claudeChild(this.environment.home,peer.id)){

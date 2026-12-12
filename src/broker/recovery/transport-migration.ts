@@ -84,11 +84,13 @@ export class TransportMigrations {
     const current=this.get(value.peerId);if(!current||current.id!==value.id||current.attempts)return;
     current.profile=profile;this.save(current);Object.assign(value,current);
   }
-  hold(value:TransportMigration,code:string,reason:string,terminal=false):void{
+  hold(value:TransportMigration,code:string,reason:string):void{
     const current=this.get(value.peerId);if(!current||current.id!==value.id)return;
     if(['unknown','not_migratable','ready'].includes(current.state))return;
-    current.nextAt=preconditionRecheckAt(code,current.code,current.nextAt,this.now());
-    current.state=terminal?'unsupported':'blocked';current.code=code;current.reason=reason;this.save(current);Object.assign(value,current);
+
+    current.state=code==='claude_inbox_migration_forks'?'not_migratable':code==='claude_inbox_migration_unsupported'?'unsupported':'blocked';
+    current.nextAt=current.state==='not_migratable'?0:preconditionRecheckAt(code,current.code,current.nextAt,this.now());
+    current.code=code;current.reason=reason;this.save(current);Object.assign(value,current);
   }
   claim(value:TransportMigration,peer:Peer,endpoint:Endpoint,pairId:string):void{
     this.storage.transaction(()=>{

@@ -3183,8 +3183,9 @@ export class Broker {
       const rulesGap=currentMemberEndpoint(this.store,peer)?.neutralRulesGap,contextHold=this.claudeContextHold(peer);
       const rulesReady=this.roomServices?.instructions.revision?this.roomServices.instructions.adopted(peer):undefined;
       const status_text=change&&takeoverPermissionStatus(change,{host:peer.host,member_id:peer.id});
+      const partner_profile=this.profiles.view(peer);
       return{enabled:this.enabled(peer.id),...this.providerFacts(peer),...(rulesReady===false?{rules_ready:false}:{}),...(rulesGap?{rules_gap:rulesGap}:{}),...(contextHold?{claude_context_hold:contextHold}:{}),...this.runtimeHealth.deliveryGuidance(peer,undefined,{health}),...(recovery?{recovery}:{}),...(refresh?{mod_reload_restart:refresh}:{}),...(health?.nativeIssue?{native_issue:health.nativeIssue}:{}),...(health?{health}:{}),
-        partner_profile:this.profiles.view(peer),...(change?{permission_change:{...change,...(status_text?{status_text}:{})}}:{}),completion_guard:this.turnEnds.status(peer)};
+        partner_profile,...(peer.serviceTier!==undefined?{serviceTier:partner_profile.effective.serviceTier}:{}),...(change?{permission_change:{...change,...(status_text?{status_text}:{})}}:{}),completion_guard:this.turnEnds.status(peer)};
     };
     let facts:ReturnType<typeof readFacts>|undefined;
     this.store.faults.sync('member_facts:'+peer.id,()=>{facts=readFacts();});

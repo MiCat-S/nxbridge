@@ -9,11 +9,12 @@ import type { AddressInfo } from 'node:net';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
 import { ClaudeAdapter } from '../hosts/claude/adapter.js';
 import { resolveCli, runCli } from '../process/host-command.js';
+import { nativeOwnership } from '../process/owned-native.js';
 import { overrideEnvironment } from '../tests/support/environment.js';
 import { temporaryDirectory } from '../tests/support/temporary.js';
 import type { Peer } from '../types.js';
 
-test('官方 Claude 恢复原会话 ID 并公布新建的持久收件 socket', { skip: process.platform === 'win32', timeout: 60000 }, async t => {
+test('官方 Claude 首次转入后台使用持久地址，再次恢复沿用原会话和作业', { skip: process.platform === 'win32', timeout: 60000 }, async t => {
   const fixture = temporaryDirectory('/tmp'), root = fixture.directory;
   const home = path.join(root, 'bridge'), configHome = path.join(root, 'claude'), userHome = path.join(root, 'user');
   const tempHome = path.join(root, 'tmp'), runtimeHome = path.join(root, 'runtime');
@@ -67,5 +68,14 @@ test('官方 Claude 恢复原会话 ID 并公布新建的持久收件 socket', {
   assert.match(path.basename(address), /^ci-[a-f0-9]{16}\.sock$/);
   assert.equal(realpathSync(path.dirname(address)), realpathSync(path.join(home, 'run')));
   assert.ok(lstatSync(address).isSocket());
+  const handle = nativeOwnership(home, peer.id)?.handle;
+  assert.ok(handle);
+  await adapter.release(peer);
+
+  await adapter.wake(peer);
+  const resumed = await adapter.discover(sessionId);
+  assert.equal(resumed?.sessionId, sessionId);
+  assert.equal(nativeOwnership(home, peer.id)?.handle, handle);
+  assert.ok(lstatSync(resumed.endpoint.address).isSocket());
   await adapter.release(peer);
 });

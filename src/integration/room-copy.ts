@@ -598,7 +598,7 @@ export function agyEnrollmentStatusText(members:readonly {name:string;host:strin
 const STATE_ZH:Record<string,string>={ready:'就绪',busy:'工作中',needsHuman:'等待用户',offline:'离线',unknown:'未知',paused:'已暂停',starting:'启动中'};
 const HOST_LABEL:Record<string,string>={claude:'Claude',codex:'Codex',agy:'Gemini'};
 const hostName=(host:unknown)=>typeof host==='string'?HOST_LABEL[host]??host:'成员';
-interface MemberView {member_id?:string;name?:string;label?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;user_window?:string;in_foreground?:boolean;backgroundMode?:string;takeoverCommand?:string;worker?:{phase?:string};launch_failure?:{code?:string;at?:number};launchFailure?:{code?:string;at?:number};mod_reload_restart?:{status_text?:{zh:string}};model?:string;unavailable_recommendations?:readonly string[];claude_context_hold?:{zh:string;en:string};recovery?:MemberRecoveryView;hosting?:MemberHostingView}
+interface MemberView {partner_profile?:{tier_notice?:{message:string}};member_id?:string;name?:string;label?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;user_window?:string;in_foreground?:boolean;backgroundMode?:string;takeoverCommand?:string;worker?:{phase?:string};launch_failure?:{code?:string;at?:number};launchFailure?:{code?:string;at?:number};mod_reload_restart?:{status_text?:{zh:string}};model?:string;unavailable_recommendations?:readonly string[];claude_context_hold?:{zh:string;en:string};recovery?:MemberRecoveryView;hosting?:MemberHostingView}
 interface MemberRecoveryView {state?:string;precondition?:string;error?:string;user_step?:string;next_at?:number;since?:number;recycle?:{status_text?:string}}
 interface MemberHostingView {phase?:string;reason?:string;user_step?:string;since?:number;held_unsent?:number;delivery_hold?:{code?:string;status?:string}}
 export interface OpenCandidateMember {
@@ -783,7 +783,7 @@ const memberRoleLabel=(member:MemberView,self:boolean)=>{
   const window=roomMemberWindow(member);
   return window==='fg'?'成员（窗口）':window==='bg'?'成员（后台）':'成员';
 };
-const memberLine=(member:MemberView,agy:string|undefined,self:boolean,roomId?:string,projected=false)=>{const failure=projected||recoveryOwnsLaunchStep(member.recovery)?undefined:launchFailureText(member.launch_failure?.code,roomId,member)?.zh,refresh=projected?undefined:member.mod_reload_restart?.status_text?.zh;return`${memberRoleLabel(member,self)}：${memberName(member)} · ${STATE_ZH[member.state??'']??member.state??'未知'}${member.enabled===false?' · nxbridge 已关闭':''}${agy?' · '+agy:''}${refresh?' · '+refresh:failure?' · '+failure:''}${fallbackText(member)?' · '+fallbackText(member):''}`;};
+const memberLine=(member:MemberView,agy:string|undefined,self:boolean,roomId?:string,projected=false)=>{const failure=projected||recoveryOwnsLaunchStep(member.recovery)?undefined:launchFailureText(member.launch_failure?.code,roomId,member)?.zh,refresh=projected?undefined:member.mod_reload_restart?.status_text?.zh;return`${memberRoleLabel(member,self)}：${memberName(member)} · ${STATE_ZH[member.state??'']??member.state??'未知'}${member.enabled===false?' · nxbridge 已关闭':''}${agy?' · '+agy:''}${refresh?' · '+refresh:failure?' · '+failure:''}${fallbackText(member)?' · '+fallbackText(member):''}${member.partner_profile?.tier_notice?' · '+member.partner_profile.tier_notice.message:''}`;};
 const agyText=(agy:any,member:MemberView,now:number)=>agy&&member.host==='agy'&&(!agy.memberId||agy.memberId===member.member_id)?agyStatusText({
   state:agy.state,code:agy.code,nextAt:agy.nextAt,now,member:member.label??member.name??'Gemini',host:member.host,
   recoveryPossible:agy.recoveryPossible,progress:agy.progress,
@@ -893,6 +893,7 @@ export function statusProblemLines(problems:readonly StatusProblem[],members:rea
 }
 interface GlobalRoomPeer {
   id:string;cwd?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;
+  partner_profile?:MemberView['partner_profile'];
   in_foreground?:boolean;user_window?:string;worker?:{phase?:string};launchFailure?:{code?:string};
   takeoverCommand?:string;recovery?:MemberRecoveryView;hosting?:MemberHostingView;
 }
@@ -907,7 +908,7 @@ export function formatGlobalRoomRows(rooms:readonly any[]|undefined,peers:readon
     const enrollment=!problems?formationStatusProblem(undefined,room?.agy_enrollment,now):undefined;
     const merged=members.map(member=>{
       const peer=peers.find(item=>item.id===member.member_id);
-      return{member,peer,combined:{...member,owner:member.owner??peer?.owner,state:peer?.state??member.state,
+      return{member,peer,combined:{...member,partner_profile:member.partner_profile??peer?.partner_profile,owner:member.owner??peer?.owner,state:peer?.state??member.state,
         enabled:member.enabled!==false&&peer?.enabled!==false,host_enabled:member.host_enabled??peer?.host_enabled,
         in_foreground:member.in_foreground??peer?.in_foreground,user_window:member.user_window??peer?.user_window,
         worker:member.worker??peer?.worker,launchFailure:member.launchFailure??peer?.launchFailure,

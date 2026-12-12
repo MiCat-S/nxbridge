@@ -6,7 +6,7 @@ import type {HostLaunch} from '../host-launch.js';
 
 export const CLAUDE_RESUME_FLAG_HOLD='claude_resume_flags_unsupported';
 export const CLAUDE_RESUME_FLAG_COMMAND='nxbridge config get hosts.claude.command';
-const forkingOptions=new Set(['--disable-slash-commands','--fork-session','--permission-mode']);
+const forkingOptions=new Set(['--disable-slash-commands','--fork-session','--permission-mode','--messaging-socket-path']);
 
 function knownForkingOption(prefix:readonly string[]):string|undefined{
   for(const arg of prefix){

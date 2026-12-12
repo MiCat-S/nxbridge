@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {readJson} from '../../shared/files.js';
 import type { SessionRecord } from './claude-inbox.js';
+import type {Endpoint,Peer} from '../../types.js';
 import {BridgeError} from '../../shared/errors.js';
 
 
@@ -21,11 +22,28 @@ export function assertClaudeSession(configHome:string|undefined,sessionId:string
 }
 
 
+const unwatched=(record:SessionRecord,pid:number)=>record.pid===pid&&record.kind==='bg'&&record.unwatched===true;
+
+
+export function claudeForegroundWindow(peer:Peer,endpoint:Endpoint,verified?:SessionRecord):boolean{
+  const surface=endpoint.nativeSession?.userSurface;
+  if(!endpoint.nativeSession?.interactive&&!surface)return false;
+  if(surface&&surface!=='composer'||peer.owner!=='nxbridge'||!peer.sessionId||endpoint.managedSessionId!==peer.sessionId||
+    endpoint.mode!=='claude-inbox'||!endpoint.pid||!endpoint.procStart||!endpoint.configHome)return true;
+  try{
+    const record=verified??assertClaudeSession(endpoint.configHome,peer.sessionId,{pid:endpoint.pid,procStart:endpoint.procStart});
+    return !unwatched(record,endpoint.pid);
+  }catch(error){
+    if(error instanceof BridgeError&&['claude_session_unverified','session_changed'].includes(error.code))return true;
+    throw error;
+  }
+}
+
+
 export function assertClaudeUnwatched(configHome:string,sessionId:string,native:{pid:number;procStart:string}):void{
   const unverified=()=>new BridgeError('claude_attachment_unverified','还没核实是否有人正接入这个后台 Claude，已保留原会话。');
   let record:SessionRecord;
   try{record=assertClaudeSession(configHome,sessionId,native);}
   catch(error){if((error as BridgeError).code==='claude_session_unverified')throw unverified();throw error;}
-  if(record.pid!==native.pid||record.kind!=='bg'||record.unwatched!==true)
-    throw unverified();
+  if(!unwatched(record,native.pid))throw unverified();
 }

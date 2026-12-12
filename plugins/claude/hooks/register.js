@@ -962,7 +962,8 @@ export function register(on) {
           : strikes >= 8 ? 'Codex 离线超过 2 分钟（运行 nxbridge status 查看）'
 
           : undefined)??barText(bar?.info);
-        const informational=status?permissionChangeText(status.partner)||status.partner?.partner_profile?.tier_notice?.message:undefined;
+        const tierNotice=status?.partner?.partner_profile?.tier_notice;
+        const informational=status?permissionChangeText(status.partner)||(tierNotice?.saved===undefined?tierNotice?.message:undefined):undefined;
 
         priorityStatus=userAction??ownFault;
         $.ui.status(priorityStatus??(noticeFailureText&&!(noticeDenied&&actionable)?noticeFailureText:actionable??permissionAdvisory??informational??reload));

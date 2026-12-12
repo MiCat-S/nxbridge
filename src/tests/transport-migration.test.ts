@@ -43,7 +43,7 @@ test('重启后仍发布临时地址只尝试一次，换配对或代次不能�
 test('未停止的迁移可在换配对或宿主能力更新后继续核验，已经提交的额度不会重置',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.updatePeer(f.c.id,{owner:'nxbridge'}),endpoint=f.store.endpoint(peer.id)!;
   let now=1000;const migrations=new TransportMigrations(f.store,()=>now),value=migrations.observe(peer,pair.id,endpoint,['old'])!;
-  migrations.hold(value,'claude_inbox_migration_unsupported','宿主不支持',true);now+=30000;
+  migrations.hold(value,'claude_inbox_migration_unsupported','宿主不支持');now+=30000;
   const changed=migrations.observe(peer,'new-pair',endpoint,['old'])!;assert.equal(changed.pairId,'new-pair');assert.equal(migrations.due(changed),true);
   migrations.claim(changed,peer,endpoint,'new-pair');assert.equal(changed.attempts,1);
   const again=migrations.observe(peer,'third-pair',endpoint,['old'])!;assert.equal(again.attempts,1);assert.equal(migrations.due(again),false);

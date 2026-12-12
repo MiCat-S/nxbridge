@@ -265,6 +265,8 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
   }
   private requireMember(id?:string):void{if(id&&this.disabledMembers.has(id))throw new BridgeError('member_disabled','此成员的 nxbridge 已关闭，未访问原生宿主。');}
   private clients=new Map<string,RpcClient>();
+
+  private pendingTier=new WeakMap<RpcClient,{id:string;file:string;offset:number;checked:boolean}>();
   private ownedRoutes=new CodexOwnedRoutes();
   private coldControls=new WeakMap<()=>void,{rpc:RpcClient;id:string}>();
   private childControls=new WeakMap<()=>void,{rpc:RpcClient;method:CodexChildWorkMethod;id:string}>();
@@ -1939,6 +1941,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       await rpc.request('thread/settings/update',{threadId:thread.id,approvalPolicy:result.approvalPolicy},{mutation:true});
       if(offset!==undefined){
         serviceTier=persistedServiceTier(await readSessionProfile(thread.path,thread.id),offset)??null;
+        if(serviceTier===null)this.pendingTier.set(rpc,{id:thread.id,file:thread.path,offset,checked:false});
       }
       if(runtime?.peerId===peer.id){
 
@@ -2097,14 +2100,29 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       if(!codexThreadIdle(current.thread))throw new BridgeError('session_busy','搭档仍在工作，模型选择将在安全空闲点应用。');
       const {serviceTier,...settings}=profile;
       const withTier=serviceTier!==undefined||peer.serviceTier!==undefined;
-      const offset=withTier?(await readSessionProfile(current.thread.path??endpoint.nativeSession?.transcriptPath,peer.sessionId!)).settingsOffset??0:undefined;
+      const file=current.thread.path??endpoint.nativeSession?.transcriptPath;
+      const offset=withTier?(await readSessionProfile(file,peer.sessionId!)).settingsOffset??0:undefined;
       guard();
       this.ownedRoutes.require({peer,endpoint},rpc);
       await rpc.request('thread/settings/update',{threadId:peer.sessionId,...settings,...(serviceTier===undefined?{}:{serviceTier:nativeServiceTier(serviceTier)})},{mutation:true,writeAhead:()=>{submitted=true;}});accepted=true;guard();
       const actual=await rpc.request('thread/read',{threadId:peer.sessionId,includeTurns:false});guard();
       if(actual.thread?.id!==peer.sessionId)throw new BridgeError('session_changed','模型切换返回了不同会话。');
-      return this.settingsProfile(rpc,peer,endpoint,actual.thread,guard,withTier,offset);
+      this.pendingTier.delete(rpc);
+      const result=await this.settingsProfile(rpc,peer,endpoint,actual.thread,guard,withTier,offset);
+      if(result.serviceTier===null&&file&&offset!==undefined)this.pendingTier.set(rpc,{id:peer.sessionId!,file,offset,checked:false});
+      return result;
     }).catch(error=>{throw profileChangeFailure(error,submitted,accepted);});
+  }
+  async publishedTier(peer:Peer,endpoint:Endpoint,explicit:boolean):Promise<string|undefined>{
+    const rpc=this.clients.get(endpoint.address),pending=rpc&&this.pendingTier.get(rpc);
+    if(!rpc||!pending||pending.id!==peer.sessionId||pending.checked&&!explicit||!this.ownedRoutes.permits({peer,endpoint},rpc))return;
+    pending.checked=true;
+    const saved=await readSessionProfile(pending.file,pending.id);
+    if(this.clients.get(endpoint.address)!==rpc||this.pendingTier.get(rpc)!==pending||!this.ownedRoutes.permits({peer,endpoint},rpc))return;
+    if(saved.settings.model!==peer.model||(saved.settings.reasoningEffort??null)!==(peer.effort??null))return;
+    const tier=persistedServiceTier(saved,pending.offset);
+    if(tier!==undefined)this.pendingTier.delete(rpc);
+    return tier;
   }
   async readProfile(peer:Peer,endpoint:Endpoint,guard:()=>void):Promise<EffectiveModelProfile>{
     return this.threadOperation(peer,endpoint,async()=>{
