@@ -15,7 +15,11 @@ export const modelConfigurationSchema=z.discriminatedUnion('action',[
   z.object({action:z.literal('propose'),edits:z.array(edit).min(1).max(50)}).strict(),
 ]);
 
-export const CONFIGURATION_TOOL={name:'config',description:'read nxbridge config; set/unset safe keys; sensitive change -> exact proposal; user types native config pending cmd (shows hidden confirm code), confirms in same window. never confirm via model/tool/message. cannot change Codex approval or sandbox settings',inputSchema:{type:'object' as const,properties:{action:{type:'string',enum:['list','get','set','unset','propose']},key:{type:'string'},value:{},edits:{type:'array',minItems:1,maxItems:50,items:{type:'object',properties:{key:{type:'string'},value:{}},required:['key'],additionalProperties:false}}},required:['action'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}};
+// Every schema node names its type: some Responses backends reject untyped nodes such as `{}`
+// (invalid_function_parameters: "schema must specify a type").
+// Values cover every config field: strings, numbers, booleans, and arrays of strings or numbers.
+const CONFIG_VALUE_SCHEMA={anyOf:[{type:'string'},{type:'number'},{type:'boolean'},{type:'array',items:{anyOf:[{type:'string'},{type:'number'}]}}]};
+export const CONFIGURATION_TOOL={name:'config',description:'read nxbridge config; set/unset safe keys; sensitive change -> exact proposal; user types native config pending cmd (shows hidden confirm code), confirms in same window. never confirm via model/tool/message. cannot change Codex approval or sandbox settings',inputSchema:{type:'object' as const,properties:{action:{type:'string',enum:['list','get','set','unset','propose']},key:{type:'string'},value:CONFIG_VALUE_SCHEMA,edits:{type:'array',minItems:1,maxItems:50,items:{type:'object',properties:{key:{type:'string'},value:CONFIG_VALUE_SCHEMA},required:['key'],additionalProperties:false}}},required:['action'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}};
 
 export interface ConfigurationSession {host:Host;sessionId:string;memberId:string;window:string;name?:string;cwd?:string}
 interface Proposal {id:string;token:string;session:ConfigurationSession;expiresAt:number;prepared:PreparedConfiguration;diff:unknown[]}

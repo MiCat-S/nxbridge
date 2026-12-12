@@ -16,6 +16,7 @@ import {CLI_PATH, PACKAGE_ROOT} from '../shared/package-location.js';
 import type { Peer } from '../types.js';
 import {CLAUDE_PARTNER_INSTRUCTIONS,CODEX_MCP_INSTRUCTIONS} from '../integration/instructions.js';
 import { temporary } from './support/temporary.js';
+import { untypedSchemaNodes } from './support/schema-types.js';
 
 async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'codex';disabled?:boolean;enabled?:boolean;hookReceipt?:boolean;room?:boolean;toolError?:BridgeError;sendResult?:unknown;selectionError?:BridgeError;foreground?:boolean;form?:boolean}={}){
   const home=temporary(t),before={NXBRIDGE_HOME:process.env.NXBRIDGE_HOME,CODEX_HOME:process.env.CODEX_HOME};
@@ -349,6 +350,20 @@ test('Claude 备用 MCP 的选择搭档和搭档模型设置都接受 service_ti
   assert.ok(claude.partner_profile!.includes('service_tier'));assert.ok(claude.select_partner!.includes('service_tier'));
   assert.equal(codex.partner_profile?.includes('service_tier')??false,false);
   assert.equal(codex.select_partner?.includes('service_tier')??false,false);
+});
+
+test('Claude 与 Codex 端 MCP 工具参数的每个字段都写明类型',async t=>{
+  for(const host of ['claude','codex'] as const){
+    const connection=new BrokerSession(temporary(t)),rpc=new RpcClient(()=>{},()=>{});
+    t.mock.method(connection,'connect',async()=>rpc);t.mock.method(connection,'request',async()=>({ok:true}));
+    const [clientTransport,serverTransport]=InMemoryTransport.createLinkedPair();
+    const server=await serveMcp(host,{connection,transport:serverTransport,codexRuntime:Promise.resolve({pid:process.pid,procStart:'schema-types',appServer:true,managedDaemon:false})}),client=new Client({name:'schema-types-test',version:'1'});
+    t.after(async()=>{await client.close();await server.close();rpc.close();});
+    await client.connect(clientTransport);
+    const tools=(await client.listTools()).tools;
+    assert.ok(tools.some(tool=>tool.name==='config'),host);
+    assert.deepEqual(tools.flatMap(tool=>untypedSchemaNodes(tool.inputSchema,`${host}:${tool.name}`)),[]);
+  }
 });
 
 test('Codex 备用 MCP 按工具清单拒绝档位字段，合法选择仍交给协调器',async t=>{

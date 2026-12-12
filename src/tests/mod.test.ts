@@ -10,6 +10,7 @@ import { fixture } from './support/broker-fixture.js';
 import {writeHosting} from '../broker/recovery/session-hosting.js';
 import {RuntimeRecoveryHold} from '../shared/errors.js';
 import {hookRefreshRetryLimitMessage} from '../hosts/codex/codex-hook-text.js';
+import {untypedSchemaNodes} from './support/schema-types.js';
 
 async function harness(options:{deferPrompts?:boolean;noticeTurnId?:string;noticeBody?:string;startNoticeBeforeReceipt?:boolean;store?:Map<string,unknown>}={}){
   const store=options.store??new Map<string,unknown>();
@@ -3872,6 +3873,12 @@ test('宿主拒收图片：根会话 StopFailure 的最后一行是 400/415/422 
   }
   const child=await fail('API Error: 400 image format is unsupported',{agent_id:'child'});
   assert.equal(Object.hasOwn(child??{},'imageRejection'),false);
+});
+
+test('Mod 注册的工具参数每个字段都写明类型',async()=>{
+  const h=await harness();await h.run('session.start',{});
+  assert.ok(h.tools.some((tool:any)=>tool.name==='config'));
+  assert.deepEqual(h.tools.flatMap((tool:any)=>untypedSchemaNodes(tool.inputSchema,tool.name)),[]);
 });
 
 test('read_messages 常驻且说明简短；带本轮编号和点名的图片，后台给出的文字和图片块原样作为原生结果，普通结果照旧是 JSON 文字；子代理仍被拒',async()=>{
