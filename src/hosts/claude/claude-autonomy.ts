@@ -3,9 +3,20 @@ import { readFileSync, realpathSync } from 'node:fs';
 import {BridgeError} from '../../shared/errors.js';
 
 
+
+function macProjectKey(){
+  const aliases=new Set<string>();
+  for(const directory of ['/var','/tmp','/etc']){
+    try{if(realpathSync.native(directory)==='/private'+directory)aliases.add(directory);}
+    catch{                    }
+  }
+  return (file:string)=>aliases.has(file.split('/',2).join('/'))?'/private'+file:file;
+}
+
+
 export function claudeProjectTrust(projects:Record<string,{hasTrustDialogAccepted?:boolean}>|undefined,cwd:string):boolean|undefined{
   if(!projects)return;
-  const key=(file:string)=>process.platform==='win32'?file.replaceAll('\\','/').toLowerCase():file;
+  const key=process.platform==='darwin'?macProjectKey():(file:string)=>process.platform==='win32'?file.replaceAll('\\','/').toLowerCase():file;
   const decisions=new Map<string,boolean>();
   for(const [directory,project] of Object.entries(projects)){
     const accepted=project?.hasTrustDialogAccepted;

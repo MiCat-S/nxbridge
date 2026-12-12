@@ -505,6 +505,27 @@ test('搭档重试保留前置等待、跨重启未知结果和并发认领围�
   assert.equal(recovery.get(f.x.id)?.attempts.length,2);
 });
 
+test('旧故障的历史复核期限跨升级保留，不影响显式打开或下一次中断',t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id);
+  let now=1_000_000,engine=new ManagedRecovery(f.store,()=>now),incident=engine.observe(f.x,pair,endpoint);
+  engine.claim(incident);engine.settled(incident,new Error('上次启动失败'));now=incident.nextAt;
+  const missing=new BridgeError('session_not_found','没有找到原会话');
+  engine.blocked(incident,missing);
+  const id=incident.id,attempts=structuredClone(incident.attempts);
+  const restart=()=>{engine=new ManagedRecovery(f.store,()=>now);incident=engine.observe(f.x,pair,endpoint);};
+
+  now+=20000;restart();assert.equal(incident.nextAt,now+10000);
+  now=incident.nextAt;engine.blocked(incident,missing);const due=now+600000;assert.equal(incident.nextAt,due);
+  now+=30000;restart();assert.equal(incident.nextAt,due);assert.equal(engine.due(incident),false);
+  now+=30000;assert.equal(engine.due(incident),false);assert.equal(engine.get(f.x.id)?.nextAt,due);
+  assert.equal(incident.id,id);assert.deepEqual(incident.attempts,attempts);
+  assert.throws(()=>engine.claimRetry(incident,'仍在等待'),{code:'recovery_backoff'});
+  const authorization=engine.authorize(f.x.id,'用户主动打开');assert.ok(authorization);
+  assert.equal(engine.claim(incident,undefined,authorization).user,true);
+  engine.settled(incident);engine.exited(incident);engine.blocked(incident,missing);
+  assert.equal(incident.nextAt,now+30000);
+});
+
 test('前置条件不花启动额度；启动结果丢失在重启后只允许核对',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);let now=1000000;
   let recovery=new ManagedRecovery(f.store,()=>now),incident=recovery.observe(f.x,pair,f.store.endpoint(f.x.id));

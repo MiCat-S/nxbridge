@@ -2061,11 +2061,14 @@ test('Mod 托管后台掉线自动恢复：状态栏按阶段说明进度和一�
   assert.equal(await show({...base,state:'exhausted',attempts_used:3,uncertain:1}),'后台 Codex 自动恢复 3 次都没成功，消息已保留：运行 nxbridge doctor 查看详情（Claude 也可能写明理由再试一次）；1 条消息结果不明，不会自动重发');
   assert.equal(await show({...base,state:'exhausted',attempts_used:3,extra_used:true,user_step:'运行 nxbridge open codex'}),'后台 Codex 自动恢复 3 次都没成功，消息已保留：运行 nxbridge open codex');
   assert.match(await show({...base,state:'unknown'}) as string,/上一次恢复结果不明，正在核对；核对清楚前不会再启动，避免同一会话同时运行两份/);
-  assert.equal(await show({...base,state:'ready',held:1}),'后台 Codex 已按原会话自动恢复，不用手动 resume，1 条待送消息会继续投递');
+  const recovered={...base,state:'ready',held:1,uncertain:1};
+  h.response('status',{paired:true,self:{state:'ready'},partner:{state:'ready',recovery:recovered}});await h.tick();
+  assert.equal(h.statuses.at(-1),undefined,'自动恢复后不把收件箱统计当成需要用户处理的消息');
+  assert.match((await h.run('tool.call',{tool:'ListAgents'},async()=>original)).result.listing,/managed recovery ready incident inc-1/);
   assert.equal(await show({...base,state:'ready',adopted:true,held:0}),'已把你打开的 Codex 窗口接回原配对，同一会话继续；关掉这个窗口后自动交还后台（可用 /nxbridge pair 换绑或解除）');
 
   assert.equal(await show(undefined),'后台搭档启动失败，消息已保留（运行 /nxbridge 查看原因和重试命令）');
-  h.response('status',{paired:true,self:{state:'ready',recovery:{...base,state:'ready',adopted:true}},partner:{state:'ready'},integrationIssues:[]});await h.tick();
+  h.response('status',{paired:true,self:{state:'ready',recovery:{...base,state:'ready',adopted:true}},partner:{state:'ready',recovery:recovered},integrationIssues:[]});await h.tick();
   assert.equal(h.statuses.at(-1),'本窗口已接回原配对，同一会话继续（可用 /nxbridge pair 换绑或解除）');
   h.response('status',{paired:true,pair_id:'p',self:{state:'ready',member_id:'m',session_id:'s'},partner:{state:'offline',recovery:{...base,state:'exhausted',attempts_used:3,extra_used:true,precondition:'launch_proxy_unavailable',user_step:'nxbridge open codex'}},integrationIssues:[]});
   const listing=(await h.run('tool.call',{tool:'ListAgents'},async()=>original)).result.listing;
@@ -5515,7 +5518,7 @@ test('发信失败时后台给了中文原因就显示“未发送：<原因>”
   assert.equal(routingText({state:'routed',tool_only:false}),undefined);
 
   const {CLAUDE_RULES}=await ruleModule(),routing=CLAUDE_RULES.claude;
-  assert.match(routing,/rare nxbridge tools \(config, checkpoint, choose_partner, set_enabled, reload_plugins, partner_profile, recover_partner\) are deferred -> load via ToolSearch when needed/);
+  assert.match(routing,/rare nxbridge tools \(config, checkpoint, choose_partner, select_partner, set_enabled, reload_plugins, partner_profile, recover_partner\) are deferred -> load via ToolSearch when needed/);
 });
 
 test('回执超时或传输失败时下一次状态时钟原样重试一次；后台明确拒绝不重试；重试队列有上限、过期丢弃',async()=>{

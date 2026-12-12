@@ -12,6 +12,7 @@ import {deliveryHealthKey,type RuntimeNotice} from '../broker/health/contracts.j
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {CodexAdapter,codexContextReceipts,type ConfirmCodexTailTurn} from '../hosts/codex/adapter.js';
 import {CodexDirectDelivery} from '../hosts/codex/codex-direct.js';
+import {ROLLOUT_SCAN_BYTES} from '../hosts/codex/codex-rollout.js';
 import {codexToolOutputReceipts,readCodexHistory,type HistoryReceipt} from '../hosts/codex/codex-history.js';
 import type {CodexFunctionOutput,DeliveryMessage} from '../hosts/host-contract.js';
 import {saveManagedRuntime} from '../hosts/managed-runtimes.js';
@@ -372,6 +373,29 @@ test('重绑端点使历史定位有歧义时，原生结束轮次仍处理欠�
   assert.equal(f.delivery(original.id).attempts,1);
 });
 
+test('父会话的子任务历史还在分批核对时，房间点名原文立即直投且只续跑一次',async t=>{
+  const f=setup(t),runtime=brokerRuntime(f),ledger=f.broker.subagentCompletions;
+  Object.assign(f.codex,f.transport);
+  const file=path.join(f.broker.home,'large-parent.jsonl');
+  writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:f.x.sessionId}})+'\n'+
+    JSON.stringify({type:'response_item',payload:{type:'function_call_output',output:'x'.repeat(ROLLOUT_SCAN_BYTES)}})+'\n','utf8');
+  ledger.record(f.x,'child','child-turn',undefined,file);
+  await ledger.observe(f.x,file);
+  assert.equal(ledger.blocked(f.x),true);
+  assert.equal(ledger.pending(f.x),false);
+  const original=f.send(f.c,'during-history-scan',f.x,true);
+  runtime.poll();await settle(runtime);
+  runtime.poll();await settle(runtime);
+  assert.equal(f.delivery(original.id).state,'contextObserved');
+  assert.equal(f.delivery(original.id).attempts,1);
+  assert.equal(f.continuations(),1);
+  assert.equal(ledger.status(f.x)?.unconfirmed,1);
+  assert.equal(ledger.status(f.x)?.needsWake,0);
+  assert.equal(ledger.hasOwnWake(f.x),false);
+  ledger.record(f.x,'later-child','later-turn',undefined,undefined);
+  assert.equal(ledger.batch(f.x),undefined,'混合批次不能抢占原文唤醒');
+});
+
 for(const {label,address,owner,third} of [
   {label:'两人房间前台认证回环',address:loopbackAddress,owner:'user',third:false},
   {label:'三人房间后台认证回环',address:loopbackAddress,owner:'nxbridge',third:true},
@@ -397,15 +421,23 @@ for(const {label,address,owner,third} of [
   assert.equal(f.continuations(),0);
   assert.ok(messages.every(({id})=>f.delivery(id).attempts===0));
 
+  const pump=t.mock.method(f.broker,'pump',async()=>runtime.poll());
+  const ready=()=>f.codex.emit('state',f.x.sessionId,'ready',address);
+
+  ready();ready();await Promise.resolve();await settle(runtime);
+  assert.equal(pump.mock.callCount(),1);
+  assert.equal(f.wires.length,0);
   nativeBusy=false;
-  runtime.nativeReady(f.store.peer(f.x.id),f.endpoint(f.x.id));
-  runtime.poll();await settle(runtime);
+  if(owner==='nxbridge')f.store.updatePeer(f.x.id,{state:'busy'});
+  ready();await Promise.resolve();await settle(runtime);
   assert.equal(f.wires.length,1);
   assert.equal(f.codex.woken.length,0);
   assert.equal(f.continuations(),1);
   assert.deepEqual(f.receipts.map(receipt=>receipt.messageId),messages.map(message=>message.id));
   assert.ok(f.receipts.every(receipt=>receipt.roomReceipt?.anchor===messages[0]!.id));
   assert.ok(messages.every(({id})=>f.delivery(id).state==='contextObserved'&&f.delivery(id).attempts===1));
+  ready();await Promise.resolve();
+  assert.equal(pump.mock.callCount(),2);
   runtime.poll();await settle(runtime);
   assert.equal(f.wires.length,1);
   assert.equal(f.continuations(),1);

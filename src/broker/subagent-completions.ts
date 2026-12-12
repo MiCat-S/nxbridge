@@ -172,7 +172,12 @@ export class SubagentCompletions {
     return{state:Date.now()-this.startedAt<HEALTH_UNVERIFIED_MS?'checking':'unknown'};
   }
   running(peer:Peer):boolean{return this.observation(peer).state==='running';}
-  pending(peer:Peer):boolean{const value=this.get(peer);return !!value&&!!this.wakeCandidates(peer,value).length;}
+
+  private wakeable(peer:Peer):Ledger|undefined{
+    const value=this.get(peer);
+    if(value&&!this.evidenceChecking(peer,value.scope)&&this.wakeCandidates(peer,value).length)return value;
+  }
+  pending(peer:Peer):boolean{return !!this.wakeable(peer);}
   available(peer:Peer):boolean{return !!this.get(peer)?.pending.some(completion=>!completion.offered);}
   hasOwnWake(peer:Peer):boolean{return this.get(peer)?.wake?.own===true;}
   wakeMatches(peer:Peer,id:string):boolean{return this.get(peer)?.wake?.id===id;}
@@ -181,10 +186,11 @@ export class SubagentCompletions {
 
     return{pending:value?this.wakeCandidates(peer,value).map(completion=>completion.childTurnId):[],wakePending:this.holdsWakeLease(value?.wake)};
   }
-  batch(peer:Peer):string|undefined{const value=this.get(peer);return value&&this.wakeCandidates(peer,value).length?value.batchId:undefined;}
-  blocked(peer:Peer):boolean{
+  batch(peer:Peer):string|undefined{return this.wakeable(peer)?.batchId;}
+
+  blocked(peer:Peer,source:'children'|'delivery'='children'):boolean{
     const scope=this.scope(peer);
-    return !!scope&&(this.wakeHookPending(peer,scope)||this.evidenceChecking(peer,scope)||this.holdsWakeLease(this.get(peer,scope)?.wake));
+    return !!scope&&(this.wakeHookPending(peer,scope)||source==='children'&&this.evidenceChecking(peer,scope)||this.holdsWakeLease(this.get(peer,scope)?.wake));
   }
   status(peer:Peer):{unconfirmed:number;needsWake:number;awaitingContext:number;batchId?:string;wake?:{channel:string;state:Wake['state'];at:number}}|undefined{
     const value=this.get(peer);if(!value?.pending.length)return;
@@ -193,7 +199,8 @@ export class SubagentCompletions {
   }
 
   reserve(peer:Peer,channel:string):string|undefined{
-    const scope=this.scope(peer);if(!scope||this.wakeHookPending(peer,scope)||this.evidenceChecking(peer,scope))return;
+    const scope=this.scope(peer);if(!scope||this.wakeHookPending(peer,scope))return;
+    if((channel==='native'||channel==='queue')&&this.evidenceChecking(peer,scope))return;
     const {value,previous}=this.draft(peer.id,scope);
     if(this.holdsWakeLease(value.wake))return;
     const pending=this.wakeCandidates(peer,value),own=!!pending.length,specific=['native','queue','embedded_queue'].includes(channel);

@@ -1092,8 +1092,8 @@ export class RoomRuntime {
   nativeReady(peer:Peer,endpoint:Endpoint):void{
     const entry=this.direct.get(peer.id);
     if(entry&&sameEndpoint(entry.route.endpoint,endpoint)&&this.current(entry.route,false)){
-      entry.delivery.nativeReady(peer,endpoint,directScope(entry.route.roomId,entry.route.membershipId));
-      this.ports.wake();
+
+      if(entry.delivery.nativeReady(peer,endpoint,directScope(entry.route.roomId,entry.route.membershipId)))this.ports.wake();
     }
   }
 

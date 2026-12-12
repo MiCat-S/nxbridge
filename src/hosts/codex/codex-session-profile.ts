@@ -1,5 +1,6 @@
-import {closeSync,fstatSync,globSync,openSync,type BigIntStats} from 'node:fs';
+import {closeSync,fstatSync,globSync,type BigIntStats} from 'node:fs';
 import path from 'node:path';
+import {codexRolloutPath,matchesCodexRollout,zstdRolloutPath} from '../history-layout.js';
 import { isDeepStrictEqual } from 'node:util';
 import {BridgeError,RuntimeRecoveryHold} from '../../shared/errors.js';
 import { sameDirectory } from '../../shared/files.js';
@@ -10,7 +11,7 @@ import {nativeServiceTier,observedServiceTier} from './codex-service-tier.js';
 import type {TakeoverModelSettings,TakeoverPermission} from '../takeover-permission.js';
 import { timeCodexRestart } from './codex-restart-timing.js';
 import {codexRates,mergeCodexRates,type CodexRates} from '../provider-reset-signals.js';
-import {currentRollout,matchesRolloutSeam,parseCodexRolloutRecord,readRolloutSeam,rolloutMetadata,rolloutReads,rolloutRecordPrefix,RolloutFrames,ROLLOUT_HEADER_BYTES,sameRollout,sameRolloutVersion,scanRollout,settleRollout,type RolloutFrame,type RolloutSeam} from './codex-rollout.js';
+import {currentRollout,currentZstdRollout,matchesRolloutSeam,openRolloutSync,parseCodexRolloutRecord,readRolloutSeam,rolloutMetadata,rolloutReads,rolloutRecordPrefix,RolloutFrames,ROLLOUT_HEADER_BYTES,sameRollout,sameRolloutVersion,scanRollout,scanZstdRollout,settleRollout,type RolloutFrame,type RolloutSeam} from './codex-rollout.js';
 
 export interface SessionPolicy {
   source:'persisted'|'conservative';sandbox:unknown;approval:unknown;reviewer:unknown;
@@ -33,10 +34,10 @@ export interface SessionProfile {
   rateLimits?:{value:CodexRates;at:number};
   compaction?:{id:string;at:number};
 }
-interface Cache {profile:SessionProfile;stat:BigIntStats;invalid:boolean;frames:RolloutFrames;seam:RolloutSeam}
+interface Cache {profile:SessionProfile;stat:BigIntStats;invalid:boolean;frames:RolloutFrames;seam?:RolloutSeam}
 
 export interface SessionProfileReadOptions extends FileReadOptions {deadline?:number}
-interface ReadProfileOptions extends SessionProfileReadOptions {trackWork?:boolean;abandonedTail?:true}
+interface ReadProfileOptions extends SessionProfileReadOptions {trackWork?:boolean;abandonedTail?:true;allowCompressed?:boolean}
 const caches=new Map<string,Cache>();
 const pendingProfiles=new Map<string,{stat:BigIntStats;work:Promise<SessionProfile>}>();
 const fields={model:'model',model_provider:'modelProvider',model_provider_id:'modelProvider',approval_policy:'approvalPolicy',approvals_reviewer:'approvalsReviewer',permission_profile:'permissionProfile',sandbox_policy:'sandbox',cwd:'cwd',runtime_workspace_roots:'runtimeWorkspaceRoots',effort:'reasoningEffort',reasoning_effort:'reasoningEffort',collaboration_mode:'collaborationMode',service_tier:'serviceTier',disabled_plugin_ids:'disabledPluginIds'} as const;
@@ -52,13 +53,13 @@ function knownTier(profile:SessionProfile):string|undefined{
 export function readSessionProfile(file:unknown,sessionId:string,options:ReadProfileOptions={}):Promise<SessionProfile>{
   return timeCodexRestart('profile_read',()=>readSessionProfileInner(file,sessionId,options));
 }
-async function readSessionProfileInner(file:unknown,sessionId:string,options:ReadProfileOptions):Promise<SessionProfile>{
+async function readSessionProfileInner(filename:unknown,sessionId:string,options:ReadProfileOptions):Promise<SessionProfile>{
   checkProfileRead(options);
-  if(typeof file!=='string'||!file)return{...emptyProfile(sessionId),complete:false,readFailure:'missing'};
+  if(typeof filename!=='string'||!filename)return{...emptyProfile(sessionId),complete:false,readFailure:'missing'};
+  let fd:number|undefined,stat:BigIntStats,file:string;
+  try{({fd,file}=openRolloutSync(filename,options.allowCompressed));stat=fstatSync(fd,{bigint:true});}
+  catch(error){if(fd!==undefined)closeSync(fd);return{...emptyProfile(sessionId),file:codexRolloutPath(filename),complete:false,readFailure:(error as NodeJS.ErrnoException).code==='ENOENT'?'missing':'unavailable'};}
   const key=JSON.stringify([file,sessionId,!!options.trackWork,!!options.abandonedTail]);
-  let fd:number|undefined,stat:BigIntStats;
-  try{fd=openSync(file,'r');stat=fstatSync(fd,{bigint:true});}
-  catch(error){if(fd!==undefined)closeSync(fd);return{...emptyProfile(sessionId),file,complete:false,readFailure:(error as NodeJS.ErrnoException).code==='ENOENT'?'missing':'unavailable'};}
 
   const shared=!options.signal&&!options.guard&&options.deadline===undefined,pending=shared?pendingProfiles.get(key):undefined;
   if(pending){
@@ -66,7 +67,7 @@ async function readSessionProfileInner(file:unknown,sessionId:string,options:Rea
     if(sameRolloutVersion(pending.stat,stat))return structuredClone(await pending.work);
 
     await pending.work;
-    return readSessionProfileInner(file,sessionId,options);
+    return readSessionProfileInner(filename,sessionId,options);
   }
   const work=readProfile(file,sessionId,key,fd,stat,options).finally(()=>{if(shared)pendingProfiles.delete(key);});
   if(shared)pendingProfiles.set(key,{stat,work});
@@ -79,24 +80,27 @@ function checkProfileBudget(options:SessionProfileReadOptions):void{
 }
 function checkProfileRead(options:SessionProfileReadOptions):void{options.signal?.throwIfAborted();options.guard?.();checkProfileBudget(options);}
 async function readProfile(file:string,sessionId:string,key:string,fd:number,stat:BigIntStats,options:ReadProfileOptions):Promise<SessionProfile>{
-  const {trackWork,abandonedTail}=options;
-  const empty=()=>emptyProfile(sessionId);
+  const {trackWork,abandonedTail}=options,compressed=zstdRolloutPath(file);
+  const currentVersion=()=>compressed?currentZstdRollout(file,stat):currentRollout(file,stat);
+  const empty=()=>({...emptyProfile(sessionId),file:codexRolloutPath(file)});
   let interrupted=false;
   const check=(admit=false)=>{try{if(admit)checkProfileRead(options);else checkProfileBudget(options);}catch(error){interrupted=true;throw error;}};
   try{
-    const size=Number(stat.size),previous=caches.get(key),source=rolloutReads(fd);
+    let size=Number(stat.size);
+    const previous=caches.get(key),source=rolloutReads(fd);
 
     const read:ReturnType<typeof rolloutReads>=options.signal||options.deadline!==undefined?
       async(position,length)=>{check();const bytes=await source(position,length);check();return bytes;}:source;
-    if(!stat.isFile()||!Number.isSafeInteger(size))return{...empty(),file,complete:false,readFailure:'unavailable'};
+    if(!stat.isFile()||!Number.isSafeInteger(size))return{...empty(),complete:false,readFailure:'unavailable'};
     if(previous&&sameRolloutVersion(previous.stat,stat)){
-      currentRollout(file,stat);return previous.invalid?{...empty(),file,complete:previous.profile.complete}:previous.profile;
+      currentVersion();return previous.invalid?{...empty(),complete:previous.profile.complete}:previous.profile;
     }
 
-    const append=!abandonedTail&&previous&&sameRollout(previous.stat,stat)&&stat.size>previous.stat.size&&await matchesRolloutSeam(read,previous.seam);
-    const cache=append?structuredClone(previous.profile):{...empty(),file};
+    const append=!abandonedTail&&previous?.seam&&sameRollout(previous.stat,stat)&&stat.size>previous.stat.size&&await matchesRolloutSeam(read,previous.seam);
+
+    const cache=append?structuredClone(previous.profile):empty();
     let frames=append?previous.frames.clone():new RolloutFrames(0);
-    const seam=await readRolloutSeam(read,size);
+    const seam=compressed?undefined:await readRolloutSeam(read,size);
     let invalid=append?previous.invalid:false;
     const accept=(row:Record<string,any>|null|undefined,length:number)=>{
       if(row===undefined)return;
@@ -206,34 +210,40 @@ async function readProfile(file:string,sessionId:string,key:string,fd:number,sta
       }
       if(!cache.verified&&invalid)return false as const;
     };
-    if(!cache.verified&&frames.offset<Math.min(size,ROLLOUT_HEADER_BYTES+1))await scanRollout(read,frames,Math.min(size,ROLLOUT_HEADER_BYTES+1),settle,options.deadline);
+    if(compressed){
+      await scanZstdRollout(file,stat,source,frames,frame=>{
+        if(!cache.verified&&frame.end>ROLLOUT_HEADER_BYTES+1){invalid=true;return false;}
+        return settle(frame);
+      },check);
+      size=frames.offset;
+    }else if(!cache.verified&&frames.offset<Math.min(size,ROLLOUT_HEADER_BYTES+1))await scanRollout(read,frames,Math.min(size,ROLLOUT_HEADER_BYTES+1),settle,options.deadline);
     check();
-    if(!cache.verified&&frames.offset===ROLLOUT_HEADER_BYTES+1){
+    if(!cache.verified&&frames.offset>=ROLLOUT_HEADER_BYTES+1){
 
       invalid=true;
       frames=new RolloutFrames(frames.offset);
     }
-    if(cache.verified)await scanRollout(read,frames,size,settle,options.deadline);
+    if(!compressed&&cache.verified)await scanRollout(read,frames,size,settle,options.deadline);
     check();
     if(abandonedTail&&frames.partial&&frames.offset===size)frames.finish(settle);
-    const current=abandonedTail?currentRollout(file,stat):await settleRollout(file,stat,read,seam);
+    const current=!seam?stat:abandonedTail?currentRollout(file,stat):await settleRollout(file,stat,read,seam);
     check(true);
 
     cache.complete=size>0&&cache.offset===size&&current.size===stat.size;
     if(cache.complete)delete cache.pendingTail;else cache.pendingTail=true;
 
     if(caches.get(key)===previous){caches.delete(key);caches.set(key,{profile:cache,stat,invalid,frames,seam});while(caches.size>24)caches.delete(caches.keys().next().value!);}
-    if(invalid)return{...empty(),file,complete:cache.complete};
+    if(invalid)return{...empty(),complete:cache.complete};
     return cache;
   }catch(error){
     if(interrupted)throw error;
 
     if(error instanceof BridgeError&&error.code==='history_invalid_utf8'){
-      try{currentRollout(file,stat);return{...empty(),file,invalidUtf8:true};}
-      catch{return{...empty(),file,complete:false,readFailure:'changed'};}
+      try{currentVersion();return{...empty(),invalidUtf8:true};}
+      catch{return{...empty(),complete:false,readFailure:'changed'};}
     }
     const code=(error as {code?:string}).code;
-    return{...empty(),file,complete:false,readFailure:code==='ENOENT'?'missing':code==='history_changed'?'changed':'unavailable'};
+    return{...empty(),complete:false,readFailure:code==='ENOENT'?'missing':code==='history_changed'?'changed':'unavailable'};
   }finally{closeSync(fd);}
 }
 
@@ -252,9 +262,16 @@ function takeoverContextChanged(applied:NonNullable<SessionProfile['appliedTakeo
 export function sessionFile(home:string,sessionId:string):string|undefined{
   if(!home||!path.isAbsolute(home))return;
   if(!/^[a-zA-Z0-9_-]+$/.test(sessionId))throw new BridgeError('session_invalid','会话 ID 不能包含路径或通配符。');
-  const files=[...new Set(['sessions/**/rollout-*-'+sessionId+'.jsonl','sessions/'+sessionId+'.jsonl','archived_sessions/**/rollout-*-'+sessionId+'.jsonl'].flatMap(pattern=>globSync(pattern,{cwd:home}).map(file=>path.resolve(home,file))))];
-  if(files.length>1)throw new BridgeError('session_ambiguous','原配置目录存在多个同 ID 历史文件，请核对后再托管。');
-  return files[0];
+  const patterns=['sessions/**/rollout-*-'+sessionId+'.jsonl*','sessions/'+sessionId+'.jsonl*','archived_sessions/**/rollout-*-'+sessionId+'.jsonl*'];
+  let found:string|undefined;
+  for(const relative of globSync(patterns,{cwd:home})){
+    if(!matchesCodexRollout(path.basename(relative),sessionId,path.dirname(relative)==='sessions'))continue;
+    const file=path.resolve(home,relative),logical=codexRolloutPath(file);
+    if(found&&codexRolloutPath(found)!==logical)throw new BridgeError('session_ambiguous','原配置目录存在多个同 ID 历史文件，请核对后再托管。');
+
+    if(!found||file===logical)found=file;
+  }
+  return found;
 }
 
 function canonical(value:any):any{
@@ -351,7 +368,7 @@ export function assertSessionProfileAvailable(profile:SessionProfile,unavailable
   }
   if(profile.pendingTail)throw new RuntimeRecoveryHold('restart_profile_pending_tail','原会话历史正在写入下一条记录，等待下一次核验。');
 }
-interface SessionProfileWaitOptions extends SessionProfileReadOptions {missing?:boolean}
+interface SessionProfileWaitOptions extends SessionProfileReadOptions {missing?:boolean;allowCompressed?:boolean}
 export function settleSessionProfile(read:()=>Promise<SessionProfile>,deadline:number,offset?:number,options:SessionProfileWaitOptions={}):Promise<SessionProfile>{
   return settleFileRead(read,current=>!persistedProfile(current,offset)&&(sessionProfilePending(current)||options.missing&&!!current.file&&current.readFailure==='missing'||offset!==undefined&&current.verified),deadline,options);
 }
@@ -360,11 +377,12 @@ export async function waitForSessionProfile(file:unknown,id:string,offset?:numbe
   checkProfileRead(options);
   const deadline=Math.min(options.deadline??Infinity,performance.now()+5000);
 
-  const current=await settleSessionProfile(()=>readSessionProfile(file,id,options),deadline,offset,{...options,missing:typeof file==='string'&&!!file&&options.missing});
+  const readOptions=options.missing||offset!==undefined?{...options,allowCompressed:false}:options;
+  const current=await settleSessionProfile(()=>readSessionProfile(file,id,readOptions),deadline,offset,{...options,missing:typeof file==='string'&&!!file&&options.missing});
   checkProfileRead(options);return current;
 }
 export async function readAppliedSessionSettings(file:unknown,id:string,offset?:number,options:SessionProfileWaitOptions={}):Promise<SessionProfile>{
-  const current=await waitForSessionProfile(file,id,offset,options);
+  const current=await waitForSessionProfile(file,id,offset,{...options,allowCompressed:false});
   assertSessionProfileAvailable(current,'policy_verification_failed');
   if(persistedProfile(current,offset))return current;
   throw new BridgeError('policy_verification_failed','宿主设置尚未完整落盘，已暂停投递；请稍后重试。');
@@ -423,7 +441,7 @@ export function codexCollaborationContext(value:any):unknown{
 }
 
 
-export async function verifyRestartProfileCurrent(profile:SessionProfile,options:SessionProfileReadOptions&{exact?:boolean;current?:SessionProfile}={}):Promise<SessionProfile>{
+export async function verifyRestartProfileCurrent(profile:SessionProfile,options:SessionProfileReadOptions&{exact?:boolean;current?:SessionProfile;allowCompressed?:boolean}={}):Promise<SessionProfile>{
   const current=options.current??await waitForSessionProfile(profile.file,profile.sessionId,undefined,options);
   checkProfileRead(options);
   assertRestartProfileCurrent(profile,current,options);
@@ -567,7 +585,7 @@ export async function verifyCodexResumeAck(original:SessionProfile,ack:any,optio
 
 export async function resumeSession(rpc:RpcClient,id:string,options:SessionProfileReadOptions&{file?:string;home?:string;cwd:string;profile?:SessionProfile;verify?:boolean;beforeResume?:()=>void;writeAheadResume?:()=>void;onResponse?:()=>void;onResumed?:(thread:any)=>void}):Promise<{resumed:any;policy:SessionPolicy;profile:SessionProfile}>{
 
-  const beforeAck={deadline:options.deadline,signal:options.signal};
+  const beforeAck={deadline:options.deadline,signal:options.signal,allowCompressed:true};
   const original=options.profile??await waitForSessionProfile(options.file??(options.home?sessionFile(options.home,id):undefined),id,undefined,beforeAck),saved=original.settings;
   const {args,plan}=planCodexResume(id,original,options.cwd,{exact:!!options.beforeResume});
   let resumed:any;

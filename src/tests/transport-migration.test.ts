@@ -5,6 +5,15 @@ import { fixture } from './support/broker-fixture.js';
 import { TransportMigrations,ownedTransportPaths,persistentTransportPath } from '../broker/recovery/transport-migration.js';
 import type { OwnedProcessRecord } from '../process/owned-processes.js';
 
+test('迁移预检连续缺少原会话历史时低频复核，不消费停止额度',t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.updatePeer(f.x.id,{owner:'nxbridge'}),endpoint=f.store.endpoint(peer.id)!;
+  let now=1000;const migrations=new TransportMigrations(f.store,()=>now),value=migrations.observe(peer,pair.id,endpoint,['old'])!;
+  migrations.hold(value,'session_not_found','原会话记录缺失');assert.equal(value.nextAt,now+30000);
+  now=value.nextAt;migrations.hold(value,'session_not_found','原会话记录仍未找到');assert.equal(value.nextAt,now+600000);
+  assert.equal(value.attempts,0);assert.equal(migrations.due(value),false);
+  now=value.nextAt;migrations.hold(value,'session_busy','原会话仍在工作');assert.equal(value.nextAt,now+30000);
+});
+
 test('迁移只在停止前消费自己的额度，协调器重建和健康旧连接不能返还额度',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.updatePeer(f.c.id,{owner:'nxbridge'}),endpoint=f.store.endpoint(peer.id)!;
   let now=1000;const migrations=new TransportMigrations(f.store,()=>now),value=migrations.observe(peer,pair.id,endpoint,['old-inbox'])!;

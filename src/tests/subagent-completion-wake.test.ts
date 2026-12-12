@@ -137,6 +137,11 @@ test('长父轮次在 Stop 的首个扫描批次后保持唤醒占用，后续�
   assert.equal(f.ledger.blocked(f.peer()),true);
   await f.signal();
   assert.equal(f.counts().native,0);
+  const mail=f.store.accept(f.pair,f.c,'核对历史期间的新来信','new-task-during-scan');
+  await f.signal();
+  assert.equal(f.store.message(mail.id).state,'contextObserved');
+  assert.equal(f.codex.continuations.length,1);
+  assert.equal(f.ledger.pending(f.peer()),false);
   for(let attempt=0;f.ledger.status(f.peer())&&attempt<100;attempt++)await f.observe();
   assert.equal(f.ledger.status(f.peer()),undefined);
   assert.equal(f.ledger.blocked(f.peer()),false);
@@ -618,6 +623,7 @@ test('提交超过合并窗口仍不能并发预约，提交返回后才开始�
   try{
     t.mock.timers.tick(CODEX_WAKE_RETRY_MS+1000);
     assert.equal(f.ledger.blocked(f.peer()),true,'在途 RPC 不能因年龄放出第二次唤醒');
+    assert.equal(f.ledger.blocked(f.peer(),'delivery'),true);
     assert.equal(f.ledger.reserve(f.peer(),'native_existing'),undefined,'未走信号串行队列的直接投递也不能重入');
   }finally{finish('slow-native-turn');}
   await work;

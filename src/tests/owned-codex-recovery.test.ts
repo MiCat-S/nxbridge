@@ -72,6 +72,36 @@ function noTaskReplay(f:Pick<RecoveryFixture,'codex'|'x'>){
   assert.ok(f.codex.attached.every(({peer})=>peer.id===f.x.id&&peer.sessionId===f.x.sessionId));
 }
 
+test('房间有来信和普通巡检共用托管历史的复核期限，文件找回后接回同一会话',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=setup(t),life=lifecycle(f.broker),room=f.store.rooms.room(f.membership.id)!,peer=()=>f.store.peer(f.x.id);
+  const {message}=f.store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:f.c.id,callId:'历史暂不可用',body:'等待原会话',addressees:[{peerId:f.x.id,replyRequired:false}]});
+  const pending=f.store.rooms.deliveryFor(message.id,f.x.id),ensure=f.codex.ensureEndpoint.bind(f.codex);
+  let found=false;
+  const lookup=t.mock.method(f.codex,'ensureEndpoint',async(...args:Parameters<typeof ensure>)=>{
+    if(!found)throw new BridgeError('session_not_found','原会话文件暂不可用');
+    return ensure(...args);
+  });
+  await assert.rejects(life.prepareRoomMember(peer()),{code:'session_not_found'});
+  const incident=f.broker.managedRecovery.get(f.x.id)!;assert.equal(incident.nextAt,Date.now()+30000);
+  t.mock.timers.tick(10000);await assert.rejects(life.prepareRoomMember(peer()),RuntimeRecoveryHold);
+  assert.equal(lookup.mock.callCount(),1);
+  t.mock.timers.tick(20000);assert.equal(await life.recover(peer()),false);
+  const deadline=Date.now()+600000;assert.equal(f.broker.managedRecovery.get(f.x.id)?.nextAt,deadline);
+  t.mock.timers.tick(599999);assert.equal(await life.recover(peer()),false);
+  await assert.rejects(life.prepareRoomMember(peer()),RuntimeRecoveryHold);
+  assert.equal(lookup.mock.callCount(),2);
+  const timings=f.store.events().filter(event=>event.type==='codex.restart.timing');
+  assert.equal(timings.length,2);
+  for(const event of timings)assert.partialDeepStrictEqual(event.data,{kind:'managed_restore',outcome:'failed',code:'session_not_found'});
+  assert.equal(f.broker.managedRecovery.get(f.x.id)?.attempts.length,0);
+  found=true;t.mock.timers.tick(1);await life.prepareRoomMember(peer());
+  const restored=f.broker.managedRecovery.get(f.x.id)!;
+  assert.equal(restored.id,incident.id);assert.equal(restored.state,'ready');assert.equal(restored.attempts.length,1);
+  assert.equal(f.codex.ensured,1);assert.equal(peer().sessionId,f.x.sessionId);
+  assert.deepEqual(f.store.rooms.deliveryFor(message.id,f.x.id),pending);noTaskReplay(f);
+});
+
 for(const traffic of ['没有来信','只有未知副本'] as const)test('房间巡检无需新任务即可接回原有 Codex：'+traffic,async t=>{
   const f=setup(t),unknown=traffic==='只有未知副本'?uncertainCopy(f):undefined;
   if(unknown)f.store.updatePeer(f.x.id,{kind:'fork'});

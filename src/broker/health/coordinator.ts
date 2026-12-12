@@ -506,7 +506,7 @@ export class BrokerHealthCoordinator {
   async refreshCodexPermission(peer:Peer,file:unknown):Promise<void>{
     const {store}=this.environment;
       if(!peer.sessionId)return;const endpoint=store.endpoint(peer.id);if(!endpoint)return;
-      const profile=await readSessionProfile(file,peer.sessionId);
+      const profile=await readSessionProfile(file,peer.sessionId,{allowCompressed:false});
 
       if(this.hooks.stopped())return;
       const current=store.endpoint(peer.id),currentPeer=store.peer(peer.id);

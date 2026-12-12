@@ -4,6 +4,7 @@ import { realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {BridgeError} from '../../shared/errors.js';
+import {matchesCodexRollout} from '../../hosts/history-layout.js';
 import {type Actor,type RegisterInput,type SessionBinding,type WindowIdentity} from '../../types.js';
 
 
@@ -21,7 +22,7 @@ export function windowKey(identity: WindowIdentity): string {
 export function hookContextMatches(key:string,sessionId:string,native:{pid:number;procStart:string}):boolean{
   const prefix=native.pid+':'+native.procStart+':';if(!key.startsWith(prefix))return false;
   const transcript=key.slice(prefix.length),name=path.posix.basename(transcript.replaceAll('\\','/'));
-  return transcript===sessionId||name===sessionId+'.jsonl'||name.startsWith('rollout-')&&name.endsWith('-'+sessionId+'.jsonl');
+  return transcript===sessionId||matchesCodexRollout(name,sessionId,true);
 }
 
 

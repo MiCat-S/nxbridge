@@ -40,7 +40,7 @@ test('MCP 初始化只提供短指引，缺少原生全文时由技能读取同�
       assert.doesNotMatch(instructions,/\p{Script=Han}/u);
       const tools=await client.listTools();assert.doesNotMatch(JSON.stringify(tools),/\p{Script=Han}/u);
       const skill=readFileSync(new URL(`../../plugins/${host}/skills/partner/SKILL.md`,import.meta.url),'utf8');
-      assert.doesNotMatch(skill,/\p{Script=Han}|zh\.md|<!--/u);assert.match(skill,/model strengths\/costs\/effort prefs: read references\/collaboration\.md\s*$/);
+      assert.doesNotMatch(skill,/\p{Script=Han}|zh\.md|<!--/u);assert.match(skill,/model strengths\/costs\/effort prefs: read references\/collaboration\.md\nuser nxbridge CLI questions \(fg\/bg, rooms, on\/off, config, holds, cleanup, update, doctor\): read references\/cli-ops\.md\s*$/);
       assert.ok(!existsSync(new URL(`../../plugins/${host}/skills/partner/references/zh.md`,import.meta.url)));
       assert.ok(skill.includes('references/rules.md'));assert.ok(skill.includes('nxbridge (rules below = defaults'));
       assert.doesNotMatch(skill,/user text \(any text user reads/);
@@ -50,7 +50,8 @@ test('MCP 初始化只提供短指引，缺少原生全文时由技能读取同�
       else assert.ok(fallback.startsWith('nxbridge (rules below = defaults'));
       assert.ok(!instructions.includes(QUESTION_ROUTING_INSTRUCTIONS));
       if(host==='codex'){
-        assert.match(skill,/read before task routing, spawning subagents or choosing model\/reasoning_effort/);
+        assert.match(skill,/read before task routing, spawning subagents, choosing model\/reasoning_effort, or answering nxbridge CLI questions/);
+        assert.match(skill,/call claude\.status: member_rules\.text -> read it in full;.*-> read references\/rules\.md \(older static copy\)/);
         assert.match(skill,/subagent policy \(nxbridge enabled; user intent overrides\): delegate reasonably independent work/);
         assert.match(skill,/keep tightly coupled or tiny work local\. default <=2 concurrent; fresh context \+ small brief each/);
         assert.doesNotMatch(instructions,/still use own subagents|subagent policy \(nxbridge enabled/);

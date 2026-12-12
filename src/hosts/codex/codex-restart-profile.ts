@@ -130,7 +130,7 @@ export async function pendingRestartVerification(home:string,peerId:string,sessi
   if(!surviving&&(!stopped.bootId||!boot||stopped.bootId===boot)&&await ownedProcessState({pid:stopped.pid,startedAt:stopped.procStart,generationFormat:stopped.generationFormat})!=='dead')
     throw new BridgeError('runtime_launch_unconfirmed','自动重启的原 Codex 进程尚未核验退出，未启动替代进程。');
   const profile=await acceptedTakeoverProfile(previous.profile,accepted);
-  const current=await verifyRestartProfileCurrent(profile,{...options,exact:options.exact??previous.recycle,current:await options.readCurrent?.()});
+  const current=await verifyRestartProfileCurrent(profile,{...options,allowCompressed:!surviving,exact:options.exact??previous.recycle,current:await options.readCurrent?.()});
   return{sessionId,profile:current,restartSourceId:previous.sourceId};
 }
 

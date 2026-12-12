@@ -3,16 +3,20 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {mkdirSync,readFileSync,readdirSync,writeFileSync,existsSync} from 'node:fs';
+import {mkdirSync,readFileSync,readdirSync,writeFileSync,existsSync,utimesSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {once} from 'node:events';
 import {stripVTControlCharacters} from 'node:util';
 import {stringify} from 'smol-toml';
 import {configClient} from '../hosts/codex/stdio-codex.js';
+import {codexServerVersion} from '../hosts/codex/codex-client-identity.js';
+import {readSessionProfile,sessionFile} from '../hosts/codex/codex-session-profile.js';
+import {profileVersionSupported} from '../hosts/host-version.js';
+import {DeliveryError} from '../shared/errors.js';
 import {readCodexTurnEvidence} from '../hosts/codex/codex-turn-evidence.js';
 import {queueCodexWake} from '../hosts/codex/queue-wake.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import {temporaryDirectory} from '../tests/support/temporary.js';
+import {temporarySocketDirectory} from '../tests/support/temporary.js';
 import {readCompleteJsonl} from '../tests/support/jsonl.js';
 import {overrideEnvironment} from '../tests/support/environment.js';
 import {delay} from '../shared/time.js';
@@ -31,7 +35,7 @@ import {Store} from '../storage/store.js';
 
 async function localFixture(t:TestContext,close:()=>Promise<void>,options?:{executable:string;output:(body:any,id:string)=>unknown}){
 
-  const temp=temporaryDirectory(),root=temp.directory,home=path.join(root,'bridge'),codexHome=root;
+  const temp=await temporarySocketDirectory(),root=temp.directory,home=path.join(root,'bridge'),codexHome=root;
   mkdirSync(home);
   const env={NXBRIDGE_HOME:home,CODEX_HOME:codexHome,OPENAI_API_KEY:'turn-origin-local-only',
     ...(options?{HOME:root,USERPROFILE:root,CLAUDE_CONFIG_DIR:path.join(root,'claude')}:{} )},restore=overrideEnvironment(env);
@@ -81,6 +85,46 @@ test('原生直接轮次及原生队列保留精确的调用方来源标识',{ti
   assert.equal(turns[0]?.turnId,first.turn.id);
   assert.equal(f.requests.length,2);
   t.diagnostic(JSON.stringify({directClientIdPersisted:true,queueClientIdPersisted:true,requests:f.requests.length,realModelCalls:0}));
+});
+
+test('原生压缩后可直接读取会话配置，直至恢复时才还原明文',{timeout:90000},async t=>{
+  let rpc:Awaited<ReturnType<typeof configClient>>|undefined;
+  const f=await localFixture(t,async()=>{await rpc?.close();});
+  t.after(overrideEnvironment({HOME:f.root,USERPROFILE:f.root}));
+  rpc=await configClient(f.config,f.home);
+  const completed=new Set<string>();
+  rpc.on('notification',event=>{if(event.method==='turn/completed')completed.add(event.params.turn.id);});
+  const {thread}=await rpc.request('thread/start',{cwd:f.root,approvalPolicy:'never',sandbox:'read-only'});
+  const threadId=thread.id;
+  const {turn}=await rpc.request('turn/start',{threadId,input:[{type:'text',text:'隔离的压缩会话'}]});
+  await f.wait(()=>completed.has(turn.id),'原生压缩验收轮次未完成');
+  await rpc.close();
+  const plain=sessionFile(f.codexHome,threadId);
+  assert.ok(plain);
+  const compressed=plain+'.zst',cold=new Date('2020-01-01T00:00:00Z');
+  utimesSync(plain,cold,cold);
+  rpc=await configClient(f.config,f.home);
+  const version=codexServerVersion(rpc);
+  try{await rpc.request('rollout/compress');}
+  catch(error){
+    const unsupported=error instanceof DeliveryError&&(error.code==='-32601'||error.code==='-32600'&&error.message.includes('unknown variant `rollout/compress`'));
+    if(!unsupported||!version||profileVersionSupported(version,'0.177.3'))throw error;
+    t.skip('Codex '+version+' 未提供 rollout/compress');return;
+  }
+
+  await f.wait(()=>existsSync(compressed)&&!existsSync(plain),'原生压缩未完成');
+  const profile=await readSessionProfile(sessionFile(f.codexHome,threadId),threadId);
+  assert.ok(profile.verified&&profile.complete);
+  assert.equal(profile.file,plain);
+  assert.equal(profile.turn?.id,turn.id);
+  const read=await rpc.request('thread/read',{threadId,includeTurns:true});
+  assert.equal(path.toNamespacedPath(read.thread.path),path.toNamespacedPath(plain));
+  assert.ok(existsSync(compressed)&&!existsSync(plain));
+  const resumed=await rpc.request('thread/resume',{threadId});
+  assert.equal(resumed.thread.id,threadId);
+  assert.equal(resumed.thread.turns[0]?.id,turn.id);
+  assert.ok(existsSync(plain)&&!existsSync(compressed));
+  assert.equal(f.requests.length,1);
 });
 
 test('真实 Codex MCP 用户问题按本轮来源和宿主表单能力处理',{timeout:90000},async t=>{

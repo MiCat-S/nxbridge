@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Store } from '../../storage/store.js';
 import type { Endpoint, Host, Peer } from '../../types.js';
-import { historyStores } from '../../hosts/history-layout.js';
+import { historyStores, zstdRolloutPath } from '../../hosts/history-layout.js';
 import { observeRolloutHeaderSync, readRolloutBytesSync } from '../../hosts/codex/codex-rollout.js';
 import {JsonObjectProjection,decodeJsonText,type JsonProjection} from '../../shared/json-object-projection.js';
 import {ProjectedJsonLines,type ProjectedJsonLine} from '../../shared/projected-json-lines.js';
@@ -339,12 +339,21 @@ function plainHistory(store:Store,proof:HistoryProof,file:string):HistoryResult|
   }catch(error){if(!missing(error))throw error;}
 }
 
+function knownPaths(proof:HistoryProof){
+  const plain=new Set([proof.file,proof.observedFile].filter((file):file is string=>!!file));
+  const compressed=new Set<string>();
+  if(proof.host==='codex')for(const file of plain)if(file.endsWith('.jsonl'))compressed.add(file+'.zst');
+  if(proof.compressedFile)compressed.add(proof.compressedFile);
+  return{plain,compressed};
+}
+
 function knownHistory(store:Store,proof:HistoryProof):HistoryResult|undefined{
-  for(const file of new Set([proof.file,proof.observedFile].filter((file):file is string=>!!file))){const result=plainHistory(store,proof,file);if(result)return result;}
-  if(proof.compressedFile){
+  const {plain,compressed}=knownPaths(proof);
+  for(const file of plain){const result=plainHistory(store,proof,file);if(result)return result;}
+  for(const file of compressed){
     try{
-      if(!withinStores(proof,fs.realpathSync.native(proof.compressedFile))||!fs.statSync(proof.compressedFile).isFile())return{state:'unknown'};
-      return{state:'present',compressedFile:proof.compressedFile};
+      if(!withinStores(proof,fs.realpathSync.native(file))||!fs.lstatSync(file).isFile())return{state:'unknown'};
+      return{state:'present',compressedFile:file};
     }catch(error){if(!missing(error))throw error;}
   }
 }
@@ -408,10 +417,17 @@ export function sessionHistoryPath(store:Store,peer:Peer,endpoint:Endpoint,_opti
 }
 
 
+export function sessionHistoryCandidate(store:Store,peer:Peer,endpoint:Endpoint):boolean{
+  const {file,compressedFile}=evaluateSessionHistory(store,peer,endpoint);
+  return !!file||peer.host==='codex'&&!!compressedFile&&zstdRolloutPath(compressedFile);
+}
+
+
 export function sessionHistoryNeedsVerification(store:Store,peer:Peer,endpoint:Endpoint):boolean{
   try{
     let proof=scopedProof(store,peer,endpoint);if(!proof)return false;
-    for(const file of new Set([proof.file,proof.observedFile,proof.compressedFile].filter((file):file is string=>!!file))){
+    const {plain,compressed}=knownPaths(proof);
+    for(const file of [...plain,...compressed]){
       if(!path.isAbsolute(file))return false;
       try{fs.lstatSync(file);return false;}catch(error){if(!missing(error))return false;}
     }
@@ -463,7 +479,7 @@ export function verifySessionHistory(store:Store,peer:Peer,endpoint:Endpoint,opt
       const pending=knownClaude.get(store)?.get(identityKey(file,proof))?.pending;
       if(pending)return pending.then(()=>evaluateSessionHistory(store,peer,endpoint).state);
     }
-    if(known&&(!options.fresh||!known.compressedFile))return Promise.resolve(rememberFound(store,peer,proof,known).state);
+    if(known&&(!options.fresh||!known.compressedFile||proof.host==='codex'&&zstdRolloutPath(known.compressedFile)))return Promise.resolve(rememberFound(store,peer,proof,known).state);
     const stores=accessibleStores(proof.realHome,peer.host,proof.stores);if(!stores||!sameStores(proof,stores))return Promise.resolve('unknown');
     proof=rememberStores(store,peer,proof,stores);
     const scope=verificationScope(peer,endpoint,proof);let pending=verifications.get(store);

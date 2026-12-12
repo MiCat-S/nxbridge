@@ -128,7 +128,10 @@ async function copy(directory,target){
   }
 }
 await copy(path.join(root,'plugins'),path.join(output,'plugins'));
-writeFileSync(path.join(output,'nxbridge-collaboration.md'),readFileSync(path.join(root,'docs/collaboration.md'),'utf8').replaceAll('\r\n','\n').replace(/<!--[\s\S]*?-->/g,'').trim()+'\n','utf8');
+const markdown=source=>readFileSync(path.join(root,source),'utf8').replaceAll('\r\n','\n').replace(/<!--[\s\S]*?-->/g,'').trim()+'\n';
+writeFileSync(path.join(output,'nxbridge-collaboration.md'),markdown('docs/collaboration.md'),'utf8');
+
+for(const host of ['claude','codex'])writeFileSync(path.join(output,'plugins',host,'skills','partner','references','cli-ops.md'),markdown('docs/cli-ops.md'),'utf8');
 for(const document of documents)writeFileSync(path.join(output,document.name),document.text,'utf8');
 mkdirSync(path.join(output,'tools'));
 writeFileSync(path.join(output,'tools','collect-macos-evidence.mjs'),"import '../macos-evidence.mjs';\n",'utf8');

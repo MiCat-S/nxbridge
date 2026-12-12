@@ -18,7 +18,7 @@ export function takeoverPolicyEvidence(profile:SessionProfile):TakeoverPermissio
 
 export async function readTakeoverPolicy(file:string,sessionId:string,after?:number,wait=after===undefined?200:TAKEOVER_APPLIED_WAIT_MS,options:SessionProfileReadOptions={}):Promise<{evidence:TakeoverPermissionEvidence;profile:SessionProfile}>{
   const current=await settleFileRead(async()=>{
-    const profile=await readSessionProfile(file,sessionId,options);return{profile,evidence:takeoverPolicyEvidence(profile)};
+    const profile=await readSessionProfile(file,sessionId,{...options,allowCompressed:false});return{profile,evidence:takeoverPolicyEvidence(profile)};
   },({profile,evidence})=>!(evidence&&(after===undefined||evidence.offset>after))&&
     (sessionProfilePending(profile)||after!==undefined&&profile.verified&&profile.readFailure!=='unavailable'),Math.min(options.deadline??Infinity,performance.now()+wait),options);
   assertSessionProfileAvailable(current.profile,'policy_unverified');

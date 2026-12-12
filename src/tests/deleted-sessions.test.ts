@@ -2,6 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
+import {zstdCompressSync} from 'node:zlib';
 import { DeletedSessions, sessionPresence, type SessionPresence } from '../broker/deleted-sessions.js';
 import { Store } from '../storage/store.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
@@ -205,6 +206,13 @@ for(const deletedHost of ['claude','codex'] as const)test('真实历史删除与
   unlinkSync(file);await f.manager.sweep();
   assert.equal(f.store.pairFor(f.survivor.id),undefined);assert.equal(pairLoss(f.store,f.dead),undefined);
   assert.equal(pairLossView(f.store,f.survivor)!.restore_state,'gone');assert.equal(f.store.selections.candidates(f.survivor).some(candidate=>candidate.member_id===f.dead.id),false);
+  if(deletedHost==='codex'){
+    writeFileSync(file+'.zst',zstdCompressSync(body+'\n'));
+    f.setPresence('absent');await f.manager.sweep(true);
+    assert.equal(f.created(),0);
+    assert.equal(f.store.selections.candidates(f.survivor).some(candidate=>candidate.member_id===f.dead.id),true);
+    unlinkSync(file+'.zst');
+  }
   writeFileSync(file,body+'\n','utf8');
   assert.equal(pairLossView(f.store,f.survivor)!.restore_state,'resumable');assert.equal(f.store.selections.candidates(f.survivor).some(candidate=>candidate.member_id===f.dead.id),true);
   f.setPresence('absent');await f.manager.sweep(true);

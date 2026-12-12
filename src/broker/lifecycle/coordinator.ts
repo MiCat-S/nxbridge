@@ -31,7 +31,7 @@ import {commitCodexLaunchProof} from '../recovery/codex-launch-proof.js';
 import {boundCodexRuntime} from '../recovery/duplicate-codex-runtime.js';
 import {partnerConfigHome} from '../pairing/pair-restore.js';
 import {launchInputFingerprint,parkLaunchFailure,launchReadFailureNeedsRecheck} from '../../hosts/launch-park.js';
-import {retryableRestartConfigFailure} from '../../hosts/launch-failure.js';
+import {isHistoryUnavailable,retryableRestartConfigFailure} from '../../hosts/launch-failure.js';
 import {nativeProfileEffort} from '../../integration/mod/mod-protocol.js';
 import {memberEnabled,requireMemberEnabled} from '../member-control.js';
 import {hostEnabled,requireHostEnabled} from '../../config/host-enabled.js';
@@ -320,6 +320,14 @@ export class BrokerLifecycleCoordinator {
     }
     if(room.paused||['paused','needsHuman'].includes(current.state)||this.hooks.producersPaused()||this.isRestarting(peer.id))
       throw new RuntimeRecoveryHold('room_recovery_held','房间成员暂时暂停恢复，原文已保留。');
+
+    if(!formation&&peer.sessionId){
+      const prior=this.services.managedRecovery.get(peer.id);
+      if(prior?.state==='blocked'&&!prior.launchPark&&!prior.recycle&&prior.preconditionCode&&isHistoryUnavailable(prior.preconditionCode)&&
+        prior.sessionId===peer.sessionId&&prior.pairId===room.id&&(prior.membershipId===undefined||prior.membershipId===room.membershipId)&&
+        !this.services.managedRecovery.due(prior))
+        throw new RuntimeRecoveryHold(prior.preconditionCode,prior.precondition??'原会话历史暂不可用，等待复核。');
+    }
     if(!current.sessionId&&formation?.state==='submitted'){
       const reserved=formation;
       await this.reconcileUnregisteredCreation(current,'continue',()=>{
@@ -348,6 +356,15 @@ export class BrokerLifecycleCoordinator {
     }
     catch(error){
       if(!store.membershipMatches(peer.id,room))throw error;
+      if(!formation&&peer.sessionId&&error instanceof BridgeError&&!(error instanceof RuntimeRecoveryHold)&&isHistoryUnavailable(error.code)){
+        const current=store.peer(peer.id);
+        if(current.owner==='nxbridge'&&current.sessionId===peer.sessionId){
+          const incident=this.recoveryIncident(current,room);
+          this.services.managedRecovery.blocked(incident,error);
+          this.publishRecovery(incident,current,'recovery held: '+describeError(error));
+        }
+        throw error;
+      }
       const incident=this.services.managedRecovery.get(peer.id);
       if(incident?.pairId===room.id&&incident.sessionId===peer.sessionId&&(incident.state==='exhausted'||incident.attempts.at(-1)?.state==='claimed')){
         if(incident.state!=='exhausted')this.services.managedRecovery.settled(incident,error,recoveryResultUncertain(error));

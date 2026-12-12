@@ -5,7 +5,7 @@ import type { Endpoint, Host, Pair, Peer } from '../../types.js';
 import {BridgeError,DeliveryError,describeError,sessionObservationPending} from '../../shared/errors.js';
 import { normalizedHome } from '../../integration/hooks/session-bindings.js';
 import { deterministicLaunchFailure, type LaunchPark } from '../../hosts/launch-park.js';
-import { retryableRestartConfigFailure,LAUNCH_VERSION_PROBE_TEXT } from '../../hosts/launch-failure.js';
+import { isHistoryUnavailable,retryableRestartConfigFailure,LAUNCH_VERSION_PROBE_TEXT } from '../../hosts/launch-failure.js';
 import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagStep} from '../../hosts/claude/claude-resume.js';
 import { codexRecycleCompleted, codexRecycleFenced, type CodexRecycleOperation, type CodexRecycleDecision } from './codex-recycle.js';
 import { codexResumeCommand } from '../../hosts/codex/codex-hook-text.js';
@@ -47,6 +47,12 @@ export function recoveryAttemptUnsettled(value:Pick<ManagedIncident,'attempts'>)
 const blocksOrdinary=(value:ManagedIncident|undefined)=>!!value?.recycle&&value.recycle.phase!=='handback'&&!codexRecycleCompleted(value);
 const delays=[0,30000,120000];
 const SLOW_RECOVERY_MS=10*60000;
+const waitingForHistory=(value:ManagedIncident)=>value.state==='blocked'&&!value.launchPark&&isHistoryUnavailable(value.preconditionCode);
+
+export function preconditionRecheckAt(code:string,previousCode:string|undefined,nextAt:number,now:number):number{
+  if(code!==previousCode||!isHistoryUnavailable(code))return now+30000;
+  return nextAt>now?nextAt:now+SLOW_RECOVERY_MS;
+}
 const automatic=(attempt:Attempt)=>!attempt.extra&&!attempt.user;
 
 function slowLaunchAt(value:ManagedIncident):number{
@@ -323,6 +329,11 @@ export class ManagedRecovery {
     const last=value.attempts.at(-1);
     if(last?.state==='claimed'){last.state='unknown';value.state='unknown';value.error='协调器在启动结果确认前退出，先核对原生进程。';}
     else if(value.state==='exhausted')value.nextAt=Math.max(value.nextAt,slowLaunchAt(value));
+    else if(waitingForHistory(value)){
+
+      const interval=Math.min(SLOW_RECOVERY_MS,Math.max(0,value.nextAt-value.updatedAt));
+      value.nextAt=Math.min(value.nextAt,this.now()+interval);
+    }
     else if(!value.launchPark&&(value.nextAt>this.now()||value.updatedAt>this.now()))value.nextAt=this.now()+Math.min(120000,Math.max(0,value.nextAt-value.updatedAt));
     this.save(value);return true;
   }
@@ -341,8 +352,10 @@ export class ManagedRecovery {
 
     const preconditionCode=code==='owned_subscription_waiting'?(detail?.recycleEvidence==='loaded_unleased'?'owned_subscription_waiting_idle':
       detail?.recycleEvidence==='cold_exhausted'?'owned_cold_resume_unconfirmed':code):code;
+    const previous=current.state==='blocked'&&!current.launchPark?current.preconditionCode:undefined;
+    current.nextAt=park?Number.MAX_SAFE_INTEGER:preconditionRecheckAt(preconditionCode,previous,current.nextAt,this.now());
     current.state='blocked';current.precondition=describeError(error).slice(0,1200);current.preconditionCode=preconditionCode;
-    current.error=current.precondition;current.launchPark=park;current.nextAt=park?Number.MAX_SAFE_INTEGER:this.now()+30000;
+    current.error=current.precondition;current.launchPark=park;
     this.stable.delete(value.peerId);this.save(current,value);
   }
   rearm(value:ManagedIncident):void{
@@ -356,9 +369,13 @@ export class ManagedRecovery {
     const current=this.current(value);
     if(!current||blocksOrdinary(current)||current.launchPark||current.preconditionCode==='claude_release_unresolved'||current.state==='recovering')return false;
     if(current.state==='exhausted')return Math.max(current.nextAt,slowLaunchAt(current))<=this.now();
+
+    const history=waitingForHistory(current);
+    if(history)this.reconcile(current);
     const wall=this.now(),mono=this.monotonic(),prior=this.clocks.get(value.peerId);
     this.clocks.set(value.peerId,{incidentId:current.id,wall,mono});
-    if(prior?.incidentId===current.id&&Math.abs((wall-prior.wall)-(mono-prior.mono))>10000&&current.nextAt>wall+120000){current.nextAt=wall+120000;this.save(current,value);}
+    const limit=history?SLOW_RECOVERY_MS:120000;
+    if(prior?.incidentId===current.id&&Math.abs((wall-prior.wall)-(mono-prior.mono))>10000&&current.nextAt>wall+limit){current.nextAt=wall+limit;this.save(current,value);}
     return current.nextAt<=wall;
   }
 

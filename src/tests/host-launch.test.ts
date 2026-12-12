@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
-import { mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { once } from 'node:events';
 import { temporary } from './support/temporary.js';
 import { registration } from './support/registration.js';
@@ -142,7 +142,10 @@ test('Claude 沿实际目录继承信任，子目录明确拒绝优先，链接�
   assert.throws(()=>assertLaunchPreconditions({...launch,cwd:link}),{code:'workspace_untrusted'});
   const alias=path.join(home,'alias');symlinkSync(root,alias,process.platform==='win32'?'junction':'dir');
   assert.doesNotThrow(()=>assertLaunchPreconditions({...launch,cwd:path.join(alias,'src')}));
+  const canonical={...launch,cwd:realpathSync.native(child)};
+  assert.doesNotThrow(()=>assertLaunchPreconditions(canonical));
   write(false);assert.throws(()=>assertLaunchPreconditions(launch),{code:'workspace_untrusted'});
+  assert.throws(()=>assertLaunchPreconditions(canonical),{code:'workspace_untrusted'});
 });
 
 test('恢复选择已核验版本时，启动准备复用结果而不再运行一次版本命令',async t=>{

@@ -28,6 +28,7 @@ for(const code of ['invalid_config','session_not_found','resume_not_found','roll
   assert.equal(current.launchPark,undefined);assert.equal(current.attempts.length,0);assert.equal(current.nextAt,Date.now()+30000);
   const events=f.store.events(0,1000).length,step=member.recoveryStatus(peer)?.user_step;
   t.mock.timers.tick(30001);assert.equal(await member.recover(peer),false);assert.equal(reads,2);
+  assert.equal(engine.get(peer.id)?.nextAt,Date.now()+(code==='invalid_config'?30000:600000));
   assert.equal(f.store.events(0,1000).length,events,'相同的失败不重复发布事件或通知');
   assert.equal(member.recoveryStatus(peer)?.user_step,step);assert.equal(engine.get(peer.id)?.attempts.length,0);
   assert.equal(f.codex.ensured,0);assert.equal(f.codex.created.length,0);assert.equal(f.codex.woken.length,0);

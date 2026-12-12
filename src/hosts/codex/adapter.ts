@@ -425,7 +425,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
         const profile=withPersistedCodexPermission(await settleSessionProfile(()=>{
           const known=sessionFile(runtime.configHome!,offer.sessionId),file=route.endpoint.nativeSession?.transcriptPath??known;
           if(file&&known&&!sameDirectory(known,file))throw handoffUnavailable();
-          return readSessionProfile(known?file:undefined,offer.sessionId,{signal});
+          return readSessionProfile(known?file:undefined,offer.sessionId,{signal,allowCompressed:false});
         },performance.now()+5000,undefined,{signal}));
         planExactCodexRecycle(profile,route.peer.cwd);
         if(!signal.aborted&&this.ownedRoutes.permits(route,rpc))offer.profile=profile;
@@ -946,8 +946,8 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
               {guard:checkRuntime,deadline:options.deadline,readCurrent:recovered?async()=>recovered:undefined,onHomeMismatch:startVerification});
             const verification=fromArchive??saved;
             let original=fromArchive?.profile??(saved?await acceptedTakeoverProfile(saved.profile,accepted):
-              withPersistedCodexPermission(recovered??await waitForSessionProfile(endpoint.nativeSession?.transcriptPath??sessionFile(runtime.configHome??endpoint.configHome??detectedHome??'',id),id,undefined,{guard:checkRuntime,deadline:options.deadline})));
-            if(cold&&saved?.restartSourceId)original=await verifyRestartProfileCurrent(original,{current:recovered,guard:checkRuntime,deadline:options.deadline});
+              withPersistedCodexPermission(recovered??await waitForSessionProfile(endpoint.nativeSession?.transcriptPath??sessionFile(runtime.configHome??endpoint.configHome??detectedHome??'',id),id,undefined,{guard:checkRuntime,deadline:options.deadline,allowCompressed:cold})));
+            if(cold&&saved?.restartSourceId)original=await verifyRestartProfileCurrent(original,{current:recovered,guard:checkRuntime,deadline:options.deadline,allowCompressed:true});
             if(cold&&verification){
               const prepared=await this.prepareRuntimeLaunch(peer.cwd,peer.id,id,runtime.configHome??endpoint.configHome,undefined,runtime);
               verifyCodexResumeIdentity({configHome:prepared.launch.configHome,launch:prepared.launch,profile:original});
@@ -1057,7 +1057,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       const fromArchive=await this.attachedRestartArchive(peer,endpoint,runtime,accepted,detectedHome,{...readOptions,exact:true});
       const archiveBacked=!!(fromArchive??saved)?.restartSourceId;
       let original=fromArchive?.profile??(saved?await acceptedTakeoverProfile(saved.profile,accepted):
-        withPersistedCodexPermission(await waitForSessionProfile(endpoint.nativeSession?.transcriptPath??sessionFile(runtime.configHome??endpoint.configHome??'',id),id,undefined,readOptions)));
+        withPersistedCodexPermission(await waitForSessionProfile(endpoint.nativeSession?.transcriptPath??sessionFile(runtime.configHome??endpoint.configHome??'',id),id,undefined,{...readOptions,allowCompressed:false})));
       if(saved?.restartSourceId)original=await verifyRestartProfileCurrent(original,{...readOptions,exact:true});
       const {args,profile}=archiveBacked?{...planCodexResume(id,original,peer.cwd,{exact:true}),profile:original}:
         planTakenOverCodexResume(id,original,saved?await readAppliedSessionSettings(original.file,id,undefined,readOptions):original,peer.cwd);
@@ -1377,7 +1377,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
     const file=endpoint.nativeSession?.transcriptPath??sessionFile(runtime.configHome??endpoint.configHome??'',id);
     const savedProfile=current.value.sessionVerification;
     if(savedProfile&&savedProfile.sessionId!==id)throw hold();
-    const profile=savedProfile?await acceptedTakeoverProfile(savedProfile.profile,this.acceptedTakeoverPermission(peer.id)):withPersistedCodexPermission(await waitForSessionProfile(file,id,undefined,{guard:verify}));
+    const profile=savedProfile?await acceptedTakeoverProfile(savedProfile.profile,this.acceptedTakeoverPermission(peer.id)):withPersistedCodexPermission(await waitForSessionProfile(file,id,undefined,{guard:verify,allowCompressed:true}));
     let reloaded=false,acknowledged=false;
     rpc.on('notification',(message:RpcMessage)=>{
       if(message.method==='thread/started'&&message.params?.thread?.id===id||message.params?.threadId===id&&message.method==='thread/status/changed'&&message.params.status?.type!=='notLoaded')reloaded=true;

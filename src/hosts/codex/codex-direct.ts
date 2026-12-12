@@ -59,13 +59,14 @@ export class CodexDirectDelivery {
     const value=this.status(peer.id);
     return value?.scope===identity(peer,endpoint,pairId)&&value.continuation?.uncertain===true;
   }
-  nativeReady(peer:Peer,endpoint:Endpoint,pairId:string):void{
+  nativeReady(peer:Peer,endpoint:Endpoint,pairId:string):boolean{
     const scope=identity(peer,endpoint,pairId),route=nativeRoute(endpoint),running=this.active.get(peer.id);
     if(running?.scope===scope&&running.physicalRoute===route)running.readyDuringRead=true;
     const value=this.status(peer.id);
     if(value?.scope===scope&&value.checkedAt!==undefined&&(value.wait?value.wait.route===route:value.continuation?.attempts===0&&!value.continuation.uncertain)){
-      delete value.checkedAt;this.store.setSetting(key(peer.id),value);
+      delete value.checkedAt;this.store.setSetting(key(peer.id),value);return true;
     }
+    return false;
   }
   continued(peerId:string,turnId:string):readonly string[]{const value=this.status(peerId);if(value?.continuation&&turnId!==value.continuation.baseline){const scopes=value.continuation.imageScopes??[];delete value.continuation;this.store.setSetting(key(peerId),value);return scopes;}return[];}
   async deliver(peer:Peer,endpoint:Endpoint,messages:(Message&{notice?:boolean})[],output:(message:Message&{notice?:boolean},batch:readonly (Message&{notice?:boolean})[],roomReceipt?:RoomReceiptToken)=>Promise<CodexFunctionOutput|RoomInjectionOutput|undefined>,guard:()=>boolean,observed:(receipt:CodexContextReceipt)=>unknown,noticeCanContinue:(id:string)=>boolean=()=>true,continued?:(turnId:string,scopes:readonly string[])=>void,notSubmitted?:(id:string)=>void):Promise<void>{

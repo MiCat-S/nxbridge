@@ -69,6 +69,8 @@ if(hook_event_name==='Stop'&&Array.isArray(background_tasks))appendFileSync(${JS
       input:{command:shellCommand,description:'运行用于验证重载的隔离后台任务',run_in_background:true}}:
       backgroundShell&&main&&phase==='stop'&&!hasResult(shellStopId)&&tools.some((tool:any)=>tool.name==='TaskStop')?{id:shellStopId,name:'TaskStop',input:{task_id:shellTask!.id}}:
       backgroundShell&&main&&phase==='stop'&&!hasResult(shellStopId)&&!hasResult(findStopId)?{id:findStopId,name:'ToolSearch',input:{query:'select:TaskStop'}}:
+      scenario==='reload'&&phase==='init'&&tools.some((tool:any)=>tool.name==='ToolSearch')&&!hasResult('select-search')?
+        {id:'select-search',name:'ToolSearch',input:{query:'select:mcp__nxbridge__select_partner'}}:
       recoveryOnly&&phase==='after'&&!hasResult(searchId)?{id:searchId,name:'ToolSearch',input:{query:'select:mcp__nxbridge__recover_partner'}}:
       recoveryOnly&&phase==='after'&&searchReady&&!hasResult(previewId)?{id:previewId,name:'mcp__nxbridge__recover_partner',input:{action:'preview'}}:undefined;
     res.writeHead(200,{'content-type':'text/event-stream'});
@@ -101,15 +103,23 @@ if(hook_event_name==='Stop'&&Array.isArray(background_tasks))appendFileSync(${JS
   await wait(async()=>stripVTControlCharacters(terminal!.output).replace(/\s+/gu,'').includes('forshortcuts')&&(await status()).endpoints.some((endpoint:any)=>endpoint.modRevision===initialRevision&&endpoint.nativeDecision),'原生 Claude 启动未就绪');
   await terminal.prompt('初始化原生自行重载验收');await wait(()=>terminal!.output.includes('SELF_RELOAD_DONE_init'),'初始化轮次未结束');
 
-  const select=requests.find(request=>request.phase==='init'&&request.body.tools?.some((tool:any)=>tool.name==='mcp__nxbridge__select_partner'))?.body.tools.find((tool:any)=>tool.name==='mcp__nxbridge__select_partner');
-  assert.ok(select,'新 Claude 进程没有提供 select_partner');
-  assert.deepEqual(select.input_schema.properties.model,{type:'string'});
-  assert.deepEqual(select.input_schema.properties.effort,{anyOf:[{type:'string'},{type:'number',minimum:0}]});
-  assert.equal(select.input_schema.properties.service_tier.type,'string');
-  assert.equal(Object.hasOwn(select.input_schema.properties.service_tier,'enum'),false);
-  assert.match(select.input_schema.properties.service_tier.description,/forwarded as-is.*ultrafast/);
-  assert.equal(select.input_schema.additionalProperties,false);
-  t.diagnostic(JSON.stringify({freshSelectPartnerProfile:true,model:select.input_schema.properties.model,effort:select.input_schema.properties.effort,serviceTier:select.input_schema.properties.service_tier}));
+  const initialTools=requests.find(request=>request.phase==='init'&&request.body.tools?.some((tool:any)=>tool.name==='ToolSearch'))?.body.tools;
+  assert.ok(initialTools);
+  assert.ok(!initialTools.some((tool:any)=>tool.name==='mcp__nxbridge__select_partner'&&!tool.defer_loading),'选择搭档不应预加载');
+  if(scenario==='reload'){
+    const learned=requests.find(request=>request.phase==='init'&&request.body.messages?.some((message:any)=>Array.isArray(message.content)&&
+      message.content.some((entry:any)=>entry.type==='tool_result'&&entry.tool_use_id==='select-search'&&!entry.is_error&&
+        entry.content?.some((reference:any)=>reference.type==='tool_reference'&&reference.tool_name==='mcp__nxbridge__select_partner'))));
+    const select=learned?.body.tools?.find((tool:any)=>tool.name==='mcp__nxbridge__select_partner');
+    assert.ok(select,'新 Claude 进程没有提供 select_partner');
+    assert.deepEqual(select.input_schema.properties.model,{type:'string'});
+    assert.deepEqual(select.input_schema.properties.effort,{type:['string','number'],minimum:0});
+    assert.equal(select.input_schema.properties.service_tier.type,'string');
+    assert.equal(Object.hasOwn(select.input_schema.properties.service_tier,'enum'),false);
+    assert.match(select.input_schema.properties.service_tier.description,/forwarded as-is.*ultrafast/);
+    assert.equal(select.input_schema.additionalProperties,false);
+    t.diagnostic(JSON.stringify({freshSelectPartnerProfile:true,model:select.input_schema.properties.model,effort:select.input_schema.properties.effort,serviceTier:select.input_schema.properties.service_tier}));
+  }
   const initial=await status(),c=initial.peers.find((peer:any)=>peer.host==='claude'&&peer.context);assert.ok(c);assert.ok(initial.endpoints.some((endpoint:any)=>endpoint.peerId===c.id&&endpoint.modRevision===initialRevision));
   const runningTasks=()=>stopSnapshots().filter(stop=>stop.sessionId===c.sessionId)
     .flatMap(stop=>stop.tasks.filter((task):task is ShellTask=>task.type==='shell'&&task.status==='running'&&typeof task.id==='string'));
@@ -159,7 +169,7 @@ if(hook_event_name==='Stop'&&Array.isArray(background_tasks))appendFileSync(${JS
   }
 
   t.diagnostic(JSON.stringify({discovery}));
-  for(const name of ['answer_question','select_partner'])assert.equal(discovery[name],'loaded',name+' 应常驻');
+  assert.equal(discovery.answer_question,'loaded','answer_question 应常驻');
   assert.equal(discovery.recover_partner,'absent','回收工具不能在首次请求时预加载');
   phase='after';const offset=terminal.output.length;await terminal.prompt('重载后继续原任务');await wait(()=>terminal!.output.slice(offset).includes('SELF_RELOAD_DONE_after'),'重载后原生模型无法继续');
   if(completedAgent)assert.ok(requests.some(({phase,body})=>phase==='after'&&body.tools?.some((tool:any)=>tool.name==='ListAgents')&&

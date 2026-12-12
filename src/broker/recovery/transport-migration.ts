@@ -8,6 +8,7 @@ import type { ClaudeChildRecord } from '../../hosts/claude/claude-child.js';
 import type { OwnedProcessRecord } from '../../process/owned-processes.js';
 import type { ManagedRuntime } from '../../hosts/managed-runtimes.js';
 import { BridgeError, describeError } from '../../shared/errors.js';
+import { preconditionRecheckAt } from './managed-recovery.js';
 
 export interface TransportSource {
   epoch:string;address:string;pid:number|null;procStart:string|null;runtimeId?:string;
@@ -86,7 +87,8 @@ export class TransportMigrations {
   hold(value:TransportMigration,code:string,reason:string,terminal=false):void{
     const current=this.get(value.peerId);if(!current||current.id!==value.id)return;
     if(['unknown','not_migratable','ready'].includes(current.state))return;
-    current.state=terminal?'unsupported':'blocked';current.code=code;current.reason=reason;current.nextAt=this.now()+30000;this.save(current);Object.assign(value,current);
+    current.nextAt=preconditionRecheckAt(code,current.code,current.nextAt,this.now());
+    current.state=terminal?'unsupported':'blocked';current.code=code;current.reason=reason;this.save(current);Object.assign(value,current);
   }
   claim(value:TransportMigration,peer:Peer,endpoint:Endpoint,pairId:string):void{
     this.storage.transaction(()=>{

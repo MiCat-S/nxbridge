@@ -235,9 +235,10 @@ const recoveryText = (r, who) => {
   const held = r.held ? `，${r.held} 条消息在等` : '';
   const uncertain = r.uncertain ? `；${r.uncertain} 条消息结果不明，不会自动重发` : '';
   const step = r.user_step ? `（${r.user_step}）` : '';
+
   if (r.state === 'ready') return r.adopted
     ? `已把你打开的 ${who} 窗口接回原配对，同一会话继续；关掉这个窗口后自动交还后台（可用 /nxbridge pair 换绑或解除）${uncertain}`
-    : `后台 ${who} 已按原会话自动恢复，不用手动 resume${r.held ? `，${r.held} 条待送消息会继续投递` : ''}${uncertain}`;
+    : undefined;
   if (r.state === 'recovering') return `后台 ${who} 掉线了，正在按原会话自动恢复${r.attempts_used ? `（第 ${r.attempts_used}/${r.attempts_max} 次）` : ''}${held}${uncertain}`;
   if (r.state === 'blocked' && AUTO_WAIT_TEXT[r.precondition]) return `${AUTO_WAIT_TEXT[r.precondition](who)}，消息已保留${uncertain}`;
   if (r.state === 'blocked') return `后台 ${who} 掉线了，暂时无法自动恢复：${PRECONDITION_TEXT[r.precondition] ?? '启动条件不满足'}${step}；条件满足后会自动接着恢复，消息已保留${uncertain}`;

@@ -3,7 +3,7 @@ import {realpath} from 'node:fs/promises';
 import type { Endpoint, Peer, RegisterInput } from '../../types.js';
 import {readCodexRolloutHeader} from './codex-rollout.js';
 import {sessionFile} from './codex-session-profile.js';
-import {historyStores} from '../history-layout.js';
+import {codexRolloutPath,historyStores,matchesCodexRollout,zstdRolloutPath} from '../history-layout.js';
 
 
 export function codexParent(thread:{parentThreadId?:string|null;source?:any}):string|undefined{
@@ -21,14 +21,18 @@ export async function codexRolloutForkParent(input:RegisterInput):Promise<{paren
   try{
     const file=nativeSession?.transcriptPath??sessionFile(configHome,id);
     if(!file||!path.isAbsolute(file))return input.contextReason==='fork'?{parents:[],pending:true}:{parents:[]};
-    const filename=await realpath(file),base=path.basename(filename);
-    if(base!==id+'.jsonl'&&(!base.startsWith('rollout-')||!base.endsWith('-'+id+'.jsonl')))return{parents:[]};
+    const logical=codexRolloutPath(file);
+    const filename=await realpath(logical).catch(error=>{
+      if(error.code!=='ENOENT'||!logical.endsWith('.jsonl'))throw error;
+      return realpath(logical+'.zst');
+    }),base=path.basename(filename);
+    if(!matchesCodexRollout(base,id,true))return{parents:[]};
     const roots=await Promise.all(historyStores.codex.map(store=>realpath(path.join(configHome,store)).catch(()=>undefined)));
     if(!roots.some(root=>{
       if(!root)return false;
       const relative=path.relative(root,filename);return !!relative&&!path.isAbsolute(relative)&&relative!=='..'&&!relative.startsWith('..'+path.sep);
     }))return{parents:[]};
-    const metadata=(await readCodexRolloutHeader(filename,id,performance.now()+200))?.meta;
+    const metadata=(await readCodexRolloutHeader(filename,id,performance.now()+(zstdRolloutPath(filename)?5000:200)))?.meta;
     if(!metadata)return{parents:[],pending:true};
     if(metadata.parent_thread_id||metadata.source?.subagent||metadata.source?.subAgent||metadata.thread_source==='subagent')return{parents:[]};
     const parent=metadata.forked_from_id;

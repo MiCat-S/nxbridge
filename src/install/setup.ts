@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'smol-toml';
 import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {bridgeHome} from '../shared/local-paths.js';
-import {CLI_PATH,PACKAGE_ROOT,COLLABORATION_GUIDE_PATH} from '../shared/package-location.js';
+import {CLI_PATH,PACKAGE_ROOT,COLLABORATION_GUIDE_PATH,CLI_OPS_SOURCE_PATH} from '../shared/package-location.js';
 import {delay} from '../shared/time.js';
 import {ensureHome} from '../ipc/home.js';
 import {preflightIpcTokenRepair,repairIpcToken} from './ipc-token-repair.js';
@@ -203,6 +203,7 @@ export async function preparePlugins(home=bridgeHome(),options:{packageRoot?:str
     const source=path.join(options.packageRoot??PACKAGE_ROOT,'plugins',host),files=new Map(Object.keys(fileHashes(source)).map(file=>[file,readFileSync(path.join(source,file))]));
     const json=(value:unknown)=>Buffer.from(JSON.stringify(value,null,2)+'\n');
     files.set('skills/partner/references/collaboration.md',readFileSync(options.packageRoot?path.join(options.packageRoot,'nxbridge-collaboration.md'):COLLABORATION_GUIDE_PATH));
+    if(!options.packageRoot&&!files.has('skills/partner/references/cli-ops.md')&&existsSync(CLI_OPS_SOURCE_PATH))files.set('skills/partner/references/cli-ops.md',readFileSync(CLI_OPS_SOURCE_PATH));
     files.set('runtime.json',json({node:process.execPath,entry:options.launcher??CLI_PATH,home,...(options.launcher?{launcher:options.launcher}:{})}));
     const mcp=JSON.parse(files.get('.mcp.json')!.toString('utf8'));
     const server=mcp.mcpServers[host==='codex'?'claude':'codex'];

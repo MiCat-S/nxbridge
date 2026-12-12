@@ -171,7 +171,7 @@ export async function stopCodexRuntime(options:CodexStopOptions):Promise<{oldPid
     if(options.restoring)planCodexResume(id,profile,peer.cwd,{exact:true});
   }catch(error){
     if(options.restoring&&error instanceof RuntimeRecoveryHold&&error.code==='owned_profile_unverified')
-      throw new RuntimeRecoveryHold(error.code,'无法确认后台 Codex 原来的模型、推理强度、服务档位和安全设置，为免换成别的设置，这次没有重启，原来的进程照常运行。');
+      throw new RuntimeRecoveryHold(error.code,'无法确认后台 Codex 原会话的权限和安全设置，这次没有重启，原来的进程照常运行。');
     throw error;
   }
   await timeCodexRestart('resume_prerequisites',()=>options.verifyResume?.(profile));
