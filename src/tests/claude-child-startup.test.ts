@@ -58,6 +58,7 @@ for(const choice of ['原选择','无选择','空默认','较新明确选择','�
   if(lease)assert.equal(await lifecycle(broker).returnTakeover(peer.id,lease.id),true);
   else await (broker as unknown as {syncClaudePair:(value:typeof pair)=>Promise<void>}).syncClaudePair(pair);
   assert.deepEqual(broker.profiles.requested(f.store.peer(peer.id)),expected);assert.deepEqual(claudeChild(f.home,peer.id)?.modelProfile,expected);
+  assert.deepEqual(broker.profiles.view(f.store.peer(peer.id)).effective,choice==='较新明确选择'?original:actual);
   assert.equal(claudeChild(f.home,peer.id)?.sessionId,child.sessionId);assert.equal(claudeChild(f.home,peer.id)?.configHome,child.configHome);
   const stopped=new Error('记录完真实重启参数后停止，不启动原生模型');
   await assert.rejects(ensureClaudeChild(f.home,f.config,f.store.peer(peer.id),undefined,undefined,()=>{

@@ -326,6 +326,10 @@ test('交接失败保留切换重试与已装钩子的信任步骤，成功重�
   assert.doesNotMatch(JSON.stringify(first),/nxbridge bootstrap/);
   assert.doesNotMatch(first.next.join('\n'),/\/reload-plugins|逐个退出/);
   const stateFile=path.join(f.home,'setup-state.json');assert.ok(readJson<any>(stateFile).pendingReloadGuidance);
+  const blocked=await setup({home:f.home},f.services) as any;
+  assert.equal(blocked.brokerUpdateFailure.code,'bootstrap_context_unavailable');
+  assert.deepEqual(blocked.updates.map((update:any)=>update.contentChanged),[false,false]);
+  assert.deepEqual(blocked.reloadRequired,first.reloadRequired);
   f.services.backgroundPreflight=async()=>{};status.capabilities.codexHookAutoRefresh=true;
   f.services.broker=async(method,params,options)=>method==='status'?status as any:normalBroker(method,params,options);
   const retry=await setup({home:f.home},f.services) as any;
@@ -333,6 +337,7 @@ test('交接失败保留切换重试与已装钩子的信任步骤，成功重�
   assert.match(retry.next.join('\n'),/\/reload-plugins/);assert.match(retry.next.join('\n'),/\/hooks/);
   assert.match(retry.next.join('\n'),/自动按原会话重启/);
   assert.equal(readJson<any>(stateFile).pendingReloadGuidance,undefined);
+  assert.deepEqual((await setup({home:f.home},f.services) as any).reloadRequired,{claude:false,codex:false});
 });
 
 test('确定的协调器更新阻塞给出对应操作，不重复相同更新包的失败',()=>{

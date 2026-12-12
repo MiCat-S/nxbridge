@@ -162,4 +162,5 @@ for(const stale of [false,true])test('Claude 前台登记只采用本次已确�
   assert.equal(registered.id,f.c.id);assert.equal(registered.owner,'nxbridge');
   assert.deepEqual(f.store.endpoint(f.c.id)?.nativeProfile,nativeProfile);
   assert.deepEqual(f.broker.profiles.requested(f.store.peer(f.c.id)),stale?old:{model:'claude-opus-next',effort:'medium'});
+  assert.deepEqual(f.broker.profiles.view(f.store.peer(f.c.id)).effective,stale?old:nativeProfile.effective);
 });

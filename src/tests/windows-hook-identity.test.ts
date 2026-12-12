@@ -23,7 +23,7 @@ import { Store } from '../storage/store.js';
 import {sameDirectory} from '../shared/files.js';
 import {delay} from '../shared/time.js';
 import {windowsPowerShell} from '../shared/windows-tools.js';
-import { WindowsIdentitySession } from '../process/windows/windows-identity-session.js';
+import { WindowsIdentitySession,WindowsIdentityTimeout } from '../process/windows/windows-identity-session.js';
 
 test('Windows 进程查询只接受带完整结束标记的原生快照',()=>{
   const rows=[{pid:42,generation:'123'},{pid:43,missing:true}],json=JSON.stringify(rows),end='\nNXBRIDGE_READ_COMPLETE\n';
@@ -76,7 +76,7 @@ test('hook 等待共用助手启动时保留自己的截止预算，不取消后
   const session=new WindowsIdentitySession('unused');let opened!:(child:any)=>void,writes=0;
   const opening=new Promise<any>(resolve=>opened=resolve);t.mock.method(session as any,'open',()=>opening);
   const began=performance.now(),request=session.read(process.pid,30);
-  await assert.rejects(request,{code:'process_identity_unknown'});
+  await assert.rejects(request,WindowsIdentityTimeout);
   assert.ok(performance.now()-began<1000,'短请求不能等待预热的完整编译预算');
   opened({stdin:{write:()=>writes++}});await opening;await delay(0);
   assert.equal(writes,0,'预算到期后不能向后来启动的助手提交查询');session.close();
@@ -96,7 +96,7 @@ test('Windows 常驻助手短请求超时不取消并发请求，悬挂后下一
   t.after(async()=>{session.close();await Promise.all(children.map(child=>child.exitCode===null&&child.signalCode===null?once(child,'close'):Promise.resolve()));await temp.cleanup();});
   await assert.rejects(session.readClaudeEnd(4,1000),{code:'hook_identity_unavailable'});assert.equal(children.length,0);
   await session.read(4,10000);const timed=session.read(1,50),other=session.read(2,1000);await assert.rejects(timed,{code:'process_identity_unknown'});assert.equal((await other).pid,2);assert.equal(children.length,1);
-  await assert.rejects(session.read(3,50),{code:'process_identity_unknown'});assert.equal((await session.readClaudeEnd(4,1000)).pid,4);assert.equal(children.length,2);
+  await assert.rejects(session.read(3,50),WindowsIdentityTimeout);assert.equal((await session.readClaudeEnd(4,1000)).pid,4);assert.equal(children.length,2);
   const child=children[1]!,exited=once(child,'close');child.kill();await exited;
   assert.equal((await session.readClaudeEnd(4,1000)).pid,4);assert.equal(children.length,3);
 });

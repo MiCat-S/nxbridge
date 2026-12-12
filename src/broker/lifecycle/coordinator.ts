@@ -110,6 +110,7 @@ function recoveryPaused(peer:Peer):boolean{
   return peer.state==='needsHuman'||peer.state==='paused'&&!(peer.host==='codex'&&peer.owner==='nxbridge'&&peer.sessionId&&peer.pauseReason==='restart_incomplete');
 }
 interface OwnedReleaseResult {notes:string[];nativeRetirement?:NativeRetirementRef}
+interface LifecycleReservation {profile:boolean;held?:true;preparation?:Promise<unknown>}
 function matchesClaudeLease(binding:SessionBinding|undefined,sessionId:string|null,source:Pick<Endpoint,'bindingEpoch'|'pid'|'procStart'>):binding is SessionBinding{
   return !!binding&&binding.host==='claude'&&binding.sessionId===sessionId&&
     binding.epoch===source.bindingEpoch&&binding.pid===source.pid&&binding.procStart===source.procStart;
@@ -133,7 +134,7 @@ export class BrokerLifecycleCoordinator {
   private parkChecks=new Map<string,number>();
   private fastObserving?:Promise<void>;
   private restarting=new Map<string,number>();
-  private restartChecks=new Map<string,{profile:boolean}>();
+  private restartChecks=new Map<string,LifecycleReservation>();
   readonly transportMigrations:TransportMigrations;
   readonly codexRecycle:CodexRecycleControl;
   constructor(private readonly environment:LifecycleEnvironment,private readonly services:LifecycleServices,private readonly hooks:LifecycleHooks){
@@ -184,7 +185,19 @@ export class BrokerLifecycleCoordinator {
     return hold?.leaseId===lease.id?{code:hold.code,reason:hold.reason}:{code:'owned_subscription_waiting'};
   }
   isRestoring(id:string):boolean{return this.restoringMembers.has(id);}
-  preparation(id:string):Promise<ClaudeChildLaunchCause|void>|undefined{return this.preparing.get(id);}
+  async waitForRestartPreparation(id:string,willAttach=false):Promise<void>{
+
+    const prior=this.restartChecks.get(id)?.preparation,current=this.preparing.get(id);
+    for(const work of new Set([prior,current])){
+      if(!work)continue;
+      try{await work;}
+      catch(error){
+
+        if(!willAttach||!(error instanceof RuntimeRecoveryHold)||error.uncertain||error.code!=='owned_subscription_waiting'||
+          (error as {recycleEvidence?:string}).recycleEvidence!=='loaded_unleased')throw error;
+      }
+    }
+  }
   recoveryWork(id:string):Promise<boolean>|undefined{return this.memberRecoveries.get(id);}
   modRefreshWork(id:string):Promise<boolean>|undefined{return this.modRefreshPreflights.get(id);}
   restoringWork(id:string):Promise<boolean>|undefined{
@@ -233,13 +246,18 @@ export class BrokerLifecycleCoordinator {
   private reserveLifecycle(id:string,profile:boolean):{hold:()=>void;release:()=>void}{
     this.codexRecycle.requireUnfenced(id);
     if(this.isRestarting(id)||this.restartChecks.has(id))throw new BridgeError('restart_in_progress','这个会话正在检查能不能重启，请稍后再试。');
-    const token={profile};this.restartChecks.set(id,token);let releaseHold:(()=>void)|undefined;
+    const token:LifecycleReservation={profile,preparation:this.preparing.get(id)};
+    this.restartChecks.set(id,token);let releaseHold:(()=>void)|undefined;
     return{
       hold:()=>{
         if(this.restartChecks.get(id)!==token)throw new BridgeError('session_changed','重启前的检查已经取消，原会话没有被停止。');
         this.codexRecycle.requireUnfenced(id);
         if(this.pendingClaudeStop(id)||this.pendingClaudeLaunch(id))throw new BridgeError('restart_in_progress','原后台重启结果仍需核验。');
-        releaseHold??=this.holdRestart(id);
+        if(!releaseHold){
+          token.held=true;
+          token.preparation=this.preparing.get(id);
+          releaseHold=this.holdRestart(id);
+        }
       },
       release:()=>{if(this.restartChecks.get(id)!==token)return;this.restartChecks.delete(id);releaseHold?.();},
     };
@@ -567,10 +585,14 @@ export class BrokerLifecycleCoordinator {
       await this.reconcileUnregisteredCreation(peer,'continue');
       const resumed=this.preparing.get(peer.id);if(resumed)return resumed;
     }
+
+    if(peer.host==='codex'&&peer.owner==='nxbridge'&&peer.sessionId&&this.restartChecks.get(peer.id)?.held)
+      throw new RuntimeRecoveryHold('restart_in_progress','原会话正在重启，等待重启完成后再接回。');
     const launch=store.setting<StoredLaunchProof>('managedLaunchProof:'+peer.id);
     const activeRuntime=peer.host==='codex'?store.endpoint(peer.id)?.runtimeId:undefined;
     if(peer.host==='codex'&&(!launch?.runtimeId||launch.sessionId!==peer.sessionId||activeRuntime&&(!launch.profileSource||activeRuntime!==launch.runtimeId)))this.rememberManagedLaunch(peer.id);
     const pairId=paired?.id,sessionId=peer.sessionId;
+    let attachingOriginal:Promise<unknown>|undefined;
     let createdSessionId:string|undefined,creationMarked=false;
     const guardScope=()=>{
       const current=store.peer(peer.id),pair=store.pairFor(peer.id),sourcePair=provisional?store.pairFor(provisional.peerId):undefined;
@@ -583,8 +605,10 @@ export class BrokerLifecycleCoordinator {
       if(this.services.takeovers.get(peer.id))throw new BridgeError('foreground_active','前台接管仍在使用原后台，未启动另一运行时。');
       if(claudeAutoHolds(store,current))throw new BridgeError('claude_start_pending','自动权限恢复尚未结算，未重复启动原会话；请运行 nxbridge open claude 或 doctor。');
       if(extraReason&&this.retryHeld(current))throw new RuntimeRecoveryHold('recovery_held','成员恢复已暂停，未使用启动额度。');
+      const reservation=this.restartChecks.get(peer.id),draining=reservation?.held&&attachingOriginal&&reservation.preparation===attachingOriginal;
+      if(reservation?.held&&!draining)throw new RuntimeRecoveryHold('restart_in_progress','原会话正在重启，未另行启动。');
       const membershipChanged=room?!store.membershipMatches(peer.id,room)||store.cooperationFor(peer.id)?.paused||
-        this.hooks.producersPaused()||this.isRestarting(peer.id)&&!claimedAttempt&&!migration&&!modRefresh&&!openingClaude||recoveryPaused(current):
+        this.hooks.producersPaused()||this.isRestarting(peer.id)&&!draining&&!claimedAttempt&&!migration&&!modRefresh&&!openingClaude||recoveryPaused(current):
         !selected&&pair?.id!==pairId||pair?.paused;
       if(this.hooks.stopped()||membershipChanged||!provisional&&current.sessionId!==(createdSessionId??sessionId)||provisional&&(!this.enabled(provisional.peerId)||store.peer(provisional.peerId).sessionId!==provisional.sessionId||!selected&&(intent?.peerId!==peer.id||intent.sessionId!==provisional.sessionId||store.cooperationFor(provisional.peerId)))||current.owner!==peer.owner||this.retiring.has(peer.id)||store.setting('managedSessionConflict:'+peer.id))throw new BridgeError('session_changed','恢复期间成员、归属或会话已经改变，未启动。');
       if(formation){
@@ -682,8 +706,10 @@ export class BrokerLifecycleCoordinator {
         const attach=async(endpoint:Endpoint)=>{
           try{await adapters.codex.restoreRegisteredRoute(peer,endpoint,()=>({verify:hostingRecord(store,peer)?.phase==='adopting'||this.hooks.codexHookHold?.(peer.id)==='restart_incomplete'||peer.pauseReason==='restart_incomplete'||codexRestartPending(this.environment.home,peer.id,sessionId!),prepare:prepareRoute,readInterruptedHistory}));}
           catch(error){
+
+            attachingOriginal=undefined;
             const runtime=runtimeFor(this.environment.home,{endpoint:endpoint.address})?.value;
-            if(error instanceof RuntimeRecoveryHold||!(error instanceof BridgeError)||error.code!=='policy_verification_incomplete'||peer.owner!=='nxbridge'||!runtime?.dedicated||runtime.peerId!==peer.id||runtime.sessionVerification?.sessionId!==peer.sessionId)throw error;
+            if(error instanceof RuntimeRecoveryHold||!(error instanceof BridgeError)||error.code!=='policy_verification_incomplete'||peer.owner!=='nxbridge'||!runtime?.dedicated||runtime.peerId!==peer.id||runtime.sessionVerification?.sessionId!==peer.sessionId||this.restartChecks.get(peer.id)?.held)throw error;
             await withCodexRestartTiming({kind:'verification_recovery'},timing=>store.event('codex.restart.timing',timing),async()=>{
               traceCodexRestartTarget(peer,endpoint);
               guard();
@@ -713,7 +739,11 @@ export class BrokerLifecycleCoordinator {
             };
             historyGuard();
             this.deactivateExitedEndpoint(peer,previous);
-          }else try{await attach(previous);return;}catch(error){
+          }else try{
+            attachingOriginal=this.preparing.get(peer.id);
+            await attach(previous);return;
+          }catch(error){
+            if(this.restartChecks.get(peer.id)?.held)throw error;
             if(isCodexIdentityError(error)){
               guard();
               if(!room){await this.hooks.migrateCodexIdentity(peer,previous,error);return;}

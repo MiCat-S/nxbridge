@@ -135,6 +135,12 @@ test('真实 Codex MCP 用户问题按本轮来源和宿主表单能力处理',{
   const f=await localFixture(t,async()=>{
     try{await terminal?.close();}finally{if(home)try{await brokerCall('shutdown',{releaseOwned:false},{home,start:false});}catch{}}
   },{executable:binary,output:(body,id)=>{
+
+    const format=body.text?.format;
+    if(body.tools?.length===0&&format?.type==='json_schema'&&format.schema?.properties?.title?.type==='string'){
+      const text=JSON.stringify({title:'本地原生提问验收'});
+      return {type:'message',id:'msg-'+id,role:'assistant',status:'completed',content:[{type:'output_text',text}]};
+    }
     const callId='question-'+phase;
     const already=body.input?.some((item:any)=>item.type==='function_call_output'&&item.call_id===callId);
     if(phase!=='init'&&!already){
@@ -183,8 +189,8 @@ test('真实 Codex MCP 用户问题按本轮来源和宿主表单能力处理',{
   const live=(await status()).endpoints.find((endpoint:Endpoint)=>endpoint.peerId===user.id&&endpoint.active);
   const available=live?.mcpForm===true;
   assert.equal(typedHook?.event,'UserPromptSubmit');assert.equal(typed.turnId,typedHook?.turnId);
-  if(typed.status==='awaiting_user'){
-    assert.equal(available,true);assert.ok(typed.turnId);
+  if(available){
+    assert.equal(typed.status,'awaiting_user');assert.ok(typed.turnId);
     await terminal.wait(()=>{
       const output=stripVTControlCharacters(terminal!.output.slice(formOffset)).replace(/\s+/gu,'');
       return output.includes('需要你决定：发布范围')&&output.includes('NATIVE_CODEX_QUESTION');
@@ -193,8 +199,9 @@ test('真实 Codex MCP 用户问题按本轮来源和宿主表单能力处理',{
     await terminal.wait(async()=>{typed=(await status()).questions.find((q:any)=>q.id===typed.id);return typed.status==='answered';},'原生答案未持久化');
     assert.equal(typed.source.kind,'user_via_native');assert.deepEqual(typed.answers,{choice:{answers:['A']}});
   }else{
-    assert.equal(available,false);
-    assert.equal(typed.status,'needs_user');assert.equal(typed.userRouting.reason,'native_form_unavailable');
+
+    assert.equal(typed.status,'cancelled');assert.equal(typed.userRouting.reason,'window_form_unavailable');
+    assert.equal(typed.formLease,undefined);assert.equal(typed.answers,undefined);
   }
   await terminal.wait(()=>terminal!.output.includes('NATIVE_CODEX_QUESTION_DONE_typed'),'用户轮次未完成');
   phase='member';

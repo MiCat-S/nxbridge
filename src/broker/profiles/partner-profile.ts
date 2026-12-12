@@ -8,6 +8,7 @@ import { sameServiceTier, serviceTierNotice } from '../../hosts/codex/codex-serv
 import { hostControlResult } from '../../shared/host-control-error.js';
 import type { EffectiveModelProfile,RecommendedProfileField } from '../../hosts/host-contract.js';
 import {takeoverMembershipMatches,type Takeover} from '../recovery/takeover.js';
+import {runtimeProfile} from './runtime-profile.js';
 
 export const modelProfileSchema=z.object({model:z.string().trim().min(1).optional(),effort:z.union([z.string().trim().min(1),z.number().finite().nonnegative()]).optional()});
 export const modelProfileEffortJson={type:['string','number'],minimum:0};
@@ -132,6 +133,11 @@ export class PartnerProfiles {
     const settled=intent.status==='applied'||intent.status==='failed'&&intent.error?.code==='profile_verification_failed'&&intent.context!==undefined;
 
     if(!foreground&&!(readback&&settled&&(intent.context===undefined||intent.context===this.context(current))))return false;
+
+    if(foreground&&current.host==='claude'){
+      const {model,effort}=runtimeProfile(current,actual);
+      if(model!==current.model||effort!==current.effort)this.store.updatePeer(current.id,{model,effort});
+    }
     const expected=intent.resolved??intent.requested;
     const changed=profileFields.filter(field=>{
       const value=actual[field];if(value===undefined||value===null&&field!=='effort')return false;

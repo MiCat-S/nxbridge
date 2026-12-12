@@ -43,6 +43,21 @@ async function assertNoReloadSteps(result:{next:string[];notice:string;brokerUpd
   if(needsTrust)assert.match(next[index++]!,brokerUpdateFailure?/^另外，.*重新信任.*\/hooks/:/^先做这一步：.*重新信任.*\/hooks/,diagnostic);
   assert.deepEqual(next.slice(index),autonomousNext,diagnostic);
 }
+interface UpdateResult {
+  updates:{host:string;contentChanged:boolean}[];
+  reloadRequired:{claude:boolean;codex:boolean};
+  hookTrustRequired:boolean;
+  brokerUpdateFailure?:{code?:string;phase?:string};
+  next:string[];notice:string;
+}
+async function assertRepeatUpdate(previous:UpdateResult,current:UpdateResult,needsTrust:boolean){
+
+  assert.deepEqual(Object.fromEntries(current.updates.map(update=>[update.host,update.contentChanged])),{claude:false,codex:false});
+  if(previous.brokerUpdateFailure)await assertNoReloadSteps(previous,true);
+  assert.deepEqual(current.reloadRequired,previous.brokerUpdateFailure?previous.reloadRequired:{claude:false,codex:false});
+  assert.equal(current.hookTrustRequired,needsTrust);
+  await assertNoReloadSteps(current,needsTrust);
+}
 test('实际旧版更新保留禁用状态与信任记录，两种更新路径均由原生宿主要求重新信任',{skip:!previousPublish,timeout:170000},async t=>{
   const temp=temporaryDirectory(),root=temp.directory,home=path.join(root,'bridge'),codexhome=path.join(root,'codex'),claudehome=path.join(root,'claude'),bin=path.join(root,'bin'),old=path.join(root,'old');
   for(const directory of [home,codexhome,claudehome,bin,old])mkdirSync(directory,{recursive:true});
@@ -116,11 +131,11 @@ test('实际旧版更新保留禁用状态与信任记录，两种更新路径�
   }
   assert.deepEqual((parse(readFileSync(filename,'utf8')) as any).hooks.state,before);
   for(const result of [disabled,enabled])assert.ok(result.next.some((value:string)=>value.includes('/hooks')&&value.includes('重新信任')));
-  const pending=await update();assert.deepEqual(pending.reloadRequired,{claude:false,codex:false});assert.equal(pending.hookTrustRequired,true);await assertNoReloadSteps(pending,true);
+  const pending=await update();await assertRepeatUpdate(enabled,pending,true);
   assert.deepEqual((parse(readFileSync(filename,'utf8')) as any).hooks.state,before);
   await edit('hooks.state',Object.fromEntries(upgraded.map((hook:any,index:number)=>[hook.key,{enabled:index!==0,trusted_hash:hook.currentHash}])));
   const accepted=(parse(readFileSync(filename,'utf8')) as any).hooks.state,unchanged=await update();
-  assert.deepEqual(unchanged.reloadRequired,{claude:false,codex:false});assert.equal(unchanged.hookTrustRequired,false);await assertNoReloadSteps(unchanged,false);assert.deepEqual((parse(readFileSync(filename,'utf8')) as any).hooks.state,accepted);
+  await assertRepeatUpdate(pending,unchanged,false);assert.deepEqual((parse(readFileSync(filename,'utf8')) as any).hooks.state,accepted);
   await edit('plugins."nxbridge@nxbridge-local".enabled',false);
   const currentCache=path.join(path.dirname(active),targetVersion),currentFiles=fileHashes(currentCache),configBeforeMissing=readFileSync(filename);
   assert.deepEqual(readdirSync(path.dirname(currentCache)),[targetVersion]);
@@ -169,12 +184,12 @@ test('同版本只补钩子名称：原生显示九个名称，保留禁用和�
   }
   assert.deepEqual((parse(readFileSync(filename,'utf8')) as any).hooks.state,before);
   assert.equal(updated.hookTrustRequired,true);
-  if(updated.brokerUpdateFailure)await assertNoReloadSteps(updated,true);
-  else assert.ok(updated.next.some((value:string)=>value.includes('/hooks')&&value.includes('重新信任')),JSON.stringify({next:updated.next,notice:updated.notice}));
-  const pending=await update();assert.deepEqual(pending.reloadRequired,{claude:false,codex:false});assert.equal(pending.hookTrustRequired,true);await assertNoReloadSteps(pending,true);
+  assert.deepEqual(updated.reloadRequired,{claude:false,codex:true});
+  assert.ok(updated.next.some((value:string)=>value.includes('/hooks')&&value.includes('重新信任')),JSON.stringify({next:updated.next,notice:updated.notice}));
+  const pending=await update();await assertRepeatUpdate(updated,pending,true);
   assert.deepEqual((parse(readFileSync(filename,'utf8')) as any).hooks.state,before);
   await approve(named);const accepted=(parse(readFileSync(filename,'utf8')) as any).hooks.state,unchanged=await update();
-  assert.equal(unchanged.hookTrustRequired,false);await assertNoReloadSteps(unchanged,false);assert.deepEqual((parse(readFileSync(filename,'utf8')) as any).hooks.state,accepted);
+  await assertRepeatUpdate(pending,unchanged,false);assert.deepEqual((parse(readFileSync(filename,'utf8')) as any).hooks.state,accepted);
   t.diagnostic(JSON.stringify({sameVersion:true,names:9,nameOnlyTrust:'modified',disabledPreserved:true,trustRecordsPreserved:true,pendingNoopRequiresTrust:true,approvedNoopRequiresTrust:false,realModelCalls:0}));
 });
 

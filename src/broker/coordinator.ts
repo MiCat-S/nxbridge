@@ -71,6 +71,7 @@ import { claudeChild, childCall, childHandoff, findClaudeChild, recordClaudeFore
 import { probeProcesses, processProbeStatus, processAncestryStatus, codexProcessIdentity } from '../process/process.js';
 import { ownedProcessState } from '../process/process-stop.js';
 import { WindowsIdentitySession } from '../process/windows/windows-identity-session.js';
+import {HookIdentityChecks,unverifiedHookOutput} from './health/hook-identity.js';
 import { hook as executeHook,type HookExecution } from '../integration/hooks/hook-control.js';
 import {CLAUDE_MOD_END_METHOD,CLAUDE_SESSION_END_METHOD} from '../integration/hooks/hook-client.js';
 import {codexHookContextBudget} from '../integration/hooks/hook-output.js';
@@ -304,6 +305,7 @@ export class Broker {
   private codexHooks:CodexHooks;
   private hookChecks=new Map<string,Promise<void>>();
   private hookIdentity?:WindowsIdentitySession;
+  private readonly hookIdentityChecks=new HookIdentityChecks();
   private hookReceipts=new Map<string,{ack:()=>Promise<void>;timer:NodeJS.Timeout}>();
   readonly incidents:RuntimeIncidents;
   private readonly modReads:ModReadServer;
@@ -3166,7 +3168,12 @@ export class Broker {
       return[{peerId,host:peer.host,code:'claude_mod_restart',...progress,human_message:status_text.zh,model_message:status_text.en,
         ...(includeMessage?{message:status_text.zh}:{})}];
     });
-    return[...issues.filter(issue=>issue.code!=='mod_stale'||!restarts.some(state=>state.peerId===issue.peerId)),...restarts,...configs,...runtimes];
+    const delayed=this.hookIdentityChecks.hasFailures?ids.flatMap(peerId=>{
+      const peer=this.store.peer(peerId),configHome=currentMemberEndpoint(this.store,peer)?.configHome;
+      const issue=configHome&&peer.sessionId&&this.hookIdentityChecks.issue({host:peer.host,sessionId:peer.sessionId,configHome},peerId);
+      return issue?[{...issue,...(includeMessage?{message:issue.human_message}:{})}]:[];
+    }):[];
+    return[...issues.filter(issue=>issue.code!=='mod_stale'||!restarts.some(state=>state.peerId===issue.peerId)),...restarts,...configs,...runtimes,...delayed];
   }
   codexHookAutoRefresh():boolean{return process.platform!=='win32'||this.runtime?.windowsIndependent===true;}
 
@@ -4431,15 +4438,16 @@ export class Broker {
     await timeCodexRestart('refresh_children',()=>this.refreshCodexSubagents(peer,endpoint));
     await timeCodexRestart('wake_history',()=>this.observeCodexRestartWakes(peer,endpoint));guard(false,true);
     if(this.memberLifecycle.isRestarting(peer.id)||this.memberLifecycle.isRestartChecking(peer.id))throw new BridgeError('restart_in_progress','目标会话正在重启，请勿重复提交。');
-    const precheck=selector.hooks_refresh?this.memberLifecycle.prepareRestart(peer.id):undefined;
-    const releaseRestart=precheck?.release??this.memberLifecycle.beginRestart(peer.id);
+    const reservation=transport?undefined:this.memberLifecycle.prepareRestart(peer.id);
+    const releaseRestart=reservation?.release??this.memberLifecycle.beginRestart(peer.id);
     const recordCleanup=(cleanup:McpCleanupReceipt[]|undefined)=>{
       if(cleanup&&this.store.getPeer(peer.id)?.sessionId===peer.sessionId)this.store.faults.sync('mcp_cleanup_record:'+peer.id,()=>recordMcpCleanup(this.store,peer,cleanup.flatMap(receipt=>receipt.survivors)));
     };
     try{
 
+      if(!selector.hooks_refresh)reservation?.hold();
       await timeCodexRestart('wait_pump',()=>this.pumping);
-      await timeCodexRestart('wait_preparation',()=>this.memberLifecycle.preparation(peer.id));guard(false,true);
+      await timeCodexRestart('wait_preparation',()=>this.memberLifecycle.waitForRestartPreparation(peer.id,!!reservation));guard(false,true);
       await timeCodexRestart('reconcile',()=>this.reconcileCodexRestartFamily(peer,endpoint));guard(false);wake=this.restartWakeCandidate(peer,endpoint);
       const custody=()=>{
         const current=this.store.peer(peer.id),currentRoom=this.store.cooperationFor(peer.id);
@@ -4450,11 +4458,11 @@ export class Broker {
         deliveryChildren:this.codexRestartChildren(peer,endpoint).filter(child=>unknownCopies(child,this.store.cooperationFor(child.id)).length>0).flatMap(child=>child.sessionId?[child.sessionId]:[]),
         profileReadGuard:()=>guard(false),
         onStopSubmitted:()=>{transport?.options.onStopSubmitted?.();if(selector.hooks_refresh&&selector.request_id)this.codexHooks.stopping(selector.request_id);onStopSubmitted();},
-        requesterSession:codexRequester(this.store,peer),verifyDelivery,...(precheck?{
+        requesterSession:codexRequester(this.store,peer),verifyDelivery,...(selector.hooks_refresh&&reservation?{
           beforeCommit:async()=>{
-            precheck.hold();
+            reservation.hold();
             await timeCodexRestart('wait_commit_pump',()=>this.pumping);
-            await timeCodexRestart('wait_commit_preparation',()=>this.memberLifecycle.preparation(peer.id));guard(false,true);
+            await timeCodexRestart('wait_commit_preparation',()=>this.memberLifecycle.waitForRestartPreparation(peer.id));guard(false,true);
             if(selector.request_id)this.codexHooks.committing(selector.request_id);
           },
           refreshHooks:true,beforeStop:()=>this.codexHooks.guard(peer,endpoint),beforeLaunch:custody,
@@ -5949,11 +5957,19 @@ export class Broker {
       if(host==='agy')throw new BridgeError('invalid_hook_host','AGY 不使用插件 hook 身份。');
       this.hookIdentity??=new WindowsIdentitySession(home);return this.hookIdentity.read(pid,timeout,true,host);
     };
+    const scope={host,sessionId,configHome:p.config_home};
+    const active=()=>!this.stopped&&connected?.()!==false;
     if(host==='codex'){
-      execution.runtime=await codexProcessIdentity(remainingTime(deadline,2000),p.hook_pid,process.platform==='win32'?async(pid,_home,_host,timeout)=>nativeIdentity(pid,timeout):undefined,true);
+      const read=(timeout:number)=>codexProcessIdentity(timeout,p.hook_pid,process.platform==='win32'?async(pid,_home,_host,limit)=>nativeIdentity(pid,limit):undefined,true);
+      execution.runtime=event==='SessionEnd'?await read(remainingTime(deadline,2000)):await this.hookIdentityChecks.verify(scope,deadline,active,read);
+      if(!execution.runtime)return{output:unverifiedHookOutput(host,event,input)};
       if(!mcpInput)await this.observeCodexAppServerStart(input,sessionId,p.config_home,execution.runtime,deadline);
+    }else{
+      const identity=await this.hookIdentityChecks.verify(scope,deadline,active,timeout=>claudeIdentity(sessionId,{
+        pid:p.hook_pid,home:p.config_home,skipOrigin:true,timeout,readNative:()=>nativeIdentity(p.hook_pid,timeout)}));
+      if(!identity)return{output:unverifiedHookOutput(host,event,input)};
+      execution.claude={identity,address:claude?.messaging_socket,configHome:p.config_home,ownedLaunch:claude?.owned_launch};
     }
-    else execution.claude={identity:await claudeIdentity(sessionId,{pid:p.hook_pid,home:p.config_home,skipOrigin:true,timeout:remainingTime(deadline,2000),readNative:()=>nativeIdentity(p.hook_pid,remainingTime(deadline,2000))}),address:claude?.messaging_socket,configHome:p.config_home,ownedLaunch:claude?.owned_launch};
     if(mcpInput){
       execution.mcpForm=mcpInput.mcp_form;
       const native=execution.runtime!;

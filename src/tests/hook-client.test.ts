@@ -17,6 +17,45 @@ import {BridgeError} from '../shared/errors.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {WAKE_NOTICE} from '../types.js';
 import { writeMemberControls } from '../broker/member-control.js';
+import {WindowsIdentityTimeout} from '../process/windows/windows-identity-session.js';
+import {HookIdentityChecks,unverifiedHookOutput} from '../broker/health/hook-identity.js';
+import {QUIET_MS} from '../shared/status-visibility.js';
+
+test('hook 身份只在原预算内重查一次，超时不沿用旧身份，身份冲突不重试',async()=>{
+  const checks=new HookIdentityChecks(),scope={host:'codex' as const,sessionId:'one',configHome:process.cwd()};
+  const budgets:number[]=[],read=async(timeout:number)=>{budgets.push(timeout);if(budgets.length===1)throw new WindowsIdentityTimeout();return 'verified';};
+  assert.equal(await checks.verify(scope,performance.now()+1500,undefined,read),'verified');
+  assert.equal(budgets.length,2);assert.ok(budgets[1]!<budgets[0]!);
+  let attempts=0;
+  const conflict=new BridgeError('process_identity_unknown','进程代次改变');
+  await assert.rejects(checks.verify(scope,performance.now()+5000,undefined,async()=>{attempts++;throw conflict;}),conflict);
+  assert.equal(attempts,1);
+  const timeout=async()=>{attempts++;throw new WindowsIdentityTimeout();};
+  assert.equal(await checks.verify(scope,performance.now()+5000,undefined,timeout),undefined);assert.equal(attempts,3);
+  assert.equal(await checks.verify(scope,performance.now()+200,undefined,timeout),undefined);assert.equal(attempts,4);
+  assert.equal(await checks.verify(scope,performance.now()+5000,()=>false,timeout),undefined);assert.equal(attempts,4);
+});
+
+test('连续身份故障五分钟后仅在对应会话提示，恢复或长时间未再发生后清除',async t=>{
+  const checks=new HookIdentityChecks(),scope={host:'claude' as const,sessionId:'one',configHome:process.cwd()};
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
+  const miss=()=>checks.verify(scope,performance.now()+200,undefined,async()=>{throw new BridgeError('claude_identity_missing','未登记');});
+  await miss();now+=QUIET_MS-1;await miss();assert.equal(checks.issue(scope,'p'),undefined);
+  now++;await miss();assert.equal(checks.issue(scope,'p')?.since,now-QUIET_MS);
+  assert.equal(checks.issue({...scope,sessionId:'other'},'p'),undefined);
+  await checks.verify(scope,performance.now()+1000,undefined,async()=>true);
+  assert.equal(checks.issue(scope,'p'),undefined);
+  await miss();now+=QUIET_MS;await miss();assert.equal(checks.issue(scope,'p'),undefined);
+  now+=QUIET_MS;assert.equal(checks.hasFailures,false);assert.equal(checks.issue(scope,'p'),undefined);
+});
+
+test('未核验的普通 hook 不取件，控制码、唤醒和需要凭据的工具仍被拦截',()=>{
+  const submit=(prompt:string)=>unverifiedHookOutput('codex','UserPromptSubmit',{prompt});
+  assert.deepEqual(submit('普通输入'),{});
+  for(const prompt of ['nxbridge pair 1234','nxbridge config confirm abc','nxbridge off'])assert.equal(submit(prompt).decision,'block');
+  assert.deepEqual(submit(WAKE_NOTICE),{continue:false});
+  assert.equal(unverifiedHookOutput('codex','PreToolUse',{tool_input:{message:'nxref:msg:test'}}).hookSpecificOutput?.permissionDecision,'deny');
+});
 
 test('轻量客户端复用登记、通知、控制与失败保护，旧协调器回退且未知结果不重放',{timeout:60000},async t=>{
   const temp=temporaryDirectory(),root=temp.directory,home=path.join(root,'bridge'),configHome=path.join(root,'client-codex'),binary=path.join(root,process.platform==='win32'?'codex.exe':'codex');
@@ -38,6 +77,14 @@ test('轻量客户端复用登记、通知、控制与失败保护，旧协调�
   const peer=store.find('codex','thin-root');assert.ok(peer,'主会话登记失败：'+JSON.stringify({stderr:start.err,systemMessage:start.result.systemMessage,calls:start.calls}));
   const binding=store.bindings.current(peer.id)!;assert.ok(sameDirectory(binding.configHome,configHome));assert.equal(binding.pid,native.pid);
   const partner=store.register(registration('claude','thin-partner',{cwd:root})),pair=store.pair(partner.id,peer.id);store.accept(pair,partner,'待取的性能验收消息','thin-message');
+  if(process.platform==='win32'){
+    const helper=(broker as any).hookIdentity,read=t.mock.method(helper,'read',async()=>{throw new WindowsIdentityTimeout();});
+    const input={hook_event_name:'PostToolUse',session_id:peer.sessionId,turn_id:'turn',tool_use_id:'call'};
+    const missed=await broker.dispatch('hook.client.mcp',{input,thread_id:peer.sessionId,hook_pid:process.pid,started_at:Date.now(),elapsed_ms:0,config_home:configHome,cwd:root});
+    assert.deepEqual(missed,{output:{}});assert.equal(read.mock.callCount(),2);
+    assert.equal(store.messagesFor(pair.id)[0]!.state,'accepted','未核验身份不得领取或确认消息');
+    read.mock.restore();
+  }
   const post=await invoke('PostToolUse');assert.match(post.result.hookSpecificOutput.additionalContext,/receive_messages/);assert.deepEqual(post.calls,['hook.client']);
   if(process.platform==='win32'){const shell=await invoke('PostToolUse',{test_shell:true});assert.match(shell.result.hookSpecificOutput.additionalContext,/receive_messages/);assert.deepEqual(shell.calls,['hook.client']);}
   const control=await invoke('UserPromptSubmit',{prompt:'nxbridge status'});assert.equal(control.result.decision,'block');

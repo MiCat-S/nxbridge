@@ -62,7 +62,8 @@ test('POSIX 结束钩子拒绝在截止时间才返回的祖先身份和命令�
   }),{code:'timeout'});
 });
 
-test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲突及未知结果不重放',{timeout:60000},async t=>{
+
+test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲突及未知结果不重放',{timeout:process.platform==='win32'?90000:60000},async t=>{
   const inherited=Object.fromEntries(['NXBRIDGE_MANAGED_PEER','NXBRIDGE_OWNED_LAUNCH'].map(key=>[key,process.env[key]]));
   t.after(()=>{for(const [key,value] of Object.entries(inherited)){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
 
@@ -108,7 +109,13 @@ test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲�
   const peer=store.find('claude','claude-thin')!;assert.ok(peer);assert.equal(peer.owner,'user');assert.equal(store.bindings.current(peer.id)?.pid,parent.pid);assert.equal(store.endpoint(peer.id)?.configHome,configHome);
   const wrong=await invoke('SessionStart',{session_id:'forged-session'});assert.match(wrong.err,/会话已经切换/);assert.equal(store.find('claude','forged-session'),undefined);assert.deepEqual(wrong.calls,['hook.client.claude']);
   save({...record,procStart:'0',procStartFt:'0'});const stale=await invoke();assert.match(stale.err,/进程代次不符/);assert.deepEqual(stale.calls,['hook.client.claude']);save(record);
-  unlinkSync(official);forgeHook=true;const forged=await invoke();assert.match(forged.err,/无法从官方会话登记核验/);assert.deepEqual(forged.calls,['hook.client.claude']);forgeHook=false;save(record);
+  unlinkSync(official);forgeHook=true;
+  const registered=store.bindings.current(peer.id)!;
+  const forged=await invoke();assert.equal(forged.err,'');assert.deepEqual(forged.result,{});assert.deepEqual(forged.calls,['hook.client.claude']);
+  assert.deepEqual(store.bindings.current(peer.id),registered,'不能用 hook 自己伪造的登记替换原窗口');
+  const denied=await invoke('PreToolUse',{tool_name:'mcp__codex__read_messages',tool_use_id:'missing-root'});
+  assert.equal(denied.result.hookSpecificOutput.permissionDecision,'deny');
+  forgeHook=false;save(record);
   for(const code of ['unknown_method','process_identity_unknown','native_identity_unavailable']){
     unavailable=code;const old=await invoke();assert.equal(old.err,'',code);assert.deepEqual(old.calls,['hook.client.claude','ping','register'],code);
   }unavailable=undefined;
