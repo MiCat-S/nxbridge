@@ -302,6 +302,7 @@ export class BrokerHealthCoordinator {
       }
     }
 
+  withModelLogs<T>(work:()=>T):T{return this.modelRequests.batch(work);}
   refreshRoomNotices():void{
     const {store}=this.environment;
     for(const room of store.rooms.activeGroups()){

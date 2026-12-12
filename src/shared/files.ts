@@ -14,7 +14,12 @@ export function atomicJsonAsync(filename:string,value:unknown,options:AtomicWrit
   return atomicWriteFileAsync(filename,jsonText(value),options);
 }
 
+export function directoryKey(value:string):string {
+  let resolved=path.resolve(value);
+  try{resolved=realpathSync.native(resolved);}catch{}
+  return process.platform==='win32'?resolved.toLowerCase():resolved;
+}
+
 export function sameDirectory(a: string, b: string): boolean {
-  const normalize = (value: string) => {let resolved=path.resolve(value);try{resolved=realpathSync.native(resolved);}catch{}return process.platform === 'win32'?resolved.toLowerCase():resolved;};
-  return normalize(a) === normalize(b);
+  return directoryKey(a) === directoryKey(b);
 }

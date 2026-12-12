@@ -289,6 +289,7 @@ function set(db:DatabaseSync,configHome:string,state:ConfigProvenance):void{
 }
 
 type ReadStates={states:Map<string,ConfigProvenance>;invalid:Map<string,Error>};
+export type TrustObservationBatch=Map<string,ConfigProvenance|null>;
 const emptyRead=():ReadStates=>({states:new Map(),invalid:new Map()});
 
 function readStates(db:DatabaseSync):ReadStates{
@@ -421,10 +422,15 @@ export class CodexUserHookGenerations {
   quarantinedFiles():readonly string[]{return this.quarantined;}
   get ledgerPath():string{return provenanceFile(this.home);}
 
-  observeTrust(configHome:string,cwd:string,trust:HookTrust,candidates:readonly CodexUserHookCandidate[]):void{
+  observeTrust(configHome:string,cwd:string,trust:HookTrust,candidates:readonly CodexUserHookCandidate[],batch?:TrustObservationBatch):void{
     if(trust==='unknown')return;
     const scope=normalizedHome(configHome);
-    if(!ownedCaches(this.home,scope).length)return;
+    let observed=batch?.get(scope);
+    if(observed===undefined){
+      observed=ownedCaches(this.home,scope).length?readTarget(this.home,scope):null;
+      batch?.set(scope,observed);
+    }
+    if(!observed)return;
     const key=projectKey(cwd),now=this.io.now();
     const scoped=candidates.filter(window=>window.configHome===scope&&projectKey(window.cwd)===key);
     const approval=trust==='trusted'?approvalProvenance(scope,now,this.approvalCache):undefined;
@@ -458,7 +464,9 @@ export class CodexUserHookGenerations {
       }
       return before!==JSON.stringify(state);
     };
-    if(!update(readTarget(this.home,scope)))return;
+    if(!update(observed))return;
+
+    batch?.delete(scope);
     provenance(this.home,true,db=>{
       const state=get(db,scope);
       if(update(state))set(db,scope,state);

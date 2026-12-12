@@ -3536,7 +3536,7 @@ export class Broker {
         if(peer.host==='codex'&&this.enabled(id))await this.pumpStage('subagent_results:'+id,()=>this.observeCodexHistory(peer));
       }
       if(!this.producersPaused&&this.roomRuntime?.pump){
-        await this.pumpStage('room_health_notices',()=>this.codexHooks.withConfigObservation(()=>this.runtimeHealth.refreshRoomNotices()));
+        await this.pumpStage('room_health_notices',()=>this.runtimeHealth.withModelLogs(()=>this.codexHooks.withConfigObservation(()=>this.runtimeHealth.refreshRoomNotices())));
         await this.pumpStage('room_delivery',()=>this.roomRuntime!.pump!());
       }
       await this.pumpStage('codex_subscriptions',()=>this.releaseIdleCodexSubscriptions(undefined,undefined,false));
@@ -3569,9 +3569,9 @@ export class Broker {
       if(this.startupActive||this.handoffInProgress()){
 
         for(const pair of noticePairs)await this.pumpStage('notice_conditions:'+pair.id,()=>refreshPairNotices(pair));
-      }else this.codexHooks.withConfigObservation(()=>{
+      }else this.runtimeHealth.withModelLogs(()=>this.codexHooks.withConfigObservation(()=>{
         for(const pair of noticePairs)this.store.faults.sync('notice_conditions:'+pair.id,()=>refreshPairNotices(pair));
-      });
+      }));
       for(const peer of this.store.peers())if(['root','fork'].includes(peer.kind)&&!this.store.cooperationFor(peer.id))await this.pumpStage('cooperation_unpaired:'+peer.id,()=>this.communicationTips.cooperation.observe(peer));
       await this.pumpStage('delivery_health',()=>this.runtimeHealth.checkDeliveryHealth());
       if(this.producersPaused)return;

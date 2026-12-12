@@ -55,6 +55,8 @@ process.stdin.resume();
   const node=process.platform==='win32'?path.basename(process.execPath):'node';
   const command=node+' "'+fixture.replaceAll('\\','/')+'"',hooks=Object.fromEntries(['SessionStart','UserPromptSubmit','Stop'].map(event=>[event,[{hooks:[{type:'command',command,timeout:10}]}]]));
   writeFileSync(path.join(codexhome,'plugins','cache','nxbridge-local','nxbridge',VERSION,'hooks','hooks.json'),JSON.stringify({hooks}),'utf8');
+
+  await brokerCall('ping',{}, {home});
   const reserve=net.createServer();await new Promise<void>(resolve=>reserve.listen(0,'127.0.0.1',resolve));const port=(reserve.address() as AddressInfo).port;await new Promise<void>(resolve=>reserve.close(()=>resolve()));
   const address=`ws://127.0.0.1:${port}`,option=(key:string,value:unknown)=>['-c',key+'='+JSON.stringify(value)];
   const launch=selectHostLaunch('codex',config,{cwd:root});

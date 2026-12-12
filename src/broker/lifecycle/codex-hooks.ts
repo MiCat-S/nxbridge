@@ -14,7 +14,7 @@ import {codexOpenRestartEligible} from '../../hosts/codex/codex-open.js';
 import {configHookTrustMessage,codexResumeCommand,hookRefreshMessage,hookRefreshRetryLimitMessage,hookRefreshUnavailableMessage,staleUserWindowsMessage,userWindowReloadText,type HookRefreshState,type HookRefreshWorkBlocker} from '../../hosts/codex/codex-hook-text.js';
 import {parseCodexNativeWorkBlocker,type CodexNativeWorkBlocker} from '../../shared/codex-native-work.js';
 import {hookApprovalRequired,type CodexHookTrust,type HookTrustObservation} from '../../hosts/codex/codex-hook-trust.js';
-import {CodexUserHookGenerations,codexUserHookCandidates,isCodexUserHookStorageBusy,type CodexUserHookWindow} from '../../hosts/codex/codex-user-hook-generations.js';
+import {CodexUserHookGenerations,codexUserHookCandidates,isCodexUserHookStorageBusy,type CodexUserHookWindow,type TrustObservationBatch} from '../../hosts/codex/codex-user-hook-generations.js';
 import type {IntegrationEvidence} from '../pairing/pair-anomalies.js';
 import {ownedProcessState} from '../../process/process-stop.js';
 import {codexHome} from '../../shared/local-paths.js';
@@ -480,11 +480,14 @@ export class CodexHooks {
       ]);
       return [...checks.entries()].map(([key,target])=>({key,target,work:trust.check(target.configHome,target.cwd,{refreshExpired:activeHomes.has(trust.configKey(target.configHome))})}));
     });
+
+    let batch:TrustObservationBatch|undefined;
     await Promise.all(observations.map(async({key,target,work})=>{
       const before=this.observed.get(key),after=await work;
       if(this.hooks.paused())return;
       this.observed.set(key,after);
-      try{this.users.observeTrust(target.configHome,target.cwd,after,candidates);}
+      if(!batch){batch=new Map();queueMicrotask(()=>{batch=undefined;});}
+      try{this.users.observeTrust(target.configHome,target.cwd,after,candidates,batch);}
       catch(error){userErrors.push(error);}
       if(before!==after)changedHomes.add(target.configHome);
     }));
@@ -523,7 +526,7 @@ export class CodexHooks {
         const {endpoint,configHome,membership}=target;
         if(!this.stale(peer,endpoint,configHome))continue;
         if([...this.attempts.values()].some(attempt=>attempt.held&&attempt.peerId===peer.id&&attempt.sessionId===peer.sessionId))continue;
-        const trust=this.trust.snapshot(configHome,peer.cwd);if(trust.trust!=='trusted')continue;
+        const trust=this.trust.screenMaintenance(configHome,peer.cwd);if(trust.trust!=='trusted')continue;
         const key=JSON.stringify(codexRuntimeRoute(endpoint)),previous=this.attempts.get(key);
         const startedAt=previous?previous.startedAt:this.markedSince(peer,endpoint,configHome);
         if(this.maintenanceExhausted(previous))continue;

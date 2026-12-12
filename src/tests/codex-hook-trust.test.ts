@@ -45,7 +45,37 @@ test('并发故障共用一次磁盘检查，人工信任或一分钟到期后�
   const trusted=checks.check(home,home);await Promise.resolve();assert.equal(reads,2);release('trusted');assert.equal(await trusted,'trusted');
   assert.equal(checks.current(home,home),'trusted');assert.equal(await checks.check(home,home),'trusted');assert.equal(reads,2);
   t.mock.timers.tick(60000);assert.equal(checks.current(home,home),'trusted');
-  const expired=checks.check(home,home);await Promise.resolve();assert.equal(reads,3);release('required');assert.equal(await expired,'required');
+  const expired=checks.check(home,home);await Promise.resolve();assert.equal(reads,3);assert.equal(checks.current(home,home),'unknown');release('required');assert.equal(await expired,'required');
+  t.mock.timers.tick(60000);
+  const pending=checks.check(home,home);await Promise.resolve();
+  assert.equal(checks.current(home,home),'required');
+  writeFileSync(file,'different','utf8');assert.equal(checks.current(home,home),'unknown');
+  release('trusted');assert.equal(await pending,'unknown');
+});
+
+test('同一配置连续两次复查期间保留原信任提醒，批准后才撤销',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),home=temporary(t);
+  f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,configHome:home});
+  f.store.updatePeer(f.x.id,{cwd:home});
+  const broker=f.broker as any,checks=broker.hookTrust as CodexHookTrust;
+  let result:'required'|'trusted'='required',calls=0;
+  t.mock.method(broker.hookTrust,'read',async()=>{calls++;return result;});
+  const refresh=()=>broker.runtimeHealth.refreshNoticeConditions(pair,'periodic_pump');
+  const events=()=>f.store.events(0,1000).filter(event=>event.type==='health.pair.alert'||event.type==='health.pair.cancel').map(event=>event.type);
+  await checks.check(home,home);refresh();
+  assert.deepEqual(events(),['health.pair.alert']);
+  for(let round=0;round<2;round++){
+    t.mock.timers.tick(60000);
+    const pending=checks.check(home,home);refresh();
+    assert.equal(checks.check(home,home),pending);
+    await pending;refresh();
+    assert.deepEqual(events(),['health.pair.alert']);
+  }
+  assert.equal(calls,3);
+  result='trusted';t.mock.timers.tick(60000);
+  await checks.check(home,home);refresh();
+  assert.deepEqual(events(),['health.pair.alert','health.pair.cancel']);
 });
 
 test('没有待刷新后台或 hook 故障时，元数据不变不会按时间反复启动原生检查',async t=>{

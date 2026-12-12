@@ -7,7 +7,7 @@ import {atomicJson,sameDirectory} from '../shared/files.js';
 import {bridgeHome} from '../shared/local-paths.js';
 import {HOST_METADATA} from '../shared/host-metadata.js';
 import {resolveCli,runCli,type Executable} from '../process/host-command.js';
-import { chooseUserProfile, currentLaunchProfileSource, latestLaunchObservations, profileAvailability, profileMetadata, profileState, type LaunchProfile, type LaunchProfileAffinity, type LaunchProfileDecision } from './launch-profiles.js';
+import { currentLaunchProfileSource, latestLaunchObservations, launchProfiles, profileAvailability, profileMetadata, profileState, type LaunchProfile, type LaunchProfileAffinity, type LaunchProfileDecision, type ProfileState } from './launch-profiles.js';
 import { cleanInstanceEnvironment, foregroundEnvironment, environmentPath, configHomeFor, neutralEnvironment, persistentEnvironment, referencedAuthEnvironment, type EnvironmentReport } from '../process/environment.js';
 import {BridgeError} from '../shared/errors.js';
 import {type BridgeConfig,type Host} from '../types.js';
@@ -49,10 +49,15 @@ function commandExecutable(argv:string[],env:NodeJS.ProcessEnv):Executable{
 
 export const codexTerminalVariables=['TERM_PROGRAM','TERM_PROGRAM_VERSION','GHOSTTY_RESOURCES_DIR','WEZTERM_VERSION','ITERM_SESSION_ID','ITERM_PROFILE','ITERM_PROFILE_NAME','KITTY_WINDOW_ID','ALACRITTY_SOCKET','KONSOLE_VERSION','GNOME_TERMINAL_SCREEN','VTE_VERSION','WT_SESSION','TERM','TMUX','TMUX_PANE','ZELLIJ','ZELLIJ_SESSION_NAME'] as const;
 
-export function selectHostLaunch(host:Host,config:BridgeConfig,options:HostLaunchOptions={},state=profileState(options.home??bridgeHome())):HostLaunch{
+export function selectHostLaunch(host:Host,config:BridgeConfig,options:HostLaunchOptions={},state?:ProfileState):HostLaunch{
+  return selectFromProfiles(launchProfiles(options.home??bridgeHome(),host,state),config,options);
+}
+
+export function selectFromProfiles(profiles:ReturnType<typeof launchProfiles>,config:BridgeConfig,options:Omit<HostLaunchOptions,'home'>):HostLaunch{
+  const {home,host,state,observations,choose}=profiles;
   if(host==='agy')throw new BridgeError('room_host_required','AGY 使用房间 ACP 连接，不采用双人配对的启动入口。');
-  const home=options.home??bridgeHome(),cwd=path.resolve(options.cwd??process.cwd()),current=options.current??process.env,live=options.foreground?foregroundEnvironment(current):undefined,base=options.baseline??live?.env??persistentEnvironment();
-  const observations=latestLaunchObservations(state),matches=options.sessionId?observations.filter(value=>value.host===host&&value.sourceSession===options.sessionId&&(!options.configHome||sameDirectory(value.configHome,options.configHome))):[];
+  const cwd=path.resolve(options.cwd??process.cwd()),current=options.current??process.env,live=options.foreground?foregroundEnvironment(current):undefined,base=options.baseline??live?.env??persistentEnvironment();
+  const matches=options.sessionId?observations.filter(value=>value.host===host&&value.sourceSession===options.sessionId&&(!options.configHome||sameDirectory(value.configHome,options.configHome))):[];
   const source=currentLaunchProfileSource(state,host,options.profileSource,options.configHome);
   const sourceEntry=source&&(!options.executable||sameHostImage(source.exe,options.executable,host))?source:undefined;
   const bound=options.record??sourceEntry??(options.profileId
@@ -61,7 +66,7 @@ export function selectHostLaunch(host:Host,config:BridgeConfig,options:HostLaunc
   const metadata=HOST_METADATA[host],command=config[metadata.commandKey],binary=config[metadata.binaryKey],pinHome=config[metadata.homeKey];
   const mismatch=options.record&&(options.record.host!==host||options.configHome&&!sameDirectory(options.record.configHome,options.configHome)||options.executable&&!sameHostImage(options.record.exe,options.executable,host));
   if(!command&&!binary&&(mismatch||options.profileId&&!bound&&!options.executable))throw new BridgeError('launch_profile_missing',`原来选定的 ${host} 启动记录和现在的配置目录或程序对不上，没有改用别的记录。在系统终端运行 nxbridge config set hosts.${host}.binary <程序完整路径> 指定程序；或者另选搭档。`);
-  const picked=!command&&!binary&&!pinHome&&!options.unobserved?(options.foreground&&!options.sessionId&&!options.executable&&!options.profileId?{notes:[]}:bound?{profile:bound,notes:[]}:options.sessionId||options.executable?{notes:[]}:chooseUserProfile(home,host,cwd,state)):{notes:[]},profile=picked.profile;
+  const picked=!command&&!binary&&!pinHome&&!options.unobserved?(options.foreground&&!options.sessionId&&!options.executable&&!options.profileId?{notes:[]}:bound?{profile:bound,notes:[]}:options.sessionId||options.executable?{notes:[]}:choose(cwd)):{notes:[]},profile=picked.profile;
 
   const fromSource=source&&!command&&!binary&&!pinHome&&!live&&(profile?sameDirectory(profile.configHome,source.configHome):options.executable&&options.configHome)?source:undefined;
   const environmentProfile=fromSource??profile;
@@ -77,7 +82,7 @@ export function selectHostLaunch(host:Host,config:BridgeConfig,options:HostLaunc
   }else{
     const neutral=live??(options.baseline?{env:base,report:{source:'injected-test-baseline',dropped:[],replaced:[],inheritedLoopbackProxy:[]} as EnvironmentReport}:neutralEnvironment());
     const recordedHome='configHome' in picked?picked.configHome:undefined;
-    env={...neutral.env};environment=neutral.report;configHome=path.resolve(pinHome??recordedHome??(!options.foreground&&command?chooseUserProfile(home,host,cwd,state).profile?.configHome:undefined)??configHomeFor(host,env));
+    env={...neutral.env};environment=neutral.report;configHome=path.resolve(pinHome??recordedHome??(!options.foreground&&command?choose(cwd).profile?.configHome:undefined)??configHomeFor(host,env));
     if(recordedHome&&!existsSync(recordedHome)){
       const homes=[...new Set([...state.profiles,...observations].filter(value=>value.host===host).map(value=>value.configHome))],otherHomes=homes.some(value=>!sameDirectory(value,recordedHome)&&existsSync(value));
       const remedy=`把目录恢复到原位置；或者正常打开一次 ${host}，nxbridge 会记下新的配置目录；也可以在系统终端运行 nxbridge config set hosts.${host}.home <配置目录> 指定。`;
@@ -96,7 +101,7 @@ export function selectHostLaunch(host:Host,config:BridgeConfig,options:HostLaunc
   if(options.executable&&!command&&!binary)executable={command:relaunchHostImage(options.executable,host),prefix:[]};
   if(host==='codex'&&!options.foreground){
     const requester=options.requesterSession?[...observations,...state.profiles].filter(value=>value.host==='claude'&&value.sourceSession===options.requesterSession).sort((a,b)=>b.capturedAt-a.capturedAt)[0]:undefined;
-    const terminal=requester??environmentProfile??bound??chooseUserProfile(home,'codex',cwd,state).profile;
+    const terminal=requester??environmentProfile??bound??choose(cwd).profile;
     for(const key of codexTerminalVariables){delete env[key];if(terminal?.env[key]!==undefined)env[key]=terminal.env[key];}
   }
   if(host==='codex')env=codexPackageEnvironment(executable,env);

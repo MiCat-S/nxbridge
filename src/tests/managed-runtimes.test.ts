@@ -3,11 +3,12 @@ import { spawnPosixSupervisor, startPosixNative } from '../process/posix/posix-s
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, readFileSync,statSync,chmodSync,writeFileSync,unlinkSync } from 'node:fs';
+import fs,{ copyFileSync, existsSync, readFileSync,statSync,chmodSync,writeFileSync,unlinkSync } from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import net from 'node:net';
-import { managedRuntimes, managedRuntimeState, managedRuntimeNativeState, reconcileManagedRuntimeConflicts, removeManagedRuntime, runtimeFor, saveManagedRuntime, createRuntimeToken,managedRuntimeToken,managedRemoteAuthentication,localCodexEndpoint,type ManagedRuntime } from '../hosts/managed-runtimes.js';
+import { managedRuntimes, managedRuntimeState, managedRuntimeNativeState, reconcileManagedRuntimeConflicts, removeManagedRuntime, runtimeFile, runtimeFor, saveManagedRuntime, createRuntimeToken,managedRuntimeToken,managedRemoteAuthentication,localCodexEndpoint,type ManagedRuntime } from '../hosts/managed-runtimes.js';
 import {atomicJson} from '../shared/files.js';
 import {ensureHome} from '../ipc/home.js';
 import {delay} from '../shared/time.js';
@@ -183,6 +184,55 @@ test('托管运行时保留新版自写字段，读取仍绑定记录 ID 与安�
   saveManagedRuntime(home,{...value,state:'future-state',newField:{revision:2}} as any);
   assert.equal(managedRuntimes(home)[0]!.value.state,'future-state');
   saveManagedRuntime(home,{...value,owner:'another-installation'});
+  assert.throws(()=>managedRuntimes(home),{code:'runtime_record_invalid'});
+});
+
+test('运行时缓存只重读变化的记录，调用方修改嵌套字段不污染后续查询',t=>{
+  const home=temporary(t),a=record(home,'a',{pid:123,procStart:'old',childControlChecks:{pid:123,procStart:'old',pending:{one:'原值'}}}),b=record(home,'b');
+  assert.deepEqual(managedRuntimes(home),[]);
+  saveManagedRuntime(home,a);saveManagedRuntime(home,b);
+  const file=runtimeFile(home,a.id),other=runtimeFile(home,b.id),legacy=path.join(home,'run','codex-runtime.json');
+  atomicJson(legacy,{endpoint:a.endpoint,pid:a.pid,procStart:a.procStart});
+  const time=new Date('2026-10-01T00:00:00Z');fs.utimesSync(file,time,time);
+  const reads=t.mock.method(fs,'readFileSync');syncBuiltinESMExports();t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
+  const count=(name:string)=>reads.mock.calls.filter(call=>call.arguments[0]===name).length;
+  runtimeFor(home,{id:a.id})!.value.childControlChecks!.pending.one='未写入';
+  const all=managedRuntimes(home),selected=runtimeFor(home,{id:a.id},all)!;
+  assert.equal(all.length,2);assert.equal(selected,all.find(row=>row.value.id===a.id));
+  assert.equal(selected.value.childControlChecks?.pending.one,'原值');
+  selected.value.childControlChecks!.pending.one='另一处修改';
+  assert.equal(runtimeFor(home,{id:a.id})?.value.childControlChecks?.pending.one,'原值');
+  assert.deepEqual([file,other,legacy].map(count),[1,1,1]);
+
+
+  atomicJson(file,{...a,procStart:'new'});fs.utimesSync(file,time,time);
+  assert.equal(runtimeFor(home,{id:a.id})?.value.procStart,'new');
+  assert.throws(()=>runtimeFor(home,{endpoint:a.endpoint}),{code:'runtime_ambiguous'});
+  assert.deepEqual([file,other,legacy].map(count),[2,1,1]);
+  unlinkSync(file);assert.equal(runtimeFor(home,{endpoint:a.endpoint})?.value.kind,'legacy');
+  atomicJson(legacy,{endpoint:a.endpoint,pid:a.pid,procStart:'new',nativeExited:true});
+  assert.equal(runtimeFor(home,{endpoint:a.endpoint})?.value.state,'failed');
+  assert.deepEqual([file,other,legacy].map(count),[2,1,2]);
+});
+
+test('运行时缓存读取期间若被替换，不能把旧内容交给新代次或绕过归属核验',t=>{
+  const home=temporary(t),value=record(home,'a',{procStart:'old'}),file=runtimeFile(home,value.id);
+  saveManagedRuntime(home,value);
+  const read=fs.readFileSync,replacements=['new'];
+  t.mock.method(fs,'readFileSync',(...args:unknown[])=>{
+    const result=Reflect.apply(read,fs,args);
+    if(args[0]===file&&replacements.length)atomicJson(file,{...value,procStart:replacements.shift()});
+    return result;
+  });
+  syncBuiltinESMExports();t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
+  assert.equal(runtimeFor(home,{id:value.id})?.value.procStart,'new');
+  assert.equal(managedRuntimes(home)[0]?.value.procStart,'new');
+  atomicJson(file,value);replacements.push('next','latest');
+  assert.throws(()=>runtimeFor(home,{id:value.id}),{code:'runtime_changed'});
+  assert.equal(runtimeFor(home,{id:value.id})?.value.procStart,'latest');
+  atomicJson(file,{...value,owner:'其他安装'});
+  assert.throws(()=>runtimeFor(home,{peerId:'其他成员'}),{code:'runtime_record_invalid'});
+  writeFileSync(file,'{','utf8');
   assert.throws(()=>managedRuntimes(home),{code:'runtime_record_invalid'});
 });
 

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { existsSync, readdirSync, unlinkSync,readFileSync } from 'node:fs';
+import { existsSync, readdirSync, unlinkSync,readFileSync,statSync,type BigIntStats } from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import {atomicJson,readJson} from '../shared/files.js';
 import { managedMarker } from '../install/installation.js';
@@ -63,6 +63,7 @@ export function preparedLaunchEnvironment(env:NodeJS.ProcessEnv):NonNullable<Man
 }
 
 export function writeExistingRuntime({file,value}:RuntimeRecord):void{
+  runtimeFiles.delete(path.resolve(file));
   if(value.kind==='owned'){atomicJson(file,preserveRuntimeReadiness(value));return;}
   const {id,owner,kind,state,...legacy}=value;
   atomicJson(file,legacy);
@@ -102,33 +103,78 @@ export function runtimeFile(home:string,id:string):string{
 export function saveManagedRuntime(home:string,value:ManagedRuntime):void{
   const file=runtimeFile(home,value.id);
   if(!existsSync(file)&&value.bootId===undefined){const bootId=currentLinuxBootId();if(bootId)value.bootId=bootId;}
+  runtimeFiles.delete(path.resolve(file));
   stateDirectory(runtimeDirectory(home),0o700);atomicJson(file,preserveRuntimeReadiness(value));
 }
-export function managedRuntimes(home:string):RuntimeRecord[]{
-  const directory=runtimeDirectory(home),result:RuntimeRecord[]=[];
-  for(const name of existsSync(directory)?readdirSync(directory):[]){
+
+interface CachedRuntime {stat:BigIntStats;value:ManagedRuntime}
+
+let runtimeFiles=new Map<string,CachedRuntime>();
+const sameRuntimeFile=(a:BigIntStats,b:BigIntStats)=>a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs;
+function readRuntime(file:string,owner:string,name?:string):ManagedRuntime{
+  if(name===undefined){
+    const value=readJson<Omit<ManagedRuntime,'id'|'owner'|'kind'|'state'>>(file);
+    return {...value,id:'legacy',owner,kind:'legacy',state:value.nativeExited?'failed':'ready'};
+  }
+  const value=readJson<ManagedRuntime>(file);
+  if(value.id+'.json'!==name||value.owner!==owner)throw new BridgeError('runtime_record_invalid','运行时记录身份不符，请保留后检查：'+file);
+  return preserveRuntimeReadiness(value);
+}
+
+
+function runtimeSnapshot(home:string):RuntimeRecord[]{
+  const directory=runtimeDirectory(home),owner=managedMarker(home),result:RuntimeRecord[]=[],next=new Map<string,CachedRuntime>();
+  function current(file:string,name?:string):ManagedRuntime|undefined{
+    const key=path.resolve(file),cached=runtimeFiles.get(key);
+    let before=statSync(file,{bigint:true,throwIfNoEntry:false});
+    if(!before)return;
+    if(cached&&cached.value.owner===owner&&sameRuntimeFile(before,cached.stat)){next.set(key,cached);return cached.value;}
+
+    for(let attempt=0;attempt<2;attempt++){
+      const value=readRuntime(file,owner,name),stat=statSync(file,{bigint:true});
+      if(sameRuntimeFile(before,stat)){
+        if(stat.ino)next.set(key,{stat,value});
+        return value;
+      }
+      before=stat;
+    }
+    throw new BridgeError('runtime_changed','读取期间运行时记录持续变化，请重试：'+file);
+  }
+  let names:string[];
+  try{names=readdirSync(directory);}catch(error){
+    if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;
+    names=[];
+  }
+  for(const name of names){
     if(!/^[a-f0-9-]{36}\.json$/i.test(name))continue;
-    const file=path.join(directory,name);let value:ManagedRuntime;
-    try{value=readJson<ManagedRuntime>(file);}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')continue;throw new BridgeError('runtime_record_invalid','运行时记录无法读取，请保留后检查：'+file);}
-    if(value.id+'.json'!==name||value.owner!==managedMarker(home))throw new BridgeError('runtime_record_invalid','运行时记录身份不符，请保留后检查：'+file);
-    result.push({file,value:preserveRuntimeReadiness(value)});
+    const file=path.join(directory,name);
+    try{
+      const value=current(file,name);
+      if(value)result.push({file,value});
+    }catch(error){
+      if((error as NodeJS.ErrnoException).code==='ENOENT')continue;
+      if(error instanceof BridgeError)throw error;
+      throw new BridgeError('runtime_record_invalid','运行时记录无法读取，请保留后检查：'+file);
+    }
   }
-  const legacy=path.join(home,'run','codex-runtime.json');
-  if(existsSync(legacy)){
-    const value=readJson<Omit<ManagedRuntime,'id'|'owner'|'kind'|'state'>>(legacy);
-    if(!result.some(r=>r.value.endpoint===value.endpoint&&r.value.pid&&r.value.pid===value.pid&&r.value.procStart&&r.value.procStart===value.procStart))
-      result.push({file:legacy,value:{...value,id:'legacy',owner:managedMarker(home),kind:'legacy',state:value.nativeExited?'failed':'ready'}});
-  }
+  const legacy=path.join(home,'run','codex-runtime.json'),value=current(legacy);
+  if(value&&!result.some(r=>r.value.endpoint===value.endpoint&&r.value.pid&&r.value.pid===value.pid&&r.value.procStart&&r.value.procStart===value.procStart))
+    result.push({file:legacy,value});
+  runtimeFiles=next;
   return result;
+}
+export function managedRuntimes(home:string):RuntimeRecord[]{
+  return structuredClone(runtimeSnapshot(home));
 }
 function matchesSelector(value:ManagedRuntime,selector:RuntimeSelector):boolean{
   return (selector.peerId===undefined||value.peerId===selector.peerId)&&(selector.endpoint===undefined||value.endpoint===selector.endpoint)&&(selector.id===undefined||value.id===selector.id);
 }
 export function runtimeFor(home:string,selector:RuntimeSelector,records?:readonly RuntimeRecord[]):RuntimeRecord|undefined{
-  const found=(records??managedRuntimes(home)).filter(r=>matchesSelector(r.value,selector));
+  const found=(records??runtimeSnapshot(home)).filter(r=>matchesSelector(r.value,selector));
   const active=found.filter(r=>!r.value.nativeExited);
   if(active.length>1)throw new BridgeError('runtime_ambiguous','该成员有多个尚未核验结束的运行时，未启动第二个。');
-  return active[0]??found.sort((a,b)=>b.value.createdAt-a.value.createdAt)[0];
+  const selected=active[0]??found.sort((a,b)=>b.value.createdAt-a.value.createdAt)[0];
+  return selected&&!records?structuredClone(selected):selected;
 }
 
 export function localCodexEndpoint(home:string|undefined,endpoint:string):boolean{
@@ -137,6 +183,7 @@ export function localCodexEndpoint(home:string|undefined,endpoint:string):boolea
   try{const runtime=runtimeFor(home,{endpoint})?.value;return runtime?.kind==='owned'&&runtime.state!=='failed'&&runtime.authenticatedLoopback===true&&!runtimePredatesBoot(runtime);}catch{return false;}
 }
 export function removeManagedRuntime(record:RuntimeRecord):void{
+  runtimeFiles.delete(path.resolve(record.file));
   if(!existsSync(record.file))return;
   const current=readJson<Partial<ManagedRuntime>>(record.file);
   if(current.endpoint!==record.value.endpoint||current.pid!==record.value.pid||current.procStart!==record.value.procStart||current.wrapperPid!==record.value.wrapperPid||current.wrapperProcStart!==record.value.wrapperProcStart||record.value.kind==='owned'&&(current.id!==record.value.id||current.owner!==record.value.owner||current.state!==record.value.state))throw new BridgeError('runtime_changed','运行时记录已改变，保留证据。');
