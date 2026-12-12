@@ -46,6 +46,12 @@ export class CodexWakeSignals {
     return state!=='waiting'&&state!=='exhausted';
   }
   clear(peerId:string):void{if(this.status(peerId))this.store.setSetting('codexWake:'+peerId,null);}
+  // Drop a reservation nothing waits on any more; never while a submission for this member is still in flight.
+  release(peerId:string):boolean{
+    const value=this.status(peerId);
+    if(!value||this.active.has(peerId))return false;
+    this.clear(peerId);this.store.event('wake.released',{peerId,attempts:value.attempts,turnId:value.turnId});return true;
+  }
   restartCandidate(peerId:string,scope:string):WakeReservation|undefined{
     const value=this.status(peerId);
     if(!this.active.has(peerId)&&value?.scope===scope&&value.attempts===1&&value.error===undefined&&!value.exhausted)return value;

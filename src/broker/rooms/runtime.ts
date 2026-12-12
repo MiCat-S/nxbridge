@@ -64,6 +64,7 @@ export interface RoomRuntimePorts {
   wakeCodex(peer:Peer,endpoint:Endpoint,guard:(anchor:string)=>boolean,anchors:readonly string[]):Promise<boolean>;
   ownChildrenPending?(peer:Peer):boolean;
   wakeOwnChildren?(peer:Peer,endpoint:Endpoint,guard:()=>boolean):Promise<void>;
+  releaseOwnChildrenWake?(peer:Peer):void;
   codexWakeBlocked?(peer:Peer):boolean;
   syntheticWakeAllowed?(peer:Peer,endpoint:Endpoint):boolean;
   renderCodex?(peer:Peer,endpoint:Endpoint,text:string,messages:readonly RoomMessage[]):Promise<CodexFunctionOutput|Omit<RoomInjectionOutput,'noticeIds'>>;
@@ -229,6 +230,7 @@ export class RoomRuntime {
       const wakes=this.wakeWork(pending).length>0||!!endpoint&&this.notices(peer,endpoint).some(notice=>notice.wake);
       const route=this.route(peer),direct=!this.draining&&peer.host==='codex'&&CodexDirectDelivery.pending(this.store,peerId);
       const children=!this.draining&&peer.host==='codex'&&!!route&&this.ports.ownChildrenPending?.(peer);
+      if(!this.draining&&peer.host==='codex'&&route&&!wakes&&!direct&&!children)this.ports.releaseOwnChildrenWake?.(peer);
       if(!wakes&&!direct&&!children||peer.host==='codex'&&this.ports.codexWakeBlocked?.(peer))continue;
       const retry=this.store.setting<{nextAt:number}>('roomDeliveryStatus:'+peerId);
       if(retry&&retry.nextAt>Date.now())continue;

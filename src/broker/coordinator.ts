@@ -1187,6 +1187,7 @@ export class Broker {
       wakeCodex:(peer,endpoint,guard,anchors)=>this.signalRoomCodexWake(peer,endpoint,guard,anchors),
       ownChildrenPending:peer=>this.subagentCompletions.pending(peer)&&!this.subagentCompletions.blocked(peer),
       wakeOwnChildren:(peer,endpoint,guard)=>this.signalRoomSubagentWake(peer,endpoint,guard),
+      releaseOwnChildrenWake:peer=>this.releaseRoomChildrenWake(peer),
       codexWakeBlocked:peer=>this.subagentCompletions.blocked(peer),
       passiveWakePolicy:()=>this.config,
       wakeWork:work=>this.producersPaused?[]:roomWakeWork(this.store,work,this.config),
@@ -3233,6 +3234,14 @@ export class Broker {
       if(id)this.subagentCompletions.outcome(peer,id,notSubmitted?'not_submitted':'unknown');
       throw error;
     }
+  }
+  // Without a backing pair, this reservation only tracks a room member's child-result wakes (room messages keep their own;
+  // a promoted pair's old message wake migrates out of it while message work is pending, so the room poll releases only idle members).
+  // Once nothing is left to wake, drop it as the pair path does; a settled or stale one would block restart and duplicate-runtime cleanup forever.
+  private releaseRoomChildrenWake(peer:Peer):void{
+    if(this.producersPaused||this.store.pairFor(peer.id)||!this.subagentCompletions.context(peer)||this.subagentCompletions.batch(peer)
+      ||this.subagentCompletions.blocked(peer)||this.codexWakeWork.has(peer.id))return;
+    this.codexWake.release(peer.id);
   }
   private async signalRoomSubagentWake(peer:Peer,endpoint:Endpoint,guard:()=>boolean):Promise<void>{
     const scope=this.subagentCompletions.context(peer);
