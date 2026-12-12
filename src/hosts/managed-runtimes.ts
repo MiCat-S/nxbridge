@@ -177,10 +177,40 @@ export function runtimeFor(home:string,selector:RuntimeSelector,records?:readonl
   return selected&&!records?structuredClone(selected):selected;
 }
 
+type ProbeIdentity=Pick<ManagedRuntime,'pid'|'procStart'|'generationFormat'>;
+interface ProbeRequest {endpoint:string;resolve:(identity:ProbeIdentity|undefined)=>void;reject:(error:unknown)=>void}
+const probeBatches=new Map<string,ProbeRequest[]>();
+
+export function probeRuntimeIdentity(home:string,endpoint:string):Promise<ProbeIdentity|undefined>{
+  return new Promise((resolve,reject)=>{
+    const pending=probeBatches.get(home);
+    if(pending){pending.push({endpoint,resolve,reject});return;}
+    const batch:ProbeRequest[]=[{endpoint,resolve,reject}];probeBatches.set(home,batch);
+    queueMicrotask(()=>{
+      probeBatches.delete(home);
+      let records:RuntimeRecord[];
+      try{records=runtimeSnapshot(home);}catch(error){for(const request of batch)request.reject(error);return;}
+      for(const request of batch)try{
+        const value=runtimeFor(home,{endpoint:request.endpoint},records)?.value;
+        request.resolve(value&&{pid:value.pid,procStart:value.procStart,generationFormat:value.generationFormat});
+      }catch(error){request.reject(error);}
+    });
+  });
+}
+
+const loopbackEndpoint=/^ws:\/\/127\.0\.0\.1:\d+$/;
+const authenticatedRuntime=(runtime?:ManagedRuntime)=>runtime?.kind==='owned'&&runtime.state!=='failed'&&runtime.authenticatedLoopback===true&&!runtimePredatesBoot(runtime);
+
+export function endpointRuntime(home:string,endpoint:string){
+  const runtime=runtimeFor(home,{endpoint})?.value;
+  const local=endpoint.startsWith('unix://')||loopbackEndpoint.test(endpoint)&&authenticatedRuntime(runtime);
+  return{runtime,local};
+}
+
 export function localCodexEndpoint(home:string|undefined,endpoint:string):boolean{
   if(endpoint.startsWith('unix://'))return true;
-  if(!home||!/^ws:\/\/127\.0\.0\.1:\d+$/.test(endpoint))return false;
-  try{const runtime=runtimeFor(home,{endpoint})?.value;return runtime?.kind==='owned'&&runtime.state!=='failed'&&runtime.authenticatedLoopback===true&&!runtimePredatesBoot(runtime);}catch{return false;}
+  if(!home||!loopbackEndpoint.test(endpoint))return false;
+  try{return authenticatedRuntime(runtimeFor(home,{endpoint})?.value);}catch{return false;}
 }
 export function removeManagedRuntime(record:RuntimeRecord):void{
   runtimeFiles.delete(path.resolve(record.file));

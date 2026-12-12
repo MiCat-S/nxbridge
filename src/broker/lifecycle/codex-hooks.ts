@@ -204,7 +204,8 @@ export class CodexHooks {
     return{records,attempts};
   }
   private reloadRecords():void{
-    const runtimes=managedRuntimes(this.home).map(record=>record.value);
+    const errors:string[]=[],records=codexHookRefreshRecords(this.home,file=>errors.push(file));
+    const runtimes=this.attempts.size||records.length?managedRuntimes(this.home).map(record=>record.value):[];
     let changed=false;
     for(const [key,attempt] of this.attempts){
       const peer=this.store.getPeer(attempt.peerId);
@@ -222,8 +223,8 @@ export class CodexHooks {
       if(!attempt.held&&!runtimes.some(runtime=>runtime.id===attempt.source.runtimeId)){this.attempts.delete(key);this.readinessRetries.delete(key);changed=true;}
     }
     if(changed)this.saveAttempts();
-    this.recordErrors=[];
-    this.records=codexHookRefreshRecords(this.home,file=>{this.recordErrors.push(file);}).filter(record=>{
+    this.recordErrors=errors;
+    this.records=records.filter(record=>{
       if(record.value.runtimes.some(mark=>[...this.attempts.values()].some(attempt=>attempt.held&&attempt.source.runtimeId===mark.id)||(!mark.peerId||!!this.store.getPeer(mark.peerId)&&(!mark.sessionId||this.store.peer(mark.peerId).sessionId===mark.sessionId))&&runtimes.some(runtime=>runtime.id===mark.id&&runtime.endpoint===mark.endpoint&&runtime.configHome&&sameDirectory(runtime.configHome,record.value.configHome))))return true;
       completeCodexHookRefresh(record);return false;
     });
@@ -469,8 +470,12 @@ export class CodexHooks {
     if(this.hooks.paused())return;
     const targets=this.targets(),checks=new Map<string,{configHome:string;cwd:string}>();
 
-    for(const target of targets)if(existsSync(path.join(target.configHome,'plugins','cache','nxbridge-local','nxbridge')))
-      checks.set(JSON.stringify([path.resolve(target.configHome),path.resolve(target.peer.cwd)]),{configHome:target.configHome,cwd:target.peer.cwd});
+    const installed=new Map<string,boolean>();
+    for(const {configHome,peer} of targets){
+      const home=path.resolve(configHome);
+      if(!installed.has(home))installed.set(home,existsSync(path.join(home,'plugins','cache','nxbridge-local','nxbridge')));
+      if(installed.get(home))checks.set(JSON.stringify([home,path.resolve(peer.cwd)]),{configHome,cwd:peer.cwd});
+    }
     for(const window of [...this.users.windows(),...this.users.liveWindows()])checks.set(JSON.stringify([path.resolve(window.configHome),path.resolve(window.cwd)]),{configHome:window.configHome,cwd:window.cwd});
     const changedHomes=new Set<string>();
     const observations=this.trust.observe(trust=>{
@@ -526,20 +531,20 @@ export class CodexHooks {
         const {endpoint,configHome,membership}=target;
         if(!this.stale(peer,endpoint,configHome))continue;
         if([...this.attempts.values()].some(attempt=>attempt.held&&attempt.peerId===peer.id&&attempt.sessionId===peer.sessionId))continue;
-        const trust=this.trust.screenMaintenance(configHome,peer.cwd);if(trust.trust!=='trusted')continue;
         const key=JSON.stringify(codexRuntimeRoute(endpoint)),previous=this.attempts.get(key);
-        const startedAt=previous?previous.startedAt:this.markedSince(peer,endpoint,configHome);
         if(this.maintenanceExhausted(previous))continue;
+        const failedRestart=!!(previous?.maintenanceResumeFailures&&previous.error);
+        if(failedRestart&&this.now()<(this.readinessRetries.get(key)?.due??0))continue;
+        const trust=this.trust.screenMaintenance(configHome,peer.cwd);if(trust.trust!=='trusted')continue;
+        const startedAt=previous?previous.startedAt:this.markedSince(peer,endpoint,configHome);
         const trustRevision=trust.revision;
         const readinessProgress=JSON.stringify([this.hooks.progress(peer,endpoint),trustRevision]);
         const workProgress=this.stableProgress(peer,endpoint,trustRevision),stableRetry=!!(previous?.nativeWork||previous?.retryProgress!==undefined);
         const sameReadiness=previous?.readiness===readinessProgress;
         const sameWork=previous?.workProgress===workProgress;
-        const failedRestart=!!(previous?.maintenanceResumeFailures&&previous.error);
 
         if(!failedRestart&&(stableRetry?!sameWork:!sameReadiness))this.readinessRetries.delete(key);
         const retry=this.readinessRetries.get(key),reevaluate=!!previous&&(stableRetry||sameReadiness)&&(!retry||this.now()>=retry.due);
-        if(failedRestart&&retry&&this.now()<retry.due)continue;
         if(stableRetry&&!reevaluate)continue;
         let readiness:Awaited<ReturnType<Hooks['readiness']>>;
         let blockerEnded=false;

@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {probeProcesses} from '../../process/process.js';
 import {readJson} from '../../shared/files.js';
 import {type Endpoint,type Peer} from '../../types.js';
-import {runtimeFor,assertManagedRuntimeEndpoint,type ManagedRuntime} from '../../hosts/managed-runtimes.js';
+import {probeRuntimeIdentity,assertManagedRuntimeEndpoint,type ManagedRuntime} from '../../hosts/managed-runtimes.js';
 import {remainingTime} from '../../shared/time-budget.js';
 import type {HostRuntimeProbe} from '../../hosts/host-contract.js';
 import {verifyClaudeInbox} from '../../hosts/claude/claude-inbox.js';
@@ -42,13 +42,13 @@ export async function probePeerRuntime(peer:Peer,endpoint:Endpoint|undefined,hom
   if(!peer.sessionId)return{state:peer.launchFailure||['needsHuman','offline'].includes(peer.state)?'blocked':'starting',reasons:[peer.launchFailure?'搭档启动失败：'+peer.launchFailure.message:peer.state==='needsHuman'?'partner startup waits for user input/approval in its own window':'partner session not yet created'],checked_at:now};
   if(!endpoint)return{state:'blocked',reasons:['no registered delivery endpoint'],checked_at:now};
   const identities:{label:string;pid:number;procStart:string;generationFormat?:ManagedRuntime['generationFormat']}[]=[];
-  let ownedRuntime:ManagedRuntime|undefined;
+  let ownedRuntime:Awaited<ReturnType<typeof probeRuntimeIdentity>>;
   const native=endpoint.native??(endpoint.pid?{pid:endpoint.pid,procStart:endpoint.procStart??'',generationFormat:endpoint.generationFormat}:undefined);
   if(native)identities.push({label:'native host',...native});
   if(endpoint.mode==='embedded'&&!endpoint.daemon&&endpoint.bridge)identities.push({label:'MCP bridge',...endpoint.bridge});
 
   if(home&&peer.host==='codex'){
-    try{ownedRuntime=runtimeFor(home,{endpoint:endpoint.address})?.value;if(ownedRuntime?.pid)identities.push({label:'owned App Server',pid:ownedRuntime.pid,procStart:ownedRuntime.procStart??'',generationFormat:ownedRuntime.generationFormat});}catch{unknown.push('owned runtime evidence unreadable');}
+    try{ownedRuntime=await probeRuntimeIdentity(home,endpoint.address);if(ownedRuntime?.pid)identities.push({label:'owned App Server',pid:ownedRuntime.pid,procStart:ownedRuntime.procStart??'',generationFormat:ownedRuntime.generationFormat});}catch{unknown.push('owned runtime evidence unreadable');}
   }
   if(home&&peer.owner==='nxbridge'&&peer.host==='claude'){
     const id=createHash('sha256').update(peer.id).digest('hex').slice(0,16);

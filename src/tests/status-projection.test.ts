@@ -11,6 +11,16 @@ import {BridgeError} from '../shared/errors.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 
+test('关闭成员时区分房间暂存和旧配对拒收新消息',()=>{
+  const members=[{member_id:'x',name:'Codex',address:'codex',host:'codex',state:'offline',enabled:false}] as const;
+  const room=projectStatus({members,room:{id:'r',paused:false}}).problems[0]!;
+  assert.match(room.zh,/消息先保留，重新开启后继续送达.*nxbridge on codex --member x/);
+  assert.match(room.en,/messages held until re-enabled/);
+  const pair=projectStatus({members}).problems[0]!;
+  assert.match(pair.zh,/不收新消息，关闭前收到的消息保留/);
+  assert.match(pair.en,/new messages refused/);
+});
+
 test('Gemini 模型未知仅在持续五分钟后显示信息，不要求用户处理',()=>{
   const members=[{member_id:'g',name:'Gemini',address:'gemini',host:'agy',state:'ready',enabled:true,
     partner_profile:{status:'unknown',at:100}}] as const;

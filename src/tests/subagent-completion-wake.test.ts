@@ -573,6 +573,68 @@ test('主通道和队列提交结果不明都不重放，明确写入前失败�
   assert.equal(attempts,3);assert.equal(f.ledger.pending(f.peer()),true);assert.equal(f.ledger.blocked(f.peer()),false);
 });
 
+for(const remote of [false,true])test('子任务独立唤醒耗尽后，搭档来信只推进普通投递：'+(remote?'远端取件':'本机直投'),async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const f=setup(t);
+  if(remote)f.store.saveEndpoint({...f.endpoint(),address:'ws://remote-test'});
+  await f.child();
+  let attempts=0;
+  (f.codex as any).wakeSubagents=async()=>{attempts++;throw new DeliveryError('wake_route_unverified','未通过核验');};
+  for(let i=0;i<3;i++){await f.signal();t.mock.timers.tick(CODEX_WAKE_RETRY_MS);}
+  await f.signal();
+  assert.equal(f.broker.deliveryMayAdvance(f.x.id),false);
+  const message=f.store.accept(f.pair,f.c,'新的搭档任务','after-exhaustion');
+  assert.equal(f.broker.deliveryMayAdvance(f.x.id),true);
+  await Promise.all([f.signal(),f.signal()]);
+  assert.equal(f.codex.woken.length,1);
+  assert.deepEqual(f.codex.delivered.map(row=>row.id),remote?[]:[message.id]);
+  if(remote)await f.broker.dispatch('receive',{host:'codex',sessionId:'x',callId:'pickup'});
+  t.mock.timers.tick(CODEX_WAKE_RETRY_MS);
+  await f.signal();
+  assert.equal(attempts,3,'普通取件不能补充子任务的重试次数');
+  assert.equal(f.codex.woken.length,1);
+  assert.match((await f.prompt('继续')).hookSpecificOutput.additionalContext,/own_subagents_completed/);
+  f.store.updatePeer(f.x.id,{state:'ready'});
+  await f.child('new-child','new-turn');await f.signal();
+  assert.equal(attempts,4,'消费后新批次可独立唤醒');
+});
+
+test('子任务重试期间远端取件接管预约，取走正文后原批次仍受原退避和上限限制',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const f=setup(t);f.store.saveEndpoint({...f.endpoint(),address:'ws://remote-test'});
+  await f.child();
+  let attempts=0;
+  (f.codex as any).wakeSubagents=async()=>{attempts++;throw new DeliveryError('wake_route_unverified','未通过核验');};
+  await f.signal();
+  const checking=t.mock.method(f.ledger as any,'evidenceChecking',()=>true);
+  f.store.accept(f.pair,f.c,'核对期间的普通消息','during-check');
+  await f.signal();assert.equal(f.codex.woken.length,1);
+  await f.broker.dispatch('receive',{host:'codex',sessionId:'x',callId:'pickup'});
+  checking.mock.restore();
+  f.ledger.started(f.peer(),true);
+  await f.signal();assert.equal(attempts,1);
+  for(let i=0;i<4;i++){t.mock.timers.tick(CODEX_WAKE_RETRY_MS);await f.signal();}
+  assert.equal(attempts,3);
+  assert.equal(f.ledger.available(f.peer()),true);
+});
+
+test('迟到的子任务沿用远端取件退避，独立唤醒也不能让旧正文重新获得次数',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const f=setup(t);f.store.saveEndpoint({...f.endpoint(),address:'ws://remote-test'});
+  f.store.accept(f.pair,f.c,'原文仍在等待取件','original');
+  await f.signal();await f.child();
+  const tick=async()=>{t.mock.timers.tick(CODEX_WAKE_RETRY_MS);await f.signal();};
+  await tick();await tick();await tick();
+  assert.equal(f.codex.woken.length,3);
+  assert.equal(f.counts().native,0);
+  await f.signal();await tick();
+  assert.equal(f.counts().native,1);
+  assert.equal(f.codex.woken.length,3,'子任务预约不能重置已耗尽的普通取件次数');
+  f.store.accept(f.pair,f.c,'后续新正文','next');
+  await f.signal();
+  assert.equal(f.codex.woken.length,4);
+});
+
 test('未知完成唤醒超过合并期限后，新搭档消息仍能续跑且不重放完成提醒',async t=>{
   for(const channel of ['native','queue'] as const)await t.test(channel,async sub=>{
     sub.mock.timers.enable({apis:['Date'],now:1000000});

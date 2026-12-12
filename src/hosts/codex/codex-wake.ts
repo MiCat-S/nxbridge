@@ -5,7 +5,8 @@ import {describeError} from '../../shared/errors.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 
 export const CODEX_WAKE_RETRY_MS=30000,CODEX_WAKE_MAX_ATTEMPTS=3;
-interface WakeReservation {scope:string;anchor:string;attempts:number;at:number;error?:string;exhausted?:boolean;turnId?:string;completed?:true}
+export interface WakeBudget {scope:string;anchor:string;attempts:number;at:number;exhausted?:boolean}
+interface WakeReservation extends WakeBudget {error?:string;turnId?:string;completed?:true;after?:number;through?:number}
 interface RoomWakeReservations {scope:string;items:WakeReservation[]}
 interface WakeSlot {read():WakeReservation|undefined;save(value:WakeReservation|undefined):void}
 interface WakeSubmission {scope:string;completed:Set<string>}
@@ -83,9 +84,30 @@ export class CodexWakeSignals {
     if(this.now()-previous.at<CODEX_WAKE_RETRY_MS)return'waiting';
     return previous.attempts>=CODEX_WAKE_MAX_ATTEMPTS?'exhaust':'retry';
   }
-  ready(peerId:string,scope:string,anchor:string):boolean{
+  private pickupFloor(peerId:string,previous:WakeReservation|undefined,first?:string):number{
+    if(!previous?.exhausted)return previous?.after??0;
+    if(previous.through!==undefined)return previous.through;
+    if(previous.after!==undefined)return previous.after;
+
+    return previous.anchor===(first??this.store.firstPendingId(peerId))?this.store.lastPendingOrder(peerId,previous.at):0;
+  }
+
+  pickupPending(peerId:string,previous:WakeReservation|undefined):boolean{
+    return previous?.through!==undefined&&!previous.exhausted&&this.store.hasPendingInRange(peerId,previous.after??0,previous.through);
+  }
+  pairPickup(peerId:string,scope:string,first?:string):{anchor:string;after:number}|undefined{
+    if(this.active.has(peerId))return;
+    const saved=this.status(peerId),previous=saved?.scope===scope?saved:undefined;
+    const after=this.pickupFloor(peerId,previous,first);
+    const id=after||first===undefined?this.store.firstPendingId(peerId,after):first;
+    if(!id)return;
+    const anchor=previous&&this.pickupPending(peerId,previous)?previous.anchor:id;
+    const state=this.disposition(previous,scope,anchor);
+    if(state!=='waiting'&&state!=='exhausted')return{anchor,after};
+  }
+  ready(peerId:string,scope:string,target:string|WakeBudget):boolean{
     if(this.active.has(peerId))return false;
-    const state=this.disposition(this.status(peerId),scope,anchor);
+    const state=typeof target==='string'?this.disposition(this.status(peerId),scope,target):this.disposition(target,scope,target.anchor);
     return state!=='waiting'&&state!=='exhausted';
   }
   clear(peerId:string):void{if(this.status(peerId))this.store.setSetting('codexWake:'+peerId,null);}
@@ -98,11 +120,11 @@ export class CodexWakeSignals {
     if(!current||current.anchor!==expected.anchor||current.at!==expected.at||current.turnId!==expected.turnId)return false;
     this.clear(peerId);this.store.event('wake.quiesced',{peerId,attempts:current.attempts,turnId:current.turnId});return true;
   }
-  async signal(peerId:string,scope:string,anchor:string,submit:(accepted:(turnId:string)=>void)=>Promise<void|false>):Promise<void>{
-    return this.reserve(peerId,scope,anchor,{
+  async signal(peerId:string,scope:string,target:string|WakeBudget,submit:(accepted:(turnId:string)=>void)=>Promise<void|false>,pickupAfter?:number):Promise<void>{
+    return this.reserve(peerId,scope,target,{
       read:()=>this.status(peerId),
       save:value=>this.store.setSetting('codexWake:'+peerId,value??null),
-    },submit);
+    },submit,pickupAfter);
   }
   async signalRoom(peerId:string,scope:string,anchor:string,submit:(accepted:(turnId:string)=>void)=>Promise<void|false>):Promise<void>{
     return this.reserve(peerId,scope,anchor,{
@@ -114,18 +136,24 @@ export class CodexWakeSignals {
       },
     },submit);
   }
-  private async reserve(peerId:string,scope:string,anchor:string,slot:WakeSlot,submit:(accepted:(turnId:string)=>void)=>Promise<void|false>):Promise<void>{
+  private async reserve(peerId:string,scope:string,target:string|WakeBudget,slot:WakeSlot,submit:(accepted:(turnId:string)=>void)=>Promise<void|false>,pickupAfter?:number):Promise<void>{
     if(this.active.has(peerId))return;
     const work:WakeSubmission={scope,completed:new Set()};
     this.active.set(peerId,work);
     try{
-      const previous=slot.read(),state=this.disposition(previous,scope,anchor);
+      const saved=slot.read(),anchor=typeof target==='string'?target:target.anchor;
+      const previous=typeof target==='string'||saved?.scope===scope&&saved.anchor===anchor?saved:target;
+      const state=this.disposition(previous,scope,anchor);
       if(state==='waiting'||state==='exhausted')return;
+
+      const after=pickupAfter??this.pickupFloor(peerId,saved?.scope===scope?saved:undefined);
       if(state==='exhaust'){
-        slot.save({...previous!,exhausted:true});this.store.event('wake.exhausted',{peerId,anchor,attempts:previous!.attempts});
+        slot.save({...previous!,...(after?{after}:{}),exhausted:true});this.store.event('wake.exhausted',{peerId,anchor,attempts:previous!.attempts});
         return;
       }
       const reservation:WakeReservation={scope,anchor,attempts:state==='retry'?previous!.attempts+1:1,at:this.now()};
+      if(after)reservation.after=after;
+      if(pickupAfter!==undefined)reservation.through=Math.max(state==='retry'?saved?.through??0:0,this.store.lastPendingOrder(peerId));
       slot.save(reservation);
       const pending=()=>{
         const value=slot.read();
@@ -137,7 +165,7 @@ export class CodexWakeSignals {
           slot.save({...value,turnId});
           if(work.completed.has(turnId))this.complete(peerId,scope,turnId);
         };
-        if(await submit(accepted)===false&&pending())slot.save(previous);
+        if(await submit(accepted)===false&&pending())slot.save(saved);
       }
       catch(error){
         const value=pending();if(!value)return;

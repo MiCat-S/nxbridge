@@ -1,5 +1,5 @@
 import {embeddedSource} from "../shared/embedded-source.js";
-import { assertSqliteTransaction, requireSqliteTransaction, rollbackSqlite, statement } from './sql-statements.js';
+import { assertSqliteTransaction, observedRows, requireSqliteTransaction, rollbackSqlite, statement, withSqliteObservation } from './sql-statements.js';
 import {messageFactColumns as factColumns,expectedReplyRows,deliveryIssueRows} from '../broker/delivery/delivery-facts.js';
 import {RoomFormationPlans} from './room-formation-plans.js';
 import type { DatabaseSync } from 'node:sqlite';
@@ -185,6 +185,8 @@ export class Store {
     return peer?{enabled:true,...peer}:undefined;
   }
   private readQuestions(rows:Row[]):PartnerQuestion[]{return rows.flatMap(row=>{const q=this.decode<PartnerQuestion>('question',String(row.id),String(row.data));return q?[q]:[];});}
+
+  withObservation<T>(fn:()=>T):T{return withSqliteObservation(this.db,fn);}
   transaction<T>(fn: () => T): T {
     const nested=this.committedEffects!==undefined;
     if(nested)assertSqliteTransaction(this.db);
@@ -193,7 +195,7 @@ export class Store {
     if(!nested)requireSqliteTransaction(this.db,true);
     const effects=this.committedEffects??=([]),start=effects.length;
     let value:T;
-    try { value=fn();assertSqliteTransaction(this.db);this.db.exec(savepoint?'RELEASE '+savepoint:'COMMIT'); }
+    try { value=this.withObservation(fn);assertSqliteTransaction(this.db);this.db.exec(savepoint?'RELEASE '+savepoint:'COMMIT'); }
     catch(error) { effects.length=start;rollbackSqlite(this.db,savepoint);throw error; }
     finally{if(!nested){this.committedEffects=undefined;requireSqliteTransaction(this.db,false);}}
     if(!nested)for(const effect of effects)this.runCommittedEffect(effect.stage,effect.run);
@@ -269,7 +271,12 @@ export class Store {
     if(matches(this.message(messageId).evidence))return true;
     return statement(this.db,"SELECT json_extract(data,'$.evidence') AS evidence FROM events WHERE type='message.state' AND CASE WHEN json_valid(data) THEN json_extract(data,'$.messageId')=? AND json_extract(data,'$.state')='contextObserved' END").all(messageId).some(row=>matches(row.evidence));
   }
-  rawSetting(key:string):string|undefined{return statement(this.db,'SELECT value FROM settings WHERE key=?').get(key)?.value as string|undefined;}
+  rawSetting(key:string):string|undefined{
+    const read=()=>statement(this.db,'SELECT value FROM settings WHERE key=?').get(key);
+
+    const external=!this.committedEffects&&/^(?:turnHealthDelivery|healthNoticeAdmission|pairChange|pairLoss|managedRecovery):/.test(key);
+    return (external?read():observedRows(this.db,'setting:'+key,read))?.value as string|undefined;
+  }
   preserveSetting(key:string,diagnosticKey:string):void{statement(this.db,'INSERT INTO settings(key,value,updated_at) SELECT ?,value,? FROM settings WHERE key=?').run(diagnosticKey,Date.now(),key);}
   unresolvedRestartRequests():{requestId:string;peerId?:string;sessionId?:string;expectedRuntime?:unknown}[]{
     return statement(this.db,"SELECT seq,data FROM events WHERE type='codex.restart.requested' AND CASE WHEN json_valid(data) THEN json_extract(data,'$.hooksRefresh')=1 END").all().flatMap(row=>{
@@ -326,7 +333,10 @@ export class Store {
   }
   checkpoint():void{this.db.exec(                          embeddedSource("sql", `PRAGMA wal_checkpoint(PASSIVE)`));}
   peers(): Peer[] { return statement(this.db,'SELECT * FROM peers ORDER BY rowid').all().flatMap(row=>{const peer=this.readPeer(row);return peer?[peer]:[];}); }
-  getPeer(id:string):Peer|undefined{const row=statement(this.db,'SELECT * FROM peers WHERE id=?').get(id);return row?this.readPeer(row):undefined;}
+  getPeer(id:string):Peer|undefined{
+    const row=observedRows(this.db,'peer:'+id,()=>statement(this.db,'SELECT id,data FROM peers WHERE id=?').get(id));
+    return row?this.readPeer(row):undefined;
+  }
   hasPeer(id:string):boolean{return !!statement(this.db,'SELECT 1 FROM peers WHERE id=?').get(id);}
   peer(id: string): Peer { const peer=this.getPeer(id);if(!peer)throw new BridgeError('peer_missing','会话不存在。');return peer; }
   peersForSession(host:Host,sessionId:string):Peer[]{
@@ -581,7 +591,8 @@ export class Store {
   activeEndpoints(peerId?:string):Endpoint[]{
     const sql='SELECT * FROM endpoints WHERE '+endpointMayBeActive;
 
-    const rows=peerId?statement(this.db,sql+' AND peer_id=? ORDER BY epoch').all(peerId):statement(this.db,sql+' ORDER BY +rowid').all();
+    const rows=observedRows(this.db,peerId?'activeEndpoints:'+peerId:'activeEndpoints',()=>peerId?
+      statement(this.db,sql+' AND peer_id=? ORDER BY epoch').all(peerId):statement(this.db,sql+' ORDER BY +rowid').all());
     return this.readEndpoints(rows).filter(endpoint=>endpoint.active);
   }
   endpoint(peerId: string): Endpoint | undefined {
@@ -1019,7 +1030,15 @@ export class Store {
   pending(peerId?: string): Message[] {return statement(this.db,'SELECT '+joinedMessageFields+this.pendingPairSource+(peerId?' AND m.recipient=?':'')+' ORDER BY m.rowid').all(...(peerId?[peerId]:[])).map(messageFrom);}
   pendingFacts(peerId?:string):PendingMessageFacts[]{return statement(this.db,'SELECT m.id,m.pair_id,m.recipient,m.attempts'+this.pendingPairSource+(peerId?' AND m.recipient=?':'')+' ORDER BY m.rowid').all(...(peerId?[peerId]:[])).map(row=>({id:row.id as string,pairId:row.pair_id as string,to:row.recipient as string,attempts:row.attempts as number}));}
   pendingRecipients():string[]{return statement(this.db,'SELECT DISTINCT m.recipient'+this.pendingPairSource).all().map(row=>row.recipient as string);}
-  firstPendingId(peerId:string):string|undefined{return statement(this.db,'SELECT m.id'+this.pendingPairSource+' AND m.recipient=? ORDER BY m.rowid LIMIT 1').get(peerId)?.id as string|undefined;}
+  firstPendingId(peerId:string,after=0):string|undefined{return statement(this.db,'SELECT m.id'+this.pendingPairSource+' AND m.recipient=? AND m.rowid>? ORDER BY m.rowid LIMIT 1').get(peerId,after)?.id as string|undefined;}
+  hasPendingInRange(peerId:string,after:number,through:number):boolean{
+    return !!statement(this.db,'SELECT 1'+this.pendingPairSource+' AND m.recipient=? AND m.rowid>? AND m.rowid<=? LIMIT 1').get(peerId,after,through);
+  }
+  lastPendingOrder(peerId:string,at?:number):number{
+    const sql='SELECT max(m.rowid) AS last'+this.pendingPairSource+' AND m.recipient=?';
+    const row=at===undefined?statement(this.db,sql).get(peerId):statement(this.db,sql+' AND m.created_at<=?').get(peerId,at);
+    return Number(row?.last??0);
+  }
 
   pendingMessage(facts:PendingMessageFacts):Message|undefined{const row=statement(this.db,'SELECT '+joinedMessageFields+this.pendingPairSource+' AND m.id=? AND m.pair_id=? AND m.recipient=? AND m.attempts=?').get(facts.id,facts.pairId,facts.to,facts.attempts);return row?messageFrom(row):undefined;}
   inboundApprovals():{message:Message;approval:NativeApproval}[]{

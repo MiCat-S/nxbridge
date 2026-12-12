@@ -8,9 +8,9 @@
 |---|---|
 | `src/` 根目录 | 只放固定入口：`cli.ts`、`hook-entry.ts`、`mcp-entry.ts`、`mod-entry.ts`、`question-control.ts`，以及全局共用的 `types.ts`、`version.ts` 等少数文件。入口名和发布文件名保持不变，插件按这些名字加载 |
 | `src/app/` | 命令行分派与帮助；`commands/` 按命令放实现，运行哪条命令才加载哪条 |
-| `src/broker/` | 协调器 `coordinator.ts` 及其服务，各服务管理自己的状态：`requests/`（RPC 请求契约）、`pairing/`（配对、选择、解除与恢复配对）、`profiles/`（搭档模型与推理强度）、`lifecycle/`（后台准备、恢复编排与回收）、`recovery/`（恢复、接手、会话托管与历史）、`delivery/`（消息投递、引用与协作提醒）、`health/`（轮次、资源与运行状态检查及提醒） |
-| `src/hosts/` | 后台启动与宿主程序识别；`claude/`、`codex/` 放各自的协议、会话、身份和适配器 |
-| `src/integration/` | 模型和宿主接入：`mcp/`（MCP 工具与问答）、`mod/`（Claude Mod 通道）、`hooks/`（hook 处理），`instructions.ts` 是 Codex 端的协作规则 |
+| `src/broker/` | 协调器 `coordinator.ts` 及其服务，各服务管理自己的状态：`requests/`（RPC 请求契约）、`rooms/`（房间、成员与组房间）、`pairing/`（两方配对、选择、解除与恢复配对）、`profiles/`（后台成员模型与推理强度）、`lifecycle/`（后台准备、恢复编排与回收）、`recovery/`（恢复、接手、会话托管与历史）、`delivery/`（消息投递、引用与协作提醒）、`health/`（轮次、资源与运行状态检查及提醒） |
+| `src/hosts/` | 后台启动与宿主程序识别；`claude/`、`codex/`、`agy/` 放三种宿主的协议、会话、身份和适配器 |
+| `src/integration/` | 模型和宿主接入：`member-rules.ts`（三端成员共用的协作规则源）、`mcp/`（Codex、Gemini 与 Claude 备用 MCP 工具与问答）、`mod/`（Claude Mod 通道）、`hooks/`（hook 处理）、`instructions.ts`（各端宿主提示） |
 | `src/install/` | 安装、更新、卸载、兼容检查与私有运行目录 |
 | `src/config/` | 配置文件的读取、校验、重载和宿主内修改 |
 | `src/ipc/` | 本机通信：socket、RPC、唤醒 |
@@ -18,9 +18,9 @@
 | `src/storage/` | 账本、事务、日志与数据保留 |
 | `src/shared/` | 多处共用、不依赖具体功能的小工具 |
 | `src/tests/`、`src/native-tests/` | 普通测试与使用实际官方 CLI 的原生测试；共用夹具在 `src/tests/support/` |
-| `plugins/claude/`、`plugins/codex/` | 两端插件源文件。Claude 的协作规则在 `plugins/claude/hooks/register.js`，并同步到 `skills/partner/SKILL.md` |
+| `plugins/claude/`、`plugins/codex/` | Claude、Codex 插件源文件（Gemini 成员由 `src/hosts/agy/` 经 ACP 驱动，按次生成临时 hook 目录，暂无独立插件）。三端成员的协作规则统一维护在 `src/integration/member-rules.ts`；模型特点与命令速查经 `skills/partner/` 交付 |
 | `tools/` | 构建、打包、版本同步、依赖方向检查、测试运行与诊断脚本 |
-| `docs/` | 使用说明、行为说明、本开发说明和模型特点（供 AI 读取） |
+| `docs/` | 使用说明、行为说明、本开发说明、命令速查（`cli-ops.md`）和模型特点（`collaboration.md`，供 AI 读取） |
 | `publish/` | 构建生成的发行版，不进仓库；由 GitHub Actions 构建，打版本标签时附到 Releases |
 | `.github/` | GitHub Actions：推送时构建一次并测试；打版本标签时发布已通过 macOS 和 Linux 检查的发布包；每周两次检查新旧版本官方 CLI 的兼容性 |
 
@@ -71,9 +71,12 @@ Codex 插件包里的文件一旦有字节变化，用户就要在 Codex 里用 
 
 ### 环境要求
 
-需要 Node.js 24 LTS 和两家官方 CLI。
+需要 **Node.js 24 或更新的版本**（需内置 `node:sqlite`），以及已安装的官方 CLI：
 
-已测试的版本是 Codex 0.164.0、0.166.0 和 Claude Code 2.1.308、2.1.316、2.1.317、2.1.332、2.1.337（版本号带 -dev 的构建按未测试处理）。Codex 这两个版本在提权 Windows 上用实际官方程序完成了协议测试；成员规则的原生送达在 Windows 上用 Claude Code 2.1.337、在 WSL 上用 2.1.332 验证过，2.1.308、2.1.316、2.1.317 只测过通信；Codex 0.166 的共用后台服务（daemon）模式在 WSL ext4 上用实际 daemon 验收。Codex 各版本的兼容情况见 [behavior.md](behavior.md) 的“Codex 版本兼容”。
+- **Claude Code** 和 **Codex CLI**（安装阶段预检并安装插件）；
+- **Antigravity CLI（`agy`）**（可选；本机装好 `agy`、配置里未关闭时，组房间自动包含 Gemini 成员；未登录时它停在需要登录的状态，登录后自动继续）。
+
+已测试的版本是 Codex 0.164.0、0.166.0 和 Claude Code 2.1.308、2.1.316、2.1.317、2.1.332、2.1.337（版本号带 `-dev` 的构建按未测试处理）。Codex 这两个版本在提权 Windows 上用实际官方程序完成了协议测试；成员规则的原生送达在 Windows 上用 Claude Code 2.1.337、在 WSL 上用 2.1.332 验证过，2.1.308、2.1.316、2.1.317 只测过通信；Codex 0.166 的共用后台服务（daemon）模式在 WSL ext4 上用实际 daemon 验收。Antigravity CLI（`agy`）有使用实际 `agy` 程序的原生测试，覆盖 ACP 握手、会话创建与恢复、消息往返、`/compact` 和轮中 hook 回执；未登录或模型服务不可用时相应用例跳过。Codex 各版本的兼容情况见 [behavior.md](behavior.md) 的“Codex 版本兼容”。
 
 ### 构建与安装
 
@@ -84,27 +87,27 @@ node publish/nxbridge.mjs setup
 nxbridge codex
 ```
 
-`npm run build:publish` 生成 `publish/`：它是压缩打包后的完整发行版，依赖都已打包在内，不需要 `node_modules`。拿到 `publish/` 的机器只要有 Node.js 24～26，就能直接 `node publish/nxbridge.mjs setup` 安装。
+`npm run build:publish` 生成 `publish/`：它是压缩打包后的完整发行版，依赖都已打包在内，不需要 `node_modules`。拿到 `publish/` 的机器只要有 Node.js 24 或更新的版本，就能直接 `node publish/nxbridge.mjs setup` 安装。
 
 ### `setup` 做什么、不做什么
 
-`setup` 在 nxbridge 私有目录准备两端插件，通过两家官方插件命令安装，并通过 Codex 官方配置接口合并限定在 `claude` 命名空间的工具设置。
+`setup` 在 nxbridge 私有目录准备 Claude、Codex 插件，通过各自的官方插件命令安装，并通过 Codex 官方配置接口合并限定在 `claude` 命名空间（沿用历史名称，可发给房间里任何成员）的工具设置。Gemini 不需要安装插件，由协调器按需在后台经 ACP 启动 `agy`。
 
 - 它不会修改模型、审批、沙箱或 hooks 信任，也不安装系统服务或修改 shell profile。
 - 已有同名 MCP 配置会明确报冲突，不会被覆盖。
 
 **安装前检查**
 
-- 检查 Node.js 版本和 `node:sqlite`、两家 CLI 的版本与能力，以及已有的同名市场、命名空间配置和 `nxbridge` 命令有没有冲突。
+- 检查 Node.js 版本和 `node:sqlite`、Claude Code 和 Codex CLI 的版本与能力，以及已有的同名市场、命名空间配置和 `nxbridge` 命令有没有冲突。
 - 任何一项不通过就不写入，并说明原因。
-- Codex 最低要求 0.164.0；无法核验版本或版本过旧时，在安装和更新前拒绝并提示升级。Claude 仍按必需能力预检判断。
-- 调用两家 CLI 的检查命令按程序逐个执行，失败时一定给出退出码和输出片段。
+- Codex 最低要求 0.164.0：认出版本号低于它时，在安装和更新前拒绝并提示升级；`--version` 输出无法识别（例如自定义包装命令）时，以必需能力预检结果为准。Claude 按必需能力预检判断。
+- 调用各 CLI 的检查命令按程序逐个执行，失败时一定给出退出码和输出片段。
 
 **命令行参数**
 
 - `setup` / `update` 的 `--help` 只显示帮助；未知参数、缺值和非法位置参数在预检之前报错，不产生任何副作用。
 - 只想看会做什么、不实际改动时，加 `--dry-run`，它和正式安装做完全相同的检查；`--dry-run` 会清理本次预检新建的空归属目录。
-- 只生成插件文件、不碰两家 CLI 配置时，用 `--prepare-only`。
+- 只生成插件文件、不碰宿主 CLI 配置时，用 `--prepare-only`。
 
 ```sh
 nxbridge setup --dry-run
@@ -122,7 +125,7 @@ nxbridge setup --prepare-only
 
 `setup` 可以重复执行：已安装时它就是更新和修复，`update` 是同一命令的别名。每次执行会：
 
-- 重新生成插件文件，同步两端已安装的插件。Claude 走官方更新命令；Codex 没有官方更新命令，改为同步 nxbridge 自有的插件缓存，启用状态和 hooks 信任保持不变。
+- 重新生成插件文件，同步 Claude、Codex 已安装的插件。Claude 走官方更新命令；Codex 没有官方更新命令，改为同步 nxbridge 自有的插件缓存，启用状态和 hooks 信任保持不变。
 - 平滑重启 broker，现有会话和 App Server 不受影响。
 - 最后用中文列出已打开窗口还需要的操作。
 
@@ -153,18 +156,19 @@ nxbridge setup --prepare-only
 
 ### 安装或更新后的重新加载
 
-安装后，Claude 原窗口用 `/reload-plugins` 加载；Codex 新会话或冷恢复使用新工具。
+安装后，Claude 原窗口用 `/reload-plugins` 加载；Codex 新会话或冷恢复使用新工具；Gemini 由协调器下次启动时直接使用新运行时。
 
 更新后，已打开的窗口要重新加载才会用上新版本：
 
-- Claude 窗口执行 `/reload-plugins`；如果在用 codex MCP 备用入口，再到 `/mcp` 里重新连接。
-- nxbridge 后台的 Codex 等它空闲后，在 Codex 之外的终端执行 `nxbridge restart codex`。
-- 你自己开的 Codex 窗口，按该命令给出的步骤退出后用原 ID 恢复。
+- **Claude：** 窗口执行 `/reload-plugins`；如果在用 `codex` MCP 备用入口，再到 `/mcp` 里重新连接。
+- **Codex：** 信任 hooks 后，nxbridge 后台的 Codex 会在空闲时自动按原会话重启（Windows 上独立后台还没启动时，先在普通 PowerShell 运行一次 `nxbridge bootstrap`），或在 Codex 之外的终端执行 `nxbridge restart codex`；你自己开的 Codex 窗口，按提示退出后用原会话 ID 恢复。
+- **Gemini：** 后台 Gemini（`agy`）由协调器直接持有；更新交接时会等待当前轮次完成后关闭旧进程，之后由新协调器在下次唤醒时按原会话恢复并直接使用新版本运行文件，无需手动重新加载。
 
 前提条件：
 
-- Claude 的登录和项目目录信任须已在原生界面完成，否则后台会话可能等待人处理，或不会加载 Mod。
-- embedded 模式的 hooks 必须在 Codex 原生 `/hooks` 中获得信任，nxbridge 不代写信任记录。
+- Claude 和 Codex 的登录和项目目录信任须已在原生界面完成，否则后台会话可能等待人处理，或不会加载 Mod。
+- Codex hooks 必须在 Codex 原生 `/hooks` 中获得信任，nxbridge 不代写信任记录。
+- 使用 Gemini 时，须完成 `agy` 登录（运行 `agy acp --login`，或按 agy 说明配好 API key / Google Cloud 凭据）。
 
 ## 验证
 
@@ -177,14 +181,14 @@ npm run check
 
 | 脚本（`npm test` / `npm run …`） | 覆盖范围 |
 |---|---|
-| `npm test` | 普通测试：核心配对、队列、幂等、暂停、断连、持久恢复、Mod 契约、资源归属和 shell 包装的参数转发、编码保留与撤销 |
-| `test:native` | 在独立临时配置下使用实际安装的官方 CLI 与本机模拟模型接口，验证安装、配置保留、App Server、MCP、Claude 后台 Mod 和消息往返 |
+| `npm test` | 普通测试：房间、配对、队列、幂等、暂停、断连、持久恢复、Mod / ACP 契约、资源归属和 shell 包装的参数转发、编码保留与撤销 |
+| `test:native` | 在独立临时配置下使用实际安装的官方 CLI：Claude、Codex 配合本机模拟模型接口验证安装、配置保留、App Server、MCP、Claude 后台 Mod 和消息往返；`agy` 在有登录或 API key 时验证 ACP 会话、消息往返、`/compact` 和轮中 hook 回执，否则跳过 |
 | `test:native:target` | 临时下载官方 Codex 0.166.0 二进制，验证后清理，不升级用户安装 |
 | `check` | 版本号和修订号是否同步、模块之间的依赖方向（见“实现约定”）和类型检查 |
 
 - shell 用例在对应 shell 可用时执行；Windows 上验证 PowerShell，Bash / Zsh 明确跳过。
 - Claude 原生后台集成用例在 Windows 运行；托管子进程用例在 Linux 运行，其他系统明确跳过。
-- 测试不调用真实模型、不修改用户真实 CLI 配置，并清理自己的配置和进程。
+- 测试不修改用户真实 CLI 配置，并在结束后清理自己的配置和进程；Claude、Codex 的原生测试使用本机模拟模型接口，`agy` 原生测试在有登录或 API key 时会发出少量真实请求，否则跳过。
 - GitHub Actions 每次推送只构建一次，之后的测试都用这份构建结果：
   - macOS 上运行普通测试，并安装官方 Codex 和 Claude Code CLI，配合本机模拟模型运行原生测试。这部分决定能否发版。
   - 其余移植到 macOS 的原生测试（Claude 后台、共用后台等）也会运行，结果仅供参考，不阻止发版。

@@ -36,7 +36,7 @@ import {declareOwnedNative,retireDeadOwnedProcess,ownedProcesses,ownedRecordStat
 import {ownedProcessState,type OwnedIdentity} from '../../process/process-stop.js';
 import {currentCreationBoot,type CreationBoot} from '../../process/creation-boot.js';
 import { managedMarker } from '../../install/installation.js';
-import { managedRuntimes, runtimeFor, saveManagedRuntime, writeExistingRuntime, removeManagedRuntime, managedRuntimeState, managedRuntimeNativeState, managedRuntimeToken,createRuntimeToken,localCodexEndpoint,assertManagedRuntimeEndpoint,preparedLaunchEnvironment,managedSessionLaunchAffinity,provedManagedSessionLaunch,reconcileManagedRuntimeConflicts,pendingManagedRuntimeEvidence,type ManagedRuntime, type RuntimeRecord } from '../managed-runtimes.js';
+import { managedRuntimes, runtimeFor, endpointRuntime, saveManagedRuntime, writeExistingRuntime, removeManagedRuntime, managedRuntimeState, managedRuntimeNativeState, managedRuntimeToken,createRuntimeToken,localCodexEndpoint,assertManagedRuntimeEndpoint,preparedLaunchEnvironment,managedSessionLaunchAffinity,provedManagedSessionLaunch,reconcileManagedRuntimeConflicts,pendingManagedRuntimeEvidence,type ManagedRuntime, type RuntimeRecord } from '../managed-runtimes.js';
 import { launchIndependentWindows } from '../../process/windows/windows-background.js';
 import { requireDedicatedCodex, verifyCodexNativeGeneration, verifyDedicatedCodex, verifyDedicatedCodexArguments, requireRestoreBootstrap, restoreBootstrapKey, CODEX_RESTORE_BOOTSTRAP } from './codex-isolation.js';
 import {hookTrustFromList} from './codex-hook-trust.js';
@@ -1210,8 +1210,8 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
   }
   private async completionNative(endpoint:Endpoint):Promise<void>{
     const address=endpoint.address,{pid,procStart}=endpoint.native??endpoint;
-    const runtime=runtimeFor(this.home,{endpoint:address})?.value;
-    if(!pid||!procStart||!localCodexEndpoint(this.home,address)||endpoint.runtimeId&&runtime?.id!==endpoint.runtimeId
+    const {runtime,local}=endpointRuntime(this.home,address);
+    if(!pid||!procStart||!local||endpoint.runtimeId&&runtime?.id!==endpoint.runtimeId
       ||runtime&&(runtime.state!=='ready'||runtime.pid!==pid||runtime.procStart!==procStart))throw new DeliveryError('wake_route_unverified','父会话的原生后台代次无法核验。');
     const native=await verifyCodexNativeGeneration(runtime??{pid,procStart},this.home);
     await verifyDedicatedCodex(address,native);
@@ -1277,8 +1277,8 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       return history.receipts;
     };
     if(peer.owner==='nxbridge'&&!this.hasSubscription(peer,endpoint)){
-      const runtime=runtimeFor(this.home,{endpoint:endpoint.address})?.value;
-      if(!localCodexEndpoint(this.home,endpoint.address)||runtime?.kind!=='owned'||runtime.peerId!==peer.id)return [];
+      const {runtime,local}=endpointRuntime(this.home,endpoint.address);
+      if(!local||runtime?.kind!=='owned'||runtime.peerId!==peer.id)return [];
       const file=endpoint.nativeSession?.transcriptPath??sessionFile(runtime.configHome??endpoint.configHome??'',peer.sessionId!);
       return readLocalHistory(file);
     }

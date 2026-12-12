@@ -8,7 +8,7 @@ import {syncBuiltinESMExports} from 'node:module';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import net from 'node:net';
-import { managedRuntimes, managedRuntimeState, managedRuntimeNativeState, reconcileManagedRuntimeConflicts, removeManagedRuntime, runtimeFile, runtimeFor, saveManagedRuntime, createRuntimeToken,managedRuntimeToken,managedRemoteAuthentication,localCodexEndpoint,type ManagedRuntime } from '../hosts/managed-runtimes.js';
+import { managedRuntimes, managedRuntimeState, managedRuntimeNativeState, reconcileManagedRuntimeConflicts, removeManagedRuntime, runtimeFile, runtimeFor, saveManagedRuntime, createRuntimeToken,managedRuntimeToken,managedRemoteAuthentication,localCodexEndpoint,probeRuntimeIdentity,type ManagedRuntime } from '../hosts/managed-runtimes.js';
 import {atomicJson} from '../shared/files.js';
 import {ensureHome} from '../ipc/home.js';
 import {delay} from '../shared/time.js';
@@ -213,6 +213,26 @@ test('运行时缓存只重读变化的记录，调用方修改嵌套字段不�
   atomicJson(legacy,{endpoint:a.endpoint,pid:a.pid,procStart:'new',nativeExited:true});
   assert.equal(runtimeFor(home,{endpoint:a.endpoint})?.value.state,'failed');
   assert.deepEqual([file,other,legacy].map(count),[2,1,2]);
+});
+
+test('并发健康初筛只枚举一次，歧义限于该端点，下次初筛和历史补证独立核验',async t=>{
+  const home=temporary(t),store=new Store(':memory:'),adapter=new CodexAdapter(DEFAULT_CONFIG,home);
+  t.after(()=>store.close());t.after(()=>adapter.close());
+  const peer={...store.register(registration('codex','screen')),owner:'nxbridge' as const};
+  const a=record(home,peer.id,{state:'ready',endpoint:'ws://127.0.0.1:12345',authenticatedLoopback:true,pid:123,procStart:'old'}),b=record(home,'other');
+  saveManagedRuntime(home,a);saveManagedRuntime(home,b);saveManagedRuntime(home,{...b,id:randomUUID()});
+  const reads=t.mock.method(fs,'readdirSync');syncBuiltinESMExports();t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
+  const scans=()=>reads.mock.calls.filter(call=>call.arguments[0]===path.dirname(runtimeFile(home,a.id))).length;
+  const [identity]=await Promise.all([probeRuntimeIdentity(home,a.endpoint),assert.rejects(probeRuntimeIdentity(home,b.endpoint),{code:'runtime_ambiguous'})]);
+  assert.equal(identity?.procStart,'old');assert.equal(scans(),1);
+  atomicJson(runtimeFile(home,a.id),{...a,procStart:'new'});
+  assert.equal((await probeRuntimeIdentity(home,a.endpoint))?.procStart,'new');assert.equal(scans(),2);
+  const endpoint={...store.endpoint(peer.id)!,address:a.endpoint,nativeSession:{transcriptPath:path.join(home,'history.jsonl')}};
+  let histories=0;adapter.on('historyCompatibility',()=>histories++);
+  await adapter.reconcile(peer,endpoint);assert.equal(histories,1);assert.equal(scans(),3);
+  saveManagedRuntime(home,{...a,id:randomUUID(),peerId:'another'});
+  await assert.rejects(adapter.reconcile(peer,endpoint),{code:'runtime_ambiguous'});
+  assert.equal(histories,1);
 });
 
 test('运行时缓存读取期间若被替换，不能把旧内容交给新代次或绕过归属核验',t=>{

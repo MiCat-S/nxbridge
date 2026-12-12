@@ -1017,8 +1017,13 @@ export class Broker {
   private wakeScope(peer:Peer,endpoint:Endpoint,pair:Pair):string{
     return codexWakeScope(peer,endpoint,pair);
   }
-  private subagentWakeAnchor(peer:Peer,endpoint:Endpoint,pair:Pair):string|undefined{
-    return this.codexDirect.continuationUncertain(peer,endpoint,pair.id)?undefined:this.subagentCompletions.batch(peer);
+  private subagentWakeAnchor(peer:Peer,endpoint:Endpoint,pair:Pair){
+    const batch=this.subagentCompletions.pairBatch(peer);
+    if(!batch||this.codexDirect.continuationUncertain(peer,endpoint,pair.id))return;
+
+    const wake=this.codexWake.status(peer.id);
+    if(wake?.scope===this.wakeScope(peer,endpoint,pair)&&this.codexWake.pickupPending(peer.id,wake))return;
+    return batch;
   }
 
   private claudeDeliveryAllowed(peer:Peer,endpoint:Endpoint):boolean{
@@ -1037,17 +1042,18 @@ export class Broker {
     if(!endpoint?.active||!this.incidents.canAttempt(peer,endpoint))return;
     if(peer.host==='codex'){
       if(!this.codexWakeAllowed(peer,endpoint,pair.id)||this.codexWakeWork.has(id)||this.subagentCompletions.blocked(peer,'delivery'))return;
-      const scope=this.wakeScope(peer,endpoint,pair),anchor=queuedAnchor===undefined?this.store.firstPendingId(id):queuedAnchor;
+      const scope=this.wakeScope(peer,endpoint,pair),hasMail=()=>queuedAnchor===undefined?!!this.store.firstPendingId(id):!!queuedAnchor;
       if(endpoint.mode==='embedded'&&!endpoint.daemon){
         if(this.config.compatibilityWake!=='notify'||!(endpoint.configHome??this.config.codexHome)||!this.wakeSignals.ready(id,scope))return;
-        if(!anchor&&!this.subagentCompletions.pending(peer))return;
+        if(!hasMail()&&!this.subagentCompletions.pending(peer))return;
       }else{
         if(endpoint.daemon&&!this.daemons.wakeMayAdvance(peer,endpoint))return;
         const batch=this.subagentWakeAnchor(peer,endpoint,pair);
         if(batch){if(!this.codexWake.ready(id,scope,batch))return;}
         else if(localCodexEndpoint(this.home,endpoint.address)){
-          if(!this.codexDirect.ready(peer,endpoint,pair.id,!!anchor))return;
-        }else if(!anchor||!this.codexWake.ready(id,scope,anchor))return;
+          const mail=hasMail();
+          if(!mail&&!this.codexDirect.pending(id)||!this.codexDirect.ready(peer,endpoint,pair.id,mail))return;
+        }else if(queuedAnchor===null||!this.codexWake.pairPickup(id,scope,queuedAnchor))return;
       }
     }else{
       if(this.producersPaused||!this.enabled(pair.claude)||!this.enabled(pair.codex)||['offline','paused','needsHuman'].includes(peer.state)
@@ -3511,7 +3517,8 @@ export class Broker {
     void this.runtimeHealth.trackHealth(this.pumpStage(stage,work));
   }
   private async pumpStage(stage:string,work:()=>unknown|Promise<unknown>):Promise<boolean>{
-    const result=await this.store.faults.run(stage,work);
+
+    const result=await this.store.faults.run(stage,()=>this.store.withObservation(work));
 
     if(this.startupActive||this.handoffInProgress())await yieldToIo();
     return result;
@@ -3569,9 +3576,9 @@ export class Broker {
       if(this.startupActive||this.handoffInProgress()){
 
         for(const pair of noticePairs)await this.pumpStage('notice_conditions:'+pair.id,()=>refreshPairNotices(pair));
-      }else this.runtimeHealth.withModelLogs(()=>this.codexHooks.withConfigObservation(()=>{
+      }else this.store.withObservation(()=>this.runtimeHealth.withModelLogs(()=>this.codexHooks.withConfigObservation(()=>{
         for(const pair of noticePairs)this.store.faults.sync('notice_conditions:'+pair.id,()=>refreshPairNotices(pair));
-      }));
+      })));
       for(const peer of this.store.peers())if(['root','fork'].includes(peer.kind)&&!this.store.cooperationFor(peer.id))await this.pumpStage('cooperation_unpaired:'+peer.id,()=>this.communicationTips.cooperation.observe(peer));
       await this.pumpStage('delivery_health',()=>this.runtimeHealth.checkDeliveryHealth());
       if(this.producersPaused)return;
@@ -3852,7 +3859,8 @@ export class Broker {
     await this.observeCodexWake(peer);
   }
   private refreshSubagentHold(peer:Peer):void{
-    const view=this.subagentCompletions.status(peer),pair=this.store.pairFor(peer.id),endpoint=view?this.store.endpoint(peer.id):undefined,retry=this.codexWake.status(peer.id);
+    const pair=this.store.pairFor(peer.id),retry=this.codexWake.status(peer.id);
+    const view=pair?this.subagentCompletions.refreshPairWake(peer,retry):undefined,endpoint=view?this.store.endpoint(peer.id):undefined;
     const observation=view?this.subagentCompletions.observation(peer):{state:'unknown' as const},health=view?this.runtimeHealth.peerHealth(peer):undefined;
     const unavailable=!endpoint||['offline','unknown','starting'].includes(peer.state),waiting=!!endpoint&&this.waitingOwnedCodexSubscription(peer,endpoint);
     const recentNative=observation.state!=='ended'&&peer.state==='busy'&&health&&!['ready','failed','needsHuman'].includes(health.state)
@@ -3873,7 +3881,8 @@ export class Broker {
       else if(endpoint.mode==='embedded'&&!endpoint.daemon&&this.config.compatibilityWake!=='notify')reason='此用户窗口未启用兼容唤醒';
       else if(view.wake?.state==='unknown')reason='上次唤醒结果不明，未重复提交';
       else if(view.wake&&Date.now()-view.wake.at>=30000)reason=view.wake.state==='queued'?'提醒已入队，尚未观察到主线程消费':'原生已接受提醒，尚未确认主线程继续';
-      else if(view.needsWake&&retry?.anchor===view.batchId&&(retry.exhausted||retry.error))reason=retry.exhausted?'唤醒次数已用完，自动尝试已停止':'唤醒通道未通过核验：'+retry.error;
+      else if(view.needsWake&&view.exhausted)reason='唤醒次数已用完，自动尝试已停止';
+      else if(view.needsWake&&retry?.anchor===view.batchId&&retry.error)reason='唤醒通道未通过核验：'+retry.error;
       else if(observation.state==='stale'||peer.state==='busy'&&observation.state!=='ended')reason=subagentObservationReason('stale');
 
       else if(peer.state==='busy'&&observation.state==='ended'&&Date.now()-(observation.closedAt??Date.now())>=CODEX_WAKE_RETRY_MS)reason=subagentObservationReason('ended');
@@ -3994,7 +4003,8 @@ export class Broker {
     return true;
   }
   private async signalSubagentWake(peer:Peer,endpoint:Endpoint,scope:string,allowed:()=>boolean,room=false):Promise<void>{
-    const batch=this.subagentCompletions.batch(peer);if(!batch||this.subagentCompletions.blocked(peer))return;
+    const batch=room?this.subagentCompletions.batch(peer):this.subagentCompletions.pairBatch(peer);
+    if(!batch||this.subagentCompletions.blocked(peer))return;
     const guard=()=>allowed()&&this.subagentCompletions.pending(peer)&&!this.subagentCompletions.blocked(peer);
     await this.codexWake.signal(peer.id,scope,batch,async accepted=>{
       if(!guard())return false;
@@ -4019,7 +4029,7 @@ export class Broker {
 
         const safe=error instanceof DeliveryError&&!error.uncertain&&['attach_failed','disconnected','timeout','daemon_identity_changed','-32601','method_not_found','unsupported'].includes(error.code);
         if(!safe||!guard()||peer.owner==='nxbridge'&&!endpoint.daemon&&!this.adapters.codex.hasSubscription(peer,endpoint))throw error;
-        this.store.event('subagent.wake.fallback',{peerId:peer.id,batchId:batch,reason:error.code});
+        this.store.event('subagent.wake.fallback',{peerId:peer.id,batchId:typeof batch==='string'?batch:batch.anchor,reason:error.code});
         return queue(false);
       }
     });
@@ -4078,15 +4088,17 @@ export class Broker {
         await this.signalSubagentWake(peer,endpoint,this.wakeScope(peer,endpoint,pair),()=>this.codexWakeAllowed(peer,endpoint,pair.id));
       return;
     }
-    if(!this.store.pendingCount(peer.id)&&this.wakeNotices(pair,peer).some(n=>n.source==='background_completed')){
+    const scope=this.wakeScope(peer,endpoint,pair),pickup=this.codexWake.pairPickup(peer.id,scope);
+    if(!pickup&&this.store.pendingCount(peer.id))return;
+    if(!pickup&&this.wakeNotices(pair,peer).some(n=>n.source==='background_completed')){
       await this.signalCompletionNotice(peer,endpoint,pair,false);return;
     }
-    const anchor=this.store.firstPendingId(peer.id)??this.wakeNotices(pair,peer)[0]?.id;
+    const anchor=pickup?.anchor??this.wakeNotices(pair,peer)[0]?.id;
     if(!anchor){this.codexWake.clear(peer.id);return;}
-    const scope=this.wakeScope(peer,endpoint,pair);
+    const needed=()=>pickup?.after?!!this.store.firstPendingId(peer.id,pickup.after):this.store.pendingCount(peer.id)>0||this.wakeNotices(pair,peer).length>0;
     await this.codexWake.signal(peer.id,scope,anchor,async accepted=>{
-      if(!await this.submitCodexSignal(peer,'native_existing',()=>this.codexWakeAllowed(peer,endpoint,pair.id)&&(this.store.pendingCount(peer.id)>0||this.wakeNotices(pair,peer).length>0),authorize=>this.adapters.codex.wake(peer,endpoint,this.runtimeHealth.abortSignal,authorize,WAKE_NOTICE,accepted)))return false;
-    });
+      if(!await this.submitCodexSignal(peer,'native_existing',()=>this.codexWakeAllowed(peer,endpoint,pair.id)&&needed(),authorize=>this.adapters.codex.wake(peer,endpoint,this.runtimeHealth.abortSignal,authorize,WAKE_NOTICE,accepted)))return false;
+    },pickup?.after);
     const reservation=this.codexWake.status(peer.id);
     if(this.store.pendingCount(peer.id)||this.wakeNotices(pair,peer).length)this.pairAnomalies.integration(current,{pickup:reservation??null});
   }

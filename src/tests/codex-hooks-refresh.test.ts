@@ -120,6 +120,7 @@ test('子代理终端等待不占用投递，普通进度与元数据变化不�
 
 test('维护订阅失败按代次退避，达到上限后保留诊断并等待明确重启',async t=>{
   const f=harness(t),normalRestart=f.hooks.restart;let attempts=0;
+  const screens=t.mock.method(f.trust,'screenMaintenance');
   f.hooks.restart=async(_peer,_endpoint,onRequest)=>{
     attempts++;onRequest(randomUUID());f.progress();
     throw Object.assign(new BridgeError('native_prepare_failed','恢复订阅后的隔离预检失败'),{restartPhase:'before_stop',restartMaintenanceResumeSubmitted:true});
@@ -128,6 +129,7 @@ test('维护订阅失败按代次退避，达到上限后保留诊断并等待�
   for(const cooldown of [5000,10000]){
     const previous:number=attempts;
     f.advance(cooldown-1);f.progress();await f.sweep();assert.equal(attempts,previous,'恢复订阅自身的进度不能绕过退避');
+    assert.equal(screens.mock.callCount(),previous,'维护退避期间不重复探测信任目录');
     f.advance(1);f.progress();await f.sweep();assert.equal(attempts,previous+1);
   }
   const issue=f.controller.runtimeIssues([f.x.id])[0]!;
@@ -137,6 +139,7 @@ test('维护订阅失败按代次退避，达到上限后保留诊断并等待�
   saved.entries[0]![1].nativeWork={kind:'active',threadId:f.x.sessionId!};
   f.store.setSetting('codexHookRestarts',saved);
   f.reload();f.advance(60*60_000);f.progress();await f.sweep();assert.equal(attempts,3,'协调器重建或普通进度不能补充同代次额度');
+  assert.equal(screens.mock.callCount(),3,'同代次已耗尽维护额度，跳过自动维护初筛');
   assert.equal(f.controller.formationRuleHold(f.store.peer(f.x.id)).automatic,true,'保留原有的组队决策');
   assert.deepEqual(f.controller.formationRuleHold(f.store.peer(f.x.id),true,undefined,true),{code:'rules_refresh_unavailable'});
   f.store.updatePeer(f.x.id,{state:'paused',pauseReason:'restart_incomplete'});

@@ -248,15 +248,26 @@ for(const route of ['app-server','embedded','closed-embedded','broken-app-server
     f.store.saveEndpoint(embedded);
     if(route==='closed-embedded')f.store.deactivate(f.x.id,embedded.epoch);
   }
-  if(route==='broken-app-server')f.transport.reconcile=async()=>{throw new Error('模拟 App Server 已断开');};
+  let historyReads=0;
+  f.transport.reconcile=async()=>{
+    historyReads++;
+    if(route==='broken-app-server')throw new Error('模拟 App Server 已断开');
+    return[];
+  };
   const runtime=f.createRuntime();
   runtime.drain(true);
   runtime.reconcileCodexHooks(f.x);
   await settle(runtime);
   assert.ok(originals.every(original=>f.delivery(original.id).state==='unknown'));
+  assert.equal(historyReads,0,'重启后只靠未决锚点即可确认整批来自 Hook，无需普通工具历史');
+  if(route==='broken-app-server'){
+
+    f.store.rooms.transition(f.delivery(frame.token.anchor),'contextObserved');
+  }
   write(4);
   runtime.reconcileCodexHooks(f.x);
   await settle(runtime);
+  assert.equal(historyReads,route==='broken-app-server'?1:0);
   if(route==='old-hook'||route==='aborted-hook'){
     assert.ok(originals.every(original=>f.delivery(original.id).state==='unknown'));
     await runtime.verifyCodexHooks(f.x,file,()=>{});
@@ -565,6 +576,59 @@ test('同一 Codex 会话重接后按持久历史逐条结清迟到回执，未�
   assert.equal(f.delivery(second.id).state,'unknown');
   assert.equal(f.delivery(second.id).attempts,1);
   assert.equal(f.wires.length,0);
+});
+
+test('旧 Hook 与普通领取共存时只核对仍未决的原文和通知，错误令牌不会挡住迟到证明',async t=>{
+  const notice:RuntimeNotice={id:'room-notice',state:'pending',message:'一条通知'};
+  const pendingNotices=new Set<string>(),submitted:string[]=[];
+  const f=setup(t,{
+    notices:()=>[notice],prepareNotice:()=>{pendingNotices.add(notice.id);return notice;},
+    pendingNoticeReceipts:()=>pendingNotices,
+    noticeOutcome:(_peer,id,state)=>{if(state==='submitted'){pendingNotices.delete(id);submitted.push(id);}},
+  });
+  const hook=f.send(f.c,'old-hook');
+  assert.ok(f.runtime.codexHookOriginals(f.x,{turnId:'old-turn',toolUseId:'tool',carrier:'mcp'},2500,()=>true,true));
+  const first=f.send(f.c,'live'),second=f.send(f.y,'late');
+  const taken=f.runtime.received({host:'codex',sessionId:f.x.sessionId!,callId:'ordinary'},f.x);
+  assert.ok('room_receipt'in taken&&taken.room_receipt);
+  const token=taken.room_receipt,proof=(messageId:string)=>({messageId,roomReceipt:token,turnId:'new-turn',itemId:'output'});
+  const entered=deferred<void>(),gate=deferred<void>();
+  let reads=0;
+  f.transport.reconcile=async()=>{
+    reads++;entered.resolve();await gate.promise;
+    return[proof(first.id),{...proof(second.id),roomReceipt:{...token,id:randomUUID()}},proof(second.id),proof(second.id),
+      ...(reads>1?[proof(notice.id)]:[])];
+  };
+  const reading=f.runtime.reconcileCodex(f.x);
+  await entered.promise;
+  const live={sessionId:f.x.sessionId!,epoch:f.endpoint(f.x.id).epoch};
+  assert.ok(f.runtime.observed(f.x,proof(first.id),live));
+  const observed=t.mock.method(f.runtime,'observed');
+  gate.resolve();assert.ok(await reading);
+  assert.deepEqual(observed.mock.calls.map(call=>call.arguments[1].messageId),[second.id,second.id]);
+  assert.equal(f.delivery(second.id).state,'contextObserved');
+  assert.deepEqual(submitted,[]);
+  assert.ok(await f.runtime.reconcileCodex(f.x));
+  assert.deepEqual(submitted,[notice.id]);
+  assert.ok(await f.runtime.reconcileCodex(f.x));
+  assert.equal(reads,2,'通知结清后只剩 Hook，停止回扫普通历史');
+  assert.equal(f.delivery(hook.id).state,'unknown');assert.equal(f.delivery(hook.id).attempts,1);
+  assert.deepEqual(f.wires,[]);
+});
+
+test('直投可重复确认已结算的 Codex 回执，跳过写事务并保留当前原生任务来源',t=>{
+  const seen:(readonly string[]|undefined)[]=[];
+  const f=setup(t,{contextObserved:(_peer,_turn,ids)=>seen.push(ids)}),message=f.send(f.c,'once');
+  const taken=f.runtime.received({host:'codex',sessionId:f.x.sessionId!,callId:'once'},f.x);
+  assert.ok('room_receipt'in taken&&taken.room_receipt);
+  const receipt={messageId:message.id,roomReceipt:taken.room_receipt,turnId:'live',itemId:'output'};
+  const context={sessionId:f.x.sessionId!,epoch:f.endpoint(f.x.id).epoch,durable:true};
+  assert.ok(f.runtime.observed(f.x,receipt,context));
+  const transaction=t.mock.method(f.store,'transaction');
+  assert.ok(f.runtime.observed(f.x,receipt,context));
+  assert.equal(transaction.mock.callCount(),0);
+  assert.ok(f.runtime.observed(f.x,receipt,{...context,durable:false}));
+  assert.deepEqual(seen,[undefined,[message.id]]);
 });
 
 for(const draining of [false,true])test('暂挂路由的回执读取独立于派工，合并并发后仍继续下一片：'+draining,async t=>{

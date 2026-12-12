@@ -16,7 +16,10 @@ import {applyStatusVisibility,statusProblemModelText,StatusQuietClock,visibleSta
 type Copy=Pick<StatusProblem,'zh'|'en'>;
 export const STATUS_PROJECTION_TEXT={
   paused:(id:string):Copy=>({zh:roomPauseStatusText(id),en:`room paused; user runs nxbridge room resume --room ${id}`}),
-  disabled:(host:Peer['host'],id:string):Copy=>({zh:`nxbridge 已关闭：不唤醒、不收新消息，已存着的消息保留（重新打开：在独立终端运行 nxbridge on ${host} --member ${id}）。`,en:"nxbridge off for this member: not woken, new msgs refused, queued kept; only the user can re-enable (AI can't)"}),
+  disabled:(host:Peer['host'],id:string,inRoom:boolean):Copy=>({
+    zh:`nxbridge 已关闭：不唤醒${inRoom?'，发给它的消息先保留，重新开启后继续送达':'、不收新消息，关闭前收到的消息保留'}（重新开启：在独立终端运行 nxbridge on ${host} --member ${id}）。`,
+    en:`nxbridge off for this member: no wake, ${inRoom?'messages held until re-enabled':'new messages refused, existing queue kept'}; only the user can re-enable (AI can't)`,
+  }),
   delivery:(wait:DeliveryWait):Copy=>({zh:wait.message,en:`Codex delivery ${wait.state}${wait.reason?' ('+wait.reason+')':''}${wait.open_command?'; user can run '+wait.open_command:''}`}),
   claudeHuman:(open?:string):Copy=>open?
     {zh:`后台 Claude 在等你批准操作或回答问题：在独立终端运行 ${open} 转到前台处理。`,en:`background Claude awaits the user's approval/answer; user runs ${open}`}:
@@ -103,7 +106,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       }else add(user?'user':'auto',user?40:140,agy.status_text,id,handling?{since:agy.since,until:autoRetry?agy.nextAt:undefined,hasTimeText:autoRetry}:undefined);
     }
     if(member.enabled===false){
-      if(!ownsAgy||!agy.status_text)add('auto',170,STATUS_PROJECTION_TEXT.disabled(member.host,id),id);
+      if(!ownsAgy||!agy.status_text)add('auto',170,STATUS_PROJECTION_TEXT.disabled(member.host,id,!!room),id);
       continue;
     }
     const pause=hasAgyRow?undefined:providerPauseStatusText(member.provider_pause,{now,member:{host:member.host,id}});
