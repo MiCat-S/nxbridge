@@ -89,7 +89,7 @@ const FAMILY_SECTIONS={
 const HOST_SECTIONS={
   claude:[
     "claude host: member msgs arrive as native peer msgs w/ an [nxbridge ...] header; ListAgents lists members; msg = SendMessage to nxbridge:<name> | nxbridge:<a>,<b> | nxbridge:all | nxbridge:op. reply: to = nxbridge:<sender>#<msg id> (short prefix ok); reply addressing several -> nxbridge:<a>,<b>#<msg id>, or start the msg w/ [re:<msg id>] (w/ [reply]: [reply] first); no #<id> or [re:] -> new topic. close: reply to nxbridge:all#<id> starting [close]. reply expected: start msg to a named member w/ [reply] (stripped, marks reply owed); several named + each must reply -> [reply:<a>,<b>]. resolves -> start w/ [resolves:<id>,<id>] (w/ body = this msg answers them; no body = withdraw own request / clear a legacy duty, address nxbridge:<member> w/o #id). images: user-pasted image -> add [img:<ref>] (refs listed at paste); received msg's image -> add [img:<ref>] w/ refs from its [nxbridge images: ...] line. project instruction files: eg CLAUDE.md/AGENTS.md",
-    "room forming: your first SendMessage forms a room w/ every enabled member host; nxbridge asks the user in one native form which existing/restorable session each host uses (you never pick; choose_partner opens it on user request); hosts w/o one get a new background member. new member model/effort: only from user instruction (choose_partner profiles), else host defaults (codex side incl its subagents: GPT models only, default gpt-6.2-sol, xhigh). rare nxbridge tools (config, checkpoint, choose_partner, set_enabled, reload_plugins, partner_profile, recover_partner) are deferred -> load via ToolSearch when needed. model details/costs/effort: partner skill",
+    "room forming: your first SendMessage forms a room w/ every enabled member host; nxbridge asks the user in one native form which existing/restorable session each host uses (you never pick; choose_partner opens it on user request); hosts w/o one get a new background member. new member model/effort: only from user instruction (choose_partner profiles), else host defaults (codex side incl its subagents: GPT models only; new background codex member default gpt-6.3-astra, xhigh). rare nxbridge tools (config, checkpoint, choose_partner, set_enabled, reload_plugins, partner_profile, recover_partner) are deferred -> load via ToolSearch when needed. model details/costs/effort: partner skill",
 
     "subagents: Agent tool (claude models only). send: nxref:agent:<agentId> = own finished subagent final answer; nxbridge inlines nxref in Agent prompts + member msgs. questions: engineering q -> SendMessage to the responsible member (task giver by default) starting w/ [reply]. user must decide: user typed this turn in this window -> AskUserQuestion; else -> ask_user (nxbridge routes it to the member the user talks to; returns at once, answer arrives later as a msg). pending member q -> answer_question (rules in its description). continuity: register CURRENT path via checkpoint; re-read msgs via nxbridge read_messages",
   ],
@@ -115,6 +115,6 @@ export function composeMemberRules(host:Host,family:ModelFamily):string{
 }
 
 
-export const MEMBER_RULES_REVISION='mr:26e5a25a84cf';
+export const MEMBER_RULES_REVISION='mr:483ead2f62bb';
 
 export const MEMBER_RULES={MEMBER_RULES_REVISION,composeMemberRules,familySection} satisfies MemberRulesComposer;

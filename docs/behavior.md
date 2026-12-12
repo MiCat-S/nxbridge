@@ -552,7 +552,7 @@ nxbridge setup --clear-claude-command
 1. **这次创建时指定的值（模型自定义）：** AI 新建后台搭档（`select_partner` 的 `create`）时传入，服务档位用 `service_tier`。命令行没有单独的新建命令；后台 Codex 和 Linux / WSL 托管子进程的 Claude 可以新建后用 `nxbridge partner-profile` 修改，Windows 原生后台 Claude 不能中途修改，要在新建时指定或用下面的配置。
 2. **nxbridge 配置里写明的值：** `partners.<codex|claude>.model`、`partners.<codex|claude>.effort`、`partners.codex.service_tier`。
 3. **`partners.<codex|claude>.profile_source` 决定的默认值：**
-   - `recommended`（默认）：nxbridge 推荐的值，不受 Codex 的 `config.toml` 和 Claude 设置影响。后台 Codex 用 `gpt-6.2-sol`、推理强度 `xhigh`、标准服务档位；后台 Claude 用 `claude-opus-5-5`、推理强度 `xhigh`。`config.toml` 里设了其他服务档位时，也会明确按标准档启动。
+   - `recommended`（默认）：nxbridge 推荐的值，不受 Codex 的 `config.toml` 和 Claude 设置影响。后台 Codex 用 `gpt-6.3-astra`、推理强度 `xhigh`、标准服务档位；后台 Claude 用 `claude-opus-5-5`、推理强度 `xhigh`。`config.toml` 里设了其他服务档位时，也会明确按标准档启动。
    - `host`（遵循配置）：用宿主自己的设置（Codex 的 `config.toml`、Claude 的 settings）。这份设置和你自己的 Codex / Claude 共用，默认模型一变，之后新建的后台搭档也跟着变。
    - `frozen`：记下下一个新建搭档实际用上的值，以后新建的都沿用。记下的值存在 nxbridge 私有状态里；改回别的值会清除它。
 

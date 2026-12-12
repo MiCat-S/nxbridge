@@ -305,7 +305,7 @@ nxbridge 不会替你批准。
 
 | | 模型 | 推理强度 | 服务档位 |
 |---|---|---|---|
-| 后台 Codex | gpt-6.2-sol | xhigh | 标准 |
+| 后台 Codex | gpt-6.3-astra | xhigh | 标准 |
 | 后台 Claude | Opus 5.5 | xhigh | （Claude 没有这一项） |
 | 后台 Gemini | gemini-4-neon | high | （Gemini 没有这一项） |
 

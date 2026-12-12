@@ -25,7 +25,7 @@ test('新搭档缺省用推荐配置，旧 JSON 与新配置键保持兼容，�
     assert.equal(config.partnerProfiles?.[host]?.source,'recommended');
     for(const key of ['model','effort','profile_source'])assert.equal(configurationField(`partners.${host}.${key}`).safe,false);
   }
-  assert.deepEqual(profileDefaults(home,config,'codex'),{model:'gpt-6.2-sol',effort:'xhigh',serviceTier:'standard'});
+  assert.deepEqual(profileDefaults(home,config,'codex'),{model:'gpt-6.3-astra',effort:'xhigh',serviceTier:'standard'});
   assert.deepEqual(profileDefaults(home,config,'claude'),{model:'claude-opus-5-5',effort:'xhigh'});
   assert.deepEqual(profileDefaults(home,config,'agy'),{model:'gemini-4-neon',effort:'high'});
   assert.equal(configurationField('partners.codex.service_tier').safe,false);
@@ -45,7 +45,7 @@ test('显式默认值逐项覆盖冻结值，数值零不会被当作缺省，�
   assert.deepEqual(defaults({claude:{source:'frozen',model:'explicit-model',effort:0}}),{model:'explicit-model',effort:0});
   assert.deepEqual(defaults({claude:{source:'host',model:'host-model'}}),{model:'host-model'});
   assert.deepEqual(defaults({}),{model:'claude-opus-5-5',effort:'xhigh'});
-  assert.deepEqual(profileDefaults(home,config,'codex'),{model:'gpt-6.2-sol',effort:'xhigh',serviceTier:'standard'});
+  assert.deepEqual(profileDefaults(home,config,'codex'),{model:'gpt-6.3-astra',effort:'xhigh',serviceTier:'standard'});
 });
 
 test('Gemini 新后台默认 Neon High，显式选择和配置逐项优先，宿主或冻结来源保持原设置',t=>{
