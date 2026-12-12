@@ -1,4 +1,3 @@
-import {embeddedSource} from "../../shared/embedded-source.js";
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { createRequire } from 'node:module';
@@ -81,10 +80,10 @@ export class CodexModelRequests {
       db=this.connections?.get(home)??new DatabaseSync(path.join(home,'logs_2.sqlite'),{readOnly:true,timeout:50});
       this.connections?.set(home,db);
 
-      const rows=db.prepare(                          embeddedSource("sql", `SELECT ts,ts_nanos,target,process_uuid,
+      const rows=db.prepare(`SELECT ts,ts_nanos,target,process_uuid,
         CASE WHEN target IN ('codex_http_client::client','codex_core::session::turn') AND instr(process_uuid,?)=1
           THEN feedback_log_body END AS feedback_log_body
-        FROM logs WHERE thread_id=? ORDER BY ts DESC,ts_nanos DESC,id DESC LIMIT 256`)).iterate('pid:'+pid+':',sessionId);
+        FROM logs WHERE thread_id=? ORDER BY ts DESC,ts_nanos DESC,id DESC LIMIT 256`).iterate('pid:'+pid+':',sessionId);
       for(const row of rows){
         if(row.feedback_log_body==null)continue;
         value=modelRequestLog(row as unknown as LogRow,turnId,pid);if(value)break;

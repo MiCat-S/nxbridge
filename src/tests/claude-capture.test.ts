@@ -95,15 +95,30 @@ test('原生 PID 先于后台列表到达时，不缓存瞬时缺失阻塞后续
   assert.equal((await f.adapter.corroborateRegistration(input,f.proof))?.native?.pid,f.identity.pid);assert.equal(queries,2);
 });
 
+
+
+function publishDuringRead(t:TestContext,file:string,publish:()=>void){
+  const read=fs.readFileSync,realNow=performance.now.bind(performance);
+  let reads=0,now=realNow(),resumedAt:number|undefined;
+  t.mock.method(performance,'now',()=>resumedAt===undefined?now:now+(realNow()-resumedAt));
+  t.mock.method(fs,'readFileSync',((filename:Parameters<typeof fs.readFileSync>[0],...args:any[])=>{
+    const value=Reflect.apply(read,fs,[filename,...args]);
+    if(filename===file){
+      if(++reads<=2)now+=25;
+      if(reads===2)queueMicrotask(publish);
+      if(reads===3)resumedAt=realNow();
+    }
+    return value;
+  }) as typeof read);syncBuiltinESMExports();
+  return ()=>reads;
+}
+
 for(const [publication,prefix] of [['empty',''],['partial','{"sessionId":']] as const)
 for(const entry of ['identity','discover','capture'] as const)test('原生登记先截断后发布时等待完整事实，不丢弃同次后台：'+publication+'/'+entry,async t=>{
-  const f=await fixture(t),read=fs.readFileSync;let reads=0,timer:ReturnType<typeof setTimeout>|undefined;
+  const f=await fixture(t);
   if(entry==='discover')forgetNativeOwnership(f.proof);
   writeFileSync(f.file,prefix,'utf8');
-  t.mock.method(fs,'readFileSync',((file:Parameters<typeof fs.readFileSync>[0],...args:any[])=>{
-    if(file===f.file&&++reads===1)timer=setTimeout(()=>atomicJson(f.file,f.record),60);
-    return Reflect.apply(read,fs,[file,...args]);
-  }) as typeof read);syncBuiltinESMExports();
+  const reads=publishDuringRead(t,f.file,()=>atomicJson(f.file,f.record));
   try{
     if(entry==='identity'){
       const result=await claudeIdentity(f.record.sessionId,{pid:f.identity.pid,home:f.home,timeout:2000,readNative:async()=>({
@@ -113,9 +128,9 @@ for(const entry of ['identity','discover','capture'] as const)test('原生登记
       assert.equal(result.record.sessionId,f.record.sessionId);assert.equal(result.pid,f.identity.pid);
     }else if(entry==='discover')assert.equal((await f.adapter.discover(f.record.sessionId,f.peer.id))?.endpoint.pid,f.identity.pid);
     else assert.equal((await captureNativeProcess(f.proof,f.agent,undefined,performance.now()+2000)).native?.startedAt,f.identity.startedAt);
-    assert.ok(reads>=2);assert.equal(liveProcess(f.identity.pid),true);
+    assert.ok(reads()>=3);assert.equal(liveProcess(f.identity.pid),true);
     if(entry!=='discover')assert.equal(nativeOwnership(f.home,f.peer.id)?.id,f.proof.id);
-  }finally{clearTimeout(timer);t.mock.restoreAll();syncBuiltinESMExports();}
+  }finally{t.mock.restoreAll();syncBuiltinESMExports();}
 });
 
 test('名为 Claude 的活祖先没有登记文件时立即继续，不能耗尽十秒身份预算',async t=>{
@@ -185,16 +200,13 @@ test('登记一直不完整时保留原后台和启动绑定，不把读失败�
 });
 
 test('登记补写等待期间已交给用户的后台不能再被认领',async t=>{
-  const f=await fixture(t),read=fs.readFileSync,released={...f.proof,releasedToUser:true};let timer:ReturnType<typeof setTimeout>|undefined,observed=false;
+  const f=await fixture(t),released={...f.proof,releasedToUser:true};let observed=false;
   writeFileSync(f.file,'{"sessionId":','utf8');
-  t.mock.method(fs,'readFileSync',((file:Parameters<typeof fs.readFileSync>[0],...args:any[])=>{
-    if(file===f.file&&!timer)timer=setTimeout(()=>{saveNativeOwnership(released);atomicJson(f.file,f.record);},40);
-    return Reflect.apply(read,fs,[file,...args]);
-  }) as typeof read);syncBuiltinESMExports();
+  publishDuringRead(t,f.file,()=>{saveNativeOwnership(released);atomicJson(f.file,f.record);});
   try{
     await assert.rejects(captureNativeProcess(f.proof,f.agent,()=>{observed=true;},performance.now()+2000),{code:'process_record_changed'});
     assert.equal(observed,false);assert.deepEqual(nativeOwnership(f.home,f.peer.id),released);assert.equal(liveProcess(f.identity.pid),true);
-  }finally{clearTimeout(timer);t.mock.restoreAll();syncBuiltinESMExports();}
+  }finally{t.mock.restoreAll();syncBuiltinESMExports();}
 });
 
 for(const [epoch,label] of [['current','当前启动'],['previous','上次启动'],['legacy','未记录启动代号']] as const)
