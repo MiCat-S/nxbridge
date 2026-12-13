@@ -113,8 +113,10 @@ export function codexPartnerActor(actor:Actor,registered:{id:string;kind?:Peer['
 
 export async function serveMcp(host:Host,options:{connection?:BrokerSession;transport?:Transport;codexRuntime?:ReturnType<typeof codexProcessIdentity>;claudeRuntime?:typeof claudeIdentity;agyLaunch?:ReturnType<typeof agyMcpLaunch>}={}):Promise<Server>{
   const instructions=host==='agy'?AGY_MCP_INSTRUCTIONS:host==='codex'?CODEX_MCP_INSTRUCTIONS:CLAUDE_PARTNER_INSTRUCTIONS;
-  const codexNamespace=process.env.NXBRIDGE_MCP_NAMESPACE==='claude'?'claude':'nxbridge';
-  const name=host==='codex'?codexNamespace:host==='agy'?'nxbridge':process.env.NXBRIDGE_MCP_NAMESPACE==='codex'?'codex':'bridge';
+
+  const namespace=process.env.NXBRIDGE_MCP_NAMESPACE;
+  const codexNamespace=namespace==='nxbridge'?'nxbridge':'claude';
+  const name=host==='codex'?codexNamespace:host==='agy'?'nxbridge':namespace==='bridge'?'bridge':'codex';
   const server=new Server({name,version:VERSION},{capabilities:{tools:{}},instructions});
   let closing=false;
   const connection=options.connection??new BrokerSession();

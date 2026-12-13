@@ -18,6 +18,7 @@ import {runCli} from '../process/host-command.js';
 import {BridgeError,describeError} from '../shared/errors.js';
 import {type BridgeConfig,type PluginHost as Host} from '../types.js';
 import { commandKey, homeKey, launchDiagnostics, launchMetadata, selectHostLaunch } from '../hosts/host-launch.js';
+import {installedCodexNamespace} from '../hosts/codex/codex-registration.js';
 import { chooseUserProfile } from '../hosts/launch-profiles.js';
 import { managedRuntimes, managedRuntimeState } from '../hosts/managed-runtimes.js';
 import { ensureConfiguration, writeConfiguration } from '../config/configuration.js';
@@ -206,21 +207,21 @@ export function namespaceChanges(config:Record<string,any>,previous:ConfigChange
 
 
 
-function preparePluginMcp(files:Map<string,Buffer>,host:Host,target:string,neutral:boolean):void{
+function preparePluginMcp(files:Map<string,Buffer>,host:Host,target:string,neutral:boolean|undefined):void{
   const mcp=JSON.parse(files.get('.mcp.json')!.toString('utf8'));
   const [name,...others]=Object.keys(mcp.mcpServers);
   if(!name||others.length)throw new BridgeError('publish_invalid',`${host} 插件应当只声明一个 nxbridge MCP 服务。`);
   const server=mcp.mcpServers[name];
   server.command=process.execPath;
   server.args[0]=path.join(target,'bridge.cjs');
-  if(neutral){
-    const namespace=host==='codex'?'nxbridge':'bridge';
+  if(neutral!==undefined){
+    const namespace=host==='codex'?(neutral?'nxbridge':'claude'):(neutral?'bridge':'codex');
     mcp.mcpServers={[namespace]:server};
     const hooksFile='hooks/hooks.json',raw=files.get(hooksFile);
     if(host==='codex'&&raw){
       const hooks=JSON.parse(raw.toString('utf8'));
       for(const group of hooks.hooks?.PostToolUse??[])for(const hook of group.hooks??[]){
-        if(hook.type==='mcp_tool'&&hook.tool==='nxbridge_hook'&&hook.server==='claude')hook.server=namespace;
+        if(hook.type==='mcp_tool'&&hook.tool==='nxbridge_hook'&&hook.server===name)hook.server=namespace;
       }
       files.set(hooksFile,Buffer.from(JSON.stringify(hooks)+'\n'));
     }
@@ -250,7 +251,9 @@ export async function preparePlugins(home=bridgeHome(),options:{packageRoot?:str
     if((state?.codexInstalled||existsSync(manifest))&&(typeof codexVersion!=='string'||!codexVersion))throw new BridgeError('installed_cache_missing','无法核验已发布的 Codex 插件版本，未准备新版插件源；请运行 nxbridge update，通过原生清单恢复。');
   }
   mkdirSync(root,{recursive:true});markMarketplace(root,home);
-  const neutral=existsSync(path.join(options.packageRoot??PACKAGE_ROOT,pluginSetupEntry));
+
+  const neutral=!options.codexVersion&&codexVersion!==undefined?installedCodexNamespace(home)==='nxbridge':
+    existsSync(path.join(options.packageRoot??PACKAGE_ROOT,pluginSetupEntry))?true:undefined;
   for(const host of['claude','codex'] as const){
     const target=path.join(root,'plugins',host);
     const source=path.join(options.packageRoot??PACKAGE_ROOT,'plugins',host),files=new Map(Object.keys(fileHashes(source)).map(file=>[file,readFileSync(path.join(source,file))]));

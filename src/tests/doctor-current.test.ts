@@ -45,6 +45,9 @@ if(args[0]==='plugin'){
   assert.equal(compatible.namespaces.mcpServer,'claude');assert.equal(compatible.mcp[0].name,'claude');
   const {buildDoctorVerdict}=await import('../app/commands/doctor-verdict.js');
   assert.equal(buildDoctorVerdict({codexCapabilities:compatible}).issues.some(issue=>issue.code.startsWith('codex_')),false);
+  writeFileSync(path.join(plugin,'.mcp.json'),JSON.stringify({mcpServers:{nxbridge:{command:'node'}}}),'utf8');
+  const unrelated=await diagnoseCodexCapabilities({...loadConfig(home),codexBinary:script,codexHome:configHome},home,configHome);
+  assert.ok(buildDoctorVerdict({codexCapabilities:unrelated}).issues.some(issue=>issue.code==='codex_mcp_missing'));
   const recorded=readFileSync(calls,'utf8').trim().split('\n').map(line=>JSON.parse(line));
   assert.ok(recorded.some(call=>JSON.stringify(call.args)===JSON.stringify(['plugin','list','--json','--marketplace','nxbridge-local'])));
   assert.equal(recorded.some(call=>call.method==='plugin/list'),false);

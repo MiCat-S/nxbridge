@@ -190,18 +190,51 @@ test('MCP 已收到原消息回执，随后丢失托管选择响应仍确认原�
   assert.equal(f.calls.filter(call=>call.method==='send').length,1);
 });
 
+function useNamespace(t:TestContext,name?:string){
+  const before=process.env.NXBRIDGE_MCP_NAMESPACE;
+  if(name===undefined)delete process.env.NXBRIDGE_MCP_NAMESPACE;
+  else process.env.NXBRIDGE_MCP_NAMESPACE=name;
+  t.after(()=>{
+    if(before===undefined)delete process.env.NXBRIDGE_MCP_NAMESPACE;
+    else process.env.NXBRIDGE_MCP_NAMESPACE=before;
+  });
+}
+
+test('旧缓存启动新版 MCP 没有声明服务名时沿用旧窗口的名称和取件路由',async t=>{
+  useNamespace(t);
+  const codex=await mcp(t,'root',{foreground:true});
+  assert.equal(codex.client.getServerVersion()?.name,'claude');
+  assert.equal(codex.calls.find(call=>call.method==='window.pending')?.params.mcpNamespace,'claude');
+});
+
+test('旧版 Codex 后台启动新版 MCP 仍按 claude 登记',async t=>{
+  useNamespace(t);
+  const daemon=await mcp(t,'root');
+  await daemon.client.callTool({name:'status',arguments:{},_meta:roomSendMeta});
+  assert.equal(daemon.calls.find(call=>call.method==='mcp.register')?.params.endpoint.mcpNamespace,'claude');
+});
+
+test('旧版 Claude 插件未传服务名时沿用 codex',async t=>{
+  useNamespace(t);
+  const claude=await mcp(t,'root',{host:'claude'});
+  assert.equal(claude.client.getServerVersion()?.name,'codex');
+});
+
 test('Codex MCP 只给规则指引，不能用指引宣称采用中立规则',async t=>{
+  useNamespace(t,'nxbridge');
   const f=await mcp(t,'root');
   assert.equal(f.client.getServerVersion()?.name,'nxbridge');
   assert.equal(f.client.getInstructions(),CODEX_MCP_INSTRUCTIONS);
   assert.ok(f.client.getInstructions()!.length<1000);
   await f.client.callTool({name:'status',arguments:{},_meta:roomSendMeta});
   const endpoint=f.calls.find(call=>call.method==='mcp.register')?.params.endpoint;
+  assert.equal(endpoint?.mcpNamespace,'nxbridge');
   assert.equal(endpoint?.neutralRulesCapability,undefined);
   assert.equal(endpoint?.neutralRulesRevision,undefined);
 });
 
 test('Claude MCP 只给短指引，不重复 Mod 的全文或宣称采用规则',async t=>{
+  useNamespace(t,'bridge');
   const f=await mcp(t,'root',{host:'claude'});
   assert.equal(f.client.getServerVersion()?.name,'bridge');
   assert.equal(f.client.getInstructions(),CLAUDE_PARTNER_INSTRUCTIONS);

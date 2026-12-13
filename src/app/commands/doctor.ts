@@ -92,7 +92,7 @@ export async function diagnoseCodexCapabilities(config:ReturnType<typeof loadCon
 
     const servers=inventoryMcp.filter((server:any)=>server.name===mcpServer);
     if(!servers.length&&mcpServer==='nxbridge'&&!values['config/read'].config?.mcp_servers?.claude)
-      servers.push(...inventoryMcp.filter((server:any)=>server.name==='claude'));
+      servers.push(...inventoryMcp.filter((server:any)=>server.name==='claude'&&server.tools?.nxbridge_hook));
     return{
       namespaces:{mcpServer,nonPrefixed:features.non_prefixed_mcp_tool_names??null,codeMode:features.code_mode??null,strictThirdParty:features.code_mode_only_strict_3p_tools??false},
       managedFeatures:values['configRequirements/read'].requirements?.featureRequirements??null,

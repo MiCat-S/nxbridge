@@ -184,6 +184,10 @@ test('兼容模板按目标包安装入口切换两端唯一服务和 Codex 取�
     }
     const installed=readJson<any>(path.join(root,'plugins','codex','hooks','hooks.json'));
     assert.deepEqual(installed.hooks.PostToolUse[0].hooks,[{...hook,server:namespace},{...hook,tool:'other'}]);
+    await setup({home:path.join(f.home,variant),prepareOnly:true},f.services);
+    const prepared=path.join(root,'plugins','codex');
+    assert.deepEqual(Object.keys(readJson<any>(path.join(prepared,'.mcp.json')).mcpServers),[namespace]);
+    assert.equal(readJson<any>(path.join(prepared,'hooks','hooks.json')).hooks.PostToolUse[0].hooks[0].server,namespace);
   }
 });
 
