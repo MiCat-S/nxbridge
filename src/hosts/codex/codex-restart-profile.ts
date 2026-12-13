@@ -13,9 +13,10 @@ import { assertRestartProfileCurrent, planCodexResume, requireExactRestartProfil
 import {acceptedTakeoverProfile,restartTakeoverEvidence} from './codex-takeover-permission.js';
 import type {AcceptedTakeoverPermission,TakeoverPermissionEvidence} from '../takeover-permission.js';
 
-interface RestartProfile {
-  version:1;owner:string;peerId:string;configHome:string;sourceId:string;pid:number;procStart:string;bootId?:string;profile:SessionProfile;recycle?:true;
-  stopSource?:{sourceId:string;pid:number;procStart:string;bootId?:string};
+type RestartGeneration={sourceId:string;pid:number;procStart:string;bootId?:string;generationFormat?:ManagedRuntime['generationFormat']};
+interface RestartProfile extends RestartGeneration {
+  version:1;owner:string;peerId:string;configHome:string;profile:SessionProfile;recycle?:true;
+  stopSource?:RestartGeneration;
 }
 const file=(home:string,peerId:string)=>path.join(home,'run','codex-restart-'+createHash('sha256').update(peerId).digest('hex')+'.json');
 
@@ -33,7 +34,6 @@ function readRestartProfile(home:string,peerId:string):RestartProfile|undefined{
 }
 
 type RestartSource={runtimeId?:string;pid?:number|null;procStart?:string|null;configHome?:string};
-type RestartGeneration=Pick<RestartProfile,'sourceId'|'pid'|'procStart'|'bootId'>;
 const latestStopSource=(profile:RestartProfile):RestartGeneration=>profile.stopSource??profile;
 const sameSource=(saved:RestartGeneration,source:RestartSource)=>saved.sourceId===source.runtimeId&&saved.pid===source.pid&&saved.procStart===source.procStart;
 function matchingRestartSource(home:string,peerId:string,sessionId:string,source:RestartSource):{profile:RestartProfile;source:RestartGeneration}|undefined{
@@ -72,7 +72,7 @@ export async function stoppedCodexRestartSource(home:string,peerId:string,sessio
   const matches=()=>matchingRestartSource(home,peerId,sessionId,source);
   let previous:ReturnType<typeof matchingRestartSource>;try{previous=matches();}catch{return false;}
   if(!previous)return false;
-  const boot=currentLinuxBootId(),dead=!!previous.source.bootId&&!!boot&&previous.source.bootId!==boot||await ownedProcessState({pid:source.pid,startedAt:source.procStart})==='dead';
+  const boot=currentLinuxBootId(),dead=!!previous.source.bootId&&!!boot&&previous.source.bootId!==boot||await ownedProcessState({pid:source.pid,startedAt:source.procStart,generationFormat:previous.source.generationFormat})==='dead';
   return dead&&!!matches();
 }
 
@@ -99,7 +99,7 @@ export function prepareRestartProfile(home:string,runtime:ManagedRuntime,profile
     ||runtime.sessionId&&runtime.sessionId!==profile.sessionId)
     throw new BridgeError('restart_profile_unverified','无法精确保存原会话的实时权限及运行设置，未自动停止原进程。');
   const value:RestartProfile={version:1,owner:managedMarker(home),peerId:runtime.peerId,configHome:runtime.configHome,
-    sourceId:runtime.id,pid:runtime.pid,procStart:runtime.procStart,bootId:runtime.bootId??currentLinuxBootId(),profile,...(options.recycle?{recycle:true as const}:{})};
+    sourceId:runtime.id,pid:runtime.pid,procStart:runtime.procStart,generationFormat:runtime.generationFormat,bootId:runtime.bootId??currentLinuxBootId(),profile,...(options.recycle?{recycle:true as const}:{})};
   return()=>{
     const previous=readRestartProfile(home,value.peerId);
     let next=value;
@@ -114,7 +114,7 @@ export function prepareRestartProfile(home:string,runtime:ManagedRuntime,profile
         throw new BridgeError('restart_profile_unverified','原会话上一次自动重启的配置尚未核验，未自动停止当前进程。');
       assertRestartProfileCurrent(bound?verification!.profile:previous.profile,profile,{exact:true});
 
-      next={...previous,stopSource:{sourceId:runtime.id,pid:runtime.pid!,procStart:runtime.procStart!,bootId:value.bootId}};
+      next={...previous,stopSource:{sourceId:runtime.id,pid:runtime.pid!,procStart:runtime.procStart!,generationFormat:runtime.generationFormat,bootId:value.bootId}};
     }
     const filename=file(home,value.peerId);stateDirectory(path.dirname(filename),0o700);atomicJson(filename,next);
   };
@@ -127,11 +127,11 @@ export async function pendingRestartVerification(home:string,peerId:string,sessi
     throw new BridgeError('original_home_changed','自动重启的配置记录属于原 Codex 配置目录，未在另一目录恢复。');
   const boot=currentLinuxBootId();
   const stopped=latestStopSource(previous),surviving=options.source&&sameSource(stopped,options.source);
-  if(!surviving&&(!stopped.bootId||!boot||stopped.bootId===boot)&&await ownedProcessState({pid:stopped.pid,startedAt:stopped.procStart})!=='dead')
+  if(!surviving&&(!stopped.bootId||!boot||stopped.bootId===boot)&&await ownedProcessState({pid:stopped.pid,startedAt:stopped.procStart,generationFormat:stopped.generationFormat})!=='dead')
     throw new BridgeError('runtime_launch_unconfirmed','自动重启的原 Codex 进程尚未核验退出，未启动替代进程。');
   const profile=await acceptedTakeoverProfile(previous.profile,accepted);
-  await verifyRestartProfileCurrent(profile,{...options,exact:options.exact??previous.recycle,current:await options.readCurrent?.()});
-  return{sessionId,profile,restartSourceId:previous.sourceId};
+  const current=await verifyRestartProfileCurrent(profile,{...options,allowCompressed:!surviving,exact:options.exact??previous.recycle,current:await options.readCurrent?.()});
+  return{sessionId,profile:current,restartSourceId:previous.sourceId};
 }
 
 

@@ -26,6 +26,7 @@ export interface FormationActivation {
   creationRuntimeId?:string;
   creationBoot?:CreationBoot;
   nextAt?:number;
+  rejectionCode?:string;
 }
 
 export function sourcePermission(store:Store,peer:Peer):PermissionClass{
@@ -70,7 +71,12 @@ export function reserveFormationActivation(store:Store,record:RoomFormationActiv
 
 export function formationActivation(store:Store,peerId:string,room:CooperationMembership|undefined=store.cooperationFor(peerId)):FormationActivation|undefined{
   const entry=store.setting<FormationActivation>(key(peerId));
-  if(entry&&room?.kind==='room'&&room.id===entry.roomId&&room.membershipId===entry.membershipId)return entry;
+  if(entry&&room?.kind==='room'&&room.id===entry.roomId&&room.membershipId===entry.membershipId){
+    if(entry.state==='pending'&&entry.nextAt===Number.MAX_SAFE_INTEGER&&(entry.rejectionCode??store.getPeer(peerId)?.launchFailure?.code)==='profile_verification_failed'){
+      const resumed={...entry,nextAt:undefined};store.setSetting(key(peerId),resumed);return resumed;
+    }
+    return entry;
+  }
 }
 
 export function detachedFormationLaunch(store:Store,peerId:string):FormationActivation|undefined{
@@ -102,11 +108,11 @@ const waitingForRetry=Number.MAX_SAFE_INTEGER;
 export function nextFormationRetry(entry:FormationActivation,now=Date.now()):number{
   return entry.nextAt===waitingForRetry?waitingForRetry:now+30000;
 }
-const nativePolicyRejections=new Set(['-32602','autonomous_policy_unavailable','profile_verification_failed','recommended_model_unavailable',
+const nativePolicyRejections=new Set(['-32602','autonomous_policy_unavailable','recommended_model_unavailable',
   'model_not_available','model_not_found','model_not_supported']);
 export function holdRejectedFormationCreation(store:Store,peerId:string,entry:FormationActivation,error:unknown):void{
-  const nextAt=nativePolicyRejections.has(String((error as {code?:unknown})?.code))?waitingForRetry:undefined;
-  if(!updateFormationActivation(store,peerId,entry,'pending',nextAt))finishDetachedFormationLaunch(store,peerId,entry);
+  const rejectionCode=String((error as {code?:unknown})?.code),nextAt=nativePolicyRejections.has(rejectionCode)?waitingForRetry:undefined;
+  if(!updateFormationActivation(store,peerId,{...entry,rejectionCode},'pending',nextAt))finishDetachedFormationLaunch(store,peerId,entry);
 }
 
 export function recheckFormationCreation(store:Store,peerId:string):boolean{
@@ -144,7 +150,7 @@ export function formationCreationPermission(store:Store,entry:FormationActivatio
 export function updateFormationActivation(store:Store,peerId:string,entry:FormationActivation,state:FormationActivation['state'],nextAt?:number,creationRuntimeId?:string,creationBoot?:CreationBoot):boolean{
   const current=formationActivation(store,peerId);
   if(current?.planId!==entry.planId||current.membershipId!==entry.membershipId)return false;
-  store.setSetting(key(peerId),{...current,state,nextAt,
+  store.setSetting(key(peerId),{...current,state,nextAt,rejectionCode:entry.rejectionCode??current.rejectionCode,
     creationRuntimeId:state==='submitted'?creationRuntimeId??current.creationRuntimeId:undefined,
     creationBoot:state==='submitted'?(creationRuntimeId?creationBoot:current.creationBoot):undefined});return true;
 }

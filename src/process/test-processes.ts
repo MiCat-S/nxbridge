@@ -180,7 +180,11 @@ export async function cleanupTestProcesses(directory?:string):Promise<{pids:numb
     try{
 
       if(snapshot.records.some(record=>record.scope!==process.env.NXBRIDGE_TEST_SCOPE))throw Error('隔离目录含其他会话的归属记录，未关闭协调器');
-      await brokerCall('shutdown',{releaseOwned:true,reason:'test_cleanup',requester:{pid:process.pid,command:'cleanupTestProcesses'}},{home,start:false,timeout:8000});
+      try{await brokerCall('shutdown',{releaseOwned:true,reason:'test_cleanup',requester:{pid:process.pid,command:'cleanupTestProcesses'}},{home,start:false,timeout:8000});}
+      catch(error){
+
+        if((error as {code?:string}).code!=='stopping')throw error;
+      }
 
       const deadline=Date.now()+2000;
       for(const record of before.records.filter(value=>value.role==='broker'))while(await ownedProcessState(record.identity)==='alive'&&Date.now()<deadline)await delay(50);

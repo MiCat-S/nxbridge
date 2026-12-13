@@ -15,6 +15,7 @@ import { setupPublish } from './publish-fixture.js';
 import { brokerCall } from '../ipc/ipc.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { ClaudeAdapter } from '../hosts/claude/adapter.js';
+import { assertClaudeSession } from '../hosts/claude/claude-session.js';
 import { processIdentity } from '../process/process.js';
 import { stopOwnedProcess } from '../process/process-stop.js';
 import { reserveBrokerStartup } from '../broker/broker-startup.js';
@@ -80,9 +81,10 @@ function probeNativeNotices(original:string,eventsFile:string):string{
   insert(contextStatement.end,';'+record(api,`event:'monitor',health:${name(health.name)},permission:${contextName}.nativePermission,binding:${contextName}.binding`));
 
   const control=one(calls.filter(node=>{
-    const method=node.expression,argv=node.arguments[0];
-    return ts.isPropertyAccessExpression(method)&&method.name.text==='run'&&ts.isPropertyAccessExpression(method.expression)&&method.expression.name.text==='process'
-      &&!!argv&&ts.isArrayLiteralExpression(argv)&&literal(argv.elements[0],'node')&&literal(argv.elements[3],'mod');
+    const method=node.expression,argv=node.arguments[1];
+
+    return ts.isIdentifier(method)&&!!argv&&ts.isArrayLiteralExpression(argv)&&argv.elements.length===5&&
+      literal(argv.elements[0],'node')&&literal(argv.elements[1],'--no-warnings')&&literal(argv.elements[3],'mod')&&literal(argv.elements[4],'-');
   }),'mod 控制子进程');
   const handler=parentWhere(control,ts.isFunctionDeclaration);assert.ok(handler.body);
   const controlApi=name(handler.parameters[0]?.name),operation=name(handler.parameters[1]?.name),controlContext=name(handler.parameters[2]?.name);
@@ -117,12 +119,17 @@ test('官方 Claude：被动事实不启动空闲轮次、正常下一轮可见�
   });
   await new Promise<void>(resolve=>model.listen(0,'127.0.0.1',resolve));
   const env:NodeJS.ProcessEnv={NXBRIDGE_HOME:home,CLAUDE_CONFIG_DIR:claudehome,CODEX_HOME:codexhome,ANTHROPIC_API_KEY:'nxbridge-runtime-test-key',ANTHROPIC_BASE_URL:`http://127.0.0.1:${(model.address() as AddressInfo).port}`,DISABLE_AUTOUPDATER:'1',DISABLE_TELEMETRY:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1'},restoreEnvironment=overrideEnvironment(env);
-  t.after(async()=>{
+  t.after(async()=>{try{
     if(!completed){let status:any;try{status=await brokerCall('status',{}, {home,start:false,timeout:2000});}catch(error){status=String(error);}let notices:unknown;try{const db=new DatabaseSync(path.join(home,'nxbridge.db'),{readOnly:true});try{notices=db.prepare('SELECT key,value FROM settings WHERE key IN (?,?,?)').all('healthNoticeAdmission:'+sourceId,'turnHealthDelivery:'+status.pair?.id+':'+sourceId,'pairIssues:'+targetId).map(row=>({key:row.key,value:JSON.parse(row.value as string)}));}finally{db.close();}}catch(error){notices=String(error);}t.diagnostic(JSON.stringify({phase,nativeEvents:await observedEvents(performance.now()).catch(error=>({error:String(error)})),requests:mainRequestsSummary(),notices,status:typeof status==='string'?status:{pair:status.pair,peers:status.peers?.map((p:any)=>({id:p.id,state:p.state,runtime:p.runtime})),endpoints:status.endpoints,messages:status.messages?.map((m:any)=>({id:m.id,from:m.from,state:m.state,attempts:m.attempts}))},log:existsSync(path.join(home,'run','broker.log'))?readFileSync(path.join(home,'run','broker.log'),'utf8').slice(-2500):''}));}
     for(const child of targets)if(child.exitCode===null&&child.signalCode===null){const exit=once(child,'exit');child.kill();await exit;}
     await temp.cleanup();
-    model.closeAllConnections();await new Promise<void>(resolve=>model.close(()=>resolve()));restoreEnvironment();
-  });
+  }catch(error){
+    t.diagnostic('原生通知验收收尾失败：'+String(error));throw error;
+  }finally{
+
+    await new Promise<void>(resolve=>{model.close(()=>resolve());model.closeAllConnections();});
+    restoreEnvironment();
+  }});
   writeFileSync(path.join(home,'config.json'),JSON.stringify({...DEFAULT_CONFIG,compatibilityWake:'strict'}),'utf8');
   const paths=[directory];
   if(process.platform==='win32')for(const script of ['(Get-Location).Path','$fs=New-Object -ComObject Scripting.FileSystemObject; $fs.GetFolder((Get-Location).Path).ShortPath'])paths.push((await execute(windowsPowerShell(),['-NoProfile','-NonInteractive','-Command',script],{cwd:directory,windowsHide:true})).stdout.trim());
@@ -160,7 +167,16 @@ test('官方 Claude：被动事实不启动空闲轮次、正常下一轮可见�
   await waitUntil(async()=>{const status=await brokerCall('status');const c=status.peers.find((p:any)=>p.id===status.pair?.claude);sourceId=c?.id??'';pairId=status.pair?.id??'';return c?.state==='ready'&&status.messages.some((m:any)=>m.from===sourceId&&m.state==='accepted');},60000);
   mark('等待原生初始化和首轮完全结束');
   await waitUntil(async()=>{const events=await observedEvents();return new Set(events.filter(e=>e.event==='clock-tick').map(e=>e.clock)).size===2&&events.some(e=>e.event==='turn.complete'&&!e.agentId)&&(await brokerCall('status')).peers.find((p:any)=>p.id===sourceId)?.state==='ready';});
-  assert.notEqual((await brokerCall('status')).peers.find((p:any)=>p.id===sourceId)?.permission,'unknown','原生 classic 事件必须提供已观察的权限模式，不从测试配置推断');
+  const initialized=await brokerCall('status'),receiver=initialized.peers.find((p:any)=>p.id===sourceId);
+  assert.notEqual(receiver?.permission,'unknown','原生 classic 事件必须提供已观察的权限模式，不从测试配置推断');
+
+  const endpoint=initialized.endpoints.find((e:any)=>e.peerId===sourceId&&e.active);
+  assert.equal(receiver.owner,'nxbridge');assert.equal(endpoint.managedSessionId,receiver.sessionId);
+  const record=assertClaudeSession(claudehome,receiver.sessionId,endpoint);
+  t.diagnostic(JSON.stringify({claudeBackground:{kind:record.kind,unwatched:record.unwatched,interactive:endpoint.nativeSession?.interactive,
+    surface:endpoint.nativeSession?.userSurface,inForeground:receiver.in_foreground===true}}));
+  assert.equal(record.pid,endpoint.pid);assert.equal(record.kind,'bg');assert.equal(record.unwatched,true);
+  assert.notEqual(receiver.in_foreground,true,'已核验无人接入的原生后台不能被判为前台窗口');
   assert.ok(main().some(r=>JSON.stringify(r.body.messages).includes('nxbridge tip (auto length check, not judgment')),'真实 Claude 请求未收到长报告提示');
   const preparedSince=async(text:string,at:number)=>(await observedEvents()).some(e=>e.event==='control-result'&&e.operation==='monitor-prepare'&&e.at>=at&&e.exitCode===0&&e.result?.includes(text));
   const naturalTurn=async(text:string)=>{
@@ -267,7 +283,7 @@ test('官方 Claude：被动事实不启动空闲轮次、正常下一轮可见�
   const launchFile=path.join(home,'run','launch-broker.json'),launch=existsSync(launchFile)?JSON.parse(readFileSync(launchFile,'utf8')):undefined;
   t.diagnostic(JSON.stringify({brokerRestart:{noticeAfterReleaseMs:Date.now()-restartReleasedAt,launchAfterReleaseMs:launch?.spawnedAt?launch.spawnedAt-restartReleasedAt:null,clockTicks:(await observedEvents()).filter(e=>e.event==='clock-tick'&&e.at>=restartReleasedAt).map(e=>({clock:e.clock,afterReleaseMs:e.at-restartReleasedAt}))}}));
   const status=await brokerCall('status'),outgoing=status.messages.filter((m:any)=>m.from===sourceId);assert.ok(outgoing.length);assert.ok(outgoing.every((m:any)=>m.state==='accepted'&&m.attempts===0));
-  assert.equal(status.messages.some((m:any)=>/runtime monitor/.test(m.body)),false);assert.ok(main().every(r=>!(r.body.messages??[]).some((m:any)=>JSON.stringify(m).includes('claude.status()'))));
+  assert.equal(status.messages.some((m:any)=>/runtime monitor/.test(m.body)),false);assert.ok(main().every(r=>!(r.body.messages??[]).some((m:any)=>/(?:claude|nxbridge)\.status\(\)/.test(JSON.stringify(m)))));
   assert.equal(main().some(r=>JSON.stringify(r.body.messages).includes('nxbridge notice pickup ')),false,'取件协议不能泄露到模型请求');
   assert.equal((await controlsSince(['monitor-enqueue'],failedAt)).length,1,'整个会话只有终态失败使用原生唤醒队列，且只用一次');
   assert.equal((await Promise.all(['reachable again','bridge restarted','broker endpoint unavailable'].map(text=>preparedSince(text,0)))).some(Boolean),false,'恢复、重启和短暂离线事实不推送给模型');

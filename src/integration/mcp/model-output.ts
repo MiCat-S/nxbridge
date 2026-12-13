@@ -222,6 +222,7 @@ export function modelStatus(status:any):Record<string,unknown>{
   const peer=(p:any,self=false)=>({member_id:p.id,session_id:p.sessionId,enabled:p.enabled!==false,
     ...(p.claude_context_hold?{claude_context_hold:{en:p.claude_context_hold.en}}:{}),
     ...(p.rules_gap?{rules_gap:p.rules_gap}:{}),
+    ...(p.rules_ready===false?{rules_ready:false}:{}),
     ...(p.partner_profile?{partner_profile:profileClockView(p.partner_profile)}:{}),
     ...(p.recovery?{recovery:recoveryClockView(p.recovery)}:{}),
     ...(p.context?{context_state:p.context.transitioning?'transitioning; msgs held until next verified context':'current',lineage_count:p.context.lineage.length}:{}),

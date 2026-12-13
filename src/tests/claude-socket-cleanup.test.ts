@@ -10,6 +10,7 @@ import {registration} from './support/registration.js';
 import {processIdentity} from '../process/process.js';
 import {probePeerRuntime} from '../broker/health/probe.js';
 import {deliverClaudeInbox} from '../hosts/claude/claude-inbox.js';
+import {ClaudeAdapter} from '../hosts/claude/adapter.js';
 import {saveNativeOwnership} from '../process/owned-native.js';
 import {atomicJson} from '../shared/files.js';
 import {BridgeError,DeliveryError} from '../shared/errors.js';
@@ -204,10 +205,14 @@ test('回执路径被替换时明确报告冲突位置及人工动作，不能�
   assert.equal(incident.action?.owner,'user');assert.match(incident.message,/\/isolated\/reply.sock/);assert.doesNotMatch(incident.userText,/\/isolated/);
 });
 
-test('只保护确定的丢失通道，其他拒绝沿用原行为；停止前再次忙碌时不终止后台',async t=>{
-  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);f.store.accept(pair,f.x,'无效路径不作为清理故障','invalid');
+test('存活窗口的无效通道由实际提交拒绝并保留待发原文；停止前再次忙碌时不终止后台',async t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),message=f.store.accept(pair,f.x,'无效路径不作为清理故障','invalid');
   f.claude.probe=async()=>({state:'blocked',nativeState:'alive',reasons:['invalid inbox'],checked_at:Date.now()});
-  await f.broker.pump();assert.equal(f.store.peer(f.c.id).state,'offline');assert.equal(f.store.endpoint(f.c.id),undefined);
+  f.claude.fail=new DeliveryError('invalid_inbox','Claude inbox 不是当前用户的 Unix socket。');
+  await f.broker.pump();
+  assert.equal(f.store.peer(f.c.id).state,'ready');assert.equal(f.store.endpoint(f.c.id)?.active,true);
+  assert.equal(f.claude.delivered.length,0);assert.equal(f.store.message(message.id).state,'accepted');
+  assert.match(f.store.message(message.id).error!,/Unix socket/);
   const g=ownedFixture(t);let stopped=false;
   (g.claude as any).release=async(_peer:Peer,guard:(agent:unknown)=>void)=>{g.store.updatePeer(g.peer.id,{state:'busy'});await guard({status:'idle',pid:g.endpoint.pid});stopped=true;};
   await lifecycle(g.broker).schedulePairedRecovery(g.peer.id,true);
@@ -228,6 +233,29 @@ test('仍健康的旧 Claude inbox 在安全空闲时自动迁到持久地址，
   assert.equal(f.broker.managedRecovery.get(f.peer.id),undefined);
   await lifecycle(f.broker).schedulePairedRecovery(f.peer.id,false);assert.equal(f.stopped(),1);
   const status=f.broker.status() as any;assert.equal(status.peers.find((peer:any)=>peer.id===f.peer.id).transport_migration.state,'ready');
+});
+
+test('原生后台迁移会分叉时保留原进程，稍后收件地址丢失仍可恢复同一会话',{skip:process.platform==='win32'},async t=>{
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
+  const f=ownedFixture(t),life=lifecycle(f.broker),adapter=new ClaudeAdapter(f.broker.config,f.endpoint.configHome!);
+  t.after(()=>adapter.close());
+  f.store.saveEndpoint({...f.store.endpoint(f.peer.id)!,address:path.join(f.endpoint.configHome!,'legacy','inbox.sock')});
+  f.claude.probe=async()=>({state:'reachable',nativeState:'alive',reasons:[],checked_at:Date.now()});
+  (f.claude as any).preflightRestart=adapter.preflightRestart.bind(adapter);
+  await life.schedulePairedRecovery(f.peer.id,false);
+  const value=life.transportMigrations.get(f.peer.id)!;
+  assert.equal(value.state,'not_migratable');assert.equal(value.code,'claude_inbox_migration_forks');assert.equal(value.attempts,0);
+  assert.equal(f.stopped(),0);assert.equal(f.broker.managedRecovery.get(f.peer.id),undefined);
+  assert.equal(f.store.endpoint(f.peer.id)?.active,true);
+  (f.claude as any).preflightRestart=async(_peer:Peer,_ep:Endpoint,migrateInbox:boolean)=>assert.equal(migrateInbox,false);
+
+  now+=31000;
+  const restarted=new TransportMigrations(f.store);
+  assert.equal(restarted.due(restarted.reconcile(f.peer.id)!),false);
+  f.claude.probe=async()=>missing();
+  await life.schedulePairedRecovery(f.peer.id,true);
+  assert.equal(f.stopped(),1);assert.deepEqual(f.claude.woken.map(peer=>peer.sessionId),[f.peer.sessionId]);
+  assert.equal(f.broker.managedRecovery.get(f.peer.id)?.attempts.length,1);
 });
 
 test('可选迁移预检失败保留可用原会话，配置不支持新地址时不停止也不消费额度',{skip:process.platform==='win32'},async t=>{

@@ -8,8 +8,8 @@ Claude, Codex and Gemini are equal partners and coworkers. None is another's sub
 
 | You are | How to reach the other members |
 |---|---|
-| Codex | `claude.send_message` sends a message, `claude.status` shows the members' state, `claude.receive_messages` picks up incoming messages. Despite the `claude.*` name, these tools reach every member. |
-| Claude | Native `ListAgents` shows the members and `SendMessage` to `nxbridge:<name>` sends a message. If the nxbridge mod is not loaded, use the `codex` MCP tools provided by the plugin instead (despite the name, they reach every member). |
+| Codex | `nxbridge.send_message` sends a message, `nxbridge.status` shows the members' state, `nxbridge.receive_messages` picks up incoming messages (older installs or pre-restart sessions may still show `claude.*`). |
+| Claude | Native `ListAgents` shows the members and `SendMessage` to `nxbridge:<name>` sends a message. If the nxbridge mod is not loaded, use the `bridge` MCP tools provided by the plugin instead (older installs or pre-restart sessions may still show `codex`). |
 | Gemini | The tools of MCP server nxbridge: `send_message` sends a message, `status` shows the members' state. Messages arrive automatically with your next prompt; `receive_messages` only shows how many are waiting. |
 
 ## GPT models
@@ -32,6 +32,8 @@ Strengths shared by all GPT models:
 - Efficient, with good results, when the goal is clear.
 
 Give all backend work to GPT models. For Sol and Astra use effort high or xhigh, and max when needed. For Terra use xhigh; max makes it stronger but costs much more time and money.
+
+GPT-6.3 Astra also has an effort called `persistent`, which keeps the model working on long-running tasks. It is not a default; just know that it exists.
 
 ## Claude models
 

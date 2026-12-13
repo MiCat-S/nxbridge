@@ -1,13 +1,12 @@
 import { createReadStream } from 'node:fs';
 import { open, type FileHandle } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
+import {codexBridgeTool} from '../../shared/codex-tool-name.js';
 
 type Exchange='send_message'|'receive_messages';
 function exchange(item:any):Exchange|undefined{
-  const name=typeof item?.name==='string'?item.name:'',namespace=item?.namespace;
-  if(namespace==='claude'&&['send_message','receive_messages'].includes(name))return name as Exchange;
-  const match=/^(?:mcp__)?claude(?:__|\.)(send_message|receive_messages)$/.exec(name);
-  return match?.[1] as Exchange|undefined;
+  const tool=codexBridgeTool(item?.name,item?.namespace);
+  if(tool==='send_message'||tool==='receive_messages')return tool;
 }
 
 

@@ -5,14 +5,14 @@ import { registration } from './support/registration.js';
 import { manualCodexRestart, restartArguments } from '../hosts/codex/codex-restart.js';
 import { assertNoPendingCodexWork,assertCodexWorkIdle } from '../hosts/codex/codex-runtime-work.js';
 import { RpcClient } from '../ipc/rpc.js';
-import {BridgeError} from '../shared/errors.js';
+import {BridgeError,RuntimeRecoveryHold} from '../shared/errors.js';
 import {CodexNativeWorkError} from '../shared/codex-native-work.js';
 import type {CodexRestartOptions} from '../hosts/codex/adapter.js';
 import {codexRuntimeRoute} from '../hosts/codex/codex-lineage.js';
 import {modelError} from '../integration/mcp/model-error.js';
 import {type Endpoint,type Peer,type DeliveryState} from '../types.js';
 import {readMcpCleanup} from '../broker/health/mcp-cleanup.js';
-import {processIdentity} from '../process/process.js';
+import {generationFormat,processIdentity} from '../process/process.js';
 import type {McpCleanupReceipt} from '../process/posix/mcp-groups.js';
 
 test('重启参数只接受 Codex 和可选的原会话 ID，用户窗口仅给出原生步骤',async t=>{
@@ -175,6 +175,52 @@ test('重启隔离目标投递，其他方向照常，新来信仅在恢复后�
   assert.equal(store.currentPair()?.id,pair.id);assert.equal(store.peer(x.id).owner,'nxbridge');assert.equal(codex.created.length,0);
 });
 
+for(const result of ['接回成功','仍加载未提交','接回结果未知','冷恢复耗尽','端点已更换'] as const)
+test('房间重启等待在途接回并重新核验原端点：'+result,async t=>{
+  const {store,broker,c,x,codex}=fixture(t),manager=lifecycle(broker);
+  store.rooms.create([c.id,x.id]);store.updatePeer(x.id,{owner:'nxbridge',state:'ready'});
+  const peer=store.peer(x.id),room=store.cooperationFor(x.id)!;
+  let entered!:()=>void,release!:()=>void,restarts=0,settled=false;
+  const started=new Promise<void>(resolve=>entered=resolve),gate=new Promise<void>(resolve=>release=resolve);
+  const attach=t.mock.method(codex,'restoreRegisteredRoute',async(...[,endpoint,options]:Parameters<typeof codex.restoreRegisteredRoute>)=>{
+    const guard=options().prepare!;
+    guard();entered();await gate;guard();
+    settled=true;
+    if(result==='端点已更换'){
+      store.deactivate(x.id,endpoint.epoch);store.saveEndpoint({...endpoint,epoch:'other',runtimeId:'other'});
+    }else if(result!=='接回成功'){
+      throw Object.assign(new RuntimeRecoveryHold('owned_subscription_waiting','原生接回尚未完成',result==='接回结果未知'),
+        {recycleEvidence:result==='冷恢复耗尽'?'cold_exhausted':'loaded_unleased'});
+    }
+  });
+  const recovery=manager.recover(peer),wait=manager.waitForRestartPreparation.bind(manager);
+  t.mock.method(manager,'waitForRestartPreparation',async(id:string,willAttach?:boolean)=>{
+    assert.equal(manager.deliveryActivationHold(id),'restart_in_progress');
+    release();
+
+    if(result==='接回结果未知')await recovery;
+    await wait(id,willAttach);
+  });
+  (codex as any).restart=async(_peer:Peer,endpoint:Endpoint,guard:()=>void)=>{
+    restarts++;assert.equal(settled,true);guard();
+    await assert.rejects(manager.prepare(peer,{},room),{code:'restart_in_progress'});
+    store.adopt(x.id,registration('codex','x',{state:'ready',endpoint:{...endpoint,address:'replacement',epoch:'replacement'}}));
+    return{oldPid:1,pid:2,resumed:{model:'gpt-5.1-codex'}};
+  };
+  try{
+    assert.equal(await Promise.race([started,recovery]),undefined,'应先进入原端点接回');
+    const operation=broker.dispatch('codex.restart',{peer_id:x.id});
+    if(result==='接回成功'||result==='仍加载未提交'){
+      assert.equal((await operation as {restarted:boolean}).restarted,true);assert.equal(restarts,1);
+    }else{
+      await assert.rejects(operation,{code:result==='端点已更换'?'session_changed':'owned_subscription_waiting',restartPhase:'before_stop'});
+      assert.equal(restarts,0);
+    }
+    assert.equal(settled,true);assert.equal(attach.mock.callCount(),1);assert.equal(codex.ensured,0);
+    assert.equal(manager.isRestarting(x.id),false);
+  }finally{release();await recovery;}
+});
+
 test('自动刷新预检只排斥重复重启，提交围栏后保留新消息，停止前中止会解除围栏',async t=>{
   const {store,broker,c,x,codex}=fixture(t),pair=store.pair(c.id,x.id),coordinator=lifecycle(broker);
   store.updatePeer(x.id,{owner:'nxbridge'});
@@ -231,7 +277,7 @@ for(const failed of [false,true])test('成功或后置失败的 MCP 遗留回执
     await assert.rejects(operation,{code:'restart_incomplete'});
     assert.deepEqual((f.store.restartRequest(requestId)?.error as {mcp_cleanup?:McpCleanupReceipt[]}).mcp_cleanup,[receipt]);
   }else assert.deepEqual((await operation as {mcp_cleanup:McpCleanupReceipt[]}).mcp_cleanup,[receipt]);
-  assert.deepEqual(readMcpCleanup(f.store,f.store.peer(f.x.id))?.survivors,receipt.survivors);
+  assert.deepEqual(readMcpCleanup(f.store,f.store.peer(f.x.id))?.survivors,receipt.survivors.map(process=>({...process,generationFormat})));
 });
 
 test('原生核验通知读取坏记录只记阶段故障，不把已完成的重启改成失败',async t=>{

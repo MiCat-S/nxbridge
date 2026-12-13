@@ -56,6 +56,11 @@ const configOptions = [
 ];
 if(['recommended-profile','recommended-dynamic-effort'].includes(mode))configOptions[0].options.push({value:'gemini-4-neon',name:'Gemini 4 Neon'});
 if(mode==='recommended-options-unavailable')configOptions.splice(1,1);
+if(mode==='future-options')for(const option of configOptions)option.type='future-select';
+if(mode==='current-only')configOptions[0].options=[];
+if(mode==='empty-options')configOptions.length=0;
+if(mode==='partial-options')configOptions[0].options.push({futureValue:'gemini-c'});
+const profileReply=()=>mode==='snake-options'?{config_options:configOptions.map(({currentValue,...option})=>({...option,current_value:currentValue}))}:{configOptions};
 if(mode==='cancel-second') {
   configOptions[0].currentValue='gemini-2.5-pro';
   configOptions[0].options=[{value:'gemini-2.5-pro',name:'Gemini'},{value:'gpt-6.2-sol',name:'GPT'}];
@@ -126,7 +131,7 @@ createInterface({input:process.stdin}).on('close',cleanupAll).on('line', line =>
         appendFileSync(log,JSON.stringify({mockBridgePid:bridge.pid})+'\n');
       }
       if(mode.startsWith('compact-'))send(compactMenu());
-      reply({sessionId:id,configOptions});
+      reply({sessionId:id,...profileReply()});
       break;
     case 'session/resume':
     case 'session/load':
@@ -143,7 +148,7 @@ createInterface({input:process.stdin}).on('close',cleanupAll).on('line', line =>
         break;
       }
       if(mode.startsWith('compact-'))send(compactMenu());
-      reply({sessionId:id,configOptions});
+      reply({sessionId:id,...profileReply()});
       break;
     case 'session/prompt':
       promptId=request.id;
@@ -330,7 +335,8 @@ createInterface({input:process.stdin}).on('close',cleanupAll).on('line', line =>
     case 'session/set_config_option':
       configOptions.find(option=>option.id===request.params.configId).currentValue=request.params.value;
       if(mode==='recommended-dynamic-effort'&&request.params.configId==='model')configOptions.splice(1,1);
-      reply({configOptions});
+      if(mode==='empty-profile-reply'){reply({configOptions:[]});break;}
+      reply(profileReply());
       break;
     case 'session/close':
       if(mode==='invalid-stop-rejected-close'){send({id:request.id,error:{code:-32601}});break;}
@@ -1174,7 +1180,7 @@ for(const selected of [
   assert.equal(store.rooms.history(room.id).length,1);
 });
 
-for(const source of ['config','explicit'] as const)test(`Gemini 未提供${source==='config'?'配置指定':'明确选定'}的模型时保留原稿，不静默改用其他模型`,async t=>{
+for(const source of ['config','explicit'] as const)test(`Gemini 未提供${source==='config'?'配置指定':'明确选定'}的模型时报告失败，按宿主实际设置继续投递`,async t=>{
   const f=fixture(t,['normal']),store=new Store(':memory:'),agy=f.adapter();
   const config={...DEFAULT_CONFIG,agyBinary:process.execPath,implicit:'never' as const,
     ...(source==='config'?{partnerProfiles:{agy:{source:'recommended' as const,model:'not-offered'}}}:{})};
@@ -1187,9 +1193,66 @@ for(const source of ['config','explicit'] as const)test(`Gemini 未提供${sourc
   const original=store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:sender.id,callId:'explicit-first',body:'等待指定模型的原稿',
     addressees:[{peerId:target.id,replyRequired:false}]}).message;
   await broker.pump();await until(()=>broker.profiles.view(store.peer(target.id)).status==='failed');
-  assert.equal(broker.profiles.view(store.peer(target.id)).delivery_held,true);
+  assert.equal(broker.profiles.view(store.peer(target.id)).delivery_held,false);
   assert.equal(broker.profiles.intent(store.peer(target.id))!.error!.code,'agy_profile_unsupported');
-  assert.equal(f.count('session/prompt'),0);assert.equal(store.rooms.deliveryFor(original.id,target.id)?.state,'accepted');
+  await until(()=>f.count('session/prompt')===1);
+  assert.notEqual(store.rooms.deliveryFor(original.id,target.id)?.state,'accepted');
+  assert.equal(store.peer(target.id).model,'gemini-a');assert.equal(f.count('session/new'),1);
+  assert.equal(f.count('session/set_config_option'),0);
+  const second=store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:sender.id,callId:'explicit-second',body:'继续使用当前模型',
+    addressees:[{peerId:target.id,replyRequired:false}]}).message;
+  await broker.pump();await until(()=>store.rooms.deliveryFor(second.id,target.id)?.state==='contextObserved');
+  assert.equal(store.peer(target.id).model,'gemini-a');assert.equal(f.count('session/new'),1);
+});
+
+for(const mode of ['future-options','empty-options','partial-options'] as const)test('无法识别或未完整列出的模型目录只显示未知并继续投递：'+mode,async t=>{
+  const f=fixture(t,[mode]),store=new Store(':memory:'),agy=f.adapter();
+  const broker=new Broker(store,{...DEFAULT_CONFIG,agyBinary:process.execPath,implicit:'never'},
+    {agy,claude:new FakeAdapter(),codex:new FakeAdapter()} as unknown as Adapters,f.input.cwd);
+  f.beforeCleanup(async()=>{try{await broker.stop();}finally{store.close();}});broker.installRoomSupport();
+  const sender=store.register(registration('codex','future-options',{cwd:f.input.cwd})),target=store.placeholder('agy',f.input.cwd),room=store.rooms.create([sender.id,target.id]);
+  broker.profiles.set(target,{model:'gemini-c'});
+  const message=store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:sender.id,callId:'future-options',body:'目录未知也继续收信',
+    addressees:[{peerId:target.id,replyRequired:false}]}).message;
+  await broker.pump();await until(()=>store.rooms.deliveryFor(message.id,target.id)?.state==='contextObserved');
+  assert.equal(broker.profiles.view(store.peer(target.id)).status,'unknown');
+  assert.equal(broker.profiles.view(store.peer(target.id)).delivery_held,false);
+  assert.equal(broker.profiles.view(store.peer(target.id)).verification_pending,false);
+  assert.equal(broker.profiles.needsReconciliation(store.peer(target.id),broker.profiles.intent(store.peer(target.id))!),false);
+  assert.notEqual(broker.profiles.intent(store.peer(target.id))?.error?.code,'agy_profile_unsupported');
+  const copy=store.rooms.deliveryFor(message.id,target.id);
+  const next=store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:sender.id,callId:'unknown-second',body:'继续原会话',
+    addressees:[{peerId:target.id,replyRequired:false}]}).message;
+  await broker.pump();await until(()=>store.rooms.deliveryFor(next.id,target.id)?.state==='contextObserved');
+  assert.equal(broker.profiles.view(store.peer(target.id)).status,'unknown');
+  assert.deepEqual(store.rooms.deliveryFor(message.id,target.id),copy);assert.equal(f.count('session/set_config_option'),0);
+  assert.equal(store.events().filter(event=>event.type==='partner.profile.failed').length,0);
+  assert.equal(f.count('session/new'),1);
+  assert.equal(store.events().filter(event=>event.type==='agy.profile.options').length,1);
+});
+
+test('原生已确认当前模型时，目录没有可选列表也无需再次切换或报告不支持',async t=>{
+  const f=fixture(t,['current-only']),adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
+  assert.equal((await adapter.setProfile(peer,endpoint,{model:'gemini-a'},()=>{})).model,'gemini-a');
+  assert.equal(f.count('session/set_config_option'),0);await adapter.closeOwned(route);
+});
+
+test('snake_case 模型目录及设置回执沿用同会话，成功核对实际模型',async t=>{
+  const f=fixture(t,['snake-options']),adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
+  assert.equal(adapter.modelProfile(peer).model,'gemini-a');
+  assert.equal((await adapter.setProfile(peer,endpoint,{model:'gemini-b'},()=>{})).model,'gemini-b');
+  assert.equal(f.count('session/set_config_option'),1);assert.equal(f.count('session/new'),1);await adapter.closeOwned(route);
+});
+
+test('模型设置的空目录回执保持未核实，不冒充明确失败或阻止同会话后续轮次',async t=>{
+  const f=fixture(t,['empty-profile-reply']),adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
+  await assert.rejects(adapter.setProfile(peer,endpoint,{model:'gemini-b'},()=>{}),
+    (error:unknown)=>error instanceof DeliveryError&&error.code==='agy_profile_unverified'&&error.uncertain);
+  assert.equal((await adapter.sendOwned(route,prompt([]))).state,'observed');
+  assert.equal(f.count('session/new'),1);await adapter.closeOwned(route);
 });
 
 test('运行时模型和思考级别取自原生选项与已生效回执', async t => {
@@ -1404,9 +1467,24 @@ test('Codex 通过成员设置操作核验同一个 AGY 会话的生效设置',a
     assert.equal(f.count('session/set_config_option'),2);
     const failed=await broker.dispatch('partner.profile',{...selector,action:'set',model:'gemini-a',effort:'没有此选项'}) as typeof result;
     assert.equal(failed.status,'failed');
-    assert.equal(failed.delivery_held,true);
+    assert.equal(failed.delivery_held,false);
     assert.deepEqual(failed.effective,{model:'gemini-a',effort:'high'});
   }finally{await adapter.closeOwned(route);}
+});
+
+test('Gemini 规则快照在领取时已失效，原文仍只投递一次且不伪造采用回执',async t=>{
+  let attempts=0,settled=0;
+  const f=roomFixture(t,['normal'],{
+    render:async({route},batch)=>({content:batch.map(item=>({type:'text',text:item.message.body})),count:batch.length,
+      rules:{memberId:route.memberId,sessionId:route.sessionId,context:route.generation,revision:'mr:old',family:'unknown'}}),
+    rulesSubmitting:()=>{attempts++;return undefined;},
+    rulesSettled:(_route,delivery,observed)=>{assert.equal(delivery,undefined);if(observed)settled++;},
+  });
+  const pair=f.pair('rules-gap'),agy=f.promote(pair),work=f.send(pair.c,pair.pair.id,'work');
+  f.runtime.poll();
+  await until(()=>f.store.rooms.deliveryFor(work.id,agy.peerId)?.state==='contextObserved');
+  f.runtime.poll();
+  assert.equal(attempts,1);assert.equal(settled,1);assert.equal(f.count('session/prompt'),1);
 });
 
 test('已就绪的旧配对保持原名单，明确加入 Gemini 后只用新的可唤醒原文启动',async t=>{
@@ -2722,7 +2800,7 @@ test('Gemini 原生取消只标记结果未知并通知发信者，不确认规�
   assert.equal(f.count('session/prompt'),1);
 });
 
-test('实际新来信才自动恢复一次，跨代次没有已核验的新轮次就不再次关闭',async t=>{
+test('可核验的原会话无需新来信也自动恢复一次，跨代次没有新终态就不再次关闭',async t=>{
   const notices:unknown[]=[];
   const f=roomFixture(t,['invalid-stop','invalid-stop'],{recoveryBlocked:(sender,_route,code)=>notices.push({sender,code})});
   const p=f.pair('recover'),agy=f.promote(p);
@@ -2732,8 +2810,10 @@ test('实际新来信才自动恢复一次，跨代次没有已核验的新轮�
   const sessionId=f.store.peer(agy.peerId).sessionId;
   assert.equal(f.runtime.status(p.pair.id)?.recoveryPossible,true);
   due();f.runtime.poll();
+  await until(()=>f.count('session/resume')===1&&f.runtime.handoffReady());
+  assert.equal(f.count('session/prompt'),1,'维护恢复不主动发起新轮次');
   const progress=f.send(p.x,p.pair.id,'progress','progress');f.runtime.poll();
-  assert.equal(f.count('session/close'),0);
+  assert.equal(f.count('session/close'),1);
   assert.equal(f.store.rooms.deliveryFor(progress.id,agy.peerId)?.state,'accepted');
   const next=f.send(p.x,p.pair.id,'next');
   f.runtime.poll();f.runtime.poll();f.runtime.poll();
@@ -2852,7 +2932,7 @@ test('有未结算工具的未知轮次只通知等待，不关闭，工具结�
   assert.deepEqual(notices,['agy_recovery_active_tools']);
 });
 
-test('模型设置请求没有原生回执时说明等待原因，只通知一次且不自动关闭',async t=>{
+test('模型设置没有原生回执时保留独立空闲证据，新消息和晚到权限请求沿原会话处理',async t=>{
   let endpoint:Endpoint|undefined;
   const notices:string[]=[],f=roomFixture(t,['normal'],{
     registered:(open,peer)=>{endpoint={peerId:peer.id,epoch:open.route.generation,mode:'agy-acp',address:'',runtimeId:open.route.generation,
@@ -2866,17 +2946,17 @@ test('模型设置请求没有原生回执时说明等待原因，只通知一�
     method==='session/set_config_option'?{written:Promise.resolve(),response:Promise.reject(new DeliveryError('agy_rpc_timeout','未收到原生回执',true))}:
       request(method,params,timeout,onResponse));
   await assert.rejects(f.adapter.setProfile(f.store.peer(agy.peerId),endpoint!,{model:'gemini-b'},()=>{}),{code:'agy_rpc_timeout'});
+  assert.equal(f.adapter.roomProfile(f.store.peer(agy.peerId),endpoint!)?.model,undefined);
   const next=f.send(p.c,p.pair.id,'waiting');f.runtime.poll();f.runtime.poll();
-  assert.equal(f.runtime.status(p.pair.id)?.code,'agy_recovery_config_unverified');
-  assert.equal(f.runtime.status(p.pair.id)?.nextAt,undefined);
-  assert.deepEqual(notices,['agy_recovery_config_unverified']);
-  assert.equal(f.store.rooms.deliveryFor(next.id,agy.peerId)?.state,'accepted');
+  await until(()=>f.store.rooms.deliveryFor(next.id,agy.peerId)?.state==='contextObserved'&&f.runtime.status(p.pair.id)?.state==='ready');
+  assert.deepEqual(notices,[]);
   assert.equal(f.count('session/close'),0);
   await wire.notify('_fixture/late_permission',{});
-  await until(()=>f.messages().some(frame=>frame.id==='permission'&&frame.result)&&
-    f.runtime.status(p.pair.id)?.code==='agy_recovery_config_unverified');
+  await until(()=>f.messages().some(frame=>frame.id==='permission'&&frame.result));
   f.runtime.poll();
-  assert.deepEqual(notices,['agy_recovery_config_unverified']);
+  assert.equal(f.runtime.status(p.pair.id)?.state,'ready');assert.deepEqual(notices,[]);
+  assert.equal(f.store.rooms.deliveryFor(first.id,agy.peerId)?.attempts,1);assert.equal(f.count('session/prompt'),2);
+  assert.equal(f.count('session/new'),1);assert.equal(f.count('session/close'),0);
 });
 
 for(const provider of [false,true])test(provider?'配额拒绝后同一连接按退避处理新来信，不重投未知原文':'明确协议拒绝后按退避安全重试原文，不消耗会话重置机会',async t=>{

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { existsSync,mkdirSync,readFileSync,writeFileSync } from 'node:fs';
+import { existsSync,mkdirSync,readFileSync,unlinkSync,writeFileSync } from 'node:fs';
 import { pruneProcessOwnership,releaseOwnedOfflineStatus,retireUnconfirmedContainers } from '../process/process-cleanup.js';
 import { managedRuntimes,saveManagedRuntime,runtimeFor,removeManagedRuntime } from '../hosts/managed-runtimes.js';
 import { currentLinuxBootId,forgetOwnedProcess,ownedProcesses,ownedRecordState,processRegistryDirectory,processRegistryRoot,recordOwnedProcess } from '../process/owned-processes.js';
@@ -19,6 +19,31 @@ import {Store} from '../storage/store.js';
 import {unregisteredCodex} from './support/unregistered-codex.js';
 import {requireIndependentWindows} from './support/windows-job.js';
 import {ownedProcessState} from '../process/process-stop.js';
+
+test('离线卸载账本不可读时保留原文件与原提示',async t=>{
+  const temp=temporaryDirectory(),home=temp.directory,filename=path.join(home,'nxbridge.db');
+  t.after(temp.cleanup);writeFileSync(filename,'不可读取的账本','utf8');
+  const result=await releaseOwnedOfflineStatus(home,DEFAULT_CONFIG);
+  assert.equal(result.pending,true);assert.equal(result.settledClaude,undefined);
+  assert.match(result.notes.join(' '),/配对账本无法读取/);
+  assert.equal(readFileSync(filename,'utf8'),'不可读取的账本');
+});
+
+test('原生归属文件损坏时保留对应后台已退出的进程凭证',async t=>{
+  const temp=temporaryDirectory(),home=temp.directory,peerId=randomUUID(),launchId=randomUUID();
+  t.after(temp.cleanup);
+  const identity={pid:2147483646,parentPid:0,startedAt:'1',name:'claude'};
+  assert.equal(await ownedProcessState(identity),'dead');
+  const record=await recordOwnedProcess(home,{role:'claude-native',identity,peerId,proof:{kind:'native-session',launchId}});
+  const filename=path.join(processRegistryDirectory(home),'native-'+peerId+'.json');
+  writeFileSync(filename,'{','utf8');
+  try{
+    const cleanup=await pruneProcessOwnership(home,true);
+    assert.equal(cleanup.removed,false);assert.match(cleanup.notes.join(' '),/原生后台归属无法读取/);
+    assert.ok(ownedProcesses(home).records.some(value=>value.id===record.id));
+    assert.equal(readFileSync(filename,'utf8'),'{');
+  }finally{unlinkSync(filename);forgetOwnedProcess(record);}
+});
 
 test('离线清理只报告无法核验归属的旧套接字，不影响已退出运行时的回收',async t=>{
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),other=path.join(temp.directory,'other'),socket=path.join(other,'old.sock');
@@ -64,7 +89,8 @@ test('显式 purge 只删除已无关联进程记录的恢复回执观察',async
   assert.deepEqual(nativeOwnership(home,peerId,{includePreviousBoot:true}),binding);
   assert.equal(await ownedRecordState(record),'alive');
   forgetOwnedProcess(record);
-  assert.match((await pruneProcessOwnership(home)).notes.join(' '),/恢复回执观察记录/);
+  const normal=await pruneProcessOwnership(home);
+  assert.equal(normal.pending,false);assert.match(normal.notes.join(' '),/恢复回执观察记录/);
   assert.deepEqual(nativeOwnership(home,peerId,{includePreviousBoot:true}),binding);
   const purged=await pruneProcessOwnership(home,true);
   assert.equal(purged.removed,true);assert.deepEqual(purged.notes,[]);
@@ -187,4 +213,17 @@ test('显式退役异步核验期间出现用户绑定、新进程或新运行�
       else assert.ok(managedRuntimes(home).some(value=>value.value.peerId===peerId));
     }finally{forgetOwnedProcess(record);if(change==='binding')forgetNativeOwnership(nativeOwnership(home,peerId)!);if(change==='process')forgetOwnedProcess(added);for(const runtime of managedRuntimes(home).filter(value=>value.value.peerId===peerId))removeManagedRuntime(runtime);}
   }
+});
+
+for(const phase of ['failed','intent'] as const)test('清理无对应进程的 Claude 启动记录：'+phase,{skip:phase==='intent'&&process.platform!=='linux'},async t=>{
+  const temp=temporaryDirectory(),home=temp.directory,peerId=randomUUID();
+  t.after(temp.cleanup);
+  const binding:NativeOwnership={version:1,id:randomUUID(),home,peerId,configHome:home,phase,createdAt:Date.now(),bootId:currentLinuxBootId()};
+  saveNativeOwnership(binding);
+  if(phase==='intent'){
+    assert.equal((await pruneProcessOwnership(home)).pending,true);
+    saveNativeOwnership({...binding,bootId:randomUUID()});
+  }
+  assert.equal((await pruneProcessOwnership(home)).pending,false);
+  assert.equal(nativeOwnership(home,peerId,{includePreviousBoot:true}),undefined);
 });

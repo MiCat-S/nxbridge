@@ -1,9 +1,10 @@
-import { statement } from '../../storage/sql-statements.js';
+import { observedRows, statement } from '../../storage/sql-statements.js';
 import path from 'node:path';
 import { realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {BridgeError} from '../../shared/errors.js';
+import {matchesCodexRollout} from '../../hosts/history-layout.js';
 import {type Actor,type RegisterInput,type SessionBinding,type WindowIdentity} from '../../types.js';
 
 
@@ -21,7 +22,7 @@ export function windowKey(identity: WindowIdentity): string {
 export function hookContextMatches(key:string,sessionId:string,native:{pid:number;procStart:string}):boolean{
   const prefix=native.pid+':'+native.procStart+':';if(!key.startsWith(prefix))return false;
   const transcript=key.slice(prefix.length),name=path.posix.basename(transcript.replaceAll('\\','/'));
-  return transcript===sessionId||name===sessionId+'.jsonl'||name.startsWith('rollout-')&&name.endsWith('-'+sessionId+'.jsonl');
+  return transcript===sessionId||matchesCodexRollout(name,sessionId,true);
 }
 
 
@@ -36,7 +37,7 @@ export class SessionBindings {
   constructor(private db: DatabaseSync,private rooms=false) {}
 
   get(key: string): SessionBinding | undefined {
-    const r = statement(this.db,'SELECT data FROM window_bindings WHERE key=?').get(key);
+    const r = observedRows(this.db,'window:'+key,()=>statement(this.db,'SELECT data FROM window_bindings WHERE key=?').get(key));
     if(!r)return;
     const binding:SessionBinding=JSON.parse(r.data as string);
     if(binding.host==='claude'&&binding.contextStartFloorAt===undefined){
@@ -57,7 +58,7 @@ export class SessionBindings {
     return binding;
   }
   current(peerId: string): SessionBinding | undefined {
-    const r = statement(this.db,'SELECT data FROM window_bindings WHERE peer_id=? AND active=1').get(peerId);
+    const r = observedRows(this.db,'binding:'+peerId,()=>statement(this.db,'SELECT data FROM window_bindings WHERE peer_id=? AND active=1').get(peerId));
     return r ? JSON.parse(r.data as string) : undefined;
   }
   all(): SessionBinding[] { return statement(this.db,'SELECT key,data FROM window_bindings').all().flatMap(row=>{

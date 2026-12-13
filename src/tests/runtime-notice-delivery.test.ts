@@ -13,6 +13,7 @@ import { peerKeyFile, deliverClaudeInbox } from '../hosts/claude/claude-inbox.js
 import { queueRuntimeNotice, RUNTIME_NOTICE_SUMMARY } from '../broker/health/runtime-notice-delivery.js';
 import { claudeObservedPermission } from '../hosts/claude/claude-inbound.js';
 import {DeliveryHealth} from '../broker/health/delivery.js';
+import {Takeovers} from '../broker/recovery/takeover.js';
 import { brokerOutageNotice, brokerOutageState } from '../broker/broker-outage.js';
 import { collectRuntimeNotices } from '../broker/health/runtime-monitor.js';
 import { FakeAdapter } from './support/fake-adapter.js';
@@ -220,7 +221,54 @@ test('原生队列拒绝信息类通知，正文保留给正常取件',async t=>
   assert.equal(f.payloads.length,0);assert.equal(health.get(f.pair.id,f.c.id,f.id)?.state,'pending');
 });
 
-test('图片拒绝只暂缓该线路的自动通知，改用其他模型可以领取原编号',async t=>{
+test('托管 Claude 的交互式 PTY 只有在本代原生后台明确无人接入时才按后台处理',async t=>{
+  const {store,broker,c,identity}=await inboxFixture(t),endpoint=store.endpoint(c.id)!;
+  const file=path.join(endpoint.configHome!,'sessions',identity.pid+'.json');
+  const publish=(fields:object)=>writeFileSync(file,JSON.stringify({...identity,sessionId:c.sessionId,kind:'bg',unwatched:true,...fields}),'utf8');
+  const managed={...endpoint,managedSessionId:c.sessionId!,nativeSession:{interactive:true,userSurface:'composer' as const}};
+  const window=()=>broker.roomMemberFacts(store.peer(c.id)).user_window;
+  store.saveEndpoint(managed);publish({});
+  assert.equal(window(),'here','用户自己的窗口不因 PTY 登记改变归属');
+  store.updatePeer(c.id,{owner:'nxbridge'});
+  assert.equal(window(),'background');
+  for(const fields of [{kind:'interactive'},{unwatched:undefined},{unwatched:'true'},{pid:identity.pid+1},{sessionId:'other'},{procStart:'other'}]){
+    publish(fields);assert.equal(window(),'here',JSON.stringify(fields));
+  }
+  writeFileSync(file,'{','utf8');assert.equal(window(),'here');
+  publish({});
+  for(const userSurface of ['desktop','vscode'] as const){
+    store.saveEndpoint({...managed,nativeSession:{interactive:true,userSurface}});assert.equal(window(),'here');
+  }
+  store.saveEndpoint({...managed,managedSessionId:undefined});assert.equal(window(),'here');
+  store.saveEndpoint({...managed,nativeSession:{interactive:true}});assert.equal(window(),'background');
+});
+
+test('Claude 后台在监测后被附加或开始接管时，合并的行动提醒不写入原生队列，脱离后恢复',async t=>{
+  const {store,broker,c,pair,id,identity,lease,address,revision,home,payloads}=await inboxFixture(t);
+  const peer=store.updatePeer(c.id,{owner:'nxbridge'}),endpoint=store.endpoint(c.id)!;
+  store.saveEndpoint({...endpoint,managedSessionId:c.sessionId!,nativeSession:{interactive:true,userSurface:'composer'}});
+  const publish=(unwatched?:boolean)=>writeFileSync(path.join(endpoint.configHome!,'sessions',identity.pid+'.json'),
+    JSON.stringify({...identity,sessionId:c.sessionId,kind:'bg',unwatched}),'utf8');
+  const health=broker.deliveryHealth,peek=()=>health.peek(pair.id,c.id)[0]!;
+  health.enqueue(pair.id,c.id,{id,source:'pair_anomaly',tier:3,state:'pending',message:'待告知'});
+  health.enqueue(pair.id,c.id,{id:'action',source:'pair_anomaly',tier:4,state:'pending',message:'待处理'});
+  const enqueue=()=>queueRuntimeNotice(home,c.sessionId!,identity,lease,address,id,revision,'prompting');
+  publish(true);assert.equal(peek().tier,4);assert.deepEqual(peek().wakeComponentIds,['action']);
+  const writing=enqueue();publish();
+  assert.deepEqual(await writing,{drop:'condition resolved before delivery'});
+  assert.equal(peek().tier,3);assert.equal(peek().wake,false);
+  assert.equal(health.prepare(pair.id,c.id,id,undefined,false,true),undefined);
+  publish(true);
+  const takeovers=new Takeovers(store),opening=takeovers.begin(peer,store.endpoint(c.id));
+  assert.equal(peek().wake,false);assert.deepEqual(await enqueue(),{drop:'condition resolved before delivery'});
+  assert.equal(payloads.length,0);assert.equal(store.setting('healthNoticeAdmission:'+c.id),undefined);
+  assert.ok(await takeovers.returned(peer.id,opening.id,'not_started'));
+  assert.deepEqual(await enqueue(),{queued:true});assert.equal(payloads.length,1);
+  const batch=health.prepare(pair.id,c.id,id,undefined,false,true);
+  assert.deepEqual(batch?.componentIds,[id,'action']);assert.equal(batch?.wake,true);
+});
+
+test('图片输入被拒后纯文本通知仍能送达原编号',async t=>{
   const f=await inboxFixture(t),health=new DeliveryHealth(f.store);
   health.enqueue(f.pair.id,f.c.id,{id:f.id,message:'待领取的原生提醒',state:'pending',kind:'explicit_recovery'});
   const endpoint={...f.store.endpoint(f.c.id)!,imageReceiver:{model:'claude-sonnet-4-6',provider_mode:'anthropic' as const,base_url:null}};
@@ -228,10 +276,6 @@ test('图片拒绝只暂缓该线路的自动通知，改用其他模型可以�
   const evidence=observedClaudeImageEvidence(f.c,endpoint,'mcp')!;
   assert.equal(new RoomImages(f.home,f.store).recordNativeRejection(f.c,JSON.stringify(imageScopeOf(evidence)),{status:415}),true);
   const enqueue=()=>queueRuntimeNotice(f.home,f.c.sessionId!,f.identity,f.lease,f.address,f.id,f.revision,'prompting');
-  assert.deepEqual(await enqueue(),{deferred:true});
-  assert.equal(f.payloads.length,0);
-  assert.equal(health.get(f.pair.id,f.c.id,f.id)?.state,'pending');
-  f.store.saveEndpoint({...endpoint,imageReceiver:{...endpoint.imageReceiver,model:'claude-opus-4-6'}});
   assert.deepEqual(await enqueue(),{queued:true});
   assert.equal(f.payloads.length,1);
   assert.ok(f.payloads[0].message.content.includes(f.id));

@@ -44,7 +44,7 @@ async function fixture(t:TestContext,kind:'warm'|'cold'|'recycle',event:'before'
     if(message.method==='thread/resume')resumes.push(message.params);
     if(message.method==='thread/settings/update')appendFileSync(file,applied(),'utf8');
     const result=message.method==='thread/loaded/list'?{data:kind==='warm'?[id]:[]}:message.method==='thread/resume'?
-      {thread:{id,path:file,cwd:home,status:{type:'idle'}},cwd:home,runtimeWorkspaceRoots:[home],model:settings.model,modelProvider:'fixture',
+      {thread:{id,path:file,cwd:home,status:{type:'idle'}},cwd:home,runtimeWorkspaceRoots:[home],model:settings.model,modelProvider:settings.model_provider,
         reasoningEffort:'high',serviceTier:'priority',approvalPolicy:'never',approvalsReviewer:'user',
         ...(named?{sandbox:{type:'readOnly',networkAccess:false},activePermissionProfile:{id:name}}:{sandbox:{type:'dangerFullAccess'}})}:{};
     queueMicrotask(()=>{
@@ -65,7 +65,7 @@ async function fixture(t:TestContext,kind:'warm'|'cold'|'recycle',event:'before'
 }
 
 function archive(f:Awaited<ReturnType<typeof fixture>>,inline:boolean){
-  const source={...f.runtime,id:randomUUID(),procStart:'已退出的原代次'};
+  const source={...f.runtime,id:randomUUID(),pid:2147483647,procStart:'1'};
   const profile={...f.profile,live:{model:'model-a',reasoningEffort:'high',serviceTier:'priority'}};
   prepareRestartProfile(f.home,source,profile)();
   if(inline)saveManagedRuntime(f.home,{...f.runtime,sessionVerification:{sessionId:f.id,profile,restartSourceId:source.id}});
@@ -92,11 +92,11 @@ test('维护接续不能使用另一会话留下的设置，也不产生接管�
   assert.equal(submitted,0);assert.equal(f.resumes.length,0);assert.equal(failed,0);
 });
 
-for(const inline of [false,true])for(const changed of ['目录','模型'] as const)
+for(const inline of [false,true])for(const changed of ['目录','模型供应商'] as const)
 test('加载中的维护接续在提交前拒绝与重启档案不符的'+changed+'，运行时已有核验记录：'+inline,async t=>{
   const f=await fixture(t,'warm','none');archive(f,inline);
   if(changed==='目录')(f.adapter as any).observedConfigHomes.set(f.rpc,temporary(t));
-  else appendFileSync(f.file,row('event_msg',{type:'thread_settings_applied',thread_id:f.id,thread_settings:{...f.settings,model:'model-b'}}),'utf8');
+  else appendFileSync(f.file,row('event_msg',{type:'thread_settings_applied',thread_id:f.id,thread_settings:{...f.settings,model_provider:'other-provider'}}),'utf8');
   let submitted=0;
   await assert.rejects(f.adapter.attach(f.peer,f.endpoint,{subscribeLoaded:maintenance,onResumeSubmitted:()=>{submitted++;}}),
     {code:changed==='目录'?'original_home_changed':'restart_profile_changed'});
@@ -105,10 +105,20 @@ test('加载中的维护接续在提交前拒绝与重启档案不符的'+change
   assert.equal(codexRestartPending(f.home,f.peer.id,f.id),true);
 });
 
-test('维护订阅的回执与并发落盘一致时仍须匹配原重启档案',async t=>{
+test('维护订阅采用最新落盘的模型，保留原重启档案中的供应商',async t=>{
+  const f=await fixture(t,'warm','none');archive(f,false);
+  f.settings.model='model-b';
+  appendFileSync(f.file,row('event_msg',{type:'thread_settings_applied',thread_id:f.id,thread_settings:f.settings}),'utf8');
+  await f.adapter.attach(f.peer,f.endpoint,{subscribeLoaded:maintenance});
+  const request=f.resumes[0] as {model:string;modelProvider:string};
+  assert.equal(request.model,'model-b');assert.equal(request.modelProvider,'fixture');
+  assert.equal(f.adapter.hasSubscription(f.peer,f.endpoint),true);
+});
+
+test('维护订阅的回执与并发落盘一致时仍须匹配原重启档案中的供应商',async t=>{
   const f=await fixture(t,'warm','none'),source=archive(f,false);
   await assert.rejects(f.adapter.attach(f.peer,f.endpoint,{subscribeLoaded:maintenance,onResumeSubmitted:()=>{
-    f.settings.model='model-b';
+    f.settings.model_provider='other-provider';
     appendFileSync(f.file,row('event_msg',{type:'thread_settings_applied',thread_id:f.id,thread_settings:f.settings}),'utf8');
   }}),{code:'policy_verification_failed'});
   assert.deepEqual(f.calls,['thread/loaded/list','thread/resume']);

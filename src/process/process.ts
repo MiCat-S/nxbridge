@@ -16,6 +16,7 @@ export interface ProcessIdentity {
   parentPid: number;
   name: string;
   startedAt: string;
+  generationFormat?:GenerationFormat;
   procStart?: string;
   procStartFt?: string;
   image?: string;
@@ -172,10 +173,10 @@ export function selectNativeHost(candidates:ProcessIdentity[],rows:ProcessIdenti
   return roots[0]!;
 }
 
-export async function claudeBackgroundHost(native:ProcessIdentity,sessionId?:string):Promise<ProcessIdentity|undefined>{
+export async function claudeBackgroundHost(native:ProcessIdentity,sessionId?:string,deadline?:number):Promise<ProcessIdentity|undefined>{
   if(sessionId&&!/^[a-f0-9-]{36}$/i.test(sessionId))return;
-  const parent=(await processAncestors(native.pid,2))[1];if(!parent||!/^claude(?:\.exe)?$/i.test(parent.name))return;
-  const args=await codexArguments(parent);
+  const parent=(await processAncestors(native.pid,2,remainingTime(deadline,10000)))[1];if(!parent||!/^claude(?:\.exe)?$/i.test(parent.name))return;
+  const args=await codexArguments(parent,remainingTime(deadline,10000));
 
 
   if(args.includes('--bg-pty-host')&&(!sessionId||args.some((arg,index)=>['--session-id','--resume'].includes(arg)&&args[index+1]===sessionId||['--session-id=','--resume='].some(flag=>arg===flag+sessionId))))return parent;
@@ -187,13 +188,35 @@ export function matchesProcess(record: { procStart?: string; procStartFt?: strin
   return record.procStart !== undefined && (record.procStart === process.procStart || record.procStart === process.procStartFt);
 }
 
+export type GenerationFormat='win-filetime'|'linux-starttime'|'darwin-lstart';
+export const generationFormat:GenerationFormat=process.platform==='win32'?'win-filetime':process.platform==='darwin'?'darwin-lstart':'linux-starttime';
+interface ProbeIdentity {pid:number;procStart:string;generationFormat?:GenerationFormat}
 type ProbeState='alive'|'dead'|'unknown';
-interface ProbeRequest {records:{pid:number;procStart:string}[];resolve:(states:ProbeState[])=>void;reject:(error:unknown)=>void}
+
+export function compareGeneration(saved:unknown,format:GenerationFormat|undefined,current:{generation:string;ticks?:string;localTicks?:string},native=generationFormat):ProbeState{
+  if(typeof saved!=='string'||!saved||!current.generation)return 'unknown';
+  const normalize=native==='darwin-lstart'?normalizePsStart:(value:string)=>value;
+  const prior=normalize(saved),live=normalize(current.generation);
+  const valid=(value:string)=>{
+    if(native!=='darwin-lstart')return /^(0|[1-9]\d{0,19})$/.test(value)
+      &&BigInt(value)<=(native==='win-filetime'?0x7fffffffffffffffn:0xffffffffffffffffn);
+    const date=new Date(value+' UTC');
+    if(!Number.isFinite(date.getTime()))return false;
+    const [dayOfWeek,day,month,year,time]=date.toUTCString().split(' ');
+    return value===[dayOfWeek!.slice(0,3),month,day!.replace(/^0/,' '),time,year].join(' ');
+  };
+  if(!valid(prior)||!valid(live))return 'unknown';
+  if(prior===live)return 'alive';
+  if(format===native)return 'dead';
+  if(native==='win-filetime'&&(prior===current.ticks||prior===current.localTicks))return 'alive';
+  return 'unknown';
+}
+interface ProbeRequest {records:ProbeIdentity[];resolve:(states:ProbeState[])=>void;reject:(error:unknown)=>void}
 const probeBatches=new Map<number,ProbeRequest[]>();
 const probeDiagnostics:{batches:number;requests:number;nativeQueries:number;nativeDurationMs:number;last?:{at:number;durationMs:number;pidCount:number;outcome:'ok'|'timeout'|'failed';code?:string}}={batches:0,requests:0,nativeQueries:0,nativeDurationMs:0};
 export const processProbeStatus=()=>({...probeDiagnostics,...(probeDiagnostics.last?{last:{...probeDiagnostics.last}}:{})});
 
-export function probeProcesses(records:{pid:number;procStart:string}[],timeout=1500,deadline?:number):Promise<ProbeState[]>{
+export function probeProcesses(records:ProbeIdentity[],timeout=1500,deadline?:number):Promise<ProbeState[]>{
   if(!records.length)return Promise.resolve([]);probeDiagnostics.requests++;
 
   if(deadline!==undefined)return probeProcessesNow(records,timeout,deadline);
@@ -207,7 +230,7 @@ export function probeProcesses(records:{pid:number;procStart:string}[],timeout=1
   });
 }
 
-async function probeProcessesNow(records:{pid:number;procStart:string}[],timeout:number,deadline?:number):Promise<ProbeState[]>{
+async function probeProcessesNow(records:ProbeIdentity[],timeout:number,deadline?:number):Promise<ProbeState[]>{
   if(!records.length)return[];
   const identities=new Map<number,{generation:string;ticks?:string;localTicks?:string}>(),missing=new Set<number>();
   const valid=(pid:number)=>Number.isSafeInteger(pid)&&pid>0;
@@ -234,7 +257,7 @@ async function probeProcessesNow(records:{pid:number;procStart:string}[],timeout
     if(!valid(record.pid))return'unknown';
     if(!liveProcess(record.pid)||missing.has(record.pid))return'dead';
     const identity=identities.get(record.pid);if(!identity||!record.procStart)return'unknown';
-    return identity.generation===record.procStart||identity.ticks===record.procStart||identity.localTicks===record.procStart?'alive':'dead';
+    return compareGeneration(record.procStart,record.generationFormat,identity);
   });
 }
 

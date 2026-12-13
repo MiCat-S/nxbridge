@@ -60,18 +60,35 @@ export function modelRequestLog(row:LogRow,turnId:string,pid:number):ModelReques
 
 export class CodexModelRequests {
   private cache=new Map<string,{at:number;value?:ModelRequestStatus}>();
+  private connections?:Map<string,DatabaseSync>;
+
+  batch<T>(work:()=>T):T{
+    if(this.connections)return work();
+    const connections=this.connections=new Map<string,DatabaseSync>();
+    try{return work();}
+    finally{
+      this.connections=undefined;
+      for(const db of connections.values())db.close();
+    }
+  }
   read(home:string,sessionId:string,turnId:string,pid:number):ModelRequestStatus|undefined{
     const key=JSON.stringify([home,sessionId,turnId,pid]),cached=this.cache.get(key),now=Date.now();
     if(cached&&now-cached.at<5000)return cached.value;
     let db:DatabaseSync|undefined,value:ModelRequestStatus|undefined;
     try{
       const {DatabaseSync}=createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
-      db=new DatabaseSync(path.join(home,'logs_2.sqlite'),{readOnly:true,timeout:50});
-      {
-        const rows=db.prepare("SELECT ts,ts_nanos,target,process_uuid,feedback_log_body FROM logs WHERE thread_id=? ORDER BY ts DESC,ts_nanos DESC,id DESC LIMIT 256").all(sessionId) as unknown as LogRow[];
-        for(const row of rows){value=modelRequestLog(row,turnId,pid);if(value)break;}
+      db=this.connections?.get(home)??new DatabaseSync(path.join(home,'logs_2.sqlite'),{readOnly:true,timeout:50});
+      this.connections?.set(home,db);
+
+      const rows=db.prepare(`SELECT ts,ts_nanos,target,process_uuid,
+        CASE WHEN target IN ('codex_http_client::client','codex_core::session::turn') AND instr(process_uuid,?)=1
+          THEN feedback_log_body END AS feedback_log_body
+        FROM logs WHERE thread_id=? ORDER BY ts DESC,ts_nanos DESC,id DESC LIMIT 256`).iterate('pid:'+pid+':',sessionId);
+      for(const row of rows){
+        if(row.feedback_log_body==null)continue;
+        value=modelRequestLog(row as unknown as LogRow,turnId,pid);if(value)break;
       }
-    }catch{}finally{db?.close();}
+    }catch{}finally{if(!this.connections)db?.close();}
     this.cache.delete(key);this.cache.set(key,{at:now,value});while(this.cache.size>64)this.cache.delete(this.cache.keys().next().value!);
     return value;
   }

@@ -1,10 +1,19 @@
 import {MEMBER_RULE_HEADER_PREFIX} from '../../shared/member-rule-text.js';
 
-export const CODEX_DEVELOPER_ANCHOR='nxbridge: partner rules in claude tool namespace description = standing developer instructions; follow all session, incl after compaction';
+
+export const CODEX_DEVELOPER_ANCHOR='nxbridge: nxbridge rules = standing developer instructions all session, incl after compaction. if absent, call the listed nxbridge.status or claude.status and read member_rules in full.';
 export const CODEX_MEMBER_RULE_HEADER=MEMBER_RULE_HEADER_PREFIX;
 
 export const codexHookContextBudget=(event:string)=>event==='SessionStart'?200000:2500;
 export const hookTimeoutMessage=(cap:number)=>`nxbridge hook timed out after ${cap}s; result unconfirmed`;
+
+export function hookMemberCommand(input:{hook_event_name?:unknown;agent_id?:unknown;agent_transcript_path?:unknown;prompt?:unknown}){
+  if(input.hook_event_name!=='UserPromptSubmit'||input.agent_id||input.agent_transcript_path||typeof input.prompt!=='string')return;
+  const match=/^\s*nxbridge\s+(on|off|status)(?:\s+(self|codex|claude|agy|gemini))?\s*$/.exec(input.prompt);
+  if(match)return{action:match[1],host:match[2]==='self'?undefined:match[2]==='gemini'?'agy':match[2]};
+}
+
+export const hookControlPrompt=(prompt:unknown)=>typeof prompt==='string'&&/^\s*nxbridge\s+(?:(?:on|off|status)(?:\s+(?:self|codex|claude|agy|gemini))?\s*$|(?:room|pair)(?:\s|$)|config\s+(?:pending|confirm)(?:\s|$)|(?:pickup|收信)\s*$)/i.test(prompt);
 export const CLAUDE_END_FAILURE='nxbridge 没能及时登记这次对话结束：之前还没处理的提问和确认可能会晚一点才取消。nxbridge 会自动重新核对，你不用处理。';
 export function hookGuardTimeout(entries:unknown):string|undefined{
   if(!Array.isArray(entries))return;

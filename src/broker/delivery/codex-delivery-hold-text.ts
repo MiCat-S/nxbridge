@@ -2,7 +2,7 @@
 
 
 
-export type CodexDeliveryHoldCode='disabled'|'pair_paused'|'startup_route_pending'|'context_transition'|'hosting_transition'|'session_conflict'|'restart_in_progress'|'peer_retiring'|'profile_unverified'|'owned_subscription_waiting'|'session_busy'|'subagent_active'|'pending_user'|'runtime_unavailable'|'peer_paused'|'takeover_unverified'|'hosting_window_closed'|'hosting_awaiting_window'|'hosting_blocked'|'profile_pending_takeover'|'restart_incomplete'|'permission_restore_unverified'|'provider_paused';
+export type CodexDeliveryHoldCode='disabled'|'pair_paused'|'startup_route_pending'|'context_transition'|'hosting_transition'|'session_conflict'|'restart_in_progress'|'peer_retiring'|'owned_subscription_waiting'|'session_busy'|'subagent_active'|'pending_user'|'runtime_unavailable'|'peer_paused'|'takeover_unverified'|'hosting_window_closed'|'hosting_awaiting_window'|'hosting_blocked'|'restart_incomplete'|'permission_restore_unverified'|'provider_paused';
 
 const texts:Record<CodexDeliveryHoldCode,{status:string;model:string}>={
   provider_paused:{status:'等待模型供应商恢复，待投递消息仍在队列',model:'Provider pause is active. Pending messages stay queued.'},
@@ -25,8 +25,6 @@ const texts:Record<CodexDeliveryHoldCode,{status:string;model:string}>={
 
   peer_retiring:{status:'这个后台会话正在停用，暂不投递',model:'held: partner session retiring; delivery paused; re-pair if still needed'},
 
-  profile_unverified:{status:'还没确认这个后台用的模型和推理强度，确认后再送',model:'held: partner model/effort not verified yet; delivers once verified'},
-
   owned_subscription_waiting:{status:'和这个后台会话的连接还没接上，nxbridge 会自动重新接上，接上后再送',model:'held: own subscription not attached; auto-reattach pending; its hook pickup may still deliver; no resend'},
 
   session_busy:{status:'对方正在工作，下次调用工具或这一轮结束时会取到',model:'queued: partner busy; picked up at its next tool call or turn end'},
@@ -47,11 +45,10 @@ const texts:Record<CodexDeliveryHoldCode,{status:string;model:string}>={
 
   hosting_blocked:{status:'会话暂时转不过去，消息先保留，原因和下一步见会话状态',model:'held: hosting blocked; see hosting reason + user step; no resend'},
 
-  profile_pending_takeover:{status:'有模型设置的变更要等你关掉打开查看的窗口后才能生效，之前先不送',model:'held: pending profile change cannot apply while the session is open in a window; delivers after it closes'},
 
 
 
-  restart_incomplete:{status:'上次重启没能按原设置完成（例如服务档位），为安全先暂停投递；在独立终端运行 nxbridge restart codex 按原设置重新启动，核对通过后会自动恢复投递。',model:'held: last restart did not complete with the original settings (e.g. service tier); safety pause; do NOT run nxbridge resume. Tell the user: run nxbridge restart codex in an independent terminal to restart with the original settings; delivery resumes once verified.'},
+  restart_incomplete:{status:'上次重启没能按原设置完成（例如审批策略），为安全先暂停投递；在独立终端运行 nxbridge restart codex 按原设置重新启动，核对通过后会自动恢复投递。',model:'held: last restart did not complete with the original settings (e.g. approval policy); safety pause; do NOT run nxbridge resume. Tell the user: run nxbridge restart codex in an independent terminal to restart with the original settings; delivery resumes once verified.'},
 };
 
 export interface CodexDeliveryHoldContext {peerId?:string;roomId?:string;kind?:'pair'|'room'}
@@ -70,7 +67,7 @@ export function codexDeliveryHoldText(code:CodexDeliveryHoldCode,context?:CodexD
   }
   if(code==='restart_incomplete'&&peerSuffix){
 
-    return{status:`上次重启没能按原设置完成（例如服务档位），为安全先暂停投递；在独立终端运行 nxbridge restart codex${peerSuffix} 按原设置重新启动，核对通过后会自动恢复投递。`,model:`held: last restart did not complete with the original settings (e.g. service tier); safety pause; do NOT run nxbridge resume. Tell the user: run nxbridge restart codex${peerSuffix} in an independent terminal to restart with the original settings; delivery resumes once verified.`};
+    return{status:`上次重启没能按原设置完成（例如审批策略），为安全先暂停投递；在独立终端运行 nxbridge restart codex${peerSuffix} 按原设置重新启动，核对通过后会自动恢复投递。`,model:`held: last restart did not complete with the original settings (e.g. approval policy); safety pause; do NOT run nxbridge resume. Tell the user: run nxbridge restart codex${peerSuffix} in an independent terminal to restart with the original settings; delivery resumes once verified.`};
   }
   return texts[code];
 }

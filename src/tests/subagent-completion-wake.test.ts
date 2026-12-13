@@ -137,6 +137,11 @@ test('长父轮次在 Stop 的首个扫描批次后保持唤醒占用，后续�
   assert.equal(f.ledger.blocked(f.peer()),true);
   await f.signal();
   assert.equal(f.counts().native,0);
+  const mail=f.store.accept(f.pair,f.c,'核对历史期间的新来信','new-task-during-scan');
+  await f.signal();
+  assert.equal(f.store.message(mail.id).state,'contextObserved');
+  assert.equal(f.codex.continuations.length,1);
+  assert.equal(f.ledger.pending(f.peer()),false);
   for(let attempt=0;f.ledger.status(f.peer())&&attempt<100;attempt++)await f.observe();
   assert.equal(f.ledger.status(f.peer()),undefined);
   assert.equal(f.ledger.blocked(f.peer()),false);
@@ -404,7 +409,7 @@ test('历史已结束而忙闲广播持续没有跟上时仍会提醒，短暂�
 });
 
 test('运行时闸门同时抑制自动提交和系统输入消费，用户正常恢复可领取事实',async t=>{
-  const gates=['pair_pause','interrupt','human','self_disabled','partner_disabled','pending_context','profile','conflict'] as const;
+  const gates=['pair_pause','interrupt','human','self_disabled','partner_disabled','pending_context','conflict'] as const;
   for(const gate of gates)await t.test(gate,async sub=>{
     const f=setup(sub);await f.child();
     if(gate==='pair_pause')f.store.setPaused(true,f.pair.id);
@@ -413,7 +418,6 @@ test('运行时闸门同时抑制自动提交和系统输入消费，用户正�
     if(gate==='self_disabled')f.store.updatePeer(f.x.id,{enabled:false});
     if(gate==='partner_disabled')f.store.updatePeer(f.c.id,{enabled:false});
     if(gate==='pending_context')f.store.saveEndpoint({...f.endpoint(),pendingContext:true});
-    if(gate==='profile')f.broker.profiles.blocks=()=>true;
     if(gate==='conflict')f.store.setSetting('managedSessionConflict:'+f.x.id,{conflict:true});
     if(gate==='self_disabled')await assert.rejects(f.signal(),{code:'member_disabled'});else await f.signal();
     assert.deepEqual(f.counts(),{native:0,queued:0});
@@ -569,6 +573,68 @@ test('主通道和队列提交结果不明都不重放，明确写入前失败�
   assert.equal(attempts,3);assert.equal(f.ledger.pending(f.peer()),true);assert.equal(f.ledger.blocked(f.peer()),false);
 });
 
+for(const remote of [false,true])test('子任务独立唤醒耗尽后，搭档来信只推进普通投递：'+(remote?'远端取件':'本机直投'),async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const f=setup(t);
+  if(remote)f.store.saveEndpoint({...f.endpoint(),address:'ws://remote-test'});
+  await f.child();
+  let attempts=0;
+  (f.codex as any).wakeSubagents=async()=>{attempts++;throw new DeliveryError('wake_route_unverified','未通过核验');};
+  for(let i=0;i<3;i++){await f.signal();t.mock.timers.tick(CODEX_WAKE_RETRY_MS);}
+  await f.signal();
+  assert.equal(f.broker.deliveryMayAdvance(f.x.id),false);
+  const message=f.store.accept(f.pair,f.c,'新的搭档任务','after-exhaustion');
+  assert.equal(f.broker.deliveryMayAdvance(f.x.id),true);
+  await Promise.all([f.signal(),f.signal()]);
+  assert.equal(f.codex.woken.length,1);
+  assert.deepEqual(f.codex.delivered.map(row=>row.id),remote?[]:[message.id]);
+  if(remote)await f.broker.dispatch('receive',{host:'codex',sessionId:'x',callId:'pickup'});
+  t.mock.timers.tick(CODEX_WAKE_RETRY_MS);
+  await f.signal();
+  assert.equal(attempts,3,'普通取件不能补充子任务的重试次数');
+  assert.equal(f.codex.woken.length,1);
+  assert.match((await f.prompt('继续')).hookSpecificOutput.additionalContext,/own_subagents_completed/);
+  f.store.updatePeer(f.x.id,{state:'ready'});
+  await f.child('new-child','new-turn');await f.signal();
+  assert.equal(attempts,4,'消费后新批次可独立唤醒');
+});
+
+test('子任务重试期间远端取件接管预约，取走正文后原批次仍受原退避和上限限制',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const f=setup(t);f.store.saveEndpoint({...f.endpoint(),address:'ws://remote-test'});
+  await f.child();
+  let attempts=0;
+  (f.codex as any).wakeSubagents=async()=>{attempts++;throw new DeliveryError('wake_route_unverified','未通过核验');};
+  await f.signal();
+  const checking=t.mock.method(f.ledger as any,'evidenceChecking',()=>true);
+  f.store.accept(f.pair,f.c,'核对期间的普通消息','during-check');
+  await f.signal();assert.equal(f.codex.woken.length,1);
+  await f.broker.dispatch('receive',{host:'codex',sessionId:'x',callId:'pickup'});
+  checking.mock.restore();
+  f.ledger.started(f.peer(),true);
+  await f.signal();assert.equal(attempts,1);
+  for(let i=0;i<4;i++){t.mock.timers.tick(CODEX_WAKE_RETRY_MS);await f.signal();}
+  assert.equal(attempts,3);
+  assert.equal(f.ledger.available(f.peer()),true);
+});
+
+test('迟到的子任务沿用远端取件退避，独立唤醒也不能让旧正文重新获得次数',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const f=setup(t);f.store.saveEndpoint({...f.endpoint(),address:'ws://remote-test'});
+  f.store.accept(f.pair,f.c,'原文仍在等待取件','original');
+  await f.signal();await f.child();
+  const tick=async()=>{t.mock.timers.tick(CODEX_WAKE_RETRY_MS);await f.signal();};
+  await tick();await tick();await tick();
+  assert.equal(f.codex.woken.length,3);
+  assert.equal(f.counts().native,0);
+  await f.signal();await tick();
+  assert.equal(f.counts().native,1);
+  assert.equal(f.codex.woken.length,3,'子任务预约不能重置已耗尽的普通取件次数');
+  f.store.accept(f.pair,f.c,'后续新正文','next');
+  await f.signal();
+  assert.equal(f.codex.woken.length,4);
+});
+
 test('未知完成唤醒超过合并期限后，新搭档消息仍能续跑且不重放完成提醒',async t=>{
   for(const channel of ['native','queue'] as const)await t.test(channel,async sub=>{
     sub.mock.timers.enable({apis:['Date'],now:1000000});
@@ -619,6 +685,7 @@ test('提交超过合并窗口仍不能并发预约，提交返回后才开始�
   try{
     t.mock.timers.tick(CODEX_WAKE_RETRY_MS+1000);
     assert.equal(f.ledger.blocked(f.peer()),true,'在途 RPC 不能因年龄放出第二次唤醒');
+    assert.equal(f.ledger.blocked(f.peer(),'delivery'),true);
     assert.equal(f.ledger.reserve(f.peer(),'native_existing'),undefined,'未走信号串行队列的直接投递也不能重入');
   }finally{finish('slow-native-turn');}
   await work;

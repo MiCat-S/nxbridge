@@ -100,7 +100,7 @@ export function formationQuestions(plan,now=Date.now()){
     for(const option of options){const count=(labels.get(option.label)??0)+1;labels.set(option.label,count);if(count>1)option.label+=` #${count}`;}
 
     const nth=(perHost.get(slot.host)??0)+1;perHost.set(slot.host,nth);
-    const question=`这个房间里的${nth>1?`第 ${nth} 个`:''} ${host} 用哪个？`+(existing.length>shown.length?`共有 ${existing.length} 个可选，下面列出最近活动的 ${shown.length} 个；要用别的，直接输入它的名字。`:'');
+    const question=`这个房间里的${nth>1?`第 ${nth} 个`:''} ${host} 用哪个？`+(existing.length>shown.length?`共有 ${existing.length} 个可选，下面列出最近活动的 ${shown.length} 个；要用别的，直接输入它的名字。`:'')+(slot.status_text?.zh?'\n'+slot.status_text.zh:'');
     return{slot_id:slot.slot_id,header:host.slice(0,12),question,options,existing};
   });
 }
@@ -115,7 +115,7 @@ export function resolveAnswer(question,answer){
 
 export function blockedSlots(plan){
   return plan.slots.filter(slot=>slot.mode==='unavailable'||slot.mode==='choose'&&!slot.candidates.length||!['self','choose','auto_create','unavailable'].includes(slot.mode))
-    .map(slot=>({slot_id:slot.slot_id,host:slot.host,reason_code:slot.reason_code??(slot.mode==='choose'?'no_candidates':slot.mode)}));
+    .map(slot=>({slot_id:slot.slot_id,host:slot.host,...(slot.status_text?{status_text:slot.status_text}:{}),reason_code:slot.reason_code??(slot.mode==='choose'?'no_candidates':slot.mode)}));
 }
 const nativeQuestion=({header,question,options})=>({header,question,options:options.map(({label,description})=>({label,description})),multiSelect:false});
 
@@ -326,7 +326,7 @@ export function receiptModel(receipt,{draft=false,pending=false}={}){
 export const currentText=outcome=>'已在房间里：'+outcome.members.map(member=>memberText(member,{activation:false})).join('、')+'。';
 
 export const currentModel=outcome=>`already in room ${outcome.room_id}: `+outcome.members.map(member=>`${member.name} (${hostModel(member.host)})`).join(', ');
-const blockedText=slots=>slots.map(slot=>`${hostLabel(slot.host)} 暂时加不进来（${slotReason(slot.reason_code,slot.host)}）`).join('；');
+const blockedText=slots=>slots.map(slot=>`${hostLabel(slot.host)} 暂时加不进来（${slot.status_text?.zh??slotReason(slot.reason_code,slot.host)}）`).join('；');
 
 export function formationText(outcome,{draft=false,pending=false}={}){
   if(outcome.plan)return formationPlanText(outcome.plan)+(pending?'这次的新消息没有发出或排队。':'');
@@ -334,16 +334,16 @@ export function formationText(outcome,{draft=false,pending=false}={}){
   switch(outcome.status){
     case'committed':return receiptText(outcome.receipt,{draft,pending});
     case'cancelled':return pending==='plan'?'没有组房间，这次的新消息没有发出；下次发信时会再问你。':pending?'没有组房间，之前那条消息和这次的新消息都没有发出；下次发信时会再问你。':draft?'没有组房间，消息没有发出；下次发信时会再问你。':'没有组房间，什么都没有改；之后发信时会再问你。';
-    case'released':return`这次没选成（选择框超时或打不开）${draft&&pending!=='plan'?'，原来那条消息还保留着':''}。要接着组队，在输入框输入 /nxbridge pair。`;
+    case'released':return`这次没选成（选择框超时或打不开）${draft&&pending!=='plan'?'，原来那条消息还保留着':''}。要接着组队，在输入框输入 /nxbridge room。`;
     case'current':return currentText(outcome);
     case'blocked':return outcome.plan_reason?.startsWith('rules_')?blockedPlanText({reason_code:outcome.plan_reason,reason_member:outcome.reason_member})+(draft?'消息没有发出。':''):
       `组队暂缓。${outcome.plan_reason?planReason(outcome.plan_reason):blockedText(outcome.slots)}${unsent}。`;
-    case'changed':return`你选择的时候可选的成员有了变化，这次没有组成房间${draft&&pending!=='plan'?'，原来那条消息还保留着':''}。要接着组队，在输入框输入 /nxbridge pair。`;
+    case'changed':return`你选择的时候可选的成员有了变化，这次没有组成房间${draft&&pending!=='plan'?'，原来那条消息还保留着':''}。要接着组队，在输入框输入 /nxbridge room。`;
     case'not_ready':return`组队暂缓。${outcome.user_text}${unsent}。`;
     case'replaced':return`这个组房间的选择框已经在别处重新打开，这里的选择没有生效${unsent}；请在最新打开的那个选择框里选。`;
     case'held':return`另一个窗口正开着这次组房间的选择框，请到那边选${pending?'；'+clause.slice(1):draft?'；消息先不发出':''}。`;
     case'closed':return`这次组房间已经结束（${outcome.plan_status==='expired'?'已过期':'已取消'}）${unsent}；再发一次会重新问你。`;
-    case'no_user':return'组房间需要你在选择框里选，但这里没有可交互的界面；请在 Claude 输入框里输入 /nxbridge pair。'+(pending?clause.slice(1)+'。':'');
+    case'no_user':return'组房间需要你在选择框里选，但这里没有可交互的界面；请在 Claude 输入框里输入 /nxbridge room。'+(pending?clause.slice(1)+'。':'');
     case'subagent':return'只有主会话能打开组房间的选择框。'+(pending?clause.slice(1)+'。':'');
     case'off':return OFF_TEXT;
     case'unsupported':return`后台不支持组房间${unsent}。`;
@@ -366,13 +366,13 @@ export function formationModel(outcome,{draft=false,pending=false}={}){
 
     case'cancelled':return draft?'room not formed (user cancelled); message not sent; next send asks again':'room not formed (user cancelled); nothing changed';
 
-    case'released':return'room not formed (form timed out or unavailable, not a user decline); user continues the original room plan via /nxbridge pair; do not resend';
+    case'released':return'room not formed (form timed out or unavailable, not a user decline); user continues the original room plan via /nxbridge room; do not resend';
     case'current':return currentModel(outcome);
 
     case'blocked':return`room formation pending: ${outcome.plan_reason?outcome.plan_reason:outcome.slots.map(slot=>`${hostModel(slot.host)} unavailable (${slot.reason_code})`).join(', ')}${unsent}`+
       (transient(outcome.plan_reason)||outcome.slots.some(slot=>transient(slot.reason_code))?'; report the pending condition if relevant':'');
 
-    case'changed':return'room not formed: members changed while the form was open; user continues the original room plan via /nxbridge pair; do not resend';
+    case'changed':return'room not formed: members changed while the form was open; user continues the original room plan via /nxbridge room; do not resend';
 
 
 
@@ -382,7 +382,7 @@ export function formationModel(outcome,{draft=false,pending=false}={}){
 
     case'closed':return`room not formed: plan ${outcome.plan_status}${unsent}; resend to be asked again`;
 
-    case'no_user':return`room not formed: needs user's pick in a native form, no interactive user here${unsent}; tell user to type /nxbridge pair`;
+    case'no_user':return`room not formed: needs user's pick in a native form, no interactive user here${unsent}; tell user to type /nxbridge room`;
 
     case'subagent':return`room form: root session only${unsent}; ask main session to send`;
 
@@ -415,7 +415,7 @@ export async function formationSend($,response,{interactive=false,agentId,reques
 const openPrefix=plan=>plan?.pending_draft===true?{prefix:PENDING_OPEN_PREFIX}:{};
 
 export async function formationCommand($,e){
-  if(!/^pair\s*$/.test(e.args?.trim()??''))return pairingCommand($,e);
+  if(!/^(?:room|pair)$/.test(e.args?.trim()??''))return pairingCommand($,e);
   if(!attestedHuman(e,await inputSource($,e))||formationCap===false)return pairingCommand($,e);
   let plan;
   try{plan=await call($,FORMATION.ops.prepare,{context:await captureContext($),...formationClientOptions()});}
@@ -449,7 +449,7 @@ export async function formationOpenCall($,e,next,interactive){
     }else plan=await call($,FORMATION.ops.prepare,{...fields,...(e.mode?{mode:e.mode}:{}),...(profiles?{requested_profiles:profiles}:{})});
   }
 
-  catch(error){if(isCode(error,'unsupported'))return openPartnerCall($,e,next);return{result:error?.code==='stale_context'?modelMessage(error):'room form failed: '+modelMessage(error)+'; tell user to type /nxbridge pair'};}
+  catch(error){if(isCode(error,'unsupported'))return openPartnerCall($,e,next);return{result:error?.code==='stale_context'?modelMessage(error):'room form failed: '+modelMessage(error)+'; tell user to type /nxbridge room'};}
   const outcome=await formRoom($,plan,{interactive:true,inTurn:true,manage:!!e.plan_id||plan.pending_plan===true,...openPrefix(plan)});
   return outcome.status==='unsupported'?openPartnerCall($,e,next):{result:formationModel(outcome)+(['released','changed'].includes(outcome.status)?'; plan_id='+plan.plan_id:'')};
 }

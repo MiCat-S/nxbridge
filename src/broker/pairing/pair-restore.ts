@@ -4,10 +4,10 @@ import type { Store } from '../../storage/store.js';
 import type { BridgeConfig, Peer } from '../../types.js';
 import {codexHome,claudeHome} from '../../shared/local-paths.js';
 import { pairLoss, type PairLoss } from './pair-loss.js';
-import { sessionHistoryPath } from '../recovery/session-history.js';
+import { sessionHistoryCandidate } from '../recovery/session-history.js';
 import {sameDirectory} from '../../shared/files.js';
 import { partnerConfigHome } from './partner-home.js';
-import { historyStores } from '../../hosts/history-layout.js';
+import { historyStores, matchesCodexRollout } from '../../hosts/history-layout.js';
 import { claudeAutoKey, claudeAutoPhaseHolds, type ClaudeAutoFallback } from '../../hosts/claude/claude-auto-mode.js';
 import { hostingKey, type HostingRecord } from '../recovery/session-hosting.js';
 import type {Takeover} from '../recovery/takeover.js';
@@ -59,7 +59,7 @@ export function ownedPartnerRestoreState(store:Store,peer:Peer,home=partnerConfi
   }
   if(uncertain)return'unverified';
   const endpoint=store.endpoints(peer.id).filter(value=>value.configHome&&home&&sameDirectory(value.configHome,home)).sort((a,b)=>b.seenAt-a.seenAt)[0];
-  if(endpoint&&sessionHistoryPath(store,peer,endpoint,{fresh}))return'resumable';
+  if(endpoint&&sessionHistoryCandidate(store,peer,endpoint))return'resumable';
   return observeRestore(store,peer,home,fresh,waiting);
 }
 
@@ -75,7 +75,7 @@ function restoreScope(peer:Peer,home?:string):RestoreScope|undefined{
 }
 function matchesHistory(host:Peer['host'],sessionId:string,base:string,flatSessions:boolean):boolean{
   if(host==='claude')return base===sessionId+'.jsonl';
-  return flatSessions&&base===sessionId+'.jsonl'||base.startsWith('rollout-')&&base.endsWith('-'+sessionId+'.jsonl');
+  return matchesCodexRollout(base,sessionId,flatSessions);
 }
 const rootsFor=({host,home}:RestoreScope)=>historyStores[host].map(name=>path.join(home,name)).reverse();
 
@@ -108,14 +108,14 @@ async function scanRestore(scope:RestoreScope,ids:Iterable<string>):Promise<{fil
     if(!(await promises.stat(home)).isDirectory())return{files,failed:true};
     while(todo.length&&remaining.size){
       const directory=todo.pop()!;
-      let handle:Awaited<ReturnType<typeof promises.opendir>>;
-      try{handle=await promises.opendir(directory);}catch(error){if(!absent(error))failed=true;continue;}
-      for await(const entry of handle){
-        const file=path.join(directory,entry.name);
-        if(entry.isDirectory()){todo.push(file);continue;}
-        if(!entry.isFile()||!entry.name.endsWith('.jsonl'))continue;
+
+      let entries;
+      try{entries=await promises.readdir(directory,{withFileTypes:true});}catch(error){if(!absent(error))failed=true;continue;}
+      for(const entry of entries){
+        if(entry.isDirectory()){todo.push(path.join(directory,entry.name));continue;}
+        if(!entry.isFile())continue;
         for(const sessionId of remaining)if(matchesHistory(host,sessionId,entry.name,directory===flat)){
-          files.set(sessionId,file);remaining.delete(sessionId);
+          files.set(sessionId,path.join(directory,entry.name));remaining.delete(sessionId);
         }
         if(!remaining.size)break;
       }
@@ -184,7 +184,7 @@ export function pairLossView(store:Store,peer:Peer,config?:BridgeConfig,fresh=fa
   if(store.claudeRetirement(partner.id))return{...loss,restore_state:'unverified'};
   if(loss.reason==='session_deleted'){
     const endpoint=store.endpoint(partner.id)??store.endpoints(partner.id).sort((a,b)=>b.seenAt-a.seenAt)[0];
-    return{...loss,restore_state:partner.sessionId===loss.partner_session_id&&endpoint&&sessionHistoryPath(store,partner,endpoint,{fresh})?'resumable':'gone'};
+    return{...loss,restore_state:partner.sessionId===loss.partner_session_id&&endpoint&&sessionHistoryCandidate(store,partner,endpoint)?'resumable':'gone'};
   }
   const home=partnerConfigHome(store,partner,loss.partner_config_home)??(partner.host==='codex'?config?.codexHome??codexHome():config?.claudeHome??claudeHome());
   const state=partner.owner==='user'||partner.sessionId===loss.partner_session_id?observeRestore(store,partner,home,fresh,waiting):'gone';

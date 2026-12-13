@@ -7,6 +7,7 @@ import {existsSync,mkdirSync,readFileSync,rmdirSync,writeFileSync} from 'node:fs
 import {pathToFileURL} from 'node:url';
 import {stringify} from 'smol-toml';
 import {Broker,type Adapters} from '../broker/coordinator.js';
+import type {CodexHooks} from '../broker/lifecycle/codex-hooks.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {CodexAdapter,connectAppServer} from '../hosts/codex/adapter.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
@@ -90,12 +91,12 @@ child.once('error',error=>{console.error(error);process.exitCode=1;});child.once
       restore();await temp.cleanup();
     }
   });
+  const hooks=(broker as unknown as {codexHooks:CodexHooks}).codexHooks;
   const wait=async(stage:string,check:()=>boolean|Promise<boolean>,budget=25000)=>{
     const until=performance.now()+budget;
     while(!await check()){
       if(modelError)throw modelError;
       if(performance.now()>=until){
-        const hooks=(broker as unknown as {codexHooks:{configIssues():unknown;runtimeIssues():unknown}}).codexHooks;
         t.diagnostic(JSON.stringify({stage,peers:store.peers().map(peer=>({id:peer.id,owner:peer.owner,state:peer.state,pauseReason:peer.pauseReason})),
           endpoints:store.endpoints().map(endpoint=>({peerId:endpoint.peerId,active:endpoint.active,mode:endpoint.mode,interactive:endpoint.nativeSession?.interactive})),
           configIssues:hooks.configIssues(),runtimeIssues:hooks.runtimeIssues(),events:store.events(0,10000).filter(event=>/hooks|restart|failed/.test(String(event.type))).slice(-8)}));
@@ -185,22 +186,23 @@ await server.connect(new StdioServerTransport());
     const observer=await connectAppServer(endpoint.address,config,undefined,home,{readOnly:true});clients.push(observer);
     const loaded=async()=>(await observer.request('thread/loaded/list',{limit:100})).data.includes(peer.sessionId);
     assert.equal((await observer.request('config/read',{cwd})).config.thread_unload_delay_secs,scenario.unloadDelaySecs);
-    if(adapter.hasSubscription(store.peer(peer.id),endpoint))await adapter.release(store.peer(peer.id),endpoint);
-    await wait(scenario.loaded?'退订后根线程继续加载':'根线程真正卸载',async()=>await loaded()===scenario.loaded);
-    if(paused){
-      store.rooms.setPaused(room.id,true);store.updatePeer(peer.id,{state:'paused',pauseReason:'interrupted'});
-    }
-    assert.equal(adapter.hasSubscription(store.peer(peer.id),endpoint),false);
-    if(scenario.loaded)await assert.rejects(rpc.request('thread/read',{threadId:peer.sessionId,includeTurns:false}),
-      {code:'owned_subscription_waiting'},'维护接回之前必须真的没有物理订阅，暂停投递本身不能代替真实退订');
     const request=rpc.request.bind(rpc),traced=t.mock.method(rpc,'request',(method:string,params?:{threadId?:string},options?:RpcRequestOptions)=>{
       trace.push({method,threadId:params?.threadId});return request(method,params,options);
     });
     try{
       trace.length=0;
+
       for(let pass=0;pass<3;pass++)await broker.pump();
+      assert.equal(adapter.hasSubscription(store.peer(peer.id),endpoint),true);
+      await adapter.release(store.peer(peer.id),endpoint);
+      await wait(scenario.loaded?'退订后根线程继续加载':'根线程真正卸载',async()=>await loaded()===scenario.loaded);
+      if(paused){
+        store.rooms.setPaused(room.id,true);store.updatePeer(peer.id,{state:'paused',pauseReason:'interrupted'});
+      }
+      if(scenario.loaded)await assert.rejects(rpc.request('thread/read',{threadId:peer.sessionId,includeTurns:false}),
+        {code:'owned_subscription_waiting'},'维护接回之前必须真的没有物理订阅，暂停投递本身不能代替真实退订');
       assert.equal(await loaded(),scenario.loaded);assert.equal(adapter.hasSubscription(store.peer(peer.id),endpoint),false);
-      assert.equal(trace.filter(call=>call.method==='thread/resume').length,0,'纯空闲巡检不能冷恢复原线程');
+      assert.equal(trace.filter(call=>call.method==='thread/resume').length,0,'已订阅的空闲线程不能被重复恢复');
       assert.equal(requests.length,beforeCalls);assert.deepEqual(store.rooms.history(room.id),[]);
       assert.equal(store.restartUnsettled(peer.id),undefined);assert.equal(store.rooms.pendingGroupActivity(peer.id).length,0);
       const nextMarker='IDLE_MCP_'+(index+1);writeFileSync(marker,nextMarker,'utf8');
@@ -224,7 +226,7 @@ await server.connect(new StdioServerTransport());
         });
         const abortOnce=t.mock.method(adapter,'attach',async(...args:Parameters<typeof adapter.attach>)=>{
           const connected=await attach(...args);
-          if(!aborted&&args[0].id===peer.id&&args[1].runtimeId===before.id){
+          if(!aborted&&args[0].id===peer.id&&args[1].runtimeId===before.id&&args[2]?.subscribeLoaded?.purpose==='maintenance'){
             assert.equal(adapter.hasSubscription(store.peer(peer.id),args[1]),!paused,'暂停房间仍须禁止正常投递');
             if(paused){
 
@@ -239,7 +241,8 @@ await server.connect(new StdioServerTransport());
         });
         try{
           await wait('实际 hooks 接回后中止',async()=>{
-            await broker.pump();
+
+            await hooks.refresh();
             return aborted&&store.events(0,10000).some(event=>event.type==='codex.hooks.refresh_held'&&
               (event.data as {runtimeId:string;error:string}).runtimeId===before.id&&String((event.data as {error:string}).error).includes('隔离测试'));
           });
@@ -264,6 +267,7 @@ await server.connect(new StdioServerTransport());
           assert.equal(attempts.mock.callCount(),2,'一次中止后只按已有冷却安排重试');
         }finally{abortOnce.mock.restore();checked.mock.restore();attempts.mock.restore();}
       }
+      assert.ok(trace.some(call=>call.method==='thread/resume'&&call.threadId===peer.sessionId),'重启前必须在原进程接回同一线程');
       assert.equal(await ownedProcessState({pid:before.pid!,startedAt:before.procStart!}),'dead');
       endpoint=store.endpoint(peer.id)!;addresses.add(endpoint.address);rpc=await adapter.connect(endpoint.address);
       const after=runtimeFor(home,{peerId:peer.id})!.value;

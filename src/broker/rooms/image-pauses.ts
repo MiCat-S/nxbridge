@@ -10,7 +10,7 @@ export function imageRejections(peer:Peer,state:ImageReceiverPauses|undefined):R
 }
 
 
-export function imageWakePaused(rejected:readonly RejectedImageScope[],evidence:ImageReceiverEvidence):boolean{
+export function imageInputRejected(rejected:readonly RejectedImageScope[],evidence:ImageReceiverEvidence):boolean{
   const [session,generation,,model,provider]=imageScopeOf(evidence);
   return rejected.some(({scopeRevision})=>{
     const previous=parseImageScope(scopeRevision);

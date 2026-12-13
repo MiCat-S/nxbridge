@@ -16,7 +16,7 @@ import {type Peer} from '../types.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import {ensureHome} from '../ipc/home.js';
 import {ipcAddress} from '../shared/local-paths.js';
-import { processIdentity, probeProcesses } from '../process/process.js';
+import { generationFormat, processIdentity, probeProcesses } from '../process/process.js';
 import {DeliveryHealth} from '../broker/health/delivery.js';
 import {GroupHealthNotices} from '../broker/health/group-health-notices.js';
 import {deliveryHealthKey,emptyDeliveryCounts,type RuntimeAvailability} from '../broker/health/contracts.js';
@@ -42,7 +42,7 @@ test('真实进程与端点探测分别核验代次、死亡和套接字，不�
   let listening=true;t.after(async()=>{if(listening)await new Promise<void>(resolve=>server.close(()=>resolve()));});
   const peer:Peer={id:'target',host:'claude',sessionId:'target',cwd:directory,name:'target',owner:'user',state:'ready',parentId:null,updatedAt:Date.now(),permission:'prompting',kind:'root'};
   const endpoint={...registration('claude','target').endpoint,address,pid:child.pid!,procStart:native.startedAt,active:true,seenAt:Date.now(),peerId:peer.id};
-  assert.deepEqual(await probeProcesses([{pid:child.pid!,procStart:native.startedAt},{pid:child.pid!,procStart:'wrong-generation'},{pid:child.pid!,procStart:''}]),['alive','dead','unknown']);
+  assert.deepEqual(await probeProcesses([{pid:child.pid!,procStart:native.startedAt},{pid:child.pid!,generationFormat,procStart:process.platform==='darwin'?'Mon Jan  1 00:00:00 2001':String(BigInt(native.startedAt)+1n)},{pid:child.pid!,procStart:''}]),['alive','dead','unknown']);
   assert.equal((await probePeerRuntime(peer,endpoint)).state,'reachable');
   await new Promise<void>(resolve=>server.close(()=>resolve()));listening=false;
   const transport=await probePeerRuntime(peer,endpoint);assert.equal(transport.state,'blocked');assert.equal(transport.nativeState,'alive');

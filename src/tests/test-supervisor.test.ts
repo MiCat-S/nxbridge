@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {atomicJson} from '../shared/files.js';
+import {BridgeError} from '../shared/errors.js';
 import {ensureHome} from '../ipc/home.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import { processIdentity } from '../process/process.js';
@@ -112,14 +113,19 @@ test('归属先于进程退出被删除时，监督器仍按原代次回收独�
   assert.deepEqual(result.notes,[]);
 });
 
-test('正常关闭先删除 broker 归属记录时，清理器等待原代次退出后再回收',async t=>{
+for(const stopping of [false,true])test('清理器等待原代次退出后再回收：'+(stopping?'协调器已在关闭':'正常关闭'),async t=>{
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge');await ensureHome(home);
   const child=spawn(process.execPath,['-e',"process.stdin.resume();process.stdin.on('end',()=>setTimeout(()=>process.exit(),600));"],{stdio:['pipe','ignore','ignore'],windowsHide:true}),closed=once(child,'close');
   await once(child,'spawn');const proof=await rememberOwnedChild(home,child,'broker');assert.ok(proof);
-  const server=await listenBroker(home,async method=>{assert.equal(method,'shutdown');forgetOwnedProcess(proof);child.stdin!.end();return{stopping:true,notes:[]};});
+  const server=await listenBroker(home,async method=>{
+    assert.equal(method,'shutdown');forgetOwnedProcess(proof);child.stdin!.end();
+    if(stopping)throw new BridgeError('stopping','协调器正在关闭。');
+    return{stopping:true,notes:[]};
+  });
   t.after(async()=>{await server.close();try{await stopOwnedProcess(proof.identity);await closed;}finally{await temp.cleanup();}});
   const result=await cleanupTestProcesses(temp.directory);
   assert.deepEqual(result.notes,[]);assert.deepEqual(result.diagnostics,[]);
+  assert.equal(child.exitCode,0,'必须让原进程正常退出，不能抢先终止');
   assert.ok(result.processes.some(value=>value.pid===proof.identity.pid&&value.procStart===proof.identity.startedAt&&value.after==='dead'));
 });
 

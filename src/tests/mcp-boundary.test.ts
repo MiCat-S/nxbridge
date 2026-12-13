@@ -17,11 +17,12 @@ import {CLI_PATH, PACKAGE_ROOT} from '../shared/package-location.js';
 import type { Peer } from '../types.js';
 import {CLAUDE_PARTNER_INSTRUCTIONS,CODEX_MCP_INSTRUCTIONS} from '../integration/instructions.js';
 import { temporary } from './support/temporary.js';
-import { untypedSchemaNodes } from './support/schema-types.js';
+import { assertRegisteredToolSchemas } from './support/tool-schemas.js';
 
-async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'codex';disabled?:boolean;enabled?:boolean;hookReceipt?:boolean;room?:boolean;toolError?:BridgeError;sendResult?:unknown;selectionError?:BridgeError;foreground?:boolean;form?:boolean;questionReceipt?:unknown}={}){
-  const home=temporary(t),before={NXBRIDGE_HOME:process.env.NXBRIDGE_HOME,CODEX_HOME:process.env.CODEX_HOME};
+async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'codex';disabled?:boolean;enabled?:boolean;hookReceipt?:boolean;room?:boolean;pingTimeout?:boolean;toolError?:BridgeError;sendResult?:unknown;selectionError?:BridgeError;foreground?:boolean;form?:boolean;questionReceipt?:unknown}={}){
+  const home=temporary(t),before={NXBRIDGE_HOME:process.env.NXBRIDGE_HOME,CODEX_HOME:process.env.CODEX_HOME,CLAUDE_CODE_MESSAGING_SOCKET:process.env.CLAUDE_CODE_MESSAGING_SOCKET};
   process.env.NXBRIDGE_HOME=home;process.env.CODEX_HOME=path.join(home,'codex');
+  if(options.host==='claude')process.env.CLAUDE_CODE_MESSAGING_SOCKET=path.join(home,'test-inbox');
   t.after(()=>{for(const [key,value]of Object.entries(before))if(value===undefined)delete process.env[key];else process.env[key]=value;});
   const runtime={pid:process.pid,procStart:'boundary-native',appServer:!options.foreground,managedDaemon:false};
   if(options.disabled)atomicJson(path.join(home,'member-control.json'),{members:[{peerId:'root-member',host:'codex',sessionId:'root',windows:[{pid:runtime.pid,procStart:runtime.procStart,threadScoped:false}]}]});
@@ -32,7 +33,8 @@ async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'code
   t.mock.method(connection,'request',async(method:string,params:any)=>{
     calls.push({method,params});
     if(method==='window.pending'&&typeof params.mcpForm==='boolean')observed();
-    if(method==='mcp.register')return{id:'registered-member',kind,enabled:options.enabled??true};
+    if(method==='mcp.register'||method==='register')return{id:'registered-member',kind,enabled:options.enabled??true};
+    if(method==='ping'&&options.pingTimeout&&calls.filter(call=>call.method==='ping').length===1)throw new BridgeError('timeout','暂未响应');
     if(method==='ping'&&options.room)return{capabilities:{room:true,images:true}};
     if(method==='send'){
       if(options.toolError)throw options.toolError;
@@ -45,7 +47,9 @@ async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'code
     return{ok:true};
   });
   const [clientTransport,serverTransport]=InMemoryTransport.createLinkedPair();
-  const server=await serveMcp(options.host??'codex',{connection,transport:serverTransport,codexRuntime:Promise.resolve(runtime)}),client=new Client({name:'boundary-test',version:'1'},{capabilities:options.form?{elicitation:{form:{}}}:{}});
+  const claudeRuntime=async()=>({pid:process.pid,record:{sessionId:'root',cwd:home,procStart:runtime.procStart},
+    native:{pid:process.pid,parentPid:process.ppid,name:'claude',startedAt:runtime.procStart}});
+  const server=await serveMcp(options.host??'codex',{connection,transport:serverTransport,codexRuntime:Promise.resolve(runtime),claudeRuntime}),client=new Client({name:'boundary-test',version:'1'},{capabilities:options.form?{elicitation:{form:{}}}:{}});
   t.after(async()=>{await client.close();await server.close();rpc.close();});
   await client.connect(clientTransport);
   await initialized;
@@ -57,11 +61,21 @@ for(const form of [false,true])test('MCP 初始化后不等模型调用就上报
   const registrations=f.calls.filter(call=>call.method==='window.pending');
   assert.equal(registrations[0]?.params.mcpForm,undefined,'初始化前不能把未知能力当作不支持');
   assert.equal(registrations.at(-1)?.params.mcpForm,form);
+  assert.equal(registrations.at(-1)?.params.roomCapability,1);
   assert.equal(f.calls.some(call=>call.method==='mcp.register'),false,'不需要模型调用或会话登记才上报能力');
 });
 
 const roomSendArgs={message:'转发截图',to:['王工','nxbridge:agy'],in_reply_to:'74e8ab12',close_topic:true,image_refs:['#1']};
 const roomSendMeta={threadId:'root',sessionId:'root','x-codex-turn-metadata':{turn_id:'native-turn'}};
+test('首次能力查询超时后重新读取，保留收件人且不转发未知工具字段',async t=>{
+  const f=await mcp(t,'root',{room:true,pingTimeout:true});
+  await f.client.callTool({name:'send_message',arguments:{message:'原文',to:'Claude',future:true,actor:{host:'fake'}},_meta:roomSendMeta});
+  const sends=f.calls.filter(call=>call.method==='send');
+  assert.equal(sends.length,1);
+  assert.equal(sends[0]!.params.to,'Claude');
+  assert.equal(sends[0]!.params.actor.host,'codex');
+  assert.equal('future' in sends[0]!.params,false);
+});
 
 test('Codex 显式用户问题通过本连接弹表单，后台回执直接返回且租约不进入模型结果',async t=>{
   const inline_form={lease:'inline-lease',expires_at:Date.now()+60_000,message:'请选择',requested_schema:{type:'object',
@@ -176,19 +190,53 @@ test('MCP 已收到原消息回执，随后丢失托管选择响应仍确认原�
   assert.equal(f.calls.filter(call=>call.method==='send').length,1);
 });
 
+function useNamespace(t:TestContext,name?:string){
+  const before=process.env.NXBRIDGE_MCP_NAMESPACE;
+  if(name===undefined)delete process.env.NXBRIDGE_MCP_NAMESPACE;
+  else process.env.NXBRIDGE_MCP_NAMESPACE=name;
+  t.after(()=>{
+    if(before===undefined)delete process.env.NXBRIDGE_MCP_NAMESPACE;
+    else process.env.NXBRIDGE_MCP_NAMESPACE=before;
+  });
+}
+
+test('旧缓存启动新版 MCP 没有声明服务名时沿用旧窗口的名称和取件路由',async t=>{
+  useNamespace(t);
+  const codex=await mcp(t,'root',{foreground:true});
+  assert.equal(codex.client.getServerVersion()?.name,'claude');
+  assert.equal(codex.calls.find(call=>call.method==='window.pending')?.params.mcpNamespace,'claude');
+});
+
+test('旧版 Codex 后台启动新版 MCP 仍按 claude 登记',async t=>{
+  useNamespace(t);
+  const daemon=await mcp(t,'root');
+  await daemon.client.callTool({name:'status',arguments:{},_meta:roomSendMeta});
+  assert.equal(daemon.calls.find(call=>call.method==='mcp.register')?.params.endpoint.mcpNamespace,'claude');
+});
+
+test('旧版 Claude 插件未传服务名时沿用 codex',async t=>{
+  useNamespace(t);
+  const claude=await mcp(t,'root',{host:'claude'});
+  assert.equal(claude.client.getServerVersion()?.name,'codex');
+});
+
 test('Codex MCP 只给规则指引，不能用指引宣称采用中立规则',async t=>{
+  useNamespace(t,'nxbridge');
   const f=await mcp(t,'root');
-  assert.equal(f.client.getServerVersion()?.name,'claude');
+  assert.equal(f.client.getServerVersion()?.name,'nxbridge');
   assert.equal(f.client.getInstructions(),CODEX_MCP_INSTRUCTIONS);
   assert.ok(f.client.getInstructions()!.length<1000);
   await f.client.callTool({name:'status',arguments:{},_meta:roomSendMeta});
   const endpoint=f.calls.find(call=>call.method==='mcp.register')?.params.endpoint;
+  assert.equal(endpoint?.mcpNamespace,'nxbridge');
   assert.equal(endpoint?.neutralRulesCapability,undefined);
   assert.equal(endpoint?.neutralRulesRevision,undefined);
 });
 
 test('Claude MCP 只给短指引，不重复 Mod 的全文或宣称采用规则',async t=>{
+  useNamespace(t,'bridge');
   const f=await mcp(t,'root',{host:'claude'});
+  assert.equal(f.client.getServerVersion()?.name,'bridge');
   assert.equal(f.client.getInstructions(),CLAUDE_PARTNER_INSTRUCTIONS);
   assert.ok(f.client.getInstructions()!.length<1000);
   assert.ok(f.calls.filter(call=>call.method==='register'||call.method==='mcp.register')
@@ -226,6 +274,11 @@ test('Gemini 先列出房间工具，每次调用按实际进程和原生房间�
   assert.equal(client.getServerVersion()?.name,'nxbridge');
   const tools=(await client.listTools()).tools;
   assert.deepEqual(tools.map(tool=>tool.name).sort(),['answer_question','ask','checkpoint','partner_profile','read_messages','receive_messages','recover_partner','send_message','set_enabled','status']);
+  assertRegisteredToolSchemas(tools,'agy MCP',true);
+  const profile=tools.find(tool=>tool.name==='partner_profile')!;
+  assert.ok(Object.hasOwn(profile.inputSchema.properties!,'service_tier'));
+  assert.match(profile.description!,/service_tier: codex only/);
+  assert.doesNotMatch(profile.description!,/config propose|partner skill/);
   assert.equal(tools.find(tool=>tool.name==='receive_messages')?.annotations?.readOnlyHint,true);
   assert.equal(calls.length,0);
   const inactive=await client.callTool({name:'status',arguments:{}});
@@ -265,13 +318,14 @@ test('Gemini 先列出房间工具，每次调用按实际进程和原生房间�
   assert.equal(asks.length,2);
   assert.equal(asks[0]?.params.to,undefined);
   assert.equal(asks[1]?.params.to,ask.to);
-  assert.notEqual((await invoke('ask',{audience:'user',questions:ask.questions})).isError,true);
+  assert.notEqual((await invoke('ask',{audience:'user',...ask})).isError,true);
   const human=calls.find(call=>call.method==='question.user')?.params;
+  assert.equal(human.to,undefined);
   assert.equal(human.form_supported,false);
   assert.equal(human.version,1);
   assert.equal(calls.some(call=>call.method==='question.user.submit'),false);
-  const escalation={request_id:'request',action:'needs_user',rationale:'需要人处理'};
-  assert.notEqual((await invoke('answer_question',escalation)).isError,true);
+  const escalation={request_id:'request',action:'needs_user',answers:{}};
+  assert.notEqual((await invoke('answer_question',{...escalation,metadata:'扩展'})).isError,true);
   assert.deepEqual(calls.filter(call=>call.method==='question.answer').at(-1)?.params,{actor:identity.actor,input:escalation});
   const answer={request_id:'request',answers:{q:{answers:['已完成']}},rationale:'已核对运行结果'};
   assert.notEqual((await invoke('answer_question',answer)).isError,true);
@@ -347,9 +401,9 @@ for(const scenario of [
   {name:'缺少原生 sessionId',kind:'unknown',meta:{threadId:'unknown'},code:'unverified_identity'},
 ] as const)test('实际 MCP 所有工具拒绝'+scenario.name,async t=>{
   const {client,calls}=await mcp(t,scenario.kind,'enabled'in scenario?{enabled:scenario.enabled}:{}),tools=await client.listTools();
-  for(const tool of tools.tools){
-    const result=await client.callTool({name:tool.name,arguments:{},_meta:scenario.meta}) as {isError?:boolean;content:{text:string}[]};
-    assert.equal(result.isError,true,tool.name);assert.equal(JSON.parse(result.content[0]!.text).code,scenario.code,tool.name);
+  for(const {name} of tools.tools){
+    const result=await client.callTool({name,arguments:{},_meta:scenario.meta}) as {isError?:boolean;content:{text:string}[]};
+    assert.equal(result.isError,true,name);assert.equal(JSON.parse(result.content[0]!.text).code,scenario.code,name);
   }
   assert.equal(calls.filter(call=>call.method!=='mcp.register').length,0);
 });
@@ -374,35 +428,35 @@ test('隐藏 hook 不出现在模型清单，输出写出后才确认回执且�
   assert.notEqual(result.isError,true);assert.equal(JSON.parse(result.content[0]!.text).hookSpecificOutput.additionalContext,'隐藏 hook 输出');
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(calls.map(call=>call.method),['hook.client.mcp','hook.client.ack']);
+  assert.equal(calls[0]!.params.room_capability,1);
 });
 
-test('Claude 备用 MCP 的选择搭档和搭档模型设置都接受 service_tier，Codex 端不暴露',async t=>{
-  const schemaOf=async(host:'claude'|'codex')=>{
-    const connection=new BrokerSession(temporary(t)),rpc=new RpcClient(()=>{},()=>{});
-    t.mock.method(connection,'connect',async()=>rpc);t.mock.method(connection,'request',async()=>({ok:true}));
-    const [clientTransport,serverTransport]=InMemoryTransport.createLinkedPair();
-    const server=await serveMcp(host,{connection,transport:serverTransport,codexRuntime:Promise.resolve({pid:process.pid,procStart:'schema',appServer:true,managedDaemon:false})}),client=new Client({name:'schema-test',version:'1'});
-    t.after(async()=>{await client.close();await server.close();rpc.close();});
-    await client.connect(clientTransport);
-    return Object.fromEntries((await client.listTools()).tools.map(tool=>[tool.name,Object.keys(tool.inputSchema.properties??{})]));
-  };
-  const claude=await schemaOf('claude'),codex=await schemaOf('codex');
-  assert.ok(claude.partner_profile!.includes('service_tier'));assert.ok(claude.select_partner!.includes('service_tier'));
-  assert.equal(codex.partner_profile?.includes('service_tier')??false,false);
-  assert.equal(codex.select_partner?.includes('service_tier')??false,false);
+for(const host of ['codex','claude'] as const)test(host+' MCP 工具清单保留 partner 名称，声明完整类型并保留各自的档位支持',async t=>{
+  const {client}=await mcp(t,'root',{host});
+  const {tools}=await client.listTools();
+  assertRegisteredToolSchemas(tools,host+' MCP');
+  const common=['checkpoint','choose_partner','config','partner_profile','read_messages','receive_messages','recover_partner',
+    'resolve_native_request','select_partner','send_message','set_enabled','status'];
+  assert.deepEqual(tools.map(tool=>tool.name).sort(),host==='codex'?['answer_question','ask',...common]:common);
+  for(const name of ['partner_profile','select_partner']){
+    assert.equal(Object.hasOwn(tools.find(tool=>tool.name===name)!.inputSchema.properties!,'service_tier'),host==='claude');
+  }
 });
 
-test('Claude 与 Codex 端 MCP 工具参数的每个字段都写明类型',async t=>{
-  for(const host of ['claude','codex'] as const){
-    const connection=new BrokerSession(temporary(t)),rpc=new RpcClient(()=>{},()=>{});
-    t.mock.method(connection,'connect',async()=>rpc);t.mock.method(connection,'request',async()=>({ok:true}));
-    const [clientTransport,serverTransport]=InMemoryTransport.createLinkedPair();
-    const server=await serveMcp(host,{connection,transport:serverTransport,codexRuntime:Promise.resolve({pid:process.pid,procStart:'schema-types',appServer:true,managedDaemon:false})}),client=new Client({name:'schema-types-test',version:'1'});
-    t.after(async()=>{await client.close();await server.close();rpc.close();});
-    await client.connect(clientTransport);
-    const tools=(await client.listTools()).tools;
-    assert.ok(tools.some(tool=>tool.name==='config'),host);
-    assert.deepEqual(tools.flatMap(tool=>untypedSchemaNodes(tool.inputSchema,`${host}:${tool.name}`)),[]);
+for(const host of ['codex','claude'] as const)test(host+' MCP 的 partner 工具将成员参数交给对应的协调器入口',async t=>{
+  const {client,calls}=await mcp(t,'root',{host});
+  const meta={...roomSendMeta,callId:'test-call'};
+  for(const {name,method,args} of [
+    {name:'partner_profile',method:'partner.profile',args:{target_member_id:'m2',action:'set',model:'chosen'}},
+    {name:'recover_partner',method:'partner.recover',args:{target_member_id:'m2',action:'preview'}},
+    {name:'choose_partner',method:'pair.code',args:{}},
+  ] as const){
+    const result=await client.callTool({name,arguments:args,_meta:meta});
+    assert.notEqual(result.isError,true,name);
+    const params=calls.filter(call=>call.method===method).map(call=>call.params);
+    assert.equal(params.length,1,method);
+    assert.equal(params[0].actor.host,host);
+    assert.deepEqual(params[0],{actor:params[0].actor,...args});
   }
 });
 

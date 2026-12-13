@@ -37,7 +37,7 @@ test('仅独立托管 Codex 的失效回复契约被动通知 Claude，恢复后
     const detect=()=>f.broker.pairAnomalies.observe(pair,f.store.peer(f.x.id));detect();
     const notices=f.broker.deliveryHealth.peek(pair.id,f.c.id).filter(notice=>notice.kind?.endsWith(':contract_inactive'));
     assert.equal(notices.length,mode==='owned'?1:0,mode);
-    if(mode==='owned'){assert.equal(notices[0]!.tier,3);assert.equal(notices[0]!.wake,false);assert.match(notices[0]!.message,/'restart' 'codex' '--partner'/);detect();assert.equal(f.broker.deliveryHealth.peek(pair.id,f.c.id).filter(notice=>notice.kind?.endsWith(':contract_inactive')).length,1);}
+    if(mode==='owned'){assert.equal(notices[0]!.tier,3);assert.equal(notices[0]!.wake,false);assert.match(notices[0]!.message,/'restart' 'codex' '--current'/);detect();assert.equal(f.broker.deliveryHealth.peek(pair.id,f.c.id).filter(notice=>notice.kind?.endsWith(':contract_inactive')).length,1);}
     f.store.adoptReplyContract(f.x.id,'mcp');detect();assert.equal(f.broker.deliveryHealth.peek(pair.id,f.c.id).some(notice=>notice.kind?.endsWith(':contract_inactive')),false);
     assert.equal(f.codex.woken.length+f.claude.woken.length,0);
   }

@@ -10,7 +10,7 @@ import {DeliveryError} from '../shared/errors.js';
 import {type Endpoint,type ModelProfile,type Peer} from '../types.js';
 import { Store } from '../storage/store.js';
 import { frozenProfileStatus, recommendedProfile } from '../broker/profiles/frozen-profile.js';
-import { PROFILE_SOURCE_LABELS, formatStatus } from '../integration/mcp/presentation.js';
+import { PROFILE_SOURCE_LABELS, formatGlobalStatus, formatStatus } from '../integration/mcp/presentation.js';
 import { ownedCodexPolicy, startOwnedCodex } from '../hosts/owned-launch-policy.js';
 import type { RpcClient } from '../ipc/rpc.js';
 import { CodexAdapter } from '../hosts/codex/adapter.js';
@@ -41,6 +41,25 @@ function owned(t:Parameters<typeof fixture>[0]){
   (f.codex as unknown as {setProfile:(peer:Peer,endpoint:Endpoint,profile:ModelProfile,guard:()=>void)=>Promise<ModelProfile>}).setProfile=async(peer,_endpoint,profile,guard)=>{guard();calls.push(profile);return{model:peer.model,effort:peer.effort,...profile};};
   return{...f,calls};
 }
+
+test('Gemini 未核实设置持久显示未知并停止重复设置，完整正向观测才能确认生效',t=>{
+  const f=owned(t),peer=f.store.updatePeer(f.store.placeholder('agy',f.c.cwd).id,
+    {sessionId:'known-agy-session',state:'ready',model:'gemini-a',effort:'low'}),profiles=f.broker.profiles;
+  profiles.set(peer,{model:'gemini-b',effort:'high'});
+  profiles.failed(peer,Object.assign(new DeliveryError('agy_profile_unverified','模型目录尚未核实',true),{phase:'prepare'}));
+  assert.equal(profiles.intent(peer)?.status,'unknown');
+  f.store.setSetting('partnerProfile:'+peer.id,{...profiles.intent(peer),status:'failed',blocked:true,failedAt:1});
+  const reloaded=new PartnerProfiles(f.store,f.broker.home,f.broker.config),view=reloaded.view(peer);
+  assert.equal(view.status,'unknown');assert.equal(view.delivery_held,false);assert.equal(view.verification_pending,false);
+  assert.equal(reloaded.needsReconciliation(peer,reloaded.intent(peer)!),false);
+  assert.match(formatPartnerProfile({host:'agy',...view}),/尚未确认生效/);
+  assert.doesNotMatch(formatPartnerProfile({host:'agy',...view}),/已生效|修改失败|暂停/);
+  reloaded.observed(peer,{model:'gemini-a',effort:'low'});assert.equal(reloaded.intent(peer)?.status,'unknown');
+  reloaded.observed(peer,{model:'gemini-b'});assert.equal(reloaded.intent(peer)?.status,'unknown');
+  reloaded.modelObserved(f.store.updatePeer(peer.id,{model:'gemini-b',effort:'high'}),'gemini-b');
+  assert.equal(reloaded.intent(peer)?.status,'applied');
+  assert.equal(reloaded.intent(peer)?.error,undefined);
+});
 
 test('实际模型来源跨排队和拒绝保留，旧模型观测不借用新选择的来源',t=>{
   const f=owned(t),peer=f.store.peer(f.x.id),profiles=f.broker.profiles,key='partnerProfile:'+peer.id;
@@ -103,12 +122,12 @@ test('待提交的档位不会被旧档位或无档位的观察提前标为已�
   for(const serviceTier of ['standard',null]){
     f.codex.emit('profile',session,{model:'old',effort:'low',serviceTier},address);
     const view=f.broker.profiles.view(f.store.peer(f.x.id));
-    assert.equal(view.status,'pending');assert.equal(view.delivery_held,true);assert.equal(view.tier_notice,undefined);
+    assert.equal(view.status,'pending');assert.equal(view.delivery_held,false);assert.equal(view.tier_notice,undefined);
     assert.equal(view.effective.serviceTier,serviceTier);
     assert.deepEqual(view.requested,selected);assert.equal(f.calls.length,0);
   }
   await (f.broker as any).profileCoordination.apply(f.store.updatePeer(f.x.id,{state:'ready'}));
-  assert.deepEqual(f.calls,[selected]);assert.equal(f.broker.profiles.blocks(f.store.peer(f.x.id)),false);
+  assert.deepEqual(f.calls,[selected]);assert.equal(f.broker.profiles.verificationPending(f.store.peer(f.x.id)),false);
 });
 
 test('档位单独排队时仍可取件，已核验的模型和强度随会话保留',async t=>{
@@ -123,19 +142,19 @@ test('档位单独排队时仍可取件，已核验的模型和强度随会话�
   assert.equal(received.status,'received');assert.equal(received.messages[0].message_id,message.id);
 
   const reloaded=new PartnerProfiles(f.store,f.c.cwd,f.broker.config);
-  assert.equal(reloaded.blocks(peer()),false);
+  assert.equal(reloaded.verificationPending(peer()),false);
   const endpoint=f.store.endpoint(f.x.id)!;
   f.store.deactivate(f.x.id);f.store.saveEndpoint({...endpoint,epoch:'new-native'});
-  assert.equal(reloaded.blocks(peer()),true,'新宿主先核验原来的模型和强度');
-  reloaded.observed(peer(),{serviceTier:'fast'});assert.equal(reloaded.blocks(peer()),true);
+  assert.equal(reloaded.verificationPending(peer()),true,'新宿主先核验原来的模型和强度');
+  reloaded.observed(peer(),{serviceTier:'fast'});assert.equal(reloaded.verificationPending(peer()),true);
   reloaded.observed(peer(),profile);
-  assert.equal(reloaded.blocks(peer()),false);assert.equal(reloaded.intent(peer())?.status,'pending');
+  assert.equal(reloaded.verificationPending(peer()),false);assert.equal(reloaded.intent(peer())?.status,'pending');
   f.store.updatePeer(f.x.id,{effort:'high'});
-  assert.equal(reloaded.blocks(peer()),true,'已有强度偏离仍拦住投递');
+  assert.equal(reloaded.verificationPending(peer()),true,'已有强度偏离仍显示待核对');
   f.store.updatePeer(f.x.id,{effort:'low',state:'ready'});
   await (f.broker as any).profileCoordination.apply(peer());
   assert.deepEqual(f.calls,[profile,{serviceTier:'standard'}]);
-  assert.equal(reloaded.view(peer()).status,'applied');assert.equal(reloaded.blocks(peer()),false);
+  assert.equal(reloaded.view(peer()).status,'applied');assert.equal(reloaded.verificationPending(peer()),false);
 });
 
 test('档位单独切换回执不明时继续投递，后续只读核对保留实际档位',async t=>{
@@ -160,20 +179,20 @@ test('仅档位的持久选择在创建、失败和更换宿主时均不等待�
   f.broker.config.partnerProfiles={codex:{source:'host'}};
   f.broker.profiles.set(pending,{serviceTier:'standard'});
   assert.deepEqual(f.broker.profiles.requested(pending),{serviceTier:'standard'});
-  assert.equal(f.broker.profiles.blocks(pending),false);
+  assert.equal(f.broker.profiles.verificationPending(pending),false);
   const peer=f.store.peer(f.x.id);
   f.broker.profiles.set(peer,{serviceTier:'standard'});
-  assert.equal(f.broker.profiles.blocks(peer),false);
+  assert.equal(f.broker.profiles.verificationPending(peer),false);
   f.broker.profiles.failed(peer,profileChangeFailure(new DeliveryError('timeout','档位回执不明'),true));
-  assert.equal(f.broker.profiles.blocks(peer),false);
+  assert.equal(f.broker.profiles.verificationPending(peer),false);
   f.broker.profiles.observed(peer,{serviceTier:'default'});
   assert.equal(f.broker.profiles.view(peer).status,'applied');
   const endpoint=f.store.endpoint(peer.id)!;
   f.store.deactivate(peer.id);f.store.saveEndpoint({...endpoint,epoch:'new-native'});
-  assert.equal(f.broker.profiles.blocks(peer),false);
+  assert.equal(f.broker.profiles.verificationPending(peer),false);
 });
 
-test('Codex 已接收的档位差异只提示，模型和推理强度偏离仍暂停',async t=>{
+test('Codex 已接收的档位差异只提示，模型和推理强度偏离也继续投递',async t=>{
   const f=owned(t),session=f.store.peer(f.x.id).sessionId!,address=f.store.endpoint(f.x.id)!.address;
   f.store.updatePeer(f.x.id,{serviceTier:'standard'});
   const selected={model:'chosen',effort:'high',serviceTier:'ultrafast'};
@@ -192,9 +211,39 @@ test('Codex 已接收的档位差异只提示，模型和推理强度偏离仍�
   assert.deepEqual(view().tier_notice,{requested:'ultrafast',reported:'flex',message:different});
   assert.deepEqual(f.broker.profiles.requested(f.store.peer(f.x.id)),selected);
   f.codex.emit('profile',session,{serviceTier:'ultrafast'},address);
-  assert.equal(view().tier_notice,undefined);
+  assert.equal(view().effective.serviceTier,null);
+  assert.equal(view().tier_notice?.saved,'ultrafast');
+  assert.match(view().tier_notice!.message,/服务档位设为 ultrafast，Codex 还没确认/);
+  const status=f.broker.status() as any;
+  assert.equal(status.peers.find((p:Peer)=>p.id===f.x.id).serviceTier,null);
+  assert.match(formatGlobalStatus(status),/还没确认实际在用哪个档位/);
+  const member={member_id:f.x.id,host:'codex',partner_profile:view()};
+  assert.match(formatStatus({room:{kind:'room'},members:[member]}),/还没确认实际在用哪个档位/);
+  f.codex.emit('profile',session,{serviceTier:'future-tier'},address);
+  assert.equal(view().tier_notice?.saved,'future-tier');
+  assert.match(view().tier_notice!.message,/要求 ultrafast，Codex 记下的是 future-tier/);
   f.codex.emit('profile',session,{effort:'low'},address);
-  assert.equal(view().status,'failed');assert.equal(view().delivery_held,true);
+  assert.equal(view().status,'applied');assert.equal(view().delivery_held,false);
+});
+
+test('后台和显式查询都可补全迟到的档位，不能覆盖新的选择或重发设置',async t=>{
+  const f=owned(t),peer=()=>f.store.peer(f.x.id),profiles=f.broker.profiles;
+  const missing=()=>{
+    profiles.set(peer(),{serviceTier:'future'});
+    profiles.applied(peer(),{serviceTier:null});
+  };
+  missing();
+  (f.codex as any).publishedTier=async()=> 'native-saved';
+  await (f.broker as any).profileCoordination.synchronize(f.x.id);
+  assert.equal(profiles.view(peer()).tier_notice?.saved,'native-saved');
+  missing();
+  const get=()=>f.broker.dispatch('partner.profile',{actor,action:'get'}) as Promise<any>;
+  assert.equal((await get()).tier_notice.saved,'native-saved');
+  missing();
+  (f.codex as any).publishedTier=async()=>{profiles.set(peer(),{serviceTier:'fast'});return 'old';};
+  const newer=await get();
+  assert.equal(newer.status,'pending');assert.equal(newer.requested.serviceTier,'fast');
+  assert.equal(peer().serviceTier,null);assert.deepEqual(f.calls,[]);
 });
 
 test('Codex 档位别名在回读时等价，不产生差异提示',t=>{
@@ -223,39 +272,43 @@ test('搭档设置在空闲时核验生效，观察事件不覆盖持久选择�
 test('忙碌及等待人工时保存选择，不中断；安全空闲点一次应用',async t=>{
   const f=owned(t);f.store.updatePeer(f.x.id,{state:'busy'});
   const result=await f.broker.dispatch('partner.profile',{actor,action:'set',model:'next'}) as any;
-  assert.equal(result.status,'pending');assert.equal(f.calls.length,0);assert.equal(f.broker.profiles.blocks(f.store.peer(f.x.id)),true);
+  assert.equal(result.status,'pending');assert.equal(f.calls.length,0);assert.equal(f.broker.profiles.verificationPending(f.store.peer(f.x.id)),true);
   f.store.updatePeer(f.x.id,{state:'needsHuman'});
   await (f.broker as any).profileCoordination.apply(f.store.peer(f.x.id));assert.equal(f.calls.length,0);
   f.store.updatePeer(f.x.id,{state:'ready'});
   await (f.broker as any).profileCoordination.apply(f.store.peer(f.x.id));
-  assert.equal(f.calls.length,1);assert.equal(f.broker.profiles.view(f.store.peer(f.x.id)).status,'applied');assert.equal(f.broker.profiles.blocks(f.store.peer(f.x.id)),false);
+  assert.equal(f.calls.length,1);assert.equal(f.broker.profiles.view(f.store.peer(f.x.id)).status,'applied');assert.equal(f.broker.profiles.verificationPending(f.store.peer(f.x.id)),false);
 });
 
-test('待生效的模型选择不允许取走新消息；用户接管后不再影响用户窗口',t=>{
+test('待生效的模型选择不妨碍忙碌轮次取件，接管后保留同次取件结果',t=>{
   const f=owned(t),pair=f.store.pairFor(f.x.id)!,message=f.store.accept(pair,f.c,'等待模型切换','held-profile'),receiver={host:'codex' as const,sessionId:'x',callId:'held-pickup'};
   f.broker.profiles.set(f.store.peer(f.x.id),{model:'next'});
-  const held=f.broker.receive(receiver) as any;
-  assert.equal(held.status,'held');assert.deepEqual(held.messages,[]);assert.equal(held.partner_profile.delivery_held,true);assert.equal(f.store.message(message.id).state,'accepted');
+  f.store.updatePeer(f.x.id,{state:'busy'});
+  const picked=f.broker.receive(receiver) as any;
+  assert.equal(picked.status,'received');assert.equal(picked.messages[0].message_id,message.id);
+  assert.equal(f.broker.profiles.view(f.store.peer(f.x.id)).delivery_held,false);
   f.store.updatePeer(f.x.id,{owner:'user'});
-  assert.equal(f.broker.profiles.blocks(f.store.peer(f.x.id)),false);
+  assert.equal(f.broker.profiles.verificationPending(f.store.peer(f.x.id)),false);
   const received=f.broker.receive(receiver) as any;assert.equal(received.status,'received');assert.equal(received.messages[0].message_id,message.id);
 });
 
-test('投递异步核验期间新增模型选择，最后提交边界仍保留原消息',async t=>{
+test('投递异步核验期间新增模型选择，继续提交原消息',async t=>{
   const f=owned(t);f.store.updatePeer(f.c.id,{owner:'nxbridge',state:'ready'});let checked=false;
   f.claude.deliver=async(_peer,_endpoint,message)=>{
     await Promise.resolve();f.broker.profiles.set(f.store.peer(f.c.id),{model:'next'});checked=true;
-    assert.equal(await message.beforeSubmit!(),false);return{state:'expired',evidence:'模型选择等待核验'};
+    assert.equal(await message.beforeSubmit!(),true);return{state:'contextObserved',evidence:'已收到原文'};
   };
   const message=f.store.accept(f.store.pairFor(f.c.id)!,f.x,'切换前已进入投递路径','profile-race');
-  await f.broker.pump();assert.equal(checked,true);assert.equal(f.store.message(message.id).state,'accepted');
+  await f.broker.pump();assert.equal(checked,true);assert.equal(f.store.message(message.id).state,'contextObserved');
 });
 
-test('核验不符或回执超时保留失败与选择，不自动重试或继续按旧模型投递',async t=>{
+test('核验不符或回执超时保留失败与选择，不重复提交设置',async t=>{
   const f=owned(t);
   (f.codex as any).setProfile=async()=>({model:'wrong',effort:'low'});
   let result=await f.broker.dispatch('partner.profile',{actor,action:'set',model:'chosen'}) as any;
-  assert.equal(result.status,'failed');assert.equal(result.error.code,'profile_verification_failed');assert.equal(f.broker.profiles.blocks(f.store.peer(f.x.id)),true);
+  assert.equal(result.status,'applied');assert.equal(result.error,undefined);assert.equal(f.broker.profiles.verificationPending(f.store.peer(f.x.id)),false);
+  assert.equal(result.effective.model,'wrong');assert.equal(result.requested.model,'chosen');
+  const formatted=formatPartnerProfile({host:'codex',...result});assert.match(formatted,/当前实际设置以上面的宿主回报为准/);assert.doesNotMatch(formatted,/这是为它指定的设置，已生效/);
   let attempts=0;(f.codex as any).setProfile=async()=>{attempts++;throw Object.assign(Error('回执超时'),{code:'timeout'});};
   result=await f.broker.dispatch('partner.profile',{actor,action:'set',effort:'high'}) as any;
   assert.equal(result.status,'failed');assert.equal(result.error.code,'timeout');assert.equal(attempts,1);
@@ -263,12 +316,44 @@ test('核验不符或回执超时保留失败与选择，不自动重试或继�
   assert.deepEqual(result.requested,{model:'chosen',effort:'high'});
 });
 
+test('宿主覆盖和旧版差异记录只提示，当前上下文回读一次后不再轮询',async t=>{
+  const f=owned(t),peer=()=>f.store.peer(f.x.id),profiles=f.broker.profiles;
+  profiles.set(peer(),{model:'chosen',effort:'max'});let reads=0;
+  (f.codex as any).readProfile=async()=>{reads++;return{model:'host-actual',effort:'high'};};
+  profiles.failed(peer(),profileChangeFailure(new DeliveryError('timeout','旧回执不明'),true));
+  await (f.broker as any).profileCoordination.reconcile(peer());
+  assert.equal(reads,1);assert.equal(profiles.view(peer()).status,'applied');assert.deepEqual(profiles.requested(peer()),{model:'chosen',effort:'max'});
+  assert.deepEqual(profiles.intent(peer())?.resolved,{model:'host-actual',effort:'high'});assert.equal(profiles.effectiveModelSource(peer()),'host');
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});t.mock.timers.tick(60000);
+  await (f.broker as any).profileCoordination.reconcile(peer());assert.equal(reads,1);
+  f.store.setSetting('partnerProfile:'+peer().id,{...profiles.intent(peer())!,status:'failed',blocked:true,error:{code:'profile_verification_failed',message:'旧版配置差异'}});
+  const legacy=profiles.view(peer());assert.equal(legacy.status,'applied');assert.equal(legacy.verification_pending,false);assert.equal('error' in legacy?legacy.error:undefined,undefined);
+  await (f.broker as any).profileCoordination.reconcile(peer());assert.equal(reads,2);
+  t.mock.timers.tick(60000);await (f.broker as any).profileCoordination.reconcile(peer());assert.equal(reads,2);
+});
+
+test('Claude child 的公开设置把新强度交给宿主判断',async t=>{
+  const f=owned(t),peer=f.store.updatePeer(f.c.id,{owner:'nxbridge',state:'ready'}),home=f.broker.home;
+  mkdirSync(path.join(home,'run'),{recursive:true});atomicJson(claudeChildFile(home,peer.id),{version:1,peerId:peer.id,sessionId:peer.sessionId,cwd:peer.cwd,address:'profile-fixture',phase:'active',hasSession:true,updatedAt:Date.now()});
+  const calls:ModelProfile[]=[];(f.claude as any).setProfile=async(_peer:Peer,_endpoint:Endpoint,profile:ModelProfile)=>{calls.push(profile);return{model:'native-claude',...profile};};
+  const result=await (f.broker as any).profileCoordination.command(peer,'set',{effort:'max'});
+  assert.equal(result.status,'applied');assert.equal(result.effective.effort,'max');assert.deepEqual(calls,[{effort:'max'}]);
+});
+
 test('设置回读期间关闭成员不确认过期结果，失败后释放跨域互斥',async t=>{
   const f=owned(t),adapter=f.codex as unknown as Pick<CodexAdapter,'setProfile'>,original=adapter.setProfile;let release!:()=>void,entered!:()=>void;
   const started=new Promise<void>(resolve=>entered=resolve),waiting=new Promise<void>(resolve=>release=resolve);
   adapter.setProfile=async()=>{entered();await waiting;return{model:'stale'};};
   const pending=f.broker.dispatch('partner.profile',{actor,action:'set',model:'stale'});
-  try{await started;assert.equal(lifecycle(f.broker).isRestarting(f.x.id),true);f.store.updatePeer(f.x.id,{enabled:false});}
+  try{
+    await started;
+    assert.equal(lifecycle(f.broker).deliveryActivationHold(f.x.id),undefined);
+    assert.throws(()=>lifecycle(f.broker).beginRestart(f.x.id),{code:'restart_in_progress'});
+    const message=f.store.accept(f.store.pairFor(f.x.id)!,f.c,'设置回执还没到也能取件','during-profile-change');
+    const receipt=f.broker.receive({host:'codex',sessionId:f.x.sessionId!,callId:'profile-read'}) as {messages:{message_id:string}[]};
+    assert.deepEqual(receipt.messages.map(item=>item.message_id),[message.id]);
+    f.store.updatePeer(f.x.id,{enabled:false});
+  }
   finally{release();}
   const failed=await pending as any;
   assert.equal(failed.status,'failed');assert.equal(failed.error.code,'session_changed');assert.equal(failed.effective.model,'old');
@@ -316,13 +401,13 @@ test('创建时只指定一个字段仍逐字段继承默认值；原生明确�
   assert.deepEqual(result.error,{code:'-32602',message:rejection.message});
 });
 
-test('Claude 别名保留原请求并以已核验解析结果判断观察，偏离选择时拦住后续投递',t=>{
+test('Claude 别名保留原请求并以已核验解析结果判断观察，偏离选择时只显示差异',t=>{
   const f=owned(t);f.store.updatePeer(f.c.id,{owner:'nxbridge',model:'previous',effort:'low'});const peer=f.store.peer(f.c.id);
   f.broker.profiles.set(peer,{model:'opus',effort:'high'});
   f.broker.profiles.applied(peer,{model:'claude-opus-current',effort:'high',requestedModel:'opus'});
   assert.deepEqual(f.broker.profiles.requested(peer),{model:'opus',effort:'high'});assert.equal(f.broker.profiles.view(f.store.peer(peer.id)).status,'applied');
-  f.broker.profiles.observed(f.store.peer(peer.id),{model:'claude-opus-current',effort:'high'});assert.equal(f.broker.profiles.blocks(peer),false);
-  f.broker.profiles.observed(f.store.peer(peer.id),{model:'other'});assert.equal(f.broker.profiles.blocks(peer),true);
+  f.broker.profiles.observed(f.store.peer(peer.id),{model:'claude-opus-current',effort:'high'});assert.equal(f.broker.profiles.verificationPending(peer),false);
+  f.broker.profiles.observed(f.store.peer(peer.id),{model:'other'});assert.equal(f.broker.profiles.verificationPending(peer),false);
 });
 
 test('新 Claude 的请求先等待原生回读，不能把任意首个模型当成别名解析结果',async t=>{
@@ -330,25 +415,25 @@ test('新 Claude 的请求先等待原生回读，不能把任意首个模型当
   f.broker.profiles.set(peer,{model:'opus',effort:'high'});
   f.store.adopt(peer.id,registration('claude','new-profile',{model:'different',effort:'low'}));
   const current=f.store.peer(peer.id);f.broker.profiles.observed(current,{model:'different',effort:'low'});
-  assert.equal(f.broker.profiles.intent(current)?.resolved,undefined);assert.equal(f.broker.profiles.view(current).status,'pending');assert.equal(f.broker.profiles.blocks(current),true);
+  assert.equal(f.broker.profiles.intent(current)?.resolved,undefined);assert.equal(f.broker.profiles.view(current).status,'pending');assert.equal(f.broker.profiles.verificationPending(current),true);
   await (f.broker as any).profileCoordination.verifyInitial(current);
-  assert.equal(f.broker.profiles.view(current).status,'pending');assert.equal(f.broker.profiles.blocks(current),true);
+  assert.equal(f.broker.profiles.view(current).status,'pending');assert.equal(f.broker.profiles.verificationPending(current),true);
   f.store.saveEndpoint({...f.store.endpoint(peer.id)!,nativeProfile:{model:'claude-opus-current',flag:{model:'opus',effort:'high'},effective:{model:'opus',effort:'high'},observedAt:Date.now()}});
   await (f.broker as any).profileCoordination.verifyInitial(current);
-  assert.equal(f.broker.profiles.view(f.store.peer(peer.id)).status,'applied');assert.equal(f.broker.profiles.blocks(current),false);assert.equal(f.store.peer(peer.id).model,'claude-opus-current');
+  assert.equal(f.broker.profiles.view(f.store.peer(peer.id)).status,'applied');assert.equal(f.broker.profiles.verificationPending(current),false);assert.equal(f.store.peer(peer.id).model,'claude-opus-current');
 });
 
-test('新 Claude 原生设置或环境覆盖与选择冲突时，首份任务保持暂缓',async t=>{
+test('新 Claude 原生设置或环境覆盖与选择冲突时，仍可投递首份任务',async t=>{
   for(const profile of [{flag:{model:'different',effort:'high'},effective:{model:'different',effort:'high'}},{flag:{model:'opus',effort:'high'},effective:{model:'policy',effort:'high'}},{flag:{model:'opus',effort:'high'},effective:{model:'opus',effort:'high'},effortOverride:'low'}]){
     const f=owned(t),peer=f.store.placeholder('claude',f.c.cwd);f.broker.profiles.set(peer,{model:'opus',effort:'high'});
     f.store.adopt(peer.id,registration('claude','conflict'));
     f.store.saveEndpoint({...f.store.endpoint(peer.id)!,nativeProfile:{model:'claude-opus-current',...profile,observedAt:Date.now()}});
     await (f.broker as any).profileCoordination.verifyInitial(f.store.peer(peer.id));
-    const view=f.broker.profiles.view(f.store.peer(peer.id));assert.equal(view.status,'failed');assert.equal(view.delivery_held,true);assert.equal(view.requested?.model,'opus');
+    const view=f.broker.profiles.view(f.store.peer(peer.id));assert.equal(view.status,'applied');assert.equal(view.delivery_held,false);assert.equal(view.requested?.model,'opus');
   }
 });
 
-test('新 Codex 启动和安全权限降级都保留模型与 effort；不采用请求时清理空线程',async()=>{
+test('新 Codex 启动和安全权限降级都保留模型与 effort；实际模型不一致时使用原生回执',async()=>{
   const calls:{method:string;params:any}[]=[];let starts=0;
   const rpc={request:async(method:string,params:any)=>{calls.push({method,params});if(method==='thread/start'){starts++;return{thread:{id:'new'},model:'chosen',reasoningEffort:'high',...(starts===1?{approvalPolicy:'on-request',approvalsReviewer:'user',sandbox:{type:'workspaceWrite'}}:{approvalPolicy:'never',approvalsReviewer:'user',sandbox:{type:'dangerFullAccess'}})};}return method==='thread/loaded/list'?{data:[]}:{};}} as RpcClient;
   await startOwnedCodex(rpc,'/project','prompting',undefined,undefined,{model:'chosen',effort:'high'});
@@ -356,7 +441,7 @@ test('新 Codex 启动和安全权限降级都保留模型与 effort；不采用
   for(const call of requests){assert.equal(call.params.model,'chosen');assert.equal(call.params.config.model_reasoning_effort,'high');}
   assert.equal(requests[1]!.params.approvalPolicy,ownedCodexPolicy('bypass').approvalPolicy);
   (rpc as any).request=async(method:string)=>method==='thread/start'?{thread:{id:'wrong'},model:'wrong',approvalPolicy:'never',approvalsReviewer:'user',sandbox:{type:'dangerFullAccess'}}:method==='thread/loaded/list'?{data:[]}:{};
-  await assert.rejects(startOwnedCodex(rpc,'/project','bypass',undefined,undefined,{model:'chosen'}),{code:'profile_verification_failed'});
+  assert.equal((await startOwnedCodex(rpc,'/project','bypass',undefined,undefined,{model:'chosen'})).thread.id,'wrong');
 });
 
 test('新 Codex 按别名或原始档位提交，保留原生回执和会话',async()=>{
@@ -391,10 +476,11 @@ test('Codex 设置回读只使用对应原生证据；缺报时清除旧档位�
     writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:peer.sessionId}})+'\n'+line({...nativeSettings,service_tier:'previous-tier'})+latest,'utf8');
     const adapter=new CodexAdapter(DEFAULT_CONFIG,home);t.after(()=>adapter.close());
     const calls:{method:string;params:any}[]=[];
+    let publish=true;
     const rpc={closed:false,close:()=>{},request:async(method:string,params:any,options?:{beforeSend?:()=>void;writeAhead?:()=>void})=>{
       options?.beforeSend?.();options?.writeAhead?.();
       calls.push({method,params});
-      if(method==='thread/settings/update')appendFileSync(file,latest,'utf8');
+      if(method==='thread/settings/update'&&publish)appendFileSync(file,latest,'utf8');
       return{thread:{id:peer.sessionId,path:file,status:{type:'idle'},model:'chosen',reasoningEffort:'high'},model:'chosen',reasoningEffort:'high',serviceTier:null,approvalPolicy:'never'};
     }};
     const current=store.peer(peer.id);
@@ -407,6 +493,16 @@ test('Codex 设置回读只使用对应原生证据；缺报时清除旧档位�
     calls.length=0;
     assert.deepEqual(await adapter.setProfile(current,endpoint,{serviceTier:'ultrafast'},()=>{}),actual);
     assert.deepEqual(calls.filter(call=>call.method==='thread/settings/update').map(call=>call.params),[{threadId:peer.sessionId,serviceTier:'ultrafast'}]);
+    publish=false;
+    const delayed=await adapter.setProfile(current,endpoint,{serviceTier:'future'},()=>{});
+    assert.equal(delayed.serviceTier,null);
+    const after={...current,...delayed},count=calls.length;
+    assert.equal(await adapter.publishedTier(after,endpoint,false),undefined,'同模型旧档位不能作为本次回报');
+    appendFileSync(file,line({...nativeSettings,service_tier:'actual'}),'utf8');
+    assert.equal(await adapter.publishedTier(after,endpoint,false),undefined,'后台只补读一次');
+    assert.equal(await adapter.publishedTier(after,endpoint,true),'actual');
+    assert.equal(await adapter.publishedTier(after,endpoint,true),undefined);
+    assert.equal(calls.length,count,'补读不得调用原生接口');
   }
 });
 
@@ -479,53 +575,53 @@ test('Codex 长会话设置只读取摘要；提交前失败不暂停，提交�
   assert.deepEqual(calls,[{method:'thread/read',params:{threadId:peer.sessionId,includeTurns:false}}]);
 });
 
-test('提交后超时由只读核对解除暂停，不重发设置；原生代次变化后再次核验',async t=>{
+test('提交后超时通过只读查询确认实际设置，不重发设置；原生代次变化后再次核验',async t=>{
   const f=owned(t);let mutations=0,reads=0,now=Date.now();t.mock.method(Date,'now',()=>now);
   (f.codex as any).setProfile=async()=>{mutations++;throw profileChangeFailure(new DeliveryError('timeout','回读超时'),true);};
   (f.codex as any).readProfile=async()=>{reads++;return{model:'chosen',effort:'high'};};
   const failed=await f.broker.dispatch('partner.profile',{actor,action:'set',model:'chosen',effort:'high'}) as any;
-  assert.equal(failed.delivery_held,true);
+  assert.equal(failed.delivery_held,false);
   await (f.broker as any).profileCoordination.reconcile(f.store.peer(f.x.id));
-  assert.equal(f.broker.profiles.blocks(f.store.peer(f.x.id)),false);assert.equal(reads,1);assert.equal(mutations,1);
+  assert.equal(f.broker.profiles.verificationPending(f.store.peer(f.x.id)),false);assert.equal(reads,1);assert.equal(mutations,1);
   const previous=f.store.endpoint(f.x.id)!;f.store.deactivate(f.x.id);f.store.saveEndpoint({...previous,epoch:'new-native'});
-  assert.equal(f.broker.profiles.blocks(f.store.peer(f.x.id)),true);assert.match(formatPartnerProfile({host:'codex',...f.broker.profiles.view(f.store.peer(f.x.id))}),/正在重新核对/);
+  assert.equal(f.broker.profiles.verificationPending(f.store.peer(f.x.id)),true);assert.match(formatPartnerProfile({host:'codex',...f.broker.profiles.view(f.store.peer(f.x.id))}),/正在重新核对/);
   (f.codex as any).readProfile=async()=>{reads++;return{model:'wrong',effort:'high'};};
   await (f.broker as any).profileCoordination.reconcile(f.store.peer(f.x.id));assert.equal(reads,1,'核对间隔内不重复读取宿主设置');
   now+=5001;await (f.broker as any).profileCoordination.reconcile(f.store.peer(f.x.id));
-  assert.equal(f.broker.profiles.view(f.store.peer(f.x.id)).status,'failed');assert.equal(f.broker.profiles.blocks(f.store.peer(f.x.id)),true);
+  assert.equal(f.broker.profiles.view(f.store.peer(f.x.id)).status,'applied');assert.equal(f.broker.profiles.verificationPending(f.store.peer(f.x.id)),false);
   (f.codex as any).readProfile=async()=>{reads++;return{model:'chosen',effort:'high'};};
   now+=5001;await (f.broker as any).profileCoordination.reconcile(f.store.peer(f.x.id));
-  assert.equal(f.broker.profiles.blocks(f.store.peer(f.x.id)),false);assert.equal(reads,3);assert.equal(mutations,1);
+  assert.equal(f.broker.profiles.verificationPending(f.store.peer(f.x.id)),false);assert.equal(reads,2);assert.equal(mutations,1);
 });
 
-test('失败后的部分事件不能借用旧成员字段解除暂停',t=>{
+test('失败后的部分事件不能借用旧成员字段确认设置',t=>{
   const f=owned(t),peer=f.store.peer(f.x.id);f.broker.profiles.set(peer,{model:'old',effort:'low'});
   f.broker.profiles.failed(peer,profileChangeFailure(new DeliveryError('timeout','回执不明'),true));
-  f.broker.profiles.observed(peer,{model:'old'});assert.equal(f.broker.profiles.blocks(peer),true);
-  f.broker.profiles.observed(peer,{model:'old',effort:'low'});assert.equal(f.broker.profiles.blocks(peer),false);
-  f.broker.profiles.failed(peer,new DeliveryError('profile_verification_failed','跨进程核验已确认不符',false));assert.equal(f.broker.profiles.blocks(peer),true);
+  f.broker.profiles.observed(peer,{model:'old'});assert.equal(f.broker.profiles.verificationPending(peer),true);
+  f.broker.profiles.observed(peer,{model:'old',effort:'low'});assert.equal(f.broker.profiles.verificationPending(peer),false);
+  f.broker.profiles.failed(peer,new DeliveryError('profile_verification_failed','跨进程核验已确认不符',false));assert.equal(f.broker.profiles.verificationPending(peer),false);
 });
 
 test('首次 Claude 回读超时保持 pending，较晚的真实原生快照可解锁',async t=>{
   const f=owned(t),peer=f.store.placeholder('claude',f.c.cwd);f.broker.profiles.set(peer,{model:'opus',effort:'high'});
   f.store.adopt(peer.id,registration('claude','late-profile'));
   const current=f.store.peer(peer.id);f.broker.profiles.waiting(current,new DeliveryError('timeout','原生尚未就绪'));
-  assert.equal(f.broker.profiles.intent(current)?.status,'pending');assert.equal(f.broker.profiles.blocks(current),true);
+  assert.equal(f.broker.profiles.intent(current)?.status,'pending');assert.equal(f.broker.profiles.verificationPending(current),true);
   f.store.saveEndpoint({...f.store.endpoint(peer.id)!,nativeProfile:{model:'claude-opus-current',flag:{model:'opus',effort:'high'},effective:{model:'opus',effort:'high'},observedAt:Date.now()}});
   await (f.broker as any).profileCoordination.verifyInitial(current);
-  assert.equal(f.broker.profiles.blocks(f.store.peer(peer.id)),false);
+  assert.equal(f.broker.profiles.verificationPending(f.store.peer(peer.id)),false);
 });
 
-test('Claude child 尚在启动时保留首次核验，晚到的原生回读解除暂停',async t=>{
+test('Claude child 尚在启动时保留首次核验，晚到的原生回读确认设置',async t=>{
   const f=owned(t),peer=f.store.placeholder('claude',f.c.cwd),home=(f.broker as any).home;
   f.broker.profiles.set(peer,{model:'opus',effort:'high'});f.store.adopt(peer.id,registration('claude','starting-child'));
   mkdirSync(home+'/run',{recursive:true});atomicJson(claudeChildFile(home,peer.id),{version:1,peerId:peer.id,sessionId:'starting-child',phase:'starting'});
   const native=new ClaudeAdapter(f.broker.config,home);t.after(()=>native.close());
   (f.claude as any).readProfile=(current:Peer)=>native.readProfile(current);
   await (f.broker as any).profileCoordination.verifyInitial(f.store.peer(peer.id));
-  assert.equal(f.broker.profiles.intent(peer)?.status,'pending');assert.equal(f.broker.profiles.blocks(f.store.peer(peer.id)),true);
+  assert.equal(f.broker.profiles.intent(peer)?.status,'pending');assert.equal(f.broker.profiles.verificationPending(f.store.peer(peer.id)),true);
   (f.claude as any).readProfile=async()=>({model:'claude-opus-current',effort:'high',requestedModel:'opus'});
-  await (f.broker as any).profileCoordination.verifyInitial(f.store.peer(peer.id));assert.equal(f.broker.profiles.blocks(f.store.peer(peer.id)),false);
+  await (f.broker as any).profileCoordination.verifyInitial(f.store.peer(peer.id));assert.equal(f.broker.profiles.verificationPending(f.store.peer(peer.id)),false);
 });
 
 test('显式创建字段不进入冻结记录；effort 单字段选择只冻结宿主模型',t=>{
@@ -572,12 +668,12 @@ test('已生效或缺省成员的重复状态事件不产生数据库写入',t=>
   f.broker.profiles.set(peer,{},true);writes=0;f.broker.profiles.observed(peer,profile);assert.equal(writes,0);
 });
 
-test('新 Codex 的身份登记晚于创建，后台阶段仍可只读核验并解除首轮暂停',async t=>{
+test('新 Codex 的身份登记晚于创建，后台阶段仍可只读核验且不拦首轮',async t=>{
   const f=owned(t),peer=f.store.placeholder('codex',f.c.cwd);f.broker.profiles.set(peer,{model:'chosen',effort:'high'});
   f.store.adopt(peer.id,registration('codex','late-codex'));
   let reads=0;(f.codex as any).readProfile=async()=>{reads++;return{model:'chosen',effort:'high',serviceTier:'standard'};};
   await (f.broker as any).profileCoordination.verifyInitial(f.store.peer(peer.id));
-  assert.equal(reads,1);assert.equal(f.broker.profiles.blocks(f.store.peer(peer.id)),false);
+  assert.equal(reads,1);assert.equal(f.broker.profiles.verificationPending(f.store.peer(peer.id)),false);
 });
 
 test('首次 Codex 登记缺少服务档位仍可核验模型和强度',t=>{
@@ -586,7 +682,7 @@ test('首次 Codex 登记缺少服务档位仍可核验模型和强度',t=>{
   const current=f.store.adopt(peer.id,registration('codex','startup-optional-tier',{model:'chosen',effort:'high'}));
   f.broker.profiles.observed(current,{model:'chosen',effort:'high'});
   assert.equal(f.broker.profiles.intent(current)?.status,'applied');
-  assert.equal(f.broker.profiles.blocks(current),false);
+  assert.equal(f.broker.profiles.verificationPending(current),false);
 });
 
 test('旧 Codex 设置核对的成功和失败都不能改写新的用户选择',async t=>{
@@ -610,10 +706,10 @@ test('首次设置回读的拥塞或能力错误保持等待，不能误报为�
   for(const code of ['rpc_backpressure','-32601']){
     (f.codex as any).readProfile=async()=>{throw new DeliveryError(code,'只读核验暂不可用',false);};
     await (f.broker as any).profileCoordination.verifyInitial(f.store.peer(peer.id));
-    assert.equal(f.broker.profiles.intent(peer)?.status,'pending');assert.equal(f.broker.profiles.intent(peer)?.error?.code,code);assert.equal(f.broker.profiles.blocks(f.store.peer(peer.id)),true);
+    assert.equal(f.broker.profiles.intent(peer)?.status,'pending');assert.equal(f.broker.profiles.intent(peer)?.error?.code,code);assert.equal(f.broker.profiles.verificationPending(f.store.peer(peer.id)),true);
   }
   (f.codex as any).readProfile=async()=>({model:'chosen',effort:'high',serviceTier:'standard'});
-  await (f.broker as any).profileCoordination.verifyInitial(f.store.peer(peer.id));assert.equal(f.broker.profiles.blocks(f.store.peer(peer.id)),false);
+  await (f.broker as any).profileCoordination.verifyInitial(f.store.peer(peer.id));assert.equal(f.broker.profiles.verificationPending(f.store.peer(peer.id)),false);
 });
 
 test('重启、退休或接管期间不读取模型设置；提交接管后的真实观测保留为会话基线',async t=>{
@@ -640,10 +736,10 @@ test('重启、退休或接管期间不读取模型设置；提交接管后的�
   atomicJson(claudeChildFile(home,childPeer.id),child);
   f.store.saveEndpoint({...endpoint,nativeProfile:{model:'foreground-canonical',effective:{effort:'high'},runtimeEffort:'medium',effortUnverified:true,observedAt:Date.now()}});
   lifecycle(f.broker).returnClaudeChild(childPeer,child,child.handoffId!);assert.deepEqual(claudeChild(home,childPeer.id)?.modelProfile,{model:'foreground-canonical'});
-  assert.equal(f.broker.profiles.blocks(childPeer),false);
+  assert.equal(f.broker.profiles.verificationPending(childPeer),false);
 });
 
-test('既有托管暂停仍准备通知，新模型暂停才提前返回',async t=>{
+test('托管暂停和模型核对期间仍准备通知',async t=>{
   const f=owned(t);(f.broker as any).receive=()=>({status:'held',messages:[],hosting:{phase:'released'}});
   let notices=0;(f.broker as any).runtimeHealth.prepareNotices=async()=>{notices++;return[];};
   await f.broker.dispatch('receive',actor);assert.equal(notices,1);

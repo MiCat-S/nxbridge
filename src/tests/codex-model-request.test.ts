@@ -12,6 +12,22 @@ import {TurnHealthTracker} from '../broker/health/turn-health.js';
 
 const row=(code=503,turn='turn',pid=42)=>({ts:1000,ts_nanos:125000000,target:'codex_http_client::client',process_uuid:`pid:${pid}:instance`,feedback_log_body:`turn{turn.id=${turn}}:model_client.stream_responses_api{api.path="/responses"}: Request completed method=POST url=https://secret.example/responses status=${code} Service headers={Authorization:secret} body=private`});
 const terminal=(status:unknown=400,turn='turn',pid=42)=>({...row(200,turn,pid),target:'codex_core::session::turn',feedback_log_body:`turn{turn.id=${turn}}:session_task.run:run_turn: Turn error: ${JSON.stringify({type:'error',status,error:{type:'invalid_request_error',message:'private upstream response'}})}`});
+test('批量诊断隔离每个会话，其他进程和非请求日志也占用最近 256 条的额度',t=>{
+  const home=temporary(t),db=new DatabaseSync(path.join(home,'logs_2.sqlite'));
+  try{
+    db.exec('CREATE TABLE logs(id INTEGER PRIMARY KEY,thread_id TEXT,target TEXT,ts INTEGER,ts_nanos INTEGER,process_uuid TEXT,feedback_log_body TEXT)');
+    const add=db.prepare('INSERT INTO logs(thread_id,target,ts,ts_nanos,process_uuid,feedback_log_body) VALUES(?,?,1,0,?,?)');
+    const recent=row(200),old=row(503);
+    add.run('a',old.target,old.process_uuid,old.feedback_log_body);
+    add.run('b',recent.target,recent.process_uuid,recent.feedback_log_body);
+    for(let i=0;i<256;i++)add.run('a',i%2?recent.target:'other',i%2?'pid:420:other':recent.process_uuid,recent.feedback_log_body);
+    const logs=new CodexModelRequests();
+    logs.batch(()=>{
+      assert.equal(logs.read(home,'a','turn',42),undefined);
+      assert.equal(logs.read(home,'b','turn',42)?.statusCode,200);
+    });
+  }finally{db.close();}
+});
 test('HTTP 诊断仅认模型请求的同进程同轮次，输出不含地址、请求头或正文',()=>{
   const value=modelRequestLog(row(),'turn',42)!;
   assert.deepEqual(value,{state:'retrying',kind:'http',statusCode:503,at:1000125,source:'native-log'});

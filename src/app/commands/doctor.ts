@@ -26,7 +26,7 @@ import { installedCacheStatus } from '../../install/installation.js';
 import { auditOwnedProcesses } from '../../process/process-audit.js';
 import { managedRuntimes, managedRuntimeState } from '../../hosts/managed-runtimes.js';
 import { backgroundState } from '../../hosts/background-state.js';
-import { inspectCodexRegistration } from '../../hosts/codex/codex-registration.js';
+import { inspectCodexRegistration,installedCodexNamespace } from '../../hosts/codex/codex-registration.js';
 import { hookTrustMessage } from '../../hosts/codex/codex-hook-trust.js';
 import { configHomeKey, configHookTrustMessage, hookRefreshIssueMessage, hookRefreshUnavailableMessage, hookRefreshUnavailableReason, isStaleUserWindows, mcpCleanupMessage, staleUserWindowsMessage, userWindowReloadText } from '../../hosts/codex/codex-hook-text.js';
 import type { TargetSelector } from '../../broker/pairing/admin-target.js';
@@ -88,9 +88,13 @@ export async function diagnoseCodexCapabilities(config:ReturnType<typeof loadCon
     const features=values['config/read'].config?.features??{};
     const hooks=(values['hooks/list'].data??[]).flatMap((row:any)=>row.hooks??[]).filter((hook:any)=>hook.pluginId?.includes('nxbridge')||hook.sourcePath?.includes('nxbridge'));
     const plugins=(Array.isArray(values['plugin list'])?values['plugin list']:[]).filter((plugin:any)=>plugin.name==='nxbridge'||[plugin.id,plugin.pluginId,plugin.name].includes('nxbridge@nxbridge-local'));
-    const servers=(values['mcpServerStatus/list'].data??[]).filter((server:any)=>server.name?.includes('claude'));
+    const inventoryMcp=values['mcpServerStatus/list'].data??[],mcpServer=installedCodexNamespace(home);
+
+    const servers=inventoryMcp.filter((server:any)=>server.name===mcpServer);
+    if(!servers.length&&mcpServer==='nxbridge'&&!values['config/read'].config?.mcp_servers?.claude)
+      servers.push(...inventoryMcp.filter((server:any)=>server.name==='claude'&&server.tools?.nxbridge_hook));
     return{
-      namespaces:{nonPrefixed:features.non_prefixed_mcp_tool_names??null,codeMode:features.code_mode??null,strictThirdParty:features.code_mode_only_strict_3p_tools??false},
+      namespaces:{mcpServer,nonPrefixed:features.non_prefixed_mcp_tool_names??null,codeMode:features.code_mode??null,strictThirdParty:features.code_mode_only_strict_3p_tools??false},
       managedFeatures:values['configRequirements/read'].requirements?.featureRequirements??null,
       providerRetries:providerRetryInfo(values['config/read'].config),
       hooks:hooks.map((hook:any)=>({event:hook.eventName,enabled:hook.enabled,trust:hook.trustStatus,currentHash:hook.currentHash})),

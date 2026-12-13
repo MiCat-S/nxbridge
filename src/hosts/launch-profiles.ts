@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
+import {atomicJson,directoryKey,readJson,sameDirectory} from '../shared/files.js';
 import { processAncestors, processIdentity, codexIsManagedDaemon } from '../process/process.js';
 import { cleanInstanceEnvironment, neutralEnvironment, configHomeFor } from '../process/environment.js';
 import {BridgeError} from '../shared/errors.js';
@@ -89,29 +89,57 @@ export function updateUserProfile(state:ProfileState,profile:LaunchProfile):void
   if(old)profile.id=old.id;state.profiles=state.profiles.filter(value=>value.id!==profile.id);state.profiles.push(profile);
 }
 export function profileAvailability(profile:LaunchProfile){
-  const executable=relaunchHostImage(profile.exe,profile.host);
-  const reason=!existsSync(executable)?'exe_missing':!existsSync(profile.configHome)?'home_missing':!existsSync(profile.cwd)?'cwd_missing':undefined;
+  return checkAvailability(profile,relaunchHostImage(profile.exe,profile.host),existsSync);
+}
+function checkAvailability(profile:LaunchProfile,executable:string,exists:(file:string)=>boolean){
+  const reason=!exists(executable)?'exe_missing':!exists(profile.configHome)?'home_missing':!exists(profile.cwd)?'cwd_missing':undefined;
   const labels={exe_missing:'程序已不存在',home_missing:'配置目录已不存在',cwd_missing:'项目目录已不存在'};
   return{available:!reason,executable,...(executable!==profile.exe?{updatedFrom:profile.exe}:{}),...(reason?{reason,label:labels[reason]}:{})};
 }
-export function chooseUserProfile(home:string,host:Host,cwd:string,state=profileState(home)):{profile?:LaunchProfile;configHome?:string;notes:string[]}{
+function byPath<T extends string|boolean>(read:(file:string)=>T){
+  const entries=new Map<string,T>();
+  return (file:string)=>{
+    const prior=entries.get(file);if(prior!==undefined)return prior;
+    const value=read(file);entries.set(file,value);return value;
+  };
+}
+
+
+export function launchProfiles(home:string,host:Host,state=profileState(home)){
+  const observations=latestLaunchObservations(state);
+  let choose:ReturnType<typeof userProfileSelector>|undefined;
+  return{home,host,state,observations,choose:(cwd:string)=>(choose??=userProfileSelector(host,state,observations))(cwd)};
+}
+
+export function chooseUserProfile(home:string,host:Host,cwd:string,state=profileState(home)){
+  return launchProfiles(home,host,state).choose(cwd);
+}
+
+function userProfileSelector(host:Host,state:ProfileState,observations:LaunchProfile[]){
   const profiles=state.profiles.filter(value=>value.host===host).sort((a,b)=>b.capturedAt-a.capturedAt),session=state.preferred[host];
   const paired=session?profiles.find(value=>value.sourceSession===session):undefined;
-  if(paired)return{profile:paired,notes:sameDirectory(paired.cwd,cwd)?[]:[`沿用当前配对窗口的启动环境（记录自 ${paired.cwd}）；新会话在 ${cwd} 中启动。`]};
+  const candidates=[...profiles,...observations.filter(value=>value.host===host&&!!value.kind)];
+  const key=byPath(directoryKey),exists=byPath(existsSync),image=byPath(file=>relaunchHostImage(file,host));
+  const same=(a:string,b:string)=>a===b||key(a)===key(b);
+  const availabilityOf=(value:LaunchProfile)=>checkAvailability(value,image(value.exe),exists);
+  return (cwd:string):{profile?:LaunchProfile;configHome?:string;notes:string[]}=>{
+    if(paired)return{profile:paired,notes:same(paired.cwd,cwd)?[]:[`沿用当前配对窗口的启动环境（记录自 ${paired.cwd}）；新会话在 ${cwd} 中启动。`]};
 
 
-  let profile=profiles.find(value=>sameDirectory(value.cwd,cwd))??profiles.find(value=>existsSync(value.cwd));
-  if(!profile)return{configHome:profiles[0]?.configHome,notes:profiles.length?[`之前记录的 ${host} 启动方式都来自已不存在的项目目录，这次改用${process.platform==='win32'?'系统保存的环境变量和 PATH':'当前进程继承并过滤会话变量后的环境和 PATH'}启动。以后你在常用项目里正常打开 ${host} 时，会自动重新记录。`]:[]};
-  const original=profile,availability=profileAvailability(profile);
+    let profile=profiles.find(value=>same(value.cwd,cwd))??profiles.find(value=>exists(value.cwd));
+    if(!profile)return{configHome:profiles[0]?.configHome,notes:profiles.length?[`之前记录的 ${host} 启动方式都来自已不存在的项目目录，这次改用${process.platform==='win32'?'系统保存的环境变量和 PATH':'当前进程继承并过滤会话变量后的环境和 PATH'}启动。以后你在常用项目里正常打开 ${host} 时，会自动重新记录。`]:[]};
+    const original=profile,availability=availabilityOf(profile);
 
-  if(availability.available&&availability.updatedFrom)return{profile,notes:sameDirectory(profile.cwd,cwd)?[]:[`这个目录没有启动记录，沿用 ${profile.cwd} 的记录；新会话在 ${cwd} 中启动。`]};
-  const candidates=[...profiles,...latestLaunchObservations(state).filter(value=>value.host===host&&!!value.kind)].filter(value=>sameDirectory(value.configHome,original.configHome)&&profileAvailability(value).available);
-  if(!availability.available){
-    profile=candidates.find(value=>sameDirectory(value.cwd,cwd))??candidates[0];
-    if(!profile)return{configHome:original.configHome,notes:[`之前记录的 ${host} 程序都已不存在，这次改用${process.platform==='win32'?'系统保存的环境变量和 PATH':'当前进程继承并过滤会话变量后的环境和 PATH'}中的 ${host}，配置目录仍是 ${original.configHome}。以后你正常打开 ${host} 时，会自动记下新的程序位置。`]};
-  }
-  for(const candidate of candidates)if(profileVersionSupported(candidate.version,profile.version)&&!profileVersionSupported(profile.version,candidate.version))profile=candidate;
-  return{profile,notes:[...(!availability.available?[`之前选用的 ${host} 记录已不可用（${availability.label}），改用同一配置目录下的另一份记录：${relaunchHostImage(profile.exe,host)}（记录自 ${profile.cwd}）。`]:[]),...(sameDirectory(profile.cwd,cwd)?[]:[`这个目录没有启动记录，沿用 ${profile.cwd} 的记录；新会话在 ${cwd} 中启动。`])]};
+    if(availability.available&&availability.updatedFrom)return{profile,notes:same(profile.cwd,cwd)?[]:[`这个目录没有启动记录，沿用 ${profile.cwd} 的记录；新会话在 ${cwd} 中启动。`]};
+    const usable=(value:LaunchProfile)=>same(value.configHome,original.configHome)&&availabilityOf(value).available;
+    if(!availability.available){
+      profile=candidates.find(value=>same(value.cwd,cwd)&&usable(value))??candidates.find(usable);
+      if(!profile)return{configHome:original.configHome,notes:[`之前记录的 ${host} 程序都已不存在，这次改用${process.platform==='win32'?'系统保存的环境变量和 PATH':'当前进程继承并过滤会话变量后的环境和 PATH'}中的 ${host}，配置目录仍是 ${original.configHome}。以后你正常打开 ${host} 时，会自动记下新的程序位置。`]};
+    }
+
+    for(const candidate of candidates)if(profileVersionSupported(candidate.version,profile.version)&&!profileVersionSupported(profile.version,candidate.version)&&usable(candidate))profile=candidate;
+    return{profile,notes:[...(!availability.available?[`之前选用的 ${host} 记录已不可用（${availability.label}），改用同一配置目录下的另一份记录：${image(profile.exe)}（记录自 ${profile.cwd}）。`]:[]),...(same(profile.cwd,cwd)?[]:[`这个目录没有启动记录，沿用 ${profile.cwd} 的记录；新会话在 ${cwd} 中启动。`])]};
+  };
 }
 
 export async function captureUserLaunch(home:string,capture:LaunchCapture,peer:Peer,expectedPid?:number|null,dependencies:{ancestors?:typeof processAncestors;version?:(exe:string,env:NodeJS.ProcessEnv)=>Promise<string>;owned?:boolean}={}):Promise<{configHome:string;profile?:LaunchProfile;owned:boolean;cached?:boolean}>{

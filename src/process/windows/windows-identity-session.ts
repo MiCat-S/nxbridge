@@ -1,10 +1,14 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import {preparedWindowsHelper,windowsHookIdentityHelper} from './windows-hook-identity.js';
 import {BridgeError} from '../../shared/errors.js';
-import { remainingTime } from '../../shared/time-budget.js';
 import { lineSplitter } from '../../shared/line-splitter.js';
 
 export interface WindowsHostIdentity {pid:number;parentPid:number;image:string;launchImage:string;procStart:string;procStartTicks:string;commandLine:string}
+
+
+export class WindowsIdentityTimeout extends BridgeError {
+  constructor(message='身份查询助手超时，本次身份未确认。'){super('process_identity_unknown',message);}
+}
 
 
 export class WindowsIdentitySession {
@@ -65,16 +69,22 @@ export class WindowsIdentitySession {
     let timer:NodeJS.Timeout|undefined;
     try{return await Promise.race([this.open(timeout),new Promise<never>((_,reject)=>{
 
-      timer=setTimeout(()=>reject(new BridgeError('process_identity_unknown','等待身份查询助手启动超时，本次身份未确认。')),timeout);
-    })]);}finally{clearTimeout(timer);}
+      timer=setTimeout(()=>reject(new WindowsIdentityTimeout('等待身份查询助手启动超时，本次身份未确认。')),timeout);
+    })]);}catch(error){
+
+      if(error instanceof BridgeError&&error.code==='timeout')throw new WindowsIdentityTimeout(error.message);
+      throw error;
+    }finally{clearTimeout(timer);}
   }
   private async request(pid:number,timeout:number,mode:string,preparedOnly=false):Promise<WindowsHostIdentity>{
     if(!Number.isSafeInteger(pid)||pid<=0)throw new BridgeError('process_identity_invalid','hook PID 无效。');
-    const deadline=performance.now()+timeout,child=this.child??(preparedOnly?this.startPrepared():await this.waitForOpen(timeout)),
-      budget=remainingTime(deadline,timeout),id=++this.sequence;
+    const deadline=performance.now()+timeout,child=this.child??(preparedOnly?this.startPrepared():await this.waitForOpen(timeout));
+    const budget=Math.floor(deadline-performance.now());
+    if(budget<=0)throw new WindowsIdentityTimeout();
+    const id=++this.sequence;
     return new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>{
-        this.pending.delete(id);const error=new BridgeError('process_identity_unknown','身份查询助手超时，本次身份未确认。');reject(error);
+        this.pending.delete(id);const error=new WindowsIdentityTimeout();reject(error);
 
         if(!this.pending.size||performance.now()-this.lastResponseAt>=5000)this.fail(error,child);
       },budget);

@@ -3,7 +3,7 @@ import { randomBytes, createHmac } from 'node:crypto';
 import { z } from 'zod';
 import { pruneModReadReceipts, sameModReadSecret, type ModReadReceipt } from './mod-read-receipt.js';
 import type { Actor } from '../../types.js';
-import { nativeHealthSchema } from '../../broker/health/foreground-health.js';
+import { modReceiverSchema } from './mod-protocol.js';
 import type { TurnHealth } from '../../broker/health/turn-health.js';
 import { describeError } from '../../shared/errors.js';
 import { modelError } from '../mcp/model-error.js';
@@ -11,7 +11,7 @@ import { modelError } from '../mcp/model-error.js';
 export type ModReadOperation='status'|'monitor';
 export interface ModReadTransport {url:string;id:string;secret:string;bindingEpoch:string;write?:ModReadTransport}
 interface Capability {transport:ModReadTransport;receipt:ModReadReceipt;actor:Actor;endpointEpoch:string;inflight:Set<ModReadOperation>;prepared:Map<string,{until:number;nonce:string;operation:string}>}
-const requestSchema=z.object({operation:z.enum(['status','monitor']),nativeHealth:nativeHealthSchema.optional()}).strict();
+const requestSchema=z.object({operation:z.enum(['status','monitor']),nativeHealth:modReceiverSchema.shape.nativeHealth});
 export const MOD_WRITE_OPERATIONS=['state','prompt','register','recovery','observe','tip-agent','tip-sync','ref-capture','turn-stop-check','turn-completed'] as const;
 const writeSchema=z.object({operation:z.enum(MOD_WRITE_OPERATIONS)}).passthrough();
 const token=z.string().regex(/^[a-f0-9]{64}$/);
@@ -38,7 +38,7 @@ export class ModReadServer {
     if(!this.listening){
       this.server=http.createServer({maxHeaderSize:8192},(request,response)=>{void this.handle(request,response);});
       this.server.on('error',error=>process.stderr.write('nxbridge Mod HTTP 监听：'+describeError(error)+'\n'));
-      this.server.maxHeadersCount=16;this.server.requestTimeout=2000;this.server.headersTimeout=2000;this.server.keepAliveTimeout=20000;this.server.maxConnections=128;
+      this.server.requestTimeout=2000;this.server.headersTimeout=2000;this.server.keepAliveTimeout=20000;this.server.maxConnections=128;
       this.listening=this.listen();
     }
     await this.listening;if(this.closed)throw denied();
@@ -108,7 +108,7 @@ export class ModReadServer {
       if(this.paused()||capability.inflight.has(parsed.operation)){this.reject(response);return;}
       operation=parsed.operation;capability.inflight.add(operation);
       const value=await this.read(capability.actor,operation,capability.receipt,capability.endpointEpoch,parsed.nativeHealth),body=JSON.stringify(value);
-      if(Buffer.byteLength(body)>32768)throw denied();
+      if(Buffer.byteLength(body)>256*1024)throw denied();
       response.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});response.end(body);
     }catch(error){if(!response.destroyed&&!response.headersSent){if(writing&&nonce&&phase&&capability?.transport.write)this.writeReply(response,capability.transport.write,phase,nonce,submitted?500:409,{admitted:submitted,error:modelError(error)});else this.reject(response);}}
     finally{clearTimeout(timer);if(capability&&operation)capability.inflight.delete(operation);}

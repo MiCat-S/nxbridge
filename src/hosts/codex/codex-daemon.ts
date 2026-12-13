@@ -3,14 +3,14 @@ import path from 'node:path';
 import {connectAppServer,type CodexThread,type CodexContextReceipt,type CodexInjectionReadOptions} from './adapter.js';
 import { readCodexHistory } from './codex-history.js';
 import { readCodexThread } from './codex-evidence.js';
-import { codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
+import { codexPickupInjection, codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
 import { closeHostedWindow } from '../../broker/recovery/session-hosting.js';
-import { codexIsManagedDaemon, liveProcess, probeProcesses, processIdentity } from '../../process/process.js';
+import { codexIsManagedDaemon, generationFormat, liveProcess, probeProcesses, processIdentity } from '../../process/process.js';
 import { normalizedHome } from '../../integration/hooks/session-bindings.js';
 import {codexHome} from '../../shared/local-paths.js';
 import {runCli} from '../../process/host-command.js';
 import {BridgeError,DeliveryError,describeError} from '../../shared/errors.js';
-import {pairMemberIds,HEALTH_WAKE_NOTICE,ROOM_WAKE_NOTICE,type BridgeConfig,type Peer,type RegisterInput,type CodexPermissionEvidence} from '../../types.js';
+import {pairMemberIds,HEALTH_WAKE_NOTICE,roomWakeNotice,type BridgeConfig,type Peer,type RegisterInput,type CodexPermissionEvidence} from '../../types.js';
 import { daemonContextChanged, daemonWakeAuthorized, observeDaemonContext } from './daemon-wake.js';
 import { classifyCodexPermission, codexEvidenceContext, persistedCodexPermission, observeCodexPermission } from './codex-permission.js';
 import type { RpcClient } from '../../ipc/rpc.js';
@@ -55,7 +55,7 @@ export function daemonRegistration(thread:CodexThread,domain:DaemonDomain,rootSe
   const flags=thread.status?.activeFlags??[],parentId=parent(thread);
   return{host:'codex',sessionId:thread.id,cwd:thread.cwd,name:thread.name??'Codex',kind:codexSubagent(thread)?'subagent':thread.forkedFromId?'fork':'root',parentId:parentId??thread.forkedFromId??undefined,
     model:thread.model,effort:thread.reasoningEffort,state:thread.status?.type==='notLoaded'?'offline':flags.some(value=>/approval|input/i.test(value))?'needsHuman':thread.status?.type==='active'?'busy':'ready',
-    endpoint:{mode:'embedded',address:domain.address,epoch:JSON.stringify(['daemon',domain.configHome,domain.pid,domain.procStart,thread.id]),pid:domain.pid,procStart:domain.procStart,configHome:domain.configHome,processKind:'app-server',...(thread.path?{nativeSession:{transcriptPath:thread.path}}:{}),
+    endpoint:{mode:'embedded',address:domain.address,epoch:JSON.stringify(['daemon',domain.configHome,domain.pid,domain.procStart,thread.id]),pid:domain.pid,procStart:domain.procStart,generationFormat,configHome:domain.configHome,processKind:'app-server',...(thread.path?{nativeSession:{transcriptPath:thread.path}}:{}),
       daemon:{address:domain.address,...(rootSessionId?{rootSessionId}:{}),...(thread.forkedFromId?{forkedFromId:thread.forkedFromId}:{})}}};
 }
 
@@ -145,7 +145,7 @@ export class CodexDaemons {
   async inject(peer:Peer,endpoint:Endpoint,callId:string,output:import('../host-contract.js').CodexFunctionOutput,authorize?:()=>void):Promise<void>{
     await submitCodexMutation('thread/inject_items',async options=>{
       const rpc=await this.mutationTarget(peer,endpoint);
-      await rpc.request('thread/inject_items',{threadId:peer.sessionId,items:[{type:'function_call',call_id:callId,name:'receive_messages',namespace:'claude',arguments:'{}'},{type:'function_call_output',call_id:callId,name:'receive_messages',namespace:'claude',output}]},authorize?{...options,beforeSend:authorize}:options);
+      await rpc.request('thread/inject_items',codexPickupInjection(peer,endpoint,callId,output),authorize?{...options,beforeSend:authorize}:options);
     });
   }
   async continueInjected(peer:Peer,endpoint:Endpoint,cause:'partner'|'notice'|'queue'|'children'='partner',authorize?:()=>void):Promise<string>{
@@ -159,7 +159,7 @@ export class CodexDaemons {
     this.clearWakeCheck(peer.id,scope);return codexStartedTurn(result);
   }
   async wake(peer:Peer,endpoint:Endpoint,beforeSubmit:()=>Promise<boolean>,message:string|(()=>string)=HEALTH_WAKE_NOTICE,
-    cause:CodexTurnCause=typeof message==='function'?'notice':message===ROOM_WAKE_NOTICE?'partner':'children'):Promise<string|undefined>{
+    cause:CodexTurnCause=typeof message==='function'?'notice':message===roomWakeNotice(endpoint)?'partner':'children'):Promise<string|undefined>{
     const scope=this.wakeScope(peer,endpoint),rpc=await this.mutationTarget(peer,endpoint);
     const origin=await this.turnOrigin?.(peer,cause);
     if(!await beforeSubmit())return;
@@ -172,7 +172,7 @@ export class CodexDaemons {
   private threadKey(domain:Pick<DaemonDomain,'configHome'|'pid'|'procStart'>,id:string):string{return JSON.stringify([normalizedHome(domain.configHome),domain.pid,domain.procStart,id]);}
   private async endDead(configHome:string,current?:DaemonDomain):Promise<void>{
     const endpoints=this.store.endpoints().filter(endpoint=>this.store.peer(endpoint.peerId).enabled!==false&&sameHome(endpoint,configHome)&&this.store.bindings.current(endpoint.peerId)?.epoch===endpoint.bindingEpoch&&(!current||endpoint.pid!==current.pid||endpoint.procStart!==current.procStart));
-    const states=await probeProcesses(endpoints.map(endpoint=>({pid:endpoint.pid!,procStart:endpoint.procStart!})));
+    const states=await probeProcesses(endpoints.map(endpoint=>({pid:endpoint.pid!,procStart:endpoint.procStart!,generationFormat:endpoint.generationFormat})));
     for(let index=0;index<endpoints.length;index++)if(states[index]==='dead'){
       const endpoint=endpoints[index]!,peer=this.store.getPeer(endpoint.peerId);
       if(!peer)continue;

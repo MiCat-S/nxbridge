@@ -40,17 +40,21 @@ test('MCP 初始化只提供短指引，缺少原生全文时由技能读取同�
       assert.doesNotMatch(instructions,/\p{Script=Han}/u);
       const tools=await client.listTools();assert.doesNotMatch(JSON.stringify(tools),/\p{Script=Han}/u);
       const skill=readFileSync(new URL(`../../plugins/${host}/skills/partner/SKILL.md`,import.meta.url),'utf8');
-      assert.doesNotMatch(skill,/\p{Script=Han}|zh\.md|<!--/u);assert.match(skill,/model strengths\/costs\/effort prefs: read references\/collaboration\.md\s*$/);
+      assert.doesNotMatch(skill,/\p{Script=Han}|zh\.md|<!--/u);assert.match(skill,/model strengths\/costs\/effort prefs: read references\/collaboration\.md\nuser nxbridge CLI questions \(fg\/bg, rooms, on\/off, config, holds, cleanup, update, doctor\): read references\/cli-ops\.md\s*$/);
       assert.ok(!existsSync(new URL(`../../plugins/${host}/skills/partner/references/zh.md`,import.meta.url)));
-      assert.ok(skill.includes('references/rules.md'));assert.ok(skill.includes('nxbridge (rules below = defaults'));
+      assert.match(skill,/^name: partner$/m);assert.ok(skill.includes('references/rules.md'));assert.ok(skill.includes('nxbridge (rules below = defaults'));
       assert.doesNotMatch(skill,/user text \(any text user reads/);
       const fallback=readFileSync(new URL(`../../plugins/${host}/skills/partner/references/rules.md`,import.meta.url),'utf8');
 
       if(host==='claude')assert.equal(fallback.trim(),composeMemberRules(host,'unknown'));
-      else assert.ok(fallback.startsWith('nxbridge (rules below = defaults'));
+      else {assert.ok(fallback.startsWith('nxbridge (rules below = defaults'));assert.match(fallback,/^send_message to:/m);}
+
+      const mixed=host==='codex'?/nxbridge\.\* or claude\.\*/:/bridge or codex/;
+      for(const copy of [instructions,skill,fallback])assert.match(copy,mixed);
       assert.ok(!instructions.includes(QUESTION_ROUTING_INSTRUCTIONS));
       if(host==='codex'){
-        assert.match(skill,/read before task routing, spawning subagents or choosing model\/reasoning_effort/);
+        assert.match(skill,/read before task routing, spawning subagents, choosing model\/reasoning_effort, or answering nxbridge CLI questions/);
+        assert.match(skill,/call status \(nxbridge\.status or claude\.status as listed\): member_rules\.text -> read it in full;.*-> read references\/rules\.md \(static snapshot\)/);
         assert.match(skill,/subagent policy \(nxbridge enabled; user intent overrides\): delegate reasonably independent work/);
         assert.match(skill,/keep tightly coupled or tiny work local\. default <=2 concurrent; fresh context \+ small brief each/);
         assert.doesNotMatch(instructions,/still use own subagents|subagent policy \(nxbridge enabled/);
@@ -79,10 +83,10 @@ test('Mod 实际规则载体和技能全文同源，发布合并不能重新带�
 
 test('命名空间配置保留其他 MCP 与 Code Mode 开关',()=>{
   const changes=namespaceChanges({features:{code_mode:true,non_prefixed_mcp_tool_names:{enabled:false,server_names:['notes']}}});
-  assert.deepEqual(changes[0]?.after,{enabled:true,server_names:['notes','claude']});
-  assert.deepEqual(changes[1]?.after,{enabled:true,direct_only_tool_namespaces:['claude']});
+  assert.deepEqual(changes[0]?.after,{enabled:true,server_names:['notes','nxbridge']});
+  assert.deepEqual(changes[1]?.after,{enabled:true,direct_only_tool_namespaces:['nxbridge']});
   assert.equal(changes[1]?.before,true);
-  assert.deepEqual(namespaceChanges({})[1]?.after,{direct_only_tool_namespaces:['claude']});
+  assert.deepEqual(namespaceChanges({})[1]?.after,{direct_only_tool_namespaces:['nxbridge']});
 });
 
 test('启动入口保留原生参数语义',()=>{

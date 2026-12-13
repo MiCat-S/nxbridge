@@ -15,8 +15,8 @@ const openCommand=(partner:TakeoverPermissionPartner)=>'nxbridge open '+partner.
 
 
 
-const recheckModel=(view:View,partner:TakeoverPermissionPartner)=>view.recheck_via_open?' auto re-verification used up; msgs to partner stay held until verified. user can run `'+openCommand(partner)+'` in a terminal for one more check (doesnt resend restore; may still fail if session history unreadable or partner unreachable/busy; cause is reported); include this step for user.':'';
-const recheckUser=(view:View,partner:TakeoverPermissionPartner)=>view.recheck_via_open?'。自动核对次数已用完，核对清之前发给它的消息先不送；可以在终端运行 '+openCommand(partner)+' 再核对一次（不会重发改回请求；会话记录读不了、后台还连不上或正忙时，可能仍核对不了，到时会写明原因）':'';
+const recheckModel=(view:View,partner:TakeoverPermissionPartner)=>view.recheck_via_open?' background checks continue. msgs to partner stay held until verified. user can run `'+openCommand(partner)+'` in a terminal for one more check (doesnt resend restore, may still fail if session history unreadable or partner unreachable/busy). include this step for user.':'';
+const recheckUser=(view:View,partner:TakeoverPermissionPartner)=>view.recheck_via_open?'。后台会继续核对，核对清之前发给它的消息先不送。可以在终端运行 '+openCommand(partner)+' 再核对一次（不会重发改回请求。会话记录读不了、后台还连不上或正忙时，可能仍核对不了）':'';
 
 
 const FIELD_TEXT:Record<Field['field'],{model:string;user:string}>={
@@ -67,23 +67,21 @@ const unavailable=(code:string|undefined)=>UNAVAILABLE[code??'']??{model:'origin
 
 
 const FAILURE:Record<string,{model:string;user:string}>={
-  policy_changed:{model:'settings or session scope changed again after window closed; restore not attempted, nothing written. if partner_profile get shows a newer permission_change, that one is current',user:'窗口关闭后权限或会话范围又变了，没有改动'},
   policy_not_representable:{model:'original cant be reapplied exactly (eg its permission definition changed since); restore not attempted, nothing written. user can set permissions in Codex as usual',user:'原来的权限这次没法原样恢复（例如权限定义后来改过），没有改动；可以按 Codex 平时的方式设置'},
   policy_unverified:{model:'current settings unverifiable right now; restore not attempted, nothing written. user may ask again later -> restore same change_id',user:'暂时核对不了当前设置，没有改动；稍后可以再让 AI 改回'},
   restore_not_applied:{model:'restore submitted but verified not applied; settings unchanged, new settings still in effect. user may ask again -> restore same change_id',user:'改回请求已发出，但核对到没有生效，仍是新设置；可以再让 AI 改回一次'},
   restore_unconfirmed:{model:'restore submitted but not confirmed (partner unreachable); actual settings unknown -> tell user exactly that, dont claim old or new settings. once reachable nxbridge re-verifies settings automatically (original permission write not resent); a later notice follows if result differs',user:'请求已发出，但暂时连不上后台，现在用的是哪套设置还不确定；连上后会自动再核对'},
 };
 
-const failure=(view:View):{model:string;user:string;known:boolean}=>{
+const failure=(view:View,profileTool='partner_profile'):{model:string;user:string;known:boolean}=>{
   const code=view.error_code;
+  if(code==='policy_changed')return{model:`settings or session scope changed again after window closed; restore not attempted, nothing written. if ${profileTool} get shows a newer permission_change, that one is current`,user:'窗口关闭后权限或会话范围又变了，没有改动',known:true};
   if(code==='restore_mismatch')return view.actual_policy?.length
     ?{model:'restore submitted but verified settings now are: '+modelActual(view)+' (not original)',user:'改回之后核对到的设置是 '+userActual(view)+'，不是原来的',known:true}
     :{model:'restore submitted but resulting settings dont match original; actual settings unknown -> tell user so, dont claim old or new settings',user:'改回之后核对到的设置和原来的对不上，现在用的是哪套设置还不确定',known:false};
 
   if(code==='restore_attribution_unconfirmed')return{model:'user reopened partner window before restore was verified, so cant tell whether restore took effect; current verified settings: '+(modelActual(view)||'(none reported)'),user:'改回还没核对清你就又打开了窗口，没法确认改回有没有生效；现在核对到的设置是 '+(userActual(view)||'（未报告）'),known:false};
-
-  if(code==='restore_verification_mismatch')return{model:'restore submitted; permissions now read as: '+(modelActual(view)||'(none reported)')+', but other session facts (model/effort/tier/provider/scope/history) also changed, so exact restore cant be confirmed',user:'改回请求已发出，现在核对到的权限是 '+(userActual(view)||'（未报告）')+'，但会话的其它设置（模型、强度、档位或范围）也变了，没法确认是不是原样改回',known:false};
-
+  if(code==='restore_verification_mismatch')return{model:'permissions now read as '+(modelActual(view)||'(none reported)')+', but session scope or history changed, so exact restore cant be confirmed',user:'现在核对到的权限是 '+(userActual(view)||'（未报告）')+'，但会话范围或记录变了，没法确认是不是原样改回',known:false};
   if(code==='restore_unconfirmed')return view.recheck_via_open
     ?{model:'restore submitted but not confirmed (partner unreachable); actual settings unknown -> tell user exactly that, dont claim old or new settings',user:'请求已发出，但一直连不上后台，现在用的是哪套设置还不确定',known:false}
     :{...FAILURE[code]!,known:false};
@@ -101,10 +99,10 @@ const failure=(view:View):{model:string;user:string;known:boolean}=>{
 
 
 
-export function takeoverPermissionNotice(view:View,partner:TakeoverPermissionPartner):string{
+export function takeoverPermissionNotice(view:View,partner:TakeoverPermissionPartner,profileTool='partner_profile'):string{
   const head=PREFIX+'user changed permission settings of '+partnerText(partner)+' in its takeover window; window now closed. changed: '+modelFields(view)+'. new settings in effect';
   if(view.restore_available===false)return head+'. automatic restore unavailable: '+unavailable(view.restore_unavailable_reason).model+'. in your next normal reply tell user once what changed, why it cant be restored automatically, and that restoring means changing it in Codex themselves. dont pause work; no tool call needed.';
-  return head+'; they stay until user answers. in your next normal reply to user ask once: keep new settings or restore original. dont pause work or wait for answer; ask in reply text, not via a question tool. no answer -> nothing changes, dont re-ask. user answers -> partner_profile action keep|restore, change_id '+view.change_id+'. restore applies at partner idle, never interrupts its turn; result comes as later notice.';
+  return head+'; they stay until user answers. in your next normal reply to user ask once: keep new settings or restore original. dont pause work or wait for answer; ask in reply text, not via a question tool. no answer -> nothing changes, dont re-ask. user answers -> '+profileTool+' action keep|restore, change_id '+view.change_id+'. restore applies at partner idle, never interrupts its turn; result comes as later notice.';
 }
 
 
@@ -115,13 +113,13 @@ export function takeoverPermissionNotice(view:View,partner:TakeoverPermissionPar
 
 
 
-export function takeoverPermissionResult(view:View,partner:TakeoverPermissionPartner):string|undefined{
+export function takeoverPermissionResult(view:View,partner:TakeoverPermissionPartner,profileTool='partner_profile'):string|undefined{
   const head=PREFIX+'permission change '+view.change_id+' of '+partnerText(partner)+': ';
   switch(view.state){
     case'restored':return head+(view.correction?'correction: earlier failure report was wrong; ':'')+'original restored + verified applied ('+modelFields(view,true)+'). tell user briefly in your next reply.';
     case'kept':return head+'new settings kept as accepted; later nxbridge restarts use them. tell user briefly in your next reply.';
-    case'failed':{const result=failure(view);return head+(result.known?'restore failed: ':'restore unconfirmed: ')+result.model+'.'+recheckModel(view,partner)+' tell user briefly in your next reply.';}
-    case'superseded':return head+'replaced before applied (user reopened partner window, settings changed again, or pair changed); nothing written for this change. tell user it was not restored. if partner_profile get shows a newer permission_change and user still wants restore -> restore that change_id (identical change -> no new notice).';
+    case'failed':{const result=failure(view,profileTool);return head+(result.known?'restore failed: ':'restore unconfirmed: ')+result.model+'.'+recheckModel(view,partner)+' tell user briefly in your next reply.';}
+    case'superseded':return head+'replaced before applied (user reopened partner window, settings changed again, or pair changed); nothing written for this change. tell user it was not restored. if '+profileTool+' get shows a newer permission_change and user still wants restore -> restore that change_id (identical change -> no new notice).';
     default:return undefined;
   }
 }

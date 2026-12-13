@@ -8,6 +8,7 @@ export interface ImageReceiverEvidence {
   rendererReady: boolean;
   model: string;
   vision: 'supported' | 'unsupported' | 'unknown';
+  confirmedBySession?: true;
   provider: {kind: 'official' | 'native' | 'custom' | 'unknown'; scope: string};
 }
 
@@ -30,13 +31,16 @@ export function parseImageScope(revision: string): ImageScope | undefined {
 
 export function imageReadGrant(
   evidence: ImageReceiverEvidence | undefined,
-  options: {userOptIn?: UserImageOptIn; blocked?: (scope: string) => boolean} = {},
+  options: {userOptIn?: UserImageOptIn; verifiedVision?: UserImageOptIn; blocked?: (scope: string) => boolean} = {},
 ): ImageReadGrant {
   if (!evidence?.rendererReady) return {mode: 'reference', reason: 'unsupported_transport'};
-  if (evidence.vision !== 'supported' || !evidence.model) return {mode: 'reference', reason: 'unknown_model'};
-  const {provider} = evidence;
-  if (!provider.scope || (provider.kind !== 'official' && provider.kind !== 'native' && (provider.kind !== 'custom'
-    || options.userOptIn?.providerScope !== provider.scope || options.userOptIn.model !== evidence.model))) {
+  const {provider, model} = evidence;
+  const matches = (proof?: UserImageOptIn) => proof?.providerScope === provider.scope && proof.model === model;
+  const verified = provider.kind === 'custom' && (evidence.confirmedBySession || matches(options.verifiedVision));
+  if (!model || evidence.vision === 'unsupported' || evidence.vision === 'unknown' && !verified)
+    return {mode: 'reference', reason: 'unknown_model'};
+  if (!provider.scope || (provider.kind !== 'official' && provider.kind !== 'native' &&
+    !(provider.kind === 'custom' && (verified || matches(options.userOptIn))))) {
     return {mode: 'reference', reason: 'unknown_provider'};
   }
   const scopeRevision = JSON.stringify(imageScopeOf(evidence));

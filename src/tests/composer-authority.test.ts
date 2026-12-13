@@ -85,6 +85,8 @@ test('没有人工能力的普通输入继续执行，但不能补充唤醒额�
   const budget=(f.broker as any).turnEnds.budget;
   await f.broker.dispatch('peer.prompt',{actor,...human});assert.equal(f.store.peer(f.c.id).state,'busy');assert.equal(budget.humanInputAt(f.c.id),undefined);
   const authority=await composerAuthority(f.broker,actor);
+  await assert.rejects(f.broker.dispatch('peer.prompt',{...authority,...human,composer_credential:{...authority.composer_credential,secret:'0'.repeat(64)}}),{code:'composer_unverified'});
+  assert.equal(budget.humanInputAt(f.c.id),undefined);
   await f.broker.dispatch('peer.prompt',{...authority,...human});assert.equal(budget.humanInputAt(f.c.id),1000);
 });
 

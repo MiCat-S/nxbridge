@@ -78,11 +78,21 @@ test('真实自有 Codex：显式选择、切换及重启保留服务档位，�
   const assertNativeTier=async(value:any,expected:string)=>{
 
     assert.ok(value.serviceTier===null||value.serviceTier===expected,JSON.stringify({expected,actual:value.serviceTier}));
-    const profile=await readSessionProfile(value.thread.path,value.thread.id);
+
+    let profile=await readSessionProfile(value.thread.path,value.thread.id);
+    if(!profile.complete||!profile.appliedServiceTier?.present)
+      await wait(async()=>{profile=await readSessionProfile(value.thread.path,value.thread.id);return profile.complete&&!!profile.appliedServiceTier?.present;},'原生设置记录未发布');
     assert.equal(profile.appliedServiceTier?.value,expected);
     return profile;
   };
-  const run=async(peerId:string,marker:string,expected:ModelProfile,expectedRequestTier?:string|null)=>{
+  const assertSavedTier=(view:any,expected:ModelProfile)=>{
+    assert.deepEqual(view.requested,expected);
+    assert.deepEqual(view.effective,{...expected,serviceTier:null});
+    assert.equal(view.tier_notice?.saved,expected.serviceTier);
+    assert.equal(view.tier_notice.reported,null);
+    assert.equal(view.delivery_held,false);
+  };
+  const run=async(peerId:string,marker:string,expected:ModelProfile,expectedRequestTier:string|null)=>{
     const peer=store!.peer(peerId),{rpc}=await native(peerId),completed=new Map<string,any>(),before=bodies.length;
     const onNotification=(message:any)=>{if(message.method==='turn/completed')completed.set(message.params.turn.id,message.params.turn);};
     rpc.on('notification',onNotification);
@@ -92,7 +102,7 @@ test('真实自有 Codex：显式选择、切换及重启保留服务档位，�
       assert.equal(completed.get(started.turn.id).status,'completed');
       const request=bodies.slice(before).find(body=>JSON.stringify(body.input).includes(marker));assert.ok(request,'原生轮次没有到达本地模型');
       assert.equal(request.model,expected.model);assert.equal(request.reasoning?.effort,expected.effort);
-      if(expectedRequestTier!==undefined)assert.equal(request.service_tier,expectedRequestTier??undefined);
+      assert.equal(request.service_tier,expectedRequestTier??undefined);
       return started.turn.id as string;
     }finally{rpc.off('notification',onNotification);}
   };
@@ -108,11 +118,13 @@ test('真实自有 Codex：显式选择、切换及重启保留服务档位，�
   assert.ok(originalPermission,'原生权限需要有持久基线');
   const changed=await broker!.dispatch('partner.profile',{actor:primary.actor,action:'set',...selected}) as any;
   assert.equal(changed.status,'applied',JSON.stringify(changed));assert.deepEqual(changed.requested,selected);
-  assert.deepEqual(changed.effective,selected);assert.equal(changed.delivery_held,false);
+  assert.deepEqual(changed.effective,{...selected,serviceTier:null});assert.equal(changed.delivery_held,false);
   const hot=await native(primary.peerId);assert.equal(hot.value.model,selected.model);assert.equal(hot.value.reasoningEffort,selected.effort);
   await assertNativeTier(hot.value,selected.serviceTier);
   assert.deepEqual(invariants(hot.value),baseline,'切换模型不得更换会话、提供方、目录或权限');
-  const editedTurn=await run(primary.peerId,'PROFILE_CHANGED_TURN',selected);
+
+  assertSavedTier(await broker!.dispatch('partner.profile',{actor:primary.actor,action:'get'}),selected);
+  const editedTurn=await run(primary.peerId,'PROFILE_CHANGED_TURN',selected,null);
   assert.deepEqual(frozenProfileStatus(home,config).profiles.codex,capture,'成员选择不能改写首次冻结的宿主默认值');
   const oldRuntime=runtimeFor(home,{peerId:primary.peerId})!.value;
   const driftedNative=nativeConfig({model:'gpt-6-sol',effort:'high'});writeFileSync(nativeFile,driftedNative,'utf8');
@@ -124,7 +136,7 @@ test('真实自有 Codex：显式选择、切换及重启保留服务档位，�
   await wait(()=>{const endpoint=store!.endpoint(primary.peerId);return !!endpoint&&adapter!.hasSubscription(store!.peer(primary.peerId),endpoint);},'协调器启动后未重建原后台订阅');
   assert.equal(store!.endpoint(primary.peerId)?.runtimeId,oldRuntime.id);
   const persisted=await broker!.dispatch('partner.profile',{host:'codex',peer_id:primary.peerId,action:'get'}) as any;
-  assert.deepEqual(persisted.requested,selected);assert.deepEqual(persisted.effective,selected);assert.equal(persisted.status,'applied');
+  assertSavedTier(persisted,selected);assert.equal(persisted.status,'applied');
   const beforeRestart=bodies.length,restarted=await broker!.dispatch('codex.restart',{peer_id:primary.peerId}) as any;
   assert.equal(restarted.restarted,true);assert.equal(restarted.session_id,primary.sessionId);assert.notEqual(restarted.pid,oldRuntime.pid);
   assert.equal(bodies.length,beforeRestart,'重启恢复不得调用模型');
@@ -138,17 +150,17 @@ test('真实自有 Codex：显式选择、切换及重启保留服务档位，�
   assert.deepEqual(normalizedPermission(restored.settings.permissionProfile),originalPermission);
   assert.equal(store!.pairFor(primary.peerId)?.id,primary.pairId);
   const recoveredView=await broker!.dispatch('partner.profile',{host:'codex',peer_id:primary.peerId,action:'get'}) as any;
-  assert.deepEqual(recoveredView.effective,selected);assert.equal(recoveredView.delivery_held,false);
-  await run(primary.peerId,'PROFILE_RECOVERED_TURN',selected);
+  assertSavedTier(recoveredView,selected);
+  await run(primary.peerId,'PROFILE_RECOVERED_TURN',selected,null);
   const subsequent=await create('frozen'),frozenNative=await native(subsequent.peerId);
   assert.equal(frozenNative.value.model,defaults.model);assert.equal(frozenNative.value.reasoningEffort,defaults.effort);
-  await run(subsequent.peerId,'PROFILE_FROZEN_TURN',defaults);
+  await run(subsequent.peerId,'PROFILE_FROZEN_TURN',defaults,'flex');
   const picked={model:'gpt-6-sol',effort:'low',serviceTier:'opaque-tier-native-v2'},explicit=await create('picked',picked),explicitNative=await native(explicit.peerId);
   assert.equal(explicitNative.value.model,picked.model);assert.equal(explicitNative.value.reasoningEffort,picked.effort);
   await assertNativeTier(explicitNative.value,picked.serviceTier);
   const explicitView=await broker!.dispatch('partner.profile',{host:'codex',peer_id:explicit.peerId,action:'get'}) as any;
-  assert.deepEqual(explicitView.requested,picked);assert.deepEqual(explicitView.effective,picked);assert.equal(explicitView.source,'explicit');
-  await run(explicit.peerId,'PROFILE_PICKED_TURN',picked);
+  assertSavedTier(explicitView,picked);assert.equal(explicitView.source,'explicit');
+  await run(explicit.peerId,'PROFILE_PICKED_TURN',picked,null);
   assert.deepEqual(frozenProfileStatus(home,config).profiles.codex,capture);assert.equal(readFileSync(nativeFile,'utf8'),driftedNative);assert.deepEqual(errors,[]);
   config.partnerProfiles!.codex={source:'recommended'};
   const recommended=await create('recommended'),recommendation={model:'gpt-6.3-astra',effort:'xhigh',serviceTier:'standard'};

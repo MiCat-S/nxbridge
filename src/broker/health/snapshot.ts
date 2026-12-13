@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import type {DatabaseSync} from 'node:sqlite';
 import {BridgeError} from '../../shared/errors.js';
 import {partnerOf,type Actor,type Endpoint,type Host,type Pair,type Peer,type SessionBinding} from '../../types.js';
-import {assertClaudeSession} from '../../hosts/claude/claude-session.js';
+import {assertClaudeSession,claudeForegroundWindow} from '../../hosts/claude/claude-session.js';
 import {pairLossKey,type PairLoss} from '../pairing/pair-loss.js';
 import {pairChangeKey,type PairChange} from '../pairing/pair-changes.js';
 import {storageError} from '../../storage/storage-errors.js';
@@ -14,16 +14,14 @@ import { assertSqliteTransaction, requireSqliteTransaction, rollbackSqlite, stat
 import {expectedReplyRows,deliveryIssueRows} from '../delivery/delivery-facts.js';
 import {type DeliveryCounts,emptyDeliveryCounts,type HealthStorage,noticeScope,roomNoticeScope,type RuntimeNotice} from './contracts.js';
 import {DeliveryHealth} from './delivery.js';
-import {observedClaudeImageEvidence} from '../rooms/image-evidence.js';
-import {imagePauseKey,imageRejections,imageWakePaused,type ImageReceiverPauses} from '../rooms/image-pauses.js';
-export interface HealthSnapshot {pair:Pair;sender:Peer;partner:Peer;senderEndpoint?:Endpoint;endpoint?:Endpoint;scope:string;binding?:Actor['binding'];loss?:PairLoss;change?:PairChange;imageWakePaused?:boolean}
+export interface HealthSnapshot {pair:Pair;sender:Peer;partner:Peer;senderEndpoint?:Endpoint;endpoint?:Endpoint;scope:string;binding?:Actor['binding'];loss?:PairLoss;change?:PairChange}
 export interface RoomHealthSnapshot {roomId:string;membershipId:string;sender:Peer;senderEndpoint:Endpoint;scope:string;binding:NonNullable<Actor['binding']>}
 interface HealthDeliverySnapshot extends HealthSnapshot {counts:DeliveryCounts;dependencySince?:number}
-function assertSnapshotSession(value:Pick<HealthSnapshot,'sender'|'senderEndpoint'>):void{
+function assertSnapshotSession(value:Pick<HealthSnapshot,'sender'|'senderEndpoint'>){
   if(value.sender.host!=='claude')return;
   const endpoint=value.senderEndpoint,native=endpoint?.native??endpoint;
   if(!native?.pid||!native.procStart)throw new BridgeError('session_changed','Claude 原生窗口身份无法核验，未消费通知。');
-  assertClaudeSession(endpoint!.configHome,value.sender.sessionId!,{pid:native.pid,procStart:native.procStart});
+  return assertClaudeSession(endpoint!.configHome,value.sender.sessionId!,{pid:native.pid,procStart:native.procStart});
 }
 function snapshotSender(db:DatabaseSync,host:Host,sessionId:string,native?:{pid:number;procStart:string}):Peer|undefined{
   const rows=db.prepare(                          embeddedSource("sql", `SELECT data FROM peers WHERE host=? AND session_id=?`)).all(host,sessionId).filter(row=>{
@@ -108,17 +106,9 @@ function readSnapshot<T>(home:string,read:(db:DatabaseSync)=>T):T|undefined{
     return value;
   }catch(error){throw storageError(error,'health.read');}finally{rollbackSqlite(db);db.close();}
 }
-export function readHealthSnapshot(home:string,host:Host,sessionId:string,contextKey?:string,native?:{pid:number;procStart:string},checkImageWake=false):HealthSnapshot|undefined{
+export function readHealthSnapshot(home:string,host:Host,sessionId:string,contextKey?:string,native?:{pid:number;procStart:string}):HealthSnapshot|undefined{
   return readSnapshot(home,db=>{
     const sender=snapshotSender(db,host,sessionId,native),value=sender&&snapshot(db,sender,sessionId,contextKey);
-    if(checkImageWake&&value?.senderEndpoint&&host==='claude'){
-      const evidence=observedClaudeImageEvidence(value.sender,value.senderEndpoint,'claude-mod');
-      if(evidence){
-        const row=statement(db,'SELECT value FROM settings WHERE key=?').get(imagePauseKey(value.sender));
-        const pauses=row?JSON.parse(row.value as string) as ImageReceiverPauses:undefined;
-        if(imageWakePaused(imageRejections(value.sender,pauses),evidence))value.imageWakePaused=true;
-      }
-    }
     return value;
   });
 }
@@ -142,9 +132,11 @@ export function updateHealthSnapshot<T>(home:string,host:Host,sessionId:string,c
   try{
     beginHealthWrite(db,'health.update');requireSqliteTransaction(db,true);
     const sender=snapshotSender(db,host,sessionId,native),current=sender&&snapshot(db,sender,sessionId,contextKey);
-    if(!current)return;assertSnapshotSession(current);const value=deliverySnapshot(db,current);
-    const storage=healthStorage(db,value);
-    const result=work(new DeliveryHealth(storage),value,storage);assertSqliteTransaction(db);db.exec(                          embeddedSource("sql", `COMMIT`));return result;
+    if(!current)return;
+    const session=assertSnapshotSession(current),value=deliverySnapshot(db,current),storage=healthStorage(db,value),health=new DeliveryHealth(storage);
+
+    if(session)health.bindForegroundWindow(id=>!!storage.setting('takeover:'+id)||claudeForegroundWindow(current.sender,current.senderEndpoint!,session));
+    const result=work(health,value,storage);assertSqliteTransaction(db);db.exec(                          embeddedSource("sql", `COMMIT`));return result;
   }catch(error){throw storageError(error,'health.update');}finally{rollbackSqlite(db);db.close();}
 }
 

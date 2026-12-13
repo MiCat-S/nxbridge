@@ -1,11 +1,11 @@
 import type {CooperationMembership} from '../../shared/room-model.js';
 import type {Endpoint,ModelProfile,Peer} from '../../types.js';
 import {MOD_REVISION} from '../../mod-revision.js';
-import {approvalDuration,claudePermissionClass} from '../../hosts/claude/claude-inbound.js';
+import {approvalDuration,claudeObservedPermission,claudePermissionClass} from '../../hosts/claude/claude-inbound.js';
 import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagCopy} from '../../hosts/claude/claude-resume.js';
 import {CLAUDE_OLD_MOD_STEP} from './mod-reload.js';
 
-type SourceGeneration=Pick<Endpoint,'epoch'|'bindingEpoch'>&{pid:number;procStart:string};
+type SourceGeneration=Pick<Endpoint,'epoch'|'bindingEpoch'|'generationFormat'>&{pid:number;procStart:string};
 export type ModStopActuator=
   |{kind:'native';launchId:string;handle:string}
   |{kind:'child';launchId:string;worker:{pid:number;startedAt:string}};
@@ -87,12 +87,12 @@ export function modOpenStopUnconfirmed(value:OwnedModRefresh):Copy{
   };
 }
 
-export function modRefreshPermissions(endpoint:Endpoint):RefreshPermissions|undefined{
+export function modRefreshPermissions(endpoint:Endpoint,restoringChild=false):RefreshPermissions|undefined{
   const mode=endpoint.nativePermission?.mode,kind=claudePermissionClass(mode),decision=endpoint.nativeDecision,inbound=endpoint.nativeInbound;
   if(!inbound||inbound.policy==='unknown')return;
 
-  const permission=kind!=='unknown'?kind:decision?.bash==='allow'&&decision.rule===undefined?'bypass':undefined;
-  if(!permission)return;
+  const permission=claudeObservedPermission(mode,decision);
+  if(permission==='unknown'||kind==='unknown'&&permission==='prompting'&&!restoringChild)return;
   const duration=inbound.policy==='default'?approvalDuration(inbound.dialogExpiry,inbound.dialogTimeoutMs):undefined;
   if(duration&&!duration.verified)return;
   return{...(kind!=='unknown'?{mode}:{}),permission,inbound:inbound.policy,
@@ -104,7 +104,8 @@ export function matchModRefreshPermissions(expected:RefreshPermissions|undefined
   if(expected.inbound!==current.inbound||expected.permission!==current.permission||expected.approvalMs!==current.approvalMs)return'changed';
   if(expected.mode&&current.mode&&expected.mode!==current.mode)return'changed';
 
-  if(expected.mode&&!current.mode&&expected.mode!=='bypassPermissions'&&expected.mode!=='bypass')return'pending';
+  const prompting=expected.mode==='default'&&expected.bash==='ask'&&expected.rule===undefined&&current.bash==='ask'&&current.rule===undefined;
+  if(expected.mode&&!current.mode&&expected.mode!=='bypassPermissions'&&expected.mode!=='bypass'&&!prompting)return'pending';
   if(!expected.mode&&current.mode&&current.mode!=='bypassPermissions'&&current.mode!=='bypass')return'changed';
   if(expected.bash&&!current.bash)return'pending';
   if(expected.bash&&(expected.bash!==current.bash||expected.rule!==current.rule))return'changed';

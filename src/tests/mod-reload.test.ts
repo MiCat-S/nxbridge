@@ -4,7 +4,7 @@ import { reloadAction, reloadOutcome, reloadStatusView, recordReloadAttempt, mod
 import { MOD_REVISION } from '../mod-revision.js';
 import { VERSION } from '../version.js';
 import type {OwnedModRefresh} from '../integration/mod/owned-mod-refresh.js';
-import {modRefreshPermissions,pendingOwnedModLaunch,pendingOwnedModStop} from '../integration/mod/owned-mod-refresh.js';
+import {matchModRefreshPermissions,modRefreshPermissions,pendingOwnedModLaunch,pendingOwnedModStop} from '../integration/mod/owned-mod-refresh.js';
 import {markOwnedCreationAbsent} from '../hosts/owned-launch-policy.js';
 import {MOD_RESUME_IDENTITY_HOLD} from '../integration/mod/owned-mod-refresh.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
@@ -13,7 +13,8 @@ import {forgetNativeOwnership,nativeOwnership,saveNativeOwnership} from '../proc
 import {currentLinuxBootId} from '../process/owned-processes.js';
 import {claudeChildFile} from '../hosts/claude/claude-child.js';
 import {atomicJson} from '../shared/files.js';
-import {processIdentity} from '../process/process.js';
+import {generationFormat,processIdentity} from '../process/process.js';
+import {differentGeneration} from './support/process-generation.js';
 import {randomUUID} from 'node:crypto';
 import {mkdirSync,unlinkSync} from 'node:fs';
 import path from 'node:path';
@@ -48,14 +49,15 @@ function backgroundFixture(t:Parameters<typeof fixture>[0],mode:'room'|'pair'='p
     nativeInbound:{policy:'default' as const,observedAt:Date.now()},
     nativeHealth:{turnId:'complete',state:'ready' as const,lastEventAt:Date.now(),lastProgressAt:Date.now(),tools:[]},
     nativeBackground:{tasks:0,crons:0,observedAt:Date.now()}});
-  const saved=idle(store.endpoint(c.id)!);store.saveEndpoint(saved);
+  const saved=idle({...store.endpoint(c.id)!,procStart:differentGeneration(fixtureNative.startedAt),generationFormat});
+  store.saveEndpoint(saved);store.bindings.save({...store.bindings.current(c.id)!,procStart:saved.procStart!});
   const nativeFile=(ep:Endpoint)=>path.join(broker.home,'sessions',ep.pid+'.json');
   const publishNative=(ep:Endpoint,patch:Record<string,unknown>={})=>atomicJson(nativeFile(ep),{
     sessionId:peer.sessionId,pid:ep.pid,procStart:ep.procStart,kind:'bg',unwatched:true,...patch});
   const bind=(ep:Endpoint,id=nativeOwnership(broker.home,peer.id)?.id??randomUUID())=>{
     publishNative(ep);
     saveNativeOwnership({version:1,id,home:broker.home,peerId:peer.id,configHome:broker.home,
-      phase:'bound',createdAt:Date.now(),sessionId:peer.sessionId!,handle:fixtureHandle,native:{pid:ep.pid!,startedAt:ep.procStart!},
+      phase:'bound',createdAt:Date.now(),sessionId:peer.sessionId!,handle:fixtureHandle,native:{pid:ep.pid!,startedAt:ep.procStart!,generationFormat:ep.generationFormat},
       executable:'原 Claude',profileId:'原启动配置'});
   };
   bind(saved);
@@ -483,6 +485,26 @@ test('离开房间再加入时，耐久停止围栏只等原代次退出，不�
   assert.equal(store.bindings.get(ending.key)?.active,false);
 });
 
+test('房间常规巡检与待发消息只恢复已有会话的 Codex，Claude 继续保留 Mod 专用调度',async t=>{
+  const f=backgroundFixture(t,'room'),{store,peer,x,broker}=f,life=lifecycle(broker);
+  store.updatePeer(x.id,{owner:'nxbridge',state:'offline'});
+  store.updatePeer(peer.id,{state:'offline'});
+  store.deactivate(x.id);store.deactivate(peer.id);
+  assert.equal(life.queuedRecoveryDue(x.id),true);
+  assert.equal(life.queuedRecoveryDue(peer.id),false);
+  const restored:string[]=[];
+  t.mock.method(life,'recover',async(target:Peer)=>{restored.push(target.id);return true;});
+  const schedule=t.mock.method(life,'schedulePairedRecovery');
+  const recoveries=life.schedulePairedRecoveries(new Set([x.id,peer.id]));
+  await Promise.all(recoveries.values());
+  assert.ok(schedule.mock.calls.some(call=>call.arguments[0]===peer.id&&call.arguments[1]===false));
+  assert.ok(schedule.mock.calls.some(call=>call.arguments[0]===x.id&&call.arguments[1]===true));
+  assert.deepEqual(restored,[x.id]);
+  await life.schedulePairedRecovery(peer.id,true);
+  assert.deepEqual(restored,[x.id],'直接调度待发消息也不能扩展 Claude 的房间恢复权限');
+  assert.equal(f.starts.length,0);assert.equal(f.stops.length,0);
+});
+
 for(const legacy of [false,true])test('解除配对时 Claude 预约接续原 Mod 停止观察：'+(legacy?'旧版已清理原生证明':'已经排队'),async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const child=spawn(process.execPath,['-e','process.stdin.resume()'],{windowsHide:true,stdio:['pipe','ignore','ignore']});
@@ -540,7 +562,7 @@ test('启动提交后回执丢失，超时移交未知事故并阻止再次启�
   const life=lifecycle(f.broker),incident=f.broker.managedRecovery.get(f.peer.id)!;
   assert.equal(incident.state,'unknown');assert.equal(incident.attempts.length,0);
   assert.match(life.recoveryStatus(f.store.peer(f.peer.id))?.user_step??'',/nxbridge status/);
-  assert.equal(await life.recover(f.store.peer(f.peer.id),'不得重放'),false);
+  assert.equal(await life.recover(f.store.peer(f.peer.id),{reason:'不得重放'}),false);
   await assert.rejects(life.prepare(f.store.peer(f.peer.id),{authorization:f.broker.managedRecovery.authorize(f.peer.id,'不得重放')}),{code:'claude_mod_restart_pending'});
   assert.equal(f.starts.length,1);
 });
@@ -891,7 +913,7 @@ test('协调器在领取启动前重启，监督器已接续时只核验可用�
   const f=backgroundFixture(t,'room'),{store,peer,broker}=f,original=store.endpoint(peer.id)!;
   store.setSetting('modReloadRestart:'+peer.id,{targetRevision:MOD_REVISION,sessionId:peer.sessionId,
     roomId:f.group.id,membershipId:store.cooperationFor(peer.id)!.membershipId,scope:'已停止但未领取启动',
-    source:{epoch:original.epoch,bindingEpoch:original.bindingEpoch,pid:original.pid,procStart:original.procStart},
+    source:{epoch:original.epoch,bindingEpoch:original.bindingEpoch,pid:original.pid,procStart:original.procStart,generationFormat},
     affinity:{configHome:broker.home,executable:'原 Claude',profileId:'原启动配置'},
     permissions:modRefreshPermissions(original),committed:true,phase:'stopped',at:Date.now()});
   await broker.stop(false,null);
@@ -922,7 +944,7 @@ test('协调器在领取启动前重启，监督器已接续时只核验可用�
 test('没有启动提交的核验记录在原进程确认退出后超时移交普通恢复',async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const f=backgroundFixture(t,'room'),{store,peer,broker}=f,old=store.endpoint(peer.id)!;
-  const source={...old,procStart:'已退出的原进程代次'};
+  const source={...old,pid:2147483647,procStart:'1'};
   store.saveEndpoint(source);store.deactivate(peer.id,source.epoch);
   saveNativeOwnership({...nativeOwnership(broker.home,peer.id)!,phase:'failed'});
   f.adapter.discover=async()=>undefined;
@@ -1340,11 +1362,11 @@ test('明确启动失败后，三成员房间按原有恢复额度接回原会�
   const replaceGeneration=()=>{
 
     const key='modReloadRestart:'+f.peer.id,refresh=f.store.setting<OwnedModRefresh>(key)!;
-    const reused={...f.store.endpoint(f.peer.id)!,procStart:'已退出的旧 Claude 代次'};
+    const reused={...f.store.endpoint(f.peer.id)!,procStart:differentGeneration(fixtureNative.startedAt,2),generationFormat};
     f.store.saveEndpoint(reused);
     f.store.bindings.save({...f.store.bindings.current(f.peer.id)!,procStart:reused.procStart});
     f.bind(reused);
-    const stale={...refresh.replacement!,procStart:reused.procStart!};
+    const stale={...refresh.replacement!,procStart:reused.procStart!,generationFormat};
     f.store.setSetting(key,{...refresh,replacement:stale,servingPriorMod:stale});
   };
   replaceGeneration();
@@ -1399,7 +1421,7 @@ test('未知启动的确切代次随后确认已退出时移交恢复，公开�
   await f.giveOutcome('unavailable');await f.pump();
   assert.equal(f.broker.managedRecovery.get(f.peer.id),undefined);
   saveNativeOwnership({...proof,phase:'bound',handle:'已保存回执的启动',
-    native:{pid:process.pid,startedAt:'已经退出的替代原生代次'}});
+    native:{pid:2147483647,startedAt:'1'}});
   await f.pump();
   assert.equal(f.broker.managedRecovery.get(f.peer.id)?.state,'pending');
   await f.pump();
@@ -1431,6 +1453,21 @@ for(const revision of [MOD_REVISION,REV])test('后继 Mod 实际权限改变时�
   await f.pump();assert.equal(f.state()?.state,'ready');
   assert.equal(lifecycle(f.broker).deliveryActivationHold(f.peer.id),undefined);
   assert.equal(f.stops.length,1);assert.equal(f.starts.length,1);
+});
+
+test('托管子进程恢复默认审批可用启动探测核验，缺失或变化的证据不能代替原策略',t=>{
+  const f=backgroundFixture(t),old=f.store.endpoint(f.peer.id)!,observedAt=Date.now();
+  const original={...old,nativePermission:{mode:'default',permission:'prompting' as const,observedAt},
+    nativeDecision:{bash:'ask' as const,observedAt},nativeInbound:{policy:'default' as const,observedAt}};
+  const expected=modRefreshPermissions(original),restored={...original,nativePermission:undefined};
+  const compare=(endpoint:typeof old)=>matchModRefreshPermissions(expected,modRefreshPermissions(endpoint,true));
+  assert.equal(compare(restored),'same');
+  assert.equal(matchModRefreshPermissions(expected,modRefreshPermissions(restored)),'pending');
+  assert.equal(compare({...restored,nativeDecision:undefined}),'pending');
+  assert.notEqual(compare({...restored,nativeDecision:{...original.nativeDecision,rule:'Bash(*)'}}),'same');
+  assert.equal(compare({...restored,nativeDecision:{bash:'allow',observedAt}}),'changed');
+  assert.equal(compare({...restored,nativeInbound:{policy:'accept',observedAt}}),'changed');
+  assert.equal(matchModRefreshPermissions({...expected!,mode:'acceptEdits'},modRefreshPermissions(restored,true)),'pending');
 });
 
 test('原后台权限不明时保留进程，新连接的入站证据缺失时超时也不放行',async t=>{

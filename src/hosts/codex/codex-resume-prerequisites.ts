@@ -26,7 +26,7 @@ function startupResult(output: unknown): Record<string, unknown> | undefined {
 }
 
 
-export async function verifyCodexResumePrerequisites({ home, configHome, launch, profile }: ResumePrerequisites, run = runCli): Promise<void> {
+export function verifyCodexResumeIdentity({configHome,launch,profile}:Omit<ResumePrerequisites,'home'>) {
   const modelProvider = profile.settings.modelProvider ?? profile.meta.model_provider;
   const cwd = profile.settings.cwd ?? profile.meta.cwd;
   if (typeof modelProvider !== 'string' || !modelProvider || typeof cwd !== 'string' || !path.isAbsolute(cwd)
@@ -37,6 +37,13 @@ export async function verifyCodexResumePrerequisites({ home, configHome, launch,
     throw new BridgeError('original_home_changed', `所选 Codex 入口指向不同的配置目录。请恢复原配置目录 ${JSON.stringify(configHome)} 后重试。`);
   }
 
+  return {modelProvider,cwd};
+}
+
+
+export async function verifyCodexResumePrerequisites(input: ResumePrerequisites, run = runCli): Promise<void> {
+  const {home,configHome,launch}=input;
+  const {modelProvider,cwd}=verifyCodexResumeIdentity(input);
   const provider = JSON.stringify(modelProvider);
   const location = `配置目录 ${JSON.stringify(configHome)}、工作目录 ${JSON.stringify(cwd)}`;
   let result: Record<string, unknown> | undefined;

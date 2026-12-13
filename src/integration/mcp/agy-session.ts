@@ -4,7 +4,7 @@ import type {Actor, Peer} from '../../types.js';
 import {BridgeError} from '../../shared/errors.js';
 
 const tokenKey='NXBRIDGE_AGY_MCP_TOKEN',scopeKey='NXBRIDGE_AGY_MCP_SCOPE';
-const scopeSchema=z.object({roomId:z.string().min(1),memberId:z.string().min(1),membershipId:z.string().min(1)}).strict();
+const scopeSchema=z.object({roomId:z.string().min(1),memberId:z.string().min(1),membershipId:z.string().min(1)});
 const unverified=()=>new BridgeError('agy_mcp_unverified','当前 Gemini 工具不属于已核验的房间会话。');
 
 export function agyMcpServer(entry:string,home:string,scope:AgyMemberScope,token:string,command=process.execPath):AgyStdioMcpServer{

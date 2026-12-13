@@ -345,7 +345,7 @@ export async function listenServiceBroker(home:string,handler:(method:string,par
       const owner=await processIdentity(process.pid),snapshot=ownedProcesses(home);
       const other=snapshot.records.filter(record=>record.role==='broker'&&!ownedRecordPredatesBoot(record)&&
         (record.identity.pid!==owner.pid||record.identity.startedAt!==owner.startedAt));
-      if(snapshot.notes.length||(other.length&&(await probeProcesses(other.map(({identity})=>({pid:identity.pid,procStart:identity.startedAt})),1500)).some(state=>state!=='dead')))
+      if(snapshot.notes.length||(other.length&&(await probeProcesses(other.map(({identity})=>({pid:identity.pid,procStart:identity.startedAt,generationFormat:identity.generationFormat})),1500)).some(state=>state!=='dead')))
         throw new BridgeError('broker_start_pending','未能确认原协调器已经退出，暂未重建旧 Unix socket 目录。');
       await socketDirectory(home);
     }

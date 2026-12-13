@@ -88,14 +88,14 @@ test('Claude 实时 modRevision 与规则门禁：beforeSubmit 重构消息头�
   const f=createRoomSetup(t);
   const delivered:DeliveryMessage[]=[];
   let adopted=false;
-  let onBeforeAllow:(()=>void)|undefined;
+  let onBeforeSubmit:(()=>void)|undefined;
   const runtime=new RoomRuntime(f.store,{deliver:async(_peer,_endpoint,wire)=>{
+    onBeforeSubmit?.();
     if(wire.beforeSubmit&&!await wire.beforeSubmit())return{state:'expired',evidence:'expired'};
     delivered.push({...wire});
     return{state:'runtimeQueued',evidence:'queued'};
   }},{
     allowed:()=>true,
-    automaticAllowed:async()=>{onBeforeAllow?.();return true;},
     recover:async()=>{},
     body:m=>m.body,
     codexDirectCapable:()=>false,
@@ -195,7 +195,7 @@ test('Claude 实时 modRevision 与规则门禁：beforeSubmit 重构消息头�
     {sessionId:f.c.sessionId!,epoch:ep.epoch,wholeBatch:true,messageIds:[m2.message.id.slice(0,8),m3.message.id.slice(0,8)],nativeAppend:true}),false);
 
 
-  onBeforeAllow=()=>{f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,modRevision:'1'.repeat(16)});};
+  onBeforeSubmit=()=>{f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,modRevision:'1'.repeat(16)});};
   const m4=f.store.rooms.accept({roomId:f.room.id,expectedRevision:f.room.revision,senderId:f.x.id,callId:'c-downgrade',body:'等待期降级',
     contentType:'text',attachments:[],intent:'message',broadcast:false,addressees:[{peerId:f.c.id,replyRequired:false}],
     topic:{id:'bbbb1111-2222-4000-8000-000000000001'},replySource:'explicit'});

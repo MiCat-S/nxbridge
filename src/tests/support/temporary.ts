@@ -5,6 +5,7 @@ import type { TestContext } from 'node:test';
 import { cleanupTestProcesses, registerTestDirectory } from '../../process/test-processes.js';
 import {delay} from '../../shared/time.js';
 import { copyNodeBinary } from './node-binary.js';
+import {windowsTemporaryDirectory} from '../../process/windows/windows-hook-identity.js';
 
 interface FixtureRoot {realPath:string;linkedNodes:Set<string>}
 const fixtureRoots=new Map<string,FixtureRoot>();
@@ -71,11 +72,19 @@ async function removeFixture(directory:string,linkedNodes:Set<string>):Promise<v
   }
 }
 export function temporaryDirectory(root=tmpdir()):{directory:string;cleanup:()=>Promise<void>}{
-  const directory=mkdtempSync(path.join(root,'nxbridge-test-'));
+  return trackedDirectory(mkdtempSync(path.join(root,'nxbridge-test-')),root,'nxbridge-test-');
+}
+
+export async function temporarySocketDirectory(){
+  if(process.platform!=='win32')return temporaryDirectory(process.platform==='darwin'?realpathSync('/tmp'):tmpdir());
+  const directory=await windowsTemporaryDirectory();
+  return trackedDirectory(directory,path.dirname(directory),'nxb-');
+}
+function trackedDirectory(directory:string,root:string,prefix:string){
   const fixture:FixtureRoot={realPath:realpathSync.native(directory),linkedNodes:new Set()};
   fixtureRoots.set(path.resolve(directory),fixture);
   registerTestDirectory(directory);
-  return{directory,cleanup:async()=>{if(path.dirname(path.resolve(directory))!==path.resolve(root)||!path.basename(directory).startsWith('nxbridge-test-'))throw Error('临时目录越界');const cleanup=await cleanupTestProcesses(directory);if(cleanup.notes.length)throw Error('隔离进程回收未完成，保留测试目录：'+cleanup.notes.join('；'));await removeFixture(directory,fixture.linkedNodes);fixtureRoots.delete(path.resolve(directory));}};
+  return{directory,cleanup:async()=>{if(path.dirname(path.resolve(directory))!==path.resolve(root)||!path.basename(directory).startsWith(prefix))throw Error('临时目录越界');const cleanup=await cleanupTestProcesses(directory);if(cleanup.notes.length)throw Error('隔离进程回收未完成，保留测试目录：'+cleanup.notes.join('；'));await removeFixture(directory,fixture.linkedNodes);fixtureRoots.delete(path.resolve(directory));}};
 }
 export function temporary(t:TestContext):string{const tmp=temporaryDirectory();t.after(tmp.cleanup);return tmp.directory;}
 

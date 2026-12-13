@@ -13,7 +13,8 @@ function reloadBlocker(event) {
   }
   return agent;
 }
-const workTool = (tool,bridgeSend) => typeof tool === 'string' && tool !== 'ListAgents' && !/^mcp__(?:nxbridge|plugin_nxbridge_codex)__/.test(tool) && !bridgeSend;
+export const isFallbackTool = tool => typeof tool === 'string' && /^mcp__(?:plugin_nxbridge_)?(?:bridge|codex)__/.test(tool);
+const workTool = (tool,bridgeSend) => typeof tool === 'string' && tool !== 'ListAgents' && !tool.startsWith('mcp__nxbridge__') && !isFallbackTool(tool) && !bridgeSend;
 const STOP_BUDGET_MS=1500;
 const covered = turn => turn.covered && turn.pendingTools.size === 0;
 const stats = turn => ({startedAt:turn.startedAt,covered:covered(turn),actions:turn.actions+turn.pendingTools.size,workTools:turn.workTools,lastWorkAt:turn.lastWorkAt,

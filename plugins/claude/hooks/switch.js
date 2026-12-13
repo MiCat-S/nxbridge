@@ -12,7 +12,7 @@ export async function switchCall($,e,next){
   if(!tool||e.tool!==tool)return next(e);
   if(e.agentId)return{deny:'nxbridge set_enabled: root session only'};
   const input=e;
-  if(input.user_requested!==true||input.target!==undefined&&!['self','partner'].includes(input.target)||typeof input.enabled!=='boolean')return{deny:'nxbridge set_enabled: need target_member_id or target self|partner, enabled bool, user_requested true'};
+  if(input.user_requested!==true||input.target!==undefined&&!['self','partner'].includes(input.target)||typeof input.enabled!=='boolean')return{deny:'nxbridge set_enabled: need target_member_id or target=self, enabled bool, user_requested true'};
 
   if(input.enabled)return{result:enableRefusal(input.target_member_id)};
   try{const value=await call($,'switch',{target:input.target,target_member_id:input.target_member_id,enabled:false});if(value?.self??input.target==='self')markOff(true);return{result:value?.message??'nxbridge off'};}
@@ -21,12 +21,12 @@ export async function switchCall($,e,next){
 
 export const enableRefusal=memberId=>`cannot enable: only the user can turn nxbridge on. tell the user: type /nxbridge on <host> in a native window (this window: /nxbridge on), or run \`nxbridge on <host> --member ${typeof memberId==='string'&&memberId?memberId:'<member ID>'}\` in a terminal (host + member ID: see status)`;
 
-export const SWITCH_COMMAND=/^(on|off)(?:\s+(self|claude|codex|agy))?$/;
+export const SWITCH_COMMAND=/^(on|off)(?:\s+(self|claude|codex|agy|gemini))?$/;
 export async function switchCommand($,e){
   const match=SWITCH_COMMAND.exec(e.args?.trim()??'');
   const source=await inputSource($,e);
   if(!attestedHuman(e,source))return refuseHuman($,'switch',source,'开关命令必须由你本人在这个 Claude 窗口的输入框里提交。也可以在系统终端（Terminal.app、Windows Terminal 等，不是 Claude 里的终端面板）运行 nxbridge on claude、nxbridge on codex 或 nxbridge on agy。');
-  const host=match[2]==='self'?undefined:match[2],target=host&&host!=='claude'?'partner':'self';
+  const host=match[2]==='self'?undefined:match[2]==='gemini'?'agy':match[2],target=host&&host!=='claude'?'partner':'self';
   try{const value=await call($,'switch',{target,host,enabled:match[1]==='on',origin:'composer'});if(target==='self')markOff(match[1]!=='on');return{text:value?.message??(match[1]==='on'?'已开启':'已关闭')};}
   catch(error){return{text:error?.user_text??'未切换：'+userMessage(error)};}
 }

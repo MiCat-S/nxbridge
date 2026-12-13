@@ -65,7 +65,10 @@ for(const host of ['claude','codex'] as const)test(`已采用新规则的 ${host
   assert.equal(f.store.message(neutral.message_id).inReplyTo,null);
   assert.ok(f.store.rooms.message(neutral.message_id)?.broadcast);
   assert.ok(f.store.expectedReplyFacts(pair.id,sender.id).some(row=>row.id===overdue.id));
-  await assert.rejects(send({...unlinked,actor:f.actor(sender,'unnamed-task'),reply_expected:true}),{code:'room_addressee_required'});
+  const task=await send({...unlinked,actor:f.actor(sender,'unnamed-task'),reply_expected:true});
+  assert.equal(f.store.message(task.message_id).to,recipient.id);
+  assert.equal(f.store.message(task.message_id).replyExpected,true);
+  assert.ok(!f.store.rooms.message(task.message_id)?.broadcast);
   const repeatNamed={...unlinked,actor:f.actor(sender,'named-task'),to:recipient.name,reply_expected:true};
   const named=await send(repeatNamed);
   assert.equal(f.store.message(named.message_id).inReplyTo,null);
@@ -201,6 +204,8 @@ test('只记录处理结果时拒绝成员当前会话已经改变的旧窗口�
 
 test('旧配对 Claude 直接用原生消息头上的地址答复，明确关联和投递证据各自保留',async t=>{
   const f=setup(t),pair=f.store.pair(f.c.id,f.x.id);
+
+  f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,roomCapability:undefined});
   const pump=f.broker.pump.bind(f.broker),scheduled=t.mock.method(f.broker,'pump',async()=>{});
 
   f.store.updatePeer(f.c.id,{name:f.x.name});
@@ -210,7 +215,7 @@ test('旧配对 Claude 直接用原生消息头上的地址答复，明确关联
   assert.ok(wire);
   const content=(encodePeerMessage(wire,f.x,f.c.sessionId!) as {message:{content:string}}).message.content;
   const address=`nxbridge:${f.x.id}#${task.message_id.slice(0,8)}`;
-  assert.ok(content.includes(`[nxbridge message_id=${task.message_id} reply_expected; reply: ${address}]\n请核验`));
+  assert.ok(content.includes(`[nxbridge message_id=${task.message_id} reply_expected; reply: ${address}]\n请核验`),content);
   assert.doesNotMatch(content,/room_receipt=/);
   const original=f.store.rooms.deliveryFor(task.message_id,f.c.id)!;
   const linked={actor:f.actor(f.c,'answer-from-header'),to:address,message:'已核验'};

@@ -80,6 +80,8 @@ test('同版本 hash 的版本冲突、非官方输出或架构冲突都不能�
   for(const output of ['2.1.32 (Claude Code)','2.1.31','codex-cli 2.1.31'])await assert.rejects(verify(old,async file=>file===a?'2.1.31 (Claude Code)':output),ambiguous);
   image(b,mach(0x01000007));let probes=0;
   await assert.rejects(verify(old,async()=>{probes++;return'2.1.31 (Claude Code)';}),ambiguous);assert.equal(probes,0);
+  assert.deepEqual(await verify(a,async file=>{assert.equal(file,a);return'2.1.31 (Claude Code)';}),{image:a,version:'2.1.31'});
+  await assert.rejects(verify(a,async()=> '非官方输出'),ambiguous);
   image(b,mach(0x12345678));
   await assert.rejects(verify(old,async()=> '2.1.31 (Claude Code)'),ambiguous);
   image(b,mach());

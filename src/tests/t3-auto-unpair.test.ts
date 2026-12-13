@@ -400,6 +400,28 @@ test('房间挂起问答已送达也保留成员，问答取消并结清结果�
   assert.equal(store.rooms.room(room.id)?.archived, true);
 });
 
+test('房间问题等用户下一轮作答时保留成员，问题取消后才处理 T3 完成状态', async t => {
+  const {broker, store, source, partner, room} = t3RoomFixture(t);
+  const created = broker.questions.create({room, respondentId: source.id}, partner,
+    {host: partner.host, sessionId: partner.sessionId!, callId: 'held-question'}, {
+      questions: [{id: 'one', header: '格式', question: '需要哪种格式？'}],
+    });
+  const question = store.question(String(created.request_id));
+  for (const copy of store.rooms.deliveries(question.messageId)) store.rooms.transition(copy, 'contextObserved');
+  const poll = monitor(t, broker, async () => 'settled');
+  store.saveQuestion({...question, status: 'needs_user', userRouting: {state: 'held', lease: 'held-lease',
+    reason: 'user_window_unavailable', resumeOnHuman: Date.now()}});
+  await broker.t3AutoUnpair.sweep();
+  assert.deepEqual(poll.calls(), []);
+  assert.equal(store.cooperationFor(source.id)?.id, room.id);
+  broker.questions.cancel(partner, question.id);
+  for (const copy of store.rooms.pendingGroup()) store.rooms.transition(copy, 'contextObserved');
+  poll.advance();
+  await broker.t3AutoUnpair.sweep();
+  assert.deepEqual(poll.calls(), ['t3-room']);
+  assert.equal(store.rooms.room(room.id)?.archived, true);
+});
+
 for (const continuing of [false, true]) for (const deferred of [false, true]) {
   test(`T3 完成后结清本窗口未读旁观消息，继续房间=${continuing}，延后旁观=${deferred}`, async t => {
     const {broker, store, source, partner, agy, room} = t3RoomFixture(t);

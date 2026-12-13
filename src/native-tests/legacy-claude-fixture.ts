@@ -7,6 +7,7 @@ import { Store } from '../storage/store.js';
 import {preSubmitError,retryStorageReceipt} from '../storage/storage-errors.js';
 import type { BridgeConfig } from '../types.js';
 import { prepareOwnedLaunch, selectHostLaunch } from '../hosts/host-launch.js';
+import { claudeInboxLaunchArgs } from '../hosts/owned-launch-policy.js';
 import { beginNativeLaunch, saveNativeOwnership, nativeLaunchHandle, bindNativeLaunch } from '../process/owned-native.js';
 import {delay} from '../shared/time.js';
 import {runCli} from '../process/host-command.js';
@@ -34,7 +35,9 @@ export async function pairLegacyClaude(home:string,cwd:string,config:BridgeConfi
     const peer=await writeLedger(store=>store.placeholder('claude',cwd)),launch=await prepareOwnedLaunch(selectHostLaunch('claude',config,{home,cwd}));
     let ownership=await beginNativeLaunch(home,peer,configHome);
     launch.env.NXBRIDGE_OWNED_LAUNCH='claude:'+ownership.id;launch.env.NXBRIDGE_MANAGED_PEER=peer.id;
-    const output=await runCli('claude',['--bg','--name','legacy-messaging-'+peer.id],{home,config,cwd,launch,timeout:30000});
+
+    const inboxArgs=await claudeInboxLaunchArgs(home,launch);
+    const output=await runCli('claude',['--bg','--name','legacy-messaging-'+peer.id,...inboxArgs],{home,config,cwd,launch,timeout:30000});
     ownership={...ownership,handle:nativeLaunchHandle(output)};saveNativeOwnership(ownership);
     const until=Date.now()+15000;
     while(!ownership.sessionId){

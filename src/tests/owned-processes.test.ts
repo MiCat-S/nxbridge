@@ -10,7 +10,8 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import net from 'node:net';
 import { readOnlyNodeFixture, temporaryDirectory } from './support/temporary.js';
-import { processIdentity } from '../process/process.js';
+import { generationFormat, processIdentity } from '../process/process.js';
+import {differentGeneration} from './support/process-generation.js';
 import { ownedProcessState, stopOwnedProcess } from '../process/process-stop.js';
 import { ownedProcesses, processRegistryDirectory, processRegistryRoot, recordOwnedProcess, releaseOwnedProcess, rememberOwnedChild, transferOwnedPeerToUser, recordSpawnedProcess, ownedRecordState, forgetOwnedProcess, declareOwnedNative, ownedRecordPredatesBoot, ownedContainerComplete, ownedContainerRetirementReady, completeOwnedContainer, retireDeadOwnedProcess, type OwnedProcessRecord } from '../process/owned-processes.js';
 import { spawnPosixSupervisor } from '../process/posix/posix-supervisor.js';
@@ -160,6 +161,21 @@ test('Windows 停止持有器前记录已退休则正常结束，变更或转交
   }
 });
 
+test('POSIX 容器在信号前由另一入口回收时，确认整组退出且不重建凭据',{skip:process.platform!=='linux'},async t=>{
+  const temp=temporaryDirectory(),home=temp.directory;
+  const leader=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'}),closed=once(leader,'close');
+  t.after(async()=>{if(leader.exitCode===null&&leader.signalCode===null)leader.kill();await closed;await temp.cleanup();});
+  await once(leader,'spawn');
+  const record=await recordOwnedProcess(home,{role:'host-control',identity:await processIdentity(leader.pid!),parent:await processIdentity(process.pid),posixGroup:true,proof:{kind:'spawn'}});
+  await releaseOwnedProcess(record,()=>{
+
+    leader.kill('SIGKILL');
+    forgetOwnedProcess(record,'child-exited');
+  });
+  await closed;
+  assert.equal(ownedContainerComplete(record),false);
+});
+
 test('并发回收已经退休并清除完成凭据的 POSIX 容器时，旧快照不再重新核验或终止',{skip:process.platform==='win32'},async t=>{
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge');mkdirSync(home);t.after(temp.cleanup);
   const child=spawnPosixSupervisor(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});
@@ -173,8 +189,11 @@ test('并发回收已经退休并清除完成凭据的 POSIX 容器时，旧快�
 test('PID 仍存活但代次改变时不发送终止信号；用户接管的记录也不释放',async t=>{
   const {home,identity,parent}=await scope(t);
   const record=await recordOwnedProcess(home,{role:'claude-child',identity,parent,peerId:'测试搭档',proof:{kind:'spawn'}});
-  await assert.rejects(releaseOwnedProcess({...record,identity:{...identity,startedAt:'失效代次'}}),{code:'process_record_changed'});
-  await stopOwnedProcess({...identity,startedAt:'失效代次'});
+  const invalid={...identity,startedAt:'失效代次'};
+  await assert.rejects(releaseOwnedProcess({...record,identity:invalid}),{code:'process_record_changed'});
+  if(process.platform==='win32')await stopOwnedProcess(invalid);
+  else await assert.rejects(stopOwnedProcess(invalid),{code:'process_identity_unknown'});
+  await stopOwnedProcess({...identity,generationFormat,startedAt:differentGeneration(identity.startedAt)});
   assert.equal(await ownedProcessState(identity),'alive');
   assert.equal(ownedProcesses(home).records.length,1);
   transferOwnedPeerToUser(home,'测试搭档');

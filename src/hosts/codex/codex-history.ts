@@ -1,6 +1,8 @@
-import {fstatSync,openSync,closeSync,type BigIntStats} from 'node:fs';
+import {fstatSync,closeSync,type BigIntStats} from 'node:fs';
+import {codexBridgeNamespace,codexBridgeTool} from '../../shared/codex-tool-name.js';
+import {zstdRolloutPath} from '../history-layout.js';
 import type {RoomReceiptToken} from '../host-contract.js';
-import {currentRollout,matchesRolloutPosition,matchesRolloutSeam,observeRolloutHeader,parseCodexRolloutRecord,readRolloutSeam,rolloutChanged,rolloutPosition,rolloutReads,rolloutRecordPrefix,rolloutSeamDigest,RolloutFrames,sameRollout,sameRolloutVersion,scanRollout,settleRollout,type RolloutPosition,type RolloutRead,type RolloutSeam} from './codex-rollout.js';
+import {currentZstdRollout,openRolloutSync,rememberRollout,ROLLOUT_HEADER_BYTES,rolloutMetadata,scanZstdRollout,type RolloutFrame,currentRollout,matchesRolloutPosition,matchesRolloutSeam,observeRolloutHeader,parseCodexRolloutRecord,readRolloutSeam,rolloutChanged,rolloutPosition,rolloutReads,rolloutRecordPrefix,rolloutSeamDigest,RolloutFrames,sameRollout,sameRolloutVersion,scanRollout,settleRollout,type RolloutPosition,type RolloutRead,type RolloutSeam} from './codex-rollout.js';
 
 export interface CodexToolReceipt {messageId:string;roomReceipt?:RoomReceiptToken}
 export interface HistoryReceipt extends CodexToolReceipt {turnId:string;itemId:string;callId:string}
@@ -12,7 +14,8 @@ interface Output {count:number;ids:string[];itemId:string;afterCall:boolean;room
 export interface HistoryCheckpoint {cursor:HistoryCursor;turnId:string;calls:[string,Call][];outputs:[string,Output][]}
 interface ReadOptions {cursor?:HistoryCursor;tail?:boolean;since?:number;receiptSuffix?:true;checkpoint?:boolean;resume?:HistoryCheckpoint}
 interface HistorySeek {before:number;headerEnd:number;suffix:Buffer}
-interface ObservedHistory {evidence:HistoryEvidence;outputEnds?:ReadonlyMap<string,number>}
+interface ArchivedTurns {starts:number[];calls:Map<string,number>;outputs:Map<string,number>}
+interface ObservedHistory {evidence:HistoryEvidence;outputEnds?:ReadonlyMap<string,number>;archive?:ArchivedTurns}
 interface HistoryRead extends ObservedHistory {stat?:BigIntStats}
 interface Cache {stat:BigIntStats;frames:RolloutFrames;invalid:boolean;damaged?:true;turnId:string;calls:Map<string,Call>;outputs:Map<string,Output>;seek?:HistorySeek;seam?:RolloutSeam;result?:ObservedHistory;outputEnds?:Map<string,number>}
 const READ_BYTES=8*1024*1024,LINE_BYTES=2*1024*1024,READ_MS=75;
@@ -60,18 +63,13 @@ function irrelevantLargeLine(head:Buffer,cache:Cache):boolean{
   const {type,payload}=rolloutRecordPrefix(head);
   if(type!=='response_item')return type!==undefined;
   if(!payload.type||payload.call_id?.startsWith('nxbridge-'))return false;
-  if(payload.type==='function_call')return !!payload.name&&!codexReadToolName(payload.name);
+  if(payload.type==='function_call')return !!payload.name&&!codexMessageReadTool(payload.name,'nxbridge');
   if(payload.type==='function_call_output')return !!payload.call_id&&cache.calls.get(payload.call_id)?.receive===false;
   return true;
 }
-function codexReadToolName(name:unknown):ReadTool|undefined{
-  if(name==='receive_messages'||name==='mcp__claude__receive_messages')return 'receive_messages';
-  if(name==='read_messages'||name==='mcp__claude__read_messages')return 'read_messages';
-}
-const codexReadNamespace=(namespace:unknown)=>namespace==='claude'||namespace==='mcp__claude';
 export function codexMessageReadTool(name:unknown,namespace:unknown):ReadTool|undefined{
-  if(codexReadNamespace(namespace)||namespace===undefined&&(name==='mcp__claude__receive_messages'||name==='mcp__claude__read_messages'))
-    return codexReadToolName(name);
+  const tool=codexBridgeTool(name,namespace);
+  if(tool==='receive_messages'||tool==='read_messages')return tool;
 }
 
 export function codexOutputReceiptIds(output:unknown):string[]{
@@ -111,25 +109,30 @@ function damagedLine(cache:Cache):void{
 
   for(const [id,call] of cache.calls)if(call.receive&&!cache.outputs.has(id))cache.calls.set(id,{...call,receive:false});
 }
-function accept(cache:Cache,line:Buffer,end:number):void{
+function accept(cache:Cache,line:Buffer,end:number,archive?:ArchivedTurns):void{
   const row=parseCodexRolloutRecord(line);if(row===undefined)return;
   if(row===null){damagedLine(cache);return;}
 
   if(row.type==='session_meta')return;
-  if(row.type==='event_msg'&&['task_started','turn_started'].includes(row.payload?.type)&&typeof row.payload.turn_id==='string')cache.turnId=row.payload.turn_id;
+  if(row.type==='event_msg'&&['task_started','turn_started'].includes(row.payload?.type)){
+    if(typeof row.payload.turn_id==='string')cache.turnId=row.payload.turn_id;
+    archive?.starts.push(Date.parse(row.timestamp));
+  }
   if(row.type!=='response_item')return;
   const item=row.payload;if(!item||typeof item!=='object'){cache.invalid=true;return;}
   if(item.type!=='function_call'&&item.type!=='function_call_output'||typeof item.call_id!=='string'||!item.call_id)return;
   if(item.type==='function_call'){
+    archive?.calls.set(item.call_id,archive.starts.length);
     const old=cache.calls.get(item.call_id),tool=codexMessageReadTool(item.name,item.namespace);
     cache.calls.set(item.call_id,{count:(old?.count??0)+1,receive:tool!==undefined,turnId:cache.turnId,...(tool?{tool}:{})});
     return;
   }
+  archive?.outputs.set(item.call_id,archive.starts.length);
   const old=cache.outputs.get(item.call_id),call=cache.calls.get(item.call_id);
 
   const namespace=item.namespace===undefined?'claude':item.namespace;
   const tool=codexMessageReadTool(item.name,namespace);
-  const valid=item.name===undefined?codexReadNamespace(namespace):!!tool&&(!call?.tool||call.tool===tool);
+  const valid=item.name===undefined?codexBridgeNamespace(namespace):!!tool&&(!call?.tool||call.tool===tool);
   const receipts=valid?codexToolOutputReceipts(item.output,call?.count===1&&!call.receive&&!old):[];
   cache.outputs.set(item.call_id,{count:(old?.count??0)+1,afterCall:cache.calls.has(item.call_id),itemId:typeof item.id==='string'?item.id:item.call_id,
     ids:receipts.map(receipt=>receipt.messageId),...(receipts.some(receipt=>receipt.roomReceipt)?{orderedReceipts:receipts}:{})});
@@ -144,37 +147,101 @@ function outputReceipts(output:Output):CodexToolReceipt[]{
     return{messageId,...(roomReceipt?{roomReceipt}:{})};
   });
 }
+function acceptFrame(cache:Cache,frame:RolloutFrame,archive?:ArchivedTurns):void{
+  if(frame.kind==='line')accept(cache,frame.bytes,frame.end,archive);
+  else if(frame.kind==='oversize'){
+    if(frame.nul)damagedLine(cache);
+    else if(!irrelevantLargeLine(frame.head,cache))cache.invalid=true;
+  }
+}
+function verifiedReceipts(cache:Cache):HistoryReceipt[]{
+  const receipts:HistoryReceipt[]=[];
+  for(const [callId,value] of cache.outputs){
+    const call=cache.calls.get(callId);if(!call?.receive||call.count!==1||value.count!==1||!value.afterCall)continue;
+    for(const receipt of outputReceipts(value))receipts.push({...receipt,callId,turnId:call.turnId,itemId:value.itemId});
+  }
+  return receipts;
+}
+
+
+const archives=new Map<string,{stat:BigIntStats;result:ObservedHistory}>();
+function archiveSince(result:ObservedHistory,since?:number):ObservedHistory{
+  const {archive,evidence}=result;
+  if(!archive||since===undefined)return result;
+  const start=archive.starts.findLastIndex(time=>time<since)+1;
+  if(!start)return result;
+  return {...result,evidence:{...evidence,
+    receipts:evidence.receipts.filter(value=>(archive.calls.get(value.callId)??0)>=start),
+    calls:evidence.calls.filter(id=>(archive.calls.get(id)??0)>=start||(archive.outputs.get(id)??0)>=start)}};
+}
+async function readArchive(file:string,sessionId:string,key:string,fd:number,stat:BigIntStats):Promise<ObservedHistory>{
+  const cached=archives.get(key);
+  if(cached&&sameRolloutVersion(cached.stat,stat)){
+    currentZstdRollout(file,stat);
+    return {...cached.result,evidence:{...cached.result.evidence,bytesRead:0}};
+  }
+  const frames=new RolloutFrames(0,LINE_BYTES);
+  const cache:Cache={stat,frames,invalid:false,turnId:'persisted-history',calls:new Map(),outputs:new Map()};
+  const archive:ArchivedTurns={starts:[],calls:new Map(),outputs:new Map()};
+  let verified=false,result:ObservedHistory;
+  try{
+    await scanZstdRollout(file,stat,rolloutReads(fd),frames,frame=>{
+      if(!verified){
+        if(frame.kind!=='line'||frame.end>ROLLOUT_HEADER_BYTES+1)return false;
+        const row=parseCodexRolloutRecord(frame.bytes);if(row===undefined)return;
+        if(!rolloutMetadata(row,sessionId))return false;
+        verified=true;return;
+      }
+      acceptFrame(cache,frame,archive);
+    });
+    if(!verified||cache.invalid)result={evidence:{status:'unsupported',receipts:[],calls:[],complete:false,reason:'压缩历史首条身份或回执格式无法核验'}};
+    else result={archive,evidence:{status:'supported',receipts:verifiedReceipts(cache),calls:[...new Set([...cache.calls.keys(),...cache.outputs.keys()])],
+      bytesRead:frames.offset,complete:!cache.damaged&&!frames.partial,
+      ...(cache.damaged||frames.partial?{reason:'压缩历史包含损坏或未完成的记录，无法据此证明消息未提交'}:{})}};
+  }catch(error){
+    if(!/^(?:history_invalid_zstd|history_invalid_utf8|ZSTD_error_)/.test((error as NodeJS.ErrnoException).code??''))throw error;
+    currentZstdRollout(file,stat);
+    result={evidence:unreadable(error)};
+  }
+  rememberRollout(archives,key,{stat,result},16);
+  return result;
+}
 
 export async function readCodexHistory(filename:unknown,sessionId:string,options:ReadOptions={}):Promise<HistoryEvidence>{
   return(await readHistory(filename,sessionId,options)).evidence;
 }
 async function readHistory(filename:unknown,sessionId:string,options:ReadOptions):Promise<HistoryRead>{
   if(typeof filename!=='string'||!filename)return{evidence:{status:'unavailable',receipts:[],calls:[],reason:'官方线程没有提供可读取的持久历史路径'}};
-  let fd:number|undefined,stat:BigIntStats;
-  try{fd=openSync(filename,'r');stat=fstatSync(fd,{bigint:true});}catch(error){if(fd!==undefined)closeSync(fd);return{evidence:unreadable(error)};}
+  let fd:number|undefined,stat:BigIntStats,file:string;
+  try{({fd,file}=openRolloutSync(filename,true));stat=fstatSync(fd,{bigint:true});}catch(error){if(fd!==undefined)closeSync(fd);return{evidence:unreadable(error)};}
+  const compressed=zstdRolloutPath(file);
+  if(compressed&&(options.cursor||options.resume||options.tail||options.receiptSuffix)){
+    closeSync(fd);
+    return{evidence:options.cursor||options.resume?staleCursor():{status:'unavailable',receipts:[],calls:[],complete:false,reason:'压缩历史没有可追加的尾部游标'}};
+  }
 
   if(options.resume&&options.resume.cursor.seam===undefined)options={...options,resume:undefined};
   const cursor=options.cursor??options.resume?.cursor;
   if(cursor&&!matchesRolloutPosition(cursor,stat)){
     closeSync(fd);return{evidence:staleCursor()};
   }
-  const key=JSON.stringify([filename,sessionId,options.checkpoint?'repair':options.cursor??(options.since===undefined?options.receiptSuffix?'receipt-suffix':options.tail?'tail':'full':{since:options.since})]);
+  const key=JSON.stringify([file,sessionId,compressed?'archive':options.checkpoint?'repair':options.cursor??(options.since===undefined?options.receiptSuffix?'receipt-suffix':options.tail?'tail':'full':{since:options.since})]);
   const running=pending.get(key);
   if(running){
     closeSync(fd);
-    if(sameRolloutVersion(running.stat,stat))return{...await running.work,stat};
+    if(sameRolloutVersion(running.stat,stat))return{...archiveSince(await running.work,options.since),stat};
     await running.work;
     return readHistory(filename,sessionId,options);
   }
-  const work=read(filename,sessionId,key,options,fd,stat).finally(()=>pending.delete(key));pending.set(key,{stat,work});
-  return{...await work,stat};
+  const work=read(file,sessionId,key,options,fd,stat).finally(()=>pending.delete(key));pending.set(key,{stat,work});
+  return{...archiveSince(await work,options.since),stat};
 }
 
 
 export async function catchUpCodexHistory(filename:unknown,sessionId:string,since:number):Promise<HistoryEvidence>{
   const started=performance.now(),options={since};
   let scan=await readHistory(filename,sessionId,options);
-  if(scan.evidence.status!=='supported'||scan.evidence.complete||performance.now()-started>=CATCH_UP_MS)return scan.evidence;
+  if(scan.archive||scan.evidence.status!=='supported'||scan.evidence.complete||performance.now()-started>=CATCH_UP_MS)return scan.evidence;
   const suffix=await readHistory(filename,sessionId,{receiptSuffix:true});
   for(let batch=1;batch<CATCH_UP_BATCHES&&performance.now()-started<CATCH_UP_MS&&scan.evidence.status==='supported'&&!scan.evidence.complete&&scan.evidence.bytesRead;batch++)
     scan=await readHistory(filename,sessionId,options);
@@ -192,6 +259,7 @@ async function read(filename:string,sessionId:string,key:string,options:ReadOpti
   try{
     const size=Number(stat.size),read=rolloutReads(fd);let cache=caches.get(key);
     if(!stat.isFile()||!Number.isSafeInteger(size))return{evidence:staleCursor()};
+    if(zstdRolloutPath(filename))return await readArchive(filename,sessionId,key,fd,stat);
     const cursor=options.cursor??options.resume?.cursor;
     const unchanged=cache&&sameRolloutVersion(cache.stat,stat);
     if(unchanged&&cache!.frames.offset>=size&&cache!.result){
@@ -225,13 +293,7 @@ async function read(filename:string,sessionId:string,key:string,options:ReadOpti
     const active=cache,started=performance.now(),seekBytes=active.seek?await seekSince(read,active,options.since!,started):0;
     const {frames}=active,before=frames.offset;
     if(!active.seek&&seekBytes<READ_BYTES&&(seekBytes===0||performance.now()-started<READ_MS)){
-      await scanRollout(read,frames,Math.min(size,before+READ_BYTES-seekBytes),frame=>{
-        if(frame.kind==='line')accept(active,frame.bytes,frame.end);
-        else if(frame.kind==='oversize'){
-          if(frame.nul)damagedLine(active);
-          else if(!irrelevantLargeLine(frame.head,active))active.invalid=true;
-        }
-      },started+READ_MS);
+      await scanRollout(read,frames,Math.min(size,before+READ_BYTES-seekBytes),frame=>acceptFrame(active,frame),started+READ_MS);
     }
     const saved=options.receiptSuffix||active.seek?undefined:frames.boundary===size?snapshotSeam:await readRolloutSeam(read,frames.boundary);
     cache.seam=active.seek||frames.offset===size?snapshotSeam:await readRolloutSeam(read,frames.offset);
@@ -241,11 +303,7 @@ async function read(filename:string,sessionId:string,key:string,options:ReadOpti
     const extra={complete:!cache.damaged&&!options.receiptSuffix&&frames.offset>=size&&current.size===stat.size&&!frames.partial,
       cursor:saved?rolloutPosition(stat,saved):undefined,bytesRead:seekBytes+frames.offset-before};
     if(cache.invalid)return cache.result={evidence:{status:'unsupported',receipts:[],calls:[],...extra,complete:false,reason:'原生持久历史格式、行大小或目标线程无法完整核验'}};
-    const receipts:HistoryReceipt[]=[];
-    for(const [callId,value] of cache.outputs){
-      const call=cache.calls.get(callId);if(!call?.receive||call.count!==1||value.count!==1||!value.afterCall)continue;
-      for(const receipt of outputReceipts(value))receipts.push({...receipt,callId,turnId:call.turnId,itemId:value.itemId});
-    }
+    const receipts=verifiedReceipts(cache);
 
     return cache.result={evidence:{status:'supported',receipts,calls:[...new Set([...cache.calls.keys(),...cache.outputs.keys()])],...extra,
       ...(!cache.damaged&&(frames.partial||current.size!==stat.size)?{pending:true as const}:{}),

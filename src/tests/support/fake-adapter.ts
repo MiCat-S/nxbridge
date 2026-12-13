@@ -5,6 +5,7 @@ import type {RuntimeAvailability} from '../../broker/health/contracts.js';
 import { registration } from './registration.js';
 
 export class FakeAdapter extends EventEmitter{
+  async publishedTier():Promise<string|undefined>{return undefined;}
   delivered:Message[]=[];
   fail?:Error;
   created:Peer[]=[];

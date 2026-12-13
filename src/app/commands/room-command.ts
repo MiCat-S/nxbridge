@@ -127,7 +127,8 @@ export function terminalFormationForm(terminal:TerminalForm):FormationDisplay{
     }
     if(retryNotice)terminal.write(retryNotice.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ')+'\n');
     terminal.write('给每个成员选一项，按顺序输入编号（如 1,3），回车确认。输入 q 明确取消，按 Ctrl+C 关闭表单。\n');
-    for(const {host,options} of questions){
+    for(const {host,options,slot} of questions){
+      if(slot.status_text)terminal.write(slot.status_text.zh+'\n');
       terminal.write(host+'：\n');
       options.forEach((option,index)=>terminal.write(`  ${index+1}) ${option.label}${option.description?' · '+option.description:''}\n`));
     }
@@ -181,7 +182,7 @@ export async function runRoomCommand(args:RoomCommandArgs,{origin,call,terminal}
   if(state){terminal.write(state+'\n');return;}
   if(plan.status==='cancelled'){terminal.write('已取消组房间。\n');return;}
   if(plan.status==='expired'){terminal.write('组房间计划已过期。\n');return;}
-  const blocked=plan.slots.filter(slot=>slot.mode==='unavailable').map(slot=>HOST_METADATA[slot.host].label+'（'+(slot.reason_code??'状态未知')+'）');
+  const blocked=plan.slots.filter(slot=>slot.mode==='unavailable').map(slot=>slot.status_text?.zh??HOST_METADATA[slot.host].label+'（'+(slot.reason_code??'状态未知')+'）');
   const detail=reason==='held'?'当前表单已由另一个窗口接手。':reason==='blocked'?
     blocked.length?'组房间条件尚未满足，暂不可用：'+blocked.join('、')+'。':blockedFormationText(plan):
     reason==='candidate_not_ready'?(userText??'所选窗口还没换上新规则。').replace(/[\u0000-\u001f\u007f-\u009f]/g,' '):
@@ -192,7 +193,7 @@ export async function runRoomCommand(args:RoomCommandArgs,{origin,call,terminal}
 export async function roomCommand(args:string[]):Promise<void>{
   if(!args.length||args.length===1&&args[0]==='--help'){stdout.write(usage+'\n');return;}
   const parsed=isAdminAction(args[0])?roomAdminArgs(args):roomCommandArgs(args);
-  const terminal_origin=await externalTerminalOrigin();
+  const terminal_origin=await externalTerminalOrigin(undefined,'action' in parsed&&(parsed.action==='pause'||parsed.action==='resume'));
   if(!terminal_origin)throw new BridgeError('user_terminal_required','请在独立的交互终端中运行 nxbridge room。');
   if('action' in parsed){stdout.write(await runRoomAdmin(parsed,terminal_origin,brokerCall));return;}
   const input=createInterface({input:stdin,output:stdout}),closed=new AbortController();

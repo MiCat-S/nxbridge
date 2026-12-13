@@ -27,7 +27,8 @@ try{
   Object.assign(process.env,{NXBRIDGE_HOME:home,CODEX_HOME:codexhome,CLAUDE_CONFIG_DIR:claudehome,OPENAI_API_KEY:'isolated-local-only'});
   stage({phase:'原生 daemon 隔离验收',platform:process.platform,root});
 
-  const config={...DEFAULT_CONFIG,codexHome:codexhome,claudeHome:claudehome,...(process.env.NXBRIDGE_TEST_CODEX_BINARY?{codexBinary:process.env.NXBRIDGE_TEST_CODEX_BINARY}:{})};
+  const exe=resolveCli('codex',process.env.NXBRIDGE_TEST_CODEX_BINARY);
+  const config={...DEFAULT_CONFIG,codexHome:codexhome,claudeHome:claudehome,codexBinary:exe.prefix[0]??exe.command};
   writeFileSync(path.join(home,'config.json'),JSON.stringify({...config,implicit:'never',compatibilityWake:'strict'}),'utf8');
   const codexVersion=(await runCli('codex',['--version'],{config,home})).trim().replace(/^codex-cli\s+/,'');
 
@@ -50,8 +51,8 @@ try{
     const id='daemon-repro-'+requests.length,probe=body.tools?.length?/MCP_(?:PROBE|PULL)_\d+/.exec(JSON.stringify(body.input.findLast(i=>i.role==='user'))??'')?.[0]:undefined,callId='call-'+probe,toolName=probe?.includes('PULL')?'receive_messages':'status';
     let spec;
     for(const tool of body.tools??[]){
-      if(tool.type==='namespace'&&/^(?:mcp__)?claude$/.test(tool.name)){const found=tool.tools.find(v=>v.name===toolName);if(found)spec={...found,namespace:tool.name};}
-      else if(tool.name===toolName||new RegExp('^(?:mcp__)?claude(?:__|[._])'+toolName+'$').test(tool.name))spec=tool;
+      if(tool.type==='namespace'&&/^(?:mcp__)?nxbridge$/.test(tool.name)){const found=tool.tools.find(v=>v.name===toolName);if(found)spec={...found,namespace:tool.name};}
+      else if(tool.name===toolName||new RegExp('^(?:mcp__)?nxbridge(?:__|[._])'+toolName+'$').test(tool.name))spec=tool;
     }
     if(probe&&!spec){
       const diagnostic={phase:'隔离模型缺少 MCP 工具',probe,tools:body.tools.map(tool=>({name:tool.name,type:tool.type,keys:Object.keys(tool),description:tool.description?.slice(0,180),parameters:Object.keys(tool.parameters?.properties??{}),tools:tool.tools?.map(inner=>({name:inner.name,type:inner.type}))}))};
@@ -88,7 +89,7 @@ try{
   if(process.env.NXBRIDGE_DAEMON_HOOK_TRACE!=='0')writeFileSync(tracedBridge,`if(process.argv[2]==='hook'){const trace={at:Date.now(),pid:process.pid,ppid:process.ppid,input:'',stdout:'',stderr:''},read=process.stdin.read;process.stdin.read=function(...args){const value=read.apply(this,args);if(value)trace.input+=String(value);return value;};for(const key of ['stdout','stderr']){const stream=process[key],write=stream.write;stream.write=function(chunk,...args){trace[key]+=String(chunk);return write.call(this,chunk,...args);};}process.once('exit',code=>require('node:fs').appendFileSync(${JSON.stringify(hookOutputFile)},JSON.stringify({...trace,code,endedAt:Date.now()})+'\\n'));}\n`+readFileSync(tracedBridge,'utf8'),'utf8');
   await runCli('codex',['plugin','marketplace','add',marketplace,'--json']);await runCli('codex',['plugin','add','nxbridge@nxbridge-local','--json']);
   const control=await configClient(config,home);try{const hooks=(await control.request('hooks/list',{cwds:[root]})).data.flatMap(row=>row.hooks??[]);await control.request('config/batchWrite',{edits:[{keyPath:'hooks.state',value:Object.fromEntries(hooks.map(h=>[h.key,{enabled:true,trusted_hash:h.currentHash}])),mergeStrategy:'replace'}],filePath:path.join(codexhome,'config.toml')},{mutation:true});stage({phase:'隔离 hook 已信任',hooks:hooks.length});}finally{await control.close();}
-  (await ensureBroker(home)).close();const exe=resolveCli('codex',config.codexBinary),events=()=>readCompleteJsonl(eventsFile),status=()=>brokerCall('status',{}, {home,start:false});
+  (await ensureBroker(home)).close();const events=()=>readCompleteJsonl(eventsFile),status=()=>brokerCall('status',{}, {home,start:false});
   let observationDeadline=performance.now();
   const start=async(noDaemon,cwd=root,resume)=>{
     stage({phase:noDaemon?'启动 embedded 对照':'启动默认 daemon'});if(!noDaemon)daemonLaunchAttempted=true;
@@ -132,7 +133,7 @@ try{
     }
     result.wakeProbe={threadKeys:Object.keys(before),status:before.status,canAcceptDirectInput:before.canAcceptDirectInput,tui};
     try{
-      await client.request('thread/inject_items',{threadId:firstId,items:[{type:'function_call',call_id:callId,name:'receive_messages',namespace:'claude',arguments:'{}'},{type:'function_call_output',call_id:callId,name:'receive_messages',namespace:'claude',output:JSON.stringify({messages:[{message_id:messageId,from:'隔离测试搭档',message:'DAEMON_INJECTED_WAKE_PROBE'}],status:'received'})}]},{mutation:true});
+      await client.request('thread/inject_items',{threadId:firstId,items:[{type:'function_call',call_id:callId,name:'receive_messages',namespace:'nxbridge',arguments:'{}'},{type:'function_call_output',call_id:callId,name:'receive_messages',namespace:'nxbridge',output:JSON.stringify({messages:[{message_id:messageId,from:'隔离测试搭档',message:'DAEMON_INJECTED_WAKE_PROBE'}],status:'received'})}]},{mutation:true});
       result.wakeProbe.injected=true;
       const started=await client.request('turn/start',{threadId:firstId,input:[]},{mutation:true});result.wakeProbe.turn=started.turn;
       await terminal.wait(()=>requests.length>count&&stripVTControlCharacters(terminal.output.slice(offset)).includes('DAEMON_LOCAL_DONE_'),'外部启动轮次未在附着 TUI 显示',15000);
@@ -156,7 +157,7 @@ try{
       const approvalCall='nxbridge-daemon-approval-probe';
       try{
         const approvals=[];client.on('request',message=>approvals.push({method:message.method,threadId:message.params?.threadId}));
-        await client.request('thread/inject_items',{threadId:firstId,items:[{type:'function_call',call_id:approvalCall,name:'receive_messages',namespace:'claude',arguments:'{}'},{type:'function_call_output',call_id:approvalCall,name:'receive_messages',namespace:'claude',output:JSON.stringify({messages:[{message_id:'daemon-approval-task',from:'隔离测试搭档',message:'DAEMON_APPROVAL_PROBE'}],status:'received'})}]},{mutation:true});
+        await client.request('thread/inject_items',{threadId:firstId,items:[{type:'function_call',call_id:approvalCall,name:'receive_messages',namespace:'nxbridge',arguments:'{}'},{type:'function_call_output',call_id:approvalCall,name:'receive_messages',namespace:'nxbridge',output:JSON.stringify({messages:[{message_id:'daemon-approval-task',from:'隔离测试搭档',message:'DAEMON_APPROVAL_PROBE'}],status:'received'})}]},{mutation:true});
         const approval=await client.request('turn/start',{threadId:firstId,input:[],approvalPolicy:'on-request'},{mutation:true});
         await delay(2000);const pending=(await client.request('thread/read',{threadId:firstId,includeTurns:false})).thread;
         result.wakeProbe.noTuiApproval={requests:approvals,status:pending.status};

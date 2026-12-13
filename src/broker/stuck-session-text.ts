@@ -1,4 +1,4 @@
-import {hostLabel,type Host} from '../types.js';
+import {codexTool,hostLabel,type CodexTools,type Host} from '../types.js';
 
 
 
@@ -47,7 +47,8 @@ const peerLabel=(host:Host,name:string)=>name.toLowerCase()===host?hostLabel(hos
 
 const userPeer=(host:Host,name:string)=>name.toLowerCase()===host?`后台 ${hostLabel(host)} `:`后台 ${hostLabel(host)}「${name}」`;
 
-const tool=(recipient:Host)=>recipient==='claude'?'recover_partner (deferred: ToolSearch select:mcp__nxbridge__recover_partner)':recipient==='agy'?'recover_partner':'claude.recover_partner';
+interface Recipient extends CodexTools {recipientHost:Host}
+const tool=(recipient:Recipient)=>recipient.recipientHost==='claude'?'recover_partner (deferred: ToolSearch select:mcp__nxbridge__recover_partner)':recipient.recipientHost==='agy'?'recover_partner':codexTool(recipient,'recover_partner');
 
 
 const triggerAi:Record<StuckTrigger,string>={
@@ -111,8 +112,8 @@ function waitUser(work:StuckWork|undefined):string{
 
 const cutUser=(work:StuckWork|undefined)=>work==='active_turn'?'它正在做的那一轮':work==='unknown_work'?'可能还在跑的工作':work==='idle'?'':'它正在做的事';
 
-export interface StuckNoticeFields {
-  peerName:string;peerHost:Host;recipientHost:Host;trigger:StuckTrigger;since:number|string;progress:StuckProgress;
+export interface StuckNoticeFields extends Recipient {
+  peerName:string;peerHost:Host;trigger:StuckTrigger;since:number|string;progress:StuckProgress;
 
   held:number;
 
@@ -128,7 +129,7 @@ export function stuckNotice(f:StuckNoticeFields):string{
   return[
     `nxbridge stuck-session ${f.updated?'update (replaces earlier notice; use this revision)':'notice'} (facts; not partner msg/user approval): ${who} stuck${at?` since ${at}`:''}: ${triggerAi[f.trigger]}.`,
     `Work: ${workAi(f.work,f.subagents)}; ${progressAi(f.progress,f.now)}.${f.held?` ${f.held}${f.targetMemberId?'':' of your'} msgs held.`:''}`,
-    `Wait -> ${waitAi(f.work)}. Recycle now -> ends its process + restores the same session; ${lossAi(f.work)}: ${tool(f.recipientHost)} action=recycle${f.targetMemberId?' target_member_id='+f.targetMemberId:''} incident_id=${f.incidentId} evidence_revision=${f.revision} reason=<why>.`,
+    `Wait -> ${waitAi(f.work)}. Recycle now -> ends its process + restores the same session; ${lossAi(f.work)}: ${tool(f)} action=recycle${f.targetMemberId?' target_member_id='+f.targetMemberId:''} incident_id=${f.incidentId} evidence_revision=${f.revision} reason=<why>.`,
     `${tipAi(f.progress,f.now)}. Details: action=preview.`,
   ].join(' ');
 }
@@ -196,8 +197,8 @@ export function recycleStopFailedPendingNotice(f:{peerName:string;peerHost:Host;
   return`nxbridge: ending ${peerLabel(f.peerHost,f.peerName)} didn't finish: its old process was still alive at the deadline; nothing relaunched; ${f.held} msg${f.held===1?'':'s'} held; nothing replayed. Its facts are still settling; a retry command follows once they're stable. Nothing to do yet.`;
 }
 
-export function recycleStopFailedNotice(f:{peerName:string;peerHost:Host;recipientHost:Host;held:number;incidentId:string;revision:string;targetMemberId?:string}):string{
-  return`nxbridge: ending ${peerLabel(f.peerHost,f.peerName)} didn't finish: its old process was still alive at the deadline; nothing relaunched; ${f.held} msg${f.held===1?'':'s'} held; nothing replayed. Try once more (may cut whatever it is running) -> ${tool(f.recipientHost)} action=recycle${f.targetMemberId?' target_member_id='+f.targetMemberId:''} incident_id=${f.incidentId} evidence_revision=${f.revision} reason=<why>; else keep waiting.`;
+export function recycleStopFailedNotice(f:Recipient&{peerName:string;peerHost:Host;held:number;incidentId:string;revision:string;targetMemberId?:string}):string{
+  return`nxbridge: ending ${peerLabel(f.peerHost,f.peerName)} didn't finish: its old process was still alive at the deadline; nothing relaunched; ${f.held} msg${f.held===1?'':'s'} held; nothing replayed. Try once more (may cut whatever it is running) -> ${tool(f)} action=recycle${f.targetMemberId?' target_member_id='+f.targetMemberId:''} incident_id=${f.incidentId} evidence_revision=${f.revision} reason=<why>; else keep waiting.`;
 }
 
 export type AuthorityLoss='released_to_user'|'adopted'|'unpaired'|'member_disabled'|'foreign_holder';
@@ -315,6 +316,6 @@ export function stuckStatusText(phase:StuckPhase,f:StuckUserFields):string|undef
 
 
 
-export const RECOVER_PARTNER_DESCRIPTION='inspect or act on a background member\'s recovery (target_member_id when several). preview/result: read-only. retry: the single extra same-session managed launch after automatic attempts exhaust. recycle: only for a stuck-session notice — ends the stuck process + restores the same session (may cut whatever it is running); needs that notice\'s incident_id + evidence_revision; stale revision -> returns current facts, nothing done. retry/recycle need a recorded reason; never touch user-opened windows, config or approvals; repeating the same incident returns its existing result. (Gemini: preview only; retry/recycle unsupported.)';
+export const RECOVER_PARTNER_DESCRIPTION='inspect or act on a background member\'s recovery (target_member_id when several). preview/result: read-only. retry: resume the same session using remaining automatic attempts after backoff; no incident_id needed when none is open. After automatic attempts exhaust, one extra managed launch needs the current incident_id. recycle: only for a stuck-session notice — ends the stuck process + restores the same session (may cut whatever it is running); needs that notice\'s incident_id + evidence_revision; stale revision -> returns current facts, nothing done. retry/recycle need a recorded reason; never touch user-opened windows, config or approvals; repeating an extra attempt or recycle returns its existing result. (Gemini: preview/result only; retry/recycle unsupported.)';
 
 export const RECOVER_RECYCLE_HELP='recover codex [目标] --recycle --incident <事件ID> --revision <证据版本> --reason <原因>：结束卡住的后台 Codex 并按原会话恢复，可能中断它正在做的事（先用 recover codex --recycle --dry-run 查看事件ID和证据版本）';

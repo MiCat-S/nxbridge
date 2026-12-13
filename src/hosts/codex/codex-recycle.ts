@@ -6,7 +6,7 @@ import { removeOwnedSocket } from '../../ipc/home.js';
 import type { RpcClient } from '../../ipc/rpc.js';
 import { currentLinuxBootId, ownedProcesses, ownedRecordState, retireDeadOwnedProcess } from '../../process/owned-processes.js';
 import { ownedDrainWait, ownedProcessState, stopOwnedProcess } from '../../process/process-stop.js';
-import { liveProcess, nativeConfigHome, processIdentity } from '../../process/process.js';
+import { generationFormat, nativeConfigHome } from '../../process/process.js';
 import { assertRuntimeWorkloadIdle, configuredMcpInfrastructure, mcpCommands, nxbridgeMcpCommands, nxbridgeRuntimeInfrastructure, ownedWindowsConsoleInfrastructure } from '../../process/runtime-workload.js';
 import { BridgeError } from '../../shared/errors.js';
 import { sameDirectory } from '../../shared/files.js';
@@ -21,7 +21,7 @@ import { codexParent, codexSubagent } from './codex-lineage.js';
 import { loadedCodexThreads } from './codex-runtime-work.js';
 import { codexRestartSourceId, prepareRestartProfile } from './codex-restart-profile.js';
 import { timeCodexRestart } from './codex-restart-timing.js';
-import { assertSessionProfileAvailable, builtinCodexPermission, normalizedPermission, planCodexResume, readSessionProfile, settleSessionProfile, verifyRestartProfileCurrent, withPersistedCodexPermission, type SessionProfile } from './codex-session-profile.js';
+import { assertSessionProfileAvailable, builtinCodexPermission, codexCollaborationContext, normalizedPermission, planCodexResume, readSessionProfile, settleSessionProfile, verifyRestartProfileCurrent, withPersistedCodexPermission, type SessionProfile } from './codex-session-profile.js';
 
 export type CodexRecycleObservation =
   | { evidence:Extract<CodexRecycleEvidence,{kind:'available'}>; runtime:ManagedRuntime; profile:SessionProfile }
@@ -40,7 +40,7 @@ const terminal=new Set(['completed','failed','interrupted']);
 
 export function codexRecycleRuntimeGeneration(runtime:ManagedRuntime):CodexRecycleGeneration {
   if(!runtime.pid||!runtime.procStart)throw authorityError();
-  return {runtimeId:runtime.id,endpoint:runtime.endpoint,pid:runtime.pid,procStart:runtime.procStart,bootId:runtime.bootId};
+  return {runtimeId:runtime.id,endpoint:runtime.endpoint,pid:runtime.pid,procStart:runtime.procStart,bootId:runtime.bootId,generationFormat:runtime.generationFormat};
 }
 
 function owners(home:string,old:CodexRecycleGeneration) {
@@ -131,10 +131,12 @@ export async function readCodexRecycleThreadWork(rpc:RpcClient,thread:CodexThrea
   return {};
 }
 
-function settingsKey(args:Record<string,unknown>,profile:SessionProfile,runtime:ManagedRuntime):string {
+export function codexRecycleSettingsKey(args:Record<string,unknown>,profile:SessionProfile,runtime:ManagedRuntime):string {
 
-  return createHash('sha256').update(JSON.stringify([args,normalizedPermission(profile.settings.permissionProfile),
-    profile.settings.collaborationMode,profile.settings.disabledPluginIds,
+  const context:Record<string,unknown>={...args,config:{...args.config as object}};
+  delete context.model;delete context.serviceTier;delete (context.config as Record<string,unknown>).model_reasoning_effort;
+  return createHash('sha256').update(JSON.stringify([context,normalizedPermission(profile.settings.permissionProfile),
+    codexCollaborationContext(profile.settings.collaborationMode),profile.settings.disabledPluginIds,
     runtime.configHome,runtime.executable,runtime.version,runtime.profileId,runtime.launchMethod,runtime.launchCommandKey,...(runtime.profileSource?[runtime.profileSource]:[])])).digest('hex');
 }
 
@@ -243,7 +245,7 @@ export async function collectCodexRecycleEvidence(options:CollectOptions):Promis
         const image=candidate.image?path.basename(candidate.image):candidate.name;
         const role=/^[\w.+-]{1,64}$/.test(image)?image.toLowerCase():'unknown';
         work.roles.push(role);
-        (work.unattested??=[]).push({pid:candidate.pid,procStart:candidate.startedAt,role,parentPid:candidate.parentPid,image:candidate.image});
+        (work.unattested??=[]).push({pid:candidate.pid,procStart:candidate.startedAt,generationFormat,role,parentPid:candidate.parentPid,image:candidate.image});
         return true;
       }});
     }catch{work.unresolved.push('process_scope_unavailable');}
@@ -252,7 +254,7 @@ export async function collectCodexRecycleEvidence(options:CollectOptions):Promis
     if(refreshed.size!==registry.size||[...refreshed].some(threadId=>!registry.has(threadId)))throw lineageError();
     work.lastProgressAt=lastProgressAt;
     if(work.activeTurnIds.length||work.roles.length||work.unresolved.length)work.progress='unknown';
-    return {runtime,profile,evidence:{kind:'available',old,profile:{sourceId:codexRestartSourceId(home,peer.id,id)??runtime.id,sessionId:id,file,settingsKey:settingsKey(args,profile,runtime),lineage:originalRootOmitted?'saved_rollout':'native_catalog',
+    return {runtime,profile,evidence:{kind:'available',old,profile:{sourceId:codexRestartSourceId(home,peer.id,id)??runtime.id,sessionId:id,file,settingsKey:codexRecycleSettingsKey(args,profile,runtime),lineage:originalRootOmitted?'saved_rollout':'native_catalog',
       launch:{executable:runtime.executable,version,configHome:runtime.configHome,method:runtime.launchMethod,profileId:runtime.profileId,profileSource:runtime.profileSource,commandKey:runtime.launchCommandKey}},work}};
   }catch(error){
     if(!eligible&&!(error instanceof BridgeError&&isCodexRecycleTransientObservation(error.code)))return {evidence:{kind:'natural'}};
@@ -267,14 +269,9 @@ export function persistCodexRecycleProfile(home:string,observation:Extract<Codex
 export async function inspectCodexRecycleOld(home:string,old:CodexRecycleGeneration):Promise<'alive'|'dead'|'unknown'> {
   const record=exactOld(home,old);
   const boot=currentLinuxBootId();
-  if(old.bootId&&boot&&old.bootId!==boot||!liveProcess(old.pid))return 'dead';
-  if(record&&await managedRuntimeNativeState(home,record.value)==='alive')return 'alive';
-
-  try{
-    const current=await processIdentity(old.pid);
-    if(current.startedAt!==old.procStart)return 'dead';
-  }catch(error){if(!(error instanceof BridgeError)||error.code!=='process_missing')return 'unknown';}
-  return ownedProcessState({pid:old.pid,startedAt:old.procStart});
+  if(old.bootId&&boot&&old.bootId!==boot)return 'dead';
+  if(record)return managedRuntimeNativeState(home,record.value);
+  return ownedProcessState({pid:old.pid,startedAt:old.procStart,generationFormat:old.generationFormat});
 }
 
 export async function stopCodexRecycleOld(home:string,old:CodexRecycleGeneration,deadline:number,markSignal:()=>void,force=false,prepareSignal?:()=>Promise<void>):Promise<void> {
@@ -301,7 +298,7 @@ export async function retireCodexRecycleOld(home:string,old:CodexRecycleGenerati
     guard();
     record=exactOld(home,old);scope=owners(home,old);
     const [ownersState,unattested]=await Promise.all([Promise.all(scope.map(owner=>ownedRecordState(owner,{deadline}))),
-      Promise.all((work?.unattested??[]).map(holder=>ownedProcessState({pid:holder.pid,startedAt:holder.procStart},{deadline})))]);
+      Promise.all((work?.unattested??[]).map(holder=>ownedProcessState({pid:holder.pid,startedAt:holder.procStart,generationFormat:holder.generationFormat},{deadline})))]);
     const leftover=unattested.filter(state=>state==='alive').length;
     const remaining=scope.filter((_,index)=>ownersState[index]!=='dead'),unverified=unattested.some(state=>state!=='dead');
     const runtimeState=!unverified&&!remaining.length&&record?await managedRuntimeState(home,record.value,undefined,deadline):undefined;

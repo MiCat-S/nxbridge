@@ -1,8 +1,9 @@
 import type {Store} from '../../storage/store.js';
-import type {Peer} from '../../types.js';
+import {codexNamespace,type Endpoint,type Peer} from '../../types.js';
 import type {RoomIntent} from '../../shared/room-model.js';
 import {shortRoomMessageId} from './message-ids.js';
 import {roomAlias} from './presentation.js';
+import {currentMemberEndpoint} from './member-facts.js';
 
 export interface PendingInboxItem {
   id:string;
@@ -39,10 +40,10 @@ const AGY_PENDING_HINT='arrive at your next step/turn; read_messages(ids) only i
 
 const CLAUDE_PENDING_HINT='unread room msgs waiting';
 
-const CODEX_PENDING_HINT='unread room msgs waiting; call receive_messages';
+const codexPendingHint=(namespace:NonNullable<Endpoint['mcpNamespace']>)=>`unread room msgs waiting; call ${namespace}.receive_messages`;
 
 
-export function roomPendingProjection(store:Store,peer:Peer,now=Date.now(),limit=DEFAULT_LIMIT):PendingInboxProjection|undefined{
+export function roomPendingProjection(store:Store,peer:Peer,now=Date.now(),limit=DEFAULT_LIMIT,namespace?:Endpoint['mcpNamespace']):PendingInboxProjection|undefined{
   const scope=store.cooperationFor(peer.id);
   if(scope?.kind!=='room'||scope.paused||!scope.membershipId)return;
   const page=store.rooms.pendingGroupProjection(peer.id,scope.membershipId,limit);
@@ -55,7 +56,7 @@ export function roomPendingProjection(store:Store,peer:Peer,now=Date.now(),limit
     ...(original.delivery.replyRequired?{reply_expected:true as const}:{}),
     age_s:Math.max(0,Math.floor((now-original.message.createdAt)/1000)),
   }));
-  const hint=peer.host==='agy'?AGY_PENDING_HINT:peer.host==='claude'?CLAUDE_PENDING_HINT:CODEX_PENDING_HINT;
+  const hint=peer.host==='agy'?AGY_PENDING_HINT:peer.host==='claude'?CLAUDE_PENDING_HINT:codexPendingHint(namespace??codexNamespace(currentMemberEndpoint(store,peer)));
   return{total:page.total,addressed:page.addressed,...(page.operator?{operator:page.operator}:{}),items,hint};
 }
 
@@ -74,12 +75,12 @@ export function formatPendingHintLine(projection:PendingInboxProjection):string{
 }
 
 
-export function codexRoomHookPointer(store:Store,roomId:string,page:ReturnType<Store['rooms']['pendingGroupProjection']>,taken:number,budget:number):string|undefined{
+export function codexRoomHookPointer(store:Store,roomId:string,page:ReturnType<Store['rooms']['pendingGroupProjection']>,taken:number,budget:number,endpoint:Endpoint):string|undefined{
   const count=page.total-taken;
   if(!count)return;
   const ids=page.items.slice(taken,taken+DEFAULT_LIMIT).map(item=>shortRoomMessageId(store,roomId,item.message.id));
   while(ids.length){
-    const tip=`nxbridge: ${count} more room messages not shown (${ids.join(', ')}); call receive_messages.`;
+    const tip=`nxbridge: ${count} more room messages not shown (${ids.join(', ')}); call ${codexNamespace(endpoint)}.receive_messages.`;
     if(Buffer.byteLength(tip)<=budget)return tip;
     ids.pop();
   }

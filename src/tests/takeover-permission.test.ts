@@ -8,6 +8,7 @@ import {DeliveryHealth} from '../broker/health/delivery.js';
 import {BridgeError,DeliveryError} from '../shared/errors.js';
 import {acceptedTakeoverProfile,captureNamedTakeoverDefinition,readTakeoverPolicy,takeoverRestoreArgs,takeoverRestoreUnavailable} from '../hosts/codex/codex-takeover-permission.js';
 import {readSessionProfile,verifyRestartProfileCurrent} from '../hosts/codex/codex-session-profile.js';
+import {CodexAdapter} from '../hosts/codex/adapter.js';
 import {takeoverPermissionFields,type TakeoverPermissionEvidence} from '../hosts/takeover-permission.js';
 import type {RpcClient} from '../ipc/rpc.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
@@ -36,10 +37,10 @@ function setup(t:TestContext){
     unavailable:takeoverRestoreUnavailable,
     references:()=>{if(!references)throw new Error('档案不可用');return references;},
     probeGeneration:()=>generation,
-    probe:async(_peer,_endpoint,_before,guard,submitting)=>{
+    probe:async(_peer,_endpoint,_before,guard,submitting,readOnly)=>{
       guard();probes++;
       await probePreflight?.();guard();
-      submitting();probeFrames++;
+      if(!readOnly){submitting();probeFrames++;}
       if(!activeProbe)throw new DeliveryError('disconnected','后台暂不可达。');
       return activeProbe();
     },
@@ -153,7 +154,7 @@ test('原生明确拒绝解除门禁；丢失回执时主动核实未写入或�
   assert.equal(f.writes(),3);assert.equal(f.probes(),2);
 });
 
-test('重启核验同样检查模型四项，并撤销尚未领取的旧结果',async t=>{
+test('权限恢复按原权限和范围结算，宿主调整档位不再误报失败',async t=>{
   const f=setup(t),change=f.open();
   f.setCurrent(f.policy('never',20));await f.close();
   f.ambiguous();f.choices().decide(f.peer(),change.id,'restore');await f.choices().synchronize(f.peer().id);
@@ -163,11 +164,29 @@ test('重启核验同样检查模型四项，并撤销尚未领取的旧结果',
   assert.equal(f.choices().view(f.peer())?.error_code,'restore_unconfirmed');
   f.reopenBroker();f.setCurrent({...f.policy('on-request',30),modelSettings:{...f.base.modelSettings!,serviceTier:'standard'}});
   await f.choices().synchronize(f.peer().id);
-  assert.equal(f.choices().view(f.peer())?.error_code,'restore_verification_mismatch');
-  assert.equal(f.choices().view(f.peer())?.state,'failed');
+  assert.equal(f.choices().view(f.peer())?.error_code,undefined);
+  assert.equal(f.choices().view(f.peer())?.state,'restored');
   assert.equal(f.delivery.get(f.pair.id,f.c.id,oldNotice.id),undefined);
   assert.equal(f.choices().holdsDelivery(f.peer().id),false);
   assert.equal(f.writes(),1);
+});
+
+test('原连接探测达上限后低频只读核对，旧证据、未知写入和用户保留请求都不能误开投递',async t=>{
+  const f=setup(t),change=f.open(),id=f.peer().id;
+  f.setCurrent(f.policy('never',20));await f.close();
+  f.ambiguous();f.choices().decide(f.peer(),change.id,'restore');await f.choices().synchronize(id);
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  for(const delay of [2000,8000,299999]){
+    await f.choices().synchronize(id);t.mock.timers.tick(delay);
+  }
+  f.reopenBroker();await f.choices().synchronize(id);assert.equal(f.probes(),3);
+  assert.throws(()=>f.choices().decide(f.peer(),change.id,'keep'),{code:'permission_choice_changed'});
+  f.activeProbe(()=>f.policy('never',20));t.mock.timers.tick(1);await f.choices().synchronize(id);
+  assert.equal(f.probes(),4);assert.equal(f.choices().holdsDelivery(id),true);
+  f.activeProbe(()=>f.policy('never',30));t.mock.timers.tick(300000);await f.choices().synchronize(id);
+  assert.equal(f.choices().holdsDelivery(id),false);
+  assert.equal(f.choices().decide(f.peer(),change.id,'keep').state,'kept');
+  assert.equal(f.writes(),1);assert.equal(f.probeFrames(),3);
 });
 
 test('原生证实未写入后仅在用户重新选择时使用原变更编号提交',async t=>{
@@ -573,6 +592,25 @@ test('多成员房间的权限恢复跟随指定发起成员，重入后需要�
   await f.choices().synchronize(f.peer().id);
   assert.equal(f.choices().view(f.peer())?.state,'restored');
   assert.equal(f.writes(),1);
+});
+
+test('只读探测按宿主报告的原会话路径核对更新回执，不提交模型或权限设置',async t=>{
+  const f=setup(t),id=f.base.sessionId,file=f.base.file,adapter=new CodexAdapter(f.broker.config,f.broker.home);
+  t.after(()=>adapter.close());
+  const row=(type:string,payload:unknown)=>JSON.stringify({type,payload})+'\n';
+  const applied=(policy:string)=>row('event_msg',{type:'thread_settings_applied',thread_id:id,thread_settings:{
+    approval_policy:policy,approvals_reviewer:'user',cwd:f.base.cwd,runtime_workspace_roots:f.base.roots,permission_profile:oldSandbox,
+  }});
+  writeFileSync(file,row('session_meta',{id})+applied('never'),'utf8');
+  const before=(await readTakeoverPolicy(file,id)).evidence;
+  let pathNow=file;
+  t.mock.method(adapter as any,'idleTakeoverThread',async()=>({thread:{path:pathNow},id,beforeSend:()=>{},
+    rpc:{request:()=>assert.fail('只读核对不应发送设置')}}));
+  const probe=()=>adapter.probeTakeoverPermission(f.peer(),f.endpoint(),before,()=>{},()=>assert.fail('不应登记写入'),true);
+  await assert.rejects(probe(),{code:'policy_unverified'});
+  appendFileSync(file,applied('on-request'),'utf8');
+  assert.equal((await probe()).policy.approval,'on-request');
+  pathNow=path.join(f.broker.home,'other.jsonl');await assert.rejects(probe(),{code:'policy_unverified'});
 });
 
 test('命名权限跨原生代次核验实际定义，更新的轮次上下文使旧权限证据失效',async t=>{

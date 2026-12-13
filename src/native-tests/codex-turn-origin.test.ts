@@ -3,16 +3,20 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {mkdirSync,readFileSync,readdirSync,writeFileSync,existsSync} from 'node:fs';
+import {mkdirSync,readFileSync,readdirSync,writeFileSync,existsSync,utimesSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {once} from 'node:events';
 import {stripVTControlCharacters} from 'node:util';
 import {stringify} from 'smol-toml';
 import {configClient} from '../hosts/codex/stdio-codex.js';
+import {codexServerVersion} from '../hosts/codex/codex-client-identity.js';
+import {readSessionProfile,sessionFile} from '../hosts/codex/codex-session-profile.js';
+import {profileVersionSupported} from '../hosts/host-version.js';
+import {DeliveryError} from '../shared/errors.js';
 import {readCodexTurnEvidence} from '../hosts/codex/codex-turn-evidence.js';
 import {queueCodexWake} from '../hosts/codex/queue-wake.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import {temporaryDirectory} from '../tests/support/temporary.js';
+import {temporarySocketDirectory} from '../tests/support/temporary.js';
 import {readCompleteJsonl} from '../tests/support/jsonl.js';
 import {overrideEnvironment} from '../tests/support/environment.js';
 import {delay} from '../shared/time.js';
@@ -20,9 +24,9 @@ import {resolveCli} from '../process/host-command.js';
 import {processIdentity} from '../process/process.js';
 import {privateDirectory} from '../process/permissions.js';
 import {spawnContainedCommand} from '../process/contained-command.js';
-import {HEALTH_WAKE_NOTICE,WAKE_NOTICE,type Endpoint,type Peer} from '../types.js';
+import {HEALTH_WAKE_NOTICE,wakeNotice,type Endpoint,type Peer} from '../types.js';
 import {NativeTerminal} from './terminal-fixture.js';
-import {startTerminal,type Terminal} from './portable-terminal-fixture.js';
+import {codexComposerReady,startTerminal,type Terminal} from './portable-terminal-fixture.js';
 import {readModelBody} from './model-http-fixture.js';
 import {preparePlugins} from '../install/setup.js';
 import {brokerCall,ensureBroker} from '../ipc/ipc.js';
@@ -31,7 +35,7 @@ import {Store} from '../storage/store.js';
 
 async function localFixture(t:TestContext,close:()=>Promise<void>,options?:{executable:string;output:(body:any,id:string)=>unknown}){
 
-  const temp=temporaryDirectory(),root=temp.directory,home=path.join(root,'bridge'),codexHome=root;
+  const temp=await temporarySocketDirectory(),root=temp.directory,home=path.join(root,'bridge'),codexHome=root;
   mkdirSync(home);
   const env={NXBRIDGE_HOME:home,CODEX_HOME:codexHome,OPENAI_API_KEY:'turn-origin-local-only',
     ...(options?{HOME:root,USERPROFILE:root,CLAUDE_CONFIG_DIR:path.join(root,'claude')}:{} )},restore=overrideEnvironment(env);
@@ -50,7 +54,9 @@ async function localFixture(t:TestContext,close:()=>Promise<void>,options?:{exec
   }catch(error){providerError=error;res.writeHead(500);res.end(String(error));}});
   t.after(async()=>{try{await close();await temp.cleanup();}finally{model.closeAllConnections();await new Promise<void>(resolve=>model.close(()=>resolve()));restore();}});
   await new Promise<void>(resolve=>model.listen(0,'127.0.0.1',resolve));
-  writeFileSync(path.join(codexHome,'config.toml'),stringify({model:'gpt-5.1-codex',model_provider:'origin_local',web_search:'disabled',approval_policy:options?'on-request':'never',sandbox_mode:'read-only',check_for_update_on_startup:false,suppress_unstable_features_warning:true,features:{apps:false,remote_plugin:false},model_providers:{origin_local:{name:'本地来源验收',base_url:`http://127.0.0.1:${(model.address() as any).port}/v1`,wire_api:'responses',requires_openai_auth:false}},projects:{[root]:{trust_level:'trusted'}}}),'utf8');
+  writeFileSync(path.join(codexHome,'config.toml'),stringify({model:'gpt-5.1-codex',model_provider:'origin_local',web_search:'disabled',approval_policy:options?'on-request':'never',sandbox_mode:'read-only',check_for_update_on_startup:false,suppress_unstable_features_warning:true,
+    features:{apps:false,remote_plugin:false,code_mode:{enabled:false,direct_only_tool_namespaces:['nxbridge']}},
+    model_providers:{origin_local:{name:'本地来源验收',base_url:`http://127.0.0.1:${(model.address() as any).port}/v1`,wire_api:'responses',requires_openai_auth:false}},projects:{[root]:{trust_level:'trusted'}}}),'utf8');
   const wait=async(check:()=>boolean|Promise<boolean>,why:string)=>{
     const end=Date.now()+30000;while(!await check()){if(providerError)throw providerError;assert.ok(Date.now()<end,why);await delay(50);}
   };
@@ -81,6 +87,46 @@ test('原生直接轮次及原生队列保留精确的调用方来源标识',{ti
   t.diagnostic(JSON.stringify({directClientIdPersisted:true,queueClientIdPersisted:true,requests:f.requests.length,realModelCalls:0}));
 });
 
+test('原生压缩后可直接读取会话配置，直至恢复时才还原明文',{timeout:90000},async t=>{
+  let rpc:Awaited<ReturnType<typeof configClient>>|undefined;
+  const f=await localFixture(t,async()=>{await rpc?.close();});
+  t.after(overrideEnvironment({HOME:f.root,USERPROFILE:f.root}));
+  rpc=await configClient(f.config,f.home);
+  const completed=new Set<string>();
+  rpc.on('notification',event=>{if(event.method==='turn/completed')completed.add(event.params.turn.id);});
+  const {thread}=await rpc.request('thread/start',{cwd:f.root,approvalPolicy:'never',sandbox:'read-only'});
+  const threadId=thread.id;
+  const {turn}=await rpc.request('turn/start',{threadId,input:[{type:'text',text:'隔离的压缩会话'}]});
+  await f.wait(()=>completed.has(turn.id),'原生压缩验收轮次未完成');
+  await rpc.close();
+  const plain=sessionFile(f.codexHome,threadId);
+  assert.ok(plain);
+  const compressed=plain+'.zst',cold=new Date('2020-01-01T00:00:00Z');
+  utimesSync(plain,cold,cold);
+  rpc=await configClient(f.config,f.home);
+  const version=codexServerVersion(rpc);
+  try{await rpc.request('rollout/compress');}
+  catch(error){
+    const unsupported=error instanceof DeliveryError&&(error.code==='-32601'||error.code==='-32600'&&error.message.includes('unknown variant `rollout/compress`'));
+    if(!unsupported||!version||profileVersionSupported(version,'0.177.3'))throw error;
+    t.skip('Codex '+version+' 未提供 rollout/compress');return;
+  }
+
+  await f.wait(()=>existsSync(compressed)&&!existsSync(plain),'原生压缩未完成');
+  const profile=await readSessionProfile(sessionFile(f.codexHome,threadId),threadId);
+  assert.ok(profile.verified&&profile.complete);
+  assert.equal(profile.file,plain);
+  assert.equal(profile.turn?.id,turn.id);
+  const read=await rpc.request('thread/read',{threadId,includeTurns:true});
+  assert.equal(path.toNamespacedPath(read.thread.path),path.toNamespacedPath(plain));
+  assert.ok(existsSync(compressed)&&!existsSync(plain));
+  const resumed=await rpc.request('thread/resume',{threadId});
+  assert.equal(resumed.thread.id,threadId);
+  assert.equal(resumed.thread.turns[0]?.id,turn.id);
+  assert.ok(existsSync(plain)&&!existsSync(compressed));
+  assert.equal(f.requests.length,1);
+});
+
 test('真实 Codex MCP 用户问题按本轮来源和宿主表单能力处理',{timeout:90000},async t=>{
   const binary=terminalBinary(process.env.NXBRIDGE_TEST_CODEX_BINARY);
   let terminal:Terminal|undefined,home:string|undefined,phase:'init'|'typed'|'member'='init',typedHook:{event:string;turnId:string}|undefined;
@@ -89,12 +135,18 @@ test('真实 Codex MCP 用户问题按本轮来源和宿主表单能力处理',{
   const f=await localFixture(t,async()=>{
     try{await terminal?.close();}finally{if(home)try{await brokerCall('shutdown',{releaseOwned:false},{home,start:false});}catch{}}
   },{executable:binary,output:(body,id)=>{
+
+    const format=body.text?.format;
+    if(body.tools?.length===0&&format?.type==='json_schema'&&format.schema?.properties?.title?.type==='string'){
+      const text=JSON.stringify({title:'本地原生提问验收'});
+      return {type:'message',id:'msg-'+id,role:'assistant',status:'completed',content:[{type:'output_text',text}]};
+    }
     const callId='question-'+phase;
     const already=body.input?.some((item:any)=>item.type==='function_call_output'&&item.call_id===callId);
     if(phase!=='init'&&!already){
       const namespace=body.tools?.find((entry:any)=>entry.type==='namespace'&&entry.tools.some((tool:any)=>tool.name==='ask'));
-      const flat=body.tools?.find((entry:any)=>/^mcp__claude__ask$/.test(entry.name??''));
-      assert.ok(namespace||flat,'缺少原生 Codex MCP ask 工具');
+      const flat=body.tools?.find((entry:any)=>/^mcp__nxbridge__ask$/.test(entry.name??''));
+      assert.ok(namespace||flat,'缺少原生 Codex MCP ask 工具 '+JSON.stringify(body.tools?.map((tool:any)=>[tool.type,tool.name,tool.tools?.map((entry:any)=>entry.name)])));
       if(phase==='typed'&&home){
         const store=Store.openMaintenance(path.join(home,'nxbridge.db'));
         try{typedHook=store.setting<typeof typedHook>('lastHook');}finally{store.close();}
@@ -109,10 +161,17 @@ test('真实 Codex MCP 用户问题按本轮来源和宿主表单能力处理',{
   const marketplace=await preparePlugins(home);
   await runCli('codex',['plugin','marketplace','add',marketplace,'--json'],{config:f.config});
   await runCli('codex',['plugin','add','nxbridge@nxbridge-local','--json'],{config:f.config});
-  (await ensureBroker(home)).close();
+  try{(await ensureBroker(home)).close();}
+  catch(error){
+    const log=path.join(home,'run','broker.log');
+    if(existsSync(log))t.diagnostic('隔离协调器启动日志：'+readFileSync(log,'utf8').slice(-4000));
+    throw error;
+  }
   terminal=await startTerminal(f.root,home,binary,['--no-daemon','--no-alt-screen','--dangerously-bypass-hook-trust'],f.root,
     {...process.env,...f.env,TERM:'xterm-256color',COLORTERM:'truecolor'});
   const status=()=>brokerCall<any>('status',{}, {home});
+
+  await terminal.wait(()=>codexComposerReady(terminal!.output,'gpt-5.1-codex'),'真实 Codex 尚未准备好接收提问');
   await terminal.prompt('初始化本地提问验收');
   await terminal.wait(()=>terminal!.output.includes('NATIVE_CODEX_QUESTION_DONE_init'),'真实 Codex 初始化未结束');
   const initial=await status(),user=initial.peers.find((peer:Peer)=>peer.host==='codex'&&peer.kind==='root');
@@ -132,8 +191,8 @@ test('真实 Codex MCP 用户问题按本轮来源和宿主表单能力处理',{
   const live=(await status()).endpoints.find((endpoint:Endpoint)=>endpoint.peerId===user.id&&endpoint.active);
   const available=live?.mcpForm===true;
   assert.equal(typedHook?.event,'UserPromptSubmit');assert.equal(typed.turnId,typedHook?.turnId);
-  if(typed.status==='awaiting_user'){
-    assert.equal(available,true);assert.ok(typed.turnId);
+  if(available){
+    assert.equal(typed.status,'awaiting_user');assert.ok(typed.turnId);
     await terminal.wait(()=>{
       const output=stripVTControlCharacters(terminal!.output.slice(formOffset)).replace(/\s+/gu,'');
       return output.includes('需要你决定：发布范围')&&output.includes('NATIVE_CODEX_QUESTION');
@@ -142,14 +201,16 @@ test('真实 Codex MCP 用户问题按本轮来源和宿主表单能力处理',{
     await terminal.wait(async()=>{typed=(await status()).questions.find((q:any)=>q.id===typed.id);return typed.status==='answered';},'原生答案未持久化');
     assert.equal(typed.source.kind,'user_via_native');assert.deepEqual(typed.answers,{choice:{answers:['A']}});
   }else{
-    assert.equal(available,false);
-    assert.equal(typed.status,'needs_user');assert.equal(typed.userRouting.reason,'native_form_unavailable');
+
+    assert.equal(typed.status,'cancelled');assert.equal(typed.userRouting.reason,'window_form_unavailable');
+    assert.equal(typed.formLease,undefined);assert.equal(typed.answers,undefined);
   }
   await terminal.wait(()=>terminal!.output.includes('NATIVE_CODEX_QUESTION_DONE_typed'),'用户轮次未完成');
   phase='member';
   await brokerCall('send',{actor:{host:'claude',sessionId:peer.sessionId,callId:'member-task'},message:'由成员交办的提问'},{home});
   const beforeMember=await status(),endpoint=beforeMember.endpoints.find((value:Endpoint)=>value.peerId===user.id&&value.active);
-  await queueCodexWake(home,f.config,user,endpoint,{clientUserMessageId:randomUUID(),message:WAKE_NOTICE,beforeSubmit:()=>{}});
+  assert.equal(endpoint?.mcpNamespace,'nxbridge');
+  await queueCodexWake(home,f.config,user,endpoint,{clientUserMessageId:randomUUID(),message:wakeNotice(endpoint),beforeSubmit:()=>{}});
   let member:any;
   await f.wait(async()=>{member=(await status()).questions.find((q:any)=>q.from===user.id&&q.id!==typed.id);return !!member;},'成员轮次未保存问题回执');
   assert.equal(member.status,'needs_user');assert.equal(member.userRouting.reason,'user_turn_unverified');assert.equal(member.formLease,undefined);

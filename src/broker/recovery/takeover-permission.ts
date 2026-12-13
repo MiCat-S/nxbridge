@@ -1,6 +1,7 @@
 import type {Store} from '../../storage/store.js';
 import {partnerOf,type Endpoint,type Peer} from '../../types.js';
-import {sameTakeoverPermission,sameTakeoverHistory,sameTakeoverScope,sameTakeoverModelSettings,takeoverActualPolicy,takeoverPermissionFields,type TakeoverPermissionEvidence,type TakeoverPermissionState,type TakeoverPermissionView,type AcceptedTakeoverPermission,type TakeoverRestoreIntent,type TakeoverRestoreUnavailable} from '../../hosts/takeover-permission.js';
+import {memberToolName} from '../rooms/member-facts.js';
+import {sameTakeoverPermission,sameTakeoverHistory,sameTakeoverScope,takeoverActualPolicy,takeoverPermissionFields,type TakeoverPermissionEvidence,type TakeoverPermissionState,type TakeoverPermissionView,type AcceptedTakeoverPermission,type TakeoverRestoreIntent,type TakeoverRestoreUnavailable} from '../../hosts/takeover-permission.js';
 import {BridgeError,DeliveryError,RuntimeRecoveryHold} from '../../shared/errors.js';
 import {sameDirectory} from '../../shared/files.js';
 import type {DeliveryHealth} from '../health/delivery.js';
@@ -40,7 +41,7 @@ interface PermissionState {
 }
 interface PermissionHost {
   observe:(peer:Peer,opened:TakeoverPermissionEvidence)=>Promise<TakeoverPermissionEvidence>;
-  probe:(peer:Peer,endpoint:Endpoint,before:TakeoverPermissionEvidence,guard:()=>void,submitting:()=>void)=>Promise<TakeoverPermissionEvidence>;
+  probe:(peer:Peer,endpoint:Endpoint,before:TakeoverPermissionEvidence,guard:()=>void,submitting:()=>void,readOnly?:boolean)=>Promise<TakeoverPermissionEvidence>;
   probeGeneration?:(peer:Peer,endpoint:Endpoint)=>string|undefined;
   unavailable:(original:TakeoverPermissionEvidence,closed:TakeoverPermissionEvidence)=>TakeoverRestoreUnavailable|undefined;
   references?:(peer:Peer)=>TakeoverPermissionEvidence[];
@@ -56,7 +57,8 @@ interface PermissionLifecycle {
 }
 const key=(id:string)=>'takeoverPermission:'+id;
 const UNCONFIRMED_AFTER_MS=10000;
-const PROBE_BACKOFF_MS=[2000,8000,30000];
+const READ_ONLY_RECHECK_MS=5*60000;
+const PROBE_BACKOFF_MS=[2000,8000,READ_ONLY_RECHECK_MS];
 const PROBE_PREFLIGHT_BACKOFF_MS=[2000,8000,60000];
 const exhaustedProbe=(choice:Choice,flight?:InFlight)=>flight?.choice===choice&&flight.probe
   &&(flight.probe.attempts>=PROBE_BACKOFF_MS.length||(flight.probe.preflightFailures??0)>=PROBE_PREFLIGHT_BACKOFF_MS.length);
@@ -162,7 +164,8 @@ export class TakeoverPermissions {
     const source=result?'takeover_permission_result':'takeover_permission_change';
     const noticeId=(result?resultNoticeId(choice,flight):'takeover-permission:'+choice.id+':'+recipient.sessionId)+(recipient.membershipId?':'+recipient.membershipId:'');
     const view=changeView(choice,flight),partner={host:peer.host,name:peer.name,member_id:peer.id};
-    const message=result?takeoverPermissionResult(view,partner):takeoverPermissionNotice(view,partner);
+    const profileTool=memberToolName(this.store,this.store.getPeer(recipient.id),'partner_profile');
+    const message=result?takeoverPermissionResult(view,partner,profileTool):takeoverPermissionNotice(view,partner,profileTool);
     if(!message)return;
     const roomScope=this.store.cooperationFor(recipient.id)?.kind==='room'?this.lifecycle.roomScope?.(this.store.peer(recipient.id)):undefined;
     this.delivery.enqueue(recipient.pairId,recipient.id,{id:noticeId,factKey:noticeId,source,kind:roomScope?'room:'+source:source,...(roomScope?{scope:roomScope}:{}),tier:3,wake:false,consumesNoticeCredit:false,
@@ -207,7 +210,8 @@ export class TakeoverPermissions {
       throw new BridgeError('permission_choice_changed','权限选择已改变，请重新查看搭档设置。');
     if(action==='restore'&&choice.unavailable)throw new BridgeError(choice.unavailable,'无法精确恢复原权限。');
     const retry=action==='restore'&&choice.state==='failed'&&(choice.error==='policy_unverified'||choice.error==='restore_not_applied');
-    if(choice.state==='pending'||retry||action==='keep'&&choice.state==='restore_pending')this.store.transaction(()=>{
+    const keep=action==='keep'&&(choice.state==='restore_pending'||choice.state==='failed'&&choice.error==='restore_not_applied');
+    if(choice.state==='pending'||retry||keep)this.store.transaction(()=>{
       choice.state=action==='keep'?'kept':'restore_pending';
       if(retry)choice.attempt=(choice.attempt??1)+1;
       choice.requestPair=action==='restore'?requester.pairId:undefined;
@@ -356,9 +360,10 @@ export class TakeoverPermissions {
     const continuous=sameHistory&&evidence.offset>intent.before.offset;
     if(!continuous&&!activeProof)return false;
     const attributed=continuous&&!flight.openedDuringCheck;
-    const sameModel=sameTakeoverModelSettings(intent.before,evidence),sameOriginal=sameTakeoverPermission(choice.original.policy,evidence.policy);
-    const restored=attributed&&sameOriginal&&sameTakeoverScope(choice.original,evidence)&&sameModel;
-    const unchanged=attributed&&sameSnapshot(intent.before,evidence)&&sameModel;
+
+    const sameOriginal=sameTakeoverPermission(choice.original.policy,evidence.policy);
+    const restored=attributed&&sameOriginal&&sameTakeoverScope(choice.original,evidence);
+    const unchanged=attributed&&sameSnapshot(intent.before,evidence);
     const code=restored?undefined:flight.openedDuringCheck?'restore_attribution_unconfirmed':unchanged?'restore_not_applied':
       sameOriginal?'restore_verification_mismatch':'restore_mismatch';
     this.finish(peer,choice.id,restored?'restored':'failed','after_write',code,evidence);
@@ -391,8 +396,9 @@ export class TakeoverPermissions {
     const liveGeneration=endpoint&&(host.probeGeneration?host.probeGeneration(peer,endpoint):endpoint.epoch);
     const generation=liveGeneration??(endpoint&&'route:'+endpoint.epoch);
     const probe=flight.probe?.generation===generation?flight.probe:undefined;
+    const readOnly=!opening&&(probe?.attempts??0)>=PROBE_BACKOFF_MS.length;
     if(endpoint&&pair&&!pair.paused&&this.lifecycle.authorized(peer,endpoint,pair)&&generation
-      &&(opening||(probe?.attempts??0)<PROBE_BACKOFF_MS.length&&(probe?.nextAt??0)<=Date.now())){
+      &&(opening||(probe?.nextAt??0)<=Date.now())){
       const guard=this.routeGuard(peer,endpoint,pair,()=>!!current());
       let release:(()=>void)|undefined,submitted=false;
       const attempts=probe?.attempts??0;
@@ -407,21 +413,23 @@ export class TakeoverPermissions {
         const failures=Math.min((probe?.preflightFailures??0)+1,PROBE_PREFLIGHT_BACKOFF_MS.length);
         retry(attempts,failures,PROBE_PREFLIGHT_BACKOFF_MS[failures-1]!);
       };
-      if(!liveGeneration||!this.lifecycle.available(peer,opening))deferPreflight();
+      if(readOnly)retry(attempts,0,READ_ONLY_RECHECK_MS);
+      if(!liveGeneration||!this.lifecycle.available(peer,opening)){if(!readOnly)deferPreflight();}
       else{
         try{
           if(!opening)release=this.lifecycle.occupy(peer.id);
           guard();
           evidence=await host.probe(peer,endpoint,flight.intent.before,guard,()=>{
+            if(readOnly)throw new BridgeError('policy_unverified','自动探测已转为只读核对。');
             const count=Math.min(attempts+1,PROBE_BACKOFF_MS.length);
             retry(count,0,PROBE_BACKOFF_MS[count-1]!);submitted=true;
-          });guard();
+          },readOnly);guard();
         }catch{
           evidence=undefined;
-          if(!submitted)deferPreflight();
+          if(!submitted&&!readOnly)deferPreflight();
         }finally{release?.();}
       }
-      if(evidence&&this.settle(peer,id,evidence,true))return;
+      if(evidence&&this.settle(peer,id,evidence,!readOnly))return;
     }
     this.reportUnconfirmed(peer,id);
   }

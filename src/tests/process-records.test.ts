@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, utimesSy
 import { randomUUID } from 'node:crypto';
 import { pruneDeadProcessRecords } from '../process/process-records.js';
 import { pruneProcessOwnership } from '../process/process-cleanup.js';
-import { processIdentity, liveProcess } from '../process/process.js';
+import { generationFormat,processIdentity, liveProcess } from '../process/process.js';
 import { forgetOwnedProcess, ownedProcesses, processRegistryRoot, recordOwnedProcess, releaseOwnedProcess, completeOwnedContainer, ownedContainerComplete, ownedContainerRetirementReady, currentLinuxBootId, processRegistryDirectory, prepareProcessRegistry, type OwnedProcessRecord } from '../process/owned-processes.js';
 import {atomicJson} from '../shared/files.js';
 import { managedMarker } from '../install/installation.js';
@@ -24,13 +24,7 @@ import { requireIndependentWindows } from './support/windows-job.js';
 import { stopOwnedProcess } from '../process/process-stop.js';
 import { containedCommandStatus } from '../process/contained-command.js';
 
-function differentGeneration(startedAt:string,offset=1):string{
-  if(/^\d+$/.test(startedAt))return(BigInt(startedAt)+BigInt(offset)).toString();
-
-  const generation=new Date(Date.parse(startedAt+' UTC')+offset*1000);
-  const [weekday,,month,year,time]=generation.toUTCString().split(' ');
-  return `${weekday!.slice(0,-1)} ${month} ${String(generation.getUTCDate()).padStart(2,' ')} ${time} ${year}`;
-}
+import {differentGeneration} from './support/process-generation.js';
 
 test('周期回收删除已死及复用 PID 的旧代次记录，保留活进程、外来及损坏证据',async t=>{
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),run=path.join(home,'run');mkdirSync(run,{recursive:true});
@@ -40,7 +34,7 @@ test('周期回收删除已死及复用 PID 的旧代次记录，保留活进程
   await once(child,'spawn');const parent=await processIdentity(process.pid),identity=await processIdentity(child.pid!);
   await recordOwnedProcess(home,{role:'proxy',identity,parent,proof:{kind:'spawn'}});
   await recordOwnedProcess(home,{role:'broker',identity:parent,proof:{kind:'spawn'}});
-  const runtime=(name:string,pid:number,generation:string,owner=managedMarker(home))=>{const file=path.join(run,`runtime-${name}.json`);atomicJson(file,{owner,pid,generation,entry:process.execPath});return file;};
+  const runtime=(name:string,pid:number,generation:string,owner=managedMarker(home))=>{const file=path.join(run,`runtime-${name}.json`);atomicJson(file,{owner,pid,generation,generationFormat,entry:process.execPath});return file;};
   const dead=runtime('dead',identity.pid,identity.startedAt),reused=runtime('reused',parent.pid,differentGeneration(parent.startedAt)),live=runtime('live',parent.pid,parent.startedAt),foreign=runtime('foreign',identity.pid,identity.startedAt,'other-owner');
   const broken=path.join(run,'runtime-broken.json');writeFileSync(broken,'{未完成的记录','utf8');
   child.kill();await closed;
@@ -300,7 +294,7 @@ test('旧版临时完成目录已丢失时，确认退出的事实仍能保存�
 
 test('协调器启动维护回收失效运行时记录，关闭等待维护完成',async t=>{
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),run=path.join(home,'run');mkdirSync(run,{recursive:true});
-  const identity=await processIdentity(process.pid),file=path.join(run,'runtime-stale.json');atomicJson(file,{owner:managedMarker(home),pid:identity.pid,generation:differentGeneration(identity.startedAt),entry:process.execPath});
+  const identity=await processIdentity(process.pid),file=path.join(run,'runtime-stale.json');atomicJson(file,{owner:managedMarker(home),pid:identity.pid,generationFormat,generation:differentGeneration(identity.startedAt),entry:process.execPath});
   const store=new Store(path.join(home,'nxbridge.db')),broker=new Broker(store,DEFAULT_CONFIG,{codex:new FakeAdapter(),claude:new FakeAdapter()} as unknown as Adapters,home);
   t.after(async()=>{await broker.stop();store.close();await temp.cleanup();});
   await broker.start();await broker.stop();assert.equal(existsSync(file),false);

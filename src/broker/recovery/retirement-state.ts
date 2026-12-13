@@ -1,8 +1,31 @@
-import {managedRuntimes} from '../../hosts/managed-runtimes.js';
-import {nativeOwnershipRecords} from '../../process/owned-native.js';
-import {ownedProcesses} from '../../process/owned-processes.js';
+import {managedRuntimes,managedRuntimeState} from '../../hosts/managed-runtimes.js';
+import {nativeOwnership,nativeOwnershipRecords} from '../../process/owned-native.js';
+import {ownedProcesses,ownedRecordState,predatesLinuxBoot} from '../../process/owned-processes.js';
+import {claudeChild} from '../../hosts/claude/claude-child.js';
+import type {Peer,Endpoint} from '../../types.js';
 import {ownedProcessState,type OwnedIdentity,type ProcessState} from '../../process/process-stop.js';
 import type {RetirementRecord} from '../../storage/process-retirements.js';
+
+export const RETIREMENT_RECHECK_MS=10*60000;
+
+
+export async function retirementExited(home:string,peer:Peer,endpoint?:Endpoint):Promise<boolean>{
+  const owned=ownedProcesses(home).records,records=owned.filter(record=>record.peerId===peer.id);
+  if((await Promise.all(records.map(ownedRecordState))).some(state=>state!=='dead'))return false;
+  if(peer.host==='codex'){
+    const runtimes=managedRuntimes(home).filter(({value})=>value.peerId===peer.id);
+    if(runtimes.length)return (await Promise.all(runtimes.map(({value})=>managedRuntimeState(home,value,owned)))).every(state=>state==='dead');
+
+    if(!peer.sessionId)return true;
+    const native=endpoint?.native??endpoint;
+    return !!(native?.pid&&native.procStart&&await ownedProcessState({pid:native.pid,startedAt:native.procStart,generationFormat:native.generationFormat})==='dead');
+  }
+  const binding=nativeOwnership(home,peer.id,{includePreviousBoot:true}),child=claudeChild(home,peer.id);
+  if(binding?.releasedToUser||child?.foreground||child?.phase==='user'||child?.phase==='handoff')return false;
+  const identities=[child?.worker,child?.wrapper,child?.native,predatesLinuxBoot(binding?.bootId)?undefined:binding?.native];
+  for(const identity of identities)if(identity&&await ownedProcessState(identity)!=='dead')return false;
+  return !!(child||binding||records.length);
+}
 
 export function retirementStatus(peerId:string,value:RetirementRecord){
   const {claudeNative,...status}=value;

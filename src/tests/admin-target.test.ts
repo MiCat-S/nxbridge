@@ -42,7 +42,7 @@ test('多组管理拒绝默认及未知目标，原生窗口和显式选择只�
 
 test('帮助说明写明 open 为后台转前台、仅一个后台成员时可省目标，且成员 ID 空格统一',()=>{
   assert.match(HELP_TEXT,/后台转前台：nxbridge open claude\|codex/);
-  assert.match(HELP_TEXT,/后台搭档设置：nxbridge partner-profile codex\|claude\|agy \[目标\]/);
+  assert.match(HELP_TEXT,/后台成员设置：nxbridge partner-profile codex\|claude\|agy \[目标\]/);
   assert.match(HELP_TEXT,/只有一个对应的后台成员时不用写目标/);
   assert.match(HELP_TEXT,/成员 ID 见 nxbridge status/);
   assert.doesNotMatch(HELP_TEXT,/<成员ID>|<配对ID>|<会话ID>|<请求ID>/);

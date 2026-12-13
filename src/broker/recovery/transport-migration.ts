@@ -8,6 +8,7 @@ import type { ClaudeChildRecord } from '../../hosts/claude/claude-child.js';
 import type { OwnedProcessRecord } from '../../process/owned-processes.js';
 import type { ManagedRuntime } from '../../hosts/managed-runtimes.js';
 import { BridgeError, describeError } from '../../shared/errors.js';
+import { preconditionRecheckAt } from './managed-recovery.js';
 
 export interface TransportSource {
   epoch:string;address:string;pid:number|null;procStart:string|null;runtimeId?:string;
@@ -70,7 +71,7 @@ export class TransportMigrations {
     if(value&&value.pairId!==pairId&&value.attempts===0){value.pairId=pairId;this.save(value);}
     if(value&&!same(value.source,current)){
       if(value.attempts&&paths.length){value.state='not_migratable';value.code='transport_still_temporary';value.reason='已接回原会话，但宿主仍发布旧目录中的连接，停止重复迁移。';value.replacement=current;this.save(value);return value;}
-      if(!paths.length){if(value.state!=='ready'){value.state='ready';value.replacement=current;delete value.code;delete value.reason;this.save(value);}return value;}
+      if(!paths.length){if(value.state!=='ready'){value.state='ready';value.replacement=current;value.nextAt=0;delete value.phase;delete value.code;delete value.reason;this.save(value);}return value;}
       value=undefined;
     }
     if(!paths.length)return value;
@@ -83,10 +84,20 @@ export class TransportMigrations {
     const current=this.get(value.peerId);if(!current||current.id!==value.id||current.attempts)return;
     current.profile=profile;this.save(current);Object.assign(value,current);
   }
-  hold(value:TransportMigration,code:string,reason:string,terminal=false):void{
+  hold(value:TransportMigration,code:string,reason:string):void{
     const current=this.get(value.peerId);if(!current||current.id!==value.id)return;
-    if(['unknown','not_migratable','ready'].includes(current.state))return;
-    current.state=terminal?'unsupported':'blocked';current.code=code;current.reason=reason;current.nextAt=this.now()+30000;this.save(current);Object.assign(value,current);
+    if(current.attempts||['unknown','not_migratable','ready'].includes(current.state))return;
+
+    current.state=code==='claude_inbox_migration_forks'?'not_migratable':code==='claude_inbox_migration_unsupported'?'unsupported':'blocked';
+    current.nextAt=current.state==='not_migratable'?0:preconditionRecheckAt(code,current.code,current.nextAt,this.now());
+    current.code=code;current.reason=reason;this.save(current);Object.assign(value,current);
+  }
+
+  claimWithChildRefresh(peer:Peer,endpoint:Endpoint,pairId:string):void{
+    const value=this.get(peer.id);
+    if(!value||value.attempts||value.sessionId!==peer.sessionId||value.pairId!==pairId||
+      !same(value.source,source(endpoint))||!['pending','blocked','unsupported'].includes(value.state))return;
+    this.claim(value,peer,endpoint,pairId);
   }
   claim(value:TransportMigration,peer:Peer,endpoint:Endpoint,pairId:string):void{
     this.storage.transaction(()=>{

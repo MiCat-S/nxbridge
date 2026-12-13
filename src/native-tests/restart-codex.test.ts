@@ -7,6 +7,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {appendFileSync,existsSync,mkdirSync,readdirSync,readFileSync,rmdirSync,unlinkSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {createRequire} from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { readModelBody } from './model-http-fixture.js';
 import { CodexAdapter, connectAppServer, threadRegistration } from '../hosts/codex/adapter.js';
@@ -30,7 +31,7 @@ import {readCompleteJsonl} from '../tests/support/jsonl.js';
 import { releaseNativeTestLaunches } from '../tests/support/native-launch.js';
 import {managedRuntimes,runtimeFor,saveManagedRuntime} from '../hosts/managed-runtimes.js';
 import { readCodexHistory } from '../hosts/codex/codex-history.js';
-import {readSessionProfile} from '../hosts/codex/codex-session-profile.js';
+import {planCodexResume,readSessionProfile} from '../hosts/codex/codex-session-profile.js';
 import { collectCodexRecycleEvidence } from '../hosts/codex/codex-recycle.js';
 import { codexServerVersion } from '../hosts/codex/codex-client-identity.js';
 import type { CodexRestartTiming } from '../hosts/codex/codex-restart-timing.js';
@@ -61,7 +62,9 @@ for(const sample of [false,true,'idle'] as const)test(sample==='idle'?'真实空
   const pinned=process.env.NXBRIDGE_TEST_CODEX_BINARY;
   const windows=process.platform==='win32',arch=process.arch==='arm64'?'aarch64':'x86_64';
   const triple=arch+(windows?'-pc-windows-msvc':'-unknown-linux-musl');
-  const direct=clean&&pinned&&/\.js$/.test(pinned)?path.join(path.dirname(pinned),'..','..','codex-'+process.platform+'-'+process.arch,'vendor',triple,'bin',windows?'codex.exe':'codex'):undefined;
+
+  const direct=clean&&pinned&&/\.js$/.test(pinned)?path.join(path.dirname(createRequire(path.resolve(pinned)).resolve(
+    `@openai/codex-${process.platform}-${process.arch}/package.json`)),'vendor',triple,'bin',windows?'codex.exe':'codex'):undefined;
   const config={...DEFAULT_CONFIG,...(!clean?{codexHome:codexhome,...(pinned?{codexBinary:pinned}:{})}:{})};
   const codex=new CodexAdapter(config,home),store=new Store(':memory:'),broker=new Broker(store,config,{codex,claude:new FakeAdapter()} as unknown as Adapters,home);
   const requests:any[]=[],pids=new Set<number>(),addresses=new Set<string>();let release!:()=>void,releaseDelivery=()=>{};
@@ -107,7 +110,8 @@ server.registerTool('version',{description:version+'_TOOL',inputSchema:{}},async
 await server.connect(new StdioServerTransport());
 `,'utf8');
   const skill=path.join(codexhome,'skills','restart-marker','SKILL.md');mkdirSync(path.dirname(skill),{recursive:true});
-  const skillText=(version:string)=>`---\nname: restart-marker\ndescription: RESTART_SKILL_${version}\n---\n隔离的重启技能。\n`;
+  const skillName=(version:string)=>'restart-marker-'+version.toLowerCase();
+  const skillText=(version:string)=>`---\nname: ${skillName(version)}\ndescription: RESTART_SKILL_${version}\n---\n隔离的重启技能。\n`;
   writeFileSync(skill,skillText('V1'),'utf8');
   const configText=(modelName:string,effort:string,tier:string|undefined=named?'opaque-tier-a':undefined)=>`model_provider = "restart_test"\nmodel = ${JSON.stringify(modelName)}\nmodel_reasoning_effort = ${JSON.stringify(effort)}\n${tier===undefined?'':'service_tier = '+JSON.stringify(tier)+'\n'}web_search = "disabled"\nsandbox_mode = "read-only"\napproval_policy = "never"\n[model_providers.restart_test]\nname = "隔离重启检查"\nbase_url = ${JSON.stringify(base)}\nwire_api = "responses"\nrequires_openai_auth = false\n[features]\napps = false\nremote_plugin = false\n[features.code_mode]\nenabled = false\ndirect_only_tool_namespaces = ["restart_probe"]\n[features.non_prefixed_mcp_tool_names]\nenabled = true\nserver_names = ["restart_probe"]\n[analytics]\nenabled = false\n[mcp_servers.restart_probe]\ncommand = ${JSON.stringify(process.execPath)}\nargs = ${JSON.stringify([fixture,marker])}\n`;
   const permissions=(text:string)=>{
@@ -119,7 +123,7 @@ await server.connect(new StdioServerTransport());
   writeFileSync(path.join(codexhome,'config.toml'),permissions(configText('gpt-6.1-sol','xhigh')),'utf8');
   await ensureHome(home);
   if(clean){
-    const executable=resolveCli('codex',direct&&existsSync(direct)?direct:pinned).command;
+    const executable=resolveCli('codex',direct??pinned).command;
     recordManagedSessionLaunch(home,'previous-generation',temp.directory,{id:'previous-runtime',owner:'nxbridge',kind:'owned',state:'ready',
       dedicated:true,endpoint:'previous-endpoint',createdAt:1,pid:1,procStart:'previous-generation',configHome:codexhome,executable});
   }
@@ -153,7 +157,16 @@ await server.connect(new StdioServerTransport());
   release();await wait(()=>completed.has(first.turn.id)&&store.peer(peer.id).state==='ready');
   if(!clean)assert.ok(JSON.stringify(requests[0].input).includes('RESTART_MCP_V1_INSTRUCTIONS'),'首轮应加载 MCP instructions');
   assert.ok(JSON.stringify(requests[0].input).includes(missed.id),'历史补证的消息 ID 应实际进入模型上下文');
-  if(!clean)assert.ok(JSON.stringify(requests[0]).includes('RESTART_MCP_V1_TOOL'),'首轮应加载 MCP 工具');assert.ok(JSON.stringify(requests[0]).includes('RESTART_SKILL_V1'),'首轮应加载技能');
+
+  const assertSkill=async(client:typeof rpc,request:unknown,version:string)=>{
+    const name=skillName(version);
+    assert.ok(JSON.stringify(request).includes(name),`模型请求应包含技能 ${name}`);
+    const listing=await client.request('skills/list',{cwds:[temp.directory]});
+    const entry=listing.data[0].skills.find((skill:{name:string})=>skill.name===name);
+    assert.equal(entry?.description,'RESTART_SKILL_'+version);
+  };
+  if(!clean)assert.ok(JSON.stringify(requests[0]).includes('RESTART_MCP_V1_TOOL'),'首轮应加载 MCP 工具');
+  await assertSkill(rpc,requests[0],'V1');
 
   const startedRuntime=runtimeFor(home,{peerId:peer.id})!.value;
   const originalRuntime={...startedRuntime,sessionId:peer.sessionId!,version:startedRuntime.version??codexServerVersion(rpc)};
@@ -333,10 +346,14 @@ await server.connect(new StdioServerTransport());
     const profile=await readSessionProfile(durablePath,peer.sessionId!);
     assert.equal(profile.verified,true);assert.equal(profile.complete,true);
     delete profile.settings.serviceTier;delete profile.appliedServiceTier;
+    const {args}=planCodexResume(peer.sessionId!,profile,peer.cwd,{exact:true});
+    assert.equal(Object.hasOwn(args,'serviceTier'),false,'缺少档位时交给原生恢复，不猜测默认档位');
+    assert.equal(args.approvalPolicy,'never');
+    delete profile.settings.approvalPolicy;
     atomicJson(metadata,{...runtime,sessionVerification:{sessionId:peer.sessionId,profile}});
     try{
       await assert.rejects(codex.restart(peer,endpoint,()=>{},{verificationRecovery:true}),{code:'owned_profile_unverified'});
-      assert.equal(liveProcess(child.pid),true,'档位证据不完整时必须保留原进程');
+      assert.equal(liveProcess(child.pid),true,'缺少审批策略时必须保留原进程');
       assert.equal((await rpc.request('thread/read',{threadId:peer.sessionId,includeTurns:false})).thread.id,peer.sessionId);
     }finally{atomicJson(metadata,runtime);}
   }
@@ -423,7 +440,8 @@ await server.connect(new StdioServerTransport());
   assert.equal(JSON.stringify(delivered.input).includes(uncertain.id),false,'旧未知消息不能进入重启后的投递');assert.deepEqual(store.message(uncertain.id),unknownBefore);
   assert.ok(JSON.stringify(delivered.input).includes(live.id),'重启前积压的消息必须自动进入原会话模型上下文');
   assert.ok(JSON.stringify(delivered.input).includes('RESTART_MCP_V2_INSTRUCTIONS'),'重启后应加载新 MCP instructions');
-  assert.ok(JSON.stringify(delivered).includes('RESTART_MCP_V2_TOOL'),'重启后应加载新 MCP 工具');assert.ok(JSON.stringify(delivered).includes('RESTART_SKILL_V2'),'重启后应加载新技能');
+  assert.ok(JSON.stringify(delivered).includes('RESTART_MCP_V2_TOOL'),'重启后应加载新 MCP 工具');
+  await assertSkill(restored,delivered,'V2');
 
   assert.deepEqual((await restored.request('thread/loaded/list',{limit:100})).data,[peer.sessionId]);
   const sessions=path.join(codexhome,'sessions'),rolloutIds=new Set(readdirSync(sessions,{recursive:true}).filter((file):file is string=>typeof file==='string'&&file.endsWith('.jsonl')).map(file=>JSON.parse(readFileSync(path.join(sessions,file),'utf8').split('\n')[0]!).payload.id));

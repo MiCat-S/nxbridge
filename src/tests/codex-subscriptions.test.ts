@@ -111,7 +111,7 @@ for(const exact of [false,true])test('前台退出不阻止同后台子代理继
   const childEndpoint=store.endpoint(child.id)!,swept:string[]=[];saveManagedRuntime(home,{id:randomUUID(),owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,createdAt:Date.now(),threadUnloadDelaySecs:0});
   codex.userSubscriptions=()=>[{peer:exact?{...store.peer(child.id),kind:'root' as const}:store.peer(child.id),endpoint:childEndpoint}];codex.hasSubscription=peer=>peer.id===child.id;
   codex.releaseIdle=async peer=>{assert.notEqual(peer.id,child.id);swept.push(peer.id);return'unloaded';};
-  await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,...(exact?{session_id:child.sessionId}:{}),foreground:{pid:process.pid,procStart:'已退出的旧代次'}});
+  await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,...(exact?{session_id:child.sessionId}:{}),foreground:{pid:2147483647,procStart:'1'}});
   assert.deepEqual(swept,[window.id]);assert.equal(store.endpoint(child.id)?.active,true);assert.equal(store.endpoint(x.id)?.active,true);assert.equal(store.setting(codexForegroundEndKey(endpoint.address,child.sessionId!)),undefined);
   store.setSetting(codexForegroundEndKey(endpoint.address,child.sessionId!),{epoch:childEndpoint.epoch,exact:true});assert.equal(hostingGate(store,store.peer(child.id)),false);
   codex.observeActive=async()=>assert.fail('子代理不能触发用户窗口的忙碌观察');codex.emit('state',child.sessionId,'busy',endpoint.address);assert.equal((broker as any).codexObservationChecks.size,0);
@@ -161,7 +161,7 @@ test('无 UUID 的选择器退出仅扫用户观察订阅，原生证明卸载�
   const second=store.register(registration('codex','other-window',{endpoint:{...endpoint,epoch:'other-window'}})),managed=store.register(registration('codex','managed',{endpoint:{...endpoint,epoch:'managed'}}));store.updatePeer(managed.id,{owner:'nxbridge'});
   const swept:string[]=[];let unloaded=false;
   codex.releaseIdle=async(peer,_ep,guard)=>{assert.equal(guard(),true);swept.push(peer.id);return unloaded&&peer.id===x.id?'unloaded':'released';};
-  const input={endpoint:endpoint.address,foreground:{pid:process.pid,procStart:'已退出的旧代次'}};
+  const input={endpoint:endpoint.address,foreground:{pid:2147483647,procStart:'1'}};
   await broker.dispatch('codex.foreground.end',input);
   assert.deepEqual(swept.sort(),[x.id,second.id].sort());assert.equal(store.endpoint(x.id)?.active,true);assert.equal(store.endpoint(second.id)?.active,true);
   unloaded=true;await broker.dispatch('codex.foreground.end',input);
@@ -179,7 +179,7 @@ for(const delay of [undefined,0])test('明确 UUID 的旧窗口退出仅对旧�
   const {store,broker,x,codex}=fixture(t),home=broker.home,endpoint=store.endpoint(x.id)!;
   saveManagedRuntime(home,{id:randomUUID(),owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,createdAt:Date.now(),...(delay===undefined?{}:{threadUnloadDelaySecs:delay})});
   codex.releaseIdle=async()=> 'released';
-  await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,session_id:x.sessionId,foreground:{pid:process.pid,procStart:'已退出的旧代次'}});
+  await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,session_id:x.sessionId,foreground:{pid:2147483647,procStart:'1'}});
   assert.equal(store.endpoint(x.id)?.active,delay===0?true:undefined);
 });
 
@@ -196,7 +196,7 @@ test('明确退出的旧后台线程先完成运行中的任务，再由轮询�
   const {store,broker,x,codex}=fixture(t),home=broker.home,endpoint=store.endpoint(x.id)!;
   saveManagedRuntime(home,{id:randomUUID(),owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,createdAt:Date.now()});
   let idle=false;codex.releaseIdle=async()=>idle?'released':'retained';
-  await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,session_id:x.sessionId,foreground:{pid:process.pid,procStart:'已退出的旧代次'}});
+  await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,session_id:x.sessionId,foreground:{pid:2147483647,procStart:'1'}});
   assert.equal(store.endpoint(x.id)?.active,true);idle=true;await (broker as any).releaseIdleCodexSubscriptions();assert.equal(store.endpoint(x.id),undefined);
 });
 
@@ -207,7 +207,7 @@ for(const changed of [false,true])test('退出意图跨协调器重启保留，�
   const peer=store.register(registration('codex','restart-close')),endpoint=store.endpoint(peer.id)!,runtime={id:randomUUID(),owner:managedMarker(home),kind:'owned' as const,state:'ready' as const,endpoint:endpoint.address,createdAt:Date.now(),pid:process.pid,procStart:'原代次'};
   store.saveEndpoint({...endpoint,procStart:runtimeIdentity.startedAt});
   saveManagedRuntime(home,runtime);codex.releaseIdle=async()=> 'retained';
-  await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,session_id:peer.sessionId,foreground:{pid:process.pid,procStart:'已退出的旧代次'}});
+  await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,session_id:peer.sessionId,foreground:{pid:2147483647,procStart:'1'}});
   await broker.stop();if(changed)saveManagedRuntime(home,{...runtime,procStart:'新代次'});
   broker=new Broker(store,DEFAULT_CONFIG,adapters,home);codex.releaseIdle=async()=> 'released';
   await (broker as any).releaseIdleCodexSubscriptions();assert.equal(store.endpoint(peer.id)?.active,changed?true:undefined);
@@ -217,7 +217,7 @@ test('原会话显式重新打开会清除尚待空闲的退出意图',async t=>
   const {store,broker,x,codex}=fixture(t),home=broker.home,endpoint=store.endpoint(x.id)!;
   saveManagedRuntime(home,{id:randomUUID(),owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,createdAt:Date.now()});
   codex.releaseIdle=async()=> 'retained';(codex as any).resumeForeground=async()=>{};
-  await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,session_id:x.sessionId,foreground:{pid:process.pid,procStart:'已退出的旧代次'}});
+  await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,session_id:x.sessionId,foreground:{pid:2147483647,procStart:'1'}});
   await broker.dispatch('codex.foreground.prepare',{endpoint:endpoint.address,session_id:x.sessionId,cwd:x.cwd,home});
   codex.releaseIdle=async()=> 'released';await (broker as any).releaseIdleCodexSubscriptions();assert.equal(store.endpoint(x.id)?.active,true);
 });
@@ -273,7 +273,7 @@ test('已退出的窗口不因待投递消息继续后台运行，原生卸载�
   saveManagedRuntime(home,{id:randomUUID(),owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,createdAt:Date.now(),threadUnloadDelaySecs:0});
   const pending=store.accept(pair,c,'等待原窗口再次打开','closed-window-pending');let finished=false;
   codex.releaseIdle=async(_peer,_endpoint,guard,closing)=>{assert.equal(guard(),true);assert.equal(closing,true);return finished?'unloaded':'retained';};
-  await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,session_id:x.sessionId,foreground:{pid:process.pid,procStart:'已退出的旧代次'}});
+  await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,session_id:x.sessionId,foreground:{pid:2147483647,procStart:'1'}});
   assert.equal(hostingGate(store,store.peer(x.id)),true);await broker.pump();assert.equal(codex.woken.length,0);assert.equal(codex.injected.length,0);
   finished=true;await (broker as any).releaseIdleCodexSubscriptions();assert.equal(store.endpoint(x.id),undefined);assert.equal(store.message(pending.id).state,'accepted');
 });
@@ -281,7 +281,7 @@ test('已退出的窗口不因待投递消息继续后台运行，原生卸载�
 test('零宽限期退订后另一个窗口仍订阅同一线程才恢复投递',async t=>{
   const {store,broker,x,codex}=fixture(t),endpoint=store.endpoint(x.id)!,home=broker.home;
   saveManagedRuntime(home,{id:randomUUID(),owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,createdAt:Date.now(),threadUnloadDelaySecs:0});
-  codex.releaseIdle=async()=> 'released';await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,session_id:x.sessionId,foreground:{pid:process.pid,procStart:'已退出的旧代次'}});
+  codex.releaseIdle=async()=> 'released';await broker.dispatch('codex.foreground.end',{endpoint:endpoint.address,session_id:x.sessionId,foreground:{pid:2147483647,procStart:'1'}});
   assert.equal(hostingGate(store,store.peer(x.id)),true);codex.releaseIdle=async()=> 'idle';await (broker as any).releaseIdleCodexSubscriptions();assert.equal(hostingGate(store,store.peer(x.id)),false);assert.equal(store.endpoint(x.id)?.active,true);
 });
 
@@ -292,7 +292,7 @@ for(const restart of [false,true])test('终端强退没有 finally 时仍阻止�
   store.saveEndpoint({...endpoint,procStart:runtimeIdentity.startedAt});saveManagedRuntime(home,{id:randomUUID(),owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,createdAt:Date.now(),threadUnloadDelaySecs:0});
   const pending=store.accept(pair,partner,'原窗口回来后再处理','console-pending');let unloaded=false;
   codex.releaseIdle=async(_peer,_endpoint,guard,closing)=>{assert.equal(guard(),true);assert.equal(closing,true);return unloaded?'unloaded':'retained';};
-  await broker.dispatch('codex.foreground.started',{endpoint:endpoint.address,session_id:peer.sessionId,foreground:{pid:process.pid,procStart:'已退出的终端代次'}});
+  await broker.dispatch('codex.foreground.started',{endpoint:endpoint.address,session_id:peer.sessionId,foreground:{pid:2147483647,procStart:'1'}});
   if(restart){await broker.stop();broker=new Broker(store,DEFAULT_CONFIG,adapters,home);}
   await broker.pump();assert.equal(hostingGate(store,store.peer(peer.id)),true);assert.equal(codex.woken.length+codex.injected.length,0);assert.equal(store.message(pending.id).state,'accepted');
   unloaded=true;await (broker as any).releaseIdleCodexSubscriptions();assert.equal(store.endpoint(peer.id),undefined);

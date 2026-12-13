@@ -1,7 +1,7 @@
 import { loopbackAllowed, proxyEnvironment } from './mod-proxy.js';
 
 const states=new WeakMap();
-const maxResponseBytes=32*1024;
+const maxResponseBytes=256*1024;
 const STALLED_MS=5000;
 
 const REOPEN_MS=60000;

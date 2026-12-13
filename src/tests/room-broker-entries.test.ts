@@ -313,9 +313,11 @@ test('AGY 工具身份入口校验请求后交给当前原生进程归属核验'
   t.mock.method(services.agy,'mcpIdentity',async(...args:unknown[])=>{calls.push(args);return returned;});
   assert.equal(await f.broker.dispatch('agy.mcp.identity',input),returned);
   assert.deepEqual(calls,[[input.token,input.bridge_pid,input.bridge_proc_start]]);
-  for(const invalid of [{...input,bridge_pid:0},{...input,bridge_proc_start:''},{...input,permission:'bypass'}])
+  assert.equal(await f.broker.dispatch('agy.mcp.identity',{...input,permission:'bypass'}),returned);
+  assert.deepEqual(calls[1],[input.token,input.bridge_pid,input.bridge_proc_start]);
+  for(const invalid of [{...input,bridge_pid:0},{...input,bridge_proc_start:''}])
     await assert.rejects(f.broker.dispatch('agy.mcp.identity',invalid));
-  assert.equal(calls.length,1);
+  assert.equal(calls.length,2);
 });
 
 test('两人入口不忽略明确的第三方地址或结案，原搭档地址仍可发信',async t=>{
@@ -392,6 +394,8 @@ async function snapshot(f:ReturnType<typeof setup>,peer:Peer,turn='user-image'){
 test('带用户图片的首次发信随统一组队原子保存，组队不改变原图引用权限',async t=>{
   const f=setup(t),image=await snapshot(f,f.c);
   f.broker.config.implicit='on-demand';
+
+  for(const candidate of [f.x,f.y])f.store.updatePeer(candidate.id,{state:'offline'});
   t.mock.method(f.broker,'pump',async()=>{});
   const result=await f.broker.dispatch('send',{actor:{...f.actor(f.c,'image-first'),formationCapability:1},message:'图片原任务',image_refs:[image.ref]}) as
     {plan:{status:string;receipt:{draft_message_id:string;room_id:string}}};
@@ -800,7 +804,25 @@ test('Claude 整批回执用最后一条作关联，只有正确封套和上下�
   assert.deepEqual(states(),['contextObserved','contextObserved','contextObserved']);
 });
 
-test('多人房间历史重读和取件携带已授权图片，重读保持收件状态',async t=>{
+test('暂停期间根会话主动读取后，恢复时只投递未读原文，点名请求仍待回复',async t=>{
+  const f=setup(t),ledger=f.store.rooms,room=ledger.create([f.c.id,f.x.id,f.y.id]);
+  const task=ledger.accept({roomId:room.id,expectedRevision:room.revision,senderId:f.x.id,callId:'task',body:'请回复',
+    addressees:[{peerId:f.c.id,replyRequired:true}]}).message;
+  const next=f.accept(room,f.x,f.c,'later','下一条'),actor=f.actor(f.c,'read-paused');
+  ledger.setPaused(room.id,true);
+  await assert.rejects(f.broker.dispatch('messages.read',{actor:{...actor,via:'child'},message_ids:[task.id]}),{code:'subagent_denied'});
+  assert.equal(ledger.deliveryFor(task.id,f.c.id)?.state,'accepted');
+  await f.broker.dispatch('messages.read',{actor,message_ids:[task.id.slice(0,8)]});
+  ledger.setPaused(room.id,false);
+  assert.equal(ledger.deliveryFor(task.id,f.c.id)?.state,'contextObserved');
+  assert.equal(ledger.deliveryFor(task.id,f.y.id)?.state,'accepted');
+  assert.deepEqual(ledger.replyDuties({owingMemberId:f.c.id}).map(row=>row.messageId),[task.id]);
+  const pickup=async(callId:string)=>(await f.broker.dispatch('receive',{...actor,callId}) as {messages:{message_id:string}[]}).messages.map(m=>m.message_id);
+  assert.deepEqual(await pickup('first'),[next.id]);
+  assert.deepEqual(await pickup('again'),[]);
+});
+
+test('多人房间历史重读和取件携带已授权图片，重读只结清自己的原文',async t=>{
   const f=setup(t),room=f.store.rooms.create([f.c.id,f.x.id,f.y.id]),image=await snapshot(f,f.x);
   const note=f.accept(room,f.x,f.c,'image','原文有图',[{ref:image.ref}]);
   const actor={...f.actor(f.c,'read'),turnId:'actual-turn'},rendered=await f.broker.dispatch('messages.read',{actor,message_ids:[note.id],result_format:'claude-mod'});
@@ -808,15 +830,16 @@ test('多人房间历史重读和取件携带已授权图片，重读保持收�
   assert.equal(read.packet.messages[0].id,note.id);
   assert.ok(read.wire.some(block=>block.type==='image'&&block.source?.data===image.base64));
   const different=await snapshot(f,f.x,'separate-turn');
-  f.accept(room,f.x,f.c,'separate-image','另一条消息的图',[{ref:different.ref}]);
-  await assert.rejects(f.broker.dispatch('messages.read',{actor,message_ids:[note.id],image_refs:[different.ref],result_format:'claude-mod'}),
+  const other=f.accept(room,f.x,f.c,'separate-image','另一条消息的图',[{ref:different.ref}]);
+  await assert.rejects(f.broker.dispatch('messages.read',{actor,message_ids:[other.id],image_refs:[image.ref],result_format:'claude-mod'}),
     {code:'image_ref_unavailable'});
-  assert.equal(f.store.rooms.deliveryFor(note.id,f.c.id)?.state,'accepted');
+  assert.equal(f.store.rooms.deliveryFor(note.id,f.c.id)?.state,'contextObserved');
+  assert.equal(f.store.rooms.deliveryFor(other.id,f.c.id)?.state,'accepted');
   const receive=blocks(await f.broker.dispatch('receive',{...actor,callId:'pickup',result_format:'claude-mod'}),'result');
-  assert.equal(receive.packet.messages[0].message_id,note.id);
-  assert.equal(receive.packet.room_receipt.anchor,note.id);
-  assert.ok(receive.wire.some(block=>block.type==='image'&&block.source?.data===image.base64));
-  assert.equal(f.store.rooms.deliveryFor(note.id,f.c.id)?.state,'sending');
+  assert.equal(receive.packet.messages[0].message_id,other.id);
+  assert.equal(receive.packet.room_receipt.anchor,other.id);
+  assert.ok(receive.wire.some(block=>block.type==='image'&&block.source?.data===different.base64));
+  assert.equal(f.store.rooms.deliveryFor(other.id,f.c.id)?.state,'sending');
 });
 
 test('旧双人配对原文在 Codex MCP 历史和取件中使用原生图片块',async t=>{
@@ -826,9 +849,10 @@ test('旧双人配对原文在 Codex MCP 历史和取件中使用原生图片块
   const read=blocks(await f.broker.dispatch('messages.read',{actor,message_ids:[note.id],result_format:'mcp'}),'mcp_content');
   assert.equal(read.packet.messages[0].message_id,note.id);
   assert.ok(read.wire.some(block=>block.type==='image'&&block.data===image.base64));
-  assert.equal(f.store.message(note.id).state,'accepted');
+  assert.equal(f.store.message(note.id).state,'contextObserved');
+  const other=f.store.accept(pair,f.c,'下一张图片','next-image',undefined,undefined,'explicit',false,[{ref:image.ref}]);
   const receive=blocks(await f.broker.dispatch('receive',{...actor,callId:'pair-pickup',result_format:'mcp'}),'mcp_content');
-  assert.equal(receive.packet.messages[0].message_id,note.id);
+  assert.equal(receive.packet.messages[0].message_id,other.id);
   assert.ok(receive.wire.some(block=>block.type==='image'&&block.data===image.base64));
   const outsider=await f.broker.dispatch('messages.read',{actor:f.actor(f.y,'not-in-pair'),message_ids:[note.id],result_format:'mcp'}) as {messages:unknown[]};
   assert.deepEqual(outsider.messages,[]);
@@ -862,15 +886,15 @@ test('Claude 终止回执只暂停实际收过图片的线路，历史与原文�
   const services=(f.broker as unknown as {roomServices:RoomServices}).roomServices;
   f.store.saveEndpoint({...endpoint,nativeHealth:health});
   await f.broker.dispatch('peer.state',{actor,state:'ready'});
-  assert.equal(await services.images.wakePaused(f.c,endpoint,'claude-mod'),false);
+  assert.equal(services.images.status(f.c).rejected_scopes.length,0);
   f.store.saveEndpoint({...endpoint,nativeHealth:{...health,turnId:actor.turnId}});
   await f.broker.dispatch('peer.state',{actor,state:'ready'});
-  assert.equal(await services.images.wakePaused(f.c,endpoint,'claude-mod'),true);
+  assert.equal(services.images.status(f.c).rejected_scopes.length,1);
   const recovered=blocks(await f.broker.dispatch('messages.read',option),'result');
   assert.equal(recovered.packet.messages[0].body,'仍可重读的原文');
   assert.deepEqual(recovered.packet.messages[0].attachments,[{ref:image.ref}]);
   assert.equal(recovered.wire.some(block=>block.type==='image'),false);
-  assert.equal(f.store.rooms.deliveryFor(note.id,f.c.id)?.state,'accepted');
+  assert.equal(f.store.rooms.deliveryFor(note.id,f.c.id)?.state,'contextObserved');
   assert.ok(f.store.media.get(image.ref));
 });
 
@@ -906,7 +930,9 @@ test('房间待读投影跨宿主无锁存、点名与 op 优先且有界不领�
 
   await f.broker.dispatch('messages.read',{actor:{...gActor,callId:'g-read'},message_ids:[op1.id.slice(0,8)]});
   const hgAfterRead=await f.broker.dispatch('messages.pending-hint',{...gActor,callId:'hg-2'}) as any;
-  assert.equal(hgAfterRead.unread_pending.total,6);
+  assert.equal(hgAfterRead.unread_pending.total,5);
+  assert.equal(f.store.rooms.deliveryFor(op1.id,agy.id)?.state,'contextObserved');
+  assert.equal(f.store.rooms.deliveryFor(op1.id,f.x.id)?.state,'accepted');
   assert.equal(f.store.rooms.deliveryFor(dir1.id,f.x.id)?.state,'accepted');
   assert.equal(f.store.rooms.deliveryFor(dir1.id,f.x.id)?.attempts,0);
 

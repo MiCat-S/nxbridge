@@ -47,7 +47,9 @@ export class T3AutoUnpair {
 
   private idle(room: Room, members: Peer[], completingPeerId: string): boolean {
     if (members.some(peer => !memberEnabled(this.store, peer) || this.deps.busy(peer)) ||
-      this.store.questions(true).some(question => question.pairId === room.id)) return false;
+      this.store.pendingQuestionsInRoom(room.id).some(question => question.status !== 'needs_user' ||
+        // A held question resumes at the user's next turn; a needs_user result without routing is already final.
+        !!question.userRouting && question.expiresAt > this.now())) return false;
     if (room.kind === 'room') return !room.paused && !members.some(peer => peer.state === 'paused') &&
       !this.store.rooms.hasUnsettledDeliveries(room.id, completingPeerId) &&
       !members.some(peer => this.store.rooms.replyDuties({owingMemberId: peer.id}).length ||

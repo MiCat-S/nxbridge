@@ -1,4 +1,5 @@
 import {type BigIntStats} from 'node:fs';
+import {codexBridgeTool} from '../../shared/codex-tool-name.js';
 import { open, type FileHandle } from 'node:fs/promises';
 import {setImmediate as yieldToIo} from 'node:timers/promises';
 import { codexChildResult, codexQueuedAgentMetadata } from './codex-subagent-read.js';
@@ -20,9 +21,11 @@ export interface CodexCompletedTurn {
   final?:Final;lastWorkAt?:number;sampledInjection?:SampledInjection;childTurnIds?:string[];
 }
 
+export type CodexModelSampling='present'|'absent';
 export interface CodexTurnEvidence {
   status:'supported'|'unsupported'|'unavailable';caughtUp:boolean;turns:CodexCompletedTurn[];
   latestTurnId?:string;openTurnId?:string;bytesRead:number;
+  modelSampling?:CodexModelSampling;
   latestTurnEnd?:{turnId:string;state:'completed'|'failed';completedAt:number};
   roomHooks?:SampledRoomHookFrame[];
   memberRules?:MemberRulesPullProof[];
@@ -54,6 +57,7 @@ interface ActiveTurn extends Omit<CodexCompletedTurn,'completedAt'> {
   pendingUserInputs:number;calls:Map<string,boolean>;sawModel:boolean;
   injection?:Injection;children?:{ids:string[];sequence:number};
   statusCalls?:Set<string>;
+  modelSampling?:CodexModelSampling;
   memberRules?:Map<string,{proof:MemberRulesPullProof;sequence:number;offset:number}>;
 }
 
@@ -82,7 +86,7 @@ const systemUserKinds=new Set(['multi_agent.subagent_notification']);
 const systemUserSources=new Set(['agents_md','harness','skills']);
 const id=(value:unknown):value is string=>typeof value==='string'&&value.length>0;
 const sequence=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0;
-const sendTool=(name:string)=>name==='send_message'||name==='mcp__claude__send_message';
+const sendTool=(name:string)=>name==='send_message'||codexBridgeTool(name,undefined)==='send_message';
 const modelSampleType=(type:string,role?:string)=>type==='reasoning'||type==='message'&&role==='assistant'||workCalls.has(type);
 const sampleModel=(p:any)=>modelSampleType(p.type,p.role);
 const hookEvidenceType=(type:unknown,role?:string)=>typeof type!=='string'||modelSampleType(type,role)||
@@ -298,7 +302,7 @@ function evidenceOfInjection(cursor:Cursor,p:any,m:any,at:number):void{
   const callId=p.call_id,offered=cursor.offeredCall;
   if(!id(callId))return;
   if(p.type==='function_call'&&callId.startsWith('nxbridge-')&&callId.length>'nxbridge-'.length&&
-    (p.name==='receive_messages'&&p.namespace==='claude'||p.name==='mcp__claude__receive_messages')){
+    codexBridgeTool(p.name,p.namespace)==='receive_messages'){
     cursor.offeredCall={id:callId,sequence:m.history_sequence};
   }else if(p.type==='function_call_output'&&id(p.id)&&offered?.id===callId&&offered.sequence<m.history_sequence){
 
@@ -380,8 +384,9 @@ function pulledRulesEvidence(cursor:Cursor,turn:ActiveTurn,p:any,m:any,offset:nu
     }
   }
   if(!id(p.call_id))return;
-  if(p.type==='function_call'&&(p.name==='status'&&['claude','mcp__claude','mcp__plugin_nxbridge_codex'].includes(p.namespace)||
-    p.name==='mcp__claude__status'||p.name==='mcp__plugin_nxbridge_codex__status')){
+  if(p.type==='function_call'&&(codexBridgeTool(p.name,p.namespace)==='status'||
+    p.name==='status'&&['mcp__plugin_nxbridge_codex','mcp__plugin_nxbridge_bridge'].includes(p.namespace)||
+    p.name==='mcp__plugin_nxbridge_codex__status'||p.name==='mcp__plugin_nxbridge_bridge__status')){
     (turn.statusCalls??=new Set()).add(p.call_id);
   }else if(p.type==='function_call_output'&&turn.statusCalls?.delete(p.call_id)){
     const proof=memberRulesPullProof(p.output);
@@ -401,6 +406,13 @@ function response(cursor:Cursor,p:any,m:any,at:number,queued:boolean,offset:numb
   catch{                      }
   const sampled=m?.sampled_through_sequence;
   if(sampleModel(p)){
+
+    if(p.internal_chat_message_metadata_passthrough?.turn_id===turn.turnId&&m&&typeof m==='object'&&
+      !Array.isArray(m)&&(m.client_authored===false||!Object.hasOwn(m,'client_authored'))){
+      const history=m?.history_sequence;
+      if(sequence(history)&&sequence(sampled)&&sampled<history)turn.modelSampling='present';
+      else if(m.client_authored===false&&history===undefined&&sampled===undefined&&turn.modelSampling!=='present')turn.modelSampling='absent';
+    }
     if(!turn.sawModel){
       turn.sawModel=true;
       if(turn.injection&&sequence(sampled)&&sampled>=turn.injection.historySequence)turn.sampledInjection={...turn.injection,sampledThroughSequence:sampled};
@@ -440,6 +452,7 @@ function accept(cursor:Cursor,frame:Extract<RolloutFrame,{kind:'line'}>,sessionI
     if(cursor.active){
       cursor.active.injection=undefined;cursor.active.sampledInjection=undefined;
       cursor.active.statusCalls=undefined;cursor.active.memberRules=undefined;
+      cursor.active.modelSampling=undefined;
     }
     cursor.sampledRules.clear();
     return;
@@ -635,6 +648,7 @@ async function read(file:string,sessionId:string,key:string,fd:FileHandle,stat:B
     const roomHooks=[...cursor.sampledHooks.values()].map(value=>value.frame);
     const memberRules=[...cursor.sampledRules.values()].map(value=>value.proof);
     return{status:'supported',caughtUp,latestTurnId:cursor.latestTurnId,latestTurnEnd:cursor.latestTurnEnd,openTurnId:cursor.active?.turnId,
+      ...(cursor.active?.modelSampling?{modelSampling:cursor.active.modelSampling}:{}),
       turns:[...cursor.turns],bytesRead,...(cursor.targets?{completedTargets:[...cursor.targets.completed]}:{}),
       ...(full?{hookSnapshot:{complete,covered,historical,...(tail&&closedBeforeGap.length?{tailGap:{terminal:tail.terminal,closed:closedBeforeGap}}:{})}}:{}),
       ...(roomHooks.length?{roomHooks}:{}),...(memberRules.length?{memberRules}:{}),...(reason?{reason}:{})};

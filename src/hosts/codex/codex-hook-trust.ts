@@ -1,7 +1,8 @@
 import { lstatSync, readdirSync, realpathSync, statSync, type BigIntStats } from 'node:fs';
 import path from 'node:path';
 import { configClient } from './stdio-codex.js';
-import { selectHostLaunch } from '../host-launch.js';
+import { selectFromProfiles } from '../host-launch.js';
+import { launchProfiles } from '../launch-profiles.js';
 import type { BridgeConfig, Peer } from '../../types.js';
 import { trustRequiredAdvice } from './codex-hook-text.js';
 
@@ -29,9 +30,21 @@ export function hookTrustFromList(hooks:NativeHook[]):HookTrust{
 }
 
 
+const hookProfiles=new Map<string,ReturnType<typeof launchProfiles>>();
+export function selectCodexHookLaunch(config:BridgeConfig & {codexHome:string},home:string,cwd:string){
+  let profiles=hookProfiles.get(home);
+  if(!profiles){
+    profiles=launchProfiles(home,'codex');
+    if(!hookProfiles.size)queueMicrotask(()=>hookProfiles.clear());
+    hookProfiles.set(home,profiles);
+  }
+  return selectFromProfiles(profiles,config,{cwd,configHome:config.codexHome});
+}
+
+
 export async function readCodexHookTrust(config:BridgeConfig,home:string,configHome:string,cwd:string):Promise<HookTrust>{
   const selected={...config,codexHome:configHome};
-  const client=await configClient(selected,home,selectHostLaunch('codex',selected,{home,cwd,configHome}));
+  const client=await configClient(selected,home,selectCodexHookLaunch(selected,home,cwd));
   try{
     const result=await client.request('hooks/list',{cwds:[cwd]},{timeout:5000});
     return hookTrustFromList((result.data??[]).flatMap((row:{hooks?:NativeHook[]})=>row.hooks??[]));
@@ -116,6 +129,7 @@ function trustStamp(home:string,cwd:string,readHome=homeStamps):string|undefined
 interface TrustCheck {
   stamp:string|undefined;
   work:Promise<HookTrust>;
+  pendingRequired?:boolean;
   settled?:{at:number;result:HookTrust};
 }
 
@@ -129,6 +143,7 @@ function stillCurrent(check:TrustCheck,stamp:string|undefined):boolean{
 
 export class CodexHookTrust {
   private checks=new Map<string,TrustCheck>();
+  private screeningHomes?:Map<string,FileStamp[]|undefined>;
   constructor(private read:(configHome:string,cwd:string)=>Promise<HookTrust>){}
   current(configHome:string,cwd:string):HookTrust{
     return this.snapshot(configHome,cwd).trust;
@@ -136,6 +151,19 @@ export class CodexHookTrust {
   snapshot(configHome:string,cwd:string):{trust:HookTrust;revision?:string;checkedAt?:number}{
     const paths=trustPaths(configHome,cwd);if(!paths)return{trust:'unknown'};
     return this.snapshotAt(paths,JSON.stringify(paths.map(pathKey)));
+  }
+
+  screenMaintenance(configHome:string,cwd:string){
+    const paths=trustPaths(configHome,cwd);if(!paths)return{trust:'unknown' as const};
+    if(!this.screeningHomes){
+      this.screeningHomes=new Map();
+      queueMicrotask(()=>{this.screeningHomes=undefined;});
+    }
+    const homes=this.screeningHomes;
+    return this.snapshotAt(paths,JSON.stringify(paths.map(pathKey)),home=>{
+      if(!homes.has(home))homes.set(home,homeStamps(home));
+      return homes.get(home);
+    });
   }
 
   observe<T>(work:(observation:HookTrustObservation)=>T):T{
@@ -167,7 +195,7 @@ export class CodexHookTrust {
   private snapshotAt(paths:TrustPaths,key:string,readHome=homeStamps):{trust:HookTrust;revision?:string;checkedAt?:number}{
     const entry=this.checks.get(key);
     if(!entry?.stamp||!stillCurrent(entry,trustStamp(...paths,readHome)))return{trust:'unknown'};
-    return{trust:entry.settled?.result??'unknown',revision:entry.stamp,checkedAt:entry.settled?.at};
+    return{trust:entry.settled?.result??(entry.pendingRequired?'required':'unknown'),revision:entry.stamp,checkedAt:entry.settled?.at};
   }
   check(configHome:string,cwd:string,options:{refreshExpired?:boolean}={}):Promise<HookTrust>{
     const paths=trustPaths(configHome,cwd);if(!paths)return Promise.resolve('unknown');
@@ -180,7 +208,9 @@ export class CodexHookTrust {
       if(!previous.settled||valid&&(options.refreshExpired===false||Date.now()-previous.settled.at<cacheLifetime))return previous.work;
     }
     if(stamp===undefined)return Promise.resolve('unknown');
-    const entry:TrustCheck={stamp,work:Promise.resolve().then(async()=>{
+
+    const pendingRequired=previous?.stamp===stamp&&previous.settled?.result==='required';
+    const entry:TrustCheck={stamp,pendingRequired,work:Promise.resolve().then(async()=>{
       let result:HookTrust;
       try{result=await this.read(...paths);}catch{result='unknown';}
       if(!stillCurrent(entry,trustStamp(...paths)))result='unknown';

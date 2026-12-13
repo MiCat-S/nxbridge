@@ -41,10 +41,21 @@ else{
     const publishing=setInterval(()=>{if(!fs.existsSync(hold)){fs.writeFileSync(file,registration);clearInterval(publishing);}},10);
   }else fs.writeFileSync(file,registration);
   process.title='claude';
-  const reply=id=>JSON.stringify({type:'control_response',response:{subtype:'success',request_id:id,response:{}}})+'\n';
+  const reply=(id,response={})=>JSON.stringify({type:'control_response',response:{subtype:'success',request_id:id,response}})+'\n';
+  let currentEffort='max';
   readline.createInterface({input:process.stdin}).on('line',line=>{
     const message=JSON.parse(line);if(message.type!=='control_request')return;
     let next='';try{next=fs.readFileSync(mode,'utf8');fs.rmSync(mode);}catch{}
+    if(message.request?.subtype==='apply_flag_settings'){
+      fs.writeFileSync(path.join(home,'profile-request'),JSON.stringify(message.request.settings));
+      if(message.request.settings.effortLevel==='host-rejected'){process.stdout.write(JSON.stringify({type:'control_response',response:{subtype:'error',request_id:message.request_id,error:'unsupported'}})+'\n');return;}
+      currentEffort=message.request.settings.effortLevel??currentEffort;
+      process.stdout.write(reply(message.request_id));return;
+    }
+    if(message.request?.subtype==='get_settings'){
+      const applied=next==='missing-profile-model'?{effort:currentEffort}:{model:'host-actual-model',effort:currentEffort};
+      process.stdout.write(reply(message.request_id,{effective:{model:'policy-alias'},sources:[],applied}));return;
+    }
     if(next==='close-stdin'){process.stdout.write(reply(message.request_id));setImmediate(()=>{process.stdin.destroy();fs.closeSync(0);});return;}
     const length=Number(/^line:(\d+)$/.exec(next)?.[1]??0);
     if(!length){process.stdout.write(reply(message.request_id));return;}
@@ -53,6 +64,7 @@ else{
   });
   setInterval(()=>{},60000);
 }
+
 `;
 
 const wrapperSource=(native:string,configHome?:string)=>String.raw`
@@ -99,6 +111,17 @@ async function managedWorker(t:TestContext,wrapped=false,rewriteHome=false){
     next:(mode:string)=>writeFileSync(path.join(configHome,'native-mode'),mode,'utf8'),
     call:(method:'status'|'interrupt',record:ClaudeChildRecord)=>childCall<WorkerStatus>(home,record,method)};
 }
+
+test('真实 Claude worker 采用原生回读，支持宿主强度并保留实际拒绝',linux,async t=>{
+  const f=await managedWorker(t),active=await f.start();
+  const changed=await childCall(f.home,active,'profile',{model:'requested-alias',effort:'max'});
+  assert.deepEqual(changed,{model:'host-actual-model',effort:'max'});
+  assert.deepEqual(JSON.parse(readFileSync(path.join(f.configHome,'profile-request'),'utf8')),{model:'requested-alias',effortLevel:'max',ultracode:false});
+  assert.deepEqual(claudeChild(f.home,f.peer.id)?.modelProfile,{model:'host-actual-model',effort:'max'});
+  f.next('missing-profile-model');assert.deepEqual(await childCall(f.home,active,'profile.get'),{effort:'max'});
+  await assert.rejects(childCall(f.home,active,'profile',{effort:'host-rejected'}),{code:'claude_control_rejected'});
+  await stopClaudeChild(f.home,claudeChild(f.home,f.peer.id)!);
+});
 
 test('恢复包装器改写原生配置目录时，不认领其中同一会话的登记',linux,async t=>{
   const {home,config,configHome,otherHome,peer}=await managedWorker(t,true,true),adapter=new ClaudeAdapter(config,home);

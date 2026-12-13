@@ -9,7 +9,7 @@ import { questionForm } from './question-form.js';
 
 
 
-const SUPPRESS_MS = 2 * 60_000, WAIT_MS = 60_000, MIN_WAIT_MS = 1_000, QUIET = new Set(['native_request_expired', 'native_request_claimed']);
+const SUPPRESS_MS = 2 * 60_000, MIN_WAIT_MS = 1_000, QUIET = new Set(['native_request_expired', 'native_request_claimed']);
 const DECLINE_PERMISSION = '都不选（取消这一步）', SUBMIT = '提交', DECLINE_FORM = '拒绝', EMPTY = '留空', TYPE = '输入内容';
 const SAVED_QUESTION = '有问题需要你决定，已保存。在这个窗口里发一句话（比如“继续”），就会弹出完整的问题。';
 const valid = request => request && typeof request === 'object' && typeof request.request_id === 'string' && request.request_id && ['permission', 'form'].includes(request.kind) && Number.isFinite(request.expires_at);
@@ -72,7 +72,7 @@ async function handleRequest($, state, context, request, current, show,invocatio
   const lease = claim?.lease, member = memberName(claim?.label ? claim : request);
   if (typeof lease !== 'string' || !lease) { suppress(); return; }
   if (claim.tool_only && !show) { await settle($, context, id, lease, undefined,undefined,invocation); return; }
-  const form = buildForm(claim, member), wait = Math.min((Number(claim.expires_at) || request.expires_at) - Date.now(), WAIT_MS);
+  const form = buildForm(claim, member), wait = (Number(claim.expires_at) || request.expires_at) - Date.now();
 
   if (!form) { await settle($, context, id, lease, undefined, 'unrenderable',invocation); state?.suppressed.set(id, Infinity); return; }
 
@@ -81,7 +81,8 @@ async function handleRequest($, state, context, request, current, show,invocatio
   const open=()=>nativeForm($, form.questions, { timeoutMs: wait, plainSingle: !!claim.question_items && claim.tool_only === false });
   try { result = (await (show ? show(open) : open()))?.result; }
   catch (error) {
-    if (claim.question_items && error?.code === 'native_form_incomplete') {
+
+    if (error?.code === 'native_form_rejected' || claim.question_items && error?.code === 'native_form_incomplete') {
       await settle($, context, id, lease, undefined, 'unrenderable',invocation); state?.suppressed.set(id, Infinity); return;
     }
   }
@@ -113,7 +114,19 @@ function permissionForm(claim, member) {
   const options = Array.isArray(claim.options) && claim.options.length
     ? claim.options.filter(option => typeof option?.id === 'string' && typeof option.label === 'string').map(option => ({ id: option.id, label: option.label }))
     : Array.isArray(property?.enum) ? property.enum.map((id, index) => ({ id, label: typeof property.enumNames?.[index] === 'string' ? property.enumNames[index] : String(id) })) : [];
-  if (!options.length || options.length > 4 || new Set(options.map(option => option.label)).size !== options.length) return undefined;
+  if (!options.length || options.length > 4 || new Set(options.map(option => option.id)).size !== options.length) return undefined;
+
+  const used = new Set([DECLINE_PERMISSION]);
+  const labels = options.map(option => option.label);
+  for (const [index, option] of options.entries()) {
+    const repeated = labels.indexOf(option.label) !== labels.lastIndexOf(option.label);
+    const named = property?.enum?.[index] === option.id && property.enumNames?.[index];
+    const base = (repeated || option.label === DECLINE_PERMISSION) && typeof named === 'string' && named ? named : option.label;
+    let label = base, suffix = 2;
+    while (used.has(label)) label = base + ' #' + suffix++;
+    option.label = label;
+    used.add(label);
+  }
   const question = intro(claim, `${member} 请求你确认`);
   const choices = [...options.map(option => ({ label: option.label, description: '' })), ...(options.length < 4 ? [{ label: DECLINE_PERMISSION, description: `${member} 这一步不会执行` }] : [])];
   if (choices.length < 2) return undefined;

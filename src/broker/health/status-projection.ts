@@ -4,8 +4,9 @@ import {hookTrustMessage} from '../../hosts/codex/codex-hook-trust.js';
 import {configHookTrustMessage,hookRefreshIssueMessage,isStaleUserWindows,restartPauseStatus,staleUserWindowsMessage} from '../../hosts/codex/codex-hook-text.js';
 import type {StaleUserWindow} from '../../hosts/codex/codex-hook-text.js';
 import {formationStateText} from '../../integration/room-formation-view.js';
+import {agyLoginNeeded} from '../../integration/room-copy.js';
 import {launchFailureText,memberOpenCommand,memberRecoveryHostingLines,recoveryAutoWait,recoveryOwnsLaunchStep,recoveryRecheckScheduled,roomMemberWindow,roomPauseStatusText,
-  STATUS_EN,providerPauseStatusText,statusBarMore,stripStatusSelfPointer,type AgyEnrollmentView,type OpenCandidateMember,type StatusBarLines,type StatusProblem} from '../../integration/room-copy.js';
+  AGY_PROFILE_UNKNOWN,STATUS_EN,providerPauseStatusText,statusBarMore,stripStatusSelfPointer,type AgyEnrollmentView,type OpenCandidateMember,type StatusBarLines,type StatusProblem} from '../../integration/room-copy.js';
 import type {AgyRoomStatus} from '../rooms/agy-runtime.js';
 import type {DeliveryWait} from '../delivery/delivery-guidance.js';
 import type {IncidentStatus} from './runtime-incidents.js';
@@ -15,12 +16,14 @@ import {applyStatusVisibility,statusProblemModelText,StatusQuietClock,visibleSta
 type Copy=Pick<StatusProblem,'zh'|'en'>;
 export const STATUS_PROJECTION_TEXT={
   paused:(id:string):Copy=>({zh:roomPauseStatusText(id),en:`room paused; user runs nxbridge room resume --room ${id}`}),
-  disabled:(host:Peer['host'],id:string):Copy=>({zh:`nxbridge 已关闭：不唤醒、不收新消息，已存着的消息保留（重新打开：在独立终端运行 nxbridge on ${host} --member ${id}）。`,en:"nxbridge off for this member: not woken, new msgs refused, queued kept; only the user can re-enable (AI can't)"}),
+  disabled:(host:Peer['host'],id:string,inRoom:boolean):Copy=>({
+    zh:`nxbridge 已关闭：不唤醒${inRoom?'，发给它的消息先保留，重新开启后继续送达':'、不收新消息，关闭前收到的消息保留'}（重新开启：在独立终端运行 nxbridge on ${host} --member ${id}）。`,
+    en:`nxbridge off for this member: no wake, ${inRoom?'messages held until re-enabled':'new messages refused, existing queue kept'}; only the user can re-enable (AI can't)`,
+  }),
   delivery:(wait:DeliveryWait):Copy=>({zh:wait.message,en:`Codex delivery ${wait.state}${wait.reason?' ('+wait.reason+')':''}${wait.open_command?'; user can run '+wait.open_command:''}`}),
   claudeHuman:(open?:string):Copy=>open?
     {zh:`后台 Claude 在等你批准操作或回答问题：在独立终端运行 ${open} 转到前台处理。`,en:`background Claude awaits the user's approval/answer; user runs ${open}`}:
     {zh:'Claude 在等你批准操作或回答问题，请到它的窗口处理。',en:'Handle the pending approval or question in the native Claude window.'},
-  profile:(status:string|undefined,message:string|undefined):Copy=>({zh:message??'模型设置还在核对，消息先存着，核对完会自动送出。',en:`member profile ${status??'unverified'}; delivery held`}),
   codexCause:(cause:Copy&{failed?:boolean}):Copy=>cause.failed?
     {zh:`这一轮失败：${cause.zh}`,en:STATUS_EN.failed(cause.en)}:
     {zh:`在等模型服务：${cause.zh}，正在自动重试。`,en:`Codex retrying: ${cause.en}`},
@@ -66,7 +69,7 @@ interface Projection {
   agy_enrollments?:readonly AgyEnrollmentView[];
 }
 const transitionalLaunch=new Set(['formation_origin_disabled','formation_activation_held','formation_permission_changed']);
-const userAgy=new Set(['agy_login_required','agy_unavailable','agy_protocol_version','agy_resume_unsupported']);
+const userAgy=new Set(['agy_unavailable','agy_protocol_version','agy_resume_unsupported']);
 const automaticAgy=new Set(['agy_recovery_resetting','agy_recovery_active_tools','agy_idle_unverified']);
 const retryingRecovery=new Set(['claude_start_pending','process_identity_unknown','launch_probe_unavailable','codex_socket_idle_unverified','runtime_workload_unverified']);
 const automaticCompletion=new Set(['foreground_busy','notice_cooldown','notice_retry_held','foreground_tip_pending']);
@@ -92,16 +95,23 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     const hasAgyRow=ownsAgy&&(agy.state!=='waiting_user'||agy.code)&&agyProblem(agy,now);
     if(hasAgyRow){
       const autoRetry=typeof agy.nextAt==='number'&&agy.nextAt>now;
+      const auth=agy.code==='agy_login_required'||!agy.code&&agy.providerPause?.kind==='auth_required';
       const user=member.enabled!==false&&(agy.state==='disabled'||userAgy.has(agy.code??'')||agy.state==='held'&&!autoRetry&&!agy.rearmPending&&!automaticAgy.has(agy.code??'')&&!agy.recoveryPossible);
       const handling=member.enabled!==false&&agy.state!=='disabled'&&(agy.rearmPending||
         !user&&(agy.state==='starting'||autoRetry||automaticAgy.has(agy.code??'')||agy.recoveryPossible));
-      add(user?'user':'auto',user?40:140,agy.status_text,id,handling?{since:agy.since,until:autoRetry?agy.nextAt:undefined,hasTimeText:autoRetry}:undefined);
+      if(auth&&member.enabled!==false){
+        const login=agyLoginNeeded(agy.providerPause,agy.turnFailure,now);
+        add(login?'user':'auto',login?40:140,agy.status_text,id,login?undefined:
+          {since:agy.providerPause?.authSince??agy.providerPause?.observedAt??agy.since});
+      }else add(user?'user':'auto',user?40:140,agy.status_text,id,handling?{since:agy.since,until:autoRetry?agy.nextAt:undefined,hasTimeText:autoRetry}:undefined);
     }
     if(member.enabled===false){
-      if(!ownsAgy||!agy.status_text)add('auto',170,STATUS_PROJECTION_TEXT.disabled(member.host,id),id);
+      if(!ownsAgy||!agy.status_text)add('auto',170,STATUS_PROJECTION_TEXT.disabled(member.host,id,!!room),id);
       continue;
     }
     const pause=hasAgyRow?undefined:providerPauseStatusText(member.provider_pause,{now,member:{host:member.host,id}});
+    if(member.host==='agy'&&member.partner_profile?.status==='unknown')
+      add('auto',190,AGY_PROFILE_UNKNOWN,id,{since:member.partner_profile.at});
     add('auto',140,pause,id,{since:member.provider_pause?.observedAt,until:member.provider_pause?.resumeAt,hasTimeText:true});
     const wait=member.delivery_wait;
     if(wait&&wait.state!=='paused'){
@@ -141,11 +151,6 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       const copy=zh?{zh,en:STATUS_EN.hosting(hosting.phase,hosting.reason,stripStatusSelfPointer(hosting.user_step))}:handling?STATUS_PROJECTION_TEXT.hosting:undefined;
       add(action?'user':'auto',action?85:160,copy,id,
         handling?{since:hosting.since}:undefined);
-    }
-    const profile=member.partner_profile;
-    if(profile?.delivery_held){
-      const verifying=profile.status!=='failed';
-      add(verifying?'auto':'user',verifying?160:95,STATUS_PROJECTION_TEXT.profile(profile.status,profile.error?.message),id,verifying?{since:profile.at}:undefined);
     }
     if((member.pause_reason??member.pauseReason)==='restart_incomplete'&&member.state==='paused'&&
         !input.integrationIssues?.some(issue=>issue.peerId===id&&issue.code==='hooks_refresh_pending')){
@@ -206,8 +211,9 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
   }
   const plan=input.formation;
   if(plan){
-    const zh=formationStateText(plan,'zh'),en=formationStateText(plan,'en'),blocked=plan.status==='blocked';
-    if(zh&&en)add(blocked?'user':'auto',blocked?90:170,{zh,en},undefined,plan.status==='queued'?{since:plan.since}:undefined);
+    const zh=formationStateText(plan,'zh'),en=formationStateText(plan,'en');
+    const user=plan.status==='blocked'||plan.reason_code==='rules_codex_session_start_required';
+    if(zh&&en)add(user?'user':'auto',user?90:170,{zh,en},undefined,plan.status==='queued'?{since:plan.since}:undefined);
   }
   for(const {owner,status_text,since} of input.agy_enrollments??[])add(owner,owner==='user'?90:170,status_text,undefined,owner==='auto'?{since}:undefined);
   const clocks=input.quietClock?.observe(input.room?.id??'unpaired',ranked.flatMap(row=>row.timing?.clockKey?[row.timing.clockKey]:[]),now);

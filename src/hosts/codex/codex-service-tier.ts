@@ -5,7 +5,17 @@ export const nativeServiceTier=(value:string)=>value==='standard'?'default':valu
 export const observedServiceTier=(value:unknown):string|null|undefined=>
   value==='default'?'standard':value==='priority'?'fast':typeof value==='string'||value===null?value:undefined;
 export const sameServiceTier=(first:string|null|undefined,second:string|null|undefined)=>observedServiceTier(first)===observedServiceTier(second);
-export function serviceTierNotice(requested:string|undefined,reported:string|null|undefined){
+
+export function effectiveServiceTier(saved:string|null|undefined){
+  const tier=observedServiceTier(saved);
+  return tier===undefined||tier==='standard'||tier==='fast'||tier==='flex'?tier:null;
+}
+export function serviceTierNotice(requested:string|undefined,saved:string|null|undefined){
+  const reported=effectiveServiceTier(saved);
+  if(saved!=null&&reported===null){
+    const description=requested===undefined||sameServiceTier(requested,saved)?`服务档位设为 ${saved}，Codex `:`服务档位要求 ${requested}，Codex 记下的是 ${saved}，`;
+    return{requested,saved,reported,message:description+'还没确认实际在用哪个档位，不影响使用。'};
+  }
   if(requested===undefined||sameServiceTier(requested,reported))return undefined;
   return{requested,reported:reported??null,message:reported==null?`服务档位：要求 ${requested}，Codex 未报告实际档位`:`服务档位：要求 ${requested}，Codex 报告 ${reported}`};
 }

@@ -17,14 +17,13 @@ export async function queueRuntimeNotice(home:string,sessionId:string,native:{pi
   const current=(deadline?:number)=>{
     try{
     remainingTime(deadline,300);
-    const value=readHealthSnapshot(home,'claude',sessionId,undefined,native,true),endpoint=value?.senderEndpoint;
+    const value=readHealthSnapshot(home,'claude',sessionId,undefined,native),endpoint=value?.senderEndpoint;
     if(!value||!endpoint||endpoint.mode!=='claude-inbox'||endpoint.modRevision!==revision||endpoint.address!==inbox||endpoint.pid!==native.pid||endpoint.procStart!==native.procStart||value.binding?.key!==binding.key||value.binding.epoch!==binding.epoch)return;
     const record=readJson<SessionRecord>(path.join(endpoint.configHome??claudeHome(),'sessions',native.pid+'.json'));
     if(record.sessionId===sessionId&&(record.procStartFt??record.procStart)===native.procStart)return value;
     }catch(error){throw preSubmitError(error,'notice.current','enqueue');}
   };
   const value=current();if(!value){if(isBrokerOutageNotice(id)){const prior=readHealthSnapshot(home,'claude',sessionId,undefined,native);if(prior)releaseBrokerOutageClaim(home,{host:'claude',peerId:prior.sender.id,sessionId,...native},id);}throw preSubmitError(new BridgeError('session_changed','通知所属的原生会话或上下文已改变，未入队。'),'notice.current','enqueue');}
-  if(value.imageWakePaused)return{deferred:true};
   let ownsEnqueue=false,deferred=false;
   const pending=(deadline?:number)=>{try{remainingTime(deadline,3000);return isBrokerOutageNotice(id)?(ownsEnqueue=claimBrokerOutageEnqueue(home,{host:'claude',peerId:value.sender.id,sessionId,...native},id)):updateHealthSnapshot(home,'claude',sessionId,undefined,(health,fresh)=>{
     if(fresh.binding?.key!==binding.key||fresh.binding.epoch!==binding.epoch)return false;
@@ -33,7 +32,6 @@ export async function queueRuntimeNotice(home:string,sessionId:string,native:{pi
   },native)===true;}catch(error){throw preSubmitError(error,'notice.pending','enqueue');}};
   const now=Date.now(),message:DeliveryMessage={id,pairId:value.pair.id,from:value.sender.id,to:value.sender.id,body:RUNTIME_NOTICE_SUMMARY,inReplyTo:null,via:null,callId:id,state:'accepted',createdAt:now,updatedAt:now,evidence:null,error:null,attempts:0,notice:true,beforeSubmit:async deadline=>{
     const fresh=current(deadline);
-    if(fresh?.imageWakePaused){deferred=true;return false;}
     return !!fresh&&pending(deadline);
   }};
 

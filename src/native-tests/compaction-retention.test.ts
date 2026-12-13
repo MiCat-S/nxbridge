@@ -67,7 +67,7 @@ test('安装版 Codex 本地压缩：真实窗口的最后五条通信直接恢�
   for(let index=0;index<6;index++){
     const body=index===0?'EXCLUDED_SIXTH_OLDEST':index===1?'中文旧消息'.repeat(12000):index===5?'NEW_PARTNER_TASK_MARKER '+('最新完整正文'.repeat(2000)):'WINDOW_EXCHANGE_'+index;
     const message=store.accept(pair,index%2?partner:peer,body,'exchange-'+index);messages.push(message);
-    await turn({input:[],toolOutput:{namespace:'claude',name:index%2?'receive_messages':'send_message',output:JSON.stringify(index%2?{messages:[{message_id:message.id,message:body}]}:{message_id:message.id,persisted:true})}});
+    await turn({input:[],toolOutput:{namespace:'nxbridge',name:index%2?'receive_messages':'send_message',output:JSON.stringify(index%2?{messages:[{message_id:message.id,message:body}]}:{message_id:message.id,persisted:true})}});
   }
   store.accept(pair,partner,'EXCLUDED_UNOBSERVED_NEW_MESSAGE','unseen');
   assert.ok(JSON.stringify(requests.findLast(r=>r.phase==='partner').body).includes('NEW_PARTNER_TASK_MARKER'));

@@ -21,11 +21,14 @@ export async function handoffSetup(command:string,args:string[],options:NonNulla
   if(options.prepareOnly)return false;
   const home=options.home??bridgeHome(),stateFile=path.join(home,'setup-state.json');
   const pending=existsSync(stateFile)?readJson<{pendingSetup?:{runtimeDirectory:string}}>(stateFile).pendingSetup:undefined;
-  const directory=pending?.runtimeDirectory??publishSource(home,options.from).directory;
+  // Same source choice as setupInner: an explicit --from replaces an interrupted install's runtime.
+  const directory=pending&&!options.from?pending.runtimeDirectory:publishSource(home,options.from).directory;
   const entry=path.join(directory,'nxbridge.mjs');
   if(sameDirectory(entry,CLI_PATH))return false;
   verifyPublish(directory);
-  const child=spawn(process.execPath,[entry,command,...args],{stdio:'inherit',env:{...process.env,[HANDOFF]:entry},windowsHide:true});
+  // Pin an implicit choice: a checkout picks its own publish/, but that build would otherwise fall back to the recorded source.
+  const pinned=!pending&&!options.from?['--from',directory]:[];
+  const child=spawn(process.execPath,[entry,command,...args,...pinned],{stdio:'inherit',env:{...process.env,[HANDOFF]:entry},windowsHide:true});
   await new Promise<void>((resolve,reject)=>{
     child.once('error',reject);
     child.once('exit',(code,signal)=>{

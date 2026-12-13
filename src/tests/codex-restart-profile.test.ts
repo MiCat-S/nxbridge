@@ -8,7 +8,7 @@ import path from 'node:path';
 import { codexRestartSourceId, completeRestartProfile, exitedRestartProfileSource, pendingCodexRestartSource, pendingRestartVerification, prepareRestartProfile, stoppedCodexRestartSource } from '../hosts/codex/codex-restart-profile.js';
 import { CodexAdapter } from '../hosts/codex/adapter.js';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
-import { readSessionProfile, resumeSession, snapshotLiveSession, verifyResumedSession, requireExactRestartProfile, readLiveServiceTier, verifyRestartProfileCurrent, verifyCodexResumeAck, readAppliedSessionSettings, planCodexResume, sandboxCandidate, type SessionProfile } from '../hosts/codex/codex-session-profile.js';
+import { readSessionProfile, resumeSession, snapshotLiveSession, verifyResumedSession, requireExactRestartProfile, persistedServiceTier, verifyRestartProfileCurrent, verifyCodexResumeAck, readAppliedSessionSettings, planCodexResume, sandboxCandidate, type SessionProfile } from '../hosts/codex/codex-session-profile.js';
 import {ROLLOUT_HEADER_BYTES} from '../hosts/codex/codex-rollout.js';
 import { removeManagedRuntime, runtimeFor, saveManagedRuntime, type ManagedRuntime } from '../hosts/managed-runtimes.js';
 import { managedMarker } from '../install/installation.js';
@@ -27,14 +27,19 @@ const row=(type:string,payload:object)=>JSON.stringify({type,payload})+'\n';
 const persisted={permission_profile:permission,model:settings.model,reasoning_effort:settings.reasoningEffort,service_tier:'priority',approval_policy:settings.approvalPolicy,approvals_reviewer:settings.approvalsReviewer,cwd:settings.cwd};
 const update=(sessionId:string,threadSettings:object)=>row('event_msg',{type:'thread_settings_applied',thread_id:sessionId,thread_settings:threadSettings});
 
-test('精确恢复接纳原生明确记录的无推理强度，缺少该字段仍不可核验',()=>{
+test('恢复转发已知的模型和推理强度，缺少模型设置或档位时仍按原权限恢复',()=>{
   const base=snapshot('reasoning-null');
   const original={...base,settings:{...base.settings,reasoningEffort:null},live:{...base.live,reasoningEffort:null}};
   requireExactRestartProfile(original);
   const {args}=planCodexResume(original.sessionId,original,settings.cwd,{exact:true});
   assert.equal(args.model,settings.model);assert.equal(Object.hasOwn(args.config as object,'model_reasoning_effort'),false);
-  const missing={...original,settings:{...original.settings,reasoningEffort:undefined}};
-  assert.throws(()=>planCodexResume(original.sessionId,missing,settings.cwd,{exact:true}),{code:'owned_profile_unverified'});
+  const missing={...original,settings:{...original.settings,model:undefined,reasoningEffort:undefined,serviceTier:undefined},live:{...original.live,model:undefined,reasoningEffort:undefined,serviceTier:undefined}};
+  requireExactRestartProfile(missing);
+  const absent=planCodexResume(original.sessionId,missing,settings.cwd,{exact:true}).args;
+  assert.equal(Object.hasOwn(absent,'model'),false);assert.equal(Object.hasOwn(absent,'serviceTier'),false);
+  assert.equal(Object.hasOwn(absent.config as object,'model_reasoning_effort'),false);
+  const current=planCodexResume(original.sessionId,{...original,live:{...original.live,model:'current-model',reasoningEffort:'low'}},settings.cwd,{exact:true}).args;
+  assert.equal(current.model,'current-model');assert.equal((current.config as Record<string,unknown>).model_reasoning_effort,'low');
 });
 
 test('原生 workspaceWrite 比较规范化后的工作目录，附加写根保留原路径',t=>{
@@ -84,8 +89,10 @@ test('交接核验等待原线程补完普通输出，不误丢原配置，也�
   timer=finishTail();
   await verifyCodexResumeAck(original,ack,{cwd:directory});
   appendFileSync(file,update(id,{...saved,model:'changed-model'}),'utf8');
+  const changed=await verifyRestartProfileCurrent(original,{exact:true});assert.equal(changed.settings.model,'changed-model');
+  await verifyCodexResumeAck(original,ack,{cwd:directory});
+  appendFileSync(file,update(id,{...saved,approval_policy:'never'}),'utf8');
   await assert.rejects(verifyRestartProfileCurrent(original,{exact:true}),{code:'restart_profile_changed'});
-  await assert.rejects(verifyCodexResumeAck(original,ack,{cwd:directory}),{code:'restart_profile_changed'});
 });
 
 test('持久设置读取不等待错误身份或坏档案，半条历史仍受五秒预算约束',async t=>{
@@ -169,7 +176,7 @@ test('轮换后大小和修改时间相同，精确文件编号仍使旧权限�
   const dir=temporary(t),file=path.join(dir,'current.jsonl'),replacement=path.join(dir,'next.jsonl'),id='rotated';
   const time=new Date('2026-11-26T00:00:00.000Z');
   for(const [name,model] of [[file,'first'],[replacement,'other']] as const){
-    writeFileSync(name,row('session_meta',{id})+update(id,{...persisted,model}));
+    writeFileSync(name,row('session_meta',{id})+update(id,{...persisted,model,model_provider_id:model+'-provider'}));
     fs.utimesSync(name,time,time);
   }
   const {statSync,fstatSync}=fs;
@@ -212,7 +219,7 @@ test('旧 Codex 账本移除后仍核验原代次、恢复原权限并在替代�
   const file=path.join(home,'session.jsonl');
   writeFileSync(file,row('session_meta',{id:sessionId})+update(sessionId,persisted),'utf8');
   const {live,livePermissionConfig}=snapshot(sessionId),original={...await readSessionProfile(file,sessionId),live,livePermissionConfig};
-  assert.throws(()=>prepareRestartProfile(home,source,{...original,live:{...live,reasoningEffort:'low'}}),{code:'restart_profile_unverified'});
+  assert.doesNotThrow(()=>prepareRestartProfile(home,source,{...original,live:{...live,reasoningEffort:'low'}}));
   assert.throws(()=>prepareRestartProfile(home,source,{...original,live:undefined}),{code:'restart_profile_unverified'});
   const preserve=prepareRestartProfile(home,source,original);
   assert.equal(await pendingRestartVerification(home,peerId,sessionId,home),undefined,'停止授权取消前不会写入快照');
@@ -264,14 +271,17 @@ test('旧 Codex 账本移除后仍核验原代次、恢复原权限并在替代�
   }finally{adapter.close();}
 });
 
-test('停止预约中断后原代继续使用不同配置，保留会话并拒绝覆盖',async t=>{
+test('停止预约中断后接纳最新模型设置，审批变化仍拒绝恢复',async t=>{
   const home=temporary(t),peerId=randomUUID(),sessionId=randomUUID(),current=await processIdentity(process.pid),file=path.join(home,'session.jsonl');
   const source:ManagedRuntime={id:randomUUID(),peerId,sessionId,configHome:home,owner:managedMarker(home),kind:'owned',state:'ready',
-    endpoint:'unix://fixture.sock',pid:current.pid,procStart:current.startedAt+'-old',createdAt:1};
+    endpoint:'unix://fixture.sock',pid:2147483647,procStart:current.startedAt,createdAt:1};
   writeFileSync(file,row('session_meta',{id:sessionId})+update(sessionId,persisted),'utf8');
   const {live,livePermissionConfig}=snapshot(sessionId);
   prepareRestartProfile(home,source,{...await readSessionProfile(file,sessionId),live,livePermissionConfig})();
   appendFileSync(file,update(sessionId,{...persisted,model:'next-fixture-model'}),'utf8');
+  const actual=await pendingRestartVerification(home,peerId,sessionId,home);
+  assert.equal(actual?.profile.settings.model,'next-fixture-model');assert.equal(actual?.profile.live?.model,'next-fixture-model');
+  appendFileSync(file,update(sessionId,{...persisted,approval_policy:'never'}),'utf8');
   await assert.rejects(pendingRestartVerification(home,peerId,sessionId,home),{code:'restart_profile_changed'});
 });
 
@@ -279,7 +289,7 @@ test('替代后台退出留下半条历史时，冷恢复继续使用原重启�
   const home=temporary(t),id=randomUUID(),sessionId=randomUUID(),native=await processIdentity(process.pid);
   const peer:Peer={id,host:'codex',sessionId,cwd:home,name:'隔离会话',kind:'root',parentId:null,owner:'nxbridge',state:'offline',permission:'prompting',updatedAt:1};
   const source:ManagedRuntime={id:randomUUID(),peerId:id,sessionId,configHome:home,owner:managedMarker(home),kind:'owned',state:'ready',
-    endpoint:'unix://old.sock',pid:native.pid,procStart:native.startedAt+'-retired',createdAt:1};
+    endpoint:'unix://old.sock',pid:2147483647,procStart:native.startedAt,createdAt:1};
   const endpoint:Endpoint={peerId:id,configHome:home,address:source.endpoint,epoch:source.id,runtimeId:source.id,mode:'app-server',
     pid:source.pid!,procStart:source.procStart!,seenAt:1,active:false};
   const directory=path.join(home,'sessions'),file=path.join(directory,sessionId+'.jsonl');mkdirSync(directory);
@@ -313,22 +323,23 @@ for(const alive of [true,false])test('再次停止未结清的替代后台，保
   writeFileSync(file,row('session_meta',{id:sessionId})+update(sessionId,persisted));
   const {live,livePermissionConfig}=snapshot(sessionId),profile={...await readSessionProfile(file,sessionId),live,livePermissionConfig};
   const source:ManagedRuntime={id:randomUUID(),peerId,sessionId,configHome:home,owner:managedMarker(home),kind:'owned',state:'ready',
-    endpoint:'unix://original.sock',pid:native.pid,procStart:native.startedAt+'-original',createdAt:1};
+    endpoint:'unix://original.sock',pid:2147483647,procStart:native.startedAt,createdAt:1};
   prepareRestartProfile(home,source,profile)();
   const verification=await pendingRestartVerification(home,peerId,sessionId,home);assert.ok(verification);
-  const replacement:ManagedRuntime={...source,id:randomUUID(),endpoint:'unix://replacement.sock',procStart:native.startedAt+(alive?'':'-replacement'),sessionVerification:verification};
+  const replacement:ManagedRuntime={...source,id:randomUUID(),endpoint:'unix://replacement.sock',pid:alive?native.pid:2147483647,procStart:native.startedAt,sessionVerification:verification};
   assert.throws(()=>prepareRestartProfile(home,{...replacement,sessionVerification:undefined},profile)(),{code:'restart_profile_unverified'});
   saveManagedRuntime(home,{...replacement,procStart:replacement.procStart+'-different-generation'});
   assert.throws(()=>prepareRestartProfile(home,{...replacement,sessionVerification:undefined},profile)(),{code:'restart_profile_unverified'});
   saveManagedRuntime(home,replacement);
   prepareRestartProfile(home,{...replacement,sessionVerification:undefined},profile)();
-  assert.throws(()=>prepareRestartProfile(home,replacement,{...profile,settings:{...profile.settings,model:'changed'},live:{...profile.live,model:'changed'}})(),{code:'restart_profile_changed'});
+  assert.doesNotThrow(()=>prepareRestartProfile(home,replacement,{...profile,settings:{...profile.settings,model:'changed'},live:{...profile.live,model:'changed'}})());
+  assert.throws(()=>prepareRestartProfile(home,replacement,{...profile,settings:{...profile.settings,approvalPolicy:'never'}})(),{code:'restart_profile_changed'});
   prepareRestartProfile(home,replacement,profile)();
   assert.equal(codexRestartSourceId(home,peerId,sessionId),source.id);
   const route={runtimeId:replacement.id,pid:replacement.pid,procStart:replacement.procStart,configHome:home};
   assert.equal(pendingCodexRestartSource(home,peerId,sessionId,route),true);
-  assert.equal(pendingCodexRestartSource(home,peerId,sessionId,{...route,runtimeId:source.id,procStart:source.procStart}),false);
-  assert.equal(await stoppedCodexRestartSource(home,peerId,sessionId,{...route,runtimeId:source.id,procStart:source.procStart}),true);
+  assert.equal(pendingCodexRestartSource(home,peerId,sessionId,{...route,runtimeId:source.id,pid:source.pid,procStart:source.procStart}),false);
+  assert.equal(await stoppedCodexRestartSource(home,peerId,sessionId,{...route,runtimeId:source.id,pid:source.pid,procStart:source.procStart}),true);
   assert.equal(await stoppedCodexRestartSource(home,peerId,sessionId,route),!alive);
   assert.deepEqual(await exitedRestartProfileSource(home,peerId,sessionId),alive?undefined:route);
   if(alive)await assert.rejects(pendingRestartVerification(home,peerId,sessionId,home),{code:'runtime_launch_unconfirmed'});
@@ -346,7 +357,7 @@ test('旧代次迁移只在已取得订阅的迁移路径允许保存重启档�
   writeFileSync(file,row('session_meta',{id:sessionId})+update(sessionId,persisted));
   const {live,livePermissionConfig}=snapshot(sessionId),profile={...await readSessionProfile(file,sessionId),live,livePermissionConfig};
   const legacy:ManagedRuntime={id:randomUUID(),peerId,sessionId,configHome:home,owner:managedMarker(home),kind:'legacy',state:'ready',
-    endpoint:'unix://legacy.sock',pid:native.pid,procStart:native.startedAt+'-retired',createdAt:1};
+    endpoint:'unix://legacy.sock',pid:2147483647,procStart:native.startedAt,createdAt:1};
   assert.throws(()=>prepareRestartProfile(home,legacy,profile),{code:'restart_profile_unverified'});
   prepareRestartProfile(home,legacy,profile,{legacy:true})();
   assert.equal((await pendingRestartVerification(home,peerId,sessionId,home))?.restartSourceId,legacy.id);
@@ -362,17 +373,57 @@ test('中断后核验要求原生命名权限身份及生效配置同时一致',
   persist(permission);
   assert.equal((await verifyResumedSession(client('nxbridge_fixture'),sessionId,original)).resumed.model,settings.model);
   await assert.rejects(verifyResumedSession(client('other-profile'),sessionId,original),{code:'policy_verification_failed'});
-  await assert.rejects(verifyResumedSession(client('nxbridge_fixture','flex'),sessionId,original),{code:'profile_verification_failed',pauseDetail:{code:'service_tier_mismatch',saved:'fast',live:'flex'}});
+  assert.equal((await verifyResumedSession(client('nxbridge_fixture','flex'),sessionId,original)).resumed.serviceTier,'flex');
 });
 
-test('暖连接的中断核验缺少精确档位时不发任何恢复或设置请求',async()=>{
-  const id=randomUUID(),saved=snapshot(id);
-  const incomplete={...saved,settings:{...saved.settings,serviceTier:undefined},live:{...saved.live,serviceTier:undefined}};
-  const rpc={request:async()=>assert.fail('宿主默认档位可能已改变')} as unknown as RpcClient;
-  await assert.rejects(verifyResumedSession(rpc,id,incomplete),{code:'owned_profile_unverified',phase:'prepare'});
+test('暖连接的中断核验缺少档位时恢复一次，不追加档位设置写入',async t=>{
+  const id=randomUUID(),file=path.join(temporary(t),'missing-tier.jsonl'),saved=snapshot(id),calls:string[]=[];
+  writeFileSync(file,row('session_meta',{id})+update(id,persisted),'utf8');
+  const incomplete={...saved,file,settings:{...saved.settings,serviceTier:undefined},live:{...saved.live,serviceTier:undefined}};
+  const rpc={request:async(method:string)=>{calls.push(method);return{thread:{id,path:file},...settings,serviceTier:undefined,activePermissionProfile:{id:'nxbridge_fixture'}};}} as unknown as RpcClient;
+  await verifyResumedSession(rpc,id,incomplete);
+  assert.deepEqual(calls,['thread/resume']);
 });
 
-test('原生接口投影为 null 的档位，用同轮新落盘原值核验；不同值和缺失字段不能借旧合并值通过',async t=>{
+test('普通及中断恢复接纳宿主实际模型和强度，不重复恢复；供应商和权限不一致仍拒绝',async t=>{
+  const id=randomUUID(),file=path.join(temporary(t),'native-settings.jsonl'),base=snapshot(id),calls:string[]=[];
+  const original={...base,file,settings:{...base.settings,modelProvider:'provider',runtimeWorkspaceRoots:[settings.cwd]}};
+  const applied={...persisted,model_provider_id:'provider',runtime_workspace_roots:[settings.cwd]};
+  writeFileSync(file,row('session_meta',{id})+update(id,applied),'utf8');
+  let patch:Record<string,unknown>={};
+  const rpc={request:async(method:string)=>{
+    calls.push(method);
+    if(method==='thread/settings/update')appendFileSync(file,update(id,applied),'utf8');
+    return{thread:{id,path:file},...settings,model:'native-model',reasoningEffort:'low',serviceTier:'flex',modelProvider:'provider',runtimeWorkspaceRoots:[settings.cwd],activePermissionProfile:{id:'nxbridge_fixture'},...patch};
+  }} as unknown as RpcClient;
+  for(const restore of [()=>resumeSession(rpc,id,{profile:original,cwd:settings.cwd}),()=>verifyResumedSession(rpc,id,original)]){
+    calls.length=0;
+    const actual=await restore();
+    assert.equal(actual.resumed.model,'native-model');assert.equal(actual.resumed.reasoningEffort,'low');assert.equal(actual.resumed.serviceTier,'flex');
+    assert.equal(calls.filter(method=>method==='thread/resume').length,1);
+    assert.ok(calls.every(method=>method==='thread/resume'||method==='thread/settings/update'));
+    for(const changed of [{modelProvider:'foreign'},{approvalPolicy:'never'},{runtimeWorkspaceRoots:[]}]){
+      patch=changed;await assert.rejects(restore(),{code:'policy_verification_failed'});
+    }
+    patch={};
+  }
+});
+
+test('重启快照只更新模型镜像，协作指令及安全上下文变化仍使原许可失效',async()=>{
+  const profile=snapshot('profile-context'),collaborationMode={mode:'default',settings:{model:'before',reasoning_effort:'high',developer_instructions:'原指令'}};
+  const original={...profile,settings:{...profile.settings,collaborationMode}};
+  const current={...original,settings:{...original.settings,model:'after',reasoningEffort:'low',serviceTier:'flex',
+    collaborationMode:{...collaborationMode,settings:{...collaborationMode.settings,model:'after',reasoning_effort:'low'}}}};
+  const latest=await verifyRestartProfileCurrent(original,{exact:true,current});
+  assert.equal(latest.settings.model,'after');assert.equal(latest.settings.reasoningEffort,'low');assert.equal(latest.settings.serviceTier,'flex');
+  await verifyRestartProfileCurrent({...original,settings:{...original.settings,collaborationMode:{mode:'default'}}},
+    {exact:true,current:{...current,settings:{...current.settings,collaborationMode:{mode:'default',settings:{model:'after',reasoning_effort:'low'}}}}});
+  for(const changed of [{approvalPolicy:'never'},{modelProvider:'foreign'},{runtimeWorkspaceRoots:[]},
+    {collaborationMode:{...collaborationMode,settings:{...collaborationMode.settings,developer_instructions:'新指令'}}}])
+    await assert.rejects(verifyRestartProfileCurrent(original,{exact:true,current:{...current,settings:{...current.settings,...changed}}}),{code:'restart_profile_changed'});
+});
+
+test('原生档位为空、不一致或缺失时保持恢复，只记录权限落盘同时带来的档位信息',async t=>{
   for(const actualTier of ['opaque-tier-a','other-opaque',undefined]){
     const home=temporary(t),sessionId=randomUUID(),file=path.join(home,'tier.jsonl');
     writeFileSync(file,row('session_meta',{id:sessionId})+update(sessionId,{...persisted,service_tier:'opaque-tier-a'}),'utf8');
@@ -386,13 +437,9 @@ test('原生接口投影为 null 的档位，用同轮新落盘原值核验；�
       }
       return{thread:{id:sessionId,path:file},...settings,serviceTier:null,activePermissionProfile:{id:'nxbridge_fixture'}};
     }} as unknown as RpcClient;
-    if(actualTier==='opaque-tier-a'){
-      const result=await resumeSession(rpc,sessionId,{profile:original,cwd:home});
-      assert.equal(result.profile.settings.serviceTier,'opaque-tier-a');assert.ok(result.profile.appliedServiceTier!.offset>original.offset);
-    }else{
-      await assert.rejects(resumeSession(rpc,sessionId,{profile:original,cwd:home}),{code:'profile_verification_failed',pauseDetail:{code:actualTier===undefined?'service_tier_unverified':'service_tier_mismatch',saved:'opaque-tier-a',...(actualTier===undefined?{}:{live:actualTier})}});
-      if(actualTier===undefined)assert.equal((await readSessionProfile(file,sessionId)).settings.serviceTier,undefined,'完整设置不带档位时丢弃过时的合并值');
-    }
+    const result=await resumeSession(rpc,sessionId,{profile:original,cwd:home});
+    assert.equal(result.profile.settings.serviceTier,actualTier);assert.ok(result.profile.appliedServiceTier!.offset>original.offset);
+    assert.deepEqual(calls.map(call=>call.method),['thread/resume','thread/settings/update']);
     assert.equal(calls[0]?.params.serviceTier,'opaque-tier-a');
   }
 });
@@ -436,11 +483,12 @@ test('旧版实时快照被配置拒绝时只诊断原因，诊断成功也不�
   }
 });
 
-test('旧宿主未回报当前审批策略时无法安全生成档位证明，不提交空设置或改用默认策略',async t=>{
+test('档位查询不写设置，实时权限快照仍要求当前审批策略',async t=>{
   const home=temporary(t),sessionId=randomUUID(),file=path.join(home,'old-host.jsonl');
   writeFileSync(file,row('session_meta',{id:sessionId})+update(sessionId,{...persisted,service_tier:'opaque-tier-a'}),'utf8');
-  const rpc={request:async()=>assert.fail('缺少当前审批策略时不得发送任何设置写入')} as unknown as RpcClient;
-  await assert.rejects(readLiveServiceTier(rpc,sessionId,{thread:{id:sessionId,path:file},serviceTier:null}),{code:'profile_unverified'});
+  const saved=await readSessionProfile(file,sessionId);
+  assert.equal(persistedServiceTier(saved),'opaque-tier-a');
+  assert.equal(persistedServiceTier(saved,saved.offset),undefined,'不把修改之前的档位当作修改后的观察');
   const snapshotRpc={request:async(method:string)=>{assert.equal(method,'thread/resume');return{thread:{id:sessionId,path:file},serviceTier:null};}} as unknown as RpcClient;
   await assert.rejects(snapshotLiveSession(snapshotRpc,sessionId,file),{code:'profile_unavailable'});
 });

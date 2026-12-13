@@ -76,6 +76,7 @@ test('过期和暂停的原生唤醒静默停止，正常用户输入和新消�
   assert.deepEqual(await prompt(WAKE_NOTICE),{continue:false});assert.equal(f.store.peer(x.id).state,'ready');
   const message=f.store.accept(pair,f.c,'有效的新任务','new');
   f.store.setPaused(true,pair.id);assert.deepEqual(await prompt(WAKE_NOTICE),{continue:false});assert.equal(f.store.message(message.id).attempts,0);
+  assert.equal(f.store.events().filter(row=>row.type==='wake.discarded').length,2,'过期与暂停分别留下丢弃记录');
   f.store.setPaused(false,pair.id);const fresh=await prompt(WAKE_NOTICE) as any;assert.notEqual(fresh.continue,false);assert.match(fresh.hookSpecificOutput.additionalContext,/receive_messages/);
   assert.equal(f.store.peer(x.id).activityAt,x.activityAt,'系统唤醒不伪造用户工作');
   const ordinary=await prompt('用户自己的任务') as any;assert.notEqual(ordinary.continue,false);assert.ok(f.store.peer(x.id).activityAt);

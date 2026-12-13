@@ -11,6 +11,34 @@ import {BridgeError} from '../shared/errors.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 
+test('关闭成员时区分房间暂存和旧配对拒收新消息',()=>{
+  const members=[{member_id:'x',name:'Codex',address:'codex',host:'codex',state:'offline',enabled:false}] as const;
+  const room=projectStatus({members,room:{id:'r',paused:false}}).problems[0]!;
+  assert.match(room.zh,/消息先保留，重新开启后继续送达.*nxbridge on codex --member x/);
+  assert.match(room.en,/messages held until re-enabled/);
+  const pair=projectStatus({members}).problems[0]!;
+  assert.match(pair.zh,/不收新消息，关闭前收到的消息保留/);
+  assert.match(pair.en,/new messages refused/);
+});
+
+test('Gemini 模型未知仅在持续五分钟后显示信息，不要求用户处理',()=>{
+  const members=[{member_id:'g',name:'Gemini',address:'gemini',host:'agy',state:'ready',enabled:true,
+    partner_profile:{status:'unknown',at:100}}] as const;
+  assert.deepEqual(projectStatus({members},300099).status_bar,{});
+  const view=projectStatus({members},300100);
+  assert.match(view.status_bar.info!,/消息照常投递/);
+  assert.equal(view.status_bar.user,undefined);
+  assert.match(view.problems[0]!.en,/Delivery continues/);
+});
+
+test('旧版模型核验暂扣字段只作为信息，不投影成恢复故障或暂停消息',()=>{
+  const self={id:'self',host:'claude',name:'Claude',state:'ready'},partner={id:'legacy',member_id:'legacy',address:'codex',host:'codex',name:'Codex',owner:'nxbridge',state:'ready',enabled:true,
+    partner_profile:{status:'failed',delivery_held:true,at:1,requested:{model:'chosen'},effective:{model:'host-actual'},error:{message:'旧版模型差异'}}} as const;
+  assert.deepEqual(projectStatus({members:[partner]}).problems,[]);
+  const text=formatStatus({paired:true,self,partner,pending:0,questions:0});
+  assert.match(text,/消息继续按宿主实际设置投递/);assert.doesNotMatch(text,/新消息先不发|核对完之前|已持续/);
+});
+
 test('房间投影按实际等待和归属排序，跳过原生表单，保留可核验的恢复指令',()=>{
   const now=20_000,room={id:'room-key',paused:true};
   const members=[
@@ -24,7 +52,7 @@ test('房间投影按实际等待和归属排序，跳过原生表单，保留�
   const agy=(state:'offline'|'held'|'waiting_user',code?:string,nextAt?:number)=>({
     state,code,nextAt,memberId:'g1',membershipId:'g-membership',status_text:agyStatusText({state,code,nextAt,now,memberId:'g1'}),
   });
-  const view=projectStatus({room,selfId:'c1',members,agy:agy('offline','agy_login_required')},now);
+  const view=projectStatus({room,selfId:'c1',members,agy:agy('offline','agy_unavailable')},now);
   assert.match(view.status_bar.user??'',/等待原生审批.*另有/);
   assert.match(view.problems[0]!.en,/nxbridge open codex --member x1/);
   assert.match(view.problems[1]!.zh,/nxbridge room resume --room room-key/);

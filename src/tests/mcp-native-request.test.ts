@@ -8,11 +8,27 @@ import {BrokerSession} from '../ipc/ipc.js';
 import {RpcClient} from '../ipc/rpc.js';
 import {temporary} from './support/temporary.js';
 import {BridgeError} from '../shared/errors.js';
-import {resolveInlineQuestion} from '../integration/mcp/native-request.js';
+import {resolveInlineQuestion,resolveNativeRequest} from '../integration/mcp/native-request.js';
 
 const requestId='room-native-request',meta={threadId:'root',sessionId:'root'},message='后台成员请求权限';
 const schema={type:'object',properties:{option:{type:'string',enum:['allow','reject'],enumNames:['允许','拒绝']}},required:['option']};
 type FormHandler=(request:ElicitRequest)=>Promise<ElicitResult>|ElicitResult;
+
+test('MCP 使用整段表单租约，已返回的原生答案由协调器判定时效',async t=>{
+  const now=Date.now(),expires_at=now+300_000;
+  let clock=now;
+  t.mock.method(Date,'now',()=>clock);
+  const calls:string[]=[];
+  const result=await resolveNativeRequest({getClientCapabilities:()=>({elicitation:{form:{}}}),elicitInput:async(_form,options)=>{
+    assert.equal(options?.timeout,300_000);
+    clock=expires_at;
+    return{action:'accept',content:{option:'reject'}};
+  }},requestId,async<T>(method:string)=>{
+    calls.push(method);
+    return (method==='native-user.claim'?{lease:'lease',expires_at,message,requested_schema:schema}:{applied:true}) as T;
+  },{});
+  assert.deepEqual(calls,['native-user.claim','native-user.answer']);assert.deepEqual(result,{applied:true});
+});
 
 for(const reason of ['form_shape_unsupported','window_form_unavailable'] as const)test('内联表单不可显示时向原租约记录准确原因：'+reason,async()=>{
   const calls:{method:string;params:Record<string,unknown>}[]=[],invalid=reason==='form_shape_unsupported';

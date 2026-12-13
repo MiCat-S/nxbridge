@@ -171,8 +171,9 @@ async function serveOwnedBroker(home:string,writer:BrokerOwner,origin:ServiceOri
       holder?.close();
       const actor=options.reason+(options.requester?' (requester pid '+options.requester.pid+', '+options.requester.command+')':'');
       const {startupToken:_token,...recordedOptions}=options;store!.event('shutdown.requested',recordedOptions);
-      stopping=broker.stop(options.releaseOwned,options.reason==='uninstall'?null:{reason:options.reason==='external_release'?'external_release':'broker_shutdown',actor});
-      try{return{stopping:true,notes:await stopping};}
+      const nativeRetirementNotes:import('../storage/process-retirements.js').NativeRetirementNote[]|undefined=options.reason==='uninstall'?[]:undefined;
+      stopping=broker.stop(options.releaseOwned,options.reason==='uninstall'?null:{reason:options.reason==='external_release'?'external_release':'broker_shutdown',actor},nativeRetirementNotes);
+      try{return{stopping:true,notes:await stopping,...(nativeRetirementNotes?.length?{nativeRetirementNotes}:{})};}
       finally{setTimeout(()=>void close().catch(reportClose),20);}
     }
     const result=await broker.dispatch(method,params,{connected:()=>!socket.destroyed&&socket.writable});
@@ -199,7 +200,7 @@ async function serveOwnedBroker(home:string,writer:BrokerOwner,origin:ServiceOri
     if(closing)return displaced;
     const windowsIndependent=process.platform!=='win32'||ownedProcesses(home).records.some(value=>value.role==='broker'&&value.windowsIndependent&&value.identity.pid===process.pid&&value.identity.startedAt===ownership!.identity.startedAt);
     const resources=new ResourceHealth(resourceSampler(home));
-    broker=new Broker(store,config,createHostAdapters({config,home,startupBroker:{pid:ownership.identity.pid,startedAt:ownership.identity.startedAt}}),home,origin,{entry:runtime.record.entry,generation:runtime.record.generation,buildId:runtime.record.buildId,windowsIndependent},resources,configurationReload,()=>holder?.inProgress===true);
+    broker=new Broker(store,config,createHostAdapters({config,home,startupBroker:{pid:ownership.identity.pid,startedAt:ownership.identity.startedAt,generationFormat:ownership.identity.generationFormat}}),home,origin,{entry:runtime.record.entry,generation:runtime.record.generation,buildId:runtime.record.buildId,windowsIndependent},resources,configurationReload,()=>holder?.inProgress===true);
     broker.installRoomSupport(MEMBER_RULES);
     holder=new CustodyHolder(home,ownership.identity,options=>{
       if(closing||stopping)throw new BridgeError('stopping','协调器正在关闭。');

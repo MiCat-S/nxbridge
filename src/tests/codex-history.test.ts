@@ -4,9 +4,52 @@ import path from 'node:path';
 import fs, { writeFileSync,appendFileSync } from 'node:fs';
 import promises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
+import { zstdCompressSync } from 'node:zlib';
 import { catchUpCodexHistory, readCodexHistory } from '../hosts/codex/codex-history.js';
 import { readCodexTurnEvidence } from '../hosts/codex/codex-turn-evidence.js';
 import { temporary } from './support/temporary.js';
+
+test('压缩历史按首条身份和唯一有序调用核验回执，不同时间范围共用同一物理快照',async t=>{
+  const id='receipt',file=path.join(temporary(t),'rollout-time-'+id+'.jsonl'),zst=file+'.zst',since=Date.parse('2026-11-26T12:00:00Z');
+  const line=(payload:object,type='response_item',time=since)=>JSON.stringify({timestamp:new Date(time).toISOString(),type,payload})+'\n';
+  const token={id:'batch',anchor:'message'},call=(call_id:string)=>line({type:'function_call',call_id,name:'receive_messages',namespace:'claude'});
+  const output=(call_id:string)=>line({type:'function_call_output',call_id,output:{room_receipt:token,messages:[{message_id:call_id}]}});
+  const header=' \r\n'+line({id},'session_meta');
+  const history=header+call('old')+output('old')+line({type:'task_started',turn_id:'current'},'event_msg',since-1)
+    +call('message')+output('message')+call('duplicate')+output('duplicate')+call('duplicate')+output('out-of-order')+call('out-of-order');
+  writeFileSync(zst,zstdCompressSync(Buffer.from(history)));
+  const tail=await readCodexHistory(file,id,{tail:true});
+  assert.equal(tail.cursor,undefined);assert.equal(tail.complete,false);assert.deepEqual(tail.receipts,[]);
+  const [recent,full]=await Promise.all([catchUpCodexHistory(file,id,since),readCodexHistory(zst,id,{checkpoint:true})]);
+  assert.deepEqual(recent.receipts,[{messageId:'message',callId:'message',itemId:'message',turnId:'current',roomReceipt:token}]);
+  assert.deepEqual(full.receipts.map(value=>value.messageId),['old','message']);assert.equal(full.complete,true);
+  assert.equal(full.cursor,undefined);assert.equal(full.checkpoint,undefined);assert.ok(recent.bytesRead);
+  const earlier=await readCodexHistory(file,id,{since:since-1});
+  assert.equal(earlier.bytesRead,0);assert.deepEqual(earlier.receipts,full.receipts);
+  assert.equal((await readCodexHistory(file,'other')).status,'unsupported');
+  writeFileSync(file,header+call('live')+output('live'),'utf8');
+  const live=await readCodexHistory(zst,id);
+  assert.deepEqual(live.receipts.map(value=>value.messageId),['live']);assert.ok(live.cursor);
+  fs.unlinkSync(file);
+  assert.equal((await readCodexHistory(file,id,{cursor:live.cursor})).status,'unavailable');
+  writeFileSync(zst,zstdCompressSync(Buffer.from(header+output('live'))));
+  assert.deepEqual((await readCodexHistory(file,id)).receipts,[],'不能把旧版本中的调用与新历史的输出配对');
+});
+
+test('压缩流截断、损坏行及未完成尾行均不能证明回执缺席',async t=>{
+  const id='damaged',file=path.join(temporary(t),'rollout-time-'+id+'.jsonl.zst');
+  const line=(payload:object,type='response_item')=>JSON.stringify({type,payload})+'\n';
+  const head=line({id},'session_meta')+line({type:'function_call',call_id:'call',name:'receive_messages',namespace:'claude'});
+  const end=line({type:'function_call_output',call_id:'call',output:{messages:[{message_id:'msg'}]}});
+  for(const text of [head+'{\n'+end,head+end.trimEnd()]){
+    writeFileSync(file,zstdCompressSync(Buffer.from(text)));
+    const result=await catchUpCodexHistory(file,id,0);
+    assert.equal(result.complete,false);assert.deepEqual(result.receipts,[]);assert.equal(result.cursor,undefined);
+  }
+  writeFileSync(file,zstdCompressSync(Buffer.from(head+end)).subarray(0,-1));
+  const broken=await readCodexHistory(file,id);
+  assert.equal(broken.status,'unavailable');assert.notEqual(broken.complete,true);assert.deepEqual(broken.receipts,[]);
+});
 
 test('真实轮换即使大小、时间和取整文件编号相同，也不能沿用旧回执、轮次和检查点',async t=>{
   const dir=temporary(t),file=path.join(dir,'current.jsonl'),next=path.join(dir,'next.jsonl'),sessionId='rotated',time=new Date('2026-11-26T00:00:00Z');
@@ -234,6 +277,9 @@ test('持久回执接受 Claude 工具的原生命名空间并拒绝不符的显
   const dir=temporary(t),id='tool-namespaces',meta={type:'session_meta',payload:{id}},callId='call';
   const cases=[
     ['receive_messages','mcp__claude','mcp__claude__receive_messages',undefined,true],
+    ['receive_messages','nxbridge','mcp__nxbridge__receive_messages',undefined,true],
+    ['mcp__nxbridge__read_messages',undefined,'read_messages','mcp__nxbridge',true],
+    ['mcp__nxbridge__read_messages','other',undefined,undefined,false],
     ['mcp__claude__read_messages',undefined,'read_messages','mcp__claude',true],
     ['receive_messages','claude',undefined,'mcp__claude',true],
     ['receive_messages','other',undefined,undefined,false],

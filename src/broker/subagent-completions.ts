@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import type { Store } from '../storage/store.js';
 import type { Peer } from '../types.js';
 import { captureCodexSubagentReadFloor, readCodexSubagentContinuation, type CodexSubagentReadFloor } from '../hosts/codex/codex-subagent-read.js';
-import { CODEX_WAKE_RETRY_MS, codexWakeScope } from '../hosts/codex/codex-wake.js';
+import { CODEX_WAKE_RETRY_MS, codexWakeScope, type WakeBudget } from '../hosts/codex/codex-wake.js';
 import { HEALTH_UNVERIFIED_MS } from './health/notice-policy.js';
 
 interface Completion {key:string;agentId:string;childTurnId:string;agentPath?:string;floor?:CodexSubagentReadFloor;notified?:boolean;offered?:boolean}
 interface Wake {id:string;channel:string;state:'submitting'|'submitted'|'queued'|'unknown';at:number;own:boolean;keys:string[];batchId?:string;turnId?:string}
-interface Ledger {scope:string;seen:string[];pending:Completion[];batchId?:string;wake?:Wake}
+interface Ledger {scope:string;seen:string[];pending:Completion[];batchId?:string;exhaustedBatchId?:string;retry?:WakeBudget;wake?:Wake}
 const key=(peerId:string)=>'subagentCompletions:'+peerId;
 const seenKey=(peerId:string,scope:string,identity:string)=>'subagentCompletionSeen:'+peerId+':'+JSON.stringify([scope,identity]);
 export const SUBAGENT_PROGRESS_STALE_MS=15*60_000;
@@ -172,7 +172,12 @@ export class SubagentCompletions {
     return{state:Date.now()-this.startedAt<HEALTH_UNVERIFIED_MS?'checking':'unknown'};
   }
   running(peer:Peer):boolean{return this.observation(peer).state==='running';}
-  pending(peer:Peer):boolean{const value=this.get(peer);return !!value&&!!this.wakeCandidates(peer,value).length;}
+
+  private wakeable(peer:Peer):Ledger|undefined{
+    const value=this.get(peer);
+    if(value&&!this.evidenceChecking(peer,value.scope)&&this.wakeCandidates(peer,value).length)return value;
+  }
+  pending(peer:Peer):boolean{return !!this.wakeable(peer);}
   available(peer:Peer):boolean{return !!this.get(peer)?.pending.some(completion=>!completion.offered);}
   hasOwnWake(peer:Peer):boolean{return this.get(peer)?.wake?.own===true;}
   wakeMatches(peer:Peer,id:string):boolean{return this.get(peer)?.wake?.id===id;}
@@ -181,19 +186,45 @@ export class SubagentCompletions {
 
     return{pending:value?this.wakeCandidates(peer,value).map(completion=>completion.childTurnId):[],wakePending:this.holdsWakeLease(value?.wake)};
   }
-  batch(peer:Peer):string|undefined{const value=this.get(peer);return value&&this.wakeCandidates(peer,value).length?value.batchId:undefined;}
-  blocked(peer:Peer):boolean{
-    const scope=this.scope(peer);
-    return !!scope&&(this.wakeHookPending(peer,scope)||this.evidenceChecking(peer,scope)||this.holdsWakeLease(this.get(peer,scope)?.wake));
+  batch(peer:Peer):string|undefined{return this.wakeable(peer)?.batchId;}
+  pairBatch(peer:Peer):string|WakeBudget|undefined{
+    const value=this.wakeable(peer);
+    if(!value?.batchId||value.batchId===value.exhaustedBatchId)return;
+    return value.retry?.anchor===value.batchId?value.retry:value.batchId;
   }
-  status(peer:Peer):{unconfirmed:number;needsWake:number;awaitingContext:number;batchId?:string;wake?:{channel:string;state:Wake['state'];at:number}}|undefined{
+
+  refreshPairWake(peer:Peer,retry:(WakeBudget&{error?:string})|undefined){
     const value=this.get(peer);if(!value?.pending.length)return;
+    if(retry?.scope===value.scope&&retry.anchor===value.batchId&&value.exhaustedBatchId!==value.batchId){
+      if(retry.exhausted){
+        value.exhaustedBatchId=value.batchId;delete value.retry;
+        this.store.setSetting(key(peer.id),value);
+      }else if(retry.error&&(value.retry?.anchor!==retry.anchor||value.retry.attempts!==retry.attempts)){
+
+        const {scope,anchor,attempts,at}=retry;
+        value.retry={scope,anchor,attempts,at};
+        this.store.setSetting(key(peer.id),value);
+      }
+    }
+    return{...this.describe(peer,value),exhausted:!!value.batchId&&value.exhaustedBatchId===value.batchId};
+  }
+
+  blocked(peer:Peer,source:'children'|'delivery'='children'):boolean{
+    const scope=this.scope(peer);
+    return !!scope&&(this.wakeHookPending(peer,scope)||source==='children'&&this.evidenceChecking(peer,scope)||this.holdsWakeLease(this.get(peer,scope)?.wake));
+  }
+  status(peer:Peer){
+    const value=this.get(peer);if(!value?.pending.length)return;
+    return this.describe(peer,value);
+  }
+  private describe(peer:Peer,value:Ledger):{unconfirmed:number;needsWake:number;awaitingContext:number;batchId?:string;wake?:{channel:string;state:Wake['state'];at:number}}{
     return{unconfirmed:value.pending.length,needsWake:this.wakeCandidates(peer,value).length,awaitingContext:value.pending.filter(completion=>!completion.offered).length,
       batchId:value.batchId??value.wake?.batchId,...(value.wake?.own?{wake:{channel:value.wake.channel,state:value.wake.state,at:value.wake.at}}:{})};
   }
 
   reserve(peer:Peer,channel:string):string|undefined{
-    const scope=this.scope(peer);if(!scope||this.wakeHookPending(peer,scope)||this.evidenceChecking(peer,scope))return;
+    const scope=this.scope(peer);if(!scope||this.wakeHookPending(peer,scope))return;
+    if((channel==='native'||channel==='queue')&&this.evidenceChecking(peer,scope))return;
     const {value,previous}=this.draft(peer.id,scope);
     if(this.holdsWakeLease(value.wake))return;
     const pending=this.wakeCandidates(peer,value),own=!!pending.length,specific=['native','queue','embedded_queue'].includes(channel);

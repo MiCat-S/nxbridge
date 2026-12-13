@@ -12,7 +12,8 @@ import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { Store } from '../storage/store.js';
 import { beginNativeLaunch, bindNativeLaunch, captureNativeProcess, failNativeLaunch, forgetNativeOwnership, nativeLaunchHandle, nativeOwnership, nativeSupervisorIdentity, saveNativeOwnership, verifyNativeSupervisorIdentity } from '../process/owned-native.js';
 import { hostControlFailure } from '../hosts/host-control.js';
-import {processIdentity} from '../process/process.js';
+import {generationFormat,processIdentity} from '../process/process.js';
+import {differentGeneration} from './support/process-generation.js';
 import {randomUUID} from 'node:crypto';
 import {atomicJson} from '../shared/files.js';
 
@@ -35,6 +36,19 @@ test('只将原生管理器登记缺失或有效旧代次消失视为没有管�
   assert.deepEqual(await verifyNativeSupervisorIdentity(home),identity);
   atomicJson(filename,{pid:identity.pid,procStart:process.platform==='darwin'?'Mon Jan  1 00:00:00 2024':'1'});
   assert.equal(await verifyNativeSupervisorIdentity(home),undefined);
+});
+
+test('退役核验只使用原截止点，迟到的原生管理器代次保持待核验',async t=>{
+  const home=temporary(t),identity=await processIdentity(process.pid);
+  atomicJson(path.join(home,'daemon.status.json'),{supervisorPid:identity.pid,supervisorProcStart:identity.procStartFt??identity.procStart});
+  let now=1000,seen:{pid:number;deadline?:number}|undefined;
+  t.mock.method(performance,'now',()=>now);
+  const deadline=1300;
+  await assert.rejects(verifyNativeSupervisorIdentity(home,1250,deadline,async(pid:number,options?:{deadline?:number})=>{
+    seen={pid,deadline:options?.deadline};
+    now=deadline+1;return identity;
+  }),{code:'claude_session_unverified'});
+  assert.deepEqual(seen,{pid:identity.pid,deadline});
 });
 
 test('后台意图登记后权限关闭或提交守卫拒绝均立即结算，不留下每分钟重试的无身份意图',async t=>{
@@ -77,7 +91,7 @@ test('空闲停止保留未核实的原生预约，确认终态与代次退出�
   });
   await assert.rejects(adapter.release(peer,guard),{code:'claude_native_retirement_waiting'});
   assert.equal(nativeOwnership(home,peer.id)?.native?.startedAt,native.startedAt);
-  const dead={...proof,native:{...native,startedAt:'已退出的进程代次'}};
+  const dead={...proof,native:{...native,startedAt:differentGeneration(native.startedAt),generationFormat}};
   saveNativeOwnership(dead);rotate=true;
   await assert.rejects(adapter.release(peer,guard),{code:'claude_native_retirement_waiting'});
   assert.equal(nativeOwnership(home,peer.id)?.native?.startedAt,native.startedAt);

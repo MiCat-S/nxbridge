@@ -1,5 +1,5 @@
 import {embeddedSource} from "../shared/embedded-source.js";
-import { assertSqliteTransaction, requireSqliteTransaction, rollbackSqlite, statement } from './sql-statements.js';
+import { assertSqliteTransaction, observedRows, requireSqliteTransaction, rollbackSqlite, statement, withSqliteObservation } from './sql-statements.js';
 import {messageFactColumns as factColumns,expectedReplyRows,deliveryIssueRows} from '../broker/delivery/delivery-facts.js';
 import {RoomFormationPlans} from './room-formation-plans.js';
 import type { DatabaseSync } from 'node:sqlite';
@@ -21,7 +21,7 @@ import type { PartnerQuestion } from '../integration/mcp/questions.js';
 import { runtimeProfile } from '../broker/profiles/runtime-profile.js';
 import {emptyDeliveryCounts,type DeliveryCounts} from '../broker/health/contracts.js';
 import { initializeSchema, RECONCILABLE_MESSAGE_STATES } from './schema.js';
-import {initializeRoomSchema,ledgerVersion,pairRoomMessageColumns,repairRoomSchema} from './schema-rooms.js';
+import {endpointMayBeActive,initializeRoomSchema,ledgerVersion,pairRoomMessageColumns,repairRoomSchema} from './schema-rooms.js';
 import {ROOM_SCHEMA_VERSION} from '../shared/room-schema-version.js';
 import {canTransitionDelivery,RoomLedger,type OutstandingDeliveryFact} from './rooms.js';
 import {MediaLedger} from './media.js';
@@ -85,7 +85,11 @@ export class Store {
 
   static openBroker(filename:string):Store{
     const db=openDatabase(filename);
-    try{initializeRoomSchema(db);return new Store(db);}
+    try{
+
+      db.exec('PRAGMA cache_size=-8192');
+      initializeRoomSchema(db);return new Store(db);
+    }
     catch(error){if(db.isOpen)db.close();throw error;}
   }
   static openMaintenance(filename:string):Store{return new Store(openDatabase(filename),false);}
@@ -181,6 +185,8 @@ export class Store {
     return peer?{enabled:true,...peer}:undefined;
   }
   private readQuestions(rows:Row[]):PartnerQuestion[]{return rows.flatMap(row=>{const q=this.decode<PartnerQuestion>('question',String(row.id),String(row.data));return q?[q]:[];});}
+
+  withObservation<T>(fn:()=>T):T{return withSqliteObservation(this.db,fn);}
   transaction<T>(fn: () => T): T {
     const nested=this.committedEffects!==undefined;
     if(nested)assertSqliteTransaction(this.db);
@@ -189,7 +195,7 @@ export class Store {
     if(!nested)requireSqliteTransaction(this.db,true);
     const effects=this.committedEffects??=([]),start=effects.length;
     let value:T;
-    try { value=fn();assertSqliteTransaction(this.db);this.db.exec(savepoint?'RELEASE '+savepoint:'COMMIT'); }
+    try { value=this.withObservation(fn);assertSqliteTransaction(this.db);this.db.exec(savepoint?'RELEASE '+savepoint:'COMMIT'); }
     catch(error) { effects.length=start;rollbackSqlite(this.db,savepoint);throw error; }
     finally{if(!nested){this.committedEffects=undefined;requireSqliteTransaction(this.db,false);}}
     if(!nested)for(const effect of effects)this.runCommittedEffect(effect.stage,effect.run);
@@ -265,7 +271,12 @@ export class Store {
     if(matches(this.message(messageId).evidence))return true;
     return statement(this.db,"SELECT json_extract(data,'$.evidence') AS evidence FROM events WHERE type='message.state' AND CASE WHEN json_valid(data) THEN json_extract(data,'$.messageId')=? AND json_extract(data,'$.state')='contextObserved' END").all(messageId).some(row=>matches(row.evidence));
   }
-  rawSetting(key:string):string|undefined{return statement(this.db,'SELECT value FROM settings WHERE key=?').get(key)?.value as string|undefined;}
+  rawSetting(key:string):string|undefined{
+    const read=()=>statement(this.db,'SELECT value FROM settings WHERE key=?').get(key);
+
+    const external=!this.committedEffects&&/^(?:turnHealthDelivery|healthNoticeAdmission|pairChange|pairLoss|managedRecovery):/.test(key);
+    return (external?read():observedRows(this.db,'setting:'+key,read))?.value as string|undefined;
+  }
   preserveSetting(key:string,diagnosticKey:string):void{statement(this.db,'INSERT INTO settings(key,value,updated_at) SELECT ?,value,? FROM settings WHERE key=?').run(diagnosticKey,Date.now(),key);}
   unresolvedRestartRequests():{requestId:string;peerId?:string;sessionId?:string;expectedRuntime?:unknown}[]{
     return statement(this.db,"SELECT seq,data FROM events WHERE type='codex.restart.requested' AND CASE WHEN json_valid(data) THEN json_extract(data,'$.hooksRefresh')=1 END").all().flatMap(row=>{
@@ -322,7 +333,10 @@ export class Store {
   }
   checkpoint():void{this.db.exec(                          embeddedSource("sql", `PRAGMA wal_checkpoint(PASSIVE)`));}
   peers(): Peer[] { return statement(this.db,'SELECT * FROM peers ORDER BY rowid').all().flatMap(row=>{const peer=this.readPeer(row);return peer?[peer]:[];}); }
-  getPeer(id:string):Peer|undefined{const row=statement(this.db,'SELECT * FROM peers WHERE id=?').get(id);return row?this.readPeer(row):undefined;}
+  getPeer(id:string):Peer|undefined{
+    const row=observedRows(this.db,'peer:'+id,()=>statement(this.db,'SELECT id,data FROM peers WHERE id=?').get(id));
+    return row?this.readPeer(row):undefined;
+  }
   hasPeer(id:string):boolean{return !!statement(this.db,'SELECT 1 FROM peers WHERE id=?').get(id);}
   peer(id: string): Peer { const peer=this.getPeer(id);if(!peer)throw new BridgeError('peer_missing','会话不存在。');return peer; }
   peersForSession(host:Host,sessionId:string):Peer[]{
@@ -386,13 +400,13 @@ export class Store {
     }
     if(binding?.active&&input.boundaryStartedAt!==undefined&&!this.bindings.acceptsBoundary(binding,input.sessionId,input.boundaryStartedAt,input.contextStart))throw new BridgeError('stale_context','原生回调开始后对话已经切换，未更新新上下文。');
     let previous=adoptId?this.peer(adoptId):binding?.active?this.peer(binding.peerId):undefined;
-    let pendingMcpForm:boolean|undefined;
+    let pendingCapabilities:Pick<Endpoint,'mcpForm'|'roomCapability'|'mcpNamespace'>|undefined;
     const pending=window?this.setting<{peerId:string;proposedSessionId?:string}>('pendingCodex:'+windowKey(window)):undefined;
     if(pending&&input.host==='codex'){
       const candidate=this.peer(pending.peerId);
       const pendingEndpoint=this.endpoints(candidate.id).find(e=>e.active&&e.pendingContext&&e.pid===window!.pid&&e.procStart===window!.procStart);
       if(pendingEndpoint){
-        pendingMcpForm=pendingEndpoint.mcpForm;
+        pendingCapabilities=pendingEndpoint;
         if(pending.proposedSessionId&&pending.proposedSessionId!==input.sessionId){
           const pair=this.pairFor(candidate.id);if(pair){for(const m of this.pending(candidate.id))this.transition(m.id,'held','启动参数中的对话与原生实际对话不同，原配对已解除，消息保留待人工选择。');this.unpair(pair.id,{reason:'identity_mismatch',actor:'native registration'});}
         }
@@ -503,12 +517,17 @@ export class Store {
     else if(sameRuntimeContext)endpoint.modelObservation=oldEndpoint.modelObservation;
     if(sameRuntimeContext&&!endpoint.managedSessionId)endpoint.managedSessionId=oldEndpoint.managedSessionId;
     if(sameModContext){
+      endpoint.mcpNamespace??=oldEndpoint?.mcpNamespace;
       endpoint.mcpForm=input.endpoint.mcpForm??oldEndpoint?.mcpForm;
       endpoint.processKind=input.endpoint.processKind??oldEndpoint?.processKind;
       endpoint.roomCapability=input.endpoint.roomCapability??oldEndpoint?.roomCapability;
       endpoint.imageReceiver=input.endpoint.imageReceiver??oldEndpoint?.imageReceiver;
     }
-    if(input.endpoint.mcpForm===undefined&&pendingMcpForm!==undefined)endpoint.mcpForm=pendingMcpForm;
+    if(pendingCapabilities){
+      endpoint.mcpNamespace??=pendingCapabilities.mcpNamespace;
+      endpoint.mcpForm??=pendingCapabilities.mcpForm;
+      endpoint.roomCapability??=pendingCapabilities.roomCapability;
+    }
 
 
     if(endpoint.daemon&&sameNative&&oldEndpoint?.bindingEpoch===current?.epoch)endpoint.daemon={...oldEndpoint.daemon,...endpoint.daemon};
@@ -572,9 +591,21 @@ export class Store {
     this.saveEndpoint({...endpoint,modelObservation:{sessionId:peer.sessionId,model:model||null,observedAt:observedAt??Date.now()}});
     return true;
   }
-  endpoints(peerId?: string): Endpoint[] { return (peerId?statement(this.db,'SELECT * FROM endpoints WHERE peer_id=?').all(peerId):statement(this.db,'SELECT * FROM endpoints').all()).flatMap(row=>{const endpoint=this.decode<Endpoint>('endpoint',row.peer_id+':'+row.epoch,String(row.data));return endpoint?[endpoint]:[];}); }
+  private readEndpoints(rows:Row[]):Endpoint[]{return rows.flatMap(row=>{
+    const endpoint=this.decode<Endpoint>('endpoint',row.peer_id+':'+row.epoch,String(row.data));return endpoint?[endpoint]:[];
+  });}
+  endpoints(peerId?: string): Endpoint[] {
+    return this.readEndpoints(peerId?statement(this.db,'SELECT * FROM endpoints WHERE peer_id=?').all(peerId):statement(this.db,'SELECT * FROM endpoints').all());
+  }
+  activeEndpoints(peerId?:string):Endpoint[]{
+    const sql='SELECT * FROM endpoints WHERE '+endpointMayBeActive;
+
+    const rows=observedRows(this.db,peerId?'activeEndpoints:'+peerId:'activeEndpoints',()=>peerId?
+      statement(this.db,sql+' AND peer_id=? ORDER BY epoch').all(peerId):statement(this.db,sql+' ORDER BY +rowid').all());
+    return this.readEndpoints(rows).filter(endpoint=>endpoint.active);
+  }
   endpoint(peerId: string): Endpoint | undefined {
-    const active=this.endpoints(peerId).filter(e=>e.active);
+    const active=this.activeEndpoints(peerId);
     if(this.bindings.current(peerId)&&this.peer(peerId).owner==='user'){
       const foreground=active.filter(e=>e.mode!=='app-server');
       if(foreground.length>1)throw new BridgeError('ambiguous_endpoint','同一窗口有多个存活端点，请重新加载插件。');
@@ -586,7 +617,7 @@ export class Store {
     if(candidates.length>1)throw new BridgeError('ambiguous_endpoint','同一会话有多个存活端点，请先明确选择。');
     return candidates[0];
   }
-  deactivate(peerId: string, epoch?: string): void { for(const ep of this.endpoints(peerId))if(!epoch||ep.epoch===epoch)this.saveEndpoint({...ep,active:false}); }
+  deactivate(peerId: string, epoch?: string): void { for(const ep of this.activeEndpoints(peerId))if(!epoch||ep.epoch===epoch)this.saveEndpoint({...ep,active:false}); }
   placeholder(host: Host, cwd: string, name=legacyManagedPeerName(host)): Peer { return this.savePeer({id:randomUUID(),host,sessionId:null,cwd,name,kind:'root',parentId:null,owner:'nxbridge',state:'starting',permission:'unknown',updatedAt:Date.now()}); }
   adopt(id: string, input: RegisterInput, provisionalId?:string,options:{continuation?:true}={}): Peer {
     return this.transaction(()=>{
@@ -1008,7 +1039,15 @@ export class Store {
   pending(peerId?: string): Message[] {return statement(this.db,'SELECT '+joinedMessageFields+this.pendingPairSource+(peerId?' AND m.recipient=?':'')+' ORDER BY m.rowid').all(...(peerId?[peerId]:[])).map(messageFrom);}
   pendingFacts(peerId?:string):PendingMessageFacts[]{return statement(this.db,'SELECT m.id,m.pair_id,m.recipient,m.attempts'+this.pendingPairSource+(peerId?' AND m.recipient=?':'')+' ORDER BY m.rowid').all(...(peerId?[peerId]:[])).map(row=>({id:row.id as string,pairId:row.pair_id as string,to:row.recipient as string,attempts:row.attempts as number}));}
   pendingRecipients():string[]{return statement(this.db,'SELECT DISTINCT m.recipient'+this.pendingPairSource).all().map(row=>row.recipient as string);}
-  firstPendingId(peerId:string):string|undefined{return statement(this.db,'SELECT m.id'+this.pendingPairSource+' AND m.recipient=? ORDER BY m.rowid LIMIT 1').get(peerId)?.id as string|undefined;}
+  firstPendingId(peerId:string,after=0):string|undefined{return statement(this.db,'SELECT m.id'+this.pendingPairSource+' AND m.recipient=? AND m.rowid>? ORDER BY m.rowid LIMIT 1').get(peerId,after)?.id as string|undefined;}
+  hasPendingInRange(peerId:string,after:number,through:number):boolean{
+    return !!statement(this.db,'SELECT 1'+this.pendingPairSource+' AND m.recipient=? AND m.rowid>? AND m.rowid<=? LIMIT 1').get(peerId,after,through);
+  }
+  lastPendingOrder(peerId:string,at?:number):number{
+    const sql='SELECT max(m.rowid) AS last'+this.pendingPairSource+' AND m.recipient=?';
+    const row=at===undefined?statement(this.db,sql).get(peerId):statement(this.db,sql+' AND m.created_at<=?').get(peerId,at);
+    return Number(row?.last??0);
+  }
 
   pendingMessage(facts:PendingMessageFacts):Message|undefined{const row=statement(this.db,'SELECT '+joinedMessageFields+this.pendingPairSource+' AND m.id=? AND m.pair_id=? AND m.recipient=? AND m.attempts=?').get(facts.id,facts.pairId,facts.to,facts.attempts);return row?messageFrom(row):undefined;}
   inboundApprovals():{message:Message;approval:NativeApproval}[]{

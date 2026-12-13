@@ -5,7 +5,7 @@ import { evidenceUnverifiedReason, type AuthorityLoss, type SuspendReason } from
 import type { LaunchProfileAffinity } from '../../hosts/launch-profiles.js';
 
 export type CodexRecycleTrigger = 'native_thread_wedged' | 'cold_exhausted' | 'loaded_unleased' | 'loaded_unleased_expired';
-export interface CodexRecycleGeneration { runtimeId:string; endpoint:string; pid:number; procStart:string; bootId?:string }
+export interface CodexRecycleGeneration { runtimeId:string; endpoint:string; pid:number; procStart:string;generationFormat?:import('../../process/process.js').GenerationFormat; bootId?:string }
 export type CodexRecycleProcess=Pick<CodexRecycleGeneration,'pid'|'procStart'>;
 export interface CodexRecycleProfileRef { sourceId:string; sessionId:string; file:string; settingsKey:string; lineage?:'native_catalog'|'saved_rollout';
   launch?:LaunchProfileAffinity&{executable:string;version:string;configHome:string;method:string;commandKey?:string};
@@ -19,7 +19,7 @@ export interface CodexRecycleWork {
   lastProgressAt?:number;
   roles:string[];
   unresolved:string[];
-  unattested?:{pid:number;procStart:string;role:string;parentPid?:number;image?:string}[];
+  unattested?:{pid:number;procStart:string;generationFormat?:import('../../process/process.js').GenerationFormat;role:string;parentPid?:number;image?:string}[];
 }
 export type CodexRecycleEvidence =
   | { kind:'available'; old:CodexRecycleGeneration; profile:CodexRecycleProfileRef; work:CodexRecycleWork }

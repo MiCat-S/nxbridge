@@ -22,6 +22,70 @@ test('专用宿主一批只唤醒一次；忽略取件后有限重试，重启�
   await f.broker.pump();assert.ok(JSON.stringify(f.broker.status()).includes('pickup_exhausted'));
 });
 
+test('部分取件保留整批退避，末条被原生回执结清后新来信立即获得自己的预约',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {store,broker,c,x,codex}=fixture(t),pair=store.pair(c.id,x.id);
+  store.saveEndpoint({...store.endpoint(x.id)!,address:'ws://remote-test'});
+  const first=store.accept(pair,c,'第一条','first'),last=store.accept(pair,c,'第二条','last');
+  await broker.pump();
+  store.transition(first.id,'contextObserved');
+  const next=store.accept(pair,c,'新来信','new');
+  await broker.pump();assert.equal(codex.woken.length,1);
+  store.transition(last.id,'contextObserved');
+  await broker.pump();assert.equal(codex.woken.length,2);
+  const wake=new CodexWakeSignals(store).status(x.id)!;
+  assert.equal(wake.anchor,next.id);assert.equal(wake.attempts,1);
+});
+
+test('旧未读保留时只有新到的配对正文能重开取件，部分取走不补次数',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {store,broker,c,x,codex}=fixture(t),pair=store.pair(c.id,x.id);
+  store.saveEndpoint({...store.endpoint(x.id)!,address:'ws://remote-test'});
+  const send=(id:string)=>store.accept(pair,c,id,id);
+  const old=send('old');send('same-batch');
+  await broker.pump();
+  send('during-backoff');await broker.pump();assert.equal(codex.woken.length,1);
+  const tick=async()=>{t.mock.timers.tick(CODEX_WAKE_RETRY_MS);await broker.pump();};
+  await tick();await tick();await tick();
+  assert.equal(codex.woken.length,3);
+  const next=send('next'),last=send('last');
+  const restored=new CodexWakeSignals(store),scope=restored.status(x.id)!.scope;
+  assert.equal(restored.pairPickup(x.id,scope)?.anchor,next.id);
+  await broker.pump();await broker.pump();
+  assert.equal(codex.woken.length,4);
+  store.transition(next.id,'contextObserved');
+  await tick();await tick();await tick();
+  assert.equal(codex.woken.length,6);
+  store.transition(last.id,'contextObserved');await tick();
+  assert.equal(codex.woken.length,6,'不能退回更早的未读消息再次唤醒');
+  assert.equal(store.message(old.id).state,'accepted');
+  assert.equal(store.message(old.id).attempts,0);
+  send('later');await broker.pump();assert.equal(codex.woken.length,7);
+});
+
+test('旧版已耗尽预约遇到新来信后沿用原收件顺序，提交前已取走新消息则撤销',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {store,broker,c,x,codex}=fixture(t),pair=store.pair(c.id,x.id);
+  const endpoint={...store.endpoint(x.id)!,address:'ws://remote-test'};
+  store.saveEndpoint(endpoint);
+  const first=store.accept(pair,c,'旧未读','legacy');
+  store.accept(pair,c,'旧批次第二条','legacy-second');
+  const old={scope:codexWakeScope(x,endpoint,pair),anchor:first.id,attempts:3,at:Date.now(),exhausted:true};
+  store.setSetting('codexWake:'+x.id,old);
+  await broker.pump();assert.equal(codex.woken.length,0);
+  t.mock.timers.tick(1);
+  const fresh=store.accept(pair,c,'新消息','fresh');
+  const wake=codex.wake.bind(codex);
+  t.mock.method(codex,'wake',async(...args:Parameters<typeof wake>)=>{
+    store.transition(fresh.id,'contextObserved');
+    await wake(...args);
+  });
+  await broker.pump();
+  assert.equal(store.message(fresh.id).state,'contextObserved');
+  assert.equal(codex.woken.length,0);
+  assert.deepEqual(store.setting('codexWake:'+x.id),old);
+});
+
 test('忙碌轮次中断不认领消息；原窗口下一次取件只消费一次，旧 queued 不自动重放',async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),old=f.store.accept(pair,f.c,'旧版本不确定输出','old');f.store.claim(old.id);f.store.transition(old.id,'runtimeQueued');
   f.store.updatePeer(f.x.id,{state:'busy'});const pending=f.store.accept(pair,f.c,'新协议正文','new');
@@ -47,6 +111,18 @@ test('旧配对 Codex 等待原生投递状态期间开始额度暂停，最后�
   assert.equal(f.codex.injected.length,0);
   assert.equal(f.store.message(message.id).state,'accepted');
   assert.equal(f.store.message(message.id).attempts,0);
+  const pickup=f.broker.receive({host:'codex',sessionId:f.x.sessionId!,callId:'active-pickup'}) as {messages:unknown[]};
+  assert.equal(pickup.messages.length,1,'已运行的轮次仍可主动取件');
+});
+
+for(const nativeState of ['alive','dead'] as const)test('短时探测失败只在原生进程已退出时撤销线路 '+nativeState,async t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);
+  f.store.accept(pair,f.c,'探测后实际投递','after-probe');
+  f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,address:'ws://remote-test'});
+  t.mock.method(f.codex,'probe',async()=>({state:'blocked',nativeState,reasons:['timeout'],checked_at:Date.now()}));
+  await f.broker.pump();
+  assert.equal(f.codex.woken.length,nativeState==='alive'?1:0);
+  assert.equal(!!f.store.endpoint(f.x.id)?.active,nativeState==='alive');
 });
 
 test('唤醒预约有轮次编号时必须核对同一轮终态；提交中的回调不能覆盖完成',async t=>{

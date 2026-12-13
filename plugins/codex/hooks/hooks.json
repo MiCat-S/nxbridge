@@ -42,7 +42,7 @@
         "hooks": [
           {
             "type": "mcp_tool",
-            "server": "claude",
+            "server": "nxbridge",
             "tool": "nxbridge_hook",
             "input": {
               "session_id": "${session_id}",

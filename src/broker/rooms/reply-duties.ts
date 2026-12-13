@@ -3,6 +3,7 @@ import type {Peer} from '../../types.js';
 import type {RoomReplyDuty} from '../../storage/rooms.js';
 import {roomReplyOwedNotice} from '../../integration/room-copy.js';
 import {roomAlias} from './presentation.js';
+import {currentMemberEndpoint} from './member-facts.js';
 import type {RuntimeNotice} from '../health/contracts.js';
 
 const noticeId=(duty:RoomReplyDuty)=>'reply-owed:'+duty.owingMembershipId+':'+duty.messageId;
@@ -10,7 +11,8 @@ export const isRoomReplyOwed=(notice:RuntimeNotice)=>notice.kind==='room:reply_o
 
 function dutyText(store:Store,duty:RoomReplyDuty,waiting:Peer):string{
   const alias=roomAlias(store,duty.roomId,duty.owingMemberId);
-  return roomReplyOwedNotice(Buffer.byteLength(alias)<=64?alias:duty.owingMemberId,duty.messageId,waiting.host);
+  return roomReplyOwedNotice(Buffer.byteLength(alias)<=64?alias:duty.owingMemberId,duty.messageId,waiting.host,
+    waiting.host==='codex'?currentMemberEndpoint(store,waiting):undefined);
 }
 
 

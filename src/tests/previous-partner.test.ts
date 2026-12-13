@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {zstdCompressSync} from 'node:zlib';
+import {sessionFile} from '../hosts/codex/codex-session-profile.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {fixture, lifecycle} from './support/broker-fixture.js';
@@ -318,6 +320,30 @@ test('显式刷新使配对丢失记录与历史候选共用最新观察',t=>{
   refreshRestoreObservations(f.store,true);
   assert.equal(restorableOwnedPartner(f.store,f.store.peer(f.x.id)),true);
   assert.equal(pairLossView(f.store,f.c)?.restore_state,'resumable');
+});
+
+test('Codex 压缩会话仍可选择，枚举不物化文件，同一逻辑路径优先明文',async t=>{
+  const f=fixture(t),file=history(f,f.x),home=f.broker.home,pair=f.store.pair(f.c.id,f.x.id);
+  f.store.unpair(pair.id);f.store.deactivate(f.x.id);
+  const target=f.store.peer(f.x.id),id=target.sessionId!,compressed=file+'.zst';
+  const bytes=zstdCompressSync(readFileSync(file));
+  writeFileSync(compressed,bytes);
+  assert.equal(sessionFile(home,id),file);
+  rmSync(file);
+  assert.equal(sessionFile(home,id),compressed);
+  assert.equal(await restoreState(target,home),'resumable');
+  const inventory=await f.broker.dispatch('pair.inventory',{}) as any;
+  assert.ok(inventory.previous_partners.some((candidate:any)=>candidate.member_id===target.id));
+  assert.equal(existsSync(file),false);assert.deepEqual(readFileSync(compressed),bytes);
+  const archive=path.join(home,'archived_sessions','rollout-2026-'+id+'.jsonl.zst');
+  mkdirSync(path.dirname(archive));writeFileSync(archive,bytes);
+  assert.throws(()=>sessionFile(home,id),{code:'session_ambiguous'});
+  rmSync(compressed);
+  assert.equal(sessionFile(home,id),archive);
+  assert.equal(await restoreState(target,home),'resumable');
+  renameSync(archive,archive+'.partial');
+  assert.equal(sessionFile(home,id),undefined);
+  assert.equal(await restoreState(target,home),'gone');
 });
 
 test('大历史目录异步找到原会话，首次发信显示恢复候选且提交重验已定位文件',async t=>{

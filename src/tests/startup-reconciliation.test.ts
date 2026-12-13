@@ -77,7 +77,9 @@ test('启动按持久记录恢复待回收成员，慢回收不阻塞其他成�
   assert.equal(records[members.slow.id]?.attempts,2);
   assert.match(records[members.slow.id]!.error!,/隔离回收失败/);
   assert.deepEqual(records[members.later.id],later);
-  assert.deepEqual(records[members.exhausted.id],exhausted);
+  const {recheckAt,...retained}=records[members.exhausted.id]!;
+  assert.deepEqual(retained,exhausted);
+  assert.ok(recheckAt&&recheckAt>Date.now());
   assert.deepEqual(records[members.disabled.id],{attempts:0,nextAt:0});
   assert.deepEqual([...claude.created,...claude.woken],[]);
   assert.equal(store.peer(members.discovered.id).state,'offline');

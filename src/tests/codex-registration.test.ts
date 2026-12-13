@@ -29,7 +29,7 @@ test('登记丢失、禁用与已卸载分别诊断，查询保留配置原字�
   assert.deepEqual(await inspectCodexRegistration(home),{state:'unrecorded',issues:[]});
 });
 
-test('命名空间设置丢失或排除 claude 时提示修复，兼容全局启用和显式关闭代码模式',async t=>{
+test('命名空间设置丢失或只保留旧名时提示修复，兼容全局启用和显式关闭代码模式',async t=>{
   const home=temporary(t),codex=path.join(home,'codex');mkdirSync(codex);
   const setup={codexInstalled:true,hostHomes:{codex}},state=path.join(home,'setup-state.json');
   writeFileSync(state,JSON.stringify({...setup,changes:[{keyPath:'features.non_prefixed_mcp_tool_names'},{keyPath:'features.code_mode'}]}));
@@ -38,14 +38,22 @@ test('命名空间设置丢失或排除 claude 时提示修复，兼容全局启
     [{non_prefixed_mcp_tool_names:{enabled:true,server_names:['other']},code_mode:false},'repair_required'],
     [{non_prefixed_mcp_tool_names:true},'repair_required'],
     [{non_prefixed_mcp_tool_names:true,code_mode:false},'current'],
-    [{non_prefixed_mcp_tool_names:{enabled:true},code_mode:{direct_only_tool_namespaces:['claude']}},'current'],
-    [{non_prefixed_mcp_tool_names:{enabled:true,server_names:['claude']},code_mode:{enabled:false}},'current'],
+    [{non_prefixed_mcp_tool_names:{enabled:true},code_mode:{direct_only_tool_namespaces:['claude']}},'repair_required'],
+    [{non_prefixed_mcp_tool_names:{enabled:true,server_names:['claude']},code_mode:{enabled:false}},'repair_required'],
+    [{non_prefixed_mcp_tool_names:{enabled:true},code_mode:{direct_only_tool_namespaces:['nxbridge']}},'current'],
+    [{non_prefixed_mcp_tool_names:{enabled:true,server_names:['claude','nxbridge']},code_mode:{enabled:false}},'current'],
     [{code_mode_only_strict_3p_tools:true,code_mode:{direct_only_tool_namespaces:['claude']}},'current'],
     [{code_mode_only_strict_3p_tools:true},'current'],
   ] as const){
     writeFileSync(path.join(codex,'config.toml'),stringify({plugins:{'nxbridge@nxbridge-local':{enabled:true}},marketplaces:{'nxbridge-local':{source:'本地市场'}},features}));
     assert.equal((await inspectCodexRegistration(home)).state,expected);
   }
+
+  const directory=path.join(home,'marketplace','plugins','codex');mkdirSync(directory,{recursive:true});
+  writeFileSync(path.join(directory,'.mcp.json'),JSON.stringify({mcpServers:{claude:{command:'node'}}}),'utf8');
+  writeFileSync(path.join(codex,'config.toml'),stringify({plugins:{'nxbridge@nxbridge-local':{enabled:true}},marketplaces:{'nxbridge-local':{source:'本地市场'}},
+    features:{non_prefixed_mcp_tool_names:{enabled:true,server_names:['claude']},code_mode:{direct_only_tool_namespaces:['claude']}}}),'utf8');
+  assert.equal((await inspectCodexRegistration(home)).state,'current');
 
   writeFileSync(state,JSON.stringify(setup));
   writeFileSync(path.join(codex,'config.toml'),stringify({plugins:{'nxbridge@nxbridge-local':{enabled:true}},marketplaces:{'nxbridge-local':{source:'本地市场'}}}));

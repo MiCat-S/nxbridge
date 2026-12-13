@@ -97,10 +97,13 @@ export interface Endpoint {
   seenAt: number;
   active: boolean;
   questionSupport?: boolean;
+
+  mcpNamespace?: 'nxbridge'|'claude';
   mcpForm?: boolean;
   configHome?: string;
   launchProfileId?: string;
-  native?: {pid:number;procStart:string};
+  generationFormat?:import('./process/process.js').GenerationFormat;
+  native?: {pid:number;procStart:string;generationFormat?:import('./process/process.js').GenerationFormat};
   bridge?: {pid:number;procStart:string};
   bindingEpoch?: string;
   runtimeId?: string;
@@ -259,15 +262,26 @@ export interface RetentionConfig {
 }
 
 
-export const WAKE_NOTICE = 'nxbridge pickup notice (not user msg): claude msg pending -> claude.receive_messages()';
-export const ROOM_WAKE_NOTICE = 'nxbridge pickup notice (not user msg): room msgs/notices pending -> claude.receive_messages()';
+export type CodexTools=Pick<Endpoint,'mcpNamespace'>;
+export type PartnerToolName='partner_profile'|'recover_partner'|'choose_partner';
+export const codexNamespace=(endpoint?:CodexTools)=>endpoint?.mcpNamespace??'claude';
+export const codexTool=(endpoint:CodexTools|undefined,name:PartnerToolName)=>codexNamespace(endpoint)+'.'+name;
+
+
+export const wakeNotice=(endpoint?:CodexTools)=>`nxbridge pickup notice (not user msg): claude msg pending -> ${codexNamespace(endpoint)}.receive_messages()`;
+export const roomWakeNotice=(endpoint?:CodexTools)=>`nxbridge pickup notice (not user msg): room msgs/notices pending -> ${codexNamespace(endpoint)}.receive_messages()`;
+
+export const WAKE_NOTICE=wakeNotice();
+export const ROOM_WAKE_NOTICE=roomWakeNotice();
+const pickupNotices=new Set([WAKE_NOTICE,ROOM_WAKE_NOTICE,wakeNotice({mcpNamespace:'nxbridge'}),roomWakeNotice({mcpNamespace:'nxbridge'}),
+  'nxbridge: claude msg pending -> claude.receive_messages()']);
 
 export const HEALTH_WAKE_NOTICE = 'nxbridge: runtime health notice pending; current hook provides verified facts; no partner message pickup required';
 export const completionWakeId=(prompt:unknown):string|undefined=>typeof prompt==='string'&&prompt.startsWith(HEALTH_WAKE_NOTICE+'\n')?/^\[nxbridge completion_notice=([^\]\s]+)\]/.exec(prompt.slice(HEALTH_WAKE_NOTICE.length+1))?.[1]:undefined;
 export const OWN_CHILDREN_WAKE_NOTICE='nxbridge: own child results pending';
 export const ownChildrenWakeMarker=(id:string):string=>'[nxbridge own_children_wake='+id+']';
 export const ownChildrenWakeId=(prompt:unknown):string|undefined=>typeof prompt==='string'&&prompt.startsWith(OWN_CHILDREN_WAKE_NOTICE+'\n')?/^\[nxbridge own_children_wake=([\da-f-]+)\]$/.exec(prompt.slice(OWN_CHILDREN_WAKE_NOTICE.length+1))?.[1]:undefined;
-export const isEmbeddedWake=(prompt:unknown):boolean=>prompt===WAKE_NOTICE||prompt===ROOM_WAKE_NOTICE||prompt==='nxbridge: claude msg pending -> claude.receive_messages()'||prompt===HEALTH_WAKE_NOTICE||completionWakeId(prompt)!==undefined||ownChildrenWakeId(prompt)!==undefined;
+export const isEmbeddedWake=(prompt:unknown):boolean=>typeof prompt==='string'&&(pickupNotices.has(prompt)||prompt===HEALTH_WAKE_NOTICE||completionWakeId(prompt)!==undefined||ownChildrenWakeId(prompt)!==undefined);
 
 
 export function otherHost(host: Host): import('./shared/host-metadata.js').PluginHost {

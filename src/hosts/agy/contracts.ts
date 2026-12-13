@@ -135,6 +135,7 @@ export interface AgyNativeReplyInput {
 export interface AgyRuntimeEvents {
   stateChanged?(route: AgyRoute, state: AgyReadyState): void;
   profileObserved?(route:AgyRoute,profile:ModelProfile):void;
+  profileOptionsObserved?(route:AgyRoute,shape:Record<string,unknown>):void;
   nativeRequest?(request: AgyNativeRequest): void | Promise<void>;
   nativeRequestClosed?(route: AgyRoute, requestKey: string, reason: 'completed' | 'disconnected' | 'cancelled'): void;
   diagnostic?(message: string): void;

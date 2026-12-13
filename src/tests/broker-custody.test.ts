@@ -64,6 +64,13 @@ function fixture(t:TestContext,handoffInProgress=()=>false,runtime?:ConstructorP
   return{home,file,broker,store,codex,claude,c,x,pair,cx,question};
 }
 
+
+async function bindNativeFixture(f:ReturnType<typeof fixture>){
+  const native=await processIdentity(process.pid);
+  f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,pid:native.pid,procStart:native.startedAt});
+  return native;
+}
+
 test('交接预约与准备期间只暂缓过时协调器的模型提醒，状态和自动重启门禁保留',async t=>{
   let offering=false;
   const f=fixture(t,()=>offering,{entry:'fixture',generation:'old',buildId:'serving',windowsIndependent:true});
@@ -384,6 +391,7 @@ test('不可逆封存期间出错也关闭旧写入句柄，问题连续性只�
 
 test('接班补证期间仍响应 IPC，新原生轮次胜过先前探针，控制请求立即重试',async t=>{
   const f=fixture(t);
+  await bindNativeFixture(f);
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
   const endpoint=f.store.endpoint(f.x.id)!;
   f.store.saveEndpoint({...endpoint,mode:'app-server',address:'隔离原生连接'});
@@ -402,6 +410,7 @@ test('接班补证期间仍响应 IPC，新原生轮次胜过先前探针，控�
 
 test('慢路由认领不挡住查询和既有配对排队，控制与 hook 不等待认领，也不隐式创建搭档',async t=>{
   const f=fixture(t),entered=barrier(),resume=barrier(),serving=barrier();
+  await bindNativeFixture(f);
   f.codex.acquireHandoff=async()=>{entered.open();await resume.wait;return{promoted:[],transferred:0,held:0};};
   const original=f.store.accept(f.pair,f.c,'原投递','original');f.store.claim(original.id);
   const start=f.broker.start({offers:[],signal:new AbortController().signal,verify:async()=>false,resolve:async()=>{}},undefined,serving.open);
@@ -426,6 +435,7 @@ test('慢路由认领不挡住查询和既有配对排队，控制与 hook 不�
 
 test('认领期间的交接失败写入既有故障事件与阶段记录，不带原始错误正文',async t=>{
   const f=fixture(t),entered=barrier(),resume=barrier();
+  await bindNativeFixture(f);
   f.codex.acquireHandoff=async()=>{
     f.codex.emit('handoffFailed',{memberId:f.x.id,stage:'route_resume',code:'policy_verification_failed'});
     entered.open();await resume.wait;return{promoted:[],transferred:0,held:1};
@@ -444,6 +454,7 @@ test('认领期间的交接失败写入既有故障事件与阶段记录，不�
 
 test('补证期间 hook 立即回退，稍后的原生历史结算回执；早到消息在补证结束前不提交',async t=>{
   const f=fixture(t),entered=barrier(),resume=barrier();
+  await bindNativeFixture(f);
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
   f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,mode:'app-server',address:'unix://隔离接班连接'});f.codex.promoted=[f.x.id];
   const original=f.store.accept(f.pair,f.c,'hook 之前已提交','native-output');f.store.claim(original.id);
@@ -485,6 +496,7 @@ test('补证期间 hook 立即回退，稍后的原生历史结算回执；早�
 
 test('原生历史超过启动等待预算后显式降级，新投递继续而未知消息不重放',async t=>{
   const f=fixture(t),entered=barrier(),resume=barrier();
+  await bindNativeFixture(f);
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,mode:'app-server',address:'unix://慢历史连接'});
   f.codex.promoted=[f.x.id];
   const old=f.store.accept(f.pair,f.c,'旧未知投递','unknown-before');f.store.claim(old.id);
@@ -527,6 +539,7 @@ test('首次回执核对只读到一片时，后续协调器对账沿同一游�
 
 test('普通重启的完成核对不阻止投递，新的原生轮次撤掉门禁后交接仍等待旧读取退出',async t=>{
   const f=fixture(t),entered=barrier(),resume=barrier();
+  await bindNativeFixture(f);
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
   const runtimeId=randomUUID(),previous=f.store.endpoint(f.x.id)!;
   f.store.saveEndpoint({...previous,address:'unix://held-completion-source',configHome:f.home,runtimeId});
@@ -560,6 +573,7 @@ test('普通重启的完成核对不阻止投递，新的原生轮次撤掉门�
 
 test('关闭协调器等待正在进行的原生路由补证',async t=>{
   const f=fixture(t),requested=barrier(),resume=barrier(),runtimeId=randomUUID();
+  await bindNativeFixture(f);
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
   const endpoint={...f.store.endpoint(f.x.id)!,configHome:f.home,runtimeId};
   f.store.saveEndpoint(endpoint);
@@ -610,6 +624,7 @@ test('补证连续失败在硬期限前保持排队，降级后仍取通知、�
 for(const died of [false,true])test(died?'交接后运行时已退出的路由仍允许普通恢复，新订阅出现后补证解除栅栏':'交接路由的订阅暂缺时允许普通恢复，订阅稍后出现时由周期消息泵重试补证',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const f=fixture(t),b=f.broker as unknown as {startupRoutes:StartupRoutes;startupCatchups:Map<string,unknown>;memberLifecycle:BrokerLifecycleCoordinator};
+  const native=await bindNativeFixture(f);
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
   if(died)f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,native:{pid:2147483647,procStart:'died-during-downtime'}});
   f.codex.promoted=[f.x.id];
@@ -620,7 +635,7 @@ for(const died of [false,true])test(died?'交接后运行时已退出的路由�
   await b.memberLifecycle.schedulePairedRecovery(f.x.id,false);assert.ok(recover.mock.callCount()>0);
 
   await f.broker.pump();
-  if(died)f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,native:{pid:process.pid,procStart:'recovered-native-generation'}});
+  if(died)f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,native:{pid:native.pid,procStart:native.startedAt}});
   subscribed=true;t.mock.timers.tick(5001);await f.broker.pump();
   for(let i=0;i<20&&b.startupCatchups.size;i++)await delay(10);
   assert.deepEqual(b.startupRoutes.status(),[]);
@@ -630,6 +645,7 @@ for(const died of [false,true])test(died?'交接后运行时已退出的路由�
 test('未接上的旧路由沿用普通健康和原生回调，完成检查单独等待且不取得新的写入权限',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const f=fixture(t),b=f.broker as unknown as {startupRoutes:StartupRoutes;runtimeHealth:BrokerHealthCoordinator};
+  await bindNativeFixture(f);
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'busy'});f.store.updatePeer(f.c.id,{state:'ready'});
   f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,runtimeId:undefined});
   t.mock.method(f.codex,'hasSubscription',()=>false);

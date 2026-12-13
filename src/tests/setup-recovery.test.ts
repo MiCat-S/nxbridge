@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, closeSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, closeSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { cp } from 'node:fs/promises';
 import path from 'node:path';
 import { preparePlugins, setup, uninstall } from '../install/setup.js';
-import {atomicJson,readJson} from '../shared/files.js';
+import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import {loadConfig} from '../config/load.js';
 import { activeRuntime, fileHashes, inspectRuntime } from '../install/runtime-install.js';
@@ -14,13 +14,75 @@ import { Store } from '../storage/store.js';
 
 import { fixture } from './setup-fixture.js';
 
-async function recoveryRelease(directory:string,filename='nxbridge-collaboration.md'){
+async function recoveryRelease(directory:string,filename='nxbridge-collaboration.md',prepare?:(source:string)=>void){
   const source=path.join(directory,'新的发布来源');await cp(path.join(PACKAGE_ROOT,'publish'),source,{recursive:true});
   const guide=path.join(source,filename);writeFileSync(guide,readFileSync(guide,'utf8')+'\n'+(filename.endsWith('.mjs')?'// ':'')+'隔离的中断恢复版本\n','utf8');
+  prepare?.(source);
   const manifest=readJson<any>(path.join(source,'publish.json'));manifest.files=fileHashes(source,['publish.json']);
   manifest.buildId=manifest.version+'-'+createHash('sha256').update(JSON.stringify({files:manifest.files,dependencies:manifest.dependencies})).digest('hex').slice(0,12);atomicJson(path.join(source,'publish.json'),manifest);
   return{source,buildId:manifest.buildId};
 }
+
+test('更新从已暂存的候选包安装新增插件，中断后不切换指针，来源移走也能续装',async t=>{
+  const f=fixture(t),stateFile=path.join(f.home,'setup-state.json');
+  await setup({home:f.home},f.services);
+  const previous=activeRuntime(f.home)!;
+  f.registry.codex.enabled=false;
+
+  const release=await recoveryRelease(f.directory,undefined,source=>writeFileSync(path.join(source,'runtime-setup.mjs'),`
+    import {planPluginSetupV1 as existing} from './runtime-dispatch.mjs';
+    export async function planPluginSetupV1(plan){
+      plan.services.checkpoint?.('候选预检');
+      const apply=await existing(plan);
+      return async()=>{
+        const result=await apply();
+        plan.services.checkpoint?.('新增插件');
+        plan.state.extraPlugin=import.meta.dirname;
+        result.updates.push({host:'extra'});
+        return result;
+      };
+    }`,'utf8'));
+  const events:string[]=[];
+  const services={...f.services,checkpoint:(step:string)=>{
+    if(['候选预检','plan','新增插件'].includes(step))events.push(step);
+    if(step==='新增插件')throw Error('模拟新增插件安装中断');
+  }};
+  const options={home:f.home,from:release.source,repairLegacy:true};
+  await setup({...options,dryRun:true},services);
+  assert.equal(events.length,0);
+  await assert.rejects(setup(options,services),/模拟新增插件安装中断/);
+  assert.deepEqual(events,['候选预检','plan','新增插件']);
+  assert.equal(activeRuntime(f.home)?.buildId,previous.buildId);
+  assert.equal(readJson<any>(stateFile).pendingSetup.buildId,release.buildId);
+  renameSync(release.source,release.source+'.已移走');
+  const updated:any=await setup({home:f.home,repairLegacy:true},f.services);
+  assert.equal(updated.runtime.source,release.source);
+  assert.equal(updated.runtime.buildId,release.buildId);
+  assert.equal(updated.runtime.previous.buildId,previous.buildId);
+  assert.equal(updated.updates.filter((item:any)=>item.host==='extra').length,1);
+  const state=readJson<any>(stateFile);
+  assert.equal(state.pendingSetup,undefined);
+  assert.ok(sameDirectory(state.extraPlugin,updated.runtime.directory));
+  assert.equal(f.registry.codex.enabled,false);
+});
+
+test('候选安装入口损坏时拒绝执行或回退，未提供入口的旧包仍可安装',async t=>{
+  const f=fixture(t),state=path.join(f.home,'setup-state.json');
+  const sourceEntry=(source:string)=>path.join(source,'runtime-setup.mjs');
+  const release=await recoveryRelease(f.directory,undefined,source=>writeFileSync(sourceEntry(source),'export {};\n','utf8'));
+  const options={home:f.home,from:release.source,repairLegacy:true};
+  await assert.rejects(setup(options,f.services),{code:'publish_invalid'});
+  assert.equal(existsSync(state),false);
+  const entry=path.join(f.home,'runtime',release.buildId,'runtime-setup.mjs');
+  writeFileSync(entry,'throw Error("未核验的安装入口");\n','utf8');
+  await assert.rejects(setup(options,f.services),{code:'runtime_drift'});
+  assert.equal(existsSync(state),false);
+  renameSync(release.source,release.source+'.损坏');
+  const old=await recoveryRelease(f.directory,undefined,source=>unlinkSync(sourceEntry(source)));
+  const result:any=await setup({...options,from:old.source},f.services);
+  assert.equal(result.runtime.buildId,old.buildId);
+  assert.equal(f.registry.codex.installed&&f.registry.claude.installed,true);
+});
 
 test('Claude 原生 GC 标记不属于插件载荷，重复更新保留标记且仍报告实际载荷漂移',async t=>{
   const f=fixture(t);await setup({home:f.home},f.services);
@@ -134,13 +196,15 @@ test('插件首次准备中断时归属标记已经写入，普通 setup 可重�
   const result:any=await setup({home:f.home},f.services);assert.equal(result.installed,true);assert.notEqual(readFileSync(path.join(root,'plugins','claude','bridge.cjs'),'utf8'),'未完成的复制内容');
 });
 
-test('中断计划优先保持原目标，新选项不能静默替换它；错误和 dry-run 都不写文件',async t=>{
+test('中断安装允许显式修正入口和来源，目录冲突和来源错误保留原计划',async t=>{
   const f=fixture(t);await assert.rejects(setup({home:f.home},{...f.services,checkpoint:step=>{if(step==='plan')throw Error('隔离计划中断');}}),/隔离计划中断/);
   const before=fileHashes(f.home);
-  for(const options of [{binDirectory:path.join(f.directory,'其他bin')},{commands:{codex:[process.execPath]}},{from:path.join(f.directory,'其他发布来源')},{hostHomes:{codex:path.join(f.directory,'其他配置')}}]){
-    await assert.rejects(setup({home:f.home,...options},f.services),error=>(error as any).code==='setup_recovery_pending'&&(error as Error).message.includes(path.join(f.home,'setup-state.json'))&&(error as Error).message.includes('再运行一次同样的命令'));
-    assert.deepEqual(fileHashes(f.home),before);
-  }
+  await assert.rejects(setup({home:f.home,hostHomes:{codex:path.join(f.directory,'其他配置')}},f.services),{code:'setup_recovery_pending'});
+  await assert.rejects(setup({home:f.home,from:path.join(f.directory,'无效来源')},f.services),{code:'publish_missing'});
+  assert.deepEqual(fileHashes(f.home),before);
   const stateFile=path.join(f.home,'setup-state.json'),state=readJson<any>(stateFile);state.pendingSetup.newerBuildObservation={state:'新增诊断状态'};atomicJson(stateFile,state);
-  assert.equal((await setup({home:f.home},f.services) as any).installed,true);
+  const release=await recoveryRelease(f.directory),commands={codex:[process.execPath]},binDirectory=path.join(f.directory,'其他bin');mkdirSync(binDirectory);
+  const result:any=await setup({home:f.home,from:release.source,commands,binDirectory},{...f.services,pathValue:binDirectory});
+  assert.equal(result.installed,true);assert.equal(result.runtime.buildId,release.buildId);assert.equal(result.bin.directory,binDirectory);
+  assert.deepEqual(loadConfig(f.home).codexCommand,commands.codex);assert.equal(readJson<any>(stateFile).pendingSetup,undefined);
 });

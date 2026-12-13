@@ -3,6 +3,7 @@ import type {Peer} from '../../types.js';
 import type {Room} from '../../shared/room-model.js';
 import {BridgeError} from '../../shared/errors.js';
 import type {RoomInstructions} from './instructions.js';
+import {currentMemberEndpoint} from './member-facts.js';
 import {sessionFile} from '../../hosts/codex/codex-session-profile.js';
 import {readCodexHistory} from '../../hosts/codex/codex-history.js';
 
@@ -13,12 +14,12 @@ export class RoomEngineAdmission {
   get pending():boolean{return this.reads.size!==0;}
 
   poll():Room[]{
-    if(!this.instructions.revision)return[];
     const adopted:Room[]=[];
     for(const room of this.store.rooms.list()){
       if(room.kind!=='pair'||room.paused)continue;
       const members=this.store.rooms.members(room.id).map(member=>this.store.peer(member.peerId));
-      if(members.length!==2||!members.every(peer=>this.instructions.adopted(peer)&&this.settled(peer)))continue;
+
+      if(members.length!==2||!members.every(peer=>peer.enabled!==false&&currentMemberEndpoint(this.store,peer)?.roomCapability===1&&this.settled(peer)))continue;
       try{
         const current=this.store.rooms.adoptPair(room.id,room.revision);
         this.store.event('room.engine.adopted',{roomId:room.id,rulesRevision:this.instructions.revision});

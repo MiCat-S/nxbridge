@@ -7,6 +7,10 @@ import {HELP_TEXT} from './help.js';
 import {guardCommandArgs} from './command-args.js';
 const print=(value:unknown)=>process.stdout.write(JSON.stringify(value,null,2)+'\n');
 const humanTty=(json:boolean)=>Boolean(process.stdout.isTTY)&&!json;
+
+export const planPluginSetupV1:typeof import('../install/setup.js').planPluginSetupV1=async plan=>
+  (await import('../install/setup.js')).planPluginSetupV1(plan);
+
 const pick=(args:string[],name:string):string|undefined=>{const i=args.indexOf(name);return i<0?undefined:args[i+1];};
 function parseCliHost(value:unknown,options:{allowAgy?:boolean;usage:string}):Host{
   const raw=typeof value==='string'?value.trim().toLowerCase():'';
@@ -177,7 +181,7 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       const {administrativeTarget}=await import('../broker/pairing/admin-target.js');
       const target=parseCliHost(args[0],{allowAgy:true,usage:`用法：nxbridge ${command} claude|codex|agy [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID>]`});
       const selector=args.length>1?await administrativeTarget(args.slice(1)):{};
-      print(await brokerCall('member.switch.terminal',{...selector,host:target,enabled:command==='on',terminal_origin:await externalTerminalOrigin()},{mutation:true}));
+      print(await brokerCall('member.switch.terminal',{...selector,host:target,enabled:command==='on',terminal_origin:await externalTerminalOrigin(undefined,command==='off')},{mutation:true}));
       break;
     }
     case 'doctor':{

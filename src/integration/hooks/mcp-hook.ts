@@ -12,7 +12,7 @@ export class McpHook {
   private unhealthy=false;
   private recovery?:NodeJS.Timeout;
   private closed=false;
-  constructor(private connection:Pick<BrokerSession,'connect'|'request'>,private budget=HOOK_BUDGET_MS){}
+  constructor(private connection:Pick<BrokerSession,'connect'|'request'>,private budget=HOOK_BUDGET_MS,private namespace:'nxbridge'|'claude'='nxbridge'){}
   private recover():void{
     if(this.closed||this.recovery)return;
     this.recovery=setTimeout(()=>{
@@ -40,7 +40,7 @@ export class McpHook {
       for(let attempt=0;;attempt++){
         const timeout=remaining();
         let reply;
-        try{reply=await this.connection.request('hook.client.mcp',{hook_pid:process.pid,config_home:codexHome(),cwd:process.cwd(),started_at:began,elapsed_ms:Date.now()-began,thread_id:threadId,...(mcpForm===undefined?{}:{mcp_form:mcpForm}),input:hookInput},{timeout,mutation:true});}
+        try{reply=await this.connection.request('hook.client.mcp',{hook_pid:process.pid,config_home:codexHome(),cwd:process.cwd(),started_at:began,elapsed_ms:Date.now()-began,thread_id:threadId,mcp_namespace:this.namespace,room_capability:1,...(mcpForm===undefined?{}:{mcp_form:mcpForm}),input:hookInput},{timeout,mutation:true});}
         catch(error){
           const detail=error as {code?:string;uncertain?:boolean};
           if(detail.code!=='starting'||detail.uncertain!==false)throw error;

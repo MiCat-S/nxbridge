@@ -12,11 +12,12 @@ import { parse } from 'smol-toml';
 import { temporaryDirectory } from '../tests/support/temporary.js';
 import { startNativeTestHost, releaseNativeTestLaunches } from '../tests/support/native-launch.js';
 import { setupPublish as setup, uninstallPublish as uninstall } from './publish-fixture.js';
+import {CODEX_DEVELOPER_ANCHOR} from '../integration/hooks/hook-output.js';
 import {CODEX_MCP_INSTRUCTIONS} from '../integration/instructions.js';
 import {composeMemberRules,MEMBER_RULES_REVISION} from '../integration/member-rules.js';
 import {MEMBER_RULE_HEADER_PREFIX,memberRulesHeader} from '../shared/member-rule-text.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import {WAKE_NOTICE} from '../types.js';
+import {wakeNotice} from '../types.js';
 import {delay} from '../shared/time.js';
 import {privateDirectory,isElevated} from '../process/permissions.js';
 import {selectHostLaunch} from '../hosts/host-launch.js';
@@ -120,7 +121,7 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
   await installTwice(t,nxhome);
   const configText=readFileSync(path.join(codexhome,'config.toml'),'utf8'),configured=parse(configText) as any;
   assert.match(configText,/保留用户注释/);assert.equal(configured.model_verbosity,'low');assert.equal(configured.features.code_mode.enabled,false);
-  assert.deepEqual(configured.features.code_mode.direct_only_tool_namespaces,['claude']);
+  assert.deepEqual(configured.features.code_mode.direct_only_tool_namespaces,['nxbridge']);
 
   const modelRequests:any[]=[],outgoing='原生协议往返成功 '+ '原生长结果 '.repeat(400);let askNext=false,sentOutgoing=false,pickupNext=false;
   model=http.createServer(async(req,res)=>{
@@ -128,9 +129,9 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
       const raw=await readModelBody(req);
       if(!req.url?.includes('/responses')){res.writeHead(200,{'Content-Type':'application/json'});res.end('{"data":[]}');return;}
       const body=JSON.parse(raw.toString());modelRequests.push(body);const n=modelRequests.length;
-      const lastWake=body.input?.findLastIndex((item:any)=>item.type==='message'&&item.role==='user'&&JSON.stringify(item).includes(WAKE_NOTICE))??-1,lastPickup=body.input?.findLastIndex((item:any)=>item.type==='function_call_output'&&String(item.call_id).startsWith('native-pickup-'))??-1;
+      const lastWake=body.input?.findLastIndex((item:any)=>item.type==='message'&&item.role==='user'&&JSON.stringify(item).includes(wakeNotice({mcpNamespace:'nxbridge'})))??-1,lastPickup=body.input?.findLastIndex((item:any)=>item.type==='function_call_output'&&String(item.call_id).startsWith('native-pickup-'))??-1;
       const pickup=pickupNext||lastWake>lastPickup;pickupNext=false;
-      const item=askNext?{type:'function_call',id:'fc_ask',call_id:'native-ask',name:'ask',namespace:'claude',arguments:JSON.stringify({questions:[{id:'format',header:'格式',question:'输出格式？',options:[{label:'摘要',description:'结论'},{label:'全文',description:'详细'}]}]})}:pickup?{type:'function_call',id:'fc_pickup_'+n,call_id:'native-pickup-'+n,name:'receive_messages',namespace:'claude',arguments:'{}'}:!sentOutgoing?{type:'function_call',id:'fc_nxbridge',call_id:'native-call',name:'send_message',namespace:'claude',arguments:JSON.stringify({message:outgoing})}:{type:'message',id:'msg_'+n,role:'assistant',status:'completed',content:[{type:'output_text',text:'协议检查完成'}]};
+      const item=askNext?{type:'function_call',id:'fc_ask',call_id:'native-ask',name:'ask',namespace:'nxbridge',arguments:JSON.stringify({questions:[{id:'format',header:'格式',question:'输出格式？',options:[{label:'摘要',description:'结论'},{label:'全文',description:'详细'}]}]})}:pickup?{type:'function_call',id:'fc_pickup_'+n,call_id:'native-pickup-'+n,name:'receive_messages',namespace:'nxbridge',arguments:'{}'}:!sentOutgoing?{type:'function_call',id:'fc_nxbridge',call_id:'native-call',name:'send_message',namespace:'nxbridge',arguments:JSON.stringify({message:outgoing})}:{type:'message',id:'msg_'+n,role:'assistant',status:'completed',content:[{type:'output_text',text:'协议检查完成'}]};
       if(item.type==='function_call'&&item.name==='send_message')sentOutgoing=true;
       askNext=false;
       res.writeHead(200,{'Content-Type':'text/event-stream'});
@@ -177,8 +178,8 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
   try{await waitFor(()=>modelRequests.length>=2,20000);}catch(error){
     assert.fail(JSON.stringify({error:String(error),modelRequests:modelRequests.length,tools:modelRequests[0]?.tools?.map((v:any)=>v.name),status:await brokerCall('status'),logs,brokerLog:readFileSync(path.join(nxhome,'run','broker.log'),'utf8').slice(-3000)},null,2));
   }
-  const namespace=modelRequests[0].tools.find((tool:any)=>tool.type==='namespace'&&tool.name==='claude');
-  assert.ok(namespace,'首个请求缺少直接暴露的 claude 命名空间');
+  const namespace=modelRequests[0].tools.find((tool:any)=>tool.type==='namespace'&&tool.name==='nxbridge');
+  assert.ok(namespace,'首个请求缺少直接暴露的 nxbridge 命名空间');
   assert.ok(JSON.stringify(modelRequests[0]).includes(JSON.stringify(CODEX_MCP_INSTRUCTIONS).slice(1,-1)),'未信任 hook 时，MCP 应提供规则入口的短指引');
   assert.ok(!JSON.stringify(modelRequests[0]).includes(MEMBER_RULE_HEADER_PREFIX),'未信任 hook 时不应自动注入规则全文');
   assert.deepEqual(namespace.tools.map((tool:any)=>tool.name).sort(),['answer_question','ask','checkpoint','choose_partner','config','partner_profile','read_messages','receive_messages','recover_partner','resolve_native_request','select_partner','send_message','set_enabled','status']);
@@ -206,7 +207,7 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
   const evidence=await readCodexHistory(history.thread.path,thread.id);assert.equal(evidence.status,'supported');assert.equal(evidence.receipts.filter(receipt=>receipt.messageId===incoming.message_id).length,1);
   const diagnosis=await diagnose(nxhome),capabilities=diagnosis.codexCapabilities as any;
   assert.equal(capabilities.hooks.length,9);assert.ok(capabilities.hooks.every((h:any)=>h.trust==='untrusted'));
-  assert.ok(capabilities.mcp.some((m:any)=>m.name==='claude'&&m.tools.includes('send_message')));assert.deepEqual(capabilities.errors,{});
+  assert.ok(capabilities.mcp.some((m:any)=>m.name==='nxbridge'&&m.tools.includes('send_message')));assert.deepEqual(capabilities.errors,{});
 
 
   await stop(brokerPid);brokerPid=undefined;
@@ -285,7 +286,7 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
           hookRuns:hookResults.filter(row=>row.threadId===threadId).map(row=>({event:row.run?.eventName,status:row.run?.status,entries:row.run?.entries?.map((entry:any)=>entry.kind)})),
           events:Array.isArray(events)?events.slice(-20).map((row:any)=>row.type):undefined,
           input:items.map(item=>({type:item.type,role:item.role,rules:countRules(JSON.stringify(item))})),
-          anchor:serialized.includes('nxbridge: partner rules in claude tool namespace description'),logs}));
+          anchor:serialized.includes(CODEX_DEVELOPER_ANCHOR),logs}));
       }
       assert.equal(currentCount,1,text);
       assert.ok(currentFull,text+'的模型请求缺少当前规则全文');

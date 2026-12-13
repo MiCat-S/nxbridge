@@ -18,7 +18,7 @@ import { HumanTurns } from './human-turns.js';
 import { providerText, failedText } from './provider.js';
 import { humanOrigin, humanPrompt, inputSource, attestedHuman } from './human-origin.js';
 import { permissionText, pairPermission, admissionText } from './admission.js';
-import { TurnCompletion, checkTurnStop, closeTurnStop, turnCompletionFacts, modReloadBoundary, publishStopConfirmation } from './turn-completion.js';
+import { TurnCompletion, isFallbackTool, checkTurnStop, closeTurnStop, turnCompletionFacts, modReloadBoundary, publishStopConfirmation } from './turn-completion.js';
 import { createNativeUser, observeNativeRequests, nativeRequestsText, nextNativeRequest, popNativeRequest } from './native-user.js';
 import { createRoom, observeCapabilities, roomEnabled, roomPending, imagesEnabled, parseAddress, parseMarkers, bridgeAddress, roomSendFields, roomSendText, rosterSize, rosterLines, canonicalRoom, currentRoster, tickRoster, captureImages, uploadImages, holdUploads, dropUploads, awaitUploads, failedUploads, failedUploadText, pendingUploads, pendingUploadText } from './room.js';
 import { prepareFirstMemberRules, prepareInputMemberRules, prepareToolMemberRules, rejectMemberRuleCarrier, settleMemberRuleInput, recordMemberRulesRow, confirmMemberRulesStep, finishMemberRulesTurn, compactMemberRules, pruneMemberRules, observeComposedMemberModel } from './member-rule-adoption.js';
@@ -235,9 +235,10 @@ const recoveryText = (r, who) => {
   const held = r.held ? `，${r.held} 条消息在等` : '';
   const uncertain = r.uncertain ? `；${r.uncertain} 条消息结果不明，不会自动重发` : '';
   const step = r.user_step ? `（${r.user_step}）` : '';
+
   if (r.state === 'ready') return r.adopted
     ? `已把你打开的 ${who} 窗口接回原配对，同一会话继续；关掉这个窗口后自动交还后台（可用 /nxbridge pair 换绑或解除）${uncertain}`
-    : `后台 ${who} 已按原会话自动恢复，不用手动 resume${r.held ? `，${r.held} 条待送消息会继续投递` : ''}${uncertain}`;
+    : undefined;
   if (r.state === 'recovering') return `后台 ${who} 掉线了，正在按原会话自动恢复${r.attempts_used ? `（第 ${r.attempts_used}/${r.attempts_max} 次）` : ''}${held}${uncertain}`;
   if (r.state === 'blocked' && AUTO_WAIT_TEXT[r.precondition]) return `${AUTO_WAIT_TEXT[r.precondition](who)}，消息已保留${uncertain}`;
   if (r.state === 'blocked') return `后台 ${who} 掉线了，暂时无法自动恢复：${PRECONDITION_TEXT[r.precondition] ?? '启动条件不满足'}${step}；条件满足后会自动接着恢复，消息已保留${uncertain}`;
@@ -287,7 +288,6 @@ const lostStatusText = lost => `与 Codex 的配对被意外解除（${lostReaso
 
 const lostModelLine = lost => `codex peer: none; former pair ${lost.pair_id ?? 'unknown'} (${lostPartnerName(lost)}) ended involuntarily: ${lost.reason ?? 'unknown'}${lost.actor ? ' by ' + lost.actor : ''}${lost.at ? ' at ' + modelTime(lost.at) : ''}; restore ${lost.restore_state ?? 'unverified'}${lost.restore_command ? ' via `' + lost.restore_command + '`' : ''}; next SendMessage to ${ADDRESS} asks user restore/new/cancel (never silently new). tell user`;
 
-const KNOWN_MODES = new Set(['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions']);
 const profiles = new Map();
 const profileText = peer => [peer?.model, peer?.effort !== undefined ? `effort=${peer.effort}` : undefined].filter(v => v !== undefined).join(' ');
 
@@ -691,7 +691,7 @@ export function register(on) {
     const questionOutcome=beginQuestionInvocation(e);
 
 
-    if(e.agentId&&typeof e.tool==='string'&&e.tool.startsWith('mcp__plugin_nxbridge_codex__'))return{deny:'nxbridge fallback tools: root session only; subagent -> native SendMessage to nxbridge:<name> (subagent policy applies)'};
+    if(e.agentId&&isFallbackTool(e.tool))return{deny:'nxbridge fallback tools: root session only; subagent -> native SendMessage to nxbridge:<name> (subagent policy applies)'};
     const health=await healthFor($,e,turns,agentProgress),turnId=health?.turnId,work=!/receive_messages$/.test(e.tool??'');
 
 
@@ -784,7 +784,7 @@ export function register(on) {
       await reloadStart($);
       await switchStart($);
       await observeImageReceiver($);
-      await $.command.register({ name: 'nxbridge', description: '查看成员状态或修改配置', argumentHint: '[pair|on|off [self|claude|codex|agy]|config list|get|set|unset|confirm]' });
+      await $.command.register({ name: 'nxbridge', description: '组房间、查看成员状态或修改配置', argumentHint: '[room|on|off [self|claude|codex|agy]|config list|get|set|unset|confirm]' });
       { const started=await call($, 'context-start');observeCapabilities(room,started,true);observeFormation(started,true); }
       const startedContext=await captureContext($);
       markContextStarted(startedContext);pruneMemberRules($,startedContext);
@@ -850,7 +850,7 @@ export function register(on) {
 
             if(provided.has(notice.id)&&!(notice.wake===true&&upgradeHeld(notice.id)))continue;
             if((retries.get(notice.id)?.nextAt??0)>Date.now())continue;
-            if(awaitingMode.has(notice.id)){const seen=awaitingMode.get(notice.id),observed=noticeContext.nativePermission;if(!observed||observed.observedAt<=seen||!KNOWN_MODES.has(observed.mode))continue;awaitingMode.delete(notice.id);}
+            if(awaitingMode.has(notice.id)){const seen=awaitingMode.get(notice.id),observed=noticeContext.nativePermission;if(!observed?.mode||observed.observedAt<=seen||observed.mode==='unknown')continue;awaitingMode.delete(notice.id);}
 
             provided.set(notice.id,{state:'queued'});if(provided.size>32)provided.delete(provided.keys().next().value);
             try{
@@ -962,7 +962,8 @@ export function register(on) {
           : strikes >= 8 ? 'Codex 离线超过 2 分钟（运行 nxbridge status 查看）'
 
           : undefined)??barText(bar?.info);
-        const informational=status?permissionChangeText(status.partner)||status.partner?.partner_profile?.tier_notice?.message:undefined;
+        const tierNotice=status?.partner?.partner_profile?.tier_notice;
+        const informational=status?permissionChangeText(status.partner)||(tierNotice?.saved===undefined?tierNotice?.message:undefined):undefined;
 
         priorityStatus=userAction??ownFault;
         $.ui.status(priorityStatus??(noticeFailureText&&!(noticeDenied&&actionable)?noticeFailureText:actionable??permissionAdvisory??informational??reload));
@@ -1003,7 +1004,7 @@ export function register(on) {
 
   on('command.run', { command: 'nxbridge' }, async ($,e) => {
     try { if(SWITCH_COMMAND.test(e.args?.trim()??''))return await switchCommand($,e);
-      return /^pair(?:\s|$)/.test(e.args?.trim()??'')?await formationCommand($,e):await configurationCommand($,e); }
+      return /^(?:room|pair)(?:\s|$)/.test(e.args?.trim()??'')?await formationCommand($,e):await configurationCommand($,e); }
     catch (error) { return { text: userMessage(error) }; }
   });
 

@@ -12,7 +12,7 @@ import { collectRuntimeNotices, acknowledgeRuntimeNotice } from '../../broker/he
 import { configurationArguments } from '../../config/config-in-host.js';
 import { formatStatus } from '../mcp/presentation.js';
 import { deliveryClockView, modelCheckpointResult, modelConfigResult, modelRecoveryResult, profileClockView } from '../mcp/model-output.js';
-import { claudeHumanPromptSchema, claudeTurnCompletedSchema, claudeTurnStopSchema, modContextRecoverySchema, modContextSchema, modMonitorAdmission, modResponse } from './mod-protocol.js';
+import { claudeHumanPromptSchema, claudeTurnCompletedSchema, claudeTurnStopSchema, modContextRecoverySchema, modReceiverSchema, modMonitorAdmission, modResponse } from './mod-protocol.js';
 import { openModReadReceipt, readModReadReceipt } from './mod-read-receipt.js';
 import { queueRuntimeNotice } from '../../broker/health/runtime-notice-delivery.js';
 import { claudeObservedPermission } from '../../hosts/claude/claude-inbound.js';
@@ -53,7 +53,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   if(stop&&!stop.stop_hook_active&&(stop.deadline_at===undefined||stop.deadline_at<=Date.now()))return{};
   const home=execution?.home??bridgeHome(),configHome=execution?.configHome??claudeModConfigHome(input.cwd),rawRequest=execution?.request??brokerCall;
   if(input.operation==='context-end'){
-    const sessionId=z.string().parse(input.sessionId),binding=modContextSchema.shape.binding.parse(input.binding);
+    const sessionId=z.string().parse(input.sessionId),binding=modReceiverSchema.shape.binding.parse(input.binding);
     const result=await claudeSessionEndMod({session_id:sessionId,reason:input.reason,binding,
       boundary_started_at:z.number().finite().optional().parse(input.boundary_started_at)},home,configHome);
     return modResponse(input,result,{sessionId,binding});
@@ -79,8 +79,8 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     return input.operation==='status-human'?{text:`${memberOffResult.message}\n${formatStatus(status)}`}:{...status,...memberOffResult};
   }
   if(typeof input.mod_version==='string'&&input.mod_version.length<100)registration.endpoint.modVersion=input.mod_version;
-  if(typeof input.mod_revision==='string'&&/^[a-f0-9]{16}$/.test(input.mod_revision))registration.endpoint.modRevision=input.mod_revision;
-  const observation=modContextSchema.shape.nativePermission.parse(input.nativePermission),decision=modContextSchema.shape.nativeDecision.parse(input.nativeDecision),permission=claudeObservedPermission(observation?.mode,decision);
+  if(typeof input.mod_revision==='string'&&input.mod_revision.length>0&&input.mod_revision.length<=128)registration.endpoint.modRevision=input.mod_revision;
+  const observation=modReceiverSchema.shape.nativePermission.parse(input.nativePermission),decision=modReceiverSchema.shape.nativeDecision.parse(input.nativeDecision),permission=claudeObservedPermission(observation?.mode,decision);
   if(observation||decision){
     registration.permission=permission;
 
@@ -88,37 +88,37 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
       ...(observation?{modeObservedAt:observation.observedAt}:{}),observedAt:Math.max(observation?.observedAt??0,decision?.observedAt??0)};
   }
   if(decision)registration.endpoint.nativeDecision=decision;
-  const autoMode=modContextSchema.shape.nativeAutoMode.parse(input.nativeAutoMode);
+  const autoMode=modReceiverSchema.shape.nativeAutoMode.parse(input.nativeAutoMode);
   if(autoMode)registration.endpoint.nativeAutoMode=autoMode;
-  const background=modContextSchema.shape.nativeBackground.parse(input.nativeBackground);
+  const background=modReceiverSchema.shape.nativeBackground.parse(input.nativeBackground);
   if(background)registration.endpoint.nativeBackground=background;
-  const inbound=modContextSchema.shape.nativeInbound.parse(input.nativeInbound);
+  const inbound=modReceiverSchema.shape.nativeInbound.parse(input.nativeInbound);
   if(inbound)registration.endpoint.nativeInbound={...inbound,...(observation||decision?{permission}:{})};
-  const nativeProfile=modContextSchema.shape.nativeProfile.parse(input.nativeProfile);
+  const nativeProfile=modReceiverSchema.shape.nativeProfile.parse(input.nativeProfile);
   if(nativeProfile)registration.endpoint.nativeProfile=nativeProfile;
-  const roomCapability=modContextSchema.shape.room_capability.parse(input.room_capability);
+  const roomCapability=modReceiverSchema.shape.room_capability.parse(input.room_capability);
   if(roomCapability)registration.endpoint.roomCapability=roomCapability;
-  const formationCapability=modContextSchema.shape.formation_capability.parse(input.formation_capability);
-  const neutralRulesCapability=modContextSchema.shape.neutral_rules_capability.parse(input.neutral_rules_capability);
-  const neutralRulesRevision=modContextSchema.shape.neutral_rules_revision.parse(input.neutral_rules_revision);
-  const neutralRulesGap=modContextSchema.shape.neutral_rules_gap.parse(input.neutral_rules_gap);
+  const formationCapability=modReceiverSchema.shape.formation_capability.parse(input.formation_capability);
+  const neutralRulesCapability=modReceiverSchema.shape.neutral_rules_capability.parse(input.neutral_rules_capability);
+  const neutralRulesRevision=modReceiverSchema.shape.neutral_rules_revision.parse(input.neutral_rules_revision);
+  const neutralRulesGap=modReceiverSchema.shape.neutral_rules_gap.parse(input.neutral_rules_gap);
   if(neutralRulesCapability)registration.endpoint.neutralRulesCapability=neutralRulesCapability;
   if(neutralRulesRevision)registration.endpoint.neutralRulesRevision=neutralRulesRevision;
   if(neutralRulesGap)registration.endpoint.neutralRulesGap=neutralRulesGap;
-  const imageReceiver=modContextSchema.shape.image_receiver.parse(input.image_receiver);
+  const imageReceiver=modReceiverSchema.shape.image_receiver.parse(input.image_receiver);
   if(imageReceiver)registration.endpoint.imageReceiver=imageReceiver;
-  const nativeHealth=modContextSchema.shape.nativeHealth.parse(input.nativeHealth);
+  const nativeHealth=modReceiverSchema.shape.nativeHealth.parse(input.nativeHealth);
   if(nativeHealth)registration.endpoint.nativeHealth={...nativeHealth,source:'native-mod'};
-  const nativeSession=modContextSchema.shape.nativeSession.parse(input.nativeSession);
+  const nativeSession=modReceiverSchema.shape.nativeSession.parse(input.nativeSession);
   if(nativeSession)registration.endpoint.nativeSession=nativeSession;
   const native={pid:identity.pid,procStart:registration.endpoint.procStart!};
-  const binding=modContextSchema.shape.binding.parse(input.binding);
+  const binding=modReceiverSchema.shape.binding.parse(input.binding);
   if(input.operation==='context-recovery-check'){
     if(input.contextStart!==true||input.agentId||input.via)return{};
     return rawRequest('mod.context-recovery.check',{session_id:identity.record.sessionId,credential:input.read_credential,binding,
       boundary_started_at:input.boundary_started_at,completed_at:input.completed_at,blocker:input.blocker},{start:false,timeout:3500});
   }
-  if(input.operation==='monitor-enqueue')return queueRuntimeNotice(home,identity.record.sessionId,native,z.object({key:z.string(),epoch:z.string()}).parse(binding),z.string().min(1).parse(input.inbox),z.string().min(1).max(128).parse(input.notice_id),z.string().regex(/^[a-f0-9]{16}$/).parse(input.mod_revision),observation||decision?permission:undefined);
+  if(input.operation==='monitor-enqueue')return queueRuntimeNotice(home,identity.record.sessionId,native,z.object({key:z.string(),epoch:z.string()}).parse(binding),z.string().min(1).parse(input.inbox),z.string().min(1).max(128).parse(input.notice_id),z.string().min(1).max(128).parse(input.mod_revision),observation||decision?permission:undefined);
 
   const passive=['register','prompt','state','observe','tip-agent','tip-sync','ref-capture','turn-stop-check','turn-completed','native-user-status'].includes(input.operation);
   const request=<T=any>(method:string,params:any,options:Parameters<typeof brokerCall>[2]={})=>rawRequest<T>(method,params,{...options,...(passive?{start:false,timeout:options?.timeout??2000}:{})});

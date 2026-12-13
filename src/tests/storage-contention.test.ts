@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { Store } from '../storage/store.js';
+import { statement } from '../storage/sql-statements.js';
 import { fixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
 import { temporaryDirectory, temporary } from './support/temporary.js';
@@ -33,6 +34,7 @@ test('跨进程写锁下健康写入与定时事务立即退让，WAL 读取仍�
   const update=()=>updateHealthSnapshot(f.home,'codex','storage-root',undefined,(_health,_value,storage)=>{work++;storage.setSetting('contention-proof',true);});
   try{
     assert.ok(readHealthSnapshot(f.home,'codex','storage-root'));
+    assert.equal(f.store.withObservation(()=>f.store.peer(f.x.id).sessionId),'storage-root');
     const began=performance.now();
     assert.throws(update,{code:'storage_busy',phase:'prepare',uncertain:false,sqliteCode:5});
     for(let i=0;i<3;i++)assert.throws(()=>f.store.transaction(()=>{work++;}),error=>modelError(error).code==='storage_busy');
@@ -43,6 +45,68 @@ test('跨进程写锁下健康写入与定时事务立即退让，WAL 读取仍�
   update();
   assert.equal(work,1);
   assert.equal(f.store.setting('contention-proof'),true);
+});
+
+test('同步观察复用原始行，隔离调用方改动，写入后立刻重读成员、绑定和端点',t=>{
+  const {store,c,home}=healthFixture(t),db=(store as any).db as DatabaseSync;
+  const binding=store.bindings.activate({host:'claude',configHome:home,pid:process.pid,procStart:'test'},c.id,c.sessionId!,'test');
+  const endpoint=store.endpoint(c.id)!;
+  store.setSetting('observation',{items:[1]});
+  const settings=t.mock.method(statement(db,'SELECT value FROM settings WHERE key=?'),'get');
+  const read=()=>store.setting<{items:number[]}>('observation')!;
+  store.withObservation(()=>{
+    read().items.push(2);
+    store.withObservation(()=>assert.deepEqual(read().items,[1]));
+    assert.equal(settings.mock.callCount(),1);
+    store.peer(c.id).name='未保存';
+    store.bindings.current(c.id)!.transitioning=true;
+    store.activeEndpoints(c.id)[0]!.active=false;
+    assert.equal(store.peer(c.id).name,c.name);
+    assert.equal(store.bindings.current(c.id)!.transitioning,false);
+    assert.deepEqual(store.endpoint(c.id),endpoint);
+    store.updatePeer(c.id,{name:'已保存'});
+    assert.equal(store.peer(c.id).name,'已保存');
+    assert.equal(store.bindings.get(binding.key)!.transitioning,false);
+    store.bindings.save({...binding,transitioning:true});
+    assert.equal(store.bindings.get(binding.key)!.transitioning,true);
+    assert.equal(store.bindings.current(c.id)!.transitioning,true);
+    assert.equal(store.activeEndpoints(c.id).length,1);
+    store.deactivate(c.id);
+    assert.equal(store.endpoint(c.id),undefined);
+  });
+});
+
+test('事务回滚后丢弃临时读值，独立回执和 await 后的读取可见最新提交',async t=>{
+  const {store,c,filename}=healthFixture(t),db=(store as any).db as DatabaseSync,key='observation';
+  const change=pairChangeKey(c.id),other=Store.openMaintenance(filename);
+  try{
+    store.withObservation(()=>{
+      assert.equal(store.setting(key),undefined);
+      assert.throws(()=>store.transaction(()=>{
+        store.setSetting(key,1);
+        assert.equal(store.setting(key),1);
+        assert.throws(()=>store.transaction(()=>{
+          db.prepare('UPDATE settings SET value=? WHERE key=?').run('2',key);
+          assert.equal(store.setting(key),2);
+          throw Error('内层回滚');
+        }),/内层回滚/);
+        assert.equal(store.setting(key),1);
+        throw Error('外层回滚');
+      }),/外层回滚/);
+      assert.equal(store.setting(key),undefined);
+      store.transaction(()=>store.setSetting(key,3));
+      assert.equal(store.setting(change),undefined);
+      other.setSetting(change,{admitted:true});
+      assert.deepEqual(store.setting(change),{admitted:true});
+    });
+    const pending=store.withObservation(async()=>{
+      assert.equal(store.setting(key),3);
+      await Promise.resolve();
+      return store.setting(key);
+    });
+    other.setSetting(key,4);
+    assert.equal(await pending,4);
+  }finally{other.close();}
 });
 
 test('账本升级遇到跨进程写锁立即失败，释放后才迁移',async t=>{
@@ -99,9 +163,11 @@ test('保存点丢弃局部通知，已提交的通知故障不覆盖写入结�
   assert.deepEqual(effects,[]);assert.equal(f.store.peer(f.x.id).state,'ready');
   for(const nested of [true,false])assert.throws(()=>f.store.transaction(()=>{
     f.store.setSetting('rollback-before',true);
+    assert.equal(f.store.setting('rollback-before'),true);
     const abort=()=>f.store.setSetting('rollback-proof',true);
 
     assert.throws(()=>nested?f.store.transaction(abort):abort(),/原始约束错误/);
+    assert.throws(()=>f.store.setting('rollback-before'),{code:'storage_transaction_rolled_back'});
     assert.throws(()=>f.store.setSetting('rollback-after',true),{code:'storage_transaction_rolled_back'});
     assert.throws(()=>f.store.selections.invalidate(f.x.id),{code:'storage_transaction_rolled_back'});
   }),{code:'storage_transaction_rolled_back'});

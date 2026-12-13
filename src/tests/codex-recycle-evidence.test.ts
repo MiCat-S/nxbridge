@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { CodexThread } from '../hosts/codex/adapter.js';
 import { catalogCodexThreads, observeCodexThreadIdentity } from '../hosts/codex/codex-evidence.js';
-import { codexRecycleRuntimeGeneration, collectCodexRecycleEvidence, inspectCodexRecycleOld, planExactCodexRecycle, readCodexRecycleScope, readCodexRecycleThreadWork } from '../hosts/codex/codex-recycle.js';
+import { codexRecycleRuntimeGeneration, codexRecycleSettingsKey, collectCodexRecycleEvidence, inspectCodexRecycleOld, planExactCodexRecycle, readCodexRecycleScope, readCodexRecycleThreadWork } from '../hosts/codex/codex-recycle.js';
 import { managedMarker } from '../install/installation.js';
 import { saveManagedRuntime, type ManagedRuntime } from '../hosts/managed-runtimes.js';
 import type { Endpoint, Peer } from '../types.js';
@@ -14,6 +14,8 @@ import { readSessionProfile, verifyCodexResumeAck, withPersistedCodexPermission,
 import { RpcClient, type RpcMessage } from '../ipc/rpc.js';
 import { temporary } from './support/temporary.js';
 import { ownedWindowsConsoleInfrastructure } from '../process/runtime-workload.js';
+import {generationFormat,processIdentity} from '../process/process.js';
+import {differentGeneration} from './support/process-generation.js';
 
 function inspector(loaded:string[],rows:CodexThread[]) {
   const requests:RpcMessage[]=[];
@@ -28,8 +30,11 @@ function inspector(loaded:string[],rows:CodexThread[]) {
 }
 
 test('PID 已由不同代次占用时确认旧后台已退出，不触碰当前进程',async t=>{
-  const home=temporary(t),runtime:ManagedRuntime={id:randomUUID(),endpoint:'ws://127.0.0.1:12345',pid:process.pid,procStart:'1',owner:managedMarker(home),
+  const home=temporary(t),runtime:ManagedRuntime={id:randomUUID(),endpoint:'ws://127.0.0.1:12345',pid:process.pid,procStart:differentGeneration((await processIdentity(process.pid)).startedAt),owner:managedMarker(home),
     kind:'owned',state:'ready',configHome:home,dedicated:true,createdAt:Date.now()};
+  saveManagedRuntime(home,runtime);
+  assert.equal(await inspectCodexRecycleOld(home,codexRecycleRuntimeGeneration(runtime)),'unknown');
+  runtime.generationFormat=generationFormat;
   saveManagedRuntime(home,runtime);
   assert.equal(await inspectCodexRecycleOld(home,codexRecycleRuntimeGeneration(runtime)),'dead');
   assert.equal(process.kill(process.pid,0),true);
@@ -175,6 +180,23 @@ test('回收计划要求原 provider 和根目录，并精确保留原命名权�
   assert.throws(()=>planExactCodexRecycle(inherited,cwd),{code:'owned_profile_unverified'});
   const builtin=withPersistedCodexPermission({...profile,activePermission:{id:':danger-full-access'}});
   assert.equal(planExactCodexRecycle(builtin,cwd).permissions,':danger-full-access');
+  const missing={...profile,settings:{...settings,model:undefined,reasoningEffort:undefined,serviceTier:undefined}};
+  assert.equal(planExactCodexRecycle(missing,cwd).sandbox,'danger-full-access');
+});
+
+test('回收确认不因模型、强度或档位变化失效，供应商、权限和协作指令仍参与确认',()=>{
+  const cwd=tmpdir(),profile:SessionProfile={sessionId:'root',offset:1,verified:true,complete:true,meta:{},settings:{
+    cwd,model:'before',modelProvider:'provider',reasoningEffort:'high',serviceTier:'priority',approvalPolicy:'never',approvalsReviewer:'user',
+    runtimeWorkspaceRoots:[cwd],permissionProfile:{type:'disabled'},collaborationMode:{mode:'default',settings:{model:'before',reasoning_effort:'high',developer_instructions:'原指令'}},
+  }};
+  const runtime={configHome:cwd,executable:'codex',launchMethod:'native'} as ManagedRuntime;
+  const key=(current:SessionProfile)=>codexRecycleSettingsKey(planExactCodexRecycle(current,cwd),current,runtime);
+  const changed={...profile,settings:{...profile.settings,model:'after',reasoningEffort:'low',serviceTier:'flex',
+    collaborationMode:{...profile.settings.collaborationMode,settings:{...profile.settings.collaborationMode.settings,model:'after',reasoning_effort:'low'}}}};
+  assert.equal(key(changed),key(profile));
+  for(const settings of [{modelProvider:'foreign'},{approvalPolicy:'on-request'},{runtimeWorkspaceRoots:[]},
+    {collaborationMode:{...profile.settings.collaborationMode,settings:{developer_instructions:'新指令'}}}])
+    assert.notEqual(key({...changed,settings:{...changed.settings,...settings}}),key(profile));
 });
 
 test('末轮结束后原生历史出现的工具工作不会当成空闲',async t=>{

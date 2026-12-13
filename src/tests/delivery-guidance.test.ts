@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import { fixture } from './support/broker-fixture.js';
 import { daemonDelivery } from '../broker/delivery/delivery-guidance.js';
 import { formatStatus, providerStatusText } from '../integration/mcp/presentation.js';
@@ -38,7 +39,18 @@ test('共享 daemon 的发送、状态和选择回执明确等待目标窗口原
   const full=await broker.dispatch('status',{actor}) as any,small=await broker.dispatch('status',{actor,model_view:true}) as any;
   const endpoint=store.endpoint(c.id)!,binding=store.bindings.activate({host:'claude',configHome:path.resolve('/isolated-claude'),pid:endpoint.pid!,procStart:endpoint.procStart!},c.id,'c','test');
   store.saveEndpoint({...endpoint,bindingEpoch:binding.epoch,modRevision:MOD_REVISION});
-  const mod=await (broker as any).modRead({...actor,binding:{key:binding.key,epoch:binding.epoch}},'status',{sessionId:'c',native:{pid:endpoint.pid,procStart:endpoint.procStart},revision:MOD_REVISION},endpoint.epoch);
+  const db=(store as unknown as {db:DatabaseSync}).db;
+  const exec=t.mock.method(db,'exec',db.exec.bind(db));
+  const read=()=>(broker as any).modRead({...actor,binding:{key:binding.key,epoch:binding.epoch}},'status',{sessionId:'c',native:{pid:endpoint.pid,procStart:endpoint.procStart},revision:MOD_REVISION},endpoint.epoch);
+  const prior=store.setting('integration:'+c.id);
+  const stale=t.mock.method((broker as any).pairAnomalies,'modStale',()=>{throw Error('模拟状态读取失败');});
+  await assert.rejects(read(),/模拟状态读取失败/);
+  assert.deepEqual(store.setting('integration:'+c.id),prior,'不能单独提交失败轮询的心跳');
+  stale.mock.restore();
+  const start=Date.now(),mod=await read();
+  assert.ok(exec.mock.calls.some(call=>/^BEGIN IMMEDIATE/i.test(call.arguments[0])));
+  assert.ok(store.setting<{modSeenAt:number}>('integration:'+c.id)!.modSeenAt>=start);
+  exec.mock.restore();
   for(const value of [full,small,mod]){assert.equal(value.partner.delivery_mode,'daemon-pull');assert.equal(value.partner.delivery_wait.state,'waiting_native_input');assert.equal(value.partner.delivery_wait.pending,3);}
   assert.match(formatStatus(full),/在Codex 窗口.*nxbridge pickup/);
   const received=broker.receive({host:'codex',sessionId:'x',callId:'pickup'}) as any;assert.equal(received.messages.length,3);

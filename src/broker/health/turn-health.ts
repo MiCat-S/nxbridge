@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import {codexBridgeTool} from '../../shared/codex-tool-name.js';
 import type { RpcMessage } from '../../ipc/rpc.js';
 import {codexImageRejection, type ModelRequestStatus} from '../../hosts/codex/codex-model-request.js';
 import type {ImageAdmissionRejection} from '../../shared/image-admission.js';
@@ -45,7 +46,7 @@ export function currentHealthIssue(value:TurnHealth,now=Date.now()):TurnHealth{
   if(value.nativeIssue&&(now-value.nativeIssue.at>15*60*1000||value.nativeIssue.kind==='tool_failed'&&value.state==='ready'&&value.completion!=='failed')){const result={...value};delete result.nativeIssue;return result;}
   return value;
 }
-const incoming=(item:any)=>item?.type==='functionCallOutput'&&item.namespace==='claude'&&item.name==='receive_messages';
+const incoming=(item:any)=>item?.type==='functionCallOutput'&&codexBridgeTool(item.name,item.namespace)==='receive_messages';
 const tool=(item:any)=>/^(?:commandExecution|mcpToolCall|dynamicToolCall|functionCall|customToolCall|webSearch|fileChange|sleep)$/i.test(item?.type??'');
 function turnFingerprint(turn:any,items:any[]):string{
   const hash=createHash('sha256').update(JSON.stringify([turn.id,turn.status,items.length]));

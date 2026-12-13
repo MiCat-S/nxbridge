@@ -6,11 +6,11 @@ import { constants, copyFileSync, existsSync, lstatSync, readdirSync, readFileSy
 import {atomicJson} from '../shared/files.js';
 import {privateDirectory} from './permissions.js';
 import {stateDirectory} from '../storage/state-directory.js';
-import { processAncestors, processIdentity, type ProcessIdentity } from './process.js';
+import { generationFormat, processAncestors, processIdentity, type ProcessIdentity } from './process.js';
 import { ownedProcessState, stopOwnedProcess, type OwnedIdentity } from './process-stop.js';
 import {BridgeError,describeError} from '../shared/errors.js';
 import { readWindowsJobMembers, readWindowsJobState, stopWindowsJob, stopWindowsProcess, watchWindowsJobNative } from './windows/windows-hook-identity.js';
-import { stopOwnedGroup, ownedGroupState, type ProcessState } from './process-stop.js';
+import { stopOwnedGroup, ownedGroupState, waitForOwnedGroupExit, type ProcessState } from './process-stop.js';
 import { remainingTime } from '../shared/time-budget.js';
 import { posixSupervisorMetadata, declarePosixNative, configurePosixCompletion,cleanupPosixControl } from './posix/posix-supervisor.js';
 
@@ -73,7 +73,8 @@ function verifySpawnChain(identity:ProcessIdentity,parent:OwnedIdentity|undefine
 }
 async function persistOwnedProcess(home:string,input:Omit<OwnedProcessRecord,'version'|'id'|'home'|'createdAt'|'scope'>,id=randomUUID()):Promise<OwnedProcessRecord>{
   await prepareProcessRegistry(home);
-  const record:OwnedProcessRecord={...input,version:1,id,home:path.resolve(home),createdAt:Date.now(),bootTime:Date.now()-uptime()*1000,...(linuxBootId?{bootId:linuxBootId}:{}),...(process.env.NXBRIDGE_TEST_SCOPE?{scope:process.env.NXBRIDGE_TEST_SCOPE}:{})};
+  const record:OwnedProcessRecord={...input,identity:{...input.identity,generationFormat},version:1,id,home:path.resolve(home),createdAt:Date.now(),bootTime:Date.now()-uptime()*1000,...(linuxBootId?{bootId:linuxBootId}:{}),...(process.env.NXBRIDGE_TEST_SCOPE?{scope:process.env.NXBRIDGE_TEST_SCOPE}:{})};
+  if(input.windowsHolder)record.windowsHolder={...input.windowsHolder,generationFormat};
   if(record.posixGroup||record.windowsJob)record.completionFile??=filename(record)+'.done';
 
   if(record.scope){const directory=path.join(processRegistryRoot(),'test-generations');stateDirectory(directory,0o700);atomicJson(path.join(directory,record.id+'.json'),record);}
@@ -174,7 +175,7 @@ export async function declareOwnedNative(record:OwnedProcessRecord,identity:Owne
 
   const latest=currentRecord(current);
   if(!latest||latest.releasedToUser||latest.identity.pid!==current.identity.pid||latest.identity.startedAt!==current.identity.startedAt||latest.windowsJob!==current.windowsJob||latest.posixControl!==current.posixControl||latest.native&&(latest.native.pid!==identity.pid||latest.native.startedAt!==identity.startedAt))throw new BridgeError('process_launch_unverified','交接确认期间容器归属已经改变，未覆盖当前记录。');
-  const updated={...latest,native:{pid:identity.pid,startedAt:identity.startedAt},nativeImage:identity.image};atomicJson(filename(updated),updated);Object.assign(record,updated);
+  const updated={...latest,native:{pid:identity.pid,startedAt:identity.startedAt,generationFormat},nativeImage:identity.image};atomicJson(filename(updated),updated);Object.assign(record,updated);
 }
 export async function rememberOwnedDescendants(home:string,parent:OwnedIdentity,launchId:string):Promise<void>{
 
@@ -296,7 +297,18 @@ export async function releaseOwnedProcess(record:OwnedProcessRecord,beforeSignal
   if(!sameStopAuthority(current,record)){
     throw new BridgeError('process_record_changed',`进程归属记录已经变化或无法核验，未停止（${record.role}；停止权限已经改变）。`);
   }
-  record=current;
+  try{await stopRegisteredProcess(current,beforeSignal);}
+  catch(error){
+
+    if(!(error instanceof BridgeError)||error.code!=='process_record_changed'||currentRecord(current))throw error;
+    const ended=current.windowsJob
+      ?ownedContainerComplete(current)&&(!current.windowsHolder||await ownedProcessState(current.windowsHolder)==='dead')
+      :current.posixGroup?await waitForOwnedGroupExit(current.identity)
+      :await ownedProcessState(current.identity)==='dead';
+    if(!ended||currentRecord(current))throw error;
+  }
+}
+async function stopRegisteredProcess(record:OwnedProcessRecord,beforeSignal?:()=>void):Promise<void>{
   if(record.releasedToUser)throw new BridgeError('process_owned_by_user','该进程已经交给用户窗口，未停止。');
   const guard=()=>{
     beforeSignal?.();
@@ -316,14 +328,7 @@ export async function releaseOwnedProcess(record:OwnedProcessRecord,beforeSignal
     }
   }
   else if(record.posixGroup){if(!ownedContainerComplete(record)){await stopOwnedGroup(record.identity,undefined,guard);completeOwnedContainer(record);}}
-  else{
-    try{await stopOwnedProcess(record.identity,{beforeSignal:guard});}
-    catch(error){
-
-      if(!(error instanceof BridgeError)||error.code!=='process_record_changed'||await ownedProcessState(record.identity)!=='dead'||currentRecord(record))throw error;
-      return;
-    }
-  }
+  else await stopOwnedProcess(record.identity,{beforeSignal:guard});
   await retireDeadOwnedProcess(record,'owned-release',beforeSignal);
 }
 export function transferOwnedPeerToUser(home:string,peerId:string):void{

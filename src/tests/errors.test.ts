@@ -224,7 +224,7 @@ test('AI-guidance part 1: 可达错误码映射、仅 BridgeError 保原文、�
   assert.match(AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerFallback,/nxbridge room form\|grow --member <id>/);
   assert.doesNotMatch(AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerFallback,/room invite/);
   assert.doesNotMatch(PARTNER_PROFILE_TOOL.description,/open claude/);
-  assert.match(PARTNER_PROFILE_TOOL.description,/claude native bg: live change unsupported -> set profile when creating a new bg member \(claude child mode effort: low\/medium\/high\/xhigh\)/);
+  assert.match(PARTNER_PROFILE_TOOL.description,/claude native bg: live change unsupported -> set profile when creating a new bg member \(Claude child effort is passed to its native host\)/);
   const pairingSrc=readFileSync(new URL('../../plugins/claude/hooks/pairing.js',import.meta.url),'utf8');
   assert.ok(pairingSrc.includes(AI_GUIDANCE_TEXT_TABLE.modChoosePartner),'pairing.js OPEN_SPEC 应与 AI_GUIDANCE_TEXT_TABLE.modChoosePartner 一致');
   assert.ok(pairingSrc.includes(AI_GUIDANCE_TEXT_TABLE.modSelectPartner),'pairing.js SPEC 应与 AI_GUIDANCE_TEXT_TABLE.modSelectPartner 一致');

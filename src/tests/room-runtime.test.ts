@@ -12,6 +12,7 @@ import {deliveryHealthKey,type RuntimeNotice} from '../broker/health/contracts.j
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {CodexAdapter,codexContextReceipts,type ConfirmCodexTailTurn} from '../hosts/codex/adapter.js';
 import {CodexDirectDelivery} from '../hosts/codex/codex-direct.js';
+import {ROLLOUT_SCAN_BYTES} from '../hosts/codex/codex-rollout.js';
 import {codexToolOutputReceipts,readCodexHistory,type HistoryReceipt} from '../hosts/codex/codex-history.js';
 import type {CodexFunctionOutput,DeliveryMessage} from '../hosts/host-contract.js';
 import {saveManagedRuntime} from '../hosts/managed-runtimes.js';
@@ -84,7 +85,7 @@ test('房间 Codex 沿用生命周期投递保护，冲突解除后原文只投�
   f.store.updatePeer(f.x.id,{owner:'nxbridge'});
   f.store.saveEndpoint({...f.endpoint(f.x.id),address:loopbackAddress});recordLoopback(f,true);
   Object.assign(f.codex,f.transport);
-  const runtime=brokerRuntime(f),message=f.send(f.c,'held-session');
+  const runtime=brokerRuntime(f),message=f.send(f.c,'held-session'),read=f.send(f.c,'already-read');
   f.store.setSetting('managedSessionConflict:'+f.x.id,{sessionId:f.x.sessionId});
   assert.equal(lifecycle(f.broker).deliveryActivationHold(f.x.id),'session_conflict');
   const conflict=lifecycle(f.broker).recoveryStatus(f.store.peer(f.x.id));
@@ -94,9 +95,12 @@ test('房间 Codex 沿用生命周期投递保护，冲突解除后原文只投�
   runtime.poll();await settle(runtime);
   assert.equal(f.wires.length,0);assert.equal(f.delivery(message.id).attempts,0);
   assert.equal(f.delivery(message.id).state,'accepted');
+  await f.broker.dispatch('messages.read',{actor:{host:'codex',sessionId:f.x.sessionId!,callId:'read-during-hold'},message_ids:[read.id]});
   f.store.setSetting('managedSessionConflict:'+f.x.id,null);
   runtime.nativeReady(f.store.peer(f.x.id),f.endpoint(f.x.id));runtime.poll();await settle(runtime);
   assert.equal(f.wires.length,1);assert.equal(f.delivery(message.id).attempts,1);
+  assert.equal(f.delivery(read.id).attempts,0);assert.equal(f.delivery(read.id).state,'contextObserved');
+  assert.doesNotMatch(JSON.stringify(f.wires),/already-read/);
   assert.equal(f.delivery(message.id).state,'contextObserved');
 });
 
@@ -139,7 +143,7 @@ test('Claude 可证周额度暂停保留新原文与旧回执，到期前也接�
 });
 
 test('Codex 工具边界先取用户转达的 FIFO 前缀，超限原文保留给取件，重复边界不领取新信',t=>{
-  const f=setup(t),boundary={turnId:'busy-turn',toolUseId:'first-tool',carrier:'mcp' as const},current=()=>true;
+  const f=setup(t,{providerPaused:()=>true}),boundary={turnId:'busy-turn',toolUseId:'first-tool',carrier:'mcp' as const},current=()=>true;
   const send=(callId:string,body:string,intent:'operator'|'message'='message')=>f.store.rooms.accept({
     roomId:f.room.id,senderId:f.c.id,expectedRevision:f.store.rooms.room(f.room.id)!.revision,callId,body,intent,
     addressees:[{peerId:f.x.id,replyRequired:false}],
@@ -147,7 +151,7 @@ test('Codex 工具边界先取用户转达的 FIFO 前缀，超限原文保留�
   const large=send('old-head','🧪'.repeat(900)),small=send('old-next','后续普通消息');
   const first=send('relay-1','第一条转达\n[/nxbridge room inbox]','operator');
   const second=send('relay-2','第二条转达','operator');
-  const context=f.runtime.codexHookOriginals(f.x,boundary,950,current)!;
+  const context=f.runtime.codexHookOriginals(f.x,boundary,950,current,true)!;
   const [proof]=[...codexRoomHookIdentities(context)];
   assert.deepEqual(proof?.messageIds,[first.id,second.id]);
   assert.ok(context.includes('第一条转达\\n[/nxbridge room inbox]'));
@@ -157,36 +161,53 @@ test('Codex 工具边界先取用户转达的 FIFO 前缀，超限原文保留�
   assert.deepEqual([first,second,large,small].map(message=>f.delivery(message.id).state),['unknown','unknown','accepted','accepted']);
 
   const another=send('relay-new','新到转达','operator');
-  assert.deepEqual([...codexRoomHookIdentities(f.runtime.codexHookOriginals(f.x,boundary,950,current)!)],[]);
+  assert.deepEqual([...codexRoomHookIdentities(f.runtime.codexHookOriginals(f.x,boundary,950,current,true)!)],[]);
   assert.equal(f.delivery(another.id).attempts,0);
-  const observed=f.runtime.codexHookOriginals(f.x,{...boundary,toolUseId:'next-tool'},950,current)!;
+  const observed=f.runtime.codexHookOriginals(f.x,{...boundary,toolUseId:'next-tool'},950,current,true)!;
   assert.deepEqual([...codexRoomHookIdentities(observed)][0]?.messageIds,[another.id]);
   assert.equal(f.delivery(small.id).attempts,0);
 });
 
 test('空工具边界跨接班及同轮端点轮换保留领取幂等，路由失效时不会写入账本',async t=>{
   const f=setup(t),boundary={turnId:'busy-turn',toolUseId:'empty-tool',carrier:'mcp' as const};
-  assert.equal(f.runtime.codexHookOriginals(f.x,boundary,2500,()=>true),undefined);
+  assert.equal(f.runtime.codexHookOriginals(f.x,boundary,2500,()=>true,true),undefined);
   const msg=f.send(f.c,'later');
   const endpoint=f.endpoint(f.x.id);
   f.store.deactivate(f.x.id,endpoint.epoch);
   f.store.saveEndpoint({...endpoint,mode:'embedded',epoch:'new-shared-binding',address:'',daemon:{address:'unix://shared'}});
   await f.runtime.stop();
   const runtime=f.createRuntime();
-  const retry=runtime.codexHookOriginals(f.x,boundary,2500,()=>true)!;
+  const retry=runtime.codexHookOriginals(f.x,boundary,2500,()=>true,true)!;
   assert.ok(retry.includes('1 more room messages not shown'));
   assert.equal(f.delivery(msg.id).attempts,0);
   const next={...boundary,toolUseId:'next-tool'};
   let checked=0;
-  assert.equal(runtime.codexHookOriginals(f.x,next,2500,()=>++checked===1),undefined);
+  assert.equal(runtime.codexHookOriginals(f.x,next,2500,()=>++checked===1,true),undefined);
   assert.equal(f.delivery(msg.id).attempts,0);
-  assert.deepEqual([...codexRoomHookIdentities(runtime.codexHookOriginals(f.x,next,2500,()=>true)!)][0]?.messageIds,[msg.id]);
+  assert.deepEqual([...codexRoomHookIdentities(runtime.codexHookOriginals(f.x,next,2500,()=>true,true)!)][0]?.messageIds,[msg.id]);
+});
+
+test('缺少原生采样证据时只给取件提示，保留此前未知投递与当前未领取消息',t=>{
+  const f=setup(t),boundary={turnId:'old-turn',toolUseId:'old-tool',carrier:'mcp' as const};
+  const old=f.send(f.c,'旧批次的原文');
+  assert.ok(f.runtime.codexHookOriginals(f.x,boundary,2500,()=>true,true));
+  const fresh=f.send(f.c,'未领取的原文'),key='roomBatchHookBoundary:'+f.x.id,before=f.store.setting(key);
+  const pointer=f.runtime.codexHookOriginals(f.x,{...boundary,turnId:'new-turn',toolUseId:'new-tool'},2500,()=>true);
+  assert.ok(pointer);assert.match(pointer,/call claude\.receive_messages/);
+  f.store.saveEndpoint({...f.endpoint(f.y.id),mcpNamespace:'nxbridge'});
+  const other=f.runtime.codexHookOriginals(f.y,boundary,2500,()=>true);
+  assert.match(other??'',/call nxbridge\.receive_messages/,'同一房间的另一窗口使用独立命名空间');
+  assert.deepEqual([...codexRoomHookIdentities(pointer)],[]);
+  assert.doesNotMatch(pointer,/旧批次的原文|未领取的原文/);
+  assert.equal(f.delivery(old.id).state,'unknown');assert.equal(f.delivery(old.id).attempts,1);
+  assert.equal(f.delivery(fresh.id).state,'accepted');assert.equal(f.delivery(fresh.id).attempts,0);
+  assert.deepEqual(f.store.setting(key),before);
 });
 
 for(const route of ['app-server','embedded','closed-embedded','broken-app-server','old-hook','aborted-hook'] as const)test('Codex hook 整帧补证不依赖投递路由与连接：'+route,async t=>{
   let file:string|undefined;
   const f=setup(t,{codexTranscript:()=>file}),turnId='root-native-turn',originals=[f.send(f.c,'first'),f.send(f.y,'second')];
-  const context=f.runtime.codexHookOriginals(f.x,{turnId,toolUseId:'tool',carrier:'mcp'},2500,()=>true)!;
+  const context=f.runtime.codexHookOriginals(f.x,{turnId,toolUseId:'tool',carrier:'mcp'},2500,()=>true,true)!;
   const [frame]=[...codexRoomHookIdentities(context)];
   assert.ok(frame);
   const receipt={messageId:frame.token.anchor,roomReceipt:frame.token,turnId,itemId:'native-item'};
@@ -230,15 +251,26 @@ for(const route of ['app-server','embedded','closed-embedded','broken-app-server
     f.store.saveEndpoint(embedded);
     if(route==='closed-embedded')f.store.deactivate(f.x.id,embedded.epoch);
   }
-  if(route==='broken-app-server')f.transport.reconcile=async()=>{throw new Error('模拟 App Server 已断开');};
+  let historyReads=0;
+  f.transport.reconcile=async()=>{
+    historyReads++;
+    if(route==='broken-app-server')throw new Error('模拟 App Server 已断开');
+    return[];
+  };
   const runtime=f.createRuntime();
   runtime.drain(true);
   runtime.reconcileCodexHooks(f.x);
   await settle(runtime);
   assert.ok(originals.every(original=>f.delivery(original.id).state==='unknown'));
+  assert.equal(historyReads,0,'重启后只靠未决锚点即可确认整批来自 Hook，无需普通工具历史');
+  if(route==='broken-app-server'){
+
+    f.store.rooms.transition(f.delivery(frame.token.anchor),'contextObserved');
+  }
   write(4);
   runtime.reconcileCodexHooks(f.x);
   await settle(runtime);
+  assert.equal(historyReads,route==='broken-app-server'?1:0);
   if(route==='old-hook'||route==='aborted-hook'){
     assert.ok(originals.every(original=>f.delivery(original.id).state==='unknown'));
     await runtime.verifyCodexHooks(f.x,file,()=>{});
@@ -252,7 +284,7 @@ for(const route of ['app-server','embedded','closed-embedded','broken-app-server
 
 test('同一共享进程及原生会话重新加入房间，旧成员批次证明仍不能结算',t=>{
   const f=setup(t),turnId='shared-native-turn',original=f.send(f.c,'before-rejoin');
-  const context=f.runtime.codexHookOriginals(f.x,{turnId,toolUseId:'same-tool',carrier:'mcp'},2500,()=>true)!;
+  const context=f.runtime.codexHookOriginals(f.x,{turnId,toolUseId:'same-tool',carrier:'mcp'},2500,()=>true,true)!;
   const [frame]=[...codexRoomHookIdentities(context)];
   assert.ok(frame);
   const previous=f.store.rooms.membership(f.room.id,f.x.id)!;
@@ -263,7 +295,7 @@ test('同一共享进程及原生会话重新加入房间，旧成员批次证�
     {sessionId:f.x.sessionId!,durable:true,wholeBatch:true,messageIds:frame.messageIds,hookFrame:{...frame,carrier:'mcp'}}),false);
   assert.notEqual(f.store.rooms.delivery({messageId:original.id,membershipId:previous.id})?.state,'contextObserved');
   const later=f.send(f.c,'after-rejoin');
-  const replay=f.runtime.codexHookOriginals(f.x,{turnId,toolUseId:'same-tool',carrier:'mcp'},2500,()=>true)!;
+  const replay=f.runtime.codexHookOriginals(f.x,{turnId,toolUseId:'same-tool',carrier:'mcp'},2500,()=>true,true)!;
   assert.deepEqual([...codexRoomHookIdentities(replay)],[]);
   assert.equal(f.delivery(later.id).attempts,0);
 });
@@ -271,7 +303,7 @@ test('同一共享进程及原生会话重新加入房间，旧成员批次证�
 test('历史钩子补证只结算副本，当前原生回调才提供同轮原文编号',t=>{
   const seen:(readonly string[]|undefined)[]=[];
   const f=setup(t,{contextObserved:(_peer,_turn,ids)=>seen.push(ids)}),message=f.send(f.c,'current-original');
-  const turnId='live-native-turn',context=f.runtime.codexHookOriginals(f.x,{turnId,toolUseId:'issued-tool',carrier:'mcp'},2500,()=>true)!;
+  const turnId='live-native-turn',context=f.runtime.codexHookOriginals(f.x,{turnId,toolUseId:'issued-tool',carrier:'mcp'},2500,()=>true,true)!;
   const [identity]=[...codexRoomHookIdentities(context)];assert.ok(identity);
   const frame={...identity,turnId,itemId:'native-hook-item',carrier:'mcp' as const,historySequence:8,sampledThroughSequence:9};
   assert.equal(f.runtime.observed(f.x,{messageId:identity.token.anchor,roomReceipt:identity.token,turnId,itemId:frame.itemId},
@@ -293,7 +325,7 @@ test('历史钩子补证只结算副本，当前原生回调才提供同轮原�
 
 for(const scenario of ['prefix-gap','historical-gap','latest-gap','tail-gap','tail-unverified','latest-offered','historical-offered','mixed-ordinary'] as const)test('停止前只按原生轮次核验未知钩子原文：'+scenario,async t=>{
   const f=setup(t),runtime=brokerRuntime(f),turnId='target-native-turn',message=f.send(f.c,'hook-copy');
-  const context=runtime.codexHookOriginals(f.x,{turnId,toolUseId:'native-tool',carrier:'mcp'},2500,()=>true);
+  const context=runtime.codexHookOriginals(f.x,{turnId,toolUseId:'native-tool',carrier:'mcp'},2500,()=>true,true);
   assert.ok(context);
   if(scenario==='mixed-ordinary'){
     const ordinary=f.send(f.c,'ordinary-copy');
@@ -334,7 +366,7 @@ test('重绑端点使历史定位有歧义时，原生结束轮次仍处理欠�
   const duty=f.send(f.c,'previously-observed',f.x,true);
   f.store.rooms.transition(f.delivery(duty.id),'contextObserved');
   const original=f.send(f.c,'issued-hook-frame',f.x,true);
-  assert.ok(runtime.codexHookOriginals(f.x,{turnId,toolUseId:'tool',carrier:'mcp'},2500,()=>true));
+  assert.ok(runtime.codexHookOriginals(f.x,{turnId,toolUseId:'tool',carrier:'mcp'},2500,()=>true,true));
   const originalRoute=f.endpoint(f.x.id),nextRoute={...originalRoute,epoch:'overlap',address:'unix://next-room-server'};
   f.store.saveEndpoint(nextRoute);
   assert.throws(()=>f.store.endpoint(f.x.id),{code:'ambiguous_endpoint'});
@@ -353,6 +385,29 @@ test('重绑端点使历史定位有歧义时，原生结束轮次仍处理欠�
   assert.ok(notices[0]?.message.includes(duty.id));
   assert.equal(f.delivery(original.id).state,'unknown');
   assert.equal(f.delivery(original.id).attempts,1);
+});
+
+test('父会话的子任务历史还在分批核对时，房间点名原文立即直投且只续跑一次',async t=>{
+  const f=setup(t),runtime=brokerRuntime(f),ledger=f.broker.subagentCompletions;
+  Object.assign(f.codex,f.transport);
+  const file=path.join(f.broker.home,'large-parent.jsonl');
+  writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:f.x.sessionId}})+'\n'+
+    JSON.stringify({type:'response_item',payload:{type:'function_call_output',output:'x'.repeat(ROLLOUT_SCAN_BYTES)}})+'\n','utf8');
+  ledger.record(f.x,'child','child-turn',undefined,file);
+  await ledger.observe(f.x,file);
+  assert.equal(ledger.blocked(f.x),true);
+  assert.equal(ledger.pending(f.x),false);
+  const original=f.send(f.c,'during-history-scan',f.x,true);
+  runtime.poll();await settle(runtime);
+  runtime.poll();await settle(runtime);
+  assert.equal(f.delivery(original.id).state,'contextObserved');
+  assert.equal(f.delivery(original.id).attempts,1);
+  assert.equal(f.continuations(),1);
+  assert.equal(ledger.status(f.x)?.unconfirmed,1);
+  assert.equal(ledger.status(f.x)?.needsWake,0);
+  assert.equal(ledger.hasOwnWake(f.x),false);
+  ledger.record(f.x,'later-child','later-turn',undefined,undefined);
+  assert.equal(ledger.batch(f.x),undefined,'混合批次不能抢占原文唤醒');
 });
 
 for(const {label,address,owner,third} of [
@@ -380,15 +435,23 @@ for(const {label,address,owner,third} of [
   assert.equal(f.continuations(),0);
   assert.ok(messages.every(({id})=>f.delivery(id).attempts===0));
 
+  const pump=t.mock.method(f.broker,'pump',async()=>runtime.poll());
+  const ready=()=>f.codex.emit('state',f.x.sessionId,'ready',address);
+
+  ready();ready();await Promise.resolve();await settle(runtime);
+  assert.equal(pump.mock.callCount(),1);
+  assert.equal(f.wires.length,0);
   nativeBusy=false;
-  runtime.nativeReady(f.store.peer(f.x.id),f.endpoint(f.x.id));
-  runtime.poll();await settle(runtime);
+  if(owner==='nxbridge')f.store.updatePeer(f.x.id,{state:'busy'});
+  ready();await Promise.resolve();await settle(runtime);
   assert.equal(f.wires.length,1);
   assert.equal(f.codex.woken.length,0);
   assert.equal(f.continuations(),1);
   assert.deepEqual(f.receipts.map(receipt=>receipt.messageId),messages.map(message=>message.id));
   assert.ok(f.receipts.every(receipt=>receipt.roomReceipt?.anchor===messages[0]!.id));
   assert.ok(messages.every(({id})=>f.delivery(id).state==='contextObserved'&&f.delivery(id).attempts===1));
+  ready();await Promise.resolve();
+  assert.equal(pump.mock.callCount(),2);
   runtime.poll();await settle(runtime);
   assert.equal(f.wires.length,1);
   assert.equal(f.continuations(),1);
@@ -414,6 +477,7 @@ for(const {label,address,mode,authenticated} of [
   assert.equal(f.codex.woken.length,mode==='app-server'?1:0);
   assert.equal(f.delivery(original.id).state,'accepted');
   assert.equal(f.delivery(original.id).attempts,0);
+  f.broker.providerPauses.ledger.setMember(f.x.id,{kind:'quota',attempts:1,configFingerprint:'fixture',observedAt:Date.now(),resumeAt:Date.now()+60000});
   const picked=runtime.received({host:'codex',sessionId:f.x.sessionId!,callId:'pickup'},f.store.peer(f.x.id));
   assert.ok('messages'in picked&&picked.messages);
   assert.deepEqual(picked.messages.map(message=>message.message_id),[original.id]);
@@ -515,6 +579,59 @@ test('同一 Codex 会话重接后按持久历史逐条结清迟到回执，未�
   assert.equal(f.delivery(second.id).state,'unknown');
   assert.equal(f.delivery(second.id).attempts,1);
   assert.equal(f.wires.length,0);
+});
+
+test('旧 Hook 与普通领取共存时只核对仍未决的原文和通知，错误令牌不会挡住迟到证明',async t=>{
+  const notice:RuntimeNotice={id:'room-notice',state:'pending',message:'一条通知'};
+  const pendingNotices=new Set<string>(),submitted:string[]=[];
+  const f=setup(t,{
+    notices:()=>[notice],prepareNotice:()=>{pendingNotices.add(notice.id);return notice;},
+    pendingNoticeReceipts:()=>pendingNotices,
+    noticeOutcome:(_peer,id,state)=>{if(state==='submitted'){pendingNotices.delete(id);submitted.push(id);}},
+  });
+  const hook=f.send(f.c,'old-hook');
+  assert.ok(f.runtime.codexHookOriginals(f.x,{turnId:'old-turn',toolUseId:'tool',carrier:'mcp'},2500,()=>true,true));
+  const first=f.send(f.c,'live'),second=f.send(f.y,'late');
+  const taken=f.runtime.received({host:'codex',sessionId:f.x.sessionId!,callId:'ordinary'},f.x);
+  assert.ok('room_receipt'in taken&&taken.room_receipt);
+  const token=taken.room_receipt,proof=(messageId:string)=>({messageId,roomReceipt:token,turnId:'new-turn',itemId:'output'});
+  const entered=deferred<void>(),gate=deferred<void>();
+  let reads=0;
+  f.transport.reconcile=async()=>{
+    reads++;entered.resolve();await gate.promise;
+    return[proof(first.id),{...proof(second.id),roomReceipt:{...token,id:randomUUID()}},proof(second.id),proof(second.id),
+      ...(reads>1?[proof(notice.id)]:[])];
+  };
+  const reading=f.runtime.reconcileCodex(f.x);
+  await entered.promise;
+  const live={sessionId:f.x.sessionId!,epoch:f.endpoint(f.x.id).epoch};
+  assert.ok(f.runtime.observed(f.x,proof(first.id),live));
+  const observed=t.mock.method(f.runtime,'observed');
+  gate.resolve();assert.ok(await reading);
+  assert.deepEqual(observed.mock.calls.map(call=>call.arguments[1].messageId),[second.id,second.id]);
+  assert.equal(f.delivery(second.id).state,'contextObserved');
+  assert.deepEqual(submitted,[]);
+  assert.ok(await f.runtime.reconcileCodex(f.x));
+  assert.deepEqual(submitted,[notice.id]);
+  assert.ok(await f.runtime.reconcileCodex(f.x));
+  assert.equal(reads,2,'通知结清后只剩 Hook，停止回扫普通历史');
+  assert.equal(f.delivery(hook.id).state,'unknown');assert.equal(f.delivery(hook.id).attempts,1);
+  assert.deepEqual(f.wires,[]);
+});
+
+test('直投可重复确认已结算的 Codex 回执，跳过写事务并保留当前原生任务来源',t=>{
+  const seen:(readonly string[]|undefined)[]=[];
+  const f=setup(t,{contextObserved:(_peer,_turn,ids)=>seen.push(ids)}),message=f.send(f.c,'once');
+  const taken=f.runtime.received({host:'codex',sessionId:f.x.sessionId!,callId:'once'},f.x);
+  assert.ok('room_receipt'in taken&&taken.room_receipt);
+  const receipt={messageId:message.id,roomReceipt:taken.room_receipt,turnId:'live',itemId:'output'};
+  const context={sessionId:f.x.sessionId!,epoch:f.endpoint(f.x.id).epoch,durable:true};
+  assert.ok(f.runtime.observed(f.x,receipt,context));
+  const transaction=t.mock.method(f.store,'transaction');
+  assert.ok(f.runtime.observed(f.x,receipt,context));
+  assert.equal(transaction.mock.callCount(),0);
+  assert.ok(f.runtime.observed(f.x,receipt,{...context,durable:false}));
+  assert.deepEqual(seen,[undefined,[message.id]]);
 });
 
 for(const draining of [false,true])test('暂挂路由的回执读取独立于派工，合并并发后仍继续下一片：'+draining,async t=>{

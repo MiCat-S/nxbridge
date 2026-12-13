@@ -33,9 +33,11 @@ export class HumanTurns {
   evidence(context,candidate,turn) {
     const entry=candidate.entry;
 
-    if(entry && this.input.get(context)===entry && entry.first===turn && candidate.origin && turn.turnId && candidate.text===turn.text) {
+    if(entry && this.input.get(context)===entry && entry.first===turn && turn.turnId && (candidate.origin||candidate.bridge)) {
       this.input.delete(context);
-      this.attestedTurns.set(context,turn.turnId);
+      const localOnly=!candidate.origin||candidate.text!==turn.text;
+      this.attestedTurns.set(context,{turnId:turn.turnId,localOnly});
+      if(localOnly)return {};
       return {human_origin:candidate.origin,human_turn_id:turn.turnId,human_input_at:turn.startedAt};
     }
     return {};
@@ -45,7 +47,7 @@ export class HumanTurns {
     if (entry) entry.text = result.text;
     const current = this.latest.get(context);
 
-    const candidate = { after: event.turnId ?? before?.turnId, text: result.text, command: event.command?.name,entry,origin };
+    const candidate = { after: event.turnId ?? before?.turnId, text: result.text, command: event.command?.name,entry,origin,bridge:event.origin?.kind==='bridge' };
     const pending = this.pending.get(context) ?? [];
     pending.push(candidate);
     if (current && current !== before && current.turnId !== candidate.after && this.matches(candidate, current.text)) {
@@ -73,7 +75,8 @@ export class HumanTurns {
     return !current || current.turnId === turnId;
   }
   attested(context,turnId) {
-    return !!turnId&&this.attestedTurns.get(context)===turnId&&this.latest.get(context)?.turnId===turnId;
+    const proof=this.attestedTurns.get(context);
+    return turnId&&proof?.turnId===turnId&&this.latest.get(context)?.turnId===turnId?proof:undefined;
   }
 
 
@@ -87,6 +90,8 @@ export class HumanTurns {
     if (index < 0) return false;
     const [candidate] = pending.splice(index, 1);
     if (!pending.length) this.pending.delete(context);
+    if(candidate.origin&&candidate.entry===this.input.get(context)&&folded.exact===candidate.text&&!this.attested(context,turnId))
+      this.attestedTurns.set(context,{turnId,localOnly:true});
     if (candidate.entry) this.bound.push({ entry: candidate.entry, turnId });
     return true;
   }

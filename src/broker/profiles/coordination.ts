@@ -5,17 +5,17 @@ import type { ClaudeAdapter } from '../../hosts/claude/adapter.js';
 import { claudeChild } from '../../hosts/claude/claude-child.js';
 import { nativeProfileEffort } from '../../integration/mod/mod-protocol.js';
 import { BridgeError, describeError } from '../../shared/errors.js';
-import { delay } from '../../shared/time.js';
 import type { CommonHostOps, EffectiveModelProfile } from '../../hosts/host-contract.js';
 import { hostingGate } from '../recovery/session-hosting.js';
-import { PartnerProfiles, codexProfileSchema, hasProfile, profileMatches, type PartnerProfileIntent } from './partner-profile.js';
+import { PartnerProfiles, codexProfileSchema, hasProfile, type PartnerProfileIntent } from './partner-profile.js';
 import { syncFrozenProfiles } from './frozen-profile.js';
+import {takeoverMembershipMatches,type Takeover} from '../recovery/takeover.js';
 
 interface ProfileEnvironment {
   readonly store:Store;
   readonly config:BridgeConfig;
   readonly adapters:Readonly<Record<Host,Pick<CommonHostOps,'modelProfile'|'setProfile'>>>&{
-    readonly codex:Pick<CodexAdapter,'readProfile'>;
+    readonly codex:Pick<CodexAdapter,'readProfile'|'publishedTier'>;
     readonly claude:Pick<ClaudeAdapter,'readProfile'>;
   };
   readonly home:string;
@@ -83,29 +83,22 @@ export class PartnerProfileCoordination {
       const observed=actual.effectiveProfile??actual.lastObservedProfile;
       if(observed)store.updatePeer(peer.id,observed);
       this.profiles.failed(target,error);
-      store.event('partner.profile.failed',{peerId:peer.id,error:describeError(error)});
+      store.event(this.profiles.intent(target)?.status==='unknown'?'partner.profile.unverified':'partner.profile.failed',
+        {peerId:peer.id,error:describeError(error)});
     }}finally{release();}
   }
-  async verifyInitial(peer:Peer,wait=false):Promise<void>{
+  async verifyInitial(peer:Peer):Promise<void>{
     const {store,adapters,home}=this.environment,intent=this.profiles.intent(peer);
     if(peer.host==='agy'||peer.owner!=='nxbridge'||!peer.sessionId||!intent||intent.sessionId||intent.status!=='pending'||!hasProfile(intent.requested))return;
-    const operation=this.operation(peer,intent,true),until=Date.now()+(wait?10000:0);
+    const operation=this.operation(peer,intent,true);
     try{
       let actual:EffectiveModelProfile;
       if(peer.host==='codex'){const endpoint=store.endpoint(peer.id);if(!endpoint)return;actual=await adapters.codex.readProfile(peer,endpoint,operation.guard);}
       else if(claudeChild(home,peer.id))actual=await adapters.claude.readProfile(peer);
       else{
-        while(true){
-          if(!operation.current())return;
-          const profile=store.endpoint(peer.id)?.nativeProfile;
-          if(profile?.model&&profile.flag&&profile.effective){
-            if(!profileMatches(intent.requested,profile.flag)||intent.requested.model!==undefined&&profile.effective.model!==intent.requested.model)throw new BridgeError('profile_verification_failed','原生 Claude 没有采用启动时指定的模型或推理强度，任务尚未提交。');
-            actual={model:profile.model,...(intent.requested.model?{requestedModel:intent.requested.model}:{}),effort:nativeProfileEffort(profile)};break;
-          }
-          if(!wait)return;
-          if(Date.now()>=until)throw new BridgeError('profile_unverified','新后台尚未报告可核验的模型与推理强度，任务暂缓投递。');
-          await delay(200);
-        }
+        const profile=store.endpoint(peer.id)?.nativeProfile;
+        if(!profile?.model||!profile.effective)return;
+        actual={model:profile.model,...(intent.requested.model?{requestedModel:intent.requested.model}:{}),effort:nativeProfileEffort(profile)};
       }
       const current=operation.current();if(current)this.profiles.applied(current,actual);
     }catch(error){const current=operation.current();if(current){
@@ -119,12 +112,41 @@ export class PartnerProfileCoordination {
     try{await this.verifyInitial(this.environment.store.peer(id));await this.reconcile(this.environment.store.peer(id));await this.apply(this.environment.store.peer(id));}
     finally{this.profileStages.delete(id);}
   }
+  async returned(peer:Peer,lease:Takeover):Promise<void>{
+    const {store,adapters}=this.environment,endpoint=store.endpoint(peer.id),before=this.profiles.intent(peer),startedAt=Date.now();
+    if(peer.host!=='codex'||peer.owner!=='nxbridge'||!endpoint||endpoint.address!==lease.endpoint?.address||endpoint.epoch!==lease.endpoint.epoch)return;
+    const context=this.profiles.context(peer),guard=()=>{
+      const current=store.peer(peer.id),intent=this.profiles.intent(current);
+      if(current.owner!=='nxbridge'||current.sessionId!==lease.sessionId||!takeoverMembershipMatches(store,lease)||store.setting('takeover:'+peer.id)
+        ||this.profiles.context(current)!==context||intent?.at!==before?.at)throw new BridgeError('session_changed','前台归还核对期间会话、原生进程或用户选择已经改变。');
+    };
+    try{
+      guard();const actual=await adapters.codex.readProfile(peer,endpoint,guard);guard();
+
+      if(before?.status==='pending'&&before.source==='explicit'&&before.at>=lease.startedAt)return;
+      if(this.profiles.adoptObserved(store.peer(peer.id),actual,startedAt,true,lease))this.profiles.applied(store.peer(peer.id),actual);
+    }catch(error){if((error as BridgeError).code!=='session_changed')store.event('partner.profile.return_observation_unavailable',{peerId:peer.id,error:describeError(error)});}
+  }
+  private async refreshTier(peer:Peer,intent:PartnerProfileIntent,explicit:boolean):Promise<void>{
+    const {store,adapters}=this.environment;
+    if(peer.host!=='codex'||peer.owner!=='nxbridge'||peer.serviceTier!==null||intent.status!=='applied'||!this.ready(peer))return;
+    const endpoint=store.endpoint(peer.id);
+    if(!endpoint||intent.context!==this.profiles.context(peer))return;
+    const {current}=this.operation(peer,intent);
+    if(!current())return;
+    const tier=await adapters.codex.publishedTier(peer,endpoint,explicit);
+    if(tier===undefined)return;
+    const latest=current();
+    if(latest?.serviceTier===null&&latest.model===peer.model&&latest.effort===peer.effort)
+      store.updatePeer(peer.id,{serviceTier:tier});
+  }
   async reconcile(peer:Peer):Promise<void>{
     const {store,adapters,home}=this.environment,intent=this.profiles.intent(peer),endpoint=store.endpoint(peer.id),room=store.cooperationFor(peer.id);
     if(intent?.status==='failed'&&intent.error?.code==='agy_profile_unsupported')return;
     if(!intent||!hasProfile(intent.requested)||peer.owner!=='nxbridge'||!endpoint||!this.ready(peer)||!room||room.paused)return;
     const state=this.hooks.lifecycle(peer.id);
-    if(!state.enabled||state.restarting||state.retiring||state.takingOver||hostingGate(store,peer)||!this.profiles.needsReconciliation(peer,intent))return;
+    if(!state.enabled||state.restarting||state.retiring||state.takingOver||hostingGate(store,peer))return;
+    if(!this.profiles.needsReconciliation(peer,intent))return this.refreshTier(peer,intent,false);
     const operation=this.operation(peer,intent),previous=this.profileChecks.get(peer.id),now=Date.now();
     if(previous?.intentAt===intent.at&&previous.next>now)return;
     this.profileChecks.set(peer.id,{intentAt:intent.at,next:now+5000});
@@ -132,6 +154,7 @@ export class PartnerProfileCoordination {
       operation.guard();const native=endpoint.nativeProfile;
       const actual=peer.host==='agy'?adapters.agy.modelProfile(peer):peer.host==='codex'?await adapters.codex.readProfile(peer,endpoint,operation.guard):claudeChild(home,peer.id)?await adapters.claude.readProfile(peer):native?.model&&native.effective&&(!intent.failedAt||native.observedAt>=intent.failedAt)?{model:native.model,...(native.flag?.model&&native.flag.model===native.effective.model?{requestedModel:native.flag.model}:{}),effort:nativeProfileEffort(native)}:undefined;
       const current=operation.current();if(actual&&current&&(actual.model!==undefined||actual.effort!==undefined||actual.serviceTier!==undefined)){
+        if(peer.host!=='agy')this.profiles.adoptObserved(current,actual,peer.host==='claude'&&!claudeChild(home,peer.id)?native!.observedAt:now,true);
         this.profiles.applied(current,actual);this.hooks.applied?.(store.peer(peer.id));
       }
     }catch(error){const current=operation.current();if(current){
@@ -140,7 +163,10 @@ export class PartnerProfileCoordination {
   }
   async command(peer:Peer,action:'get'|'set'|'reset',profile:ModelProfile):Promise<unknown>{
     if(profile.serviceTier!==undefined&&(peer.host!=='codex'||action!=='set'))throw new BridgeError('invalid_arguments','service_tier 只能用于修改 Codex 后台搭档。');
-    if(action!=='get'){
+    if(action==='get'){
+      const intent=this.profiles.intent(peer);
+      if(intent)await this.refreshTier(peer,intent,true);
+    }else{
       if(peer.owner!=='nxbridge')throw new BridgeError('process_owned_by_user','只能修改 nxbridge 自己启动的后台搭档的模型和推理强度；你自己打开的窗口请在那个窗口里设置。');
       if(action==='set'&&!hasProfile(profile))throw new BridgeError('invalid_arguments','修改时至少要指定模型、推理强度或 Codex 服务档位其中一项。');
       if(action!=='reset'&&peer.sessionId&&peer.host==='claude'&&!claudeChild(this.environment.home,peer.id)){
@@ -155,8 +181,6 @@ export class PartnerProfileCoordination {
           (replace?`Only if the user accepts a NEW session without the old context, tell them to run in an independent terminal: nxbridge room leave --room ${room!.id} --member ${peer.id}; nxbridge retire --member ${peer.id}; wait for verified retirement completion, then nxbridge room grow --member ${origin!.id}${profile.model!==undefined?' --model claude=<model>':''}${profile.effort!==undefined?' --effort claude=<effort>':''}. Replace profile placeholders; the user picks the new member.`:
             room?.kind==='room'?'return to a user-owned member of this room before replacing the native background member; the replacement is a new session without prior context':'set the profile when creating a new bg member')});
       }
-      if(action==='set'&&peer.sessionId&&peer.host==='claude'&&profile.effort!==undefined&&!['low','medium','high','xhigh'].includes(String(profile.effort)))
-        throw Object.assign(new BridgeError('profile_change_unsupported',`此 Claude 控制接口只支持 low、medium、high、xhigh 四档推理强度（成员 ${peer.id}）；请改用其中一档，或在新建后台时指定。`),{model_message:`Claude child control interface (${peer.id}) supports effort low, medium, high, or xhigh only; pass one of those values or set it when creating a new bg member`});
       this.profiles.set(peer,codexProfileSchema.parse(profile),action==='reset');await this.apply(peer);
       queueMicrotask(()=>void this.hooks.pump());
     }

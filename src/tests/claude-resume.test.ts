@@ -11,7 +11,7 @@ import {temporary} from './support/temporary.js';
 test('直接 Claude 启动参数拒绝会分叉的选项，保留不透明启动器和分隔符',t=>{
   const home=temporary(t),binary=path.join(home,process.platform==='win32'?'claude.exe':'claude');
   const direct=(...options:string[])=>selectHostLaunch('claude',{...DEFAULT_CONFIG,claudeHome:home,claudeCommand:[binary,...options]},{home,cwd:home});
-  for(const [option,value] of [['--disable-slash-commands',undefined],['--fork-session',undefined],['--permission-mode','default']] as const){
+  for(const [option,value] of [['--disable-slash-commands',undefined],['--fork-session',undefined],['--permission-mode','default'],['--messaging-socket-path','inbox.sock']] as const){
     assert.throws(()=>assertClaudeResumeOptions(direct(option,...value?[value]:[])),{code:CLAUDE_RESUME_FLAG_HOLD,message:option});
     if(value)assert.throws(()=>assertClaudeResumeOptions(direct(option+'='+value)),{code:CLAUDE_RESUME_FLAG_HOLD,message:option});
     assert.doesNotThrow(()=>assertClaudeResumeOptions(direct('--',option)));

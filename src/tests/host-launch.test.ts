@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
-import { mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { once } from 'node:events';
 import { temporary } from './support/temporary.js';
 import { registration } from './support/registration.js';
@@ -121,6 +121,31 @@ test('一次启动选择共用同一记录快照，程序、配对偏好和终�
   const state=profileState(directory);rmSync(path.join(directory,'launch-profiles.json'));
   const chosen=selectHostLaunch('codex',DEFAULT_CONFIG,{home:directory,cwd:directory,baseline:{PATH:''},current:{}},state);
   assert.equal(chosen.profile?.id,first.id);assert.equal(chosen.method,'paired-profile');assert.equal(chosen.env.TERM,'原窗口终端');
+});
+
+test('本地代理不做 TCP 预检，保留代理和绕行规则给宿主',async t=>{
+  const directory=temporary(t),env={HTTPS_PROXY:'http://127.0.0.1:1',NO_PROXY:'*'};
+  saveUserProfile(directory,profile(directory,{env}));
+  const launch=await prepareOwnedLaunch(selectHostLaunch('codex',DEFAULT_CONFIG,{home:directory,cwd:directory,baseline:{PATH:''}}));
+  assert.equal(launch.env.HTTPS_PROXY,env.HTTPS_PROXY);assert.equal(launch.env.NO_PROXY,'*');
+});
+
+test('Claude 沿实际目录继承信任，子目录明确拒绝优先，链接不能把信任带出项目',t=>{
+  const home=temporary(t),root=path.join(home,'project'),child=path.join(root,'src'),outside=temporary(t),link=path.join(root,'outside');
+  mkdirSync(child,{recursive:true});symlinkSync(outside,link,process.platform==='win32'?'junction':'dir');
+  const launch=selectHostLaunch('claude',{...DEFAULT_CONFIG,claudeHome:home,claudeBinary:process.execPath},{home,cwd:child});
+  const key=(process.platform==='win32'?root.toUpperCase():root).replaceAll('\\','/');
+  const write=(accepted?:boolean)=>writeFileSync(path.join(home,'.claude.json'),'\uFEFF'+JSON.stringify({hasCompletedOnboarding:true,projects:{
+    [key]:{hasTrustDialogAccepted:true},[child]:{hasTrustDialogAccepted:accepted},
+  }}),'utf8');
+  write();assert.doesNotThrow(()=>assertLaunchPreconditions(launch));
+  assert.throws(()=>assertLaunchPreconditions({...launch,cwd:link}),{code:'workspace_untrusted'});
+  const alias=path.join(home,'alias');symlinkSync(root,alias,process.platform==='win32'?'junction':'dir');
+  assert.doesNotThrow(()=>assertLaunchPreconditions({...launch,cwd:path.join(alias,'src')}));
+  const canonical={...launch,cwd:realpathSync.native(child)};
+  assert.doesNotThrow(()=>assertLaunchPreconditions(canonical));
+  write(false);assert.throws(()=>assertLaunchPreconditions(launch),{code:'workspace_untrusted'});
+  assert.throws(()=>assertLaunchPreconditions(canonical),{code:'workspace_untrusted'});
 });
 
 test('恢复选择已核验版本时，启动准备复用结果而不再运行一次版本命令',async t=>{

@@ -30,6 +30,21 @@ test('外部宿主的半截 JSON 补完后按同一文件重新确认',async t=>
   assert.deepEqual(await readJsonAfterWrite(filename,performance.now()+1000),{sessionId:'原会话'});
 });
 
+test('等待中跨过期限时只补读已在发布的 JSON，其他异步观察不再启动',async t=>{
+  const filename=path.join(temporary(t),'native.json');
+  writeFileSync(filename,'{"pid":','utf8');
+  t.mock.timers.enable({apis:['setTimeout']});
+  let now=0,reads=0;
+  t.mock.method(performance,'now',()=>now);
+  const pending=readJsonAfterWrite(filename,250);
+  const other=settleFileRead(async()=>++reads,()=>true,250);
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  atomicJson(filename,{pid:123});
+  now=300;t.mock.timers.tick(25);
+  assert.deepEqual(await pending,{pid:123});
+  assert.equal(await other,1);assert.equal(reads,1);
+});
+
 test('未补完的证据在期限后交还原结果，不改写错误分类',async t=>{
   let reads=0;
   const observation=await settleFileRead(()=>{reads++;return{pending:true};},value=>value.pending,performance.now()+40);

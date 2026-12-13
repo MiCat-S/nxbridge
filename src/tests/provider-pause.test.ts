@@ -185,9 +185,11 @@ test('Codex 同账户成功解除共享暂停，模型桶要求同轮原生模�
     assert.equal(runtime.ledger.account(account)?.released,true);
     assert.equal(runtime.ledger.account(account,model)?.released,undefined);
     store.observeRuntimeModel(b.peer,'gpt-other',advance(1000));
+    assert.equal(runtime.waiting(store.updatePeer(b.peer.id,{model:'gpt-other'})),false,'原生换模后无需等新模型首次用量上报');
     complete(b,'other-bucket',advance(1000));
     assert.equal(runtime.ledger.account(account,model)?.released,undefined);
     store.observeRuntimeModel(b.peer,model,advance(1000));
+    assert.equal(runtime.waiting(store.updatePeer(b.peer.id,{model})),true,'切回原模型仍受原额度限制');
     complete(b,'same-bucket',advance(1000));
     assert.equal(runtime.ledger.account(account,model)?.released,true);
     assert.equal(runtime.failureCovered(a.peer,'account-a'),true);

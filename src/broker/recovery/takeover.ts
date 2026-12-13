@@ -10,6 +10,7 @@ import {matchingCodexForegroundWindows} from '../../hosts/codex/codex-foreground
 import {codexDeliveryHoldText} from '../delivery/codex-delivery-hold-text.js';
 import type {TakeoverPermissionEvidence} from '../../hosts/takeover-permission.js';
 import type {TakeoverPermissions} from './takeover-permission.js';
+import type {PartnerProfiles} from '../profiles/partner-profile.js';
 
 export interface Takeover {id:string;peerId:string;pairId:string;membershipId?:string|null;sessionId:string;kind:'remote'|'child';startedAt:number;endpoint?:Endpoint;foreground?:{pid:number;procStart:string};controller?:{pid:number;procStart:string};handle?:string;nextObservation?:number;handoffId?:string;adopted?:{endpoint?:Endpoint;retirementChecked?:boolean};permissionBaseline?:TakeoverPermissionEvidence}
 export function takeoverMembershipMatches(store:Store,lease:Takeover):boolean{
@@ -51,6 +52,7 @@ async function observeForeground(store:Store,value:Takeover,host:Peer['host']):P
 
 export class Takeovers {
   permissions?:Pick<TakeoverPermissions,'opened'|'foregroundMayHaveOpened'|'returned'>;
+  profiles?:Pick<PartnerProfiles,'foregroundReturned'>;
   constructor(private store:Store,private probe=probeProcesses,private observe=(value:Takeover,host:Peer['host'])=>observeForeground(store,value,host),private sessionState?:(peer:Peer)=>Promise<'alive'|'dead'|'unknown'>,private alive=liveProcess,private ancestors=processAncestors){}
   get(id:string):Takeover|undefined{return this.store.setting(key(id));}
   allowsCodexSubscription(peer:Peer,endpoint:Endpoint):boolean{
@@ -146,6 +148,7 @@ export class Takeovers {
       const couldHaveOpened=observed||outcome!=='not_started';
       if(couldHaveOpened&&!current.foreground)this.permissions?.foregroundMayHaveOpened(current,peer);
       if(couldHaveOpened)this.permissions?.returned(current,peer);
+      if(couldHaveOpened)this.profiles?.foregroundReturned(current,peer);
       if(hostingRecord(this.store,peer)?.verificationTakeoverId===id)
         writeHosting(this.store,peer,{verifying:false,verificationRuntimeId:undefined,verificationEndpoint:undefined,verificationTakeoverId:undefined,verificationError:undefined});
       this.store.event('takeover.returned',{peerId,leaseId:id,backend:server??'unknown'});

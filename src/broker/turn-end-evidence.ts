@@ -9,7 +9,7 @@ interface TurnTrace extends TurnEndStats {scope:string;turnId:string;items:Set<s
 export const turnNativeScope=(peer:Peer,endpoint:Endpoint)=>JSON.stringify([peer.sessionId,endpoint.address,endpoint.epoch,endpoint.bindingEpoch,endpoint.pid,endpoint.procStart]);
 const plain=new Set(['userMessage','agentMessage','reasoning','functionCallOutput']);
 const tools=/^(?:commandExecution|fileChange|webSearch|imageGeneration|imageView|computerCall|sleep|toolSearch|.*ToolCall|functionCall|customToolCall)$/;
-const bridge=(item:any)=>['claude','codex'].includes(item?.server??item?.namespace)||/^mcp__(?:claude|codex)__/.test(item?.name??'');
+const bridge=(item:any)=>['nxbridge','claude','bridge','codex','plugin_nxbridge_bridge','plugin_nxbridge_codex'].includes(item?.server??item?.namespace)||/^mcp__(?:nxbridge|claude|bridge|codex|plugin_nxbridge_(?:bridge|codex))__/.test(item?.name??'');
 
 
 export class TurnEndEvidence {

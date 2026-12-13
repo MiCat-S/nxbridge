@@ -3,16 +3,17 @@ import { spawnPosixSupervisor, startPosixNative } from '../process/posix/posix-s
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, readFileSync,statSync,chmodSync,writeFileSync,unlinkSync } from 'node:fs';
+import fs,{ copyFileSync, existsSync, readFileSync,statSync,chmodSync,writeFileSync,unlinkSync } from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import net from 'node:net';
-import { managedRuntimes, managedRuntimeState, managedRuntimeNativeState, reconcileManagedRuntimeConflicts, removeManagedRuntime, runtimeFor, saveManagedRuntime, createRuntimeToken,managedRuntimeToken,managedRemoteAuthentication,localCodexEndpoint,type ManagedRuntime } from '../hosts/managed-runtimes.js';
+import { managedRuntimes, managedRuntimeState, managedRuntimeNativeState, reconcileManagedRuntimeConflicts, removeManagedRuntime, runtimeFile, runtimeFor, saveManagedRuntime, createRuntimeToken,managedRuntimeToken,managedRemoteAuthentication,localCodexEndpoint,probeRuntimeIdentity,type ManagedRuntime } from '../hosts/managed-runtimes.js';
 import {atomicJson} from '../shared/files.js';
 import {ensureHome} from '../ipc/home.js';
 import {delay} from '../shared/time.js';
 import { managedMarker } from '../install/installation.js';
-import { processIdentity } from '../process/process.js';
+import { generationFormat,processIdentity } from '../process/process.js';
 import { CodexAdapter,connectAppServer } from '../hosts/codex/adapter.js';
 import { verifyCodexNativeGeneration } from '../hosts/codex/codex-isolation.js';
 import { codexRecycleRuntimeGeneration, retireCodexRecycleOld } from '../hosts/codex/codex-recycle.js';
@@ -66,7 +67,7 @@ test('真实存活的两个代次都保留；一个退出后复用原端点连�
 test('核验跨异步边界时保护更新后的原代记录与未结算提交',async t=>{
   const home=temporary(t);await ensureHome(home);const identity=await processIdentity(process.pid);
   const current=record(home,'same',{state:'ready',endpoint:'unix://live',pid:identity.pid,procStart:identity.startedAt});
-  const stale=record(home,'same',{state:'ready',pid:identity.pid,procStart:identity.startedAt+'-old',unregisteredCreation:{attempt:randomUUID(),cwd:home}});
+  const stale=record(home,'same',{state:'ready',pid:identity.pid,generationFormat,procStart:process.platform==='darwin'?'Mon Jan  1 00:00:00 2001':String(BigInt(identity.startedAt)+1n),unregisteredCreation:{attempt:randomUUID(),cwd:home}});
   saveManagedRuntime(home,current);saveManagedRuntime(home,stale);
   const receipt=await recordSpawnedProcess(home,{role:'codex-runtime',identity:{...identity,startedAt:stale.procStart!},proof:{kind:'spawn',launchId:stale.id}});
   const preview=await reconcileManagedRuntimeConflicts(home,{peerId:'same'},{probeAll:true,dryRun:true});
@@ -81,6 +82,7 @@ test('核验跨异步边界时保护更新后的原代记录与未结算提交',
   assert.equal(kept?.nativeExited,true);assert.equal(kept?.launchReady,true);assert.equal(kept?.sessionId,updated.sessionId);
   assert.deepEqual(kept?.unregisteredCreation,stale.unregisteredCreation);
   assert.ok(ownedProcesses(home).records.some(({id})=>id===receipt.id));
+  forgetOwnedProcess(receipt);
 });
 
 test('Linux 同 PID 同启动 tick 的上一轮系统启动记录也应收敛',{skip:process.platform!=='linux'},async t=>{
@@ -104,7 +106,7 @@ test('预检完成后出现另一个后台预约时不会提交新启动',async 
 test('原生恢复只借用同配置目录中实际加载的明确会话，死代次与未加载线程不接管',async t=>{
   const home=temporary(t);await ensureHome(home);const identity=await processIdentity(process.pid),adapter=new CodexAdapter(DEFAULT_CONFIG,home);t.after(()=>adapter.close());
   const a=record(home,'loaded',{state:'ready',configHome:home,pid:identity.pid,procStart:identity.startedAt});saveManagedRuntime(home,a);
-  saveManagedRuntime(home,record(home,'dead',{state:'ready',configHome:home,pid:identity.pid,procStart:'旧代次'}));
+  saveManagedRuntime(home,record(home,'dead',{state:'ready',configHome:home,pid:2147483647,procStart:'1'}));
   saveManagedRuntime(home,record(home,'other-home',{state:'ready',configHome:path.join(home,'other'),pid:identity.pid,procStart:identity.startedAt}));
   const seen:string[]=[];t.mock.method(adapter,'sessionState',async(peer:{sessionId:string},endpoint:{address:string})=>{seen.push(endpoint.address);return peer.sessionId==='exact-id'?'alive':'dead';});
   assert.equal((await adapter.loadedRuntime('exact-id',home))?.id,a.id);assert.deepEqual(seen,[a.endpoint]);
@@ -150,11 +152,13 @@ test('认证后台凭证不进入状态与参数，原窗口认证选择保持�
 test('端口复用、失败和歧义记录不能向陌生监听者发送托管凭证或启动原生窗口',async t=>{
   const home=temporary(t);await ensureHome(home);let connections=0;
   const server=net.createServer(socket=>{connections++;socket.destroy();});await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));
-  const value=record(home,'stale-port',{endpoint:'ws://127.0.0.1:'+(server.address() as net.AddressInfo).port,authenticatedLoopback:true,state:'ready',pid:process.pid,procStart:'stale-generation'});saveManagedRuntime(home,value);createRuntimeToken(home,value);
+  const identity=await processIdentity(process.pid);
+  const value=record(home,'stale-port',{endpoint:'ws://127.0.0.1:'+(server.address() as net.AddressInfo).port,authenticatedLoopback:true,state:'ready',pid:process.pid,
+    generationFormat,procStart:process.platform==='darwin'?'Mon Jan  1 00:00:00 2001':String(BigInt(identity.startedAt)+1n)});saveManagedRuntime(home,value);createRuntimeToken(home,value);
   await assert.rejects(connectAppServer(value.endpoint,DEFAULT_CONFIG,undefined,home),{code:'runtime_endpoint_unverified'});
   await assert.rejects(managedRemoteAuthentication(home,['--remote',value.endpoint,'resume','--last']),{code:'runtime_endpoint_unverified'});assert.equal(connections,0);
   const store=new Store(':memory:');t.after(()=>store.close());
-  const peer=store.register(registration('codex','probe-port')),identity=await processIdentity(process.pid);
+  const peer=store.register(registration('codex','probe-port'));
   const endpoint={...store.endpoint(peer.id)!,mode:'app-server' as const,address:value.endpoint,pid:identity.pid,procStart:identity.startedAt};
   const adapter=new CodexAdapter(DEFAULT_CONFIG,home);
   const health=await adapter.probe(peer,endpoint);
@@ -180,6 +184,75 @@ test('托管运行时保留新版自写字段，读取仍绑定记录 ID 与安�
   saveManagedRuntime(home,{...value,state:'future-state',newField:{revision:2}} as any);
   assert.equal(managedRuntimes(home)[0]!.value.state,'future-state');
   saveManagedRuntime(home,{...value,owner:'another-installation'});
+  assert.throws(()=>managedRuntimes(home),{code:'runtime_record_invalid'});
+});
+
+test('运行时缓存只重读变化的记录，调用方修改嵌套字段不污染后续查询',t=>{
+  const home=temporary(t),a=record(home,'a',{pid:123,procStart:'old',childControlChecks:{pid:123,procStart:'old',pending:{one:'原值'}}}),b=record(home,'b');
+  assert.deepEqual(managedRuntimes(home),[]);
+  saveManagedRuntime(home,a);saveManagedRuntime(home,b);
+  const file=runtimeFile(home,a.id),other=runtimeFile(home,b.id),legacy=path.join(home,'run','codex-runtime.json');
+  atomicJson(legacy,{endpoint:a.endpoint,pid:a.pid,procStart:a.procStart});
+  const time=new Date('2026-10-01T00:00:00Z');fs.utimesSync(file,time,time);
+  const reads=t.mock.method(fs,'readFileSync');syncBuiltinESMExports();t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
+  const count=(name:string)=>reads.mock.calls.filter(call=>call.arguments[0]===name).length;
+  runtimeFor(home,{id:a.id})!.value.childControlChecks!.pending.one='未写入';
+  const all=managedRuntimes(home),selected=runtimeFor(home,{id:a.id},all)!;
+  assert.equal(all.length,2);assert.equal(selected,all.find(row=>row.value.id===a.id));
+  assert.equal(selected.value.childControlChecks?.pending.one,'原值');
+  selected.value.childControlChecks!.pending.one='另一处修改';
+  assert.equal(runtimeFor(home,{id:a.id})?.value.childControlChecks?.pending.one,'原值');
+  assert.deepEqual([file,other,legacy].map(count),[1,1,1]);
+
+
+  atomicJson(file,{...a,procStart:'new'});fs.utimesSync(file,time,time);
+  assert.equal(runtimeFor(home,{id:a.id})?.value.procStart,'new');
+  assert.throws(()=>runtimeFor(home,{endpoint:a.endpoint}),{code:'runtime_ambiguous'});
+  assert.deepEqual([file,other,legacy].map(count),[2,1,1]);
+  unlinkSync(file);assert.equal(runtimeFor(home,{endpoint:a.endpoint})?.value.kind,'legacy');
+  atomicJson(legacy,{endpoint:a.endpoint,pid:a.pid,procStart:'new',nativeExited:true});
+  assert.equal(runtimeFor(home,{endpoint:a.endpoint})?.value.state,'failed');
+  assert.deepEqual([file,other,legacy].map(count),[2,1,2]);
+});
+
+test('并发健康初筛只枚举一次，歧义限于该端点，下次初筛和历史补证独立核验',async t=>{
+  const home=temporary(t),store=new Store(':memory:'),adapter=new CodexAdapter(DEFAULT_CONFIG,home);
+  t.after(()=>store.close());t.after(()=>adapter.close());
+  const peer={...store.register(registration('codex','screen')),owner:'nxbridge' as const};
+  const a=record(home,peer.id,{state:'ready',endpoint:'ws://127.0.0.1:12345',authenticatedLoopback:true,pid:123,procStart:'old'}),b=record(home,'other');
+  saveManagedRuntime(home,a);saveManagedRuntime(home,b);saveManagedRuntime(home,{...b,id:randomUUID()});
+  const reads=t.mock.method(fs,'readdirSync');syncBuiltinESMExports();t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
+  const scans=()=>reads.mock.calls.filter(call=>call.arguments[0]===path.dirname(runtimeFile(home,a.id))).length;
+  const [identity]=await Promise.all([probeRuntimeIdentity(home,a.endpoint),assert.rejects(probeRuntimeIdentity(home,b.endpoint),{code:'runtime_ambiguous'})]);
+  assert.equal(identity?.procStart,'old');assert.equal(scans(),1);
+  atomicJson(runtimeFile(home,a.id),{...a,procStart:'new'});
+  assert.equal((await probeRuntimeIdentity(home,a.endpoint))?.procStart,'new');assert.equal(scans(),2);
+  const endpoint={...store.endpoint(peer.id)!,address:a.endpoint,nativeSession:{transcriptPath:path.join(home,'history.jsonl')}};
+  let histories=0;adapter.on('historyCompatibility',()=>histories++);
+  await adapter.reconcile(peer,endpoint);assert.equal(histories,1);assert.equal(scans(),3);
+  saveManagedRuntime(home,{...a,id:randomUUID(),peerId:'another'});
+  await assert.rejects(adapter.reconcile(peer,endpoint),{code:'runtime_ambiguous'});
+  assert.equal(histories,1);
+});
+
+test('运行时缓存读取期间若被替换，不能把旧内容交给新代次或绕过归属核验',t=>{
+  const home=temporary(t),value=record(home,'a',{procStart:'old'}),file=runtimeFile(home,value.id);
+  saveManagedRuntime(home,value);
+  const read=fs.readFileSync,replacements=['new'];
+  t.mock.method(fs,'readFileSync',(...args:unknown[])=>{
+    const result=Reflect.apply(read,fs,args);
+    if(args[0]===file&&replacements.length)atomicJson(file,{...value,procStart:replacements.shift()});
+    return result;
+  });
+  syncBuiltinESMExports();t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
+  assert.equal(runtimeFor(home,{id:value.id})?.value.procStart,'new');
+  assert.equal(managedRuntimes(home)[0]?.value.procStart,'new');
+  atomicJson(file,value);replacements.push('next','latest');
+  assert.throws(()=>runtimeFor(home,{id:value.id}),{code:'runtime_changed'});
+  assert.equal(runtimeFor(home,{id:value.id})?.value.procStart,'latest');
+  atomicJson(file,{...value,owner:'其他安装'});
+  assert.throws(()=>runtimeFor(home,{peerId:'其他成员'}),{code:'runtime_record_invalid'});
+  writeFileSync(file,'{','utf8');
   assert.throws(()=>managedRuntimes(home),{code:'runtime_record_invalid'});
 });
 

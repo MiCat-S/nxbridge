@@ -10,7 +10,7 @@ import {PartnerProfiles} from '../broker/profiles/partner-profile.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {type BridgeConfig,type Host} from '../types.js';
 import { temporary } from './support/temporary.js';
-import {fixture, lifecycle} from './support/broker-fixture.js';
+import {fixture} from './support/broker-fixture.js';
 import { formatGlobalStatus, formatStatus } from '../integration/mcp/presentation.js';
 
 const frozen=(host:Host):BridgeConfig=>({...DEFAULT_CONFIG,partnerProfiles:{[host]:{source:'frozen'}}});
@@ -228,25 +228,25 @@ test('旧 JSON 支持新内部配置结构并按已知项迁移，错误嵌套�
   ensureConfiguration(home);assert.equal(readFileSync(legacy,'utf8'),raw);
   assert.equal(configurationStatus(home).entries.find(item=>item.key==='partners.codex.profile_source')!.value,'frozen');
   assert.deepEqual(profileDefaults(home,loadBridgeConfig(home),'codex'),{model:'legacy-model',effort:0});
-  for(const value of [null, [], 0, 'invalid', {codex:[]}, {claude:null}]){
+  for(const value of [null, [], 0, 'invalid', {codex:[]}, {claude:null}, {agy:0}]){
     const invalid=temporary(t),file=path.join(invalid,'config.json'),text=JSON.stringify({partnerProfiles:value});writeFileSync(file,text,'utf8');
     assert.throws(()=>loadBridgeConfig(invalid),{code:'invalid_config'});assert.equal(readFileSync(file,'utf8'),text);
   }
 });
 
-test('损坏冻结记录不使 broker 或状态退出，诊断可见且依赖冻结的创建拒绝',async t=>{
+test('损坏冻结记录不使 broker 或状态退出，诊断可见且创建沿用宿主设置',async t=>{
   const f=fixture(t,{implicit:'on-demand',partnerProfiles:{codex:{source:'frozen'}}}),home=(f.broker as any).home as string,file=stateFile(home),raw='{损坏';
   writeFileSync(file,raw,'utf8');
   syncFrozenProfiles(home,f.broker.config);
   const status=f.broker.status() as any;assert.equal(status.capabilities.profile_warnings.length,1);
   assert.match(formatGlobalStatus(status),/固定的模型和推理强度记录格式无效/);
   assert.match(formatStatus(f.broker.status({host:'claude',sessionId:f.c.sessionId!,callId:'corrupt-status'})),/固定的模型和推理强度记录格式无效/);
-  assert.throws(()=>f.broker.profiles.initialize(f.store.placeholder('codex',f.c.cwd)),{code:'invalid_frozen_profiles'});
+  const fresh=f.store.placeholder('codex',f.c.cwd);
+  f.broker.profiles.initialize(fresh);
+  assert.deepEqual(f.broker.profiles.intent(fresh)?.requested??{},{});
   const actor={host:'claude' as const,sessionId:f.c.sessionId!,callId:'corrupt-create'},selection=await f.broker.dispatch('pair.code',{actor}) as any;
-  await assert.rejects(f.broker.dispatch('pair.selection.commit',{actor,selection_id:selection.selection_id,action:'create'}),{code:'invalid_frozen_profiles'});
-  assert.equal(f.store.pairs().length,0);assert.equal(f.store.messages().length,0);
-  const failed=f.store.placeholder('codex',f.c.cwd);await assert.rejects(lifecycle(f.broker).prepare(failed),{code:'invalid_frozen_profiles'});
-  assert.equal(f.store.peer(failed.id).launchFailure?.code,'invalid_frozen_profiles');
+  await f.broker.dispatch('pair.selection.commit',{actor,selection_id:selection.selection_id,action:'create'});
+  assert.equal(f.store.pairs().length,1);
   assert.deepEqual(profileDefaults(home,f.broker.config,'codex',{model:'explicit',effort:'high'}),{model:'explicit',effort:'high'});
   captureFrozenProfile(home,f.broker.config,'codex',{model:'observed',effort:'low'});
   assert.equal(readFileSync(file,'utf8'),raw);

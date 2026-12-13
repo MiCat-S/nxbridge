@@ -521,7 +521,6 @@ for(const changed of ['model','reasoningEffort','serviceTier','all'] as const)te
   assert.equal(planned.args.model,updated.model);assert.equal((planned.args.config as any).model_reasoning_effort,updated.reasoning_effort);
   assert.equal(planned.profile.settings.serviceTier,updated.service_tier);assert.equal(planned.args.approvalPolicy,'never');
   assert.equal(planned.profile.settings.collaborationMode.settings.developer_instructions,null);
-  await assert.rejects(verifyCodexResumeAck(original,ack,{cwd:home}));
   const verified=await verifyCodexResumeAck(original,ack,{cwd:home,adoptLiveModelSettings:true});
   assert.equal(verified.profile.settings.model,updated.model);assert.equal(verified.profile.settings.reasoningEffort,updated.reasoning_effort);
   assert.equal(verified.profile.settings.serviceTier,updated.service_tier);assert.equal(verified.policy.approval,'never');
@@ -542,7 +541,7 @@ for(const field of ['mode','developer_instructions'] as const)test('接手的模
   await assert.rejects(verifyCodexResumeAck(original,ack,{cwd:home,adoptLiveModelSettings:true}),{code:'restart_profile_changed'});
 });
 
-for(const changed of ['model','reasoningEffort','serviceTier'] as const)test('只在 ACK 出现的模型设置不能成为接手依据：'+changed,async t=>{
+for(const changed of ['model','reasoningEffort','serviceTier'] as const)test('前台模型回执先于历史落盘也不阻止同会话接手：'+changed,async t=>{
   const home=temporary(t),id='takeover-unpersisted',file=path.join(home,'history.jsonl');
   writeFileSync(file,row('session_meta',{id})+row('turn_context',{cwd:home,runtime_workspace_roots:[home],model:'model-a',model_provider:'fixture',reasoning_effort:'high',
     service_tier:'priority',approval_policy:'never',approvals_reviewer:'user',permission_profile:{type:'disabled'}}),'utf8');
@@ -551,10 +550,12 @@ for(const changed of ['model','reasoningEffort','serviceTier'] as const)test('�
     [changed]:changed==='model'?'model-b':changed==='reasoningEffort'?'medium':'flex'};
   const planned=planTakenOverCodexResume(id,original,await readSessionProfile(file,id),home);
   assert.equal(planned.args.model,'model-a');assert.equal((planned.args.config as any).model_reasoning_effort,'high');assert.equal(planned.profile.settings.serviceTier,'priority');
-  await assert.rejects(verifyCodexResumeAck(original,ack,{cwd:home,adoptLiveModelSettings:true}),{code:'takeover_profile_unverified'});
+  const verified=await verifyCodexResumeAck(original,ack,{cwd:home,adoptLiveModelSettings:true});
+  assert.equal(verified.policy.approval,'never');
+  assert.deepEqual(verified.profile.settings,original.settings,'实时模型回执不伪造已落盘的权限或历史事实');
 });
 
-for(const failure of ['policy','unrecorded'] as const)for(const pending of [false,true])test('接手订阅的失败原因可见且核验证据保留：'+failure+'/'+pending,async t=>{
+for(const failure of ['policy','unrecorded'] as const)for(const pending of [false,true])test('接手保留权限核验，模型落盘延迟不阻止订阅：'+failure+'/'+pending,async t=>{
   const home=temporary(t),id='takeover-policy',file=path.join(home,'history.jsonl'),store=new Store(':memory:'),adapter=new CodexAdapter(DEFAULT_CONFIG,home);
   const broker=new Broker(store,DEFAULT_CONFIG,{codex:adapter,claude:new FakeAdapter()} as unknown as Adapters,home);
   t.after(async()=>{await broker.stop();store.close();});
@@ -579,22 +580,21 @@ for(const failure of ['policy','unrecorded'] as const)for(const pending of [fals
     if(!pending&&failure==='policy'&&args[0]==='thread/resume')appendFileSync(file,row('event_msg',{type:'thread_settings_applied',thread_id:id,thread_settings:{...saved,reasoning_effort:'medium',approval_policy:'on-request'}}),'utf8');
     return request(...args);
   });
-  const code=failure==='policy'?'policy_verification_failed':'takeover_profile_unverified';
-  await assert.rejects(adapter.attach(store.peer(peer.id),endpoint,{subscribeLoaded:{purpose:'takeover',authorize:async()=>()=>{}}}),{code});
-  const status=hostingStatus(store,store.peer(peer.id));assert.equal(status?.phase,'blocked');assert.ok(status&&'reason' in status);assert.equal(status.reason,code);
-  assert.match(status.user_step!,failure==='policy'?/approvalPolicy.*权限改回/:/设置改动记进会话记录/);assert.equal(adapter.hasSubscription(store.peer(peer.id),endpoint),false);
-  assert.equal(!!runtimeFor(home,{id:runtimeId})!.value.sessionVerification,pending);assert.deepEqual(calls,['thread/loaded/list','thread/resume']);
-  if(pending||failure==='unrecorded'){
-    await assert.rejects(adapter.attach(store.peer(peer.id),endpoint,{subscribeLoaded:{purpose:'takeover',authorize:async()=>()=>{}}}),{code});
-    assert.equal(hostingStatus(store,store.peer(peer.id))?.phase,'blocked');assert.equal(verifyingEvents,0,'相同失败重试不能清掉原原因、短暂显示为核验中');
-    assert.deepEqual(calls,['thread/loaded/list','thread/resume','thread/loaded/list','thread/resume']);
-  }
   if(failure==='unrecorded'){
-    appendFileSync(file,row('event_msg',{type:'thread_settings_applied',thread_id:id,thread_settings:{...saved,reasoning_effort:'medium'}}),'utf8');
     await adapter.attach(store.peer(peer.id),endpoint,{subscribeLoaded:{purpose:'takeover',authorize:async()=>()=>{}}});
     assert.equal(hostingStatus(store,store.peer(peer.id))?.phase,'background');assert.equal(runtimeFor(home,{id:runtimeId})!.value.sessionVerification,undefined);
     assert.equal(adapter.hasSubscription(store.peer(peer.id),store.endpoint(peer.id)!),true);
-    assert.deepEqual(calls,['thread/loaded/list','thread/resume','thread/loaded/list','thread/resume','thread/loaded/list','thread/resume']);
+    assert.deepEqual(calls,['thread/loaded/list','thread/resume']);return;
+  }
+  const code='policy_verification_failed';
+  await assert.rejects(adapter.attach(store.peer(peer.id),endpoint,{subscribeLoaded:{purpose:'takeover',authorize:async()=>()=>{}}}),{code});
+  const status=hostingStatus(store,store.peer(peer.id));assert.equal(status?.phase,'blocked');assert.ok(status&&'reason' in status);assert.equal(status.reason,code);
+  assert.match(status.user_step!,/approvalPolicy.*权限改回/);assert.equal(adapter.hasSubscription(store.peer(peer.id),endpoint),false);
+  assert.equal(!!runtimeFor(home,{id:runtimeId})!.value.sessionVerification,pending);assert.deepEqual(calls,['thread/loaded/list','thread/resume']);
+  if(pending){
+    await assert.rejects(adapter.attach(store.peer(peer.id),endpoint,{subscribeLoaded:{purpose:'takeover',authorize:async()=>()=>{}}}),{code});
+    assert.equal(hostingStatus(store,store.peer(peer.id))?.phase,'blocked');assert.equal(verifyingEvents,0,'相同失败重试不能清掉原原因、短暂显示为核验中');
+    assert.deepEqual(calls,['thread/loaded/list','thread/resume','thread/loaded/list','thread/resume']);
   }
 });
 
@@ -633,7 +633,7 @@ for(const outcome of ['ended','replaced','success','room-success','room-rejoined
   const peer=store.register(registration('codex',id,{cwd:home})),partner=store.register(registration('claude','late-partner'));
   const room=outcome.startsWith('room-')?store.rooms.create([partner.id,peer.id]):undefined;
   if(!room)store.pair(partner.id,peer.id);
-  const success=outcome==='success'||outcome==='room-success';
+  const success=outcome!=='room-rejoined';
   store.updatePeer(peer.id,{owner:'nxbridge',state:'ready'});
   const saved={cwd:home,runtime_workspace_roots:[home],model:'model-a',model_provider:'fixture',reasoning_effort:'high',service_tier:'priority',
     approval_policy:'never',approvals_reviewer:'user',permission_profile:{type:'disabled'}};
@@ -653,13 +653,14 @@ for(const outcome of ['ended','replaced','success','room-success','room-rejoined
     if(outcome==='replaced'){const next=takeovers.begin(store.peer(peer.id),endpoint);takeovers.claim(peer.id,next.id,{pid:91232,procStart:'new-window'});}
     if(outcome==='room-rejoined'){store.rooms.leave(room!.id,peer.id);store.rooms.join(room!.id,peer.id);}
     rpc.receive({id:message.id,result:{thread:{id,path:file,status:{type:'idle'}},cwd:home,runtimeWorkspaceRoots:[home],model:'model-a',modelProvider:'fixture',
-      reasoningEffort:success||outcome==='room-rejoined'?'high':'medium',serviceTier:'priority',approvalPolicy:'never',approvalsReviewer:'user'}});
+      reasoningEffort:outcome==='success'||outcome==='room-success'||outcome==='room-rejoined'?'high':'medium',serviceTier:'priority',approvalPolicy:'never',approvalsReviewer:'user'}});
   })().catch(error=>rpc.receive({id:message.id,error:{code:-32000,message:String(error)}}));},()=>{});
   t.after(()=>rpc.close());adapter.connect=async()=>rpc;(adapter as any).clients.set(endpoint.address,rpc);
   const attaching=adapter.attach(store.peer(peer.id),endpoint,{subscribeLoaded:{purpose:'takeover',authorize:()=>takeovers.codexSubscriptionGuard(store.peer(peer.id),endpoint)}});
-  if(success)await attaching;else await assert.rejects(attaching,{code:outcome==='room-rejoined'?'session_changed':'takeover_profile_unverified'});
+  if(success)await attaching;else await assert.rejects(attaching,{code:'session_changed'});
   assert.equal(failedEvents,0);assert.equal(hostingRecord(store,store.peer(peer.id))?.verificationError,undefined);
-  assert.equal(adapter.hasSubscription(store.peer(peer.id),store.endpoint(peer.id)!),success);
+  assert.equal(adapter.hasSubscription(store.peer(peer.id),store.endpoint(peer.id)!),success&&outcome!=='replaced');
+  if(outcome==='replaced')assert.equal(takeovers.get(peer.id)?.foreground?.pid,91232,'新的前台租约仍保留自己的授权范围');
   if(outcome==='room-success')assert.equal(hostingRecord(store,store.peer(peer.id))?.policy?.approval,'never');
   if(outcome==='room-rejoined')assert.equal(runtimeFor(home,{peerId:peer.id})?.value.sessionVerification?.sessionId,id);
 });
@@ -671,6 +672,25 @@ test('普通冷恢复的核验门禁成功后解除，显式接管仍保留自�
   f.codex.emit('sessionPolicy',{...event,policy:{source:'persisted'}});assert.equal(hostingGate(f.store,f.store.peer(f.x.id)),false);assert.equal(hostingStatus(f.store,f.store.peer(f.x.id))?.phase,'background');
   writeHosting(f.store,f.store.peer(f.x.id),{phase:'adopting'});f.codex.emit('sessionVerifying',event);f.codex.emit('sessionPolicy',{...event,policy:{source:'persisted'}});
   assert.equal(hostingGate(f.store,f.store.peer(f.x.id)),true);assert.equal(hostingStatus(f.store,f.store.peer(f.x.id))?.phase,'adopting');
+});
+
+for(const active of [false,true])test('房间巡检在当前资格下核验重启，收到订阅回执才解开暂停：'+(active?'已订阅':'重新连接'),async t=>{
+  const f=fixture(t),manager=lifecycle(f.broker),id=f.x.id;
+  f.store.rooms.create([f.c.id,id,f.store.register(registration('agy','同房成员')).id]);
+  const peer=f.store.updatePeer(id,{owner:'nxbridge',state:'paused',pauseReason:'restart_incomplete'});
+  const endpoint={...f.store.endpoint(id)!,runtimeId:'重启后的运行时',active};
+  f.store.saveEndpoint(endpoint);
+  const event={memberId:id,sessionId:peer.sessionId,runtimeId:endpoint.runtimeId,endpoint:endpoint.address,membership:f.store.cooperationFor(id)!};
+  let checks=0;
+  t.mock.method(f.codex,'restoreRegisteredRoute',async(...[,route,options]:Parameters<CodexAdapter['restoreRegisteredRoute']>)=>{
+    checks++;const check=options();assert.equal(check.verify,true);check.prepare?.();
+    assert.equal(f.store.peer(id).pauseReason,'restart_incomplete');
+    f.codex.emit('sessionVerifying',event);f.store.saveEndpoint({...route,active:true});
+    f.codex.emit('sessionVerified',event);
+  });
+  await manager.schedulePairedRecovery(id,false);
+  assert.equal(checks,1);assert.equal(f.store.peer(id).state,'ready');assert.equal(f.store.peer(id).pauseReason,undefined);
+  assert.equal(f.codex.ensured,0);
 });
 
 test('房间托管按当前成员资格核验原权限，旧回执不能解除重入后的门禁',async t=>{

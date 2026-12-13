@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Store } from '../../storage/store.js';
 import type { Endpoint, Peer } from '../../types.js';
+import {currentMemberEndpoint} from '../rooms/member-facts.js';
 import type {CooperationMembership} from '../../shared/room-model.js';
 import type {RuntimeNotice} from '../health/contracts.js';
 import type { CodexAdapter, CodexContextReceipt } from '../../hosts/codex/adapter.js';
@@ -186,6 +187,10 @@ export class CodexRecycleControl {
     const operation=incident?.state==='closed'?undefined:incident?.recycle;
     if(!operation&&(!candidate||candidate.pairId!==pair.id||candidate.sessionId!==peer.sessionId))return false;
     const recipients=()=>this.recipients(pair,peer);
+    const recipient=(owner:Peer)=>{
+      const endpoint=owner.host==='codex'?currentMemberEndpoint(store,owner):undefined;
+      return {recipientHost:owner.host,mcpNamespace:endpoint?.mcpNamespace};
+    };
     const cancel=(kind:string,keep?:string)=>{
       for(const recipient of recipients())delivery.cancelKind(pair.id,recipient.id,(pair.kind==='room'?'room:':'')+kind+':'+peer.id,keep);
     };
@@ -366,7 +371,7 @@ export class CodexRecycleControl {
         cancelDecisions(decision.noticeId);
         for(const owner of recipients())this.publish(pair,owner,{id:decision.noticeId,source:'managed_recovery',kind:'codex_recycle_decision:'+peer.id,incidentId:current.id,
           state:'pending',wake:true,tier:4,factKey:codexRecycleNoticeKey(current.id,basis),
-          message:stuckNotice({peerName:peer.name,peerHost:'codex',recipientHost:owner.host,trigger:copyTrigger(trigger),since:decision.since,
+          message:stuckNotice({peerName:peer.name,peerHost:'codex',...recipient(owner),trigger:copyTrigger(trigger),since:decision.since,
             ...copyWork(decision.work),held:ledger.held.length,
             ...(pair.kind==='room'?{targetMemberId:peer.id}:{}),
             incidentId:current.id,revision:decision.revision,updated:operation?.phase==='awaiting_partner'})});
@@ -451,7 +456,7 @@ export class CodexRecycleControl {
       if(stopFailed||exhausted)cancel('codex_recycle_held',id);
       for(const owner of recipients().filter(reachable)){
         const wake=owner.state==='ready';
-        const message=stopFailed?stage.retryPending||!revision?recycleStopFailedPendingNotice(common):recycleStopFailedNotice({...common,recipientHost:owner.host,
+        const message=stopFailed?stage.retryPending||!revision?recycleStopFailedPendingNotice(common):recycleStopFailedNotice({...common,...recipient(owner),
           incidentId:result.incident.id,revision,...(pair.kind==='room'?{targetMemberId:peer.id}:{})}):stage.paused&&['launch_requested','verifying','retiring'].includes(stage.paused.phase)?
           recycleLaunchUnknownNotice({...common,reason:stage.reason,userStep:RECYCLE_AMBIGUOUS_USER_STEP}):stage.paused?.phase==='stopped'?
           recycleCleanupBlockedNotice({...common,leftover:stage.leftover||undefined,userStep:recycleCleanupUserStep(stage.cleanupProcesses)}):stage.paused?.phase==='stop_requested'?

@@ -126,6 +126,19 @@ test('压缩恢复事实：摘要已带完整正文的搭档消息不再要求�
   assert.ok(plain.includes(`newest first): "${second.id}", "${first.id}"; re-read these msg ids`),'没有摘要时照旧');
 });
 
+test('房间压缩优先内联最近 13 条可见消息，预算不足时保留较新原文并按原序展示',t=>{
+  const f=fixture(t),rooms=f.broker.enableRooms();
+  f.store.rooms.create([f.c.id,f.x.id]);
+  const actor={host:'codex' as const,memberId:f.x.id,sessionId:f.x.sessionId!,callId:'compact'};
+  const send=(message:string)=>rooms.send({actor:{...actor,callId:message.slice(0,8)},to:'all',message}).message.id;
+  const bodies=(messageIds:string[])=>f.broker.recovery.facts(actor,{includeMessages:true,messageIds})!.text
+    .split('\n').filter(line=>line.startsWith('{"id":')).map(line=>JSON.parse(line).body);
+  const messages=Array.from({length:15},(_,i)=>`任务 ${i}`),ids=messages.map(send);
+  assert.deepEqual(bodies([...ids,ids.at(-1)!,'missing']),messages.slice(-13));
+  const older='较早'+'甲'.repeat(2200),latest='最新'+'乙'.repeat(2200);
+  assert.deepEqual(bodies([send(older),ids[0]!,send(latest)]),[messages[0],latest]);
+});
+
 test('房间恢复事实压缩：省略内部字段与默认值、8 位短编号、待回复截断提示 +N more、紧凑成员行与内联去重',t=>{
   const f=fixture(t);
   const rooms=f.broker.enableRooms();

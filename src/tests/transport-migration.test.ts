@@ -5,6 +5,28 @@ import { fixture } from './support/broker-fixture.js';
 import { TransportMigrations,ownedTransportPaths,persistentTransportPath } from '../broker/recovery/transport-migration.js';
 import type { OwnedProcessRecord } from '../process/owned-processes.js';
 
+test('插件更新只合并同一托管子进程的迁移，迟到的预检不能覆盖已提交的停止',t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.updatePeer(f.c.id,{owner:'nxbridge'}),endpoint=f.store.endpoint(peer.id)!;
+  const migrations=new TransportMigrations(f.store),value=migrations.observe(peer,pair.id,endpoint,['old'])!;
+  migrations.hold(value,'claude_inbox_scheduled_work','等待定时任务');
+  migrations.claimWithChildRefresh(peer,{...endpoint,procStart:'other'},pair.id);
+  assert.equal(migrations.get(peer.id)?.attempts,0);
+  migrations.claimWithChildRefresh(peer,endpoint,pair.id);
+  migrations.hold(value,'session_busy','迟到的预检');
+  assert.equal(migrations.get(peer.id)?.state,'restarting');
+  const ready=migrations.observe(peer,pair.id,{...endpoint,address:'persistent',epoch:'new'},[])!;
+  assert.equal(ready.state,'ready');assert.equal(ready.attempts,1);
+});
+
+test('迁移预检连续缺少原会话历史时低频复核，不消费停止额度',t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.updatePeer(f.x.id,{owner:'nxbridge'}),endpoint=f.store.endpoint(peer.id)!;
+  let now=1000;const migrations=new TransportMigrations(f.store,()=>now),value=migrations.observe(peer,pair.id,endpoint,['old'])!;
+  migrations.hold(value,'session_not_found','原会话记录缺失');assert.equal(value.nextAt,now+30000);
+  now=value.nextAt;migrations.hold(value,'session_not_found','原会话记录仍未找到');assert.equal(value.nextAt,now+600000);
+  assert.equal(value.attempts,0);assert.equal(migrations.due(value),false);
+  now=value.nextAt;migrations.hold(value,'session_busy','原会话仍在工作');assert.equal(value.nextAt,now+30000);
+});
+
 test('迁移只在停止前消费自己的额度，协调器重建和健康旧连接不能返还额度',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.updatePeer(f.c.id,{owner:'nxbridge'}),endpoint=f.store.endpoint(peer.id)!;
   let now=1000;const migrations=new TransportMigrations(f.store,()=>now),value=migrations.observe(peer,pair.id,endpoint,['old-inbox'])!;
@@ -34,7 +56,7 @@ test('重启后仍发布临时地址只尝试一次，换配对或代次不能�
 test('未停止的迁移可在换配对或宿主能力更新后继续核验，已经提交的额度不会重置',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.updatePeer(f.c.id,{owner:'nxbridge'}),endpoint=f.store.endpoint(peer.id)!;
   let now=1000;const migrations=new TransportMigrations(f.store,()=>now),value=migrations.observe(peer,pair.id,endpoint,['old'])!;
-  migrations.hold(value,'claude_inbox_migration_unsupported','宿主不支持',true);now+=30000;
+  migrations.hold(value,'claude_inbox_migration_unsupported','宿主不支持');now+=30000;
   const changed=migrations.observe(peer,'new-pair',endpoint,['old'])!;assert.equal(changed.pairId,'new-pair');assert.equal(migrations.due(changed),true);
   migrations.claim(changed,peer,endpoint,'new-pair');assert.equal(changed.attempts,1);
   const again=migrations.observe(peer,'third-pair',endpoint,['old'])!;assert.equal(again.attempts,1);assert.equal(migrations.due(again),false);

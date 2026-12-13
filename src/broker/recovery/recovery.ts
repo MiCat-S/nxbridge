@@ -14,13 +14,13 @@ import {minimalDisambiguatingPrefixes} from '../../shared/message-ids.js';
 import {roomAlias} from '../rooms/presentation.js';
 
 export { CODEX_DEVELOPER_ANCHOR, codexSessionAnchor } from '../../integration/hooks/hook-output.js';
-export const checkpointSchema=z.object({action:z.enum(['set','get','clear']),path:z.string().min(1).max(1024).optional()}).strict();
+export const checkpointSchema=z.object({action:z.enum(['set','get','clear']),path:z.string().min(1).max(1024).optional()});
 export const CHECKPOINT_TOOL={name:'checkpoint',description:"path of this window's CURRENT task-state file (your own notes; absolute, outside repo): set/get/clear. nxbridge shows the path in recovery facts after compaction; stores path only, never reads the file",inputSchema:{type:'object' as const,properties:{action:{type:'string',enum:['set','get','clear']},path:{type:'string'}},required:['action'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}};
 interface Checkpoint {revision:number;path?:string;pairId:string;memberId:string;membershipId?:string;sessionId:string;epoch?:string;registeredAt:string}
 
 
 export class Recovery {
-  constructor(private store:Store,private agyStatus?:(roomId:string)=>string|undefined,
+  constructor(private store:Store,private agyStatus?:(roomId:string,viewer:Peer)=>string|undefined,
     private memberViews?:(roomId:string,viewerHost:Host)=>RoomMemberView[]|undefined){}
   private current(actor:Actor){
     const peer=this.store.resolve(actor);
@@ -75,7 +75,7 @@ export class Recovery {
       const checkpoint=stored&&this.checkpointMatches(stored,peer,cooperation)?stored:{revision:stored?.revision??0,path:undefined};
       const revision=(this.store.setting<number>('recoveryRevision:'+peer.id)??0)+1;
       if(cooperation.kind==='room'){
-        const text=this.roomFacts(cooperation,peer.host,revision,checkpoint,options);
+        const text=this.roomFacts(cooperation,peer,revision,checkpoint,options);
         this.store.setSetting('recoveryRevision:'+peer.id,revision);
         return{text,revision,sessionId:actor.sessionId,...(binding?{binding:{key:binding.key,epoch:binding.epoch}}:{})};
       }
@@ -124,13 +124,14 @@ export class Recovery {
     return'members:\n'+lines.join('\n')+(members.some(member=>member.user_window==='here')?'':'\nNo verified human surface.');
   }
 
-  private roomFacts(cooperation:CooperationMembership,viewerHost:Host,revision:number,checkpoint:Pick<Checkpoint,'path'|'revision'>,
+  private roomFacts(cooperation:CooperationMembership,viewer:Peer,revision:number,checkpoint:Pick<Checkpoint,'path'|'revision'>,
     options:{includeMessages?:boolean;messageIds?:readonly string[]}):string{
     const roomId=cooperation.id,memberId=cooperation.membershipId!,rooms=this.store.rooms;
     const {recent,outstanding,outstandingMore}=rooms.recoveryIds(roomId,memberId);
     const inlined:string[]=[],inlinedIds=new Set<string>();
     if(options.includeMessages){
-      const rawIds=options.messageIds??[...outstanding,...recent];
+
+      const rawIds=options.messageIds?.toReversed()??[...outstanding,...recent];
       const ids=[...new Set(rawIds.flatMap(raw=>{
         const resolved=resolveRoomMessageId(this.store,roomId,raw,message=>!!rooms.recoveryMessage(roomId,memberId,message.id));
         return resolved.status==='ok'?[resolved.message.id]:[];
@@ -146,7 +147,8 @@ export class Recovery {
         const reply=message.inReplyTo?shortRoomMessageId(this.store,roomId,message.inReplyTo):undefined;
         const entry=JSON.stringify({id:shortId,from,...(reply?{re:reply}:{}),body}),bytes=Buffer.byteLength(entry);
         if(bytes>remaining)continue;
-        inlined.push(entry);
+        if(options.messageIds)inlined.unshift(entry);
+        else inlined.push(entry);
         inlinedIds.add(message.id);
         remaining-=bytes+1;
       }
@@ -168,9 +170,9 @@ export class Recovery {
       const suffix=outstandingMore>0?` (+${outstandingMore} more)`:'';
       facts.push(`owed: ${outstanding.map(id=>shortRoomMessageId(this.store,roomId,id)).join(', ')}${suffix}`);
     }
-    const members=this.memberViews?.(roomId,viewerHost);
+    const members=this.memberViews?.(roomId,viewer.host);
     if(members)facts.push(this.rosterFacts(members));
-    const agy=this.agyStatus?.(roomId);if(agy)facts.push(agy);
+    const agy=this.agyStatus?.(roomId,viewer);if(agy)facts.push(agy);
     if(inlined.length)facts.push(...inlined);
     return facts.join('\n');
   }

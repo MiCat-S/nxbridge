@@ -14,6 +14,7 @@ export interface ProviderPause {
   resumeAt?:number;
   configFingerprint:string;
   observedAt:number;
+  authSince?:number;
   failureTurnId?:string;
   reset?:ResetEvidence;
   released?:true;

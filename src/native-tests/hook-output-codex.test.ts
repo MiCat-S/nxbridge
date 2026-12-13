@@ -1,6 +1,7 @@
 import { overrideEnvironment } from '../tests/support/environment.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -25,6 +26,17 @@ import { hookGuardTimeout } from '../integration/hooks/hook-output.js';
 import { brokerCall } from '../ipc/ipc.js';
 import { stringify } from 'smol-toml';
 
+async function stopFixtureService(home:string,service:ChildProcess){
+  const running=()=>service.exitCode===null&&service.signalCode===null;
+  if(!service.pid||!running())return;
+  try{
+    await brokerCall('shutdown',{releaseOwned:false,expectedBroker:{pid:service.pid}},{home,start:false,timeout:5000});
+    if(running())await once(service,'exit',{signal:AbortSignal.timeout(5000)});
+  }finally{
+    if(running()){service.kill('SIGKILL');await once(service,'exit');}
+  }
+}
+
 test('原生 Codex 接受保护器 systemMessage，完成告警保留超时证据并提供数字耗时',{timeout:90000},async t=>{
   const temp=temporaryDirectory(),root=temp.directory,home=path.join(root,'bridge'),codexhome=path.join(root,'codex');for(const dir of [home,codexhome])mkdirSync(dir,{recursive:true});
   const env={NXBRIDGE_HOME:home,CODEX_HOME:codexhome,CLAUDE_CONFIG_DIR:path.join(root,'claude')},restoreEnvironment=overrideEnvironment(env);
@@ -35,7 +47,18 @@ test('原生 Codex 接受保护器 systemMessage，完成告警保留超时证�
     res.writeHead(200,{'content-type':'text/event-stream'});for(const value of [{type:'response.created',response:{id:'guard-response',status:'in_progress',output:[]}},{type:'response.output_item.added',output_index:0,item},{type:'response.output_item.done',output_index:0,item},{type:'response.completed',response:{id:'guard-response',status:'completed',output:[item],usage:{input_tokens:1,output_tokens:1,total_tokens:2}}}])res.write('data: '+JSON.stringify(value)+'\n\n');res.end();
   });await new Promise<void>(resolve=>model.listen(0,'127.0.0.1',resolve));
   let rpc:Awaited<ReturnType<typeof connectAppServer>>|undefined,child:Awaited<ReturnType<typeof startNativeTestHost>>['child']|undefined;
-  t.after(async()=>{await rpc?.close();assert.deepEqual(await releaseNativeTestLaunches(home),[]);if(child&&child.exitCode===null&&child.signalCode===null)await once(child,'exit');try{await brokerCall('shutdown',{releaseOwned:false},{home,start:false});}catch{}model.closeAllConnections();await new Promise<void>(resolve=>model.close(()=>resolve()));restoreEnvironment();await temp.cleanup();});
+  let service:ChildProcess|undefined;
+  t.after(async()=>{
+    try{
+      await rpc?.close();assert.deepEqual(await releaseNativeTestLaunches(home),[]);
+      if(child&&child.exitCode===null&&child.signalCode===null)await once(child,'exit');
+    }finally{
+      try{if(service)await stopFixtureService(home,service);}
+      finally{
+        model.closeAllConnections();await new Promise<void>(resolve=>model.close(()=>resolve()));restoreEnvironment();await temp.cleanup();
+      }
+    }
+  });
   const marketplace=await preparePlugins(home,{packageRoot:path.join(PACKAGE_ROOT,'publish')});await runCli('codex',['plugin','marketplace','add',marketplace,'--json'],{config});await runCli('codex',['plugin','add','nxbridge@nxbridge-local','--json'],{config});
 
   const fixture=path.join(root,'marker.cjs'),traceFile=path.join(root,'marker-stages.jsonl');
@@ -55,6 +78,20 @@ process.stdin.resume();
   const node=process.platform==='win32'?path.basename(process.execPath):'node';
   const command=node+' "'+fixture.replaceAll('\\','/')+'"',hooks=Object.fromEntries(['SessionStart','UserPromptSubmit','Stop'].map(event=>[event,[{hooks:[{type:'command',command,timeout:10}]}]]));
   writeFileSync(path.join(codexhome,'plugins','cache','nxbridge-local','nxbridge',VERSION,'hooks','hooks.json'),JSON.stringify({hooks}),'utf8');
+
+  service=spawn(process.execPath,[path.join(PACKAGE_ROOT,'publish','nxbridge.mjs'),'service'],{windowsHide:true,stdio:['ignore','ignore','pipe']});
+  let serviceErrors='';service.stderr!.on('data',chunk=>serviceErrors+=chunk.toString());
+  await once(service,'spawn');
+  const readyBy=performance.now()+10000;
+  let ready:{pid:number}|undefined;
+  while(!ready){
+    try{ready=await brokerCall<{pid:number}>('ping',{}, {home,start:false,timeout:500});}
+    catch(error){
+      if(performance.now()>=readyBy||service.exitCode!==null||service.signalCode!==null)throw Error('夹具协调器未就绪：'+serviceErrors,{cause:error});
+      await delay(50);
+    }
+  }
+  assert.equal(ready.pid,service.pid);
   const reserve=net.createServer();await new Promise<void>(resolve=>reserve.listen(0,'127.0.0.1',resolve));const port=(reserve.address() as AddressInfo).port;await new Promise<void>(resolve=>reserve.close(()=>resolve()));
   const address=`ws://127.0.0.1:${port}`,option=(key:string,value:unknown)=>['-c',key+'='+JSON.stringify(value)];
   const launch=selectHostLaunch('codex',config,{cwd:root});

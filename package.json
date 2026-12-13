@@ -4,7 +4,7 @@
   "description": "Claude Code 与 Codex CLI 的本地平等搭档通信",
   "type": "module",
   "engines": {
-    "node": ">=24.0.0 <27"
+    "node": ">=24.0.0"
   },
   "bin": {
     "nxbridge": "publish/nxbridge.mjs"

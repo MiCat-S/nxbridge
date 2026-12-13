@@ -144,8 +144,10 @@ test('迁移后直接核验发现的路径，保持原生绑定稳定并返回�
 
 test('压缩副本阻止误删，但不能作为原生恢复路径',async t=>{
   const f=fixture(t);f.record();fs.unlinkSync(f.file);
-  fs.writeFileSync(f.file+'.zst','压缩后的历史','utf8');assert.equal(await f.state(),'present');
   const list=t.mock.method(fs.promises,'readdir',async()=>{throw new Error('压缩副本也应直接复查');});
+  fs.writeFileSync(f.file+'.zst','压缩后的历史','utf8');
+  assert.equal(sessionHistoryNeedsVerification(f.store,f.peer,f.endpoint),false);
+  assert.equal(await f.state(),'present');
   assert.equal(sessionHistoryPath(f.store,f.peer,f.endpoint),undefined);
   assert.equal(f.peek(),'present');assert.equal(list.mock.callCount(),0);
 });

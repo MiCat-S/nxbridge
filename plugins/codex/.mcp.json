@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "claude": {
+    "nxbridge": {
       "command": "node",
       "env_vars": [
         "CODEX_HOME",

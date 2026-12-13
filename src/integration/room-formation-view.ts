@@ -4,10 +4,24 @@ import type {RoomFormationCandidate,RoomFormationMemberReceipt,RoomFormationPlan
 import {applyStatusVisibility} from '../shared/status-visibility.js';
 import type {AgyEnrollmentView,StatusProblem} from './room-copy.js';
 
+export function roomClientNotice(host:RoomFormationSlot['host'],windows:{name:string;appServer:boolean;sessionId?:string|null}[]){
+  const label=HOST_METADATA[host].label;
+  const rows=windows.map(({name,sessionId,appServer})=>{
+    const command=host==='codex'&&sessionId&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sessionId)?'codex resume '+sessionId:undefined;
+    const title=oneLine(name);
+    if(host==='codex'&&appServer)return{
+      zh:'Codex 窗口「'+title+'」暂时不能加入房间。nxbridge 还没确认这个会话在用新版插件。请在那个会话里让 Codex 调用一次 nxbridge 的 status，再打开选择框。',
+      en:'Codex window “'+title+'” can’t join a room yet. Have Codex call nxbridge status in that session to confirm plugin support, then reopen the picker.'};
+    return {zh:label+' 窗口「'+title+'」暂时不能加入房间。插件可能还在加载，稍后请重新打开选择框。如果一直看不到，可能是旧版插件。'+(command?'关闭该窗口后运行 '+command+' 重开。':'请重开该窗口。'),
+      en:label+' window “'+title+'” can’t join a room yet. The plugin may still be loading. Reopen the picker shortly. If it stays this way, the plugin may be outdated. '+(command?'Close that window and reopen it with '+command+'.':'Reopen that window.')};
+  });
+  return {zh:rows.map(row=>row.zh).join('\n'),en:rows.map(row=>row.en).join('\n')};
+}
+
 export function formationQuestions(plan:RoomFormationPlan){
   return plan.slots.filter(slot=>slot.mode==='choose').map(slot=>{
     const host=HOST_METADATA[slot.host].label;
-    return{slot,host,title:`这个房间里的 ${host} 用哪个？`,
+    return{slot,host,title:`这个房间里的 ${host} 用哪个？`+(slot.status_text?'\n'+slot.status_text.zh:''),
       options:slot.candidates.map(candidate=>formationOption(slot,candidate,host))};
   });
 }
@@ -57,13 +71,16 @@ export function formationHoldText(code:string|undefined,language:'zh'|'en'):stri
   return code?holdText[code]?.[language]??code:language==='zh'?'组队条件尚未满足':'formation prerequisites are pending';
 }
 
-type FormationStatusView={status:RoomFormationPlan['status'];reason_code?:string;reason_member?:string;draft_pending?:boolean;since?:number};
-export function blockedFormationText(plan:Pick<RoomFormationPlan,'reason_code'|'reason_member'>):string{
+type FormationStatusView=Pick<RoomFormationPlan,'status'|'reason_code'|'reason_member'|'status_text'>&{draft_pending?:boolean;since?:number};
+export function blockedFormationText(plan:Pick<RoomFormationPlan,'reason_code'|'reason_member'|'status_text'>):string{
+  if(plan.reason_code==='rules_codex_session_start_required')return plan.status_text?.zh??formationHoldText(plan.reason_code,'zh');
   const reason=formationHoldText(plan.reason_code,'zh'),member=oneLine(plan.reason_member??'房间成员');
   return plan.reason_code?.startsWith('rules_')?`这次组不成房间：${member}换不上新规则（${reason}）。`:`组队暂缓。${reason}。`;
 }
 
 export function formationStateText(plan:FormationStatusView,language:'zh'|'en',enrollment?:{zh:string;en:string;owner:'auto'|'user'}):string|undefined{
+  if((plan.status==='pending'||plan.status==='blocked')&&plan.reason_code==='rules_codex_session_start_required')
+    return plan.status_text?.[language]??formationHoldText(plan.reason_code,language);
   const reason=formationHoldText(plan.reason_code,language);
   if(plan.status==='queued'){
     if(language==='en')return (enrollment?.en??`Room plan saved. Waiting while ${reason}. Formation continues automatically when ready; no action is needed.`)+
@@ -79,7 +96,7 @@ export function formationStatusProblem(plan:FormationStatusView|undefined,enroll
   const zh=enrollment?.status_text?.zh??(plan&&formationStateText(plan,'zh'));
   const en=enrollment?.status_text?.en??(plan&&formationStateText(plan,'en'));
   if(!zh||!en)return;
-  const owner=enrollment?.owner??(plan?.status==='blocked'?'user':'auto');
+  const owner=enrollment?.owner??(plan?.status==='blocked'||plan?.reason_code==='rules_codex_session_start_required'?'user':'auto');
   const problem={owner,zh,en};
   const since=enrollment?enrollment.since:plan?.status==='queued'?plan.since:undefined;
   return owner==='auto'?applyStatusVisibility(problem,{since},now):problem;

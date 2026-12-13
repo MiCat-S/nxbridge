@@ -4,6 +4,14 @@ let pending;
 
 
 
+const hostRejection=result=>{
+  if(result?.isError!==true)return undefined;
+  const text=[result.text,result.result].find(value=>typeof value==='string'&&value);
+  return text&&/InputValidationError/.test(text)?text:undefined;
+};
+
+
+
 export async function nativeForm($, questions, { timeoutMs, plainSingle = false } = {}) {
   const first=questions[0];
   if(!first)throw Object.assign(new Error('native form has no questions'),{model_message:'native form returned no full answers'});
@@ -15,6 +23,8 @@ export async function nativeForm($, questions, { timeoutMs, plainSingle = false 
     let answer;
     try{answer=await $.ui.ask(first.question,{header:first.header,options:first.options?.map(option=>option.label),...(first.multiSelect?{multiSelect:true}:{})});}
     catch(error){if(state.claimed&&!state.result)throw error;}
+    const rejected=hostRejection(state.result);
+    if(rejected!==undefined)throw Object.assign(new Error('native form rejected by host'),{code:'native_form_rejected',model_message:rejected});
 
     if(!state.result&&plainSingle&&typeof answer==='string'&&answer.trim())
       return{result:{answers:{[first.question]:answer}}};

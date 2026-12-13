@@ -79,7 +79,7 @@ for(const stage of ['failed','duplicate-exited','removed','before-register','leg
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'offline'});
   t.mock.method(f.codex,'routeExited',(...[target,address]:Parameters<FakeAdapter['routeExited']>)=>exitedOwnedCodexRoute(f.broker.home,{peer:target,endpoint:address}));
   const legacy=stage.startsWith('legacy'),alive=stage==='alive'||stage==='legacy-live';
-  const identity=await processIdentity(process.pid),runtimeId=randomUUID(),native={pid:identity.pid,procStart:stage==='identity-missing'?undefined:alive?identity.startedAt:identity.startedAt+'-retired'};
+  const identity=await processIdentity(process.pid),runtimeId=randomUUID(),native={pid:alive||stage==='identity-missing'?identity.pid:2147483647,procStart:stage==='identity-missing'?undefined:identity.startedAt};
   const old={...f.store.endpoint(peer.id)!,...native,procStart:native.procStart??null,runtimeId:stage==='no-runtime-id'?undefined:runtimeId,configHome:f.broker.home,active:!legacy||stage==='legacy-active'};
   f.store.saveEndpoint(old);
   const runtime={id:runtimeId,peerId:peer.id,sessionId:peer.sessionId!,owner:managedMarker(f.broker.home),kind:'owned' as const,state:'failed' as const,endpoint:old.address,configHome:old.configHome,...native,createdAt:1};
@@ -134,7 +134,7 @@ test('协调器启动先收敛失效重复记录，再读取成员原生端点',
   const member=f.store.updatePeer(f.x.id,{owner:'nxbridge'}),endpoint=f.store.endpoint(member.id)!;
   const kept={id:randomUUID(),peerId:member.id,sessionId:member.sessionId!,owner:managedMarker(home),kind:'owned' as const,state:'ready' as const,
     endpoint:endpoint.address,pid:identity.pid,procStart:identity.startedAt,createdAt:1};
-  const stale={...kept,id:randomUUID(),procStart:identity.startedAt+'-old',createdAt:2};
+  const stale={...kept,id:randomUUID(),pid:2147483647,procStart:'1',createdAt:2};
   saveManagedRuntime(home,kept);saveManagedRuntime(home,stale);
   const reconcile=manager.reconcileMembersAtStartup.bind(manager);
   const observed=t.mock.method(manager,'reconcileMembersAtStartup',async(...args:Parameters<typeof reconcile>)=>{
@@ -224,7 +224,7 @@ test('命令行预览和应用只记录协作成员已确认退出的后台代�
   f.store.claim(uncertain.id);f.store.transition(uncertain.id,'unknown');
   const runtime={id:randomUUID(),peerId:peer.id,sessionId:peer.sessionId!,owner:managedMarker(home),kind:'owned' as const,state:'ready' as const,
     endpoint:endpoint.address,pid:native.pid,procStart:native.startedAt,createdAt:1};
-  const exited={...runtime,id:randomUUID(),procStart:native.startedAt+'-old',unregisteredCreation:{attempt:randomUUID(),cwd:home}};
+  const exited={...runtime,id:randomUUID(),pid:2147483647,procStart:'1',unregisteredCreation:{attempt:randomUUID(),cwd:home}};
   const unknown={...runtime,id:randomUUID(),state:'starting' as const,pid:undefined,procStart:undefined};
   for(const value of [runtime,exited,unknown])saveManagedRuntime(home,value);
   const server=await listenBroker(home,(method,params)=>f.broker.dispatch(method,params));t.after(()=>server.close());
@@ -397,7 +397,7 @@ test('notLoaded 清除订阅缓存，恢复合并并发，断线重连沿用原�
   broker.subagentCompletions.record(store.peer(x.id),'child','child-turn',undefined,undefined);
   await broker.stop();
   const obsoleteId=randomUUID();
-  saveManagedRuntime(home,{...runtimeFor(home,{id:runtimeId})!.value,id:obsoleteId,procStart:native.startedAt+'-old'});
+  saveManagedRuntime(home,{...runtimeFor(home,{id:runtimeId})!.value,id:obsoleteId,pid:2147483647,procStart:'1'});
   codex=new CodexAdapter(config,home);broker=new Broker(store,config,{codex,claude} as unknown as Adapters,home);
   t.mock.method(codex as any,'verifyColdResumeRuntime',async()=>{});
   t.mock.method(codex as any,'completionNative',async()=>{});

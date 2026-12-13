@@ -8,8 +8,8 @@ import {BridgeError} from '../../shared/errors.js';
 import {pairMemberIds,type Peer} from '../../types.js';
 import { modelPeerName } from '../../integration/mcp/model-output.js';
 
-export const readMessagesSchema=z.object({message_ids:z.array(z.string().min(1).max(128)).min(1).max(20)}).strict();
-export const READ_MESSAGES_TOOL={name:'read_messages',description:"re-read msgs by id (read-only; your sent/received pair msgs incl archived pairs, or msgs published to your current room membership); after compact re-read task ids before asking a member to resend",inputSchema:{type:'object' as const,properties:{message_ids:{type:'array',items:{type:'string',minLength:1,maxLength:128},minItems:1,maxItems:20}},required:['message_ids'],additionalProperties:false},annotations:{readOnlyHint:true,openWorldHint:false}};
+export const readMessagesSchema=z.object({message_ids:z.array(z.string().min(1).max(128)).min(1).max(20)});
+export const READ_MESSAGES_TOOL={name:'read_messages',description:"re-read msgs by id (marks incoming msgs delivered, skips future pushes, keeps reply duties; your sent/received pair msgs incl archived pairs, or msgs published to your current room membership); after compact re-read task ids before asking a member to resend",inputSchema:{type:'object' as const,properties:{message_ids:{type:'array',items:{type:'string',minLength:1,maxLength:128},minItems:1,maxItems:20}},required:['message_ids'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}};
 
 
 export function readMessages(store:Store,peer:Peer,input:unknown){

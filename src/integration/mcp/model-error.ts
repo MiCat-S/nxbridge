@@ -2,6 +2,7 @@ import {BridgeError,DeliveryError,continuationRepairFields,describeError,type Re
 import { storageError, type StoragePhase } from '../../storage/storage-errors.js';
 import {HOSTS,type Host} from '../../shared/host-metadata.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
+import {formationRuleReasons} from '../../shared/room-formation.js';
 
 import {AI_GUIDANCE_TEXT_TABLE} from '../ai-guidance-text.js';
 export {AI_GUIDANCE_TEXT_TABLE} from '../ai-guidance-text.js';
@@ -61,7 +62,7 @@ export const errors:Record<string,string>={
   broker_start_backoff:'previous broker start failed; automatic starts backing off; AI may run nxbridge repair to inspect',
   broker_upgrade_pending:'broker upgrade not finished; no new writer started; tell user to rerun nxbridge update from an ordinary terminal outside Claude/Codex',
   invalid_arguments:'invalid args',token_missing:'auth token env missing',partner_starting:'partner not ready',embedded_active:'embedded session active; release before remote resume',
-  inbox_unavailable:'claude inbox unavailable',unknown_tool:'unknown partner tool',invalid_inbox:'invalid claude inbox',stale_session:'stale session process',
+  inbox_unavailable:'claude inbox unavailable',unknown_tool:'unknown nxbridge tool',invalid_inbox:'invalid claude inbox',stale_session:'stale session process',
   claude_identity_missing:'claude process identity unavailable',offline:'partner offline',stale_endpoint:'stale endpoint; re-register',peer_key_mismatch:'peer key/process mismatch',
   inbox_preflight:'inbox preflight failed',inbox_timeout:'inbox timeout',inbox_write:'inbox write failed',
   inbox_error:'inbox connect failed',inbox_closed:'inbox closed; check auth/policy before retry',ambiguous_implicit:'multiple background sessions; human must select',
@@ -74,7 +75,6 @@ export const errors:Record<string,string>={
   room_unavailable:'room features are unavailable in this coordinator',room_images_unavailable:'image attachments are unavailable in this coordinator',
   room_membership_changed:'room membership changed; check status',room_respondent_required:"Not asked: can't verify the task giver. Name the responsible member in to or supply a task message from this turn.",
   question_routing_unavailable:'Not asked: this coordinator does not support the requested audience. Reload the updated integration and continue independent work.',
-  invalid_question_target:'Omit to when audience is user.',
   formation_changed:'room formation changed; check the pending plan',formation_expired:'room plan and its draft expired',
   formation_lease_changed:'the native form was superseded; only its latest user response can commit',
   formation_choice_required:'only a user choice in the native form can commit this room plan',
@@ -82,6 +82,7 @@ export const errors:Record<string,string>={
   rules_carrier_unsupported:'the current Claude version cannot receive the collaboration rules; the user can upgrade Claude',
   rules_delivery_unverified:'delivery of the rules has not been verified in the native session',
   rules_session_unverified:'rule adoption has no verified automatic completion path; room plan pending',
+  rules_codex_session_start_required:formationRuleReasons.rules_codex_session_start_required!.en,
   rules_restart_incomplete:'the original Codex session restart is unverified; room plan pending',
   rules_refresh_unavailable:'automatic Codex refresh is currently unavailable; room plan pending',
   rules_hook_trust_required:'the user needs to trust the nxbridge rules hook in Codex',
@@ -112,10 +113,10 @@ export const errors:Record<string,string>={
   app_server_start_failed:'app-server start failed; see codex log',invalid_config:'invalid nxbridge config',identity_unavailable:'OS identity unavailable',
   cli_shim:'use native binary or JS entry, not shell shim',cli_missing:'native CLI missing',process_missing:'session process exited',codex_process_missing:'codex process identity unavailable',
   input_too_large:'input too large',disconnected:'connection lost; check delivery before retry',timeout:'confirmation timeout; check delivery before retry',
-  idempotency_conflict:'same call id has different input',paused:'pair paused',question_pending:'q already pending in pair (max 1): yours -> wait for result; partner\'s -> answer_question or escalate, no counter-ask',
+  idempotency_conflict:'same call id has different input',paused:'pair paused',question_pending:'answer_question or escalate the pending question from this member first, no counter-ask',
   ambiguous_questions:'question ids/text must be unique',not_question_party:'not a question party',not_question_respondent:'only respondent can answer',
-  question_expired:'q ended or pair changed/paused; no late answers',question_mismatch:'question echo differs from saved snapshot',invalid_upgrade:'invalid escalation: user must decide -> action=needs_user + rationale, omit answers',
-  awaiting_user:'native user answer pending; dont answer or reopen',invalid_answer:'all answers + rationale required',invalid_source:'user answer requires active native escalation',
+  question_expired:'q ended or pair changed/paused; no late answers',question_mismatch:'question echo differs from saved snapshot',invalid_upgrade:'invalid escalation: user must decide -> action=needs_user, omit answers',
+  awaiting_user:'native user answer pending; dont answer or reopen',invalid_answer:'all answers required',invalid_source:'user answer requires active native escalation',
   incomplete_answer:'answer every question, no extras',invalid_choice:'answer must be exact listed option label',question_missing:'question not found',peer_missing:'session not found',
   peer_already_paired:'session already paired',invalid_pair:'pair independent claude/codex roots only',pair_exists:'pair exists; human must explicitly replace',
   invalid_message:'msg empty or >256 KiB; long content -> summary + file refs',invalid_reply:'in_reply_to must be id of a msg current partner sent you',message_missing:'msg not found',

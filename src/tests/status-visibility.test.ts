@@ -65,7 +65,7 @@ test('各种自动处理共用门槛，人类界面安静而原始状态和模�
     ...['claude_start_pending','process_identity_unknown','launch_probe_unavailable'].map(code=>({name:code,
       patch:{recovery:{state:'blocked',precondition:code,since,next_at:now+30000,user_step:'要结束等待，运行 nxbridge room leave --room quiet-room --member x。'}}})),
     {name:'会话转交',patch:{hosting:{phase:'verifying',since}}},
-    {name:'设置核对',patch:{partner_profile:{status:'pending',delivery_held:true,at:since}}},
+    {name:'Gemini 设置未确认',patch:{host:'agy',partner_profile:{status:'unknown',delivery_held:false,at:since}}},
     {name:'重启核对',patch:{state:'paused',pause_reason:'restart_incomplete',recovery:{state:'recovering',since}}},
     {name:'模型重试',patch:{health:{state:'running',turnId:'t',lastProgressAt:since,modelRequest:{state:'retrying',kind:'http',at:since,source:'native-log',statusCode:503,blocking:true}}},extra:{quietClock:new StatusQuietClock()}},
     {name:'重连',patch:{health:{state:'networkRetrying',turnId:'t',lastProgressAt:since,retry:{message:'网络重连',since}}}},
@@ -121,8 +121,13 @@ test('等待时间明确很长的额度暂停立即显示，常驻事实和用�
     assert.ok(status.problems.every(row=>row.quiet!==true),JSON.stringify(patch));
     assert.ok(status.status_bar.user||status.status_bar.info,JSON.stringify(patch));
   }
-  const login=projectStatus({members:[{...member,host:'agy'}],agy:{memberId:'x',membershipId:'m',state:'held',code:'agy_login_required',since:now,
-    nextAt:now+60000,status_text:{zh:'需要登录 Gemini。',en:'Gemini login required.'}}},now);
+  const auth={memberId:'x',membershipId:'m',state:'held',code:'agy_login_required',since:now,
+    providerPause:{kind:'auth_required',attempts:2,authSince:now,observedAt:now+60_000,configFingerprint:'gateway'},
+    turnFailure:{code:'agy_login_required',partial:false,authNeedsLogin:true,at:now+60_000},
+    nextAt:now+900_000,status_text:{zh:'需要登录 Gemini。',en:'Gemini login required.'}} as const;
+  const input={members:[{...member,host:'agy' as const}],agy:auth};
+  assert.deepEqual(projectStatus(input,now+QUIET_MS-1).status_bar,{});
+  const login=projectStatus(input,now+QUIET_MS);
   assert.equal(login.problems[0]?.owner,'user');assert.notEqual(login.problems[0]?.quiet,true);
   assert.match(login.status_bar.user??'',/需要登录/);
 });
@@ -134,7 +139,7 @@ test('模型重试同轮改变错误类型不重置计时，安静问题不计�
   assert.equal(first.problems[0]?.quiet,true);
   const later=projectStatus({members:[{...member,health:{...health,modelRequest:{...health.modelRequest,kind:'http',statusCode:503,at:now+QUIET_MS}}}],quietClock:clock},now+QUIET_MS);
   assert.equal(later.problems[0]?.since,now);assert.equal(later.problems[0]?.quiet,false);assert.match(later.problems[0]!.zh,/已持续 5 分钟/);
-  const mixed=projectStatus({room:{id:'r',paused:true},members:[{...member,enabled:false,member_id:'off'},{...member,partner_profile:{status:'pending',delivery_held:true,at:now}}]},now);
+  const mixed=projectStatus({room:{id:'r',paused:true},members:[{...member,enabled:false,member_id:'off'},{...member,host:'agy',partner_profile:{status:'unknown',delivery_held:false,at:now}}]},now);
   assert.equal(mixed.problems.length,3);
   assert.equal(visibleStatusProblems(mixed.problems).length,2);
   assert.match(mixed.status_bar.user??'',/另有 1 项/);

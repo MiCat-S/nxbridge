@@ -162,8 +162,14 @@ export class PairSelections {
       }
     });
   }
-  refresh(actor:Actor,id:string,config:BridgeConfig):unknown{
-    return this.store.transaction(()=>{const s=this.get(id),peer=this.validate(s,actor);if(s.status!=='pending')throw new BridgeError('selection_expired','原选择已经结束。');s.candidates=this.candidates(peer).filter(candidate=>!(s.attachOnly||s.recoveryChoice)||this.liveAttachCandidate(candidate));this.save(s);return this.view(actor,id,config);});
+  refresh(actor:Actor,id:string,config:BridgeConfig,verified?:ReadonlySet<string>):unknown{
+    return this.store.transaction(()=>{
+      const s=this.get(id),peer=this.validate(s,actor);
+      if(s.status!=='pending')throw new BridgeError('selection_expired','原选择已经结束。');
+      s.candidates=this.candidates(peer).filter(candidate=>(!verified||verified.has(candidate.member_id))&&
+        (!(s.attachOnly||s.recoveryChoice)||this.liveAttachCandidate(candidate)));
+      this.save(s);return this.view(actor,id,config);
+    });
   }
   automaticDraft(actor:Actor,id:string,config:BridgeConfig):SendIntent|undefined{
     const selection=this.get(id),peer=this.validate(selection,actor);

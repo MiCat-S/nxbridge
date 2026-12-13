@@ -62,7 +62,7 @@ export function formatMessage(message:Message,peers:Peer[]):string{
   return `[${displayTimestamp(message.createdAt)}] ${name(message.from)} → ${name(message.to)} · ${DELIVERY_LABELS[message.state]}\n消息 ${message.id}${message.inReplyTo?' · 回复 '+message.inReplyTo:''}${message.via?' · 经 '+terminalText(message.via):''}\n${terminalText(message.body)}\n${message.evidence?'证据：'+terminalText(message.evidence)+'\n':''}${message.error?'待处理：'+terminalText(message.error)+'\n':''}`;
 }
 export function formatQuestion(q:PartnerQuestion):string{
-  return terminalText(`问题 ${q.id} · ${q.status}${q.status==='pending'?' · 等待搭档':''}\n截止 ${displayTimestamp(q.expiresAt)}\n${q.items.map(item=>`${item.id} ${item.header}：${item.question}${item.multiSelect?'（多选）':''}\n${(item.options??[]).map(option=>`- ${option.label}：${option.description}${option.preview?'\n'+option.preview:''}`).join('\n')}`).join('\n')}\n${q.status==='timed_out'?'搭档未答复。可自行决定改问用户或重新提问。\n':''}${q.answers?'答案：'+JSON.stringify(q.answers)+'\n来源：'+JSON.stringify(q.source)+'\n理由：'+q.rationale+'\n':''}`);
+  return terminalText(`问题 ${q.id} · ${q.status}${q.status==='pending'?' · 等待搭档':''}\n截止 ${displayTimestamp(q.expiresAt)}\n${q.items.map(item=>`${item.id} ${item.header}：${item.question}${item.multiSelect?'（多选）':''}\n${(item.options??[]).map(option=>`- ${option.label}：${option.description}${option.preview?'\n'+option.preview:''}`).join('\n')}`).join('\n')}\n${q.status==='timed_out'?'搭档未答复。可自行决定改问用户或重新提问。\n':''}${q.answers?'答案：'+JSON.stringify(q.answers)+'\n来源：'+JSON.stringify(q.source)+(q.rationale?'\n理由：'+q.rationale:'')+'\n':''}`);
 }
 
 
@@ -82,7 +82,7 @@ export function providerStatusText(health:any):string|undefined{
 
 export const PROFILE_SOURCE_LABELS:Record<string,string>={recommended:'nxbridge 推荐',config:'nxbridge 配置',explicit:'此搭档单独指定',host:'宿主自己定的',frozen:'冻结'};
 const profileText=(p:{model?:string;effort?:string|number;serviceTier?:string|null}|undefined)=>[p?.model!==undefined?'模型 '+p.model:'',p?.effort!==undefined?'推理强度 '+p.effort:'',p?.serviceTier!==undefined?'服务档位 '+(p.serviceTier??'未指定'):''].filter(Boolean).join('，');
-const profileSourceText=(p:any)=>{const view=p.partner_profile;if(view?.delivery_held||!['applied','host'].includes(view?.status))return'';const tags=PROFILE_SOURCE_LABELS;const labels=[['model','模型'],['effort','强度'],['serviceTier','档位']].flatMap(([key,label])=>(key!=='serviceTier'||!view.tier_notice)&&view.effective?.[key!]!==undefined&&tags[view.sources?.[key!]]?[label+'来自'+tags[view.sources[key!]]]:[]);return labels.length?'（'+labels.join('，')+'）':'';};
+const profileSourceText=(p:any)=>{const view=p.partner_profile;if(view?.delivery_held||view?.warnings?.length||!['applied','host'].includes(view?.status))return'';const tags=PROFILE_SOURCE_LABELS;const labels=[['model','模型'],['effort','强度'],['serviceTier','档位']].flatMap(([key,label])=>(key!=='serviceTier'||!view.tier_notice)&&view.effective?.[key!]!==undefined&&tags[view.sources?.[key!]]?[label+'来自'+tags[view.sources[key!]]]:[]);return labels.length?'（'+labels.join('，')+'）':'';};
 
 
 function completionGuardNotices(members:any[]):string[]{
@@ -103,12 +103,13 @@ function restartPauseNotice(member:any):string[]{
 
 function profileNotice(member:any):string[]{
   const view=member?.partner_profile,wanted=profileText(view?.requested),who='后台 '+hostLabel(member?.host);
-  if(view?.tier_notice&&!view.delivery_held)return[view.tier_notice.message];
-  if(!view||!wanted||!view.delivery_held&&view.status!=='failed'||!['pending','failed','applied'].includes(view.status))return[];
+  if(view?.warnings?.length)return[...view.warnings,...(view.tier_notice?[view.tier_notice.message]:[])];
+  if(view?.tier_notice)return[view.tier_notice.message];
+  if(!view||!wanted||!view.delivery_held&&view.status==='applied'||!['pending','failed','applied'].includes(view.status))return[];
   const reason=String(view.error?.message??'原因未知').trim().replace(/[。.]+$/,'');
-  if(view.status==='pending')return[`${who}正在换成并核对${wanted}，完成之前新消息先不发给它；一直停在这里时：nxbridge partner-profile ${member.host} --reset`];
-  if(view.status==='applied')return[`${who}正在重新核对${wanted}是否仍然生效，核对完之前新消息先不发给它；一直停在这里时：nxbridge partner-profile ${member.host} --reset`];
-  return[view.delivery_held?`${who}换成${wanted}的结果不明，或者实际设置和指定的不一致：${reason}。新消息先不发给它；放弃这次修改：nxbridge partner-profile ${member.host} --reset`:`${who}没能换成${wanted}：${reason}。它继续用原来的设置。`];
+  if(view.status==='pending')return[`${who}已记录${wanted}，将在空闲时提交；消息继续投递。`];
+  if(view.status==='applied')return[`${who}的${wanted}与原记录需要核对；消息继续按宿主实际设置投递。`];
+  return[`${who}没能确认换成${wanted}：${reason}。消息继续按宿主实际设置投递。`];
 }
 
 const UNRETRYABLE_LAUNCH=new Set(['claude_release_unresolved']);
@@ -148,7 +149,7 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
       launchFailureText(p.launchFailure.code,undefined,{member_id:p.id,host:p.host,exit:{kind:'pair',command:'nxbridge unpair --member '+p.id}})!.zh;
     return' · 启动失败：'+p.launchFailure.message+'；消息已保留。修复后重试：nxbridge open '+p.host+' --member '+p.id;
   };
-  const line=(title:string,p:any)=>`${title}：${p.name} · ${labels[p.state]??p.state}${options.showTarget&&p.id?' · ID '+p.id:''}${launchNotice(p)}${p.context?.transitioning?' · 正在切换对话，消息等新对话开始后送达':''}${p.model?' · '+p.model:''}${p.effort!==undefined?' / '+p.effort:''}${p.serviceTier!==undefined?' / 服务档位 '+(p.serviceTier??'未指定'):''}${profileSourceText(p)}${health(p)}${childSuffix(p)}`;
+  const line=(title:string,p:any)=>`${title}：${p.name} · ${labels[p.state]??p.state}${options.showTarget&&p.id?' · ID '+p.id:''}${launchNotice(p)}${p.context?.transitioning?' · 正在切换对话，消息等新对话开始后送达':''}${p.model?' · '+p.model:''}${p.effort!==undefined?' / '+p.effort:''}${p.serviceTier!==undefined?' / 服务档位 '+(p.serviceTier??'未确认'):''}${profileSourceText(p)}${health(p)}${childSuffix(p)}`;
   const summary=!status.paired?(status.pair_lost?'原配对 '+status.pair_lost.pair_id+' 被意外解除；原搭档「'+status.pair_lost.partner_name+'」。原因：'+lossReason(status.pair_lost.reason)+(status.pair_lost.actor?'（'+status.pair_lost.actor+'）':'')+'。\n'+lossRestore(status.pair_lost)+'\n不再需要时清除提示：nxbridge unpair --member '+status.self.id:'待配对。首次发信按需配对。'):[
     `${status.paused?'配对已暂停（nxbridge resume'+(status.self?.id?' --member '+status.self.id:'')+' 恢复）':'已配对'}`,
     line(global?globalTitle(status.self):'本窗口',status.self),line(global?globalTitle(status.partner):'搭档',status.partner),

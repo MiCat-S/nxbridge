@@ -1,10 +1,11 @@
 import type {Store} from '../../storage/store.js';
-import type {Endpoint,ModelProfile,Peer} from '../../types.js';
+import {codexTool,type Endpoint,type ModelProfile,type Peer,type PartnerToolName} from '../../types.js';
 import type {RoomMemberFacts} from '../../shared/room-model.js';
 import {BridgeError} from '../../shared/errors.js';
 import {classifyModelFamily} from '../../shared/model-family.js';
 import {HOST_METADATA} from '../../shared/host-metadata.js';
 import {matchingCodexForegroundWindows} from '../../hosts/codex/codex-foreground.js';
+import {claudeForegroundWindow} from '../../hosts/claude/claude-session.js';
 import {observedCodexTakeoverWindow} from '../recovery/takeover.js';
 
 export function currentMemberEndpoint(store:Store,peer:Peer):Endpoint|undefined{
@@ -19,6 +20,11 @@ export function currentMemberEndpoint(store:Store,peer:Peer):Endpoint|undefined{
   return endpoint;
 }
 
+
+export function memberToolName(store:Store,viewer:Peer|undefined,name:PartnerToolName):string{
+  return viewer?.host==='codex'?codexTool(currentMemberEndpoint(store,viewer),name):name;
+}
+
 export function observedMemberFacts(store:Store,peer:Peer,agyProfile?:(peer:Peer,endpoint:Endpoint)=>ModelProfile|undefined):RoomMemberFacts{
   const endpoint=currentMemberEndpoint(store,peer);
   let model:string|null=null;
@@ -30,7 +36,8 @@ export function observedMemberFacts(store:Store,peer:Peer,agyProfile?:(peer:Peer
   }else if(endpoint){
     if(endpoint.modelObservation?.sessionId===peer.sessionId)model=endpoint.modelObservation.model;
 
-    const foreground=endpoint.bindingEpoch!==undefined&&(endpoint.nativeSession?.interactive===true||endpoint.nativeSession?.userSurface!==undefined||peer.host==='codex'&&endpoint.processKind==='foreground');
+    const foreground=endpoint.bindingEpoch!==undefined&&(peer.host==='claude'?claudeForegroundWindow(peer,endpoint):
+      endpoint.nativeSession?.interactive===true||endpoint.nativeSession?.userSurface!==undefined||peer.host==='codex'&&endpoint.processKind==='foreground');
     const remote=peer.host==='codex'&&(observedCodexTakeoverWindow(store,peer,endpoint)||
       !!endpoint.runtimeId&&matchingCodexForegroundWindows(store,endpoint.address,peer.sessionId!).some(window=>
         window.sessionId===peer.sessionId&&window.runtimeId===endpoint.runtimeId));

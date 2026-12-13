@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, existsSync, lstatSync, writeFileSync } from 'n
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import { spawnPosixSupervisor, posixSupervisorExit, posixSupervisorMetadata, declarePosixNative } from '../process/posix/posix-supervisor.js';
-import { processIdentity } from '../process/process.js';
+import { generationFormat, processIdentity } from '../process/process.js';
 import { ownedProcessState } from '../process/process-stop.js';
 import { rememberOwnedChild, recordOwnedProcess, releaseOwnedProcess, ownedRecordState, declareOwnedNative, ownedProcesses, processRegistryDirectory, type OwnedProcessRecord } from '../process/owned-processes.js';
 import {delay} from '../shared/time.js';
@@ -103,7 +103,7 @@ test('POSIX 启动通道断开后其他进程可重复交接，错误代次或�
   await promisify(execFile)(process.execPath,['--input-type=module','-e',script],{timeout:10000});
   const current=ownedProcesses(home).records.find(value=>value.id===proof.id)!;await declareOwnedNative(current,identity);
   await assert.rejects(declareOwnedNative(current,await processIdentity(process.pid)),{code:'process_launch_unverified'});
-  assert.deepEqual(current.native,{pid:identity.pid,startedAt:identity.startedAt});
+  assert.deepEqual(current.native,{pid:identity.pid,startedAt:identity.startedAt,generationFormat});
   writeFileSync(stop,'退出','utf8');await closed;assert.equal(await ownedRecordState(proof),'dead');
   await releaseOwnedProcess(proof);assert.equal(existsSync(path.dirname(proof.posixControl!)),false);
 });

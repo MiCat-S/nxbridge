@@ -327,7 +327,9 @@ test('明确全体发送把当前其他成员列为收件人并按需逐一要�
   const implicit=rooms.send({actor:actor('x','implicit-progress'),message:'默认进展'});
   assert.equal(implicit.message.intent,'progress');
   assert.ok(implicit.deliveries.every(copy=>!copy.addressed&&!copy.replyRequired));
-  assert.throws(()=>rooms.send({...all,actor:actor('x','implicit-reply'),to:undefined}),{code:'room_addressee_required'});
+  const task=rooms.send({...all,actor:actor('x','implicit-reply'),to:undefined});
+  assert.equal(store.rooms.replyPolicy(task.message.id),'any');
+  assert.ok(task.deliveries.every(copy=>copy.addressed&&copy.replyRequired));
 });
 
 test('升级前的私人配对调用重试不能借全体寻址增加收件人',t=>{

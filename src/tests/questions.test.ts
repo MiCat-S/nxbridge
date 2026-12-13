@@ -109,7 +109,7 @@ test('Codex 提交立即返回 pending，控制答案保持 label、来源与一
   const {broker,store,c,x}=fixture(t);store.pair(c.id,x.id);
   const created:any=await broker.dispatch('question.create',{actor:cx,questions});
   assert.equal(created.status,'pending');assert.equal(Date.parse(created.expires_at)-store.question(created.request_id).createdAt,600000);
-  const q=store.question(created.request_id);assert.equal(q.items[0]?.isOther,true);
+  const q=store.question(created.request_id);assert.equal(q.items[0]?.isOther,false);
   const answer={request_id:q.id,answers:{'输出哪种格式？':'摘要 (Recommended)'},rationale:'只需要结论。'};
   const result=await broker.dispatch('question.answer',{actor:cc,input:answer});
   assert.equal(store.question(q.id).status,'answered');assert.deepEqual(store.question(q.id).source,{kind:'partner',host:'claude'});
@@ -139,11 +139,16 @@ test('挂起时拒绝反问、错误回答方、缺题和伪造用户来源',asy
   const {broker,store,c,x}=fixture(t);store.pair(c.id,x.id);
   const created:any=await broker.dispatch('question.create',{actor:cx,questions});
   const q=store.question(created.request_id);
-  await assert.rejects(broker.dispatch('question.create',{actor:{...cx,callId:'second'},questions}),/先用 answer_question/);
+  const second=await broker.dispatch('question.peer',{actor:{...cx,callId:'second'},questions}) as any;
+  assert.notEqual(second.request_id,q.id);
+  await assert.rejects(broker.dispatch('question.peer',{actor:cc,questions:claudeQuestions}),{code:'question_pending'});
   await assert.rejects(broker.dispatch('question.answer',{actor:cx,input:{request_id:q.id,answers:{},rationale:'x'}}),/只有本次回答方/);
   await assert.rejects(broker.dispatch('question.answer',{actor:cc,input:{request_id:q.id,answers:{},rationale:'x'}}),/完整覆盖/);
   await assert.rejects(broker.dispatch('question.answer_user',{actor:cc,input:{request_id:q.id,answers:{'输出哪种格式？':'摘要'},rationale:'x'}}),{code:'obsolete_form'});
-  await assert.rejects(broker.dispatch('question.answer',{actor:cc,input:{request_id:q.id,answers:{'输出哪种格式？':'摘要'},source:'user',rationale:'x'}}));
+  await assert.rejects(broker.dispatch('question.answer',{actor:cc,input:{request_id:q.id,answers:{'输出哪种格式？':'完整, 详细'},source:'user',rationale:'x'}}));
+  const answered=await broker.dispatch('question.answer',{actor:cc,input:{request_id:second.request_id,answers:{'输出哪种格式？':'完整, 详细'},metadata:1}}) as any;
+  assert.equal(answered.source.kind,'partner');assert.equal(answered.rationale,undefined);
+  assert.doesNotMatch(formatQuestion(store.question(second.request_id)),/undefined/);
   assert.equal(store.question(q.id).status,'pending');
 });
 
@@ -177,6 +182,7 @@ test('受控 Claude 原生升级之后才能标用户来源，无选项题明确
   assert.equal(replay.status,'answered');assert.deepEqual(replay.answers,user.answers);assert.equal(replay.replayed,true);
   assert.equal(store.question(created.request_id).source?.kind,'user_via_claude');
   const free:any=await broker.dispatch('question.create',{actor:{...cx,callId:'free'},questions:[{id:'text',header:'说明',question:'补充什么？'}]});
+  assert.equal(store.question(free.request_id).items[0]?.isOther,true);
   const fallback:any=await broker.dispatch('question.answer',{actor:cc,input:{request_id:free.request_id,action:'ask_user'}});assert.equal(fallback.status,'needs_user');
   assert.match(fallback.message,/2-4 options/);
 });

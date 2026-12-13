@@ -79,9 +79,10 @@ export class HealthNoticePolicy {
     if(notice.source!=='pair_anomaly')return true;
     return this.storage.getPeer?.(recipient)?.owner==='nxbridge'&&!this.foregroundWindow?.(recipient);
   }
-  tier(recipient:string,notice:RuntimeNotice):0|1|2|3|4{
-    const tier=noticeTier(notice);
-    return notice.source==='pair_anomaly'&&tier===4&&!this.canWake(recipient,notice)?3:tier;
+
+  presentation(recipient:string,notice:RuntimeNotice):{tier:0|1|2|3|4;wake:boolean}{
+    const tier=noticeTier(notice),wake=this.canWake(recipient,notice);
+    return {tier:notice.source==='pair_anomaly'&&tier===4&&!wake?3:tier,wake};
   }
   sameFact(recipient:string,notice:RuntimeNotice):boolean{return notice.factKey!==undefined&&this.state(recipient)?.kinds[notice.kind??notice.source??'runtime']?.factKey===notice.factKey;}
   eligible(recipient:string,notice:RuntimeNotice,now=Date.now()):boolean{

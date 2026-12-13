@@ -1,4 +1,4 @@
-import { liveProcess, probeProcesses, processAncestry, processIdentity, type ProcessIdentity, type ProcessAncestry } from './process.js';
+import { compareGeneration, liveProcess, probeProcesses, processAncestry, processIdentity, type ProcessIdentity, type ProcessAncestry } from './process.js';
 import {delay} from '../shared/time.js';
 import { stopWindowsProcess } from './windows/windows-hook-identity.js';
 import { execFile } from 'node:child_process';
@@ -7,7 +7,7 @@ import {psEnvironment,selectLinuxProcesses} from './posix/posix-process.js';
 import {BridgeError} from '../shared/errors.js';
 import {remainingTime} from '../shared/time-budget.js';
 
-export type OwnedIdentity=Pick<ProcessIdentity,'pid'|'startedAt'>;
+export type OwnedIdentity=Pick<ProcessIdentity,'pid'|'startedAt'|'generationFormat'>;
 export type ProcessState='alive'|'dead'|'unknown';
 
 
@@ -31,23 +31,26 @@ export function ownedDrainWait(expiresAt:number){
 export function ownedProcessState(identity:OwnedIdentity):Promise<ProcessState>;
 export function ownedProcessState(identity:OwnedIdentity,options:{deadline?:number}):Promise<ProcessState>;
 export async function ownedProcessState(identity:OwnedIdentity,options?:{deadline?:number}):Promise<ProcessState>{
-  if(!Number.isSafeInteger(identity.pid)||identity.pid<=0||!identity.startedAt)return'unknown';
+  if(!Number.isSafeInteger(identity.pid)||identity.pid<=0)return'unknown';
   try{
     const {deadline}=options??{};
     remainingTime(deadline,10000);
     if(!liveProcess(identity.pid))return'dead';
     if(process.platform==='win32'&&identity.pid!==process.pid){
-      const [state]=await probeProcesses([{pid:identity.pid,procStart:identity.startedAt}],10000,deadline);
+      const [state]=await probeProcesses([{pid:identity.pid,procStart:identity.startedAt,generationFormat:identity.generationFormat}],10000,deadline);
       remainingTime(deadline,10000);return state!;
     }
     const current=await processIdentity(identity.pid,{deadline});remainingTime(deadline,10000);
-    return current.startedAt===identity.startedAt&&!['Z','X'].includes(current.state??'')?'alive':'dead';
+    if(['Z','X'].includes(current.state??''))return 'dead';
+    return compareGeneration(identity.startedAt,identity.generationFormat,{generation:current.startedAt,localTicks:current.procStart,
+      ticks:current.procStartFt?String(BigInt(current.procStartFt)+504911232000000000n):undefined});
   }
   catch(error){return(error as BridgeError).code==='process_missing'?'dead':'unknown';}
 }
 
 export function verifyStopAncestry(identity:OwnedIdentity,chain:ProcessAncestry):void{
-  if(chain.ancestors.some(value=>value.pid===identity.pid&&value.startedAt===identity.startedAt))throw new BridgeError('process_is_caller','要停止的是当前命令自身或它的上级进程，未停止。请在外部终端重新执行。');
+  if(chain.ancestors.some(value=>value.pid===identity.pid))
+    throw new BridgeError('process_is_caller','要停止的是当前命令自身或它的上级进程，未停止。请在外部终端重新执行。');
   if(chain.complete)return;
 
   const oldest=chain.ancestors.at(-1)?.startedAt;
@@ -74,7 +77,7 @@ export async function stopOwnedProcess(identity:OwnedIdentity,options:{timeout?:
   for(;;){
     const current=await ownedProcessState(identity);if(current==='dead')return;
     if(current==='unknown')throw new BridgeError('process_identity_unknown','停止后无法核验进程状态，保留归属记录。');
-    if(Date.now()>=end)throw new BridgeError('process_stop_pending','自有进程尚未退出，保留归属记录，稍后可重试。');
+    if(Date.now()>=end)throw new BridgeError('process_stop_pending','自有进程尚未退出，保留归属记录。');
     await delay(50);
   }
 }
@@ -93,7 +96,8 @@ export async function ownedGroupState(identity:OwnedIdentity,deadline?:number):P
   try{
     try{
       const leader=await processIdentity(identity.pid,{deadline});remainingTime(deadline,2000);
-      if(leader.startedAt!==identity.startedAt)return'dead';
+      const state=compareGeneration(identity.startedAt,identity.generationFormat,{generation:leader.startedAt});
+      if(state!=='alive')return state;
       if(!['Z','X'].includes(leader.state??''))return'alive';
     }catch(error){if((error as BridgeError).code!=='process_missing')throw error;}
 
@@ -103,14 +107,20 @@ export async function ownedGroupState(identity:OwnedIdentity,deadline?:number):P
 }
 
 
-export async function stopOwnedGroup(identity:OwnedIdentity,timeout=5000,beforeSignal?:()=>void):Promise<void>{
-  const deadline=Date.now()+timeout,drain=ownedDrainWait(deadline);
-  await stopOwnedProcess(identity,{deadline,beforeSignal});
+export async function waitForOwnedGroupExit(identity:OwnedIdentity,drain=ownedDrainWait(Date.now()+5000)):Promise<boolean>{
 
   let probeDeadline=drain.current();
   while(probeDeadline!==undefined){
-    if(await ownedGroupState(identity,probeDeadline)==='dead')return;
+    if(await ownedGroupState(identity,probeDeadline)==='dead')return true;
     probeDeadline=await drain.next();
   }
+  return false;
+}
+
+
+export async function stopOwnedGroup(identity:OwnedIdentity,timeout=5000,beforeSignal?:()=>void):Promise<void>{
+  const deadline=Date.now()+timeout,drain=ownedDrainWait(deadline);
+  await stopOwnedProcess(identity,{deadline,beforeSignal});
+  if(await waitForOwnedGroupExit(identity,drain))return;
   throw new BridgeError('process_identity_unknown','监督进程已退出，但组内仍可能有未确认的后代；数字组号不能授权停止，保留记录。');
 }

@@ -1,7 +1,7 @@
 import { modelMessage, processError } from './errors.js';
 import { runHelper, helperCwd, helperOutcomeError, helperValue, helperOwner, assertHelperOwner } from './mod-helper.js';
 import {invocation,observeInvocation,failInvocation,questionFailureText} from './mod-outcome.js';
-import { call, captureContext, unpackContext, modelTime } from './mod-control.js';
+import { call, captureContext, protocolContext, unpackContext, modelTime } from './mod-control.js';
 import { nativeForm, isNativeForm } from './native-form.js';
 import { questionForm } from './question-form.js';
 import { presentForwardedQuestion } from './native-user.js';
@@ -108,7 +108,7 @@ export class TurnSources {
 
 async function input($, operation, payload) {
   const {context,invocation,...data}=payload;
-  return { operation,...(context??await captureContext($)),...data };
+  return { operation,...protocolContext(context??await captureContext($)),...data };
 }
 async function control($, operation, payload = {}) {
   if(payload.invocation)payload.invocation.phase=operation;
@@ -124,6 +124,7 @@ async function control($, operation, payload = {}) {
 }
 const QUESTION_STATUSES=new Set(['pending','awaiting_user','answered','needs_user','timed_out','cancelled','expired']);
 function questionReceipt(operation,value){
+  if(value?.disabled===true)return value;
   if(['create','user','user_submit','get','answer','answer_user','cancel','wait'].includes(operation)&&
     !(operation==='user'&&value?.native_allowed===true)&&(!value||typeof value!=='object'||!QUESTION_STATUSES.has(value.status)))
     throw helperOutcomeError(Error('question helper response is not a recognized receipt'));
@@ -176,7 +177,7 @@ function answeredResult(e, result, requestId, defaultUser) {
   const kind = result.source?.kind, byUser = kind ? USER_SOURCES.includes(kind) : defaultUser;
 
   return { result: { questions: e.questions, answers: result.answers, ...(result.annotations ? { annotations: result.annotations } : {}) },
-    context: [byUser ? `answered by the user in their window; request ${requestId}` : `answered by a member, not the user; request ${requestId}; rationale: ${result.rationale}`] };
+    context: [byUser ? `answered by the user in their window; request ${requestId}` : `answered by a member, not the user; request ${requestId}`+(result.rationale?`; rationale: ${result.rationale}`:'')] };
 }
 
 function unansweredResult(e, receipt) {
@@ -201,6 +202,7 @@ async function askUser($, next, e, context, tasks, verifiedUserTurn,outcome) {
     if(await captureContext($)!==context||sources.current?.turnId!==turnId)return{deny:questionFailureText(outcome)};
     const claim=receipt?.inline_form;
     if(!claim){
+      if(receipt?.disabled===true)return unansweredResult(e,receipt);
       if(!receipt?.request_id)return{deny:'nxbridge: user question routing is unavailable in this version'};
       if(e.tool==='AskUserQuestion'&&receipt.status==='answered')return answeredResult(e,receipt,receipt.request_id,true);
       return unansweredResult(e,receipt);
@@ -209,15 +211,20 @@ async function askUser($, next, e, context, tasks, verifiedUserTurn,outcome) {
     const form=questionForm(claim.question_items,claim.question_intro),timeout=claim.expires_at-Date.now();
 
 
-    let answer,issue=form?undefined:'form_shape_unsupported';
+
+    let answer,issue=form?undefined:'form_shape_unsupported',rejected;
     if(form&&timeout>0&&!next.signal.aborted)try{
       const native=await human($,next,()=>nativeForm($,form.questions,{timeoutMs:timeout}),context);
       answer=form.interpret(native.result);
-    }catch(error){if(error?.code==='native_form_incomplete')issue='window_form_unavailable';}
+    }catch(error){
+      if(error?.code==='native_form_incomplete')issue='window_form_unavailable';
+      else if(error?.code==='native_form_rejected'){issue='form_shape_unsupported';rejected=modelMessage(error);}
+    }
     if(await captureContext($)!==context||sources.current?.turnId!==turnId)return{deny:questionFailureText(outcome)};
     const aborted=next.signal.aborted,supported=claim.reason_supported===true;
     const result=await control($,'user_submit',{callId:e.tool_use_id+':inline',request_id:receipt.request_id,lease:claim.lease,
       ...(!aborted&&answer?answer:{action:'cancel',...(issue&&!aborted&&supported?{reason:issue}:{})}),turn_id:turnId,context,invocation:outcome});
+    if(rejected!==undefined&&!aborted)return{deny:rejected};
     if(issue&&!aborted)return unansweredResult(e,supported&&result?.reason?result:{...result,reason:issue});
     return e.tool==='AskUserQuestion'&&result.status==='answered'?answeredResult(e,result,receipt.request_id,true):unansweredResult(e,result);
   }catch(error){
@@ -236,7 +243,7 @@ export const ASK_USER_SPEC={
   inputSchema:{type:'object',additionalProperties:false,required:['questions'],properties:{
     questions:{type:'array',minItems:1,maxItems:4,items:{type:'object',additionalProperties:false,required:['question','header','options','multiSelect'],properties:{
       question:{type:'string',description:'Complete question the user can answer'},header:{type:'string',description:'Short task label'},
-      options:{type:'array',minItems:2,maxItems:4,items:{type:'object',additionalProperties:false,required:['label','description'],properties:{
+      options:{type:'array',minItems:2,maxItems:4,items:{type:'object',additionalProperties:false,required:['label'],properties:{
         label:{type:'string'},description:{type:'string'},preview:{type:'string'},
       }}},multiSelect:{type:'boolean'},
     }}},
@@ -248,7 +255,7 @@ export const ANSWER_SPEC = {
 
 
 
-  description: "answer a member's pending q: request_id, answers for every q {exact question text: answer}, rationale. user must decide -> action=needs_user + rationale, omit answers (nxbridge takes it to the user's window). optional: annotations. no counter-ask",
+  description: "answer a member's pending q: request_id, answers for every q {exact question text: answer}. optional rationale. user must decide -> action=needs_user, omit answers (nxbridge takes it to the user's window). optional: annotations. no counter-ask",
   inputSchema: { type: 'object', properties: { request_id: { type: 'string' }, annotations: { type: 'object' }, action: { type: 'string', enum: ['answer', 'needs_user'] }, answers: { type: 'object', additionalProperties: { type: 'string' } }, rationale: { type: 'string' } }, required: ['request_id'], additionalProperties: false },
 };
 
@@ -344,13 +351,17 @@ export async function questionCall($, e, next, { off, verifiedUserTurn,outcome }
 
       if (!e.agentId && trace.slice(trace.findLastIndex(entry => entry.p === 'reset') + 1).some(entry => entry.id)) { note({ p:'ask', source:false }); try { await call($, 'register', { context, question_diagnostics: trace.slice() }); } catch {} }
       if(await captureContext($)!==context||sources.current!==turn)return{deny:'origin context changed; old native question canceled'};
-      if(explicitUser||verifiedUserTurn?.(context,turn?.turnId))
+      const proof=verifiedUserTurn?.(context,turn?.turnId);
+      if(!explicitUser&&proof?.localOnly&&!turn?.sourceUnverified&&!turn?.candidate)
+        return human($,next,()=>next(e),context);
+      if(explicitUser||proof)
         return askUser($,next,e,context,tasks??(turn?.sourceUnverified?[]:undefined),verifiedUserTurn,outcome);
     }
     let requestId;
     try {
       const created = await control($, 'create', { callId:e.tool_use_id,questions:e.questions,turn_id:turn?.turnId,
         tool_use_id:e.tool_use_id,task_message_id:tasks?.length===1?tasks[0]:undefined,task_message_ids:tasks??(turn?.sourceUnverified?[]:undefined),peer_routing:true,context,invocation:outcome });
+      if(created.disabled===true)return unansweredResult(e,created);
       requestId=created.request_id;
       const result = created.status === 'pending' ? await wait($, requestId,context,outcome) : created;
       if((await captureContext($))!==context)throw new Error('origin context changed');

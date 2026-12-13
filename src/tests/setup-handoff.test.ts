@@ -36,15 +36,24 @@ test('已安装入口的 update 第一次调用即使用来源的新逻辑',asyn
   const candidate=await stageRuntime(home,source);installShim(planShim(home,{entry:candidate.entry,pathValue:'',runtime:pointerDetails(home,candidate)}));
   sourceAt(directory,'source',reporter);
   await assert.rejects(run(path.join(home,'bin','nxbridge.cjs'),home,['update']), (error:any)=>{
-    assert.equal(error.code,23);assert.equal(JSON.parse(error.stdout).selected,'new installer');return true;
+    assert.equal(error.code,23);assert.equal(JSON.parse(error.stdout).selected,'new installer');
+    assert.deepEqual(JSON.parse(error.stdout).args,['--from',path.join(directory,'source')]);return true;
   });
   assert.equal(readJson<any>(path.join(home,'bin','runtime.json')).buildId,candidate.buildId);
 });
 
-test('恢复安装优先运行 pendingSetup 的版本，不跳到新的 --from 来源',async t=>{
-  const directory=temporary(t),home=path.join(directory,'home'),pending=sourceAt(directory,'pending',reporter);
+test('恢复安装不带 --from 时运行 pendingSetup 的版本，显式 --from 时改用新来源',async t=>{
+  const directory=temporary(t),home=path.join(directory,'home'),pending=sourceAt(directory,'pending',reporter.replace('new installer','pending installer'));
+  const replacement=sourceAt(directory,'replacement',reporter);
   mkdirSync(home);atomicJson(path.join(home,'setup-state.json'),{pendingSetup:{runtimeDirectory:pending}});
-  await assert.rejects(run(CLI_PATH,home,['update','--from',path.join(directory,'missing')]),(error:any)=>{
+  await assert.rejects(run(CLI_PATH,home,['update']),(error:any)=>{
+    assert.equal(error.code,23);assert.equal(JSON.parse(error.stdout).selected,'pending installer');return true;
+  });
+  await assert.rejects(run(CLI_PATH,home,['update','--from',replacement]),(error:any)=>{
+    assert.equal(error.code,23);assert.equal(JSON.parse(error.stdout).selected,'new installer');return true;
+  });
+  atomicJson(path.join(home,'setup-state.json'),{pendingSetup:{runtimeDirectory:path.join(directory,'gone')}});
+  await assert.rejects(run(CLI_PATH,home,['update','--from',replacement]),(error:any)=>{
     assert.equal(error.code,23);assert.equal(JSON.parse(error.stdout).selected,'new installer');return true;
   });
 });

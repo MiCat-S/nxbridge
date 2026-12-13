@@ -18,6 +18,7 @@ for(const host of ['claude','codex'] as const)test(host+' 实际宿主代次被�
   t.after(async()=>{for(const child of children)if(child.exitCode===null&&child.signalCode===null){const closed=once(child,'close');child.kill();await closed;}});
   const launch=async()=>{const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',windowsHide:true});children.push(child);await once(child,'spawn');return{child,identity:await processIdentity(child.pid!)};};
   const old=await launch(),oldInput=registration(host,peer.sessionId!,{endpoint:{mode:host==='claude'?'claude-inbox':'embedded',address:host==='claude'?'crash-inbox':'',epoch:'old-native',pid:old.identity.pid,procStart:old.identity.startedAt,configHome:path.resolve('/isolated/old-home',host)}});
+  store.deactivate(peer.id);
   store.adopt(peer.id,oldInput);store.updatePeer(peer.id,{state:'paused'});const queued=store.accept(pair,host==='claude'?x:c,'崩溃前的来信','before-crash');
   const closed=once(old.child,'close');old.child.kill();await closed;const replacement=await launch();
   const restored=await broker.dispatch('register',{...oldInput,endpoint:{...oldInput.endpoint,epoch:'replacement-native',pid:replacement.identity.pid,procStart:replacement.identity.startedAt,configHome:host==='codex'?oldInput.endpoint.configHome:path.resolve('/isolated/new-home',host)}}) as any;
