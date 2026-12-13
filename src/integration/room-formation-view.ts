@@ -63,7 +63,7 @@ const holdText:Record<string,{zh:string;en:string}>={
   formation_origin_changed:{zh:'原发起窗口或对话已改变',en:'the requesting window or conversation changed'},
   image_ref_unavailable:{zh:'原消息的图片引用已失效',en:'the original draft attachment is no longer available'},
   inventory_unverified:{zh:'还没查清有哪些可用的会话',en:'Available sessions could not be verified'},
-  lineage_choice:{zh:'这个窗口之前的搭档状态无法确认，请用 nxbridge pair 选择要配对的窗口',en:'the earlier partner could not be verified; use nxbridge pair to choose an existing window'},
+  lineage_choice:{zh:'这个对话可能还在另一个窗口里开着，无法确定该接回哪个成员。请关闭多余的窗口，重新选择成员。可以在 Codex 里输入 nxbridge room，在 Claude 里输入 /nxbridge room，或请 Gemini 打开房间选择框',en:"This conversation may still be open in another window. Close any extra windows and pick members again. Type nxbridge room in Codex or /nxbridge room in Claude, or ask Gemini to open the room picker"},
   room_paused:{zh:'房间已暂停',en:'the room was paused'},
 };
 

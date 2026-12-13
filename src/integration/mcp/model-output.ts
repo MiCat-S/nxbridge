@@ -201,6 +201,7 @@ export function modelStatus(status:any):Record<string,unknown>{
     ...(status.permission_edges?.length?{permission_edges:status.permission_edges}:{}),
     ...(status.room_notice_pending?{room_notice_pending:'Room notices are waiting for pickup via receive_messages.'}:{}),
     ...(status.lines?{lines:status.lines}:{}),...(status.native_requests?.length?{native_requests:status.native_requests}:{}),
+    ...(status.expired_user_questions?.length?{expired_user_questions:status.expired_user_questions}:{}),
     ...(status.outbound?{outbound:{recipients:status.outbound.recipients,recent:status.outbound.recent,
       status_text:{en:status.outbound.status_text.en}}}:{}),
     ...(agy?{agy}:{}),...(agyEnrollment?{agy_enrollment:agyEnrollment}:{}),...formation,
@@ -242,6 +243,7 @@ export function modelStatus(status:any):Record<string,unknown>{
     status.problems?.find((problem:{code?:string})=>problem.code==='lineage_choice')?.en):undefined;
   const replacement=pairLoss?.replacement;
   return{paired:status.paired,...(status.capabilities?{capabilities:status.capabilities}:{}),...(status.notes?.length?{notes:status.notes}:{}),
+    ...(status.expired_user_questions?.length?{expired_user_questions:status.expired_user_questions}:{}),
     ...formation,
     ...(diagnostics.problems?{problems:diagnostics.problems}:{}),
     ...(retirements.length?{retirements}:{}),

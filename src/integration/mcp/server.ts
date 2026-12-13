@@ -52,13 +52,17 @@ const replyRequestFields={
   required_responders:{type:'array',minItems:1,items:{type:'string'},description:'each listed addressee must reply; otherwise one addressed member is enough'},
 };
 const readSchema=readMessagesSchema.extend({image_refs:imageRefsSchema});
-const askSchema=codexAskSchema.extend({audience:z.enum(['peer','user']).default('peer'),to:z.string().min(1).optional(),
-  task_message_id:z.string().min(1).optional()});
+const askSchema=codexAskSchema.partial().extend({audience:z.enum(['peer','user']).default('peer'),to:z.string().min(1).optional(),
+  task_message_id:z.string().min(1).optional(),replaces_request_id:z.string().min(1).optional(),withdraw:z.boolean().optional()})
+  .refine(p=>(p.withdraw?!p.questions&&!!p.replaces_request_id:!!p.questions)&&
+    (!p.replaces_request_id||p.audience==='user'&&!p.to&&!p.task_message_id));
 const agyAnswerSchema=z.object({request_id:z.string().min(1),action:z.enum(['answer','needs_user']).default('answer'),
   answers:z.record(z.string(),z.object({answers:z.array(z.string()).min(1)})).optional(),rationale:z.string().optional(),source:z.never().optional()});
 const readTool={...READ_MESSAGES_TOOL,inputSchema:{...READ_MESSAGES_TOOL.inputSchema,
   properties:{...READ_MESSAGES_TOOL.inputSchema.properties,image_refs:imageRefsJson(READ_FIELD_DESCRIPTIONS.image_refs)}}};
-const askTool={...ASK_TOOL,inputSchema:{...ASK_TOOL.inputSchema,properties:{...ASK_TOOL.inputSchema.properties,
+const askTool={...ASK_TOOL,inputSchema:{...ASK_TOOL.inputSchema,required:[],properties:{...ASK_TOOL.inputSchema.properties,
+  replaces_request_id:{type:'string',description:'User only. After a return notice, replace your expired question once with updated questions.'},
+  withdraw:{type:'boolean',description:'With replaces_request_id, withdraw the expired request. Omit questions only for withdrawal.'},
   audience:{type:'string',enum:['peer','user'],default:'peer',description:'peer (default): engineering question to a member. user: decision only the user can make'},
   to:{type:'string',description:"Member to ask (audience=peer). Omit to ask your verified task giver, or the only other member if the giver is unknown. Otherwise required."},
   task_message_id:{type:'string',description:'ID of the observed member message that assigned this task, if several messages arrived in this turn'}}}};
@@ -292,13 +296,15 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
           if(host==='claude')throw new BridgeError('unknown_tool','Claude 通过 Mod 路由原生提问。');
           const {audience,to,...args}=askSchema.parse(request.params.arguments);
           const questionCall=<T>(method:string,params:Record<string,unknown>)=>brokerCall<T>(method,params,{mutation:true}).catch(error=>{
+            if(args.replaces_request_id&&error instanceof BridgeError&&['unknown_method','invalid_arguments'].includes(error.code))
+              throw new BridgeError('question_replacement_unsupported','协调器不支持这次重新提交。仍需用户决定时可以重新提问。');
             if(error instanceof BridgeError&&error.code==='unknown_method')
               throw new BridgeError('question_routing_unavailable','当前协调器不支持按受众提问。请重新加载更新后的集成。');
             throw error;
           });
           if(audience==='user'){
 
-            const receipt=await questionCall<Parameters<typeof resolveInlineQuestion>[1]>('question.user',{actor,...args,version:1,
+            const receipt=await questionCall<Parameters<typeof resolveInlineQuestion>[1]>('question.user',{actor,...args,version:args.replaces_request_id?2:1,
               form_supported:formWindow&&supportsMcpForm(server)});
             value=await resolveInlineQuestion(server,receipt,(method,params)=>brokerCall(method,{actor:{...actor,callId:actor.callId+':inline'},...params},{mutation:true}),
               {signal:extra.signal,relatedRequestId:extra.requestId});

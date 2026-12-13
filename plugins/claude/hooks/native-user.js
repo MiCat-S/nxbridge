@@ -21,6 +21,7 @@ export function createNativeUser() { return { requests: undefined, questions: un
 export function observeNativeRequests(state, status) {
   if (!status || typeof status !== 'object') return;
   state.requests = Array.isArray(status.native_requests) ? status.native_requests.filter(valid) : undefined;
+  state.expired = Array.isArray(status.expired_question_notices) ? status.expired_question_notices.filter(line => typeof line === 'string') : undefined;
   const memberId=status.self_member_id??status.self?.id??status.self?.member_id;
   const mine=memberId&&Array.isArray(status.questions)?status.questions.filter(question=>question?.user_routing?.member_id===memberId):undefined;
 
@@ -43,6 +44,7 @@ export function nativeRequestsText(state) {
     ? `${name} 有 ${count} 个请求等你确认（你关掉了表单，${Math.max(1, Math.ceil((earliest - now) / 60_000))} 分钟后到期，到期按“取消”处理）`
     : `${name} 有 ${count} 个请求等你确认，本窗口空闲时会弹出`);
   if(fullForm)lines.unshift(SAVED_QUESTION);
+  if(state.expired?.length)lines.push(...state.expired.map(line => line.replace(/。$/, '')));
   return lines.length?lines.join('；'):undefined;
 }
 

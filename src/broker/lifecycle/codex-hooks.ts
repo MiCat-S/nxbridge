@@ -7,7 +7,7 @@ import type {BridgeConfig,Endpoint,Peer} from '../../types.js';
 import type {CooperationMembership} from '../../shared/room-model.js';
 import {sameDirectory} from '../../shared/files.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
-import {managedRuntimes} from '../../hosts/managed-runtimes.js';
+import {managedRuntimeNativeState,managedRuntimes,type ManagedRuntime} from '../../hosts/managed-runtimes.js';
 import {codexHookRefreshRecords,completeCodexHookRefresh,codexHookInstallPending,type CodexHookRefreshRecord} from '../../hosts/codex/codex-hook-refresh.js';
 import {hookRefreshIssueMessage} from '../../hosts/codex/codex-hook-text.js';
 import {codexRuntimeEndpoint,codexRuntimeRoute,type CodexRuntimeRoute} from '../../hosts/codex/codex-lineage.js';
@@ -59,7 +59,9 @@ const validAttempt=(value:unknown):value is Attempt=>{
 
 
 export class CodexHooks {
-  private records:CodexHookRefreshRecord[]=[];
+  private refreshByRuntime=new Map<string,CodexHookRefreshRecord[]>();
+  private exitedGenerations=new Set<string>();
+  private checkOfflineMarks=true;
   private attempts:Map<string,Attempt>;
   private observed=new Map<string,string>();
   private checking?:Promise<void>;
@@ -122,6 +124,7 @@ export class CodexHooks {
   }
   get pending():boolean{return!!(this.work||this.checking);}
   prune(peers:ReadonlyMap<string,Peer>,endpoints:readonly Endpoint[]):void{
+    this.checkOfflineMarks=true;
     const scopes=new Map<string,{configHome:string;cwd:string}>();
     const add=(configHome:string,cwd:string)=>scopes.set(JSON.stringify([path.resolve(configHome),path.resolve(cwd)]),{configHome,cwd});
     for(const endpoint of endpoints){
@@ -235,7 +238,25 @@ export class CodexHooks {
     const attempts=this.invalidAttemptsFile?[{scope:'config' as const,code:'hooks_refresh_unavailable' as const,reason:'attempts_invalid' as const,file:this.invalidAttemptsFile,message:hookRefreshUnavailableMessage('attempts_invalid',this.invalidAttemptsFile,human,this.invalidAttemptsKey),...(this.invalidAttemptsKey?{archive_key:this.invalidAttemptsKey}:{}),...(this.archiveError?{error:this.archiveError}:{})}]:[];
     return{records,attempts};
   }
-  private reloadRecords():void{
+  private generation(runtime:ManagedRuntime){
+    return JSON.stringify([runtime.id,runtime.pid,runtime.procStart,runtime.generationFormat,runtime.bootId]);
+  }
+
+  private async checkOfflineGenerations(runtimes:readonly ManagedRuntime[]):Promise<void>{
+    this.checkOfflineMarks=false;
+    if(!this.refreshByRuntime.size){this.exitedGenerations.clear();return;}
+    const exited=new Set<string>();
+    await Promise.all(runtimes.map(async value=>{
+      if(!this.refreshByRuntime.has(value.id)||!value.pid||!value.procStart||value.nativeExited)return;
+      const key=this.generation(value);
+      if(this.exitedGenerations.has(key)){exited.add(key);return;}
+
+      if(!value.peerId||this.store.cooperationFor(value.peerId)||this.store.getPeer(value.peerId)?.state!=='offline')return;
+      if(await managedRuntimeNativeState(this.home,value)==='dead')exited.add(key);
+    }));
+    this.exitedGenerations=exited;
+  }
+  private reloadRecords():ManagedRuntime[]{
     const errors:string[]=[],records=codexHookRefreshRecords(this.home,file=>errors.push(file));
     const runtimes=this.attempts.size||records.length?managedRuntimes(this.home).map(record=>record.value):[];
     let changed=false;
@@ -257,10 +278,34 @@ export class CodexHooks {
     }
     if(changed)this.saveAttempts();
     this.recordErrors=errors;
-    this.records=records.filter(record=>{
-      if(record.value.runtimes.some(mark=>[...this.attempts.values()].some(attempt=>attempt.held&&attempt.source.runtimeId===mark.id)||(!mark.peerId||!!this.store.getPeer(mark.peerId)&&(!mark.sessionId||this.store.peer(mark.peerId).sessionId===mark.sessionId))&&runtimes.some(runtime=>runtime.id===mark.id&&runtime.endpoint===mark.endpoint&&runtime.configHome&&sameDirectory(runtime.configHome,record.value.configHome))))return true;
-      completeCodexHookRefresh(record);return false;
-    });
+    const held=new Set([...this.attempts.values()].filter(a=>a.held).map(a=>a.source.runtimeId));
+    const remaining=new Map<string,ManagedRuntime>();
+    for(const runtime of runtimes){
+      if(runtime.nativeExited)continue;
+      if(this.exitedGenerations.size&&this.exitedGenerations.has(this.generation(runtime))&&
+        (!runtime.peerId||!this.store.cooperationFor(runtime.peerId)))continue;
+      remaining.set(runtime.id,runtime);
+    }
+    const byRuntime=new Map<string,CodexHookRefreshRecord[]>();
+    for(const record of records){
+      const needed=record.value.runtimes.some(mark=>{
+        if(held.has(mark.id))return true;
+        const peer=mark.peerId&&this.store.getPeer(mark.peerId);
+        if(mark.peerId&&(!peer||mark.sessionId&&peer.sessionId!==mark.sessionId))return false;
+        const runtime=remaining.get(mark.id);
+        return runtime&&runtime.endpoint===mark.endpoint&&runtime.configHome&&
+          (runtime.configHome===record.value.configHome||sameDirectory(runtime.configHome,record.value.configHome));
+      });
+      if(!needed){completeCodexHookRefresh(record);continue;}
+      for(const mark of record.value.runtimes){
+        if(!remaining.has(mark.id)&&!held.has(mark.id))continue;
+        let list=byRuntime.get(mark.id);
+        if(!list)byRuntime.set(mark.id,list=[]);
+        list.push(record);
+      }
+    }
+    this.refreshByRuntime=byRuntime;
+    return runtimes;
   }
   private saveAttempts():void{
     const quarantined=[...this.attempts.values()].some(attempt=>attempt.quarantined);
@@ -385,14 +430,16 @@ export class CodexHooks {
   private refreshMatches(record:CodexHookRefreshRecord,peer:Peer,endpoint:Endpoint,configHome:string):boolean{
     return record.value.runtimes.some(runtime=>
       runtime.id===endpoint.runtimeId&&runtime.endpoint===endpoint.address&&(!runtime.peerId||runtime.peerId===peer.id)&&(!runtime.sessionId||runtime.sessionId===peer.sessionId)&&
-      (!runtime.pid||runtime.pid===endpoint.pid&&runtime.procStart===endpoint.procStart))&&sameDirectory(record.value.configHome,configHome);
+      (!runtime.pid||runtime.pid===endpoint.pid&&runtime.procStart===endpoint.procStart))&&
+      (record.value.configHome===configHome||sameDirectory(record.value.configHome,configHome));
   }
   private marked(peer:Peer,endpoint:Endpoint,configHome:string):boolean{
-    return this.records.some(record=>this.refreshMatches(record,peer,endpoint,configHome));
+    return !!endpoint.runtimeId&&!!this.refreshByRuntime.get(endpoint.runtimeId)?.some(record=>this.refreshMatches(record,peer,endpoint,configHome));
   }
   private markedSince(peer:Peer,endpoint:Endpoint,configHome:string):number|undefined{
     let oldest:number|undefined;
-    for(const record of this.records){
+    if(!endpoint.runtimeId)return;
+    for(const record of this.refreshByRuntime.get(endpoint.runtimeId)??[]){
       if(!this.refreshMatches(record,peer,endpoint,configHome))continue;
       const at=record.value.createdAt;
 
@@ -502,7 +549,8 @@ export class CodexHooks {
   }
   private async refreshInner():Promise<void>{
     if(this.hooks.paused())return;
-    this.reloadRecords();
+    const runtimes=this.reloadRecords();
+    if(this.checkOfflineMarks)await this.checkOfflineGenerations(runtimes);
     await this.resolveInterruptedPrechecks();
     const candidates=this.userCandidates(),before=JSON.stringify(this.users.windows()),signature=JSON.stringify(candidates);
     const userErrors:unknown[]=[];let userRefreshed=false;

@@ -392,6 +392,25 @@ test('Gemini 打字答题须有展示回执，普通对话和重放不能提交�
   assert.equal((await hook(5)).typed,undefined);
 });
 
+test('Gemini 重提只在下一次本人输入展示，并保留原提问时间',async t=>{
+  const {ask,user,hook,store,broker,foreground,a}=await typedFixture(t);
+  const old=(await ask(2)).saved();
+  store.saveQuestion({...old,expiresAt:Date.now()-1});
+  await user(4,'继续');
+  assert.ok(store.question(old.id).returnedAt);
+  await foreground.hook(a.pre(5,'ask'));
+  const {actor}=await foreground.mcp({...a.call,progress_token:'trajectory:5',tool_name:'ask'});
+  const next=await broker.dispatch('question.user',{actor,version:2,replaces_request_id:old.id,form_supported:false,
+    questions:[{id:'pick',header:'选择',question:'现在选哪一个？',options:[{label:'甲'},{label:'乙'}]}]}) as any;
+  assert.equal((await hook(4,1)).typed,undefined);
+  assert.equal((await hook(4,2)).typed,undefined);
+  const {typed}=await user(7,'继续');
+  assert.match(typed.markdown,/问过你/);
+  assert.match(typed.markdown,/现在选哪一个/);
+  await user(9,'2',typed.marker);
+  assert.deepEqual(store.question(next.request_id).answers,{pick:{answers:['乙']}});
+});
+
 test('Gemini 取消问题后同轮可收取结果，下一题可直接回复编号',async t=>{
   const {ask,user,hook}=await typedFixture(t);
   const first=await ask(2);

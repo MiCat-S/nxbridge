@@ -329,7 +329,7 @@ test('续接核验在五分钟内仅给模型事实，之后原生状态栏给�
   const choice=await status();
   assert.equal(choice.problems?.[0]?.owner,'user');
   assert.equal(choice.status_bar?.user,choice.problems?.[0]?.zh);
-  assert.match(choice.status_bar?.user??'',/nxbridge pair/);
+  assert.match(choice.status_bar?.user??'',/Codex.*nxbridge room.*Claude.*\/nxbridge room.*Gemini/);
 });
 
 test('候选核验不完整时旧版和新版入口均保留选择，不自动创建',async t=>{

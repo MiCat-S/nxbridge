@@ -2581,6 +2581,26 @@ test('本窗口关了 nxbridge 时，提问照旧原生，不经后台转发',as
   assert.equal(native,1);assert.equal(h.calls.some(c=>c.operation==='user'),false);
 });
 
+test('Claude 重提和撤回使用新协议，旧后台拒绝时不重试为普通提问',async()=>{
+  const h=await harness();await h.run('session.start',{});
+  await h.run('turn.start',{turnId:'back'});
+  const ask=(args:object)=>h.run('tool.call',{tool:'mcp__nxbridge__ask_user',replaces_request_id:'old',...args});
+  assert.match((await ask({tool_use_id:'empty',replaces_request_id:undefined})).deny,/Questions required/);
+  assert.match((await ask({tool_use_id:'missing'})).deny,/updated questions/);
+  assert.match((await ask({tool_use_id:'both',withdraw:true,questions:[]})).deny,/Omit questions/);
+  h.response('user',{request_id:'old',status:'timed_out',withdrawn:true});
+  const result=await ask({tool_use_id:'withdraw',withdraw:true});
+  assert.equal(JSON.parse(result.result).withdrawn,true);
+  const input=h.calls.find(c=>c.operation==='user');
+  assert.equal(input.version,2);assert.equal(input.replaces_request_id,'old');
+  assert.equal(input.withdraw,true);assert.equal(input.questions,undefined);
+  h.error('user',{code:'invalid_arguments',message:'旧版后台'});
+  const failure=await ask({tool_use_id:'replace',questions:[{header:'选择',question:'问题',options:[{label:'甲'},{label:'乙'}],multiSelect:false}]});
+  assert.match(failure.deny,/new question instead/);
+  assert.equal(h.calls.filter(c=>c.operation==='user').length,2);
+  assert.deepEqual(h.nativeCalls,[]);
+});
+
 test('Claude 显式用户问题转交后台时立即返回，持有当前原生租约时才弹表单',async()=>{
   const h=await harness();await h.run('session.start',{});
   await h.run('turn.start',{turnId:'t'});
@@ -5555,6 +5575,10 @@ test('发信失败时后台给了中文原因就显示“未发送：<原因>”
   assert.equal(nativeRequestsText(state),'房间成员 有 1 个请求等你确认，本窗口空闲时会弹出');
 
   const {observeNativeRequests}=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/native-user.js')).href);
+  observeNativeRequests(state,{expired_question_notices:'无效'});
+  assert.equal(nativeRequestsText(state),undefined);
+  observeNativeRequests(state,{expired_question_notices:['问题一已过期。',null,'问题二已过期。']});
+  assert.equal(nativeRequestsText(state),'问题一已过期；问题二已过期');
   const expires_at=new Date(Date.now()+60_000).toISOString(),saved='有问题需要你决定，已保存。在这个窗口里发一句话（比如“继续”），就会弹出完整的问题。';
   const routingText=(user_routing:object)=>{const view=createNativeUser();
     observeNativeRequests(view,{self_member_id:'self',questions:[{user_routing:{member_id:'self',tool_only:true,...user_routing},expires_at}]});return nativeRequestsText(view);};

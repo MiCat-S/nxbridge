@@ -1448,7 +1448,7 @@ test('未知启动的确切代次随后确认已退出时移交恢复，公开�
   assert.equal(incident.attempts.length,0,'前置失败未提交新的普通启动');
   const preview=await f.broker.dispatch('partner.recover',{actor:f.actor(f.x,'恢复预览'),target_member_id:f.peer.id,action:'preview'}) as {recovery:{user_step:string}};
   const publicOutput=JSON.stringify({status:f.broker.status(),preview});
-  assert.ok(!publicOutput.includes(hostText));assert.match(preview.recovery.user_step,/另选搭档/);
+  assert.ok(!publicOutput.includes(hostText));assert.match(preview.recovery.user_step,/换一个新成员/);
   assert.equal(f.stops.length,1);assert.equal(f.starts.length,1);
 });
 

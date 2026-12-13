@@ -1405,6 +1405,19 @@ export class Broker {
       },
       present:(input,settle)=>services.nativeUser.present(input,settle),
       cancelPendingResult:q=>this.deliveryHealth.cancel(q.pairId,q.from,'question-result:'+q.id),
+      returned:(q,origin)=>{
+        const ask=this.store.peer(q.from),tool=ask.host==='claude'?'ask_user':'ask(audience=user)';
+        const id='question-return:'+q.id;
+        this.enqueueRoomNotice(q.from,id,`The user is back in their window. Your question ${q.id} (asked ${displayTimestamp(q.createdAt)}) expired unanswered. Check op for new input. Still needed? Use ${tool} with replaces_request_id=${q.id} and updated questions once, otherwise withdraw with the same id and withdraw=true, no questions. Never infer approval.`,'question_return',ask.owner!=='user');
+        if(origin.peerId!==q.from)this.enqueueRoomNotice(origin.peerId,id,
+          `Expired question ${q.id} from ${roomMemberName(ask)}. If the user's new input answers or changes it, relay via op as input only. Do not infer approval or open a form. The asker must confirm first.`,'question_return',false);
+      },
+      clearReturn:q=>{
+        if(!q.returnedAt)return;
+        const id='question-return:'+q.id,origin=q.userRouting?.origin??q.userOrigin;
+        this.deliveryHealth.cancel(q.pairId,q.from,id);
+        if(origin&&origin.peerId!==q.from)this.deliveryHealth.cancel(q.pairId,origin.peerId,id);
+      },
       notify:(q,result,recipient=q.from)=>this.enqueueRoomNotice(recipient,
         (result.late_user_answer?'question-late:':q.userRouting?.plainTextRelay&&q.status==='pending'?'question-relay:':'question-result:')+q.id,
         JSON.stringify({type:'nxbridge.question_result',...result,expires_at:displayTimestamp(q.expiresAt),
@@ -1780,6 +1793,7 @@ export class Broker {
       ...(!projection&&continuation?{status_bar:{user:continuation.zh}}:{}),
       ...(windowRecovery?{window_recovery:windowRecovery}:{}),
       questions:status.room?this.store.pendingQuestionsInRoom(status.room.id).filter(q=>q.from===peer.id||q.to===peer.id).map(q=>this.questions.view(peer,q.id)):[],
+      ...(status.room?this.questions.expiredStatus(status.room.id,peer.id):{}),
       ...(passiveNotice?{room_notice_pending:true}:{}),
       ...(promotionHold?{promotion_hold:promotionHold}:{}),...formation,...services};
   }
@@ -3223,6 +3237,7 @@ export class Broker {
 
     if(!actor.via&&endpoint?.modRevision!==undefined&&endpoint.modRevision!==MOD_REVISION)return;
     if(!this.composerVerified(actor,credential,disabledPeer))throw new BridgeError('composer_unverified','这个窗口没能确认这条命令是你本人输入的，没有执行。请在这个窗口输入 /reload-plugins 重新加载插件，或关闭后重新打开窗口（/resume 可回到原会话），再输入一次命令。');
+    if(peer.enabled!==false)this.questionUserReturned(peer);
   }
   private async modWrite(input:Record<string,unknown>,actor:Actor,receipt:ModReadReceipt,endpointEpoch:string,admit:()=>void):Promise<unknown>{
     const binding=input.binding as Actor['binding'];
@@ -3319,6 +3334,7 @@ export class Broker {
       continuation,loss,permission,waitingContext:waiting?partner?.id:undefined,incidents:status.incidents,integrationIssues:status.integrationIssues});
     return{...status,status_bar:projection.status_bar,completion_guard:selfFacts.completion_guard,notes:this.runtimeHealth.incidentNotes(partner?[partner.id]:[],peer.id),paired:!!pair,...(loss?{pair_lost:loss}:{}),...(permission?{permission_guidance:permission}:{}),...(pair?{paused:pair.paused,waiting_context:waiting,partner:member(partner!,partnerFacts),...this.stuckSessionResult(peer,pair)}:{}),
       ...(pair&&this.roomServices?{native_requests:this.roomServices.nativeUser.status(peer.id)}:{}),
+      ...(pair?this.questions.expiredStatus(pair.id,peer.id):{}),
       ...(pair?{delivery_admission:this.runtimeHealth.deliveryAdmission(peer,pair)}:{})};
     })));
   }
@@ -3461,7 +3477,7 @@ export class Broker {
           permission:sender&&receiver?permissionGuidance(sender,receiver,this.store.endpoint(receiver.id)):undefined,
           waitingContext:sender&&this.waitingContext(sender)?sender.id:undefined,
           integrationIssues:capability.integrationIssues.filter(issue=>'peerId'in issue)});
-        return{...pair,...projection,pending:this.store.pairPendingCount(pair.id),...(this.roomCoordinator?{revision:this.store.rooms.room(pair.id)?.revision}:{})};
+        return{...pair,...projection,...this.questions.expiredStatus(pair.id),pending:this.store.pairPendingCount(pair.id),...(this.roomCoordinator?{revision:this.store.rooms.room(pair.id)?.revision}:{})};
       });
       const rooms=this.roomCoordinator&&this.store.rooms.activeGroups().map(room=>{
         const members=this.roomCoordinator!.memberViews(room.id,undefined,false,rawById);
@@ -3482,7 +3498,7 @@ export class Broker {
           const health=facts[index]?.health;
           return{...member,...(health?{health:{state:health.state,completion:health.completion,modelRequest:health.modelRequest}}:{})};
         });
-        return{...room,members:roster,problems,status_bar,questions:this.store.pendingQuestionsInRoom(room.id),...(agy?{agy}:{})};
+        return{...room,members:roster,problems,status_bar,...this.questions.expiredStatus(room.id),questions:this.store.pendingQuestionsInRoom(room.id),...(agy?{agy}:{})};
       });
       const otherMembers=peers.filter(peer=>!roomIds.has(peer.id)&&['root','fork'].includes(peer.kind)).map(peer=>({
         ...peer,member_id:peer.id,address:peer.id,enabled:peer.enabled!==false&&peer.host_enabled,
@@ -3526,6 +3542,7 @@ export class Broker {
     const projection=projectStatus({...shared,room:{...pair,kind:'pair'},members:[projected(self),projected(other)],permission,waitingContext:waiting?partner.id:undefined});
     return{paired:true,pair_id:pair.id,paused:pair.paused,self,partner:other,...(permission?{permission_guidance:permission}:{}),delivery_admission:this.runtimeHealth.deliveryAdmission(peer,pair),waiting_context:waiting,...capability,communicationTips:this.communicationTips.summary(peer.id),receive_mode:this.store.endpoint(peer.id)?.mode??'unavailable',pending:this.store.pendingCount(peer.id),questions:this.store.pendingQuestionsInRoom(pair.id).filter(q=>q.from===peer.id||q.to===peer.id).map(q=>this.questions.view(peer,q.id)),
       ...projection,...(this.roomServices?{native_requests:this.roomServices.nativeUser.status(peer.id)}:{}),
+      ...this.questions.expiredStatus(pair.id,peer.id),
       ...(this.engineAdmission?{promotion_hold:this.store.rooms.promotionHold(pair.id)}:{}),
       ...this.stuckSessionResult(peer,pair)};
   }
@@ -5075,11 +5092,15 @@ export class Broker {
         if(method==='native-user.release')return native.release(p.actor,id,lease,p.reason);
         const answer={request_id:id,lease,action:z.enum(['accept','decline','cancel']).parse(p.action),content:p.content,
           annotations:p.source==='mod'?p.annotations:undefined};
-        try{return native.answer(p.actor,answer);}
+        try{
+          const receipt=native.answer(p.actor,answer);
+          if(answer.action!=='cancel')this.questionUserReturned(peer);
+          return receipt;
+        }
         catch(error){
           if(error instanceof BridgeError&&error.code==='native_request_expired'&&answer.action==='accept'){
             const recovered=this.questions.recoverFormAnswer(peer,p.actor,id,lease,answer.content??{},answer.annotations);
-            if(recovered)return recovered;
+            if(recovered){this.questionUserReturned(peer);return recovered;}
           }
           throw error;
         }
@@ -5375,19 +5396,32 @@ export class Broker {
       case'question.user':{
         const base=z.object({actor:actorSchema,request_id:text.optional(),questions:z.unknown().optional(),task_message_id:text.optional(),
           turn_id:text.optional(),tool_use_id:text.optional()});
-        if((raw as {version?:unknown}|null)?.version!==undefined){
-          const p=base.extend({version:z.literal(1),form_supported:z.boolean().optional(),local_only:z.literal(true).optional(),
+        const protocol=raw as {version?:unknown;replaces_request_id?:unknown;withdraw?:unknown}|null;
+        if(protocol?.version!==undefined||protocol?.replaces_request_id!==undefined||protocol?.withdraw!==undefined){
+          const p=base.extend({version:z.union([z.literal(1),z.literal(2)]),form_supported:z.boolean().optional(),local_only:z.literal(true).optional(),
+            replaces_request_id:text.optional(),withdraw:z.boolean().optional(),
             task_message_ids:z.array(text).max(128).optional()}).parse(raw),peer=this.partnerActor(p.actor);
-          if(p.request_id||p.questions===undefined)throw new BridgeError('invalid_question','请提交新的用户问题。');
+          if(p.request_id||(p.version===2)!==!!p.replaces_request_id||p.replaces_request_id&&(p.task_message_id||p.local_only)||p.withdraw&&!p.replaces_request_id||
+            (p.withdraw?p.questions!==undefined:p.questions===undefined))throw new BridgeError('invalid_question','重新提问请提供原问题编号和新题目，撤回时只提供编号和撤回标记。');
           const membership=this.store.cooperationFor(peer.id);
           if(!membership)throw new BridgeError('not_paired','当前成员不属于房间或配对。');
           this.requireEnabled(peer);
           this.requireRooms();
           const actor={...p.actor,turnId:p.actor.turnId??p.turn_id};
           if(actor.via||actor.sessionId!==peer.sessionId)throw new BridgeError('subagent_denied','用户提问只接受当前根窗口。');
+          const typed=peer.host==='agy'&&this.agyPrompts;
+          if(p.replaces_request_id){
+
+            const input={...p,replaces_request_id:p.replaces_request_id,questions:p.questions,turn_id:actor.turnId};
+            const value=this.store.transaction(()=>{
+              const receipt=this.questions.replaceUser(peer,actor,input,origin=>
+                this.questionDestination(peer,actor,membership.id,{kind:'unique',origin},!!typed||p.form_supported===true,false));
+              return typed&&receipt.inline_form?typed.question(peer,actor,receipt):receipt;
+            });
+            queueMicrotask(()=>void this.pump());return value;
+          }
           await this.catchUpCodexQuestionContext(peer,actor);
           const provenance=this.questionProvenance(peer,actor,p.task_message_id,p.task_message_ids);
-          const typed=peer.host==='agy'&&this.agyPrompts;
           const destination=this.questionDestination(peer,actor,membership.id,provenance.user,!!typed||p.form_supported===true,p.local_only===true);
           const route=membership.kind==='room'?{room:this.store.rooms.room(membership.id)!,
             respondentId:destination.mode==='forward'?destination.origin.peerId:peer.id}:this.store.pairFor(peer.id)!;
@@ -5447,6 +5481,7 @@ export class Broker {
         const origin=localForm?this.localQuestionOrigin(peer):undefined;
         const value=this.questions.answer(peer,p.actor,p.input,method==='question.answer_user',p.form_lease,localForm,
           !!origin&&this.questionHumanTurn(peer,p.actor,origin));
+        if(method==='question.answer_user'&&!p.actor.via)this.questionUserReturned(peer);
         queueMicrotask(()=>void this.pump());return value;
       }
       case'send':return this.runtimeHealth.trackHealth(this.sendWithHealth(roomSendSchema.extend({auto_reply_to:z.string().optional(),auto_reply_text:z.string().optional()}).parse(raw),undefined,context?.modSend));
@@ -6152,6 +6187,10 @@ export class Broker {
       membershipId:membership?.membershipId??undefined};
     return !membership||currentUserMembership(this.store,origin,membership.id)?origin:undefined;
   }
+  private questionUserReturned(peer:Peer,at=Date.now()):void{
+    const origin=this.localQuestionOrigin(peer,false);
+    if(origin)this.store.faults.sync('question_return:'+peer.id,()=>this.questions.userReturned(origin,at));
+  }
   private rememberQuestionHumanTurn(peer:Peer,turnId:string,at:number):void{
 
     const origin=this.localQuestionOrigin(peer,false);
@@ -6531,6 +6570,7 @@ export class Broker {
       try{
         const binding=this.store.bindings.validate(actor);
         if(!binding||typeof p.context_key!=='string'||!p.context_key.startsWith(binding.pid+':'+binding.procStart+':')||this.store.setting('hookContext:'+p.context_key)!==id)throw new BridgeError('unverified_identity','组房间命令和配对码必须由当前已登记的原生主窗口输入。');
+        if(peer&&!actor.via&&ruleStartedAt!==undefined)this.questionUserReturned(peer,ruleStartedAt);
         if(/^\s*nxbridge\s+(?:room|pair)\s*$/.test(p.prompt)){
           if(!peer||!['root','fork'].includes(peer.kind)||actor.via)throw new BridgeError('subagent_denied','只有原生主窗口可以选择成员。');
           const picker=codexTool(this.store.endpoint(peer.id),'choose_partner');
@@ -6552,6 +6592,7 @@ export class Broker {
         if(!match)throw new BridgeError('invalid_arguments','请完整输入提案给出的 nxbridge config confirm 确认行。');
         const session=this.configurationSession(actor);
         if(!peer||typeof p.context_key!=='string'||!p.context_key.startsWith(session.window+':')||this.store.setting('hookContext:'+p.context_key)!==id)throw new BridgeError('config_context_unverified','确认不是当前已登记的原生根窗口输入，请重新加载并信任 nxbridge hooks 后再提出变更。');
+        if(!actor.via&&ruleStartedAt!==undefined)this.questionUserReturned(peer,ruleStartedAt);
         if(match[1]==='pending'){const pending=this.configuration.pending(session);reason=configurationText(pending)??JSON.stringify(pending,null,2);}
         else{const result=this.configuration.confirm(session,match[2]!) as {notice:string};reason=result.notice;}
       }catch(error){reason=describeError(error);}
@@ -6588,7 +6629,11 @@ export class Broker {
     }
     if(p.agent_id||p.agent_transcript_path)return{};
     const rootRuleStartedAt=['root','fork'].includes(peer.kind)?ruleStartedAt:undefined;
-    if(event==='SessionStart'&&rootRuleStartedAt!==undefined)this.roomServices?.instructions.codexBoundary(peer,rootRuleStartedAt);
+    if(event==='SessionStart'&&rootRuleStartedAt!==undefined){
+      this.roomServices?.instructions.codexBoundary(peer,rootRuleStartedAt);
+      if(p.source==='resume'&&actor.binding&&!actor.via&&typeof p.context_key==='string'&&
+        this.store.setting('hookContext:'+p.context_key)===peer.sessionId)this.questionUserReturned(peer,rootRuleStartedAt);
+    }
     const synthetic=event==='UserPromptSubmit'&&isEmbeddedWake(p.prompt);
     if(!synthetic&&rootRuleStartedAt!==undefined&&['SessionStart','PostToolUse','UserPromptSubmit'].includes(event)&&typeof p.context_key==='string')
       this.roomServices?.instructions.observeCodexCarrier(peer,p.context_key);

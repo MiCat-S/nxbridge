@@ -166,7 +166,7 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
         `Tell the user to check Claude's configuration directory and launch command so session ${sid} resumes in its original configuration directory${incident.configHome?' '+incident.configHome:''}. For an intentional move, reopen the session in a native window.`;
       return `把${home}和工程目录 ${peer.cwd} 改回原来的；如果是有意迁移，在原生窗口重新打开会话 ${sid}`;
     case 'session_not_found':case 'session_ambiguous':case 'session_invalid':case 'resume_not_found':case 'rollout_not_found':
-      return `找回会话 ${sid} 的历史记录（${home}）；确实找不回的话，可以另选搭档`;
+      return `找回会话 ${sid} 的历史记录（${home}）。确实找不回的话，可以让它退出，换一个新成员`;
     case 'invalid_config':
       return `修复${home}里的 ${peer.host} 配置文件`;
     case 'foreground_active':case 'claude_foreground_active':

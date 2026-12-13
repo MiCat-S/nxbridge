@@ -227,6 +227,17 @@ export class Store {
   expiredQuestionRoutes():PartnerQuestion[]{return this.readQuestions(statement(this.db,"SELECT id,data FROM questions WHERE status='needs_user' AND expires_at<=? ORDER BY rowid").all(Date.now()));}
   userQuestions():PartnerQuestion[]{return this.readQuestions(statement(this.db,"SELECT id,data FROM questions WHERE status IN ('pending','awaiting_user','needs_user') AND json_extract(data,'$.userRouting') IS NOT NULL ORDER BY rowid").all());}
   pendingQuestionsInRoom(roomId:string):PartnerQuestion[]{return this.readQuestions(statement(this.db,"SELECT id,data FROM questions WHERE pair_id=? AND status IN ('pending','awaiting_user','needs_user') ORDER BY rowid").all(roomId));}
+  timedOutUserQuestions(roomId:string,returningPeer?:string):PartnerQuestion[]{
+
+    return this.readQuestions(statement(this.db,`SELECT id,data FROM (
+      SELECT id,data FROM questions WHERE pair_id=? AND status='timed_out'
+      AND CASE WHEN json_valid(data) THEN json_extract(data,'$.returnEligible')=1
+        AND json_extract(data,'$.lateUserAnswer') IS NULL AND json_extract(data,'$.withdrawnAt') IS NULL
+        AND json_extract(data,'$.replacementId') IS NULL END ORDER BY rowid DESC LIMIT 16
+      ) WHERE ? IS NULL OR (json_extract(data,'$.returnedAt') IS NULL AND json_extract(data,'$.replaces') IS NULL
+        AND coalesce(json_extract(data,'$.userRouting.origin.peerId'),json_extract(data,'$.userOrigin.peerId'))=?)`)
+      .all(roomId,returningPeer??null,returningPeer??null));
+  }
   private readQuestion(row:Row):PartnerQuestion{
     const question=this.decode<PartnerQuestion>('question',String(row.id),String(row.data));
     if(!question)throw new BridgeError('record_invalid','问题记录无法解析：'+row.id);

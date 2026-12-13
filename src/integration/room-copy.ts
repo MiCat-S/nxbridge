@@ -913,6 +913,7 @@ export function formatRoomStatus(status:any,now=Date.now()):string{
     ])),
     ...nativeRequestLines(status?.native_requests,now),
     ...questionRoutingLines(status?.questions,members,now,selfId),
+    ...(status?.expired_question_notices??[]),
     ...(status?.room_notice_pending?['有房间提醒待取，继续当前会话时会提示取件。']:[]),
     ...(formation&&!formation.quiet?[formation.zh]:[]),
     ...(status?.outbound?.status_text?.zh?[status.outbound.status_text.zh]:[]),
@@ -954,7 +955,7 @@ export function formatGlobalRoomRows(rooms:readonly any[]|undefined,peers:readon
       const agy=!problems||room?.agy?.state==='busy'&&!problems.some(problem=>problem.member_id===member.member_id)?agyText(room?.agy,member,now):undefined;
       return memberLine(combined,agy,false,roomId,Boolean(problems))+id+(open?` · 转前台：${open}`:'');
     };
-    return[`房间 ${index+1}${roomId?`（${roomId}）`:''}${cwd?' · '+cwd:''}${paused&&!problems?` · 已暂停（恢复：nxbridge room resume --room ${roomId??'<房间 ID>'}）`:''}`,...merged.map(roomMemberLine),...(problems?statusProblemLines(problems,members):merged.flatMap(({combined})=>memberRecoveryHostingLines(combined))),...questionRoutingLines(room?.questions,members,now),...(enrollment&&!enrollment.quiet?[enrollment.zh]:[])].join('\n');
+    return[`房间 ${index+1}${roomId?`（${roomId}）`:''}${cwd?' · '+cwd:''}${paused&&!problems?` · 已暂停（恢复：nxbridge room resume --room ${roomId??'<房间 ID>'}）`:''}`,...merged.map(roomMemberLine),...(problems?statusProblemLines(problems,members):merged.flatMap(({combined})=>memberRecoveryHostingLines(combined))),...questionRoutingLines(room?.questions,members,now),...(room?.expired_question_notices??[]),...(enrollment&&!enrollment.quiet?[enrollment.zh]:[])].join('\n');
   });
 }
 

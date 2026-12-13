@@ -177,6 +177,7 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
     ]),
     ...(enrollment&&formationLine?[formationLine]:[]),
     `待处理消息：${status.pending}；待处理问题：${status.questions?.length??0}`,
+    ...(status.expired_question_notices??[]),
     ...(status.identityIssues??[]).map((issue:{message:string})=>'Codex 客户端身份：'+issue.message),
     ...(status.communicationTips?[`发送提示：长报告 ${status.communicationTips.firings.report} 次，引用复用 ${status.communicationTips.firings.reuse} 次；最近 ${status.communicationTips.window.samples} 条字符中位数 ${status.communicationTips.window.median}，P90 ${status.communicationTips.window.p90}`]:[]),
   ].join('\n');const extra=problems?(status.paired?[]:statusProblemLines(problems,[asMember(status.self)].filter(Boolean))):continuationLines(status);
@@ -208,7 +209,7 @@ export function formatGlobalStatus(status:any):string{
   const sections=pairs.map((pair:any,index:number)=>{
     const claude=status.peers.find((p:Peer)=>p.id===pair.claude),codex=status.peers.find((p:Peer)=>p.id===pair.codex);
     if(!claude||!codex)return terminalText(`配对 ${index+1} · Claude ${pair.claude} · Codex ${pair.codex}（成员记录不完整，配对已保留）`);
-    return `配对 ${index+1} · ${terminalText(claude.cwd)}\n`+formatStatus({paired:true,paused:pair.paused,self:claude,partner:codex,agy_enrollment:pair.agy_enrollment,...(Array.isArray(pair.problems)?{problems:pair.problems}:{}),pending:pair.pending??status.messages.filter((m:Message)=>m.pairId===pair.id&&['accepted','sending','runtimeQueued','held','unknown'].includes(m.state)).length,questions:status.questions.filter((q:PartnerQuestion)=>q.pairId===pair.id&&['pending','awaiting_user','needs_user'].includes(q.status))},{showTarget:true,perspective:'global'});
+    return `配对 ${index+1} · ${terminalText(claude.cwd)}\n`+formatStatus({paired:true,expired_question_notices:pair.expired_question_notices,paused:pair.paused,self:claude,partner:codex,agy_enrollment:pair.agy_enrollment,...(Array.isArray(pair.problems)?{problems:pair.problems}:{}),pending:pair.pending??status.messages.filter((m:Message)=>m.pairId===pair.id&&['accepted','sending','runtimeQueued','held','unknown'].includes(m.state)).length,questions:status.questions.filter((q:PartnerQuestion)=>q.pairId===pair.id&&['pending','awaiting_user','needs_user'].includes(q.status))},{showTarget:true,perspective:'global'});
   });
 
   sections.push(...formatGlobalRoomRows(status.rooms,status.peers).map(terminalText));
@@ -234,7 +235,7 @@ export function formatGlobalStatus(status:any):string{
   sections.push(...(status.capabilities?.runtime_duplicates??[]).map((value:{member_id:string;retained_runtime_id:string|null;others:{retirement_hold?:string}[]})=>
     terminalText(`托管 Codex「${globalMemberTag(status.peers,value.member_id)}」有 ${value.others.length} 个待核验的运行时代次。${value.retained_runtime_id?'账本已指明原端点。':''}${value.others.some(other=>other.retirement_hold==='runtime_duplicate_endpoint_unverified')?'部分代次的监听归属尚无法核验，已保留后台。':''}运行 nxbridge repair --member ${value.member_id} 查看。`)));
   const members=new Set([...pairs.flatMap((pair:any)=>[pair.claude,pair.codex]),...roomMemberIds(status.rooms)]),unpaired=status.peers.filter((p:Peer)=>!members.has(p.id)&&p.sessionId&&['root','fork'].includes(p.kind));
-  return sections.join('\n\n')+(sections.length?'\n':'暂无配对。\n')+`未配对主窗口：${unpaired.length}；选择窗口：nxbridge pair；完整记录：nxbridge status --json\n`+(status.capabilities?.resources?.summary?status.capabilities.resources.summary+'\n':'')+(status.codexRegistration?.issues??[]).map((issue:{message:string})=>terminalText(issue.message)+'\n').join('');
+  return sections.join('\n\n')+(sections.length?'\n':'暂无房间或配对。\n')+`未加入房间的主窗口：${unpaired.length}；在终端组房间：nxbridge room form --member <成员 ID>；完整记录：nxbridge status --json\n`+(status.capabilities?.resources?.summary?status.capabilities.resources.summary+'\n':'')+(status.codexRegistration?.issues??[]).map((issue:{message:string})=>terminalText(issue.message)+'\n').join('');
 }
 
 export async function watch(options:{once?:boolean;json?:boolean}={}):Promise<void>{

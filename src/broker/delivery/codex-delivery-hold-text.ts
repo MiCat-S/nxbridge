@@ -19,11 +19,11 @@ const texts:Record<CodexDeliveryHoldCode,{status:string;model:string}>={
 
   hosting_transition:{status:'这个会话正在转交给别的窗口或转回后台，转交完再送',model:'held: hosting transfer in progress; delivers after it completes'},
 
-  session_conflict:{status:'发现另一个窗口也在用这个 Codex 会话，先不投递，请运行 nxbridge pair 选择',model:'held: session conflict on this runtime; user must resolve via `nxbridge pair`; no resend'},
+  session_conflict:{status:'另一个窗口也在用这个 Codex 会话，先不投递，等那边释放会话后再继续',model:'held: another window holds this Codex session; delivery waits for release; no resend'},
 
   restart_in_progress:{status:'这个会话正在重启，重启完再送',model:'held: restart in progress; delivers after it finishes'},
 
-  peer_retiring:{status:'这个后台会话正在停用，暂不投递',model:'held: partner session retiring; delivery paused; re-pair if still needed'},
+  peer_retiring:{status:'这个后台会话正在停用，暂不投递',model:'held: member session retiring; delivery paused'},
 
   owned_subscription_waiting:{status:'和这个后台会话的连接还没接上，nxbridge 会自动重新接上，接上后再送',model:'held: own subscription not attached; auto-reattach pending; its hook pickup may still deliver; no resend'},
 

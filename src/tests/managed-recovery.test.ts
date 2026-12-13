@@ -354,7 +354,7 @@ test('恢复步骤直接对用户说当前这一步，只写用到的目录、�
     [['launch_image_ambiguous'],/等 Claude 桌面端更新完成.*config set/],
     [['profile_version_unsupported','dedicated_mode_unsupported'],/更新到支持这个会话的版本.*重新打开会话/],
     [['cwd_mismatch'],/改回原来的.*有意迁移.*重新打开会话/],
-    [['session_not_found','session_ambiguous','session_invalid','resume_not_found','rollout_not_found'],/找回会话.*历史记录.*另选搭档/],
+    [['session_not_found','session_ambiguous','session_invalid','resume_not_found','rollout_not_found'],/找回会话.*历史记录.*换一个新成员/],
     [['invalid_config'],/修复.*配置文件/],
     [['owned_profile_unverified','restart_profile_unverified','restart_profile_changed'],/原来的设置核对不了.*消息已保留.*运行 nxbridge unpair --member [0-9a-f-]+ 解除这个配对/],
     [['restart_provider_unavailable','restart_provider_conflict','restart_config_unavailable','restart_config_probe_unavailable'],/改好配置或 Codex 入口后.*自动按原会话恢复.*不打算改的话，运行 nxbridge unpair --member [0-9a-f-]+ 解除这个配对/],

@@ -396,6 +396,7 @@ Codex 一轮工作长时间未见进展时，`status`、`/nxbridge` 和 Claude �
 
 - 收到其他成员的问题后，均使用 `answer_question` 作答（Codex 为 `nxbridge.answer_question`，Claude 和 Gemini 为 `answer_question`），需用户决定时提交 `needs_user`。
 - Claude 另注册 `ask_user`，把只有用户能做的决定交给用户：本轮是用户在本窗口输入的就直接弹出原生表单，否则转给用户正在对话的成员，答案以消息送回。
+- 转给用户的问题超时后，等核实用户回到原窗口，原提问成员会收到一次提示：仍需要就用 `replaces_request_id` 带上更新后的题目再问一次（每个问题最多一次），不需要就用 `withdraw` 撤回。重问的表单注明原来的提问时间；原问题若已收到迟到的回答，以回答为准、不再重问；只在回合之间弹出，不打断正在进行的回合。再次超时后只在状态里留一行提示。
 
 **共同规则**
 

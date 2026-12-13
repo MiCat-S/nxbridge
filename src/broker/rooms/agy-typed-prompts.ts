@@ -17,7 +17,7 @@ interface Item {
   question:string;header?:string;multiSelect?:boolean;isOther?:boolean;
   options?:readonly {label:string;description?:string;preview?:string}[];
 }
-interface LocalQuestion {kind:'question';id:string;lease:string;expiresAt:number}
+interface LocalQuestion {kind:'question';id:string;lease:string;expiresAt:number;intro?:string}
 type Request=LocalQuestion|TypedFormation;
 interface Entry {
   actor:Actor;request:Request;code:string;
@@ -36,6 +36,7 @@ const plain=(value:string)=>value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u20
 
 function render(entry:Entry,items:readonly Item[],sole:boolean){
   const lines=entry.request.kind==='formation'?[plain(entry.request.title)]:[];
+  if(entry.request.kind==='question'&&entry.request.intro)lines.push(plain(entry.request.intro));
   for(const [index,item] of items.entries()){
     lines.push((items.length>1?'第'+(index+1)+'题　':'')+(item.header?plain(item.header)+' · ':'')+plain(item.question));
     for(const [i,option]of (item.options??[]).entries())
@@ -142,8 +143,8 @@ export class AgyTypedPrompts {
 
   question(peer:Peer,actor:Actor,value:Record<string,unknown>){
     const {inline_form,...receipt}=value;
-    const {lease,expires_at}=inline_form as {lease:string;expires_at:number};
-    this.add(peer,actor,{kind:'question',id:String(receipt.request_id),lease,expiresAt:expires_at});
+    const {lease,expires_at,question_intro}=inline_form as {lease:string;expires_at:number;question_intro?:string};
+    this.add(peer,actor,{kind:'question',id:String(receipt.request_id),lease,expiresAt:expires_at,...(receipt.replaces_request_id?{intro:question_intro}:{})});
     return{...receipt,model_text:guidance+' Wait for the answer message.'};
   }
 
@@ -238,10 +239,10 @@ export class AgyTypedPrompts {
         throw error;
       }
     }
-    return this.show(peer,queue,(input.initial_num_steps??0)-1);
+    return this.show(peer,queue,(input.initial_num_steps??0)-1,undefined,!!reply);
   }
 
-  private show(peer:Peer,queue:Queue,after:number,notice?:string){
+  private show(peer:Peer,queue:Queue,after:number,notice?:string,humanBoundary=false){
     const lines=notice?[notice]:[];
     const terminate=notice&&queue.terminationVersion&&supportsAgyPromptTermination(queue.terminationVersion);
     const marker='nxbridge:prompt:'+randomUUID()+' '+(notice&&!terminate?handled+' ':'')+guidance;
@@ -250,6 +251,8 @@ export class AgyTypedPrompts {
     const sole=queue.entries.length===1;
     queue.entries=queue.entries.filter(entry=>{
       if(entry.display)return true;
+
+      if(entry.request.kind==='question'&&entry.request.intro&&!humanBoundary)return true;
       const items=this.items(entry);
       if(!items)return false;
       entry.display={marker,after:Math.max(after,agyPickupStep(entry.actor.callId)??0),sole};

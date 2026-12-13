@@ -593,15 +593,15 @@ test('要用户定的问题：状态写明转到了哪个窗口，或因为确�
   assert.match(formatGlobalRoomRows(rooms)[0]!,/1 个要你决定的问题已转到 Claude，请在那个窗口里回答$/);
 });
 
-test('全局状态：房间段落接在配对后，成员不算未配对窗口；没有房间时与原来一致',()=>{
+test('全局状态：房间段落接在配对后，成员不计入未加入的主窗口，空状态提示终端组房间命令',()=>{
   const peers=[{id:'c1',name:'Claude',host:'claude',kind:'root',sessionId:'s1',cwd:'C:\\work\\p',state:'ready'},{id:'x1',name:'Codex',host:'codex',kind:'root',sessionId:'s2',cwd:'C:\\work\\p',state:'busy'},
     {id:'g1',name:'Gemini',host:'agy',kind:'root',sessionId:'s3',cwd:'C:\\work\\p',state:'offline'}];
   const base={pairs:[],peers,messages:[],questions:[],capabilities:{}};
-  assert.equal(formatGlobalStatus(base),'暂无配对。\n未配对主窗口：3；选择窗口：nxbridge pair；完整记录：nxbridge status --json\n');
+  assert.equal(formatGlobalStatus(base),'暂无房间或配对。\n未加入房间的主窗口：3；在终端组房间：nxbridge room form --member <成员 ID>；完整记录：nxbridge status --json\n');
   const rooms=[{id:'r1',kind:'room',paused:false,members:roomStatus.members,agy:roomStatus.agy}];
   const text=formatGlobalStatus({...base,rooms});
   assert.match(text,/^房间 1（r1） · C:\\work\\p\n成员：Codex · 工作中 · ID x1\n成员：Claude · 就绪 · ID c1\n成员（后台）：Gemini · 离线 · Gemini 的额度暂时用完了/);
-  assert.match(text,/未配对主窗口：0；/);
+  assert.match(text,/未加入房间的主窗口：0；/);
   assert.deepEqual(formatGlobalRoomRows(undefined),[]);
 });
 

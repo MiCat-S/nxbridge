@@ -132,6 +132,24 @@ test('配对刷新只归因于本次原生唤醒，重载后和重试抖动期�
   assert.equal(notice(),undefined);
 });
 
+test('失去连接的已退出宿主不再长期保留刷新标记，其他代次仍等待信任',async t=>{
+  const f=harness(t);f.setTrust('required');
+  f.mark();
+  const second=f.add();f.mark();
+  f.store.updatePeer(f.x.id,{state:'offline'});
+  f.store.deactivate(f.x.id);
+  f.store.unpair(f.store.pairFor(f.x.id)!.id);
+  await f.sweep();
+  const records=codexHookRefreshRecords(f.home);
+  assert.equal(records.length,1);
+  assert.ok(records[0]!.value.runtimes.some(runtime=>runtime.peerId===second.id));
+  const active=runtimeFor(f.home,{peerId:second.id})!.value;
+  saveManagedRuntime(f.home,{...active,state:'failed',nativeExited:true});
+  await f.sweep();
+  assert.equal(codexHookRefreshRecords(f.home).length,0);
+  assert.equal(runtimeFor(f.home,{peerId:f.x.id})!.value.state,'ready');
+});
+
 test('状态起点来自最早的 Codex 刷新记录，重试和重载保留旧起点',async t=>{
   const f=harness(t);f.ready(false);
   const first=captureCodexHookRefresh(f.home,f.home,randomUUID());

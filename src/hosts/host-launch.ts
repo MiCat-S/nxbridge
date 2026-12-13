@@ -32,7 +32,7 @@ export const commandKey=(host:Host)=>pluginMetadata(host).commandKey;
 export const sameHostImage=(first:string,second:string,host:Host)=>sameDirectory(first,second)||sameDirectory(relaunchHostImage(first,host),relaunchHostImage(second,host));
 function missingLaunch(host:Host,kind:'exe'|'home'|'cwd',value:string):BridgeError{
   const pin=`在系统终端运行 nxbridge config set hosts.${host}.binary <程序完整路径>`;
-  return new BridgeError('launch_profile_missing',kind==='exe'?`记录的 ${host} 程序已不存在：${value}，同一安装渠道里也没找到可用的新版本。重新安装或更新这个 ${host} 后会自动重试；要改用别的程序，${pin}。`:kind==='home'?`记录的 ${host} 配置目录已不存在：${value}。原会话的历史和设置都在这个目录里，不能换到别的目录接着跑；把它恢复到原位置后会自动重试。`:`原会话的项目目录已不存在：${value}。把目录恢复到原位置后会自动重试；不再需要这个会话的话，可以另选搭档。`);
+  return new BridgeError('launch_profile_missing',kind==='exe'?`记录的 ${host} 程序已不存在：${value}，同一安装渠道里也没找到可用的新版本。重新安装或更新这个 ${host} 后会自动重试；要改用别的程序，${pin}。`:kind==='home'?`记录的 ${host} 配置目录已不存在：${value}。原会话的历史和设置都在这个目录里，不能换到别的目录接着跑；把它恢复到原位置后会自动重试。`:`原会话的项目目录已不存在：${value}。把目录恢复到原位置后会自动重试；不再需要这个会话的话，可以让它退出，换一个新成员。`);
 }
 
 function commandExecutable(argv:string[],env:NodeJS.ProcessEnv):Executable{
@@ -65,7 +65,7 @@ export function selectFromProfiles(profiles:ReturnType<typeof launchProfiles>,co
     :matches.sort((a,b)=>b.capturedAt-a.capturedAt)[0]);
   const metadata=HOST_METADATA[host],command=config[metadata.commandKey],binary=config[metadata.binaryKey],pinHome=config[metadata.homeKey];
   const mismatch=options.record&&(options.record.host!==host||options.configHome&&!sameDirectory(options.record.configHome,options.configHome)||options.executable&&!sameHostImage(options.record.exe,options.executable,host));
-  if(!command&&!binary&&(mismatch||options.profileId&&!bound&&!options.executable))throw new BridgeError('launch_profile_missing',`原来选定的 ${host} 启动记录和现在的配置目录或程序对不上，没有改用别的记录。在系统终端运行 nxbridge config set hosts.${host}.binary <程序完整路径> 指定程序；或者另选搭档。`);
+  if(!command&&!binary&&(mismatch||options.profileId&&!bound&&!options.executable))throw new BridgeError('launch_profile_missing',`原来选定的 ${host} 启动记录和现在的配置目录或程序对不上，没有改用别的记录。在系统终端运行 nxbridge config set hosts.${host}.binary <程序完整路径> 指定程序；或者让它退出，换一个新成员。`);
   const picked=!command&&!binary&&!pinHome&&!options.unobserved?(options.foreground&&!options.sessionId&&!options.executable&&!options.profileId?{notes:[]}:bound?{profile:bound,notes:[]}:options.sessionId||options.executable?{notes:[]}:choose(cwd)):{notes:[]},profile=picked.profile;
 
   const fromSource=source&&!command&&!binary&&!pinHome&&!live&&(profile?sameDirectory(profile.configHome,source.configHome):options.executable&&options.configHome)?source:undefined;
