@@ -14,7 +14,7 @@ import {remainingTime} from '../shared/time-budget.js';
 const failures=new WeakMap<ChildProcess,Error>();
 const exits=new WeakMap<ChildProcess,NativeProcessExit>();
 const startedChildren=new WeakSet<ChildProcess>();
-type CommandRole='command'|'hook-trust'|'codex-config'|'version'|'agy'|'agy-usage'|'claude-inbox';
+type CommandRole='command'|'hook-trust'|'codex-config'|'version'|'agy'|'agy-usage'|'agy-plugin'|'agy-login'|'claude-inbox';
 const starts=new Map<CommandRole,number>();
 
 export const controlCommandStarts=()=>Object.fromEntries(starts);

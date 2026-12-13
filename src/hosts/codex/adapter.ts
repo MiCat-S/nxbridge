@@ -122,7 +122,7 @@ function imageConfig(config:any, providerId:string) {
 }
 
 export interface CodexContextReceipt extends CodexToolReceipt {turnId:string;itemId:string}
-export interface CodexInjectionReadOptions {cursor?:HistoryCursor;tail?:boolean;since?:number;turnIds?:readonly string[]}
+export interface CodexInjectionReadOptions {cursor?:HistoryCursor;tail?:boolean;since?:number;turnIds?:readonly string[];newDelivery?:boolean}
 
 export function codexContextReceipts(item:any,turnId:unknown):CodexContextReceipt[]{
   if(typeof item?.id!=='string'||!item.id||typeof turnId!=='string'||!turnId)return[];
@@ -1434,7 +1434,9 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
   async injectionState(peer:Peer,endpoint:Endpoint,options:CodexInjectionReadOptions={}){
     this.requireMember(peer.id);
     const rpc=codexUserWindow(peer)?await this.connect(endpoint.address):await this.attach(peer,endpoint);this.requireMember(peer.id);
-    const thread=await readCodexThread(rpc,peer.sessionId!,{turnIds:options.turnIds});
+    const thread=await readCodexThread(rpc,peer.sessionId!,{turnIds:options.turnIds,newDelivery:options.newDelivery});
+    if(options.newDelivery&&!codexThreadIdle(thread))
+      return{thread,history:{status:'unavailable',receipts:[],calls:[]} as HistoryEvidence};
     const history:HistoryEvidence=localCodexEndpoint(this.home,endpoint.address)?await readCodexHistory(thread.path,peer.sessionId!,options):{status:'unavailable',receipts:[],calls:[],reason:'远程端点没有本机持久历史证明'};
     this.emit('historyCompatibility',{sessionId:peer.sessionId,address:endpoint.address,status:history.status,reason:history.reason});
     return{thread,history};

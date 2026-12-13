@@ -231,7 +231,7 @@ export class BrokerHealthCoordinator {
   private queuedBehindTurn(peer:Peer,now:number):boolean{
     if(!['busy','ready'].includes(peer.state))return false;
     const {store}=this.environment,endpoint=currentMemberEndpoint(store,peer);
-    return !!endpoint&&!!this.recentRecipientDeliveryTurn(peer,endpoint,now);
+    return !!endpoint&&(endpoint.mode==='agy-foreground'||!!this.recentRecipientDeliveryTurn(peer,endpoint,now));
   }
 
   recentRecipientDeliveryTurn(peer:Peer,endpoint:Endpoint,now=Date.now()):DeliveryTurnEvidence|undefined{

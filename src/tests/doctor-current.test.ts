@@ -338,7 +338,7 @@ test('Phase 3 实路径：verdict 在脱敏后构建、doctor 有界探测仅在
   assert.ok(legacyCalls[0].deadline<=beforeProbe+5500&&legacyCalls[0].deadline>=beforeProbe+4000);
 
 
-  writeFileSync(path.join(home,'config.json'),JSON.stringify({agyBinary:path.join(home,'missing-agy'),codexHome:path.join(home,'codex'),claudeHome:path.join(home,'claude')}),'utf8');
+  writeFileSync(path.join(home,'config.json'),JSON.stringify({enabledHosts:{agy:false},agyBinary:path.join(home,'missing-agy'),codexHome:path.join(home,'codex'),claudeHome:path.join(home,'claude')}),'utf8');
   const secret='test-bearer-token-not-a-real-secret-0123456789';
   const report:any=await diagnose(home,{observe:async()=>{throw new Error(`Authorization: Bearer ${secret}`);}});
   assert.ok(report.verdict&&typeof report.verdict.summary_zh==='string');

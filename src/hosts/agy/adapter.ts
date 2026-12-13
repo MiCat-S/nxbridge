@@ -17,9 +17,10 @@ import {pinAgyTranscriptRoot,refreshPinnedTranscriptRoot} from './hook-bundle.js
 import {activeModelInput, capabilitiesOf, configOptionsOf, contextUsage, decisionResult, knownSessionProfileOptions, modelProgress, offersCompact, permissionOptions, profileOptions, profileOptionsShape, sessionProfileOptions, stopReasonOf, toolActivity,
   type AgyContextUsage, type AgyOption} from './protocol.js';
 import {AGY_CONTEXT_TARGET, agyContextAllowsCompaction, agyContextPreferences} from './context-policy.js';
-import {AgyRuntimeRecords, decodeTranscriptRoot, encodeTranscriptRoot, scopeKey, type AgyRuntimeRecord} from './runtime-record.js';
+import {AgyRuntimeRecords, decodeTranscriptRoot, encodeTranscriptRoot, sameAgyHolder, scopeKey, type AgyRuntimeRecord} from './runtime-record.js';
 import {AgyRpcError, openAgyStdio, rpcObject, type AgyInbound, type AgyRpcCall, type AgyStdio} from './stdio.js';
 import {pinAgyAcpHost} from './acp-host.js';
+import {assertAgyPluginEnabled} from './plugin.js';
 
 const CONTROL_MS = 30000;
 const COMPACT_MS = 180000;
@@ -123,7 +124,7 @@ export class AgyAdapter implements AgyHostOps {
 
   async previousProcessState(scope:AgyMemberScope):Promise<'none'|'alive'|'dead'|'unknown'>{
     const record=this.records.get(scope);
-    if(!record||record.phase==='closed')return 'none';
+    if(!record||record.phase==='closed'&&!record.process)return 'none';
     return record.process?ownedProcessState(record.process):'unknown';
   }
 
@@ -253,24 +254,38 @@ export class AgyAdapter implements AgyHostOps {
       : input.intent !== 'create' || expectedSessionId !== undefined) {
       throw hold('agy_session_unverified', '无法核验请求恢复的原 AGY 会话。');
     }
-    if (previous && previous.phase !== 'closed') {
+    if (previous && (previous.phase !== 'closed'||previous.ownerMode==='foreground')) {
       if (!previousId || !previous.process || await ownedProcessState(previous.process) !== 'dead') {
         throw hold('agy_previous_unresolved', '上一次 AGY 会话操作结果未知，保留原有会话归属。');
       }
-      const latest=this.records.get(previous.scope);
-      if(latest?.generation!==previous.generation||latest.sessionId!==previousId||latest.process?.pid!==previous.process.pid||
-        latest.process.startedAt!==previous.process.startedAt){
-        throw hold('agy_previous_unresolved', '退出核验期间 AGY 原生进程已改变，未打开同一会话。');
-      }
     }
 
-    const env={...(launchEnvironment??process.env),...(input.extraEnv??{})};
+    const env:NodeJS.ProcessEnv={...(launchEnvironment??process.env),...(input.extraEnv??{})};
+
+    for(const key of Object.keys(env))
+      if(/^NXBRIDGE_AGY_(GLOBAL_PLUGIN|MCP_TOKEN|MCP_SCOPE|HOOK_TOKEN|ACP_INLINE)$/i.test(key))delete env[key];
+    const inline=input.mcpServers?.some(server=>server.name==='nxbridge');
+    if(inline)env.NXBRIDGE_AGY_ACP_INLINE='1';
+    if(input.expectedNativeImage||input.customLaunch||inline){
+      await assertAgyPluginEnabled({expectedNativeImage:input.expectedNativeImage,customLaunch:!!input.customLaunch},this.home,cwd,false,env);
+      input.authorize?.();
+      input.signal?.throwIfAborted();
+    }
     const contextPreferences=agyContextPreferences(env);
     const launchTranscriptRoot=pinAgyTranscriptRoot(path.dirname(contextPreferences.settingsFile));
+    if(previous?.ownerMode==='foreground'&&!sameDirectory(previous.transcriptRoot!.realRoot,launchTranscriptRoot.realRoot))
+      throw hold('agy_open_conflict','Gemini 前台会话与后台启动目录不一致。');
+    input.authorize?.();
+    input.signal?.throwIfAborted();
+    if(previous){
+      const latest=this.records.get(previous.scope);
+      if(!sameAgyHolder(previous,latest)||latest.phase!==previous.phase)
+        throw hold('agy_previous_unresolved', '退出核验期间 AGY 原生进程已改变，未打开同一会话。');
+    }
     if (this.closed) throw hold('agy_adapter_closed', 'AGY 适配器已关闭。');
     const nativeCwd=previous?.cwd??cwd;
     const launchChanged=!!previous&&JSON.stringify(previous.command??[previous.executable])!==JSON.stringify(command);
-    let record: AgyRuntimeRecord = {version: 1, scope, generation: randomUUID(), cwd:nativeCwd, executable, command, phase: 'starting', sessionId: previousId,
+    let record: AgyRuntimeRecord = {version: 1, ownerMode:'acp', scope, generation: randomUUID(), cwd:nativeCwd, executable, command, phase: 'starting', sessionId: previousId,
       recoveryUsed:previous?.recoveryUsed,needsContextRecovery:previous?.needsContextRecovery,
       transcriptRoot:encodeTranscriptRoot(launchTranscriptRoot)};
     this.records.set(record);
@@ -282,7 +297,7 @@ export class AgyAdapter implements AgyHostOps {
     try {
       wire = await this.launch({executable, prefix:input.prefix, cwd:nativeCwd, env, home: this.home, addDirs: input.addDirs, authorize:input.authorize});
       const owned = await processIdentity(wire.child.pid!);
-      record = {...record, process: {pid: owned.pid, startedAt: owned.startedAt}};
+      record = {...record, process: {pid: owned.pid, startedAt: owned.startedAt,generationFormat:owned.generationFormat}};
       this.records.set(record);
       runtime = {record, wire, contextPreferences, transcriptRoot: launchTranscriptRoot, configuredBaseUrl: configuredBaseUrl(env), state: 'held', native: new Map(), options: [], enabled: true, closing: false, configuring: false,
         customLaunch:input.customLaunch,expectedNativeImage:input.expectedNativeImage,
@@ -706,7 +721,7 @@ export class AgyAdapter implements AgyHostOps {
     await Promise.all(writes);
   }
 
-  async closeOwned(route: AgyRoute): Promise<void> {
+  async closeOwned(route: AgyRoute,options?:{handoff:true}): Promise<void> {
     const runtime = this.find(route);
     if (!runtime.capabilities?.closeSession) throw hold('agy_close_unsupported', '当前 AGY 连接未协商原生会话关闭。');
     runtime.closing = true;
@@ -716,7 +731,8 @@ export class AgyAdapter implements AgyHostOps {
       await this.cancelNativeRequests(runtime, route);
       await this.closeSession(runtime,route);
       await runtime.wire.close();
-      this.phase(runtime, 'closed');
+
+      if(!options?.handoff)this.phase(runtime, 'closed');
     } finally {
       await runtime.wire.close();
       this.setState(runtime, 'offline');

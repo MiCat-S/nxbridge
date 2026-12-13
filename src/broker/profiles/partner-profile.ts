@@ -22,7 +22,8 @@ export interface PartnerProfileIntent {
   observedModel?:{model:string;sessionId:string;source?:ProfileSources['model']};
   effectiveAtRequest?:ProfileObservation;
 }
-const key=(peer:Peer)=>'partnerProfile:'+peer.id;
+const family='partnerProfile';
+const key=(peer:Peer)=>family+':'+peer.id;
 type ProfileObservation={model?:string|null;effort?:string|number|null;serviceTier?:string|null};
 export const profileMatches=(wanted:ModelProfile,actual:ProfileObservation)=>profileFields.every(field=>wanted[field]===undefined||(field==='serviceTier'?sameServiceTier(wanted.serviceTier,actual.serviceTier):wanted[field]===actual[field]));
 
@@ -50,7 +51,12 @@ export class PartnerProfiles {
     }
     return saved;
   }
-  warnings():string[]{return this.store.peers().flatMap(peer=>(this.intent(peer)?.warnings??[]).map(warning=>`${peer.id}：${warning}`));}
+  warnings():string[]{
+    return this.store.settingKeys(family).flatMap(name=>{
+      const peer=this.store.getPeer(name.slice(family.length+1));
+      return peer?(this.intent(peer)?.warnings??[]).map(warning=>`${peer.id}：${warning}`):[];
+    });
+  }
   requested(peer:Peer):ModelProfile{return this.intent(peer)?.requested??{};}
 
   effectiveModelSource(peer:Peer):ProfileSources['model']{

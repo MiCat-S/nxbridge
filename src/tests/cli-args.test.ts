@@ -156,15 +156,13 @@ test('内部入口、透传命令及已发布插件与包装脚本中的全部 C
   }
 });
 
-test('Phase 1: open gemini/agy 走 HOST_METADATA.backgroundOnly 友好报错，非法宿主不抛原始 ZodError',async()=>{
-  const {dispatchCommand}=await import('../app/dispatch.js');
+test('open 支持 gemini/agy 别名和中断，非法宿主不抛原始 ZodError',async()=>{
+  const {dispatchCommand,parseOpenHost}=await import('../app/dispatch.js');
   for(const arg of ['gemini','agy']){
-    await assert.rejects(dispatchCommand('open',[arg]),(err:any)=>{
-      assert.equal(err?.code,'open_unsupported');
-      assert.match(err?.message,/Gemini 只在后台运行，没有可切到前台的窗口.*nxbridge status/);
-      return true;
-    });
+    assert.equal(parseOpenHost(arg),'agy');
+    assert.equal(parseOpenHost(arg,true),'agy');
   }
+  assert.throws(()=>parseOpenHost('codex',true),{code:'invalid_arguments'});
   await assert.rejects(dispatchCommand('open',['unknown-host']),(err:any)=>{
     assert.equal(err?.code,'invalid_arguments');
     assert.match(err?.message,/用法：nxbridge open claude\|codex/);

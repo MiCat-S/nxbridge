@@ -27,7 +27,7 @@ export const COMMAND_HELP_SPECS:Record<string,CommandHelpSpec>={
   },
   open:{
     valueFlags:TARGET_FLAGS,
-    usage:'用法：nxbridge open claude|codex [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID>] [--interrupt（仅 claude）]\n  把后台成员切到当前终端前台打开；只有一个后台成员时可省目标\n  --help / -h：只显示帮助\n',
+    usage:'用法：nxbridge open claude|codex|agy [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID>] [--interrupt（仅 claude 和 agy）]\n  把后台成员切到当前终端前台打开；只有一个后台成员时可省目标\n  --help / -h：只显示帮助\n',
   },
   on:{
     valueFlags:TARGET_FLAGS,
@@ -73,11 +73,11 @@ export const COMMAND_HELP_SPECS:Record<string,CommandHelpSpec>={
   },
   adopt:{
     valueFlags:['--home','--cwd',...TARGET_FLAGS],
-    usage:'用法：nxbridge adopt codex [--session <会话 ID>] [--pair <配对 ID> | --member <成员 ID>] [--home <CODEX_HOME>] [--cwd <目录>]\n  将 Codex 原会话接手到后台托管（保留配对与待处理消息）\n  --help / -h：只显示帮助\n',
+    usage:'用法：nxbridge adopt codex|agy [--session <会话 ID>] [--pair <配对 ID> | --member <成员 ID>] [--home <CODEX_HOME>] [--cwd <目录>]\n  将 Codex 或 Gemini 原会话接手到后台托管（保留房间和待处理消息）\n  --help / -h：只显示帮助\n',
   },
   release:{
     valueFlags:['--home','--cwd',...TARGET_FLAGS],
-    usage:'用法：nxbridge release codex [--session <会话 ID>] [--pair <配对 ID> | --member <成员 ID>] [--home <CODEX_HOME>] [--cwd <目录>]\n  将后台托管的 Codex 会话释放回用户管理\n  --help / -h：只显示帮助\n',
+    usage:'用法：nxbridge release codex|agy [--session <会话 ID>] [--pair <配对 ID> | --member <成员 ID>] [--home <CODEX_HOME>] [--cwd <目录>]\n  将后台托管的 Codex 或 Gemini 会话释放回用户管理\n  --help / -h：只显示帮助\n',
   },
   pair:{
     valueFlags:['--restore','--claude','--codex'],

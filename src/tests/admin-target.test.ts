@@ -272,7 +272,7 @@ test('nxbridge status 显示成员 ID 和统一的转前台命令，且不泄漏
   assert.ok(!roomText.includes('nxbridge open codex --member x3'));
   assert.ok(!roomText.includes('nxbridge open codex --member x4'));
   assert.ok(!roomText.includes('nxbridge open codex --member xp2'));
-  assert.doesNotMatch(roomText,/nxbridge open agy/);
+  assert.match(roomText,/nxbridge open agy --member g1/);
 
 
   const childActive=formatGlobalStatus({
@@ -416,7 +416,7 @@ test('Phase 1: CLI-5 全局状态不用本窗口/搭档标签，CLI-17 同名成
   assert.ok(liveRoomStatus.includes(`本窗口：Claude · 就绪 · ID ${cRoom.id}\n`),liveRoomStatus);
   assert.ok(liveRoomStatus.includes(`成员（后台）：Codex · 就绪 · ID ${xRoom.id} · 转前台：nxbridge open codex --member ${xRoom.id}\n`),liveRoomStatus);
   assert.ok(liveRoomStatus.includes(`成员（后台）：Gemini · 就绪 · ID ${gRoom.id}`),liveRoomStatus);
-  assert.doesNotMatch(liveRoomStatus,/nxbridge open agy/);
+  assert.ok(liveRoomStatus.includes(`nxbridge open agy --member ${gRoom.id}`));
   await assert.rejects(broker.dispatch('resume',{peer_id:cRoom.id}),(err:any)=>{
     assert.equal(err?.code,'room_member_not_pair');
     assert.ok(err.message.includes(`nxbridge room resume --room ${room.id}`));

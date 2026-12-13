@@ -25,7 +25,7 @@ import { cacheSnapshot, publishEnvironment, seedHistoricalHostConfig } from './p
 const execute=promisify(execFile),previousPublish=process.env.NXBRIDGE_TEST_PREVIOUS_PUBLISH;
 const delivery=process.env.NXBRIDGE_TEST_CACHE_UPGRADE_PUBLISH??path.join(PACKAGE_ROOT,'publish');
 const pluginId='nxbridge@nxbridge-local',manifestPath=path.join('.codex-plugin','plugin.json');
-const autonomousNext=process.platform==='linux'&&process.getuid?.()===0&&process.env.IS_SANDBOX!=='1'?[CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported.zh]:[];
+const autonomousNext=process.platform==='linux'&&process.geteuid?.()===0&&process.env.IS_SANDBOX!==undefined&&process.env.IS_SANDBOX!=='1'?[CLAUDE_LAUNCH_DIAGNOSTICS.rootEnvironment.zh]:[];
 async function assertNoReloadSteps(result:{next:string[];notice:string;brokerUpdateFailure?:{code?:string;phase?:string}},needsTrust:boolean){
   const {next,notice,brokerUpdateFailure}=result,diagnostic=JSON.stringify({next,notice,code:brokerUpdateFailure?.code});
   let index=0;

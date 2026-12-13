@@ -66,8 +66,8 @@ export function coordinator(home:string,store:Store,trusted:boolean){
   return{broker,codex,claude,trustReads:()=>reads,pending:()=>internals.workPending};
 }
 
-export async function seed(home:string,store:Store,platform:keyof typeof shapes){
-  const shape=shapes[platform],native=await processIdentity(process.pid);
+export async function seed(home:string,store:Store,platform:keyof typeof shapes,peers=shapes[platform].peers){
+  const shape={...shapes[platform],peers},native=await processIdentity(process.pid);
   const db=(store as unknown as {db:DatabaseSync}).db;
   assert.equal(db.prepare('PRAGMA synchronous').get()!.synchronous,2);
   const pairs:Pair[]=[],unknown:string[]=[];

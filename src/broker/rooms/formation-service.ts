@@ -11,6 +11,7 @@ import {RoomFormation,type RoomFormationActivationRecord,type RoomFormationPorts
 import type {RoomFormationHosts} from './formation-hosts.js';
 import type {RoomSendRequest} from './coordinator.js';
 import {roomMemberName} from './presentation.js';
+import {currentMemberEndpoint} from './member-facts.js';
 
 const profile=z.object({model:text.optional(),effort:z.union([text,z.number().finite()]).optional(),serviceTier:text.optional()});
 const profiles=z.partialRecord(host,profile);
@@ -55,7 +56,8 @@ export class RoomFormationService {
 
   private peer(actor:Actor):Peer{
     const peer=this.store.resolve(actor);
-    if(!peer||actor.via||!['root','fork'].includes(peer.kind)||peer.owner!=='user'||peer.sessionId!==actor.sessionId)
+    if(!peer||actor.via||!['root','fork'].includes(peer.kind)||peer.owner!=='user'||peer.sessionId!==actor.sessionId||
+      peer.host==='agy'&&!currentMemberEndpoint(this.store,peer)?.nativeSession?.interactive)
       throw new BridgeError('subagent_denied','组队需要可核验的当前用户主窗口。');
     requireMemberEnabled(this.store,peer);
     return peer;

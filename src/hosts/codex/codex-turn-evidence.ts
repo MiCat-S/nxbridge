@@ -23,6 +23,7 @@ export interface CodexCompletedTurn {
 
 export type CodexModelSampling='present'|'absent';
 export interface CodexTurnEvidence {
+  latestStart?:{turnId:string;at:number;previousAt?:number};
   status:'supported'|'unsupported'|'unavailable';caughtUp:boolean;turns:CodexCompletedTurn[];
   latestTurnId?:string;openTurnId?:string;bytesRead:number;
   modelSampling?:CodexModelSampling;
@@ -63,6 +64,7 @@ interface ActiveTurn extends Omit<CodexCompletedTurn,'completedAt'> {
 }
 
 interface Cursor {
+  latestStart?:CodexTurnEvidence['latestStart'];
   stat:BigIntStats;frames:RolloutFrames;seam?:RolloutSeam;
   idleBoundary:boolean;queuedAgentMetadata:boolean;lastCompletedAt?:number;latestTurnId?:string;
   active?:ActiveTurn;turns:CodexCompletedTurn[];
@@ -111,6 +113,7 @@ function resetEvidence(cursor:Cursor,invalidatedTurns?:readonly string[]):void{
   cursor.queuedAgentMetadata=false;
   cursor.active=cursor.offeredCall=cursor.offeredInjection=undefined;
   cursor.latestTurnId=cursor.lastCompletedAt=undefined;
+  cursor.latestStart=undefined;
   cursor.latestTurnEnd=undefined;
   cursor.turns=[];
   if(invalidatedTurns)for(const turnId of invalidatedTurns)cursor.targets?.completed.delete(turnId);
@@ -473,7 +476,15 @@ function accept(cursor:Cursor,frame:Extract<RolloutFrame,{kind:'line'}>,sessionI
     if(p.type==='thread_rolled_back')return resetEvidence(cursor,
       Number.isFinite(at)&&Number.isSafeInteger(p.num_turns)&&p.num_turns>=0?[]:undefined);
     if(p.type==='turn_aborted')return resetEvidence(cursor);
-    if(startEvents.has(p.type))return Number.isFinite(at)?start(cursor,p,at):resetEvidence(cursor);
+    if(startEvents.has(p.type)){
+      if(!Number.isFinite(at))return resetEvidence(cursor);
+      start(cursor,p,at);
+      if(cursor.active&&(p.thread_id===undefined||p.thread_id===sessionId)){
+        const previous=cursor.latestStart,turnId=cursor.active.turnId;
+        cursor.latestStart={turnId,at,...(previous&&previous.turnId!==turnId&&previous.at<=at?{previousAt:previous.at}:{})};
+      }
+      return;
+    }
     if(completeEvents.has(p.type))return Number.isFinite(at)?complete(cursor,p,at):resetEvidence(cursor);
     if(p.type==='user_message'&&cursor.active){recordInput(cursor.active,p);return;}
     if(p.type==='item_completed'){
@@ -678,6 +689,7 @@ async function read(file:string,sessionId:string,key:string,fd:FileHandle,stat:B
       (turn?.answer?.text?.length??0)*2);
     cursors.set(key,cursor,frames.offset<size||cursor.targets?.fallback==='queued',frames.retainedBytes+indexes+answers);
     return{status:'supported',caughtUp,latestTurnId:cursor.latestTurnId,latestTurnEnd:cursor.latestTurnEnd,openTurnId:cursor.active?.turnId,
+      ...(cursor.latestStart?{latestStart:cursor.latestStart}:{}),
       ...(cursor.active?.modelSampling?{modelSampling:cursor.active.modelSampling}:{}),
       turns:[...cursor.turns],bytesRead,...(completedTargets?{completedTargets}:{}),
       ...(closedTarget?{closedTarget}:{}),

@@ -187,7 +187,10 @@ function runtimeSnapshot(home:string):RuntimeRecord[]{
   return result;
 }
 export function managedRuntimes(home:string):RuntimeRecord[]{
-  return structuredClone(runtimeSnapshot(home));
+  const records=runtimeSnapshot(home),observation=observations.get(home);
+
+  if(observation)observation.records=records;
+  return structuredClone(records);
 }
 
 export function managedLaunchRuntime(home:string,pid:number,procStart:string):Pick<ManagedRuntime,'id'|'executable'>|undefined{

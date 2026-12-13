@@ -32,9 +32,10 @@ export function sameUserOrigin(a:UserWindowOrigin,b:UserWindowOrigin):boolean{
 
 export function currentUserMembership(store:Store,origin:UserWindowOrigin,roomId:string):string|undefined{
   const peer=store.getPeer(origin.peerId),room=store.cooperationFor(origin.peerId);
-  if(!peer||peer.owner!=='user'||peer.host==='agy'||!['root','fork'].includes(peer.kind)||peer.sessionId!==origin.sessionId||
+  if(!peer||peer.owner!=='user'||!['root','fork'].includes(peer.kind)||peer.sessionId!==origin.sessionId||
     peer.state==='offline'||peer.state==='paused'||!memberEnabled(store,peer)||room?.id!==roomId||room.paused)return;
   const endpoint=currentMemberEndpoint(store,peer);
+  if(peer.host==='agy'&&(endpoint?.mode!=='agy-foreground'||!endpoint.bindingEpoch||endpoint.nativeSession?.interactive!==true))return;
   if(!endpoint||endpoint.epoch!==origin.endpointEpoch||endpoint.bindingEpoch!==origin.bindingEpoch||
     origin.membershipId!==undefined&&origin.membershipId!==room.membershipId)return;
   return room.membershipId??undefined;

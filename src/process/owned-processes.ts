@@ -39,7 +39,7 @@ export const predatesLinuxBoot=(bootId?:string):boolean=>!!(bootId&&linuxBootId&
 const defaultProcessRegistryRoot=()=>process.platform==='win32'?path.join(process.env.LOCALAPPDATA??path.join(homedir(),'AppData','Local'),'nxbridge','processes'):path.join(process.env.XDG_STATE_HOME??path.join(homedir(),'.local','state'),'nxbridge','processes');
 export function processRegistryRoot():string{return path.resolve(process.env.NXBRIDGE_PROCESS_REGISTRY??defaultProcessRegistryRoot());}
 export function processRegistryDirectory(home:string):string{return path.join(processRegistryRoot(),createHash('sha256').update(normalize(home)).digest('hex').slice(0,24));}
-export const containerCompletionFile=(home:string,id=randomUUID())=>path.join(processRegistryDirectory(home),id+'.json.done');
+export const containerCompletionFile=(home:string,id:string=randomUUID())=>path.join(processRegistryDirectory(home),id+'.json.done');
 export function processOwnershipEnvironment():NodeJS.ProcessEnv{return Object.fromEntries(['NXBRIDGE_PROCESS_REGISTRY','NXBRIDGE_TEST_SCOPE'].filter(key=>process.env[key]!==undefined).map(key=>[key,process.env[key]]));}
 const filename=(record:Pick<OwnedProcessRecord,'home'|'id'>)=>{
   if(!/^[a-f0-9-]{36}$/.test(record.id))throw new BridgeError('process_record_invalid','进程归属记录标识无效。');
@@ -110,7 +110,7 @@ function readWindowsCompletion(file:string,size:number):WindowsCompletion|undefi
       typeof value.holderStartedAt==='string'&&value.holderStartedAt)return value;
   }catch(error){if(!(error instanceof SyntaxError))throw error;}
 }
-function windowsCompletionMatches(file:string,record:OwnedProcessRecord):boolean{
+export function windowsCompletionMatches(file:string,record:Pick<OwnedProcessRecord,'windowsJob'|'windowsHolder'>):boolean{
   if(!record.windowsHolder)return false;
   try{
     const stat=lstatSync(file);if(!stat.isFile())return false;

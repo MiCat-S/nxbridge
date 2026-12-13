@@ -51,6 +51,12 @@ export function formatDoctorOutput(report:Record<string,any>,options:{current?:b
     .map(host=>{const version=report.compatibility?.hosts?.[host]?.version;return typeof version==='string'&&version?`${hostLabel(host)} ${version}`:undefined;})
     .filter((value):value is string=>Boolean(value)):[];
   if(hostVersions.length)lines.push(`已检查：${hostVersions.join(' · ')}`);
+  const gemini=report.geminiHost;
+  if(!options.current&&gemini?.state==='available'){
+    const plugin=gemini.plugin==='enabled'?'插件已启用':gemini.plugin==='disabled'?'插件已停用':gemini.plugin==='absent'?'未安装插件':'未确认插件状态';
+    const login=gemini.login==='signed_in'?'已登录':gemini.login==='signed_out'?'未登录':'未确认登录状态';
+    lines.push(`Gemini ${gemini.version} · ${plugin} · ${login}`);
+  }
   const errors=verdict.issues.filter(i=>i.severity==='error');
   const warnings=verdict.issues.filter(i=>i.severity==='warning');
   const infos=verdict.issues.filter(i=>i.severity==='info');

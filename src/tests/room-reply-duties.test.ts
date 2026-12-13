@@ -194,6 +194,23 @@ test('Claude 房间欠答提醒服从当前窗口原生准入并保留其他通�
   assert.equal(f.broker.deliveryHealth.noticeState(f.room.id,f.c.id,opaque.id),'submitted');
 });
 
+test('空闲 Gemini 交互窗口等待的成员失败时显示提示，忙碌或无界面时不要求输入',t=>{
+  const f=setup(t),{store,broker,g,x,services}=f;
+  store.updatePeer(g.id,{owner:'user',state:'ready'});
+  const endpoint={peerId:g.id,mode:'agy-foreground' as const,epoch:'agy-window',address:'agy:window',
+    active:true,pid:123,procStart:'one',seenAt:Date.now(),nativeSession:{interactive:true}};
+  store.saveEndpoint(endpoint);
+  f.send(g,x,'waiting');
+  broker.health.read(store.endpoint(x.id)!.address,{id:x.sessionId!,status:{type:'idle'},turns:[{id:'failed-turn',status:'failed',error:{message:'PRIVATE ERROR'},items:[]}]});
+  const realNow=Date.now;t.mock.method(Date,'now',()=>realNow()+31000);
+  broker['runtimeHealth'].refreshRoomNotices();
+  const blocked=()=>services.runtime.blockedTerminalWakes(store.peer(g.id));
+  assert.deepEqual(blocked(),[{subjectId:x.id,recipientId:g.id,failed:true,reason:'agy_foreground'}]);
+  store.updatePeer(g.id,{state:'busy'});assert.deepEqual(blocked(),[]);
+  store.updatePeer(g.id,{state:'ready'});
+  store.saveEndpoint({...endpoint,nativeSession:{interactive:false}});assert.deepEqual(blocked(),[]);
+});
+
 test('前台 Claude 等待的成员失败后用固定正文单独唤醒一次，不给被动告警或外来正文提权',async t=>{
   const f=setup(t),{store,broker,c,x,room,services}=f,endpoint=store.endpoint(c.id)!;
   store.updatePeer(c.id,{owner:'user',state:'ready'});store.updatePeer(x.id,{owner:'nxbridge',state:'ready'});

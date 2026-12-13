@@ -24,6 +24,7 @@ import {catchUpCodexTurnEvidence,readCodexRoomHookEvidence,type SampledRoomHookF
 import {codexRoomHookFingerprint,codexRoomHookFrame} from '../../shared/codex-room-hook-frame.js';
 import {codexRoomHookPointer} from './pending-projection.js';
 import type {AgyTranscriptRoot} from '../../hosts/agy/contracts.js';
+import {agyPickupStep} from '../../hosts/agy/pickup-receipt.js';
 import {createTranscriptCursor,isAgyTranscriptCursorUnchanged,scanAgyTranscriptBatchesAsync,type AgyTranscriptBatchKind,type AgyTranscriptCursor} from '../../hosts/agy/hook-bundle.js';
 import {AGY_PROMPT_BATCH_CUTOFF_KEY} from '../../storage/settings.js';
 import {currentMemberEndpoint} from './member-facts.js';
@@ -47,12 +48,14 @@ export interface BatchReceipt {
   claudePickup?:true;
   hook?:CodexHookBatch;
   agyKind?:AgyTranscriptBatchKind;
+  agyStep?:number;
 }
 type CodexHookBoundary={turnId:string;toolUseId:string;carrier:'mcp'|'command'};
 interface CodexHookBatch extends CodexHookBoundary {fingerprint:string;observed?:true}
 interface CodexHookBoundaries {sessionId:string;turnId:string;tools:string[]}
 export interface RoomBatchTarget {
   membershipId:string;sessionId:string;epoch:string;transport:BatchReceipt['transport'];bindingEpoch?:string;agyKind?:AgyTranscriptBatchKind;
+  agyStep?:number;
   claudePickup?:true;
 }
 type NativeRoomReceipt=Pick<CodexContextReceipt,'messageId'|'roomReceipt'>&Partial<Pick<CodexContextReceipt,'turnId'|'itemId'>>;
@@ -84,6 +87,7 @@ export interface RoomRuntimePorts {
   agyActivePromptIds?(peerId:string):ReadonlySet<string>|undefined;
   agyTranscript?(peer:Peer,membershipId:string):{file:string;root?:AgyTranscriptRoot;activePromptIds?:ReadonlySet<string>}|undefined;
   agyDeliveryObserved?(roomId:string,message:RoomMessage,delivery:RoomDelivery):void;
+  agyAcpPickup?(peer:Peer,token:RoomReceiptToken,step:number,claims:readonly Attempt[],notices:readonly string[]):void;
 
   wakeCodex(peer:Peer,endpoint:Endpoint,guard:(anchor:string)=>boolean,anchors:readonly string[]):Promise<boolean>;
   ownChildrenPending?(peer:Peer):boolean;
@@ -134,6 +138,7 @@ export function saveRoomBatch(store:Store,target:RoomBatchTarget,token:RoomRecei
   if(previousId&&previousId!==token.id)store.deleteSetting(receiptIndexKey(previousId));
   saved[target.membershipId]={id:token.id,epoch:target.epoch,sessionId:target.sessionId,transport:target.transport,claims:[...claims],
     ...(target.bindingEpoch?{bindingEpoch:target.bindingEpoch}:{}),...(target.claudePickup?{claudePickup:true}:{}),
+    ...(target.agyStep!==undefined?{agyStep:target.agyStep}:{}),
     ...(target.agyKind&&target.agyKind!=='midturn'?{agyKind:target.agyKind}:{}),...(notices.length?{notices:[...notices]}:{}),...(hook?{hook}:{})};
   store.setSetting(key,saved);
   if(target.transport==='claude')store.setSetting(receiptIndexKey(token.id),{anchor:token.anchor,membershipId:target.membershipId} satisfies RoomReceiptIndex);
@@ -279,6 +284,7 @@ export class RoomRuntime {
   }
 
   drain(paused:boolean):void{this.draining=paused;}
+  get deliveryPaused():boolean{return this.draining||this.stopped;}
   private work(peerId:string){return this.draining?[]:this.store.rooms.pendingGroupActivity(peerId);}
   private wakeWork(work:ReturnType<RoomRuntime['work']>){return roomWakeWork(this.store,work,this.ports.passiveWakePolicy?.());}
   private notices(peer:Peer,endpoint:Endpoint){
@@ -324,7 +330,8 @@ export class RoomRuntime {
   private route(peer:Peer,pickup?:true,admit=true):Route|undefined{
     const current=this.store.getPeer(peer.id),member=this.store.cooperationFor(peer.id),endpoint=admit?this.store.endpoint(peer.id):this.receiptEndpoint(peer.id);
     if(!current||!endpoint||member?.kind!=='room'||!member.membershipId||!current.sessionId||current.sessionId!==peer.sessionId||
-      current.owner!==peer.owner||current.host==='agy')return;
+      current.owner!==peer.owner||current.host==='agy'&&(!pickup||this.draining||
+        endpoint.mode!=='agy-foreground'&&endpoint.mode!=='agy-acp'))return;
     const route={roomId:member.id,membershipId:member.membershipId,peer:current,endpoint,pickup};
     if(this.current(route,admit))return route;
   }
@@ -390,13 +397,15 @@ export class RoomRuntime {
   }
 
   blockedTerminalWakes(peer:Peer){
-    if(peer.host!=='claude'||peer.state!=='ready'||!memberEnabled(this.store,peer))return[];
+    if(peer.state!=='ready'||!memberEnabled(this.store,peer))return[];
+    const foreground=peer.host==='agy'?currentMemberEndpoint(this.store,peer):undefined;
+    if(peer.host!=='claude'&&!(foreground?.mode==='agy-foreground'&&foreground.nativeSession?.interactive))return[];
     const room=this.store.cooperationFor(peer.id);
     if(room?.kind!=='room'||room.paused||!room.membershipId)return[];
     const terminal=currentTerminalNotices(this.store,peer,room.id,room.membershipId);
     if(!terminal.size)return[];
     const retry=this.store.setting<{nextAt:number}>('roomDeliveryStatus:'+peer.id);
-    const reason=claudeNoticeAdmission(this.store,peer).blocked??(retry&&retry.nextAt>Date.now()?'connection':undefined);
+    const reason=foreground?'agy_foreground' as const:claudeNoticeAdmission(this.store,peer).blocked??(retry&&retry.nextAt>Date.now()?'connection':undefined);
     if(!reason)return[];
     return [...terminal.values()].map(({subject,failed})=>({subjectId:subject.id,recipientId:peer.id,failed,reason}));
   }
@@ -864,18 +873,19 @@ export class RoomRuntime {
       return !!fresh&&fresh.host==='agy'&&fresh.sessionId===sessionId&&memberEnabled(this.store,fresh)&&
         coop?.kind==='room'&&coop.id===roomId&&coop.membershipId===membershipId;
     };
-    if(this.store.rooms.unsettledSince(membershipId)===undefined){
+    const notices=this.ports.pendingNoticeReceipts?.(roomId,peer.id);
+    if(!notices?.size&&this.store.rooms.unsettledSince(membershipId)===undefined){
       this.store.faults.recovered('room_receipts:'+peer.id);
       return true;
     }
     const unsettled=this.store.rooms.unsettledDeliveries(membershipId);
-    if(!unsettled.length){
+    if(!unsettled.length&&!notices?.size){
       this.store.faults.recovered('room_receipts:'+peer.id);
       return stillCurrent();
     }
     const cutoff=this.store.setting<number>(AGY_PROMPT_BATCH_CUTOFF_KEY);
     const stateKeyFor=(copies:readonly RoomDelivery[],inFlight?:ReadonlySet<string>)=>
-      String(cutoff??'')+'#'+copies.map(copy=>`${copy.messageId}:${copy.state}:${copy.attempts}:${copy.epoch??''}:${copy.error??''}:${inFlight?.has(copy.messageId)?'1':'0'}`).join('|');
+      String(cutoff??'')+'#'+[...notices??[]].join('|')+'#'+copies.map(copy=>`${copy.messageId}:${copy.state}:${copy.attempts}:${copy.epoch??''}:${copy.error??''}:${inFlight?.has(copy.messageId)?'1':'0'}`).join('|');
     const quickActiveIds=this.ports.agyActivePromptIds?.(currentPeer.id);
     const prior=this.agyCursors.get(peer.id);
     const cached=prior?.membershipId===membershipId&&prior.sessionId===sessionId?prior:undefined;
@@ -895,7 +905,7 @@ export class RoomRuntime {
     const stateKey=stateKeyFor(unsettled,activePromptIds);
 
     const reconcilable=unsettled.filter(copy=>!(copy.state==='sending'&&activePromptIds?.has(copy.messageId)));
-    if(!reconcilable.length){
+    if(!reconcilable.length&&!notices?.size){
       this.store.faults.recovered('room_receipts:'+peer.id);
       return stillCurrent();
     }
@@ -908,14 +918,15 @@ export class RoomRuntime {
     for(const entry of allBatches){
       for(const {id} of entry.batch.claims)coveredByAnyBatch.add(id);
       if(entry.batch.sessionId!==sessionId)continue;
-      const matchesUnsettled=entry.batch.claims.some(({id,claim})=>{
+      const pendingNotice=entry.batch.agyKind==='pickup'&&entry.batch.notices?.some(id=>notices?.has(id));
+      const matchesUnsettled=pendingNotice||entry.batch.claims.some(({id,claim})=>{
         const copy=unsettledById.get(id);
         return !!copy&&copy.attempts===claim.attempts&&copy.epoch===claim.epoch;
       });
       if(!matchesUnsettled)continue;
 
       retainBatchIds.add(entry.batch.id);
-      const matchesReconcilable=entry.batch.claims.some(({id,claim})=>{
+      const matchesReconcilable=pendingNotice||entry.batch.claims.some(({id,claim})=>{
         const copy=reconcilableById.get(id);
         return !!copy&&copy.attempts===claim.attempts&&copy.epoch===claim.epoch;
       });
@@ -942,6 +953,8 @@ export class RoomRuntime {
     slot.noCandidates=false;
     const {cursor}=slot;
     cursor.retainBatchIds=retainBatchIds;
+    cursor.pickupSteps=new Map(candidateBatches.flatMap(({batch})=>batch.agyKind==='pickup'&&batch.agyStep!==undefined?
+      [[batch.id,{step:batch.agyStep,messages:batch.claims.map(item=>item.id),notices:batch.notices}] as const]:[]));
     if(legacyCandidates.length){
       const byFull=new Set(legacyCandidates.map(item=>item.message.id));
       cursor.legacyFilter={
@@ -965,7 +978,8 @@ export class RoomRuntime {
     for(const {anchor,batch} of candidateBatches){
       const hit=cursor.batches.get(batch.id);
       const expectedKind=batch.agyKind??'midturn';
-      if(!hit||(hit.kind??'midturn')!==expectedKind)continue;
+      if(!hit||(hit.kind??'midturn')!==expectedKind||batch.agyStep!==undefined&&
+        (expectedKind==='pickup'?hit.stepIndex!==batch.agyStep:hit.stepIndex<batch.agyStep))continue;
       if(expectedKind==='prompt'&&freshActivePromptIds?.size&&batch.claims.some(({id})=>{
         if(!freshActivePromptIds.has(id))return false;
         return this.store.rooms.delivery({messageId:id,membershipId})?.state==='sending';
@@ -1115,7 +1129,9 @@ export class RoomRuntime {
     if(member?.kind!=='room')throw new BridgeError('unpaired','当前窗口未加入可读取的房间。');
     if(actor.via||actor.sessionId!==peer.sessionId||actor.binding?.epoch!==this.store.bindings.current(peer.id)?.epoch)
       throw new BridgeError('stale_context','当前房间取件须使用同一根会话的原生窗口。');
-    if(peer.host==='agy'){
+    const step=peer.host==='agy'?agyPickupStep(actor.callId):undefined;
+    if(peer.host==='agy'&&step===undefined){
+      if(actor.binding)return{messages:[],status:'held',room_id:member.id};
 
       const queued=this.store.rooms.pendingGroupActivity(peer.id,{includePaused:true});
       const preview=queued.slice(0,20).map(({message})=>{
@@ -1135,7 +1151,16 @@ export class RoomRuntime {
       const offered=this.ports.notices?.(peer,route.endpoint).filter(notice=>!notice.readyOnly).slice(0,1)??[];
       const notices=this.prepareNotices(route,offered.map(notice=>notice.id),false),anchor=copies[0]?.message.id??notices[0]?.id;
       const token=anchor?{id:randomUUID(),anchor}:undefined,packet=this.packet(route.roomId,copies,token,notices);
-      if(token)this.claimBatch(route,copies,token,peer.host==='claude'?'claude':'codex',notices.map(notice=>notice.id));
+      if(token&&step!==undefined){
+        const claims=claimRoomBatch(this.store,{membershipId:route.membershipId,sessionId:actor.sessionId,epoch:route.endpoint.epoch,
+          bindingEpoch:route.endpoint.bindingEpoch,transport:'agy',agyKind:'pickup',agyStep:step},
+          copies.map(copy=>copy.delivery),token,notices.map(notice=>notice.id),()=>this.current(route));
+        if(route.endpoint.mode==='agy-acp'&&claims.length){
+          if(!this.ports.agyAcpPickup)throw closeClaim();
+          this.ports.agyAcpPickup(peer,token,step,claims,notices.map(notice=>notice.id));
+        }else this.settle(route,claims,'unknown','AGY 工具输出等待会话记录核验。');
+        this.settleNotices(route,notices,'unknown');
+      }else if(token)this.claimBatch(route,copies,token,peer.host==='claude'?'claude':'codex',notices.map(notice=>notice.id));
       this.store.setSetting(key,packet);
       return packet;
     });
@@ -1181,7 +1206,9 @@ export class RoomRuntime {
       }
     }
     return this.store.transaction(()=>{
-      const originalIds:string[]|undefined=(!context.durable||context.currentTask)&&peer.host==='codex'&&receipt.turnId&&state==='contextObserved'?[]:undefined;
+      const recordTasks=peer.host==='codex'&&(!context.durable||context.currentTask)||
+        peer.host==='agy'&&!!batch.bindingEpoch&&batch.bindingEpoch===this.store.bindings.current(peer.id)?.epoch;
+      const originalIds:string[]|undefined=recordTasks&&receipt.turnId&&state==='contextObserved'?[]:undefined;
       const proved=observeBatchClaims(this.store,membership.membershipId!,claims,state,receiptEvidence[state],originalIds);
 
       const fresh=state==='contextObserved'?notices.filter(id=>!batch.observedNotices?.includes(id)):[];

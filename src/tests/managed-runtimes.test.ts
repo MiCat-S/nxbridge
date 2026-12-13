@@ -247,6 +247,15 @@ test('同步投影只枚举一次，运行时写入即失效，异步续段重�
   });
   unlinkSync(legacy);
   withRuntimeObservation(home,()=>{
+    const before=scans();
+    const records=managedRuntimes(home);
+    records[0]!.value.authenticatedLoopback=false;
+    assert.equal(localCodexEndpoint(home,endpoint),true);
+    assert.equal(scans(),before+1);
+    managedRuntimes(home);
+    assert.equal(scans(),before+2,'完整枚举仍须重读');
+  });
+  withRuntimeObservation(home,()=>{
     assert.equal(localCodexEndpoint(home,endpoint),true);
     atomicJson(file,{...a,state:'failed'});
     assert.throws(()=>managedRuntimeToken(home,endpoint),{code:'runtime_endpoint_unverified'});

@@ -10,6 +10,7 @@ import {HOST_METADATA} from '../shared/host-metadata.js';
 import type { BridgeConfig, Peer } from '../types.js';
 import { claudeBypassPrerequisite,deterministicLaunchFailure, launchReadFailureNeedsRecheck,localClaudePrerequisite } from './launch-failure.js';
 import {claudeBypassRootUnsupported,claudeLaunchPrerequisite,claudeProjectTrust,linuxRoot} from './claude/claude-autonomy.js';
+import {claudeRootDiagnostic} from '../shared/claude-launch-text.js';
 import {CLAUDE_RESUME_FLAG_HOLD} from './claude/claude-resume.js';
 export { deterministicLaunchFailure, launchReadFailureNeedsRecheck } from './launch-failure.js';
 
@@ -31,12 +32,12 @@ const claudePrerequisites=(home:string,cwd:string)=>{
 
 export function launchInputFingerprint(home:string,config:BridgeConfig,peer:Pick<Peer,'host'|'sessionId'|'cwd'>,configHome:string,proof:LaunchProfileAffinity={},code?:string):string{
   if(claudeBypassPrerequisite(code)){
-    if(claudeBypassRootUnsupported())return 'claude_bypass_root_unsupported';
-    if(code==='claude_bypass_root_unsupported'&&!linuxRoot())return '';
+    if(claudeBypassRootUnsupported())return claudeRootDiagnostic(code)?code!:'claude_bypass_root_env';
+    if(claudeRootDiagnostic(code)&&!linuxRoot())return '';
 
     try{
       const launch=selectHostLaunch('claude',config,{home,cwd:peer.cwd,...(peer.sessionId?{...proof,sessionId:peer.sessionId,configHome}:{})});
-      if(code==='claude_bypass_root_unsupported')return claudeBypassRootUnsupported(launch.env)?code:'';
+      if(claudeRootDiagnostic(code))return claudeBypassRootUnsupported(launch.env)?code!:'';
       if(!sameDirectory(launch.configHome,configHome))return 'home_changed';
       return claudeLaunchPrerequisite(configHome,peer.cwd,launch.env).code??'';
     }catch{return 'selection_changed';}

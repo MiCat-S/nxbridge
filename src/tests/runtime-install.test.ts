@@ -69,6 +69,7 @@ test('私有运行时不依赖源目录、npm 或 node_modules；校验漂移后
   const directory=temporary(t),home=path.join(directory,'中文 私有目录'),source=revision(directory,'source'),candidate=await stageRuntime(home,source);
   if(process.platform==='win32'){
     const helper=windowsHelperStatus(home);assert.equal(helper.prepared,true,'候选运行时切换前必须准备自身修订的原生助手');
+    assert.equal(readJson<{identityRevision:string}>(path.join(candidate.directory,'.nxbridge-runtime.json')).identityRevision,helper.revision);
     unlinkSync(helper.binary);assert.equal((await stageRuntime(home,source)).reused,true);assert.equal(windowsHelperStatus(home).prepared,true,'重用运行时也要恢复丢失的助手');
   }
   const bin=path.join(directory,'bin');mkdirSync(bin);installShim(planShim(home,{directories:[bin],pathValue:bin,entry:candidate.entry,runtime:pointerDetails(home,candidate)}));

@@ -42,6 +42,15 @@ function owned(t:Parameters<typeof fixture>[0]){
   return{...f,calls};
 }
 
+test('状态只汇总现存成员的档位提示，清除后下一次查询立即生效',t=>{
+  const f=owned(t),saved={requested:{},status:'pending',source:'defaults',at:1,warnings:['档位暂不可用']};
+  f.store.setSetting('partnerProfile:deleted',saved);
+  f.store.setSetting('partnerProfile:'+f.x.id,saved);
+  assert.deepEqual(f.broker.profiles.warnings(),[f.x.id+'：档位暂不可用']);
+  f.store.setSetting('partnerProfile:'+f.x.id,null);
+  assert.deepEqual(f.broker.profiles.warnings(),[]);
+});
+
 test('Gemini 未核实设置持久显示未知并停止重复设置，完整正向观测才能确认生效',t=>{
   const f=owned(t),peer=f.store.updatePeer(f.store.placeholder('agy',f.c.cwd).id,
     {sessionId:'known-agy-session',state:'ready',model:'gemini-a',effort:'low'}),profiles=f.broker.profiles;

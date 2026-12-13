@@ -153,7 +153,7 @@ test('三成员房间通过正常消息泵等待忙碌、子代理、定时任�
   await f.pump();
   assert.equal(f.stops.length,1);assert.equal(f.starts.length,1);
   assert.equal(f.starts[0]?.peer.sessionId,peer.sessionId);
-  assert.deepEqual(f.starts[0]?.affinity,{configHome:broker.home,executable:'原 Claude',profileId:'原启动配置',modelProfile:f.profile});
+  assert.deepEqual(f.starts[0]?.affinity,{configHome:broker.home,executable:'原 Claude',profileId:'原启动配置',modelProfile:f.profile,ownedAutonomous:false});
   assert.equal(store.cooperationFor(peer.id)?.id,group.id);
   assert.equal(f.state()?.state,'verifying','同会话重新登记以后，只有当前 Mod 到达才能算更新完成');
   const room=await broker.dispatch('room.status',{actor:f.actor(f.x,'查看进度')}) as {lines:string[]};
@@ -1124,7 +1124,7 @@ for(const scenario of ['当前资格','成员资格变化','启动结果待核�
       assert.ok(detached);
       assert.doesNotMatch(JSON.stringify(detached),/自动再试|自动继续|automatically|nxbridge config|room leave|unpair/);
     }
-    const otherMember=store.register(registration('agy','另一房间成员'));
+    const otherMember=store.register(registration('codex','另一房间成员'));
     const otherRoom=await call<{id:string}>('room.create',{peer_ids:[peer.id,otherMember.id],terminal_origin:terminal});
     currentExit=`nxbridge room leave --room ${otherRoom.id} --member ${peer.id}`;
   };

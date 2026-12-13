@@ -91,7 +91,7 @@ export interface Endpoint {
   codexPermissionObservation?:FieldObservation<CodexPermissionEvidence>;
   peerId: string;
   epoch: string;
-  mode: 'app-server' | 'embedded' | 'claude-inbox' | 'agy-acp';
+  mode: 'app-server' | 'embedded' | 'claude-inbox' | 'agy-acp' | 'agy-foreground';
   address: string;
   pid: number | null;
   procStart: string | null;

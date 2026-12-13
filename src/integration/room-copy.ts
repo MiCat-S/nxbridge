@@ -11,7 +11,7 @@ import type {MemberRulesGap} from '../shared/member-rule-capability.js';
 import type {RoomMemberView} from '../shared/room-model.js';
 import {providerCause} from '../shared/provider-cause.js';
 import {AI_GUIDANCE_TEXT_TABLE} from './ai-guidance-text.js';
-import {CLAUDE_LAUNCH_DIAGNOSTICS} from '../shared/claude-launch-text.js';
+import {CLAUDE_LAUNCH_DIAGNOSTICS,claudeRootDiagnostic} from '../shared/claude-launch-text.js';
 import {LAUNCH_VERSION_PROBE_TEXT} from '../hosts/launch-failure.js';
 import {exitWaitingStep,type RecoveryExit} from '../shared/recovery-exit.js';
 import {QUIET_MS,visibleStatusProblems,type StatusVisibility} from '../shared/status-visibility.js';
@@ -205,6 +205,9 @@ export interface AgyReason {en:string;zh:string}
 export const AGY_REASONS:Record<string,AgyReason>={
 
   agy_unavailable:{en:'agy not found or failed to start; user checks install / hosts.agy.binary',zh:'找不到 agy 程序或没能启动：请确认已安装，或在 nxbridge 配置里填写 hosts.agy.binary'},
+  agy_plugin_disabled:{en:'nxbridge plugin disabled in Gemini. To reconnect, the user can run agy plugin enable nxbridge',zh:'nxbridge 插件已停用，如需恢复连接，请在终端运行 agy plugin enable nxbridge'},
+  agy_plugin_unverified:{en:'plugin state unverified, rechecked on the next launch attempt',zh:'无法确认 nxbridge 插件状态，下次尝试启动时会重新检查'},
+  agy_plugin_missing:{en:'nxbridge will try to install the missing Gemini plugin on the next update. To install now, run nxbridge setup',zh:'缺少 nxbridge 插件，下次更新 nxbridge 时会尝试自动安装，如需立即安装，可在终端运行 nxbridge setup'},
   agy_login_required:{en:'authentication temporarily unavailable',zh:'认证暂时不可用'},
 
   agy_quota:{en:'out of quota',zh:'的额度暂时用完了'},
@@ -604,7 +607,7 @@ interface MemberView {partner_profile?:{tier_notice?:{message:string}};member_id
 interface MemberRecoveryView {state?:string;precondition?:string;error?:string;user_step?:string;next_at?:number;since?:number;recycle?:{status_text?:string}}
 interface MemberHostingView {phase?:string;reason?:string;user_step?:string;since?:number;held_unsent?:number;delivery_hold?:{code?:string;status?:string;since?:number}}
 export interface OpenCandidateMember {
-  id?:string;member_id?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;
+  id?:string;member_id?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;sessionId?:string|null;
   in_foreground?:boolean;user_window?:string;backgroundMode?:string;takeoverCommand?:string;
   worker?:{phase?:string};launchFailure?:{code?:string;at?:number};launch_failure?:MemberView['launch_failure'];recovery?:{state?:string};
 }
@@ -639,7 +642,7 @@ export function memberIsForeground(member:OpenCandidateMember):boolean{
 
 export function roomMemberWindow(member:OpenCandidateMember):'fg'|'bg'|undefined{
   if(memberIsForeground(member))return 'fg';
-  if(member.user_window==='background'||member.host==='agy')return 'bg';
+  if(member.user_window==='background'||member.host==='agy'&&member.owner==='nxbridge')return 'bg';
 }
 
 export function memberOpenCommand(member:OpenCandidateMember,options:{paused?:boolean;allowUnretryableLaunch?:boolean}={}):string|undefined{
@@ -649,8 +652,9 @@ export function memberOpenCommand(member:OpenCandidateMember,options:{paused?:bo
   const failCode=member.launchFailure?.code??member.launch_failure?.code;
   if(failCode&&!(options.allowUnretryableLaunch&&UNRETRYABLE_LAUNCH_OPEN.has(failCode)))return undefined;
   if(member.owner!=='nxbridge')return undefined;
-  if(member.host!=='codex'&&member.host!=='claude')return undefined;
-  return member.takeoverCommand??`nxbridge open ${member.host} --member ${id}${member.host==='claude'&&member.state==='busy'?' --interrupt':''}`;
+  if(member.host==='agy'&&!member.sessionId&&!member.takeoverCommand)return undefined;
+  if(member.host!=='codex'&&member.host!=='claude'&&member.host!=='agy')return undefined;
+  return member.takeoverCommand??`nxbridge open ${member.host} --member ${id}${member.host!=='codex'&&(member.state==='busy'||member.host==='agy'&&member.state==='needsHuman')?' --interrupt':''}`;
 }
 
 const AUTO_WAIT_PRECONDITIONS=new Set(['owned_subscription_waiting_idle','owned_subscription_waiting','takeover_unverified','restart_profile_pending_tail','history_read_unverified','claude_session_unverified','session_busy','runtime_workload_active']);
@@ -686,7 +690,7 @@ export function memberRecoveryHostingLines(member:{host?:string;owner?:string;re
   }else if(r?.state==='blocked'){
     if(r.recycle?.status_text){
       const text=stripStatusSelfPointer(r.recycle.status_text);if(text)lines.push(text);
-    }else if(r.precondition==='claude_bypass_root_unsupported'){
+    }else if(claudeRootDiagnostic(r.precondition)){
       lines.push(launchFailureText(r.precondition)!.zh);
     }else if(recoveryAutoWait(r.precondition,r)){
       lines.push(stripStatusSelfPointer(r.user_step)??`后台 ${hostName(member.host)} 正在等待自动恢复${r.error?`（${inner(r.error)}）`:''}，消息已保留。`);
@@ -734,6 +738,8 @@ const fallbackText=(member:MemberView)=>{
 
 
 const LAUNCH_FAILURE_TEXT:Record<string,{en:string;zh:string}>={
+  claude_bypass_root_env:{zh:CLAUDE_LAUNCH_DIAGNOSTICS.rootEnvironment.zh+'原消息已保留。',
+    en:CLAUDE_LAUNCH_DIAGNOSTICS.rootEnvironment.en+' Messages are saved. Do not resend.'},
   claude_bypass_root_unsupported:{zh:CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported.zh+'原消息已保留。',
     en:CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported.en+' Messages are saved. Do not resend.'},
   launch_owner_unverified:{zh:'启动失败：无法通过启动父链核实原生进程的归属。请检查自定义启动命令是否只启动一个宿主。',en:'Launch failed. The process owner could not be verified. Check that the custom command starts a single host.'},
@@ -760,7 +766,7 @@ const LAUNCH_FAILURE_TEXT:Record<string,{en:string;zh:string}>={
 
 export function pairLaunchFailureText(code:string,command:string,detail?:string){
   const known=Object.hasOwn(LAUNCH_FAILURE_TEXT,code)?LAUNCH_FAILURE_TEXT[code]:undefined;
-  if(code==='claude_bypass_root_unsupported')return known!;
+  if(claudeRootDiagnostic(code))return known!;
   const reason=detail?.trim().replace(/^启动失败[：:]\s*/,'').replace(/[。.]+$/,'');
   const zh=known?.zh??(reason?'启动失败：'+reason+'。':'启动失败，未能取得具体原因。');
   const en=known?.en??`Launch failed (${code}).`;
@@ -920,7 +926,7 @@ export function statusProblemLines(problems:readonly StatusProblem[],members:rea
   });
 }
 interface GlobalRoomPeer {
-  id:string;cwd?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;
+  id:string;cwd?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;sessionId?:string|null;
   partner_profile?:MemberView['partner_profile'];
   in_foreground?:boolean;user_window?:string;worker?:{phase?:string};launchFailure?:{code?:string};
   takeoverCommand?:string;recovery?:MemberRecoveryView;hosting?:MemberHostingView;
@@ -936,7 +942,7 @@ export function formatGlobalRoomRows(rooms:readonly any[]|undefined,peers:readon
     const enrollment=!problems?formationStatusProblem(undefined,room?.agy_enrollment,now):undefined;
     const merged=members.map(member=>{
       const peer=peers.find(item=>item.id===member.member_id);
-      return{member,peer,combined:{...member,partner_profile:member.partner_profile??peer?.partner_profile,owner:member.owner??peer?.owner,state:peer?.state??member.state,
+      return{member,peer,combined:{...member,sessionId:peer?.sessionId,partner_profile:member.partner_profile??peer?.partner_profile,owner:member.owner??peer?.owner,state:peer?.state??member.state,
         enabled:member.enabled!==false&&peer?.enabled!==false,host_enabled:member.host_enabled??peer?.host_enabled,
         in_foreground:member.in_foreground??peer?.in_foreground,user_window:member.user_window??peer?.user_window,
         worker:member.worker??peer?.worker,launchFailure:member.launchFailure??peer?.launchFailure,
@@ -1024,7 +1030,7 @@ export const HOOK_DENY_REASONS={
 export const AGY_TOOL_DESCRIPTIONS={
   send_message:'msg room member(s); returns once saved, doesnt wait read/reply; replies come via room delivery',
   status:'room members + their state; doesnt wake anyone',
-  receive_messages:'read-only view of msgs waiting for you (count + sender/topic preview); they arrive automatically w/ your next work prompt; no polling',
+  receive_messages:'call when a pickup notice tells you; if it returns only a preview, the full msgs come with your next work prompt; no polling',
   read_messages:'re-read room msgs by id (marks incoming msgs delivered, skips future pushes, keeps reply duties; msgs you could see): after compaction, before acting; ask a member to resend only if still missing. image_refs: also return those images',
   ask:"Use audience=peer (default) for engineering. Use audience=user for a decision only the user can make. The question goes to the member the user talks to and returns status immediately. Keep working. The answer arrives as a message. Don't poll.",
   answer_question:"answer pending room q: request_id, answers for every question id. optional rationale. user must decide -> action=needs_user, omit answers (nxbridge takes it to the user's window). no counter-ask",

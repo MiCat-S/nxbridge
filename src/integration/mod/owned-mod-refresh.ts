@@ -5,7 +5,7 @@ import {approvalDuration,claudeObservedPermission,claudePermissionClass} from '.
 import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagCopy} from '../../hosts/claude/claude-resume.js';
 import {CLAUDE_OLD_MOD_STEP} from './mod-reload.js';
 import type {LaunchPark} from '../../hosts/launch-park.js';
-import {CLAUDE_LAUNCH_DIAGNOSTICS} from '../../shared/claude-launch-text.js';
+import {claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
 
 type SourceGeneration=Pick<Endpoint,'epoch'|'bindingEpoch'|'generationFormat'>&{pid:number;procStart:string};
 export type ModStopActuator=
@@ -226,7 +226,7 @@ export function modRefreshStatusView(value:OwnedModRefresh,memberName?:string,la
   const progress={state:phase,target_revision:targetRevision,...(value.startedAt!==undefined?{since:value.startedAt}:{})};
   if(phase==='ready')return progress;
   if(phase==='waiting'&&code&&code===value.launchPark?.code){
-    const step=code==='claude_bypass_root_unsupported'?CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported:
+    const step=claudeRootDiagnostic(code)??
       {zh:'请检查 Claude 的无人审批设置和原生授权。',en:'Check native consent and settings for unattended Claude.'};
     return{...progress,hold_code:code,user_step:step.zh,status_text:{
       zh:'后台 Claude 继续用旧版插件工作，更新暂停。'+step.zh,

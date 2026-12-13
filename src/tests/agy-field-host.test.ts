@@ -11,6 +11,7 @@ import {createTranscriptCursor,initTranscriptCursorAtEnd,pinAgyTranscriptRoot,sc
 import {sessionProfileOptions} from '../hosts/agy/protocol.js';
 import type {Peer} from '../types.js';
 import {temporaryDirectory} from './support/temporary.js';
+import {processIdentity} from '../process/process.js';
 
 const fakeAcp=String.raw`
 import {createInterface} from 'node:readline';
@@ -68,6 +69,28 @@ function fixture(t:TestContext,events:AgyRuntimeEvents={}){
   const requests=()=>readFileSync(log,'utf8').trim().split('\n').map(line=>JSON.parse(line) as {method:string;params:Record<string,unknown>});
   return{temp,home,script,log,adapter,input,requests};
 }
+
+test('Gemini 原会话跨本地 ACP 和前台交接，存活窗口不允许另起后台',async t=>{
+  const f=fixture(t),{adapter,input}=f,records=new AgyRuntimeRecords(f.home);
+  const opened=await adapter.openOwned(input),{route}=opened;
+  adapter.activateOwned(route);
+  assert.equal(await adapter.previousProcessState(input.scope),'alive');
+  await adapter.closeOwned(route,{handoff:true});
+  const closed=records.get(input.scope)!;
+  assert.equal(closed.phase,'held');
+  assert.equal(await adapter.previousProcessState(input.scope),'dead');
+  const native=await processIdentity(process.pid);
+  records.set({...closed,ownerMode:'foreground',generation:'tui',phase:'active',
+    process:{pid:native.pid,startedAt:native.startedAt,generationFormat:native.generationFormat}});
+  const resume={...input,intent:'resume' as const,expectedSessionId:route.sessionId};
+  await assert.rejects(adapter.openOwned(resume),{code:'agy_previous_unresolved'});
+  records.set({...records.get(input.scope)!,process:closed.process});
+  const resumed=await adapter.openOwned(resume);
+  assert.equal(resumed.route.sessionId,route.sessionId);
+  assert.equal(records.get(input.scope)?.ownerMode,'acp');
+  assert.deepEqual(f.requests().map(value=>value.method),['initialize','session/new','session/close','initialize','session/resume']);
+  await adapter.closeOwned(resumed.route);
+});
 
 test('AGY 错误按结构化状态分类，普通 404 不冒充模型不存在',()=>{
   const cases:[unknown,string][]=[

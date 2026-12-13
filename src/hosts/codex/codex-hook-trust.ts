@@ -10,6 +10,45 @@ import { trustRequiredAdvice } from './codex-hook-text.js';
 export type HookTrust='trusted'|'required'|'unknown';
 export type HookTrustIssue='hooks_trust_required'|'hooks_restart_required';
 export const hookApprovalRequired=(error:string)=>/plugin contents changed;\s*hook approval required/i.test(error);
+export const hookTimedOut=(error:string)=>/\bhook timed out\b|\bhook[^;\n]*\btimeout\b/i.test(error);
+export type NativeHookCause='approval_required'|'guard_timeout'|'host_timeout'|'execution_failed'|'unknown';
+
+
+export function nativeHookFailure(entries:unknown,guarded?:string):{cause:NativeHookCause;detail:string}{
+  if(guarded)return{cause:'guard_timeout',detail:guarded};
+  let timeout:string|undefined,execution=false;
+  if(Array.isArray(entries))for(const entry of entries){
+    if(entry?.kind!=='error'||typeof entry.text!=='string')continue;
+    const error=entry.text;
+    if(hookApprovalRequired(error))return{cause:'approval_required',detail:'plugin contents changed; hook approval required'};
+    if(hookTimedOut(error)){
+      const limit=/timed out after\s+(\d+(?:\.\d+)?)s\b/i.exec(error);
+      timeout=limit&&Number.isFinite(Number(limit[1]))?'hook timed out after '+Number(limit[1])+'s':'hook timed out';
+    }
+    if(/\b(?:failed to (?:run|execute|spawn|start)|exit(?:ed)? (?:with )?(?:code|status)|command (?:failed|not found)|ENOENT|EACCES)\b/i.test(error))execution=true;
+  }
+  if(timeout)return{cause:'host_timeout',detail:timeout};
+  return execution?{cause:'execution_failed',detail:'native hook execution failed'}:{cause:'unknown',detail:'native hook failure, cause unknown'};
+}
+
+
+export function nativeHookErrorShape(entries:unknown){
+  const words=new Set<string>();
+  let sampledErrors=0,errno:string|undefined,exitStatus:number|undefined;
+  if(Array.isArray(entries))for(const entry of entries.slice(0,16)){
+    if(entry?.kind!=='error'||typeof entry.text!=='string')continue;
+    sampledErrors++;
+
+    const sample:string=entry.text.length>1024?entry.text.slice(0,1024)+'_':entry.text;
+    errno??=/\b(?:ENOENT|EACCES|EPERM|ENOEXEC|E2BIG|EAGAIN|EMFILE|ENFILE|ENOMEM|ENOSPC|EPIPE|EIO|EBUSY|ENOTDIR|ECONNRESET|ECONNREFUSED|ETIMEDOUT)\b/.exec(sample)?.[0];
+    if(exitStatus===undefined){
+      const match=/\bexit(?:ed)? (?:with )?(?:code|status)(?:\s*[:=]\s*|\s+)(\d{1,3})(?=$|[\s,;)])/i.exec(sample);
+      if(match&&Number(match[1])<=255)exitStatus=Number(match[1]);
+    }
+    for(const word of sample.match(/\b(?:spawn|signal|killed|permission|denied|pipe|closed|stdin|stdout|stderr|json|parse|decode|schema|invalid|unexpected|missing|unsupported)\b/gi)??[])words.add(word.toLowerCase());
+  }
+  return {sampledErrors,keywords:[...words].sort(),...(errno?{errno}:{}),...(exitStatus!==undefined?{exitStatus}:{})};
+}
 
 export function hookTrustMessage(peer:Pick<Peer,'id'|'owner'>,issue:HookTrustIssue,human=false):string{
   if(issue==='hooks_trust_required')return human

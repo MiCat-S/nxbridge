@@ -281,6 +281,7 @@ const CACHE_BYTES=128*1024*1024;
 interface RolloutEntry {owner:{delete(key:string):void};key:string;bytes:number;continueUntil:number}
 const recent=new Set<RolloutEntry>();
 let retainedBytes=0;
+export const rolloutCacheUsage=()=>({entries:recent.size,estimatedBytes:retainedBytes,budgetBytes:CACHE_BYTES});
 
 export class RolloutCache<V> {
   private readonly entries=new Map<string,RolloutEntry&{value:V}>();

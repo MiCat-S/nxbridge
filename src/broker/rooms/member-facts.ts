@@ -3,7 +3,6 @@ import {codexTool,type Endpoint,type ModelProfile,type Peer,type PartnerToolName
 import type {RoomMemberFacts} from '../../shared/room-model.js';
 import {BridgeError} from '../../shared/errors.js';
 import {classifyModelFamily} from '../../shared/model-family.js';
-import {HOST_METADATA} from '../../shared/host-metadata.js';
 import {matchingCodexForegroundWindows} from '../../hosts/codex/codex-foreground.js';
 import {claudeForegroundWindow} from '../../hosts/claude/claude-session.js';
 import {observedCodexTakeoverWindow} from '../recovery/takeover.js';
@@ -28,11 +27,11 @@ export function memberToolName(store:Store,viewer:Peer|undefined,name:PartnerToo
 export function observedMemberFacts(store:Store,peer:Peer,agyProfile?:(peer:Peer,endpoint:Endpoint)=>ModelProfile|undefined):RoomMemberFacts{
   const endpoint=currentMemberEndpoint(store,peer);
   let model:string|null=null;
+  let user_window:RoomMemberFacts['user_window']='unknown';
+  if(peer.host==='agy'&&endpoint?.mode!=='agy-foreground'){
 
-  let user_window:RoomMemberFacts['user_window']=peer.owner==='nxbridge'&&HOST_METADATA[peer.host].backgroundOnly?'background':'unknown';
-  if(endpoint&&peer.host==='agy'){
-    const profile=agyProfile?.(peer,endpoint);
-    if(profile){model=profile.model??null;user_window='background';}
+    if(peer.owner==='nxbridge'&&!store.bindings.current(peer.id)||endpoint?.mode==='agy-acp')user_window='background';
+    if(endpoint)model=agyProfile?.(peer,endpoint)?.model??null;
   }else if(endpoint){
     if(endpoint.modelObservation?.sessionId===peer.sessionId)model=endpoint.modelObservation.model;
 

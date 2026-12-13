@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "nxbridge": {
+      "command": "node",
+      "args": [
+        "./bridge.cjs",
+        "mcp",
+        "--host",
+        "agy"
+      ]
+    }
+  }
+}

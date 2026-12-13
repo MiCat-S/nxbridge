@@ -1,3 +1,4 @@
+import {claudeRootDiagnostic} from '../shared/claude-launch-text.js';
 import {CLAUDE_RESUME_FLAG_HOLD} from './claude/claude-resume.js';
 
 
@@ -25,7 +26,7 @@ export const retryableRestartConfigFailure=(code:string|undefined)=>retryableRes
 
 export const launchReadFailureNeedsRecheck=(code:string|undefined)=>code==='invalid_config'||isHistoryUnavailable(code);
 export const deterministicEntryFailure=(code:string|undefined)=>entryFailures.has(code??'');
-export const claudeBypassPrerequisite=(code:string|undefined)=>code==='claude_bypass_root_unsupported'||code==='claude_bypass_consent_required'||code==='claude_bypass_disabled';
+export const claudeBypassPrerequisite=(code:string|undefined)=>!!claudeRootDiagnostic(code)||code==='claude_bypass_consent_required'||code==='claude_bypass_disabled';
 
 export function claudeLaunchFacts(error:unknown){
   const detail=error as {code?:string;claudeConfigHome?:string;claudePolicySource?:'policy'|'user'|'project'|'local'}|undefined;
@@ -37,7 +38,7 @@ export function claudeLaunchFacts(error:unknown){
 }
 export function localClaudePrerequisite(error:unknown){
   const detail=error as {code?:string;claudeConfigHome?:string;claudeProfileId?:string}|undefined;
-  if(detail?.code&&claudeBypassPrerequisite(detail.code)&&(detail.code==='claude_bypass_root_unsupported'||detail.claudeConfigHome))
+  if(detail?.code&&claudeBypassPrerequisite(detail.code)&&(claudeRootDiagnostic(detail.code)||detail.claudeConfigHome))
     return{code:detail.code,configHome:detail.claudeConfigHome,fingerprint:detail.code,...(detail.claudeProfileId?{proof:{profileId:detail.claudeProfileId}}:{})};
 }
 export function deterministicLaunchFailure(error:unknown):boolean{

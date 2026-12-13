@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { CodexHookTrust, hookTrustFromList, hookTrustMessage, hookTrustReader, readCodexHookTrust } from '../hosts/codex/codex-hook-trust.js';
+import { CodexHookTrust, hookTrustFromList, hookTrustMessage, hookTrustReader, nativeHookErrorShape, nativeHookFailure, readCodexHookTrust } from '../hosts/codex/codex-hook-trust.js';
 import {acquireHostControl} from '../hosts/host-control.js';
 import { configHookTrustMessage } from '../hosts/codex/codex-hook-text.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
@@ -14,6 +14,20 @@ import { sameDirectory } from '../shared/files.js';
 
 const approval='plugin contents changed; hook approval required';
 const nativeHook=(trustStatus:string)=>({pluginId:'nxbridge@nxbridge-local',enabled:true,trustStatus,currentHash:'sha256:current/sha256:script'});
+
+test('原生失败只从有限错误条目提取已知词、系统错误和退出码，额外线索不改判分类',()=>{
+  const error=(text:string)=>({kind:'error',text});
+  const entries=[{kind:'stdout',text:'spawn ENOENT exited with code 1'},null,error('invalid JSON: 用户原文 token=abc EFAKE'),error('json decode EPIPE C:\\private\\file')];
+  assert.equal(nativeHookFailure(entries).cause,'unknown');
+  assert.deepEqual(nativeHookErrorShape(entries),{sampledErrors:2,keywords:['decode','invalid','json'],errno:'EPIPE'});
+  const execution=[...entries,error('exited with status: 127')];
+  assert.equal(nativeHookFailure(execution).cause,'execution_failed');
+  assert.equal(nativeHookErrorShape(execution).exitStatus,127);
+  for(const value of ['256','123456','42secret','-1','3.14','12/private'])assert.equal(nativeHookErrorShape([error('exit code '+value)]).exitStatus,undefined);
+  const long=' '.repeat(1012)+'exit code 12345 ENOENT';
+  assert.deepEqual(nativeHookErrorShape([...Array(16).fill(error(long)),error('spawn EACCES')]),{sampledErrors:16,keywords:[]});
+  assert.deepEqual(nativeHookErrorShape(undefined),{sampledErrors:0,keywords:[]});
+});
 
 test('当前磁盘信任按原生校验区分缺失、内容变更和已信任；未知结果不推断需要重启',()=>{
   for(const trust of ['untrusted','modified'])assert.equal(hookTrustFromList([nativeHook('trusted'),nativeHook(trust)]),'required');
@@ -252,10 +266,12 @@ test('原生失败区分重新信任与旧会话重启，状态和通知包含�
   emit('failed');await settle();
   let status:any=f.broker.status({host:'codex',sessionId:'x',callId:'check'});
   assert.match(status.integrationIssues.find((issue:any)=>issue.code==='hooks_trust_required').message,/\/hooks.*nxbridge/);
+  assert.equal(f.broker.pairAnomalies.hookTimings(f.x)?.failure?.cause,'hooks_trust_required');
   trust='trusted';(f.broker as any).runtimeHealth.refreshNoticeConditions(pair);await settle();
   status=f.broker.status({host:'codex',sessionId:'x',callId:'check2'});
   const restart=status.integrationIssues.find((issue:any)=>issue.code==='hooks_refresh_pending');assert.ok(restart);assert.equal(restart.owner,'nxbridge');
   assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTrustIssue,'hooks_restart_required');
+  assert.equal(f.broker.pairAnomalies.hookTimings(f.x)?.failure?.cause,'hooks_restart_required');
   assert.ok(['blocked','bootstrap_required'].includes(restart.state));assert.match(restart.retry_command,/^nxbridge (bootstrap|open codex --member)/);
   assert.match(hookTrustMessage({...f.x,owner:'nxbridge'},'hooks_restart_required',true),new RegExp('自动按原会话重启.*空闲.*Codex 之外.*--member '+f.x.id));
   assert.match(hookTrustMessage(f.x,'hooks_trust_required',true),/\/hooks.*nxbridge/);

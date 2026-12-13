@@ -1,1 +1,1 @@
-export const WINDOWS_IDENTITY_REVISION="98fc4a1c8dccdebd";
+export const WINDOWS_IDENTITY_REVISION="0c3ea502043f12dd";

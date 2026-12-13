@@ -1,3 +1,4 @@
+import {claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
 import type {Peer} from '../../types.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 import type {PairLoss} from '../pairing/pair-loss.js';
@@ -65,7 +66,7 @@ interface IntegrationIssue {
   retry_command?:string;exit_command?:string;since?:number;
 }
 interface Projection {
-  blockedWakes?:readonly {subjectId:string;recipientId:string;failed:boolean;reason:'mod'|'identity'|'policy'|'connection'}[];
+  blockedWakes?:readonly {subjectId:string;recipientId:string;failed:boolean;reason:'mod'|'identity'|'policy'|'connection'|'agy_foreground'}[];
   quietClock?:StatusQuietClock;
   room?:{id:string;paused:boolean;kind?:'room'|'pair'}|null;
   loss?:PairLoss&{restore_state:string};
@@ -81,7 +82,7 @@ interface Projection {
   agy_enrollments?:readonly AgyEnrollmentView[];
 }
 const transitionalLaunch=new Set(['formation_origin_disabled','formation_activation_held','formation_permission_changed']);
-const userAgy=new Set(['agy_unavailable','agy_protocol_version','agy_resume_unsupported']);
+const userAgy=new Set(['agy_unavailable','agy_plugin_disabled','agy_protocol_version','agy_resume_unsupported']);
 const automaticAgy=new Set(['agy_recovery_resetting','agy_recovery_active_tools','agy_idle_unverified']);
 const retryingRecovery=new Set(['claude_start_pending','process_identity_unknown','launch_probe_unavailable','codex_socket_idle_unverified','runtime_workload_unverified']);
 const automaticCompletion=new Set(['foreground_busy','notice_cooldown','notice_retry_held','foreground_tip_pending']);
@@ -108,6 +109,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       mod:['插件还没重新加载','Mod not loaded'],
       identity:['窗口身份或权限暂时无法核实','window identity or permissions unverified'],
       connection:['窗口连接不可用','window connection unavailable'],
+      agy_foreground:['Gemini 前台要等下一次输入才能接收提醒','Gemini foreground receives notices on the next input'],
     }[reason];
     const window=input.selfId===recipientId?'这个窗口':'「'+target.name+'」窗口';
     add('user',15,{zh:(failed?'这一轮失败后停下了':'自动续跑或唤醒次数已用完，已停下')+'。nxbridge 没能自动叫醒'+window+'（'+zh+'）。在'+window+'发一句话即可继续。',
@@ -221,7 +223,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       const auto=recovery.state==='recovering'||recovery.state==='blocked'&&recoveryAutoWait(recovery.precondition,recovery);
       const handling=automaticRecovery||rechecking&&retryingRecovery.has(recovery.precondition??'');
       const subscription=!recovery.recycle&&recovery.state==='blocked'&&['owned_subscription_waiting','owned_subscription_waiting_idle'].includes(recovery.precondition??'');
-      const copy=recovery.state==='blocked'&&recovery.precondition==='claude_bypass_root_unsupported'?launchFailureText(recovery.precondition):
+      const copy=recovery.state==='blocked'&&claudeRootDiagnostic(recovery.precondition)?launchFailureText(recovery.precondition):
         subscription?{zh:'Codex 暂时在调用工具时收消息，空闲时自动恢复。',en:'Codex temporarily receives messages at tool calls. Normal delivery resumes automatically when idle.'}:
         {zh,en:STATUS_EN.recovery(recovery.state,recovery.precondition,stripStatusSelfPointer(recovery.user_step))};
       add(auto||handling?'auto':'user',auto?110:80,copy,id,

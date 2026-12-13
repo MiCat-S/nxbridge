@@ -19,7 +19,7 @@ test('MCP 使用整段表单租约，已返回的原生答案由协调器判定�
   let clock=now;
   t.mock.method(Date,'now',()=>clock);
   const calls:string[]=[];
-  const result=await resolveNativeRequest({getClientCapabilities:()=>({elicitation:{form:{}}}),elicitInput:async(_form,options)=>{
+  const result=await resolveNativeRequest({getClientCapabilities:()=>({elicitation:{}}),elicitInput:async(_form,options)=>{
     assert.equal(options?.timeout,300_000);
     clock=expires_at;
     return{action:'accept',content:{option:'reject'}};

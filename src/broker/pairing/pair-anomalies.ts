@@ -16,7 +16,7 @@ import { MOD_REVISION } from '../../mod-revision.js';
 import { resourceEvidence, type ResourceHealth } from '../health/resource-health.js';
 import { HEALTH_UNVERIFIED_MS } from '../health/notice-policy.js';
 import { inboundAdmission, inboundWarning } from '../../hosts/claude/claude-inbound.js';
-import { hookTrustMessage, type HookTrustIssue } from '../../hosts/codex/codex-hook-trust.js';
+import { hookTrustMessage, hookTimedOut, type HookTrustIssue, type NativeHookCause } from '../../hosts/codex/codex-hook-trust.js';
 import { mcpCleanupMessage,wakeRefreshMessage } from '../../hosts/codex/codex-hook-text.js';
 import { readMcpCleanup } from '../health/mcp-cleanup.js';
 import { diagnosisAdvice, partnerRestartAdvice } from '../../app/commands/agent-command.js';
@@ -31,6 +31,8 @@ import type {ProviderPauseRuntime} from '../health/provider-pause-runtime.js';
 import {terminalIssue} from '../health/notice-policy.js';
 
 export interface IntegrationEvidence {
+  nativeHookRuntime?:CodexRuntimeRoute;
+  nativeHookFailure?:{cause:NativeHookCause;count:number;firstAt:number;lastAt:number};
   nativeHookDurations?:{event:string;durationMs:number}[];
   modObservation?:FieldObservation<{version?:string;revision?:string}>;
   scope:string;since:number;turnsWithoutHook:number;lastTurnAt?:number;lastHookAt?:number;lastTurnId?:string;lastHookTurnId?:string;hookError?:string;modVersion?:string;modRevision?:string;modSeenAt?:number;
@@ -46,7 +48,10 @@ export interface IntegrationEvidence {
 
   failedTurnId?:string;
 }
-export const hookTimedOut=(error:string)=>/\bhook timed out\b|\bhook[^;\n]*\btimeout\b/i.test(error);
+function clearHookFailure(value:IntegrationEvidence):void{
+  delete value.hookError;delete value.hookTimeouts;delete value.hookTrustIssue;delete value.hookRuntime;
+  delete value.nativeHookFailure;delete value.nativeHookRuntime;
+}
 
 
 export interface PairIssue {kind:string;message:string;factKey?:string;terminal?:boolean;firstSeenAt?:number;asOf?:number;tier?:1|2|3|4;settleMs?:number}
@@ -309,9 +314,10 @@ export class PairAnomalies {
       value.modSeenAt=pulse.seenAt;
       if(pulse.currentAt!==undefined)value.currentModAt=pulse.currentAt;
     }
-    if(!value.hookRuntime||this.store.endpoints(peer.id).some(endpoint=>endpoint.active&&codexRuntimeEndpoint(endpoint,value.hookRuntime!,'route')))return value;
+    const runtime=value.hookRuntime??value.nativeHookRuntime;
+    if(!runtime||this.store.activeEndpoints(peer.id).some(endpoint=>codexRuntimeEndpoint(endpoint,runtime,'route')))return value;
 
-    const current={...value};delete current.hookError;delete current.hookTrustIssue;delete current.hookTimeouts;delete current.hookRuntime;return current;
+    const current={...value};clearHookFailure(current);return current;
   }
   private currentEvidence(peer:Peer,scope=this.scope(peer)):IntegrationEvidence{
     return this.normalizeEvidence(peer,this.store.setting<IntegrationEvidence>('integration:'+peer.id),scope);
@@ -330,15 +336,18 @@ export class PairAnomalies {
     const issue=modStaleIssue(value,this.version,MOD_REVISION);
     return{issue,evidence:{scope:JSON.stringify([value.scope,value.modVersion,value.modRevision,stale.targetVersion,stale.since]),since:stale.since}};
   }
-  hookTimings(peer:Peer):{peerId:string;source:string;events:{event:string;count:number;lastMs:number;p50Ms:number;p95Ms:number;maxMs:number;samplesMs:number[]}[]}|undefined{
-    const samples=this.currentEvidence(peer).nativeHookDurations;if(!samples?.length)return;
+  hookTimings(peer:Peer){
+    const evidence=this.currentEvidence(peer),{nativeHookDurations:samples=[],nativeHookFailure:failure,nativeHookRuntime:runtime}=evidence;
+    if(!samples.length&&!failure)return;
     const events=[...new Set(samples.map(row=>row.event))].map(event=>{
       const values=samples.filter(row=>row.event===event).map(row=>row.durationMs),sorted=[...values].sort((a,b)=>a-b),at=(q:number)=>sorted[Math.min(sorted.length-1,Math.ceil(q*sorted.length)-1)]!;
       return{event,count:values.length,lastMs:values.at(-1)!,p50Ms:at(.5),p95Ms:at(.95),maxMs:at(1),samplesMs:values};
     });
-    return{peerId:peer.id,source:'codex hook/completed',events};
+    return{peerId:peer.id,source:'codex hook/completed',events,...(failure?{failure:{...failure,
+      cause:failure.cause==='approval_required'?(evidence.hookTrustIssue??failure.cause):failure.cause,
+      runtimeId:runtime?.runtimeId,epoch:runtime?.epoch}}:{})};
   }
-  integration(peer:Peer,input:{nativeHook?:{event:string;durationMs:number};turn?:true;turnFailed?:true;turnId?:string;hook?:true;hookSeen?:true;sessionStart?:true;nativeInput?:true;hookError?:string;hookRuntime?:CodexRuntimeRoute|null;hookTrustIssue?:HookTrustIssue|null;modVersion?:string;modRevision?:string;mod?:true;mcp?:true;wakeQueueError?:string|null;pickup?:IntegrationEvidence['pickup']|null;subagentHold?:IntegrationEvidence['subagentHold']|null}):void{
+  integration(peer:Peer,input:{nativeCause?:NativeHookCause;nativeHook?:{event:string;durationMs:number};turn?:true;turnFailed?:true;turnId?:string;hook?:true;hookSeen?:true;sessionStart?:true;nativeInput?:true;hookError?:string;hookRuntime?:CodexRuntimeRoute|null;hookTrustIssue?:HookTrustIssue|null;modVersion?:string;modRevision?:string;mod?:true;mcp?:true;wakeQueueError?:string|null;pickup?:IntegrationEvidence['pickup']|null;subagentHold?:IntegrationEvidence['subagentHold']|null}):void{
     const key='integration:'+peer.id,stored=this.store.setting<IntegrationEvidence>(key),base=stored?.modSeenAt;
     const value=this.normalizeEvidence(peer,stored,this.scope(peer));
     const heartbeat=input.mod&&base!==undefined&&value.modSeenAt!==undefined&&
@@ -356,11 +365,19 @@ export class PairAnomalies {
 
     if(input.turnFailed&&input.turnId&&value.lastTurnId===input.turnId&&value.lastHookTurnId!==input.turnId&&value.failedTurnId!==input.turnId){value.turnsWithoutHook=Math.max(0,value.turnsWithoutHook-1);value.failedTurnId=input.turnId;}
 
-    if(input.hook){delete value.hookError;delete value.hookTimeouts;delete value.hookTrustIssue;delete value.hookRuntime;}
+    if(input.hook)clearHookFailure(value);
     if(input.nativeHook)value.nativeHookDurations=[...(value.nativeHookDurations??[]),input.nativeHook].slice(-40);
     if(input.hookError){
-      const active=this.store.endpoints(peer.id).filter(endpoint=>endpoint.active),route=input.hookRuntime===undefined?(active.length===1?active[0]:undefined):input.hookRuntime&&active.find(endpoint=>codexRuntimeEndpoint(endpoint,input.hookRuntime!,'route'));
+      const active=this.store.activeEndpoints(peer.id),route=input.hookRuntime===undefined?(active.length===1?active[0]:undefined):input.hookRuntime&&active.find(endpoint=>codexRuntimeEndpoint(endpoint,input.hookRuntime!,'route'));
+      const last=value.hookRuntime??value.nativeHookRuntime;
+      if(route&&last&&!codexRuntimeEndpoint(route,last,'route'))clearHookFailure(value);
+      if(route&&input.nativeCause){
+        value.nativeHookRuntime=codexRuntimeRoute(route);
+        const previous=value.nativeHookFailure?.cause===input.nativeCause?value.nativeHookFailure:undefined,now=Date.now();
+        value.nativeHookFailure={cause:input.nativeCause,count:(previous?.count??0)+1,firstAt:previous?.firstAt??now,lastAt:now};
+      }
       if(route&&hookTimedOut(input.hookError)){
+        value.nativeHookRuntime=codexRuntimeRoute(route);
         void this.resources?.request('hook_timeout');
         const now=Date.now(),limit=/timed out after\s+(\d+(?:\.\d+)?)s\b/i.exec(input.hookError);value.hookTimeouts={count:(value.hookTimeouts?.count??0)+1,firstAt:value.hookTimeouts?.firstAt??now,lastAt:now,...(limit?{limitSeconds:Number(limit[1])}:{})};
         if(value.hookError&&hookTimedOut(value.hookError)){delete value.hookError;delete value.hookRuntime;}

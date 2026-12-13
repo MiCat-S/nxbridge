@@ -47,14 +47,14 @@ public static class NxJobHolder {
   if(!GetProcessTimes(handle,out created,out exited,out kernel,out user)){CloseHandle(handle);throw Error();}
   if(created!=generation){CloseHandle(handle);throw new InvalidOperationException("holder process generation changed");}return handle;
  }
-                                                         
- public static string LaunchAttached(string name,uint pid,long generation,string completion) {
+                                          
+ public static string LaunchAttached(string name,uint pid,long generation,string completion,bool passive) {
   string app=System.Reflection.Assembly.GetExecutingAssembly().Location;long own,exited,kernel,user;
   if(!GetProcessTimes(GetCurrentProcess(),out own,out exited,out kernel,out user))throw Error();
   using(var ready=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.ManualReset,name+"-ready"))
   using(var commit=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.ManualReset,name+"-commit")) {
    Startup startup=new Startup();startup.cb=Marshal.SizeOf(typeof(Startup));Info child;
-   string command=NxOwnedCommand.Argument(app)+" job-hold "+NxOwnedCommand.Argument(name)+" "+pid+" "+generation+" "+GetCurrentProcessId()+" "+own+" direct "+NxOwnedCommand.Argument(completion);
+   string command=NxOwnedCommand.Argument(app)+" job-hold "+NxOwnedCommand.Argument(name)+" "+pid+" "+generation+" "+GetCurrentProcessId()+" "+own+(passive?" passive ":" direct ")+NxOwnedCommand.Argument(completion);
    if(!CreateProcessW(app,new StringBuilder(command),IntPtr.Zero,IntPtr.Zero,false,0x08000000,IntPtr.Zero,null,ref startup,out child))throw Error();
    try{
     if(WaitForMultipleObjects(2,new IntPtr[]{ready.SafeWaitHandle.DangerousGetHandle(),child.process},false,10000)!=0)throw new InvalidOperationException("job holder startup unconfirmed");
@@ -151,7 +151,8 @@ public static class NxJobHolder {
     if(handoff)server=Server(name);
     ready.Set();uint state=WaitForMultipleObjects(2,new IntPtr[]{commit.SafeWaitHandle.DangerousGetHandle(),parent},false,0xffffffff);
     if(state>1)throw Error();
-    if(state==1){if(!TerminateJobObject(job,1))throw Error();}
+    if(args[6]=="passive"){                             }
+    else if(state==1){if(!TerminateJobObject(job,1))throw Error();}
     else if(!handoff){IntPtr held=root;watcher=new System.Threading.Thread(()=>{if(WaitForMultipleObjects(2,new IntPtr[]{closing.SafeWaitHandle.DangerousGetHandle(),held},false,0xffffffff)==1)TerminateJobObject(job,1);}){IsBackground=true};watcher.Start();}
     else {
      var channel=server;uint nativePid=0;long nativeGeneration=0;
@@ -509,7 +510,7 @@ public static class NxHookIdentity {
    if(args.Length==4&&args[0]=="directory-acl"){NxDirectorySecurity.Protect(args[1],args[2]=="medium",args[3]=="recursive");return 0;}
    if(args.Length==2&&args[0]=="file-owners")return NxFileOwners.Run(args[1]);
    if(args.Length>0&&args[0]=="stop")return Stop(args);
-   if(args.Length>0&&args[0]=="job-attach")return NxOwnedCommand.Attach(args);
+   if(args.Length>0&&(args[0]=="job-attach"||args[0]=="job-observe"))return NxOwnedCommand.Attach(args);
    if(args.Length>0&&args[0]=="job-hold")return NxJobHolder.Run(args);
    if(args.Length>0&&args[0]=="job-root")return NxJobHolder.Declare(args);
    if(args.Length>0&&(args[0]=="job-members"||args[0]=="job-stop"||args[0]=="job-state"))return Job(args,output);
@@ -645,7 +646,7 @@ public static class NxOwnedCommand {
   foreach(char ch in value){if(ch=='\\\\'){slashes++;continue;}if(ch=='"'){result.Append('\\\\',slashes*2+1).Append(ch);slashes=0;continue;}result.Append('\\\\',slashes).Append(ch);slashes=0;}
   return result.Append('\\\\',slashes*2).Append('"').ToString();
  }
-                                            
+                                         
  public static int Attach(string[] args) {
   uint pid;long generation;
   if(args.Length!=4||!UInt32.TryParse(args[1],out pid)||!Int64.TryParse(args[2],out generation))throw new ArgumentException("invalid gated child");
@@ -655,9 +656,12 @@ public static class NxOwnedCommand {
    if(NtQueryInformationProcess(GetCurrentProcess(),0,out own,Marshal.SizeOf(typeof(Basic)),out returned)!=0||NtQueryInformationProcess(child,0,out target,Marshal.SizeOf(typeof(Basic)),out returned)!=0||target.parent!=own.parent)throw new InvalidOperationException("gated child is not caller's direct child");
    if(!GetProcessTimes(child,out created,out exited,out kernel,out user)||created!=generation||WaitForSingleObject(child,0)!=258)throw new InvalidOperationException("gated child generation changed");
    string name="Global\\\\nxbridge-job-"+Guid.NewGuid().ToString("N");job=NxJobHolder.CreateJob(name);
-   JobLimits limits=new JobLimits();limits.basic.flags=0x0800;int size=Marshal.SizeOf(typeof(JobLimits));IntPtr data=Marshal.AllocHGlobal(size);
-   try{Marshal.StructureToPtr(limits,data,false);if(!SetInformationJobObject(job,9,data,(uint)size))throw NativeError();}finally{Marshal.FreeHGlobal(data);}
-   if(!AssignProcessToJobObject(job,child))throw NativeError();Console.Write(NxJobHolder.LaunchAttached(name,pid,generation,args[3]));return 0;
+   bool passive=args[0]=="job-observe";
+   if(!passive){
+    JobLimits limits=new JobLimits();limits.basic.flags=0x0800;int size=Marshal.SizeOf(typeof(JobLimits));IntPtr data=Marshal.AllocHGlobal(size);
+    try{Marshal.StructureToPtr(limits,data,false);if(!SetInformationJobObject(job,9,data,(uint)size))throw NativeError();}finally{Marshal.FreeHGlobal(data);}
+   }
+   if(!AssignProcessToJobObject(job,child))throw NativeError();Console.Write(NxJobHolder.LaunchAttached(name,pid,generation,args[3],passive));return 0;
   }finally{if(job!=IntPtr.Zero)CloseHandle(job);CloseHandle(child);}
  }
  public static int Run(string[] args) {

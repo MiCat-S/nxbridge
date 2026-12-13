@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {cpSync,existsSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import path from 'node:path';
+import {fixture} from './setup-fixture.js';
+import {setup,uninstall} from '../install/setup.js';
+import {installAgyPlugin,preflightAgyPlugin,uninstallAgyPlugin} from '../install/agy-plugin.js';
+import {readAgyPlugin} from '../hosts/agy/plugin.js';
+import {AgyAdapter} from '../hosts/agy/adapter.js';
+import {agyMcpServer} from '../integration/mcp/agy-session.js';
+import {diagnoseGeminiHost} from '../app/commands/doctor.js';
+import {DEFAULT_CONFIG} from '../config/defaults.js';
+import {PACKAGE_ROOT} from '../shared/package-location.js';
+import {readJson} from '../shared/files.js';
+
+test('Gemini 安装预演只读，更新保留停用状态，卸载清理插件和后台钩子',async t=>{
+  const f=fixture(t),directory=path.join(f.directory,'gemini','nxbridge'),calls:string[][]=[];
+  let enabled=true;
+  f.services.agy=async()=>({directory,version:'原生测试版本',run:async args=>{
+    calls.push(args);
+    switch(args[0]){
+      case 'list':return JSON.stringify(existsSync(directory)?[{name:'nxbridge',path:directory,enabled}]:[]);
+      case 'validate':assert.ok(args.includes('--strict'));assert.ok(existsSync(path.join(args.at(-1)!,'hooks.json')));break;
+      case 'install':cpSync(args[1]!,directory,{recursive:true});break;
+      case 'uninstall':assert.equal(args[1],'nxbridge');rmSync(directory,{recursive:true});break;
+      default:assert.fail('意外的 Gemini 命令 '+args.join(' '));
+    }
+    return '';
+  }});
+  const preview:any=await setup({home:f.home,dryRun:true},f.services);
+  assert.equal(preview.preflight.agy.validated,true);
+  assert.deepEqual(calls.map(args=>args[0]),['list','validate']);
+  assert.equal(existsSync(f.home),false);
+  await setup({home:f.home},f.services);
+  const state=()=>readJson<{agyInstalled:boolean}>(path.join(f.home,'setup-state.json'));
+  assert.equal(state().agyInstalled,true);
+  assert.equal(readJson<{home:string}>(path.join(directory,'runtime.json')).home,f.home);
+  const hooks=readFileSync(path.join(directory,'hooks.json'),'utf8');
+  assert.doesNotMatch(hooks,/PLUGIN_ROOT|TOKEN/);
+  assert.deepEqual(Object.keys(JSON.parse(hooks).nxbridge),['SessionStart','PreInvocation','PreToolUse','PostToolUse','PostInvocation','Stop']);
+  enabled=false;
+  writeFileSync(path.join(directory,'bridge.cjs'),'// 旧入口\n');
+  const update:any=await setup({home:f.home},f.services);
+  assert.equal(update.updates.find((item:any)=>item.host==='agy').enabled,false);
+  assert.equal(readFileSync(path.join(directory,'hooks.json'),'utf8'),hooks);
+  await setup({home:f.home},f.services);
+  assert.equal(calls.filter(args=>args[0]==='install').length,2);
+  const bg=path.join(f.home,'agy-hooks');mkdirSync(bg,{recursive:true});
+  await uninstall(f.home,{},f.services);
+  assert.equal(state().agyInstalled,false);
+  assert.equal(existsSync(directory)||existsSync(bg),false);
+});
+
+test('Gemini 清单遗漏损坏插件时只清理本次安装文件，保留额外文件',async t=>{
+  const f=fixture(t),directory=path.join(f.directory,'plugin');
+  mkdirSync(f.home,{recursive:true});
+  const control={directory,version:'测试',run:async(args:string[])=>{
+    if(args[0]==='install')cpSync(args[1]!,directory,{recursive:true});
+    return JSON.stringify(existsSync(directory)?[{name:'nxbridge',enabled:true,path:directory}]:[]);
+  }};
+  await installAgyPlugin(control,f.home,path.join(PACKAGE_ROOT,'publish'));
+  const unlisted={...control,run:async()=>'[]'},extra=path.join(directory,'extra');
+  writeFileSync(extra,'保留');
+  await assert.rejects(uninstallAgyPlugin(unlisted,f.home),{code:'agy_plugin_conflict'});
+  assert.equal(readFileSync(extra,'utf8'),'保留');
+  rmSync(extra);
+  await uninstallAgyPlugin(unlisted,f.home);
+  assert.equal(existsSync(directory),false);
+});
+
+test('Gemini 清单不可核验或同名目录属于其他安装时不覆盖、不卸载',async t=>{
+  const f=fixture(t),directory=path.join(f.directory,'other');
+  mkdirSync(directory);
+  const run=async(args:string[])=>{
+    assert.equal(args[0],'list');
+    return '[]';
+  };
+  const control={run,version:'测试',directory};
+  await assert.rejects(preflightAgyPlugin(control,f.home,PACKAGE_ROOT),{code:'agy_plugin_conflict'});
+  await assert.rejects(uninstallAgyPlugin(control,f.home),{code:'agy_plugin_conflict'});
+  for(const result of ['{}','[{"name":"nxbridge"}]','[{"name":"nxbridge","enabled":"false"}]'])
+    await assert.rejects(readAgyPlugin(async()=>result),{code:'agy_plugin_unverified'});
+});
+
+test('Gemini 诊断只保留插件开关和登录状态，不收录原生输出',async t=>{
+  const {home}=fixture(t);
+  const result=await diagnoseGeminiHost(DEFAULT_CONFIG,home,home,[],async()=>({state:'available',version:'原生版本',executable:'模拟'}),
+    async(_exe,args)=>{
+      if(args[0]==='plugin')return{stdout:'[{"name":"nxbridge","enabled":false}]',stderr:''};
+      assert.deepEqual(args,['login','--status']);
+      throw Object.assign(Error('原生私有信息'),{code:1});
+    });
+  assert.equal(result.plugin,'disabled');
+  assert.equal(result.login,'signed_out');
+  assert.doesNotMatch(JSON.stringify(result),/原生私有信息/);
+});
+
+test('全局 Gemini 插件与内联入口隔离，ACP 宿主只接收非敏感标记',async t=>{
+  const {home,directory}=fixture(t),plugin=path.join(directory,'plugin');
+  cpSync(path.join(PACKAGE_ROOT,'publish','plugins','agy'),plugin,{recursive:true});
+  mkdirSync(path.join(home,'bin'),{recursive:true});
+  writeFileSync(path.join(plugin,'runtime.json'),JSON.stringify({home}));
+  writeFileSync(path.join(home,'bin','nxbridge.cjs'),`
+    const env=process.env;
+    console.log(JSON.stringify({args:process.argv.slice(2),home:env.NXBRIDGE_HOME,global:env.NXBRIDGE_AGY_GLOBAL_PLUGIN,
+      token:env.NXBRIDGE_AGY_MCP_TOKEN,scope:env.NXBRIDGE_AGY_MCP_SCOPE,hook:env.NXBRIDGE_AGY_HOOK_TOKEN}));
+  `);
+  const env={HOME:directory,USERPROFILE:directory,NXBRIDGE_HOME:directory,NXBRIDGE_AGY_MCP_TOKEN:'stale',
+    NXBRIDGE_AGY_MCP_SCOPE:'stale',NXBRIDGE_AGY_HOOK_TOKEN:'stale',NXBRIDGE_AGY_GLOBAL_PLUGIN:'1'};
+  for(const args of [['mcp','--host','agy'],['agy-hook']]){
+    const result=execFileSync(process.execPath,['./bridge.cjs',...args],{env,cwd:plugin,encoding:'utf8',windowsHide:true});
+    assert.deepEqual(JSON.parse(result),{args,home,global:'1'});
+  }
+  const scope={roomId:'room',memberId:'member',membershipId:'membership'};
+  let observed:NodeJS.ProcessEnv|undefined;
+  const adapter=new AgyAdapter(home,{},async input=>{observed=input.env;throw Error('已捕获启动参数');});
+  const server=agyMcpServer('entry',home,scope,'new-token');
+  await assert.rejects(adapter.openOwned({scope,intent:'create',cwd:directory,executable:process.execPath,env,mcpServers:[server]}));
+  assert.equal(observed?.NXBRIDGE_AGY_ACP_INLINE,'1');
+  assert.deepEqual(Object.keys(observed!).filter(key=>key.startsWith('NXBRIDGE_AGY_')),['NXBRIDGE_AGY_ACP_INLINE']);
+  assert.equal(server.env.find(item=>item.name==='NXBRIDGE_AGY_MCP_TOKEN')?.value,'new-token');
+});

@@ -208,6 +208,18 @@ test('最后一轮失败优先采用有结构的原生原因，裸文本不猜�
   assert.equal(providerStatusCause({state:'failed',error:'quota maybe; retry limit'})?.zh,'quota maybe; retry limit');
 });
 
+test('显式设置阻止 root 后台时，启动和恢复都显示可移除的环境设置',()=>{
+  const code='claude_bypass_root_env';
+  for(const recovery of [undefined,{state:'blocked',precondition:code,next_at:Number.MAX_SAFE_INTEGER}]){
+    const member={member_id:'c',name:'Claude',address:'claude',host:'claude',state:'offline',enabled:true,
+      launch_failure:{code},recovery} as const;
+    const {problems}=projectStatus({room:{id:'r',paused:false},members:[member]});
+    assert.equal(problems.length,1);
+    assert.match(problems[0]!.zh,/IS_SANDBOX=1.*去掉这个设置.*原消息已保留/);
+    assert.match(problems[0]!.en,/IS_SANDBOX=1.*remove that setting/);
+  }
+});
+
 test('Claude 的 root 启动限制只显示一行，给出普通用户和已有交互窗口两种选择',()=>{
   const code='claude_bypass_root_unsupported';
   for(const recovery of [undefined,{state:'blocked',precondition:code,next_at:Number.MAX_SAFE_INTEGER}]){

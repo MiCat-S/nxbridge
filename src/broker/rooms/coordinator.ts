@@ -336,7 +336,8 @@ export class RoomCoordinator {
     if(pair&&!operator&&!route.close)throw new BridgeError('legacy_pair','当前配对使用原有发信入口。');
     const callId=pair?pairCallId(input.actor):input.actor.callId;
     const scope=pair?'':actorScope(input.actor);
-    if((operator||route.close||route.resolves)&&(input.actor.via||peer.sessionId!==input.actor.sessionId)||operator&&(peer.host==='agy'||peer.owner!=='user'))
+    if((operator||route.close||route.resolves)&&(input.actor.via||peer.sessionId!==input.actor.sessionId)||
+      operator&&(peer.owner!=='user'||peer.host==='agy'&&this.memberFacts(peer).user_window!=='here'))
       throw new BridgeError('subagent_denied','此操作需要当前主会话，管理消息只能由面向用户的主会话转达。');
     const requestKey=roomRequestFingerprint(input,route);
     const ledger=this.store.rooms,previous=ledger.retry(room.id,member.id,peer.id,callId,scope,requestKey);
@@ -454,7 +455,11 @@ export class RoomCoordinator {
       if(change.action!=='create'&&(!room||room.archived||ledger.room(change.roomId)?.revision!==change.revision))throw membershipChanged();
       if(actor&&room&&this.context(actor).room.id!==room.id)throw membershipChanged();
       const candidates=change.action==='create'?ids:change.action==='join'?[change.peerId]:[];
-      for(const id of candidates)if(!['root','fork'].includes(this.store.peer(id).kind))throw new BridgeError('room_invalid_member','房间只接收已核验的独立会话。');
+      for(const id of candidates){
+        const peer=this.store.peer(id);
+        if(!['root','fork'].includes(peer.kind)||peer.host==='agy'&&peer.owner==='user'&&this.memberFacts(peer).user_window!=='here')
+          throw new BridgeError('room_invalid_member','房间只接收已核验的独立会话。');
+      }
       let next:Room;
       switch(change.action){
         case'create':

@@ -190,11 +190,11 @@ for(const host of ['claude','codex'] as const)test(`组队提交后无需原草�
   assert.equal(formationActivation(f.store,peer.id),undefined);
 });
 
-test('Linux root 时暂停首次创建，旧版重试记录和手动恢复不能绕过前置条件',{skip:process.platform!=='linux'},async t=>{
+test('Linux root 显式关闭时暂停首次创建，撤销覆盖后旧版阻塞成员恢复一次',{skip:process.platform!=='linux'},async t=>{
   const f=setup(t),{peer}=f.reserve('claude'),life=lifecycle(f.broker);
-  t.after(overrideEnvironment({IS_SANDBOX:'0'}));delete process.env.IS_SANDBOX;
-  t.mock.method(process as typeof process&{getuid:()=>number},'getuid',()=>0);
-  const code='claude_bypass_root_unsupported',original=f.claude.create.bind(f.claude);
+  t.after(overrideEnvironment({IS_SANDBOX:'0'}));
+  t.mock.method(process as typeof process&{geteuid:()=>number},'geteuid',()=>0);
+  const code='claude_bypass_root_env',original=f.claude.create.bind(f.claude);
   const create=t.mock.method(f.claude,'create',async(...args:Parameters<typeof original>)=>{
     requireClaudeBypassConsent(f.home,peer.cwd);return original(...args);
   });
@@ -207,7 +207,7 @@ test('Linux root 时暂停首次创建，旧版重试记录和手动恢复不能
   await poll();assert.equal(formationActivation(f.store,peer.id)?.launchPark?.code,code);
   life.launchInputsChanged();await poll();await assert.rejects(f.prepareMember(peer),{code});
   assert.equal(create.mock.callCount(),1);assert.equal(f.claude.created.length,0);
-  process.env.IS_SANDBOX='1';await poll();
+  delete process.env.IS_SANDBOX;await poll();
   assert.equal(create.mock.callCount(),2);assert.equal(f.claude.created[0]?.id,peer.id);
   assert.equal(formationActivation(f.store,peer.id),undefined);assert.equal(f.store.peer(peer.id).launchFailure,undefined);
 });

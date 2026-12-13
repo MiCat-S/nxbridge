@@ -11,8 +11,9 @@ import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 const rootPrecondition=process.argv[4]==='--root-precondition';
-if(rootPrecondition)delete process.env.IS_SANDBOX;
-const profileOnly=rootPrecondition||process.argv[4]==='--profile-only';
+const rootLaunch=process.argv[4]==='--root-launch';
+if(rootLaunch)delete process.env.IS_SANDBOX;
+const profileOnly=rootPrecondition||rootLaunch||process.argv[4]==='--profile-only';
 const stopProofOnly=process.argv[4]==='--stop-proof';
 const migrationProof=process.argv[4]==='--migration-proof',legacyPublish=process.argv[5];
 if(migrationProof)assert.ok(process.argv[3]&&legacyPublish,'迁移验收需要新旧两个发布入口');
@@ -25,6 +26,7 @@ const fixture={directory:process.argv[2]},directory=mkdtempSync(fixture.director
 for(const dir of ['','.claude','.codex','.local/bin','.run'])mkdirSync(home+'/'+dir,{recursive:true,mode:0o700});
 
 const env={NXBRIDGE_PROCESS_REGISTRY:process.env.NXBRIDGE_PROCESS_REGISTRY,NXBRIDGE_TEST_SCOPE:process.env.NXBRIDGE_TEST_SCOPE,HOME:home,PATH:[home+'/.local/bin',path.dirname(node),'/usr/local/bin','/usr/bin','/bin'].join(path.delimiter),LANG:'C.UTF-8',NXBRIDGE_HOME:bridge,CLAUDE_CONFIG_DIR:claudehome,CODEX_HOME:home+'/.codex',XDG_RUNTIME_DIR:home+'/.run',DISABLE_AUTOUPDATER:'1',DISABLE_TELEMETRY:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1'},requests=[],errors=[];let phase=1,hold=false,release,toolMode='reply';
+if(rootPrecondition)env.IS_SANDBOX='0';
 Object.assign(process.env,env);
 if(migrationProof){env.ENABLE_TOOL_SEARCH='false';process.env.ENABLE_TOOL_SEARCH='false';}
 let scheduledId;
@@ -159,12 +161,24 @@ async function exerciseLifecycle(){
   const receipt=await brokerCall('pair.selection.commit',{actor,selection_id:selection.selection_id,action:'create'});
   if(rootPrecondition){
    assert.equal(receipt.status,'launch_precondition');
-   assert.equal(receipt.launch_precondition.code,'claude_bypass_root_unsupported');
+   assert.equal(receipt.launch_precondition.code,'claude_bypass_root_env');
    assert.equal(requests.length,0);
-   report.steps.push('原生后台明确拒绝 root 无人审批启动，未发模型请求');
+   report.steps.push('显式禁用时保留 root 启动限制，未发模型请求');
    return;
   }
   assert.equal(receipt.status,'paired',JSON.stringify(receipt.launch_precondition));
+  if(rootLaunch){
+   await wait(async()=>{
+    const snapshot=await status(),member=snapshot.peers.find(p=>p.owner==='nxbridge'&&p.host==='claude');
+    const endpoint=member&&snapshot.endpoints.find(e=>e.active&&e.peerId===member.id);
+    if(!member?.sessionId||!endpoint?.questionSupport||!endpoint.modRevision||!snapshot.pair)return false;
+    report.sessionId=member.sessionId;return true;
+   });
+   assert.equal(process.env.IS_SANDBOX,undefined);
+   assert.equal(requests.length,0);
+   report.steps.push('真实后台完成原生会话、插件登记与组队，未发模型请求');
+   return;
+  }
   report.steps.push('经真实 broker create 逐字段采用默认模型与推理强度，并在首份任务前核验');
  }else{
 

@@ -10,7 +10,7 @@ Claude, Codex and Gemini are equal partners and coworkers. None is another's sub
 |---|---|
 | Codex | `nxbridge.send_message` sends a message, `nxbridge.status` shows the members' state, `nxbridge.receive_messages` picks up incoming messages (older installs or pre-restart sessions may still show `claude.*`). |
 | Claude | Native `ListAgents` shows the members and `SendMessage` to `nxbridge:<name>` sends a message. If the nxbridge mod is not loaded, use the `bridge` MCP tools provided by the plugin instead (older installs or pre-restart sessions may still show `codex`). |
-| Gemini | The tools of MCP server nxbridge: `send_message` sends a message, `status` shows the members' state. Messages arrive automatically with your next prompt; `receive_messages` only shows how many are waiting. |
+| Gemini | The tools of MCP server nxbridge: `send_message` sends a message, `status` shows the members' state. Call `receive_messages` when a pickup notice tells you (if it returns only a preview, full messages arrive with your next work prompt; no polling). |
 
 ## GPT models
 

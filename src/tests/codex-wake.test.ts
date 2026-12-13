@@ -336,6 +336,80 @@ test('未取得轮次编号的旧房间预约只因当前可见的待投递通�
   assert.deepEqual(store.setting(key),wake);
 });
 
+test('同一会话的新轮次只解除已完成取件的重启阻塞，保留原预算和未知投递',async t=>{
+  const {store,broker,x,c}=fixture(t),pair=store.pair(c.id,x.id);
+  const peer=store.updatePeer(x.id,{owner:'nxbridge'}),endpoint=store.endpoint(x.id)!;
+  const scope=codexWakeScope(peer,endpoint,store.cooperationFor(x.id)!);
+  const key='codexWake:'+x.id,file=path.join(temporary(t),'rollout.jsonl');
+  store.setSetting('codexTranscript:'+x.id,{sessionId:x.sessionId,file});
+  const a=store.accept(pair,c,'先到','first'),b=store.accept(pair,c,'后到','second');
+  const wake={scope,anchor:a.id,at:Date.now()-10000,attempts:3,through:store.lastPendingOrder(x.id),exhausted:true,error:'未收到确认'};
+  store.setSetting(key,wake);
+  const observe=()=>(broker as any).observeCodexWake(peer,endpoint);
+  const start=(at:number,thread_id=x.sessionId)=>JSON.stringify({type:'session_meta',payload:{id:x.sessionId}})+'\n'+
+    JSON.stringify({type:'event_msg',timestamp:new Date(at).toISOString(),payload:{type:'task_started',turn_id:'new',thread_id}})+'\n';
+  const later=JSON.stringify({type:'event_msg',timestamp:new Date(wake.at+3).toISOString(),payload:{type:'task_complete',turn_id:'new'}})+'\n'+
+    JSON.stringify({type:'event_msg',timestamp:new Date(wake.at+4).toISOString(),payload:{type:'task_started',turn_id:'later'}})+'\n';
+  writeFileSync(file,start(wake.at+1)+later);
+  store.transition(a.id,'contextObserved','已收取');store.transition(b.id,'unknown','等待补证');
+  await observe();assert.deepEqual(store.setting(key),wake);
+  assert.equal(store.message(b.id).state,'unknown');
+  store.transition(b.id,'contextObserved','已收取');
+  for(const row of [start(wake.at)+later,start(wake.at+1,'other')+later,start(wake.at+1)]){
+    writeFileSync(file,row);
+    await observe();assert.deepEqual(store.setting(key),wake);
+  }
+  writeFileSync(file,start(wake.at+2)+later);
+  store.saveEndpoint({...endpoint,bindingEpoch:'other-binding'});
+  await observe();assert.deepEqual(store.setting(key),wake);
+  store.saveEndpoint(endpoint);
+  await observe();assert.deepEqual(store.setting(key),{...wake,completed:true});
+});
+
+test('配对升级后仍检查原批次内的每份投递，旧进程退出证明只适用于原绑定和原预约',async t=>{
+  const {store,broker,x,c}=fixture(t),pair=store.pair(c.id,x.id);
+  const peer=store.updatePeer(x.id,{owner:'nxbridge',state:'ready'}),endpoint=store.endpoint(x.id)!;
+  const old={...endpoint,epoch:'previous',active:false,pid:2147483647,procStart:'1',managedSessionId:x.sessionId!};
+  const a=store.accept(pair,c,'先到','first'),b=store.accept(pair,c,'后到','second');
+  const key='codexWake:'+x.id,member=store.cooperationFor(x.id)!;
+  const wake={scope:codexWakeScope(peer,old,member),anchor:a.id,at:1,attempts:1,through:store.lastPendingOrder(x.id)};
+  store.setSetting(key,wake);store.transition(a.id,'contextObserved');
+  const third=store.register(registration('claude','third'));
+  store.rooms.promotePair(pair.id,third.id,store.rooms.room(pair.id)!.revision);
+  const proof=()=>(broker as any).priorWakeProof(peer,endpoint);
+  store.saveEndpoint({...old,bindingEpoch:'other'});
+  assert.equal(await proof(),undefined);
+  store.saveEndpoint(old);
+  const priorWake=await proof();
+  const guard=()=>(broker as any).restartGuard(peer,endpoint,undefined,false,undefined,{priorWake});
+  assert.throws(guard,{code:'delivery_unsettled'});
+  const copy=store.rooms.deliveryFor(b.id,peer.id)!;
+  assert.ok(store.rooms.transition(copy,'contextObserved',{}));
+  guard();assert.deepEqual(store.setting(key),wake);
+  store.setSetting(key,{...wake,at:2});
+  assert.throws(guard,{code:'delivery_unsettled'});
+});
+
+test('子结果唤醒不被无关的旧投递阻塞，也不能用同轮开始或待处理通知补证',async t=>{
+  const {store,broker,x,c}=fixture(t),other=store.register(registration('claude','room-member'));
+  const room=store.rooms.create([x.id,c.id,other.id]),member=store.cooperationFor(x.id)!;
+  const peer=store.updatePeer(x.id,{owner:'nxbridge'}),endpoint=store.endpoint(x.id)!;
+  const scope=codexWakeScope(peer,endpoint,member),key='codexWake:'+x.id,file=path.join(temporary(t),'rollout.jsonl');
+  const wake={scope,anchor:'children',at:Date.now()-10000,attempts:2,turnId:'wake-turn'};
+  store.setSetting('codexTranscript:'+x.id,{sessionId:x.sessionId,file});
+  store.setSetting(key,wake);
+  const observe=()=>(broker as any).observeCodexWake(peer,endpoint);
+  const start=(turn_id:string)=>JSON.stringify({type:'event_msg',timestamp:new Date().toISOString(),payload:{type:'task_started',turn_id}})+'\n';
+  const header=JSON.stringify({type:'session_meta',payload:{id:x.sessionId}})+'\n';
+  writeFileSync(file,header+start(wake.turnId));await observe();assert.deepEqual(store.setting(key),wake);
+  const noticeScope=roomNoticeScope(room.id,member.membershipId,x,endpoint.epoch);
+  broker.deliveryHealth.enqueue(room.id,x.id,{scope:noticeScope,id:'waiting',kind:'room:question_result',state:'pending',tier:4,wake:true,message:'待处理通知'});
+  const waiting={...wake,anchor:'waiting'};
+  store.setSetting(key,waiting);
+  writeFileSync(file,header+start('later-turn'));await observe();assert.deepEqual(store.setting(key),waiting);
+  store.setSetting(key,wake);await observe();assert.deepEqual(store.setting(key),{...wake,completed:true});
+});
+
 test('真实 MCP 工具完成历史能补证；失败工具、其他服务器及正文引用不能冒充回执',()=>{
   const item={type:'mcpToolCall',id:'native-mcp',server:'claude',tool:'receive_messages',status:'completed',result:{content:[{type:'text',text:JSON.stringify({messages:[{message_id:'one',message:'quoted-id'}]})}]}};
   assert.deepEqual(codexContextReceipts(item,'turn'),[{messageId:'one',turnId:'turn',itemId:'native-mcp'}]);

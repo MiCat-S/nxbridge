@@ -17,6 +17,8 @@ import {RoomImages} from './images.js';
 import {probeReceiver} from './image-probes.js';
 import {codexImageEvidence,observedClaudeImageEvidence,agyImageEvidence} from './image-evidence.js';
 import {AgyRoomRuntime,type AgyUserOrigin} from './agy-runtime.js';
+import {renderAgyMidturn} from './agy-midturn.js';
+import {AgyForegroundDelivery} from './agy-foreground-delivery.js';
 import {RoomRuntime,type RoomRuntimePorts} from './runtime.js';
 import {NativeRoomUser} from './native-user.js';
 import {RoomInstructions,type MemberRulesComposer} from './instructions.js';
@@ -62,6 +64,7 @@ export class RoomServices {
   readonly images:RoomImages;
   readonly runtime:RoomRuntime;
   readonly agy:AgyRoomRuntime;
+  readonly agyForeground:AgyForegroundDelivery;
   readonly nativeUser:NativeRoomUser;
   readonly instructions:RoomInstructions;
   readonly replyDuties:RoomReplyDuties;
@@ -75,6 +78,7 @@ export class RoomServices {
 
   prune(sessions:ReadonlyMap<string,string|null>,endpoints:readonly Endpoint[]):void{
     this.runtime.prune(sessions);
+    this.agyForeground.prune(endpoints);
     this.instructions.prune(sessions,endpoints);
     const retained=new Set<string>();
     for(const [id,{route}] of this.agyOpen){
@@ -113,12 +117,14 @@ export class RoomServices {
     this.runtime=new RoomRuntime(store,adapters.claude,{...ports,
       rulesAdopted:peer=>this.instructions.adopted(peer),
       agyActivePromptIds:peerId=>this.agy.activePromptIds(peerId),
+      agyAcpPickup:(...args)=>this.agy.pickup(...args),
       agyTranscript:(peer,membershipId)=>this.agy.transcriptSource(peer,membershipId),
       exposeImages:(peer,endpoint,turnId,scopes)=>{
         this.images.exposed(peer,endpoint,turnId,scopes);
         ports.exposeImages?.(peer,endpoint,turnId,scopes);
       },
       renderCodex:(peer,endpoint,text,messages)=>this.renderCodex(peer,endpoint,text,messages)});
+    this.agyForeground=new AgyForegroundDelivery(store,this.instructions,this.runtime,ports,this.replyDuties);
     pruneStaleAgyHookBundles(home);
     this.agy=new AgyRoomRuntime(store,config,adapters.agy,{
       wakeWork:ports.wakeWork,wake:ports.wake,
@@ -131,43 +137,7 @@ export class RoomServices {
       authorizeOrigin:ports.authorizeOrigin,deliveryHeld:ports.deliveryHeld,recoveryBlocked:ports.recoveryBlocked,nativeUser:this.nativeUser,
       mcpServers:(scope:AgyMemberScope,token:string)=>[agyMcpServer(CLI_PATH,home,scope,token)],
       hookConfig:()=>({entry:CLI_PATH,home,node:resolveHookNode(home)}),
-      renderMidturn:(open,originals,batchId)=>{
-        const MIDTURN_LIMIT=65536;
-
-        const packet=(messages:unknown[])=>JSON.stringify({
-          midturn_batch:batchId,
-          room_id:open.route.roomId,
-          midturn:true,
-          authority:'member_messages_only_no_tool_approval',
-          messages,
-        });
-        const packPrefix=(items:readonly import('./agy-runtime.js').AgyRoomOriginal[])=>{
-          const rows:ReturnType<typeof receivedRoomMessage>[]=[];
-          const selected:import('./agy-runtime.js').AgyRoomOriginal[]=[];
-          const shortIds:string[]=[];
-          for(const original of items){
-
-            if(original.message.attachments.length)break;
-            const row=receivedRoomMessage(store,original.message,original.delivery,ports.body(original.message),{shortMessageId:true,shortRefs:true});
-            const bytes=Buffer.byteLength(packet([...rows,row]));
-            if(bytes>MIDTURN_LIMIT)break;
-            rows.push(row);
-            selected.push(original);
-            shortIds.push(row.message_id);
-          }
-          return{rows,selected,shortIds};
-        };
-        let packed=packPrefix(originals);
-
-        const headIsOperator=originals[0]?.message.intent==='operator';
-        const picked=new Set(packed.selected.map(o=>o.message.id));
-        if(!headIsOperator&&originals.some(o=>o.message.intent==='operator'&&!picked.has(o.message.id))){
-          const ops=packPrefix(originals.filter(o=>o.message.intent==='operator'));
-          if(ops.rows.length)packed=ops;
-        }
-        if(!packed.rows.length)return;
-        return{text:packet(packed.rows),count:packed.rows.length,selected:packed.selected,shortIds:packed.shortIds};
-      },
+      renderMidturn:(open,originals,batchId)=>renderAgyMidturn(store,ports.body,open.route.roomId,originals,batchId),
       registered:(open,peer)=>{const current=this.registerAgy(open,peer);ports.modelObserved?.(current,current.model??undefined);},
       rulesSubmitting:(route,rules)=>this.instructions.submitAgy(route,rules),
       rulesSettled:(route,rules,observed)=>this.instructions.settleAgy(route,rules,observed),
@@ -270,6 +240,7 @@ export class RoomServices {
   }
 
   agyRuleCarrier(peer:Peer,endpoint:Endpoint):boolean{
+    if(endpoint.mode==='agy-foreground')return !!endpoint.bindingEpoch&&endpoint.nativeSession?.interactive===true;
     const route=this.agyRoute(peer,endpoint);
     if(!route)return false;
     try{

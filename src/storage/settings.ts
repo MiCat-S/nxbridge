@@ -12,7 +12,7 @@ export const memberMapKeys=['windowRecoveryPending','processRetirements','legacy
 const peerFamilies=[
   ...startupRecoveryFamilies,
   'claudeContextHold','modReloadRestart','roomImageExposure','roomImageRejections',
-  'agyRoomStatus','checkpoint','claudeAutoFallback','claudeHealth','claudeReceiptFloor','claudeTurnStart','codexDirect','codexFailedRecovery',
+  'agyRoomStatus','agyTypedPrompts','checkpoint','claudeAutoFallback','claudeHealth','claudeReceiptFloor','claudeTurnStart','codexDirect','codexFailedRecovery',
   'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence',
   'codexRecycleAt','codexRecycleCandidate','codexRecycleDeliveredTurn','codexRecycleUserLine','codexTranscript',
   'codexWake','communicationTips','communicationTurn','completionWakeBudget','cooperation','cooperationUnpaired',
@@ -43,7 +43,7 @@ const globalKeys=[
 const nullIsAbsent=new Set<string>(globalKeys);
 const ownedPrefixes=[
   ...peerFamilies,...cachedPeerFamilies,...pairFamilies,...pairMemberFamilies,...messageFamilies,
-  ...agedFamilies,...processFamilies,...retiredForwardingFamilies,hookArchiveFamily,'ownedNative','hookContext','pendingCodex','recoveryLaunches','roomReceipt','syncTip',
+  ...agedFamilies,...processFamilies,...retiredForwardingFamilies,hookArchiveFamily,'ownedNative','hookContext','pendingCodex','recoveryLaunches','roomReceipt','syncTip','agyExplicitStep',
 ].map(family=>family+':');
 const isTombstone=(key:string)=>nullIsAbsent.has(key)||ownedPrefixes.some(prefix=>key.startsWith(prefix));
 
@@ -157,6 +157,9 @@ export function pruneSettings(db:DatabaseSync,owners:SettingOwners,rooms=false):
     .run(...familyRange(family),family.length+2,family.length+2,...familyRange(family),owners.cutoff,family.length+2,family.length+2);
   for(const family of legacyMessageAliases)statement(db,'DELETE FROM settings WHERE key LIKE ? AND substr(key,1,?)<>?').run(family+':%',family.length+1,family+':');
   for(const family of agedFamilies)statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND updated_at<?').run(...familyRange(family),owners.cutoff);
+
+  statement(db,`DELETE FROM settings WHERE key>=? AND key<? AND updated_at<?
+    AND NOT EXISTS (SELECT 1 FROM peers WHERE host='agy' AND session_id=substr(settings.key,?))`).run(...familyRange('agyExplicitStep'),owners.cutoff,'agyExplicitStep:'.length+1);
 
   const archive=statement(db,"SELECT CASE WHEN json_valid(value) THEN json_extract(value,'$.invalidKey') END AS archive FROM settings WHERE key=?").get(hookAttemptsKey)?.archive;
   statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND updated_at<? AND key<>?').run(...familyRange(hookArchiveFamily),owners.cutoff,typeof archive==='string'?archive:'');

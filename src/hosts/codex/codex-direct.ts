@@ -103,7 +103,9 @@ export class CodexDirectDelivery {
         reservation.checkedAt=Date.now();
         if(previous)save();
         const turnIds=reservation.attempts.flatMap(attempt=>attempt.waitingTurn?[attempt.waitingTurn]:[]);
-        try{return await this.adapter.injectionState(peer,endpoint,{...historyOptions(),turnIds});}
+
+        const newDelivery=!reservation.attempts.length&&!reservation.continuation;
+        try{return await this.adapter.injectionState(peer,endpoint,{...historyOptions(),turnIds,newDelivery});}
         finally{
 
           if(running.readyDuringRead){delete reservation.checkedAt;if(previous||reservation.attempts.length)save();}

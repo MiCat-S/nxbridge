@@ -104,7 +104,7 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
   let brokerPid:number|undefined,serverPid:number|undefined,managedPid:number|undefined;
   let client:Awaited<ReturnType<typeof connectAppServer>>|undefined,receiver:net.Server|undefined,model:http.Server|undefined;
   mkdirSync(codexhome,{recursive:true});mkdirSync(claudehome,{recursive:true});
-  const config={...DEFAULT_CONFIG,codexHome:codexhome,claudeHome:claudehome,
+  const config={...DEFAULT_CONFIG,codexHome:codexhome,claudeHome:claudehome,enabledHosts:{agy:false},
     ...(process.env.NXBRIDGE_TEST_CODEX_BINARY?{codexBinary:process.env.NXBRIDGE_TEST_CODEX_BINARY}:{}),
     ...(process.env.NXBRIDGE_TEST_CLAUDE_BINARY?{claudeBinary:process.env.NXBRIDGE_TEST_CLAUDE_BINARY}:{})};
   mkdirSync(nxhome,{recursive:true});writeFileSync(path.join(nxhome,'config.json'),JSON.stringify(config),'utf8');

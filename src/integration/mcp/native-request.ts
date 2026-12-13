@@ -6,6 +6,12 @@ import {BridgeError} from '../../shared/errors.js';
 import {NATIVE_REQUEST_EXPIRED_MESSAGE} from '../room-copy.js';
 import {userQuestionFeedback} from './question-audience.js';
 
+
+export function supportsMcpForm(server:Pick<Server,'getClientCapabilities'>):boolean{
+  const capability=server.getClientCapabilities()?.elicitation;
+  return !!capability&&(!!capability.form||Object.keys(capability).length===0);
+}
+
 export const NATIVE_REQUEST_TOOL={
   name:'resolve_native_request',
   description:"show the user, in this window, a pending request from a background room member (permission or form). input: request_id from the nxbridge notice. you can't answer it; only the user can, in the native form. call it when about to end your turn",
@@ -49,7 +55,7 @@ export async function resolveInlineQuestion(server:Pick<Server,'getClientCapabil
   };
   const form=ElicitRequestFormParamsSchema.safeParse({mode:'form',message:claim.message,requestedSchema:claim.requested_schema});
   if(!form.success)return cancel('form_shape_unsupported');
-  if(!server.getClientCapabilities()?.elicitation?.form)return cancel('window_form_unavailable');
+  if(!supportsMcpForm(server))return cancel('window_form_unavailable');
   if(options.signal?.aborted)return cancel('form_interrupted');
   const timeout=claim.expires_at-Date.now();
   if(timeout<=0)return cancel('form_timed_out');
@@ -64,7 +70,7 @@ export async function resolveInlineQuestion(server:Pick<Server,'getClientCapabil
 export async function resolveNativeRequest(server:Pick<Server,'getClientCapabilities'|'elicitInput'>,request_id:string,
   rpc:NativeRequestRpc,options:Pick<RequestOptions,'signal'|'relatedRequestId'>) {
   const pending=(reason:PendingReason)=>({status:'pending',request_id,reason,message:pendingMessages[reason]});
-  if(!server.getClientCapabilities()?.elicitation?.form)return pending('window_form_unavailable');
+  if(!supportsMcpForm(server))return pending('window_form_unavailable');
   if(options.signal?.aborted)return pending('form_interrupted');
   let claim:Claim;
   try{claim=await rpc<Claim>('native-user.claim',{request_id});}

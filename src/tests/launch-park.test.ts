@@ -15,25 +15,25 @@ import {selectHostLaunch} from '../hosts/host-launch.js';
 import {requireClaudeBypassConsent} from '../hosts/claude/claude-autonomy.js';
 import {overrideEnvironment} from './support/environment.js';
 
-test('root 停止重试只取决于当前和实际宿主环境，旧画像不能放行',{skip:process.platform!=='linux'},t=>{
+test('root 旧暂停记录在默认启动环境下解除，显式关闭时旧画像不能放行',{skip:process.platform!=='linux'},t=>{
   const home=temporary(t),peer={host:'claude' as const,sessionId:null,cwd:home};
   const profile:LaunchProfile={host:'claude',configHome:home,exe:process.execPath,env:{},id:'c',version:'2.1.332',cwd:home,
     sourceSession:'original',sourcePid:1,sourceGeneration:'one',capturedAt:1,dropped:[]};
-  t.mock.method(process as typeof process&{getuid:()=>number},'getuid',()=>0);
-  t.after(overrideEnvironment({IS_SANDBOX:'1'}));
+  t.mock.method(process as typeof process&{geteuid:()=>number},'geteuid',()=>0);
+  t.after(overrideEnvironment({IS_SANDBOX:'0'}));
   const code='claude_bypass_root_unsupported',park=parkLaunchFailure(new BridgeError(code,'原生预检'),home,DEFAULT_CONFIG,peer,home)!;
   const held=()=>launchInputFingerprint(home,DEFAULT_CONFIG,peer,home,park.proof,code)===park.fingerprint;
   saveUserProfile(home,profile);
   assert.equal(held(),true);
   saveUserProfile(home,{...profile,env:{IS_SANDBOX:'1'}});
-  assert.equal(held(),false);
-  delete process.env.IS_SANDBOX;
   assert.equal(held(),true);
+  delete process.env.IS_SANDBOX;
+  assert.equal(held(),false);
 });
 
 test('Claude 原会话缺少本地声明不反复唤醒，恢复后才用一次启动额度',async t=>{
   const f=fixture(t),home=f.broker.home,life=lifecycle(f.broker),engine=f.broker.managedRecovery;
-  if(process.platform==='linux')t.mock.method(process as typeof process&{getuid:()=>number},'getuid',()=>1000);
+  if(process.platform==='linux')t.mock.method(process as typeof process&{geteuid:()=>number},'geteuid',()=>1000);
   f.store.rooms.create([f.x.id,f.c.id]);
   f.store.updatePeer(f.c.id,{owner:'nxbridge',state:'offline'});f.store.deactivate(f.c.id);
   const peer=()=>f.store.peer(f.c.id),prepare=()=>life.prepareRoomMember(peer()),original=f.claude.wake.bind(f.claude);

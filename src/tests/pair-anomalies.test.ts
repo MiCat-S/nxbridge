@@ -90,9 +90,11 @@ test('原生完成里的保护器 Warning 仍记为超时，正常成功才清�
   const f=fixture(t),address=f.store.endpoint(f.x.id)!.address;
   const emit=(status:string,entries:any[])=>f.codex.emit('native',{address,message:{method:'hook/completed',params:{threadId:f.x.sessionId,run:{source:'plugin',sourcePath:'nxbridge/hooks',status,eventName:'interrupt',durationMs:2700,entries}}}});
   emit('completed',[{kind:'warning',text:'nxbridge hook timed out after 3s; result unconfirmed'}]);
+  assert.equal(f.broker.pairAnomalies.hookTimings(f.x)?.failure?.cause,'guard_timeout');
   assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTimeouts?.count,1);assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTimeouts?.limitSeconds,3);
   emit('failed',[{kind:'error',text:'nxbridge hook timed out after 3s'}]);assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTimeouts?.count,2);
   emit('completed',[{kind:'warning',text:'普通系统提示'}]);assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTimeouts,undefined);
+  assert.equal(f.broker.pairAnomalies.hookTimings(f.x)?.failure,undefined);
   const timing=(f.broker.status() as any).capabilities.hookTimings[0];assert.equal(timing.source,'codex hook/completed');assert.deepEqual(timing.events[0].samplesMs,[2700,2700,2700]);
   for(let index=0;index<50;index++)emit('completed',[]);assert.equal(f.broker.pairAnomalies.evidence(f.x).nativeHookDurations?.length,40);
 });

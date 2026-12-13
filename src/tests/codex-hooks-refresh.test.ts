@@ -756,6 +756,13 @@ test('旧版误记为阻塞的已删除助手只触发一次完整重查，核�
   const prior=f.store.setting<{entries:[string,{blocker:{image:string}}][]}>('codexHookRestarts')!;
   prior.entries[0]![1].blocker.image='codex-code-mode-host (deleted)';
   f.store.setSetting('codexHookRestarts',prior);
+  f.store.updatePeer(f.x.id,{state:'busy'});f.reload();await f.sweep();
+  const issue=f.controller.runtimeIssues([f.x.id])[0]!;
+  assert.equal(issue.state,'waiting_idle');
+  assert.equal(issue.retry_command,undefined);
+  assert.equal(issue.blocker,undefined);
+  assert.equal(f.calls.length,1);
+  f.store.updatePeer(f.x.id,{state:'ready'});
   for(let i=0;i<2;i++){f.advance(60000);f.reload();await f.sweep();}
   assert.equal(f.calls.length,2);
 });
@@ -837,12 +844,13 @@ test('停止前拒绝会按有界退避重新核验，巡检之间不重复原�
 });
 
 test('停止前拒绝保留真实原因，只给人工路径能够绕过的自动核验提供重试命令',async t=>{
-  for(const code of ['delivery_unsettled','question_pending','subagent_active','session_busy','native_work_unverified','runtime_workload_active','runtime_workload_unverified','hooks_readiness_unavailable']){
+  for(const code of ['delivery_unsettled','history_read_unverified','question_pending','subagent_active','session_busy','native_work_unverified','runtime_workload_active','runtime_workload_unverified','hooks_readiness_unavailable']){
     const f=harness(t);f.mark();
     f.hooks.restart=async(_peer,_endpoint,onRequest)=>{onRequest(randomUUID());throw Object.assign(new BridgeError(code,'拒绝原因：'+code),{restartPhase:'before_stop'});};
     await f.sweep();
     const issue=f.controller.runtimeIssues([f.x.id],true)[0]!;
-    assert.equal(issue.state,'blocked');assert.equal(issue.error_code,code);assert.match(issue.error!,new RegExp(code));assert.match(issue.message,new RegExp(code));
+    assert.equal(issue.state,'blocked');assert.equal(issue.error_code,code);assert.match(issue.error!,new RegExp(code));
+    assert.match(issue.message,code==='history_read_unverified'?/会话记录暂时核对不了/:code==='delivery_unsettled'?/确认后会自动切换，新消息仍会送达，可能稍晚/:new RegExp(code));
     const manual=['runtime_workload_active','runtime_workload_unverified','hooks_readiness_unavailable'].includes(code);
     assert.equal(issue.retry_command,manual?'nxbridge restart codex --member '+f.x.id:undefined);
     if(!manual)assert.doesNotMatch(issue.message,/nxbridge restart codex/);

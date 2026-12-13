@@ -20,7 +20,7 @@ import {hookContextMatches} from '../../integration/hooks/session-bindings.js';
 
 export type {MemberRulesComposer} from '../../shared/member-rule-capability.js';
 export interface MemberRuleAdoption {memberId:string;sessionId:string;context:string;revision:string;family:ModelFamily;producerEpoch?:string}
-export interface MemberRuleDelivery extends MemberRuleAdoption {id:string;until?:number;full?:true;suspended?:true}
+export interface MemberRuleDelivery extends MemberRuleAdoption {id:string;until?:number;full?:true;suspended?:true;agyBoundary?:string}
 export interface PreparedMemberRules {text:string;adoption?:MemberRuleAdoption}
 interface RuleState {
   context:string;
@@ -93,7 +93,7 @@ export class RoomInstructions {
     const state=this.state(next);
     if(state.uncertain)return;
     const current=endpoint.neutralRulesCapability===1&&endpoint.neutralRulesRevision===next.revision;
-    if(peer.host==='agy')return current&&endpoint.mode==='agy-acp'?endpoint:undefined;
+    if(peer.host==='agy')return current&&(endpoint.mode==='agy-acp'||endpoint.mode==='agy-foreground')?endpoint:undefined;
     return !this.codexNeedsSessionStart(peer,endpoint)&&(current||state.carrierRevision===next.revision)?endpoint:undefined;
   }
 
@@ -356,6 +356,27 @@ export class RoomInstructions {
   }
 
   private agyKey(route:AgyRoute):string{return'agyRoomInstructions:v1:'+JSON.stringify([route.roomId,route.membershipId,route.sessionId]);}
+
+
+  agyForegroundRules(peer:Peer,boundary?:string):{text:string;id:string}|undefined{
+    const next=this.snapshot(peer);if(!next)return;
+    const state=this.state(next);
+    if(this.confirmed(next,state))return;
+    const previous=state.pending?.revision===next.revision&&state.pending.family===next.family?state.pending:undefined;
+    let delivery=previous;
+    if(boundary){
+      if(previous?.agyBoundary===boundary)return;
+      delivery={...next,id:previous?.id??randomUUID(),full:true,agyBoundary:boundary};
+      this.store.setSetting(stateKey(peer.id),{...state,pending:delivery} satisfies RuleState);
+    }
+    if(delivery)return{id:delivery.id,text:this.full('agy',delivery)+'\n[nxbridge member_rules_receipt='+delivery.id+']'};
+  }
+
+  confirmAgyForeground(peer:Peer,id:string):void{
+    const next=this.snapshot(peer);if(!next)return;
+    const pending=this.state(next).pending;
+    if(pending?.id===id&&pending.revision===next.revision&&pending.family===next.family)this.settle(next,pending,true);
+  }
 
   prepareAgy(route:AgyRoute,contextRecovery=false):PreparedMemberRules|undefined{
     if(this.rules){

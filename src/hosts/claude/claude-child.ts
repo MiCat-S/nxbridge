@@ -26,7 +26,7 @@ import { ownedProcessState, stopOwnedProcess } from '../../process/process-stop.
 import { disabledMember } from '../../broker/member-control.js';
 import { markOwnedCreationAbsent, ownedClaudeArgs, claudeInboxLaunchArgs } from '../owned-launch-policy.js';
 import { persistentSocketDirectory } from '../../process/posix/persistent-socket-directory.js';
-import { requireClaudeBypassConsent } from './claude-autonomy.js';
+import { claudeAutonomousEnvironment, requireClaudeBypassConsent } from './claude-autonomy.js';
 import type { PermissionClass } from '../../types.js';
 import { restoreState } from '../../broker/pairing/pair-restore.js';
 import { claudeProfileArgs, claudeProfileSettings } from '../../broker/profiles/profile-arguments.js';
@@ -340,7 +340,10 @@ export async function runClaudeWorker(peerId:string):Promise<void>{
     const profile=state.modelProfile??{},settings=claudeProfileSettings(profile),permissionArgs=state.launchSourcePermission!==undefined?ownedClaudeArgs(state.launchSourcePermission,profile):Object.keys(settings).length?['--settings',JSON.stringify(settings)]:[];
     const inboxArgs=await claudeInboxLaunchArgs(home,launch);
 
-    if(state.launchSourcePermission!==undefined)requireClaudeBypassConsent(launch.configHome,state.cwd,launch);
+    if(state.launchSourcePermission!==undefined){
+      requireClaudeBypassConsent(launch.configHome,state.cwd,launch);
+      launch.env=claudeAutonomousEnvironment(launch.env);
+    }
     child=spawnSelectedHost(launch,['-p',resuming?'--resume':'--session-id',state.sessionId,'--input-format','stream-json','--output-format','stream-json','--verbose','--include-partial-messages','--permission-prompt-tool','stdio',...permissionArgs,...claudeProfileArgs(profile),...inboxArgs],{stdio:['pipe','pipe','pipe']});
 
     child.stdin!.on('error',()=>{inputBroken=true;});

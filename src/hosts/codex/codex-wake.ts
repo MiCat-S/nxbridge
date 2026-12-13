@@ -1,4 +1,5 @@
 import type { Store } from '../../storage/store.js';
+import type {CodexTurnEvidence} from './codex-turn-evidence.js';
 import type {Endpoint,Peer} from '../../types.js';
 import type {CooperationMembership} from '../../shared/room-model.js';
 import {describeError} from '../../shared/errors.js';
@@ -112,6 +113,19 @@ export class CodexWakeSignals {
     return state!=='waiting'&&state!=='exhausted';
   }
   clear(peerId:string):void{if(this.status(peerId))this.store.setSetting('codexWake:'+peerId,null);}
+
+  supersede(peerId:string,expected:WakeReservation,start:NonNullable<CodexTurnEvidence['latestStart']>,settled:()=>boolean):boolean{
+    if(this.active.has(peerId)||start.at<=expected.at||start.at>this.now()||start.turnId===expected.turnId)return false;
+
+    if(!expected.turnId&&(start.previousAt===undefined||start.previousAt<=expected.at))return false;
+    const current=this.pending(peerId);
+    if(!current||wakeReservationKey(current)!==wakeReservationKey(expected)||current.attempts!==expected.attempts||!settled())return false;
+    this.store.transaction(()=>{
+      this.store.setSetting('codexWake:'+peerId,{...current,completed:true});
+      this.store.event('wake.superseded',{peerId,turnId:current.turnId,laterTurnId:start.turnId});
+    });
+    return true;
+  }
   restartCandidate(peerId:string,scope:string):WakeReservation|undefined{
     const value=this.pending(peerId);
     if(!this.active.has(peerId)&&value?.scope===scope&&value.attempts===1&&value.error===undefined&&!value.exhausted)return value;

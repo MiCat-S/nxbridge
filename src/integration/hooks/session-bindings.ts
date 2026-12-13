@@ -57,6 +57,10 @@ export class SessionBindings {
     }
     return binding;
   }
+  activePeerIds(host:WindowIdentity['host']):string[]{
+    return statement(this.db,'SELECT b.peer_id FROM window_bindings b JOIN peers p ON p.id=b.peer_id WHERE b.active=1 AND p.host=?')
+      .all(host).map(row=>String(row.peer_id));
+  }
   current(peerId: string): SessionBinding | undefined {
     const r = observedRows(this.db,'binding:'+peerId,()=>statement(this.db,'SELECT data FROM window_bindings WHERE peer_id=? AND active=1').get(peerId));
     return r ? observedJson<SessionBinding>(this.db,r,r.data as string) : undefined;

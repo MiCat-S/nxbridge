@@ -1812,12 +1812,13 @@ test('H5 --add-dir 专用 PreInvocation 钩子目录、条件 System32 置顶与
   assert.equal(f.store.rooms.deliveryFor(dupCandidate.id,agy.peerId)?.state,'accepted');
   f.store.rooms.transition(f.store.rooms.deliveryFor(dupCandidate.id,agy.peerId)!,'contextObserved');
 
-  const savedBatch=f.store.setting<Record<string,{id:string;epoch:string;sessionId:string;transport:string;claims:{id:string;claim:{attempts:number;epoch:string}}[]}>>('roomBatch:'+mid1.id);
+  const savedBatch=f.store.setting<Record<string,{id:string;epoch:string;sessionId:string;transport:string;agyStep:number;claims:{id:string;claim:{attempts:number;epoch:string}}[]}>>('roomBatch:'+mid1.id);
   assert.deepEqual(savedBatch?.[agy.id],{
     id:batchId,
     epoch:openedRoute!.generation,
     sessionId,
     transport:'agy',
+    agyStep:3,
     claims:[{id:mid1.id,claim:{attempts:1,epoch:openedRoute!.generation}}],
   });
 
@@ -3241,6 +3242,44 @@ test('AGY 初始提示落盘证明与执行故障独立结算，取消不发假�
   f.runtime.poll();
   await until(()=>f.store.rooms.deliveryFor(absent.id,agy2.peerId)?.state==='unknown'&&f.runtime.status(p2.pair.id)?.state==='held');
   assert.equal(f.held.some(h=>h.message.id===absent.id),true,'真正缺席的副本仍须保持 unknown 并通知发件人');
+});
+
+test('AGY 原生取件在 ACP 轮次内沿用来源隔离，记录确认前不得为提问新增授权',async t=>{
+  const f=roomFixture(t,['passive-progress'],{
+    registered:({route},peer)=>f.store.saveEndpoint({peerId:peer.id,epoch:route.generation,runtimeId:route.generation,mode:'agy-acp',
+      active:true,seenAt:Date.now(),address:'agy:'+route.generation,pid:null,procStart:null}),
+    authorizeOrigin:(message,actor)=>({peerId:message.senderId,sessionId:actor.sessionId,endpointEpoch:actor.sessionId}),
+  });
+  const open=f.adapter.openOwned.bind(f.adapter);
+  t.mock.method(f.adapter,'openOwned',(input:AgyOpenInput)=>open({...input,env:isolatedAgyEnv(f.input.cwd)}));
+  const runtime=new RoomRuntime(f.store,{deliver:async()=>{throw Error('不应调用 Claude');}},{
+    allowed:()=>true,recover:async()=>{},body:message=>message.body,codexDirectCapable:()=>false,
+    codexTransport:()=>{throw Error('不应调用 Codex');},wakeCodex:async()=>false,wake:()=>{},
+    agyTranscript:(peer,membershipId)=>f.runtime.transcriptSource(peer,membershipId),
+    agyAcpPickup:(...args)=>f.runtime.pickup(...args),
+  });
+  const p=f.pair('pickup'),agy=f.promote(p),initial=f.send(p.c,p.pair.id,'first');
+  f.runtime.poll();
+  await until(()=>f.count('session/prompt')===1);
+  const peer=f.store.peer(agy.peerId),sessionId=peer.sessionId!;
+  const extra=f.send(p.x,p.pair.id,'second');
+  assert.equal(f.runtime.activeTaskProvenance(peer.id)?.user.kind,'unique');
+  const actor={host:'agy' as const,memberId:peer.id,sessionId,callId:'trajectory:4'};
+  const result=runtime.received(actor,peer);
+  assert.ok('room_receipt'in result&&result.room_receipt);
+  assert.deepEqual(runtime.received(actor,peer),result);
+  assert.deepEqual(f.runtime.activeTaskProvenance(peer.id)?.messageIds,[initial.id]);
+  assert.equal(f.runtime.activeTaskProvenance(peer.id)?.user.kind,'ambiguous');
+  const logs=path.join(f.input.cwd,'.gemini','antigravity-cli','brain',sessionId,'.system_generated','logs');
+  mkdirSync(logs,{recursive:true});
+  appendFileSync(path.join(logs,'transcript.jsonl'),JSON.stringify({step_index:4,type:'GENERIC',source:'MODEL',status:'DONE',
+    content:JSON.stringify(result)})+'\n');
+  await f.wires[0]!.request('_fixture/progress',{phase:'complete'}).response;
+  await until(()=>f.runtime.handoffReady());
+  assert.equal(f.store.rooms.deliveryFor(extra.id,peer.id)?.state,'contextObserved');
+  assert.equal(f.store.rooms.deliveryFor(extra.id,peer.id)?.attempts,1);
+  assert.equal(f.count('session/prompt'),1);
+  await runtime.stop();
 });
 
 test('共享 RoomRuntime 对账可跨轮次、离线与重启收敛迟到落盘的 prompt_batch 与 midturn_batch，同时保护在途初始提示且不污染 activeTaskProvenance',async t=>{

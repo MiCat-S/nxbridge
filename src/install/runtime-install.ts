@@ -18,12 +18,13 @@ import { retryWindowsFileOperationAsync } from '../storage/atomic-file.js';
 import {stateDirectory} from '../storage/state-directory.js';
 import {storageError} from '../storage/storage-errors.js';
 import {ROOM_SCHEMA_MANIFEST_ENTRY,ROOM_SCHEMA_VERSION} from '../shared/room-schema-version.js';
+import { pruneRuntimeCaches } from './runtime-caches.js';
 
 const execute=promisify(execFile),OWNER='nxbridge-publish-v1';
 const digest=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
 export interface RuntimeReference {buildId:string;directory:string;entry:string;version:string}
 export interface RuntimeManifest {owner:typeof OWNER;buildId:string;version:string;files:Record<string,string>;dependencies:Record<string,string>}
-export interface RuntimeCandidate extends RuntimeReference {manifest:RuntimeManifest;reused:boolean;source:string}
+export interface RuntimeCandidate extends RuntimeReference {manifest:RuntimeManifest;reused:boolean;source:string;identityRevision?:string}
 export interface RuntimePointer extends RuntimeReference {owner:string;node:string;home:string;source?:string;previous?:RuntimeReference}
 export interface RuntimeProcess {
   owner:string;pid:number;generation:string;generationFormat?:ProcessIdentity['generationFormat'];entry:string;buildId?:string;
@@ -70,10 +71,17 @@ export function runtimeManifest(root=PACKAGE_ROOT):RuntimeManifest|undefined{
     const value=readJson<RuntimeManifest>(file);return value.owner===OWNER&&typeof value.buildId==='string'&&typeof value.version==='string'&&!!value.files?value:undefined;
   }catch{return;}
 }
-export function ownsRuntime(home:string,directory:string):boolean{
+interface RuntimeMarker {owner:string;identityRevision?:string}
+function ownedRuntimeMarker(home:string,directory:string):RuntimeMarker|undefined{
   const root=path.join(home,'runtime'),marker=path.join(directory,'.nxbridge-runtime.json');
-  try{return inside(root,directory)&&sameDirectory(path.dirname(directory),root)&&lstatSync(root).isDirectory()&&lstatSync(directory).isDirectory()&&inside(realpathSync.native(root),realpathSync.native(directory))&&lstatSync(marker).isFile()&&matchesManagedMarker(readJson<{owner:string}>(marker).owner,home)&&runtimeManifest(directory)?.buildId===path.basename(directory);}catch{return false;}
+  try{
+    if(!inside(root,directory)||!sameDirectory(path.dirname(directory),root)||!lstatSync(root).isDirectory()||!lstatSync(directory).isDirectory()||
+      !inside(realpathSync.native(root),realpathSync.native(directory))||!lstatSync(marker).isFile())return;
+    const value=readJson<RuntimeMarker>(marker);
+    if(matchesManagedMarker(value.owner,home)&&runtimeManifest(directory)?.buildId===path.basename(directory))return value;
+  }catch{return;}
 }
+export function ownsRuntime(home:string,directory:string):boolean{return !!ownedRuntimeMarker(home,directory);}
 export function activeRuntime(home:string):RuntimePointer|undefined{
   try{const value=readJson<RuntimePointer>(path.join(home,'bin','runtime.json'));return matchesManagedMarker(value.owner,home)?value:undefined;}catch{return;}
 }
@@ -147,8 +155,18 @@ export function verifyPublish(root:string,contents?:Map<string,Buffer>):RuntimeM
 
   if(manifest.buildId!==buildId(files,dependencies)&&manifest.buildId!==buildId(manifest.files,manifest.dependencies))throw drift();
   for(const name of ['nxbridge.mjs','question-control.mjs','plugins/claude/bridge.cjs','plugins/codex/bridge.cjs','nxbridge-collaboration.md'])if(!files[name])throw new BridgeError('publish_missing','发布目录缺少必要运行文件：'+name);
+  if(Object.keys(files).some(file=>file.startsWith('plugins/agy/')))for(const name of ['bridge.cjs','plugin.json','hooks.json','mcp_config.json'])
+    if(!files['plugins/agy/'+name])throw new BridgeError('publish_missing','发布目录缺少 Gemini 插件文件：'+name);
   if(Object.keys(files).some(file=>/(?:^|\/)(?:node_modules|tests|native-tests)(?:\/|$)|\.map$|\.d\.ts$/.test(file)))throw new BridgeError('publish_invalid','发布目录包含开发文件或未内联的依赖。');
   return manifest;
+}
+async function prepareNative(home:string,directory:string):Promise<string|undefined>{
+  const {stdout}=await execute(process.execPath,['--no-warnings',path.join(directory,'nxbridge.mjs'),'prepare-native'],{cwd:directory,env:{...process.env,NXBRIDGE_HOME:home},windowsHide:true,timeout:35000,maxBuffer:1024*1024});
+
+  try{
+    const revision=JSON.parse(stdout).windowsHelper?.revision;
+    if(typeof revision==='string'&&/^[a-f0-9]{16}$/.test(revision))return revision;
+  }catch{                       }
 }
 export async function stageRuntime(home:string,source:string,manifest=requireRuntimeManifest(source)):Promise<RuntimeCandidate>{
   assertRuntimeLedgerCompatibility(home,manifest);
@@ -159,8 +177,15 @@ export async function stageRuntime(home:string,source:string,manifest=requireRun
   if(existsSync(directory)){
     if(!ownsRuntime(home,directory))throw new BridgeError('runtime_conflict','目标运行时目录不属于本次安装，未覆盖。');
     const verified=verifyPublish(directory);
-    if(process.platform==='win32')await execute(process.execPath,['--no-warnings',entry,'prepare-native'],{cwd:directory,env:{...process.env,NXBRIDGE_HOME:home},windowsHide:true,timeout:35000,maxBuffer:1024*1024});
-    return{buildId,version,directory,entry,manifest:verified,reused:true,source};
+    const identityRevision=process.platform==='win32'?await prepareNative(home,directory):undefined;
+    if(identityRevision){
+      const file=path.join(directory,'.nxbridge-runtime.json');
+      try{
+        const marker=readJson<RuntimeMarker>(file);
+        if(marker.identityRevision!==identityRevision)atomicJson(file,{...marker,identityRevision});
+      }catch{                                  }
+    }
+    return{buildId,version,directory,entry,manifest:verified,reused:true,source,identityRevision};
   }
   for(const name of Object.keys(manifest.files))if(name.includes('\\')||path.posix.isAbsolute(name)||name.split('/').some(segment=>!segment||segment==='.'||segment==='..'||segment.includes(':')))throw new BridgeError('publish_invalid','发布清单引用了无效路径：'+name);
   const contents=new Map<string,Buffer>(),checked=verifyPublish(source,contents);
@@ -173,16 +198,17 @@ export async function stageRuntime(home:string,source:string,manifest=requireRun
       mkdirSync(path.dirname(destination),{recursive:true});writeFileSync(destination,content,{flag:'wx'});
     }
     atomicJson(path.join(work,'publish.json'),checked);
-    if(process.platform==='win32')await execute(process.execPath,['--no-warnings',path.join(work,'nxbridge.mjs'),'prepare-native'],{cwd:work,env:{...process.env,NXBRIDGE_HOME:home},windowsHide:true,timeout:35000,maxBuffer:1024*1024});
+    let identityRevision:string|undefined;
+    if(process.platform==='win32')identityRevision=await prepareNative(home,work);
     else await execute(process.execPath,['--no-warnings',path.join(work,'nxbridge.mjs'),'--version'],{cwd:work,env:{...process.env,NXBRIDGE_HOME:home},windowsHide:true,timeout:15000,maxBuffer:1024*1024});
-    atomicJson(path.join(work,'.nxbridge-runtime.json'),{owner:managedMarker(home),buildId});
+    atomicJson(path.join(work,'.nxbridge-runtime.json'),{owner:managedMarker(home),buildId,identityRevision});
     try{await retryWindowsFileOperationAsync(()=>rename(work,directory),directory);}
     catch(error){
       if(!ownsRuntime(home,directory))throw error;
       const published=verifyPublish(directory);
-      return{buildId,version,directory,entry,manifest:published,reused:true,source};
+      return{buildId,version,directory,entry,manifest:published,reused:true,source,identityRevision};
     }
-    return{buildId,version,directory,entry,manifest:checked,reused:false,source};
+    return{buildId,version,directory,entry,manifest:checked,reused:false,source,identityRevision};
   }finally{await rm(work,{recursive:true,force:true});}
 }
 export function pointerDetails(home:string,candidate:RuntimeCandidate):Record<string,unknown>{
@@ -255,7 +281,7 @@ export async function requireNoOtherBroker(home:string,self?:Pick<ProcessIdentit
   if(retained.length)throw new BridgeError('broker_legacy_unverified','原协调器仍存活或身份尚未确认（PID '+retained.map(value=>value.pid).join(', ')+'）；本次未重复启动。请运行 nxbridge repair 修复。');
 }
 
-export async function pruneRuntimes(home:string,removeAll=false):Promise<{removed:string[];protected:string[];notes:string[]}>{
+export async function pruneRuntimes(home:string,removeAll=false,preparedRevision?:string):Promise<{removed:string[];protected:string[];notes:string[]}>{
   const root=path.join(home,'runtime'),run=path.join(home,'run'),protectedDirs=new Set<string>(),notes:string[]=[],removed:string[]=[];
   if(!existsSync(root))return{removed,protected:[],notes};
   const realRoot=realpathSync.native(root);
@@ -284,11 +310,21 @@ export async function pruneRuntimes(home:string,removeAll=false):Promise<{remove
 
   const pointer=removeAll?undefined:activeRuntime(home),keep=[pointer?.directory,pointer?.previous?.directory].filter((value):value is string=>typeof value==='string');
   const retained=(directory:string)=>keep.some(value=>sameDirectory(value,directory));
+  const retired=new Set<string|undefined>();
   for(const directory of directories){
-    if(!ownsRuntime(home,directory)||retained(directory)||protectedDirs.has(path.resolve(directory)))continue;
+    if(retained(directory)||protectedDirs.has(path.resolve(directory)))continue;
+    const marker=ownedRuntimeMarker(home,directory);if(!marker)continue;
+    retired.add(marker.identityRevision);
     rmSync(directory,{recursive:true,force:true});removed.push(directory);
   }
   if([...protectedDirs].some(directory=>!retained(directory)))notes.push('旧运行时仍被存活托管进程引用，已保留；该进程退出后会在下次更新时清理。');
+  if(!removeAll){
+    const deleted=new Set(removed),remaining=directories.filter(directory=>!deleted.has(directory));
+
+    const builds=new Set(remaining.map(directory=>path.basename(directory)));
+    const missing=records.some(({record},index)=>states[index]!=='dead'&&record.buildId&&!builds.has(record.buildId));
+    if(!missing&&keep.every(directory=>builds.has(path.basename(directory))))await pruneRuntimeCaches(home,remaining,retired,preparedRevision);
+  }
   return{removed,protected:[...protectedDirs],notes};
 }
 export function inspectRuntime(home:string):Record<string,unknown>{

@@ -1,4 +1,4 @@
-import test, { beforeEach } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -6,15 +6,13 @@ import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { temporary } from './support/temporary.js';
 import {fixture, lifecycle} from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
-import { claudeBypassConsent, claudeLaunchPrerequisite, requireClaudeBypassConsent } from '../hosts/claude/claude-autonomy.js';
+import { claudeAutonomousEnvironment, claudeBypassConsent, claudeLaunchPrerequisite, requireClaudeBypassConsent } from '../hosts/claude/claude-autonomy.js';
 import { ClaudeAdapter } from '../hosts/claude/adapter.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { nativeOwnership } from '../process/owned-native.js';
 import { claudeObservedPermission } from '../hosts/claude/claude-inbound.js';
 import {BridgeError} from '../shared/errors.js';
 import {overrideEnvironment} from './support/environment.js';
-
-beforeEach(t=>{if(process.platform==='linux'&&'mock'in t)t.mock.method(process as typeof process&{getuid:()=>number},'getuid',()=>1000);});
 
 test('只读取所选 home 的用户声明；项目、本地和非布尔值不能伪装确认',t=>{
   const home=temporary(t),settings=path.join(home,'settings.json'),local=path.join(home,'settings.local.json');
@@ -94,19 +92,28 @@ test('未知入站设置继续等待原生观测，不误报为组织限制',asy
   store.saveEndpoint({...endpoint,nativeInbound:{policy:'accept',observedAt:Date.now()}});await waiting;assert.equal(store.setting<any>('ownedClaudePolicy:'+c.id).verified,true);
 });
 
-test('Linux root 只接受当前进程和实际宿主都已有的沙箱声明，仍须原生同意和策略许可',{skip:process.platform!=='linux'},t=>{
-  t.mock.method(process as typeof process&{getuid:()=>number},'getuid',()=>0);
-  const home=temporary(t),settings=path.join(home,'settings.json'),code='claude_bypass_root_unsupported';
+test('Linux 只为 root 全自动后台补齐环境，保留显式选择、原生同意和策略许可',{skip:process.platform!=='linux'},t=>{
+  const uid=t.mock.method(process as typeof process&{geteuid:()=>number},'geteuid',()=>1000);
+  const home=temporary(t),settings=path.join(home,'settings.json'),code='claude_bypass_root_env';
   t.after(overrideEnvironment({IS_SANDBOX:'0'}));delete process.env.IS_SANDBOX;
   const check=(env:NodeJS.ProcessEnv)=>claudeLaunchPrerequisite(home,home,env).code;
-  assert.equal(check({}),code);
-  assert.equal(check({IS_SANDBOX:'1'}),code,'不能继承旧画像的沙箱声明');
-  process.env.IS_SANDBOX='1';
-  assert.equal(check({}),code,'只在协调器中设置时仍暂停');
+  const original={PATH:'test'};
+  assert.deepEqual(claudeAutonomousEnvironment(original),original);
+  uid.mock.mockImplementation(()=>0);
+  assert.deepEqual(claudeAutonomousEnvironment(original),{PATH:'test',IS_SANDBOX:'1'});
+  assert.equal('IS_SANDBOX' in original,false);
+  assert.equal(process.env.IS_SANDBOX,undefined);
+  assert.equal(check({}),'claude_bypass_consent_required');
+  for(const value of ['0','','true']){
+    process.env.IS_SANDBOX=value;
+    assert.equal(claudeAutonomousEnvironment({IS_SANDBOX:'1'}).IS_SANDBOX,value);
+    assert.equal(check({}),code);
+  }
+  delete process.env.IS_SANDBOX;
   assert.equal(check({IS_SANDBOX:'true'}),code);
   assert.equal(check({IS_SANDBOX:'1'}),'claude_bypass_consent_required');
   writeFileSync(settings,JSON.stringify({skipDangerousModePermissionPrompt:true}),'utf8');
-  assert.equal(check({IS_SANDBOX:'1'}),undefined);
+  assert.equal(check({}),undefined);
   writeFileSync(settings,JSON.stringify({skipDangerousModePermissionPrompt:true,permissions:{disableBypassPermissionsMode:'disable'}}),'utf8');
   assert.equal(check({IS_SANDBOX:'1'}),'claude_bypass_disabled');
 });

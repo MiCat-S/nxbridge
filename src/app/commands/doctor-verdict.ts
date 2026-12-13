@@ -681,6 +681,14 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
         source==='managed-toml'||source==='legacy-json'?text.geminiCommandManaged:text.geminiCommandSourceUnknown;
       const detail=commandMissing?text.geminiCommandMissing(gemini.executable):text.geminiMissing(gemini.executable);
       addIssue({severity:'warning',area:'Gemini',code:'agy_unavailable',...detail,step_zh:step.zh,step_en:step.en});
+    }else if(gemini?.state==='available'){
+      if(gemini.plugin==='disabled')addIssue({severity:'info',area:'Gemini',code:'agy_plugin_disabled',
+        zh:'Gemini 的 nxbridge 插件已停用。要恢复后台启动，请在终端运行 agy plugin enable nxbridge。',en:'Gemini nxbridge plugin disabled. Run agy plugin enable nxbridge to resume background launches.'});
+      if(gemini.plugin==='absent')addIssue({severity:'info',area:'Gemini',code:'agy_plugin_missing',
+        zh:'Gemini 尚未安装 nxbridge 插件，目前只能连接后台成员。',en:'Gemini nxbridge plugin missing. Only background members can connect.'});
+      if(gemini.plugin==='unverified')unchecked.push({section:'gemini',zh:'Gemini 插件状态未确认',en:'Gemini plugin status unverified'});
+      if(gemini.cmdPathUnsafe)addIssue({severity:'warning',area:'Gemini',code:'agy_cmd_path',
+        zh:'PATH 中的其他命令可能遮住系统 cmd.exe，影响 Gemini 窗口的钩子。',en:'A PATH entry may shadow the system cmd.exe and prevent Gemini hooks from running.'});
     }else if(!gemini?.state&&(report.geminiInUse??Boolean(report.compatibility?.hosts&&!('agy' in report.compatibility.hosts)))){
       unchecked.push({section:'gemini',zh:'Gemini（本次没有检查原生进程）',en:VERDICT_TEXT_TABLE.geminiUnprobed});
     }

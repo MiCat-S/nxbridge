@@ -33,6 +33,7 @@ import {boundCodexRuntime} from '../recovery/duplicate-codex-runtime.js';
 import {partnerConfigHome} from '../pairing/pair-restore.js';
 import {launchInputFingerprint,parkLaunchFailure,launchReadFailureNeedsRecheck} from '../../hosts/launch-park.js';
 import {claudeBypassPrerequisite,claudeLaunchFacts,isHistoryUnavailable,localClaudePrerequisite,retryableRestartConfigFailure} from '../../hosts/launch-failure.js';
+import {claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
 import {claudeBypassRootUnsupported} from '../../hosts/claude/claude-autonomy.js';
 import {nativeProfileEffort} from '../../integration/mod/mod-protocol.js';
 import {memberEnabled,requireMemberEnabled} from '../member-control.js';
@@ -277,7 +278,7 @@ export class BrokerLifecycleCoordinator {
   launchInputsChanged(id?:string):void{if(id===undefined)this.parkChecks.clear();else this.parkChecks.delete(id);}
 
   private launchParkHeld(peer:Peer,park:NonNullable<ManagedIncident['launchPark']>,configHome:string,proof:ManagedIncident['proof']):boolean{
-    if(park.code==='claude_bypass_root_unsupported'&&claudeBypassRootUnsupported())return true;
+    if(claudeRootDiagnostic(park.code)&&claudeBypassRootUnsupported())return true;
     if((this.parkChecks.get(peer.id)??0)>performance.now())return true;
     this.parkChecks.set(peer.id,performance.now()+30000);
     return launchInputFingerprint(this.environment.home,this.environment.config,peer,configHome,proof,park.code)===park.fingerprint;
@@ -329,7 +330,7 @@ export class BrokerLifecycleCoordinator {
     const {store}=this.environment,engine=this.services.managedRecovery;
     if(formation){
 
-      if(!formation.launchPark&&formation.state==='pending'&&peer.launchFailure?.code==='claude_bypass_root_unsupported'&&claudeBypassRootUnsupported()){
+      if(!formation.launchPark&&formation.state==='pending'&&peer.launchFailure?.code&&claudeRootDiagnostic(peer.launchFailure.code)&&claudeBypassRootUnsupported()){
         const code=peer.launchFailure.code;
         setFormationLaunchPark(store,peer.id,formation,{code,fingerprint:code});return true;
       }
@@ -836,7 +837,9 @@ export class BrokerLifecycleCoordinator {
         }
       }else if(peer.owner==='nxbridge'){
         const saved=store.setting<ManagedIncident['proof']&{sessionId:string}>('managedLaunchProof:'+peer.id),interrupted=this.transportMigrations.get(peer.id),affinity=modRefresh?.affinity??(normalRefreshRecovery?refresh.affinity:undefined)??{...(saved?.sessionId===peer.sessionId?saved:{}),configHome:partnerConfigHome(store,peer),...(interrupted?.sessionId===peer.sessionId&&interrupted.attempts&&['unknown','restarting'].includes(interrupted.state)?{modelProfile:interrupted.profile}:{})};
-        guard();await adapters.claude.wake(peer,undefined,undefined,beforeLaunch,affinity);guard();
+        const managed=store.endpoints(peer.id).filter(e=>e.managedSessionId===peer.sessionId).sort((a,b)=>b.seenAt-a.seenAt)[0];
+        const policy=store.setting<{sessionId:string}>('ownedClaudePolicy:'+peer.id);
+        guard();await adapters.claude.wake(peer,managed,undefined,beforeLaunch,{...affinity,ownedAutonomous:policy?.sessionId===peer.sessionId});guard();
         if(modRefresh)return;
         const registration=await adapters.claude.discover(peer.sessionId,peer.id);
         if(!registration)throw new BridgeError('plugin_unavailable','恢复的 Claude 尚未发布同一会话的 inbox。');
@@ -1119,8 +1122,13 @@ export class BrokerLifecycleCoordinator {
       ||hostingRecord(this.environment.store,peer)?.released||this.hooks.startupBlocked?.(peer.id))return false;
     return true;
   }
-  private ownedNativeExitSource(peer:Peer,membership:CooperationMembership){
-    if(this.preparing.has(peer.id)||!this.canObserveExit(peer,membership)||!peer.sessionId)return;
+  private ownedNativeExitSource(peer:Peer,membership:CooperationMembership|undefined){
+    if(peer.host==='agy'&&peer.owner==='user'&&peer.sessionId&&!this.services.takeovers.get(peer.id)){
+      const endpoint=this.environment.store.endpoint(peer.id);
+      if(endpoint?.mode==='agy-foreground'&&endpoint.active&&endpoint.pid&&endpoint.procStart)
+        return{sessionId:peer.sessionId,epoch:endpoint.epoch,identity:{pid:endpoint.pid,procStart:endpoint.procStart,generationFormat:endpoint.generationFormat}};
+    }
+    if(!membership||this.preparing.has(peer.id)||!this.canObserveExit(peer,membership)||!peer.sessionId)return;
     const endpoint=this.environment.store.endpoint(peer.id);
     if(!endpoint?.active||endpoint.mode!=='app-server'||endpoint.daemon||endpoint.pendingContext)return;
     const native=endpoint.native??endpoint;
@@ -1140,12 +1148,18 @@ export class BrokerLifecycleCoordinator {
         if(store.getPeer(id)?.sessionId!==saved.sessionId||!store.membershipMatches(id,saved.membership)||store.endpoints(id).some(ep=>ep.active))
           this.disconnectedTurns.delete(id);
       }
-      const members=[...new Set([...store.pairs().flatMap(pair=>pairMemberIds(pair)),...store.activeGroupMembers()])];
-      const nativeSources:{id:string;membership:CooperationMembership;epoch:string;sessionId:string;identity:{pid:number;procStart:string;generationFormat?:Endpoint['generationFormat']}}[]=[];
+
+      const activeLeases=store.settingKeys('takeover').flatMap(key=>{
+        const lease=store.setting<Takeover>(key);
+        return lease?.agy&&store.getPeer(lease.peerId)?[lease.peerId]:[];
+      });
+      const members=[...new Set([...store.pairs().flatMap(pair=>pairMemberIds(pair)),...store.activeGroupMembers(),...activeLeases,
+        ...store.bindings.activePeerIds('agy')])];
+      const nativeSources:{id:string;membership?:CooperationMembership;epoch:string;sessionId:string;identity:{pid:number;procStart:string;generationFormat?:Endpoint['generationFormat']}}[]=[];
       for(const id of members)await this.pumpStage('managed_exit_source:'+id,async()=>{
         const peer=store.getPeer(id),membership=store.cooperationFor(id);
-        const source=peer&&membership?this.ownedNativeExitSource(peer,membership):undefined;
-        if(source&&membership)nativeSources.push({id,membership,...source});
+        const source=peer&&this.ownedNativeExitSource(peer,membership);
+        if(source)nativeSources.push({id,membership,...source});
       });
 
       const nativeStates=await probeProcesses(nativeSources.map(source=>source.identity));
@@ -1154,7 +1168,25 @@ export class BrokerLifecycleCoordinator {
         if(this.hooks.stopped())return;
         await this.pumpStage('managed_exit:'+id,async()=>{
         const initial=store.peer(id),membership=store.cooperationFor(id),pair=store.pairFor(id);
-        if(!membership||initial.host==='agy'||!this.enabled(id)||!initial.sessionId||!['root','fork'].includes(initial.kind))return;
+        if(initial.host==='agy'){
+          const lease=this.services.takeovers.get(id);
+          if(lease)await this.returnTakeover(id,lease.id);
+          else if(initial.owner==='user'){
+            const exited=nativeExits.get(id);
+            const binding=exited&&store.bindings.current(id);
+            if(exited&&initial.sessionId===exited.sessionId&&store.endpoint(id)?.epoch===exited.epoch&&store.membershipMatches(id,exited.membership)&&
+              binding?.pid===exited.identity.pid&&binding.procStart===exited.identity.procStart){
+              store.transaction(()=>{
+                store.deactivate(id,exited.epoch);
+                store.bindings.save({...binding,active:false});
+                if(initial.state!=='paused')store.updatePeer(id,{state:'offline'});
+              });
+            }
+            if(membership&&this.enabled(id))await this.services.transfers.reconcileOwned(store.peer(id));
+          }
+          return;
+        }
+        if(!membership||!this.enabled(id)||!initial.sessionId||!['root','fork'].includes(initial.kind))return;
         const current=()=>{
           const peer=store.getPeer(id);
           return peer?.sessionId===initial.sessionId&&store.membershipMatches(id,membership)&&this.enabled(id)?peer:undefined;
@@ -1302,6 +1334,7 @@ export class BrokerLifecycleCoordinator {
       }
     }
     if(!await this.services.takeovers.returned(peerId,leaseId,outcome))return false;
+    if(lease.agy)return true;
     try{
     const peer=store.peer(peerId);if(peer.sessionId!==lease.sessionId||!takeoverMembershipMatches(store,lease))return true;
     if(outcome!=='not_started')await this.services.profileCoordination.returned(peer,lease);

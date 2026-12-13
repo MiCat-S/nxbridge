@@ -380,9 +380,9 @@ export async function readWindowsJobState(job:string,root:{pid:number;startedAt:
 }
 
 
-export async function assignGatedWindowsJob(identity:Pick<ProcessIdentity,'pid'|'startedAt'>,completionFile:string):Promise<{name:string;holder:{pid:number;startedAt:string};completionFile:string}>{
+export async function assignGatedWindowsJob(identity:Pick<ProcessIdentity,'pid'|'startedAt'>,completionFile:string,mode:'direct'|'passive'='direct'):Promise<{name:string;holder:{pid:number;startedAt:string};completionFile:string}>{
   const helper=await windowsHookIdentityHelper(identityHome());
-  const {stdout}=await execute(helper,['job-attach',String(identity.pid),identity.startedAt,completionFile],{windowsHide:true,timeout:10000});return JSON.parse(stdout);
+  const {stdout}=await execute(helper,[mode==='passive'?'job-observe':'job-attach',String(identity.pid),identity.startedAt,completionFile],{windowsHide:true,timeout:10000});return JSON.parse(stdout);
 }
 
 export async function watchWindowsJobNative(job:string,identity:Pick<ProcessIdentity,'pid'|'startedAt'>,holder?:{pid:number;startedAt:string}):Promise<void>{

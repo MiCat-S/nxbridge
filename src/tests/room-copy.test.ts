@@ -44,6 +44,7 @@ const UNMAPPED=['pairing_human_origin_required','room_changed','agy_room_duplica
   'agy_profile_busy','agy_profile_unsupported','agy_profile_unverified','agy_profile_unapplied','agy_invalid_native_decision','agy_room_changed'];
 
 const AGY_RUNTIME=['agy_unavailable','agy_previous_unresolved','agy_render_unavailable','agy_stop_unverified','agy_open_pending',
+  'agy_plugin_disabled','agy_plugin_unverified','agy_plugin_missing',
   'agy_stale_route','agy_adapter_closed','agy_launch_path','agy_open_conflict','agy_session_unverified','agy_resume_unsupported','agy_open_unverified',
   'agy_native_request_reused','agy_not_idle','agy_empty_prompt','agy_images_unsupported','agy_submit_fenced',
   'agy_protocol_version','agy_unconfirmed','agy_midturn_unconfirmed',
@@ -434,9 +435,16 @@ test('权限选项保留宿主原名并附中文种类，标签唯一',()=>{
 
 const roomStatus={self:{id:'c1'},room:{kind:'room',paused:false},self_member_id:'c1',
   members:[{member_id:'x1',name:'Codex',host:'codex',state:'busy',enabled:true},{member_id:'c1',name:'Claude',host:'claude',state:'ready',enabled:true},
-    {member_id:'g1',name:'Gemini',host:'agy',state:'offline',enabled:true}],
+    {member_id:'g1',name:'Gemini',host:'agy',user_window:'background',state:'offline',enabled:true}],
   agy:{state:'offline',code:'agy_quota',nextAt:Date.now()+120_000,memberId:'g1'},
   native_requests:[{request_id:'r1',kind:'permission',expires_at:Date.now()+60_000,claimed:false,label:'Gemini'}]};
+
+test('Gemini 只按已知的窗口状态标注前后台',()=>{
+  const line=(user_window:string)=>formatRoomStatus({...roomStatus,agy:undefined,
+    members:[{...roomStatus.members[2]!,user_window}]}).split('\n')[1];
+  assert.match(line('here')!,/^成员（窗口）：Gemini/);
+  assert.match(line('unknown')!,/^成员：Gemini/);
+});
 
 test('房间和全局状态显示当前 ACP 进度，静默后提示多久没有更新',()=>{
   const now=1_000_000,agy={state:'busy',memberId:'g1',progress:{kind:'response' as const,at:now-59_999}};
@@ -532,13 +540,13 @@ test('房间的 nxbridge status：本窗口在前，Gemini 带原因，列出待
 
 test('推荐的模型或推理强度不可用时，成员行写明已沿用当前设置',()=>{
   const line=(fields:string[],model?:string)=>formatRoomStatus({...roomStatus,agy:undefined,native_requests:[],
-    members:[{member_id:'g1',name:'Gemini',host:'agy',state:'ready',enabled:true,...(model?{model}:{}),unavailable_recommendations:fields}]}).split(String.fromCharCode(10))[1];
+    members:[{member_id:'g1',name:'Gemini',host:'agy',user_window:'background',state:'ready',enabled:true,...(model?{model}:{}),unavailable_recommendations:fields}]}).split(String.fromCharCode(10))[1];
   assert.equal(line(['model'],'gemini-3-flash'),'成员（后台）：Gemini · 就绪 · 没有可用的推荐模型，沿用当前设置（gemini-3-flash） · ID g1');
   assert.equal(line(['effort']),'成员（后台）：Gemini · 就绪 · 没有可用的推荐推理强度，沿用当前设置 · ID g1');
   assert.equal(line(['effort'],'gemini-3-flash'),'成员（后台）：Gemini · 就绪 · 没有可用的推荐推理强度，沿用当前设置 · ID g1','只缺推理强度时不写模型名');
   assert.equal(line(['model','effort'],'gemini-3-flash'),'成员（后台）：Gemini · 就绪 · 没有可用的推荐模型和推理强度，沿用当前设置（gemini-3-flash） · ID g1');
   assert.equal(line([]),'成员（后台）：Gemini · 就绪 · ID g1');
-  const rooms=[{id:'r1',kind:'room',paused:false,members:[{member_id:'g1',name:'Gemini',host:'agy',state:'ready',unavailable_recommendations:['model']}]}];
+  const rooms=[{id:'r1',kind:'room',paused:false,members:[{member_id:'g1',name:'Gemini',host:'agy',user_window:'background',state:'ready',unavailable_recommendations:['model']}]}];
   assert.match(formatGlobalRoomRows(rooms)[0]!,/成员（后台）：Gemini · 就绪 · 没有可用的推荐模型，沿用当前设置 · ID g1$/);
 });
 

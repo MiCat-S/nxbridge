@@ -129,7 +129,7 @@ export class Questions {
     if(destination&&items.some(item=>!item.isOther&&!item.options||item.options&&new Set(item.options.map(option=>option.label)).size!==item.options.length))
       throw new BridgeError('invalid_choice','限定选项的问题需要选项，各选项文字必须唯一。');
     if((destination?.mode==='inline'||destination?.mode==='held'&&destination.origin?.peerId===sender.id&&destination.reason==='window_form_unavailable')&&
-      !supportsQuestionForm(items,sender.host==='claude'?'claude':'mcp'))
+      !(sender.host==='agy'&&destination.mode==='inline')&&!supportsQuestionForm(items,sender.host==='claude'?'claude':'mcp'))
       destination={mode:'held',origin:destination.origin,reason:'form_shape_unsupported'};
     const now=Date.now(),q:PartnerQuestion={id:'q-'+randomUUID(),pairId:pair.id,from:sender.id,to,format:sender.host,actorKey:key,original,items,createdAt:now,expiresAt:now+(this.config.questionTimeoutMs??600000),status:'pending',messageId:'',turnId:input.turn_id,toolUseId:input.tool_use_id};
     q.originEpoch=this.store.bindings.current(sender.id)?.epoch;
@@ -258,7 +258,7 @@ export class Questions {
     return this.create(route,peer,actor,input,destination.mode!=='forward',destination);
   }
   submitInline(peer:Peer,actor:Actor,input:{request_id:string;lease:string;action:'accept'|'decline'|'cancel';content?:Record<string,unknown>;annotations?:Record<string,unknown>;reason?:QuestionPresentationIssue},
-    current:(origin:UserWindowOrigin)=>boolean):Record<string,unknown>{
+    current:(origin:UserWindowOrigin)=>boolean,notify=false):Record<string,unknown>{
     const q=this.get(peer,input.request_id);
     if(q.userAudience!=='inline'||q.from!==peer.id||!q.userOrigin||q.formLease!==input.lease||q.formTurnId!==actor.turnId||
       !current(q.userOrigin))throw new BridgeError('obsolete_form','原生提问表单或所属轮次已经失效。');
@@ -275,9 +275,9 @@ export class Questions {
     if(input.action!=='accept'){
       if(input.action==='cancel')q.userRouting={state:'held',lease:input.lease,origin:q.userOrigin,reason:input.reason??'native_form_interrupted',surface:peer.host==='claude'?'claude':'mcp'};
       else q.terminalReason='native_form_declined';
-      return this.finish(q,'cancelled',key,input,false);
+      return this.finish(q,'cancelled',key,input,notify);
     }
-    return this.acceptNative(q,peer.host,input.content??{},input.annotations,key,input,false);
+    return this.acceptNative(q,peer.host,input.content??{},input.annotations,key,input,notify);
   }
   answer(peer:Peer,actor:Actor,raw:unknown,user=false,formLease?:string,localForm=false,humanTurn=false):unknown{
     const input=answerSchema.parse(raw);delete input.questions;

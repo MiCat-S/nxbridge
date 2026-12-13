@@ -1,6 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import {closeSync,constants,existsSync,fstatSync,lstatSync,mkdirSync,openSync,readdirSync,readFileSync,readSync,realpathSync,rmdirSync,statSync,unlinkSync,writeFileSync,type BigIntStats} from 'node:fs';
 import path from 'node:path';
+import {StringDecoder} from 'node:string_decoder';
+import {agyPickupReceipt,type AgyPickup} from './pickup-receipt.js';
 import type {AgyTranscriptRoot} from './contracts.js';
 
 export const AGY_HOOK_TOKEN_ENV='NXBRIDGE_AGY_HOOK_TOKEN';
@@ -275,7 +277,7 @@ export function refreshPinnedTranscriptRoot(pin:AgyTranscriptRoot):AgyTranscript
   return pin;
 }
 
-export type AgyTranscriptBatchKind='midturn'|'prompt';
+export type AgyTranscriptBatchKind='midturn'|'prompt'|'pickup';
 
 export interface VerifiedAgyMidturnBatch {
   batchId:string;
@@ -303,7 +305,10 @@ export interface AgyTranscriptCursor {
   ino?:bigint;
   offset:number;
   remainder:string;
+  decoder?:StringDecoder;
   batches:Map<string,VerifiedAgyMidturnBatch>;
+  pickupSteps?:ReadonlyMap<string,AgyPickup>;
+  rule?:{id:string;text:string;observed?:true};
   trackTurnSteps?:boolean;
   turnSteps?:{
     firstSuccessStep?:number;
@@ -504,9 +509,11 @@ function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkComplet
 
   const hasMidturn=line.includes('midturn_batch');
   const hasPrompt=line.includes('prompt_batch');
+  const hasPickup=!!cursor.pickupSteps?.size&&line.includes('room_receipt');
+  const hasRule=cursor.rule&&line.includes('member_rules_receipt=');
   const hasLegacy=!!cursor.legacyFilter&&line.includes('"USER_INPUT"')&&line.includes(cursor.legacyFilter.roomId);
   const hasTurn=cursor.trackTurnSteps&&(line.includes('"ERROR_MESSAGE"')||line.includes('"PLANNER_RESPONSE"'));
-  if(!hasMidturn&&!hasPrompt&&!hasLegacy&&!hasTurn){
+  if(!hasMidturn&&!hasPrompt&&!hasLegacy&&!hasTurn&&!hasPickup&&!hasRule){
     if(!checkCompleteJson)return true;
     try{JSON.parse(line);return true;}catch{return false;}
   }
@@ -525,8 +532,16 @@ function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkComplet
     }
   }
   if(typeof row.content!=='string')return true;
+  if(hasPickup&&cursor.pickupSteps&&row.status==='DONE'&&row.source==='MODEL'&&
+    (row.type==='GENERIC'||row.type==='MCP_TOOL'||row.type==='CALL_MCP_TOOL')){
+    const packet=agyPickupReceipt(row.content,row.step_index,cursor.pickupSteps);
+    if(packet)recordVerifiedBatch(cursor,{...packet,stepIndex:row.step_index,kind:'pickup'});
+    return true;
+  }
 
   if(row.type==='SYSTEM_MESSAGE'&&(row.source==='SYSTEM_SDK'||row.source==='SYSTEM')){
+    if(row.status!==undefined&&row.status!=='DONE')return true;
+    if(cursor.rule&&row.content.includes(cursor.rule.text))cursor.rule.observed=true;
     const packet=extractMidturnPacket(row.content);
     if(packet)recordVerifiedBatch(cursor,{batchId:packet.batchId,stepIndex:row.step_index,shortIds:packet.shortIds,kind:'midturn'});
     return true;
@@ -606,6 +621,8 @@ export function initTranscriptCursorAtEnd(
     cursor.ino=opened.stat.ino;
     cursor.offset=Number(opened.stat.size);
     cursor.remainder='';
+    cursor.decoder=undefined;
+    if(cursor.rule)delete cursor.rule.observed;
     cursor.batches.clear();
     cursor.turnSteps=undefined;
     cursor.legacyMessages?.clear();
@@ -625,6 +642,8 @@ function syncCursorIdentity(cursor:AgyTranscriptCursor,file:string,stat:BigIntSt
     cursor.ino=stat.ino;
     cursor.offset=0;
     cursor.remainder='';
+    cursor.decoder=undefined;
+    if(cursor.rule)delete cursor.rule.observed;
   }
   return size;
 }
@@ -634,7 +653,8 @@ function consumeTranscriptChunk(fd:number,cursor:AgyTranscriptCursor,toRead:numb
   const bytesRead=readSync(fd,buffer,0,toRead,cursor.offset);
   if(bytesRead<=0)return 0;
   cursor.offset+=bytesRead;
-  const text=cursor.remainder+buffer.subarray(0,bytesRead).toString('utf8');
+
+  const text=cursor.remainder+(cursor.decoder??=new StringDecoder('utf8')).write(buffer.subarray(0,bytesRead));
   const lines=text.split('\n');
   cursor.remainder=lines.pop()??'';
   for(const line of lines){if(line)parseTranscriptLine(line,cursor,false);}
@@ -720,4 +740,50 @@ export async function scanAgyTranscriptBatchesAsync(
 
 export function findVerifiedAgyMidturnBatches(transcriptPath:string,conversationId?:string,allowedRoot?:string|AgyTranscriptRoot):VerifiedAgyMidturnBatch[]{
   return[...scanAgyTranscriptBatches(transcriptPath,conversationId,createTranscriptCursor(),allowedRoot).values()];
+}
+
+export interface AgyExplicitInput {step:number;text:string;markers:string[]}
+
+
+function explicitInputText(content:string):string|undefined{
+  const open='<USER_REQUEST>',close='</USER_REQUEST>';
+  if(!content.startsWith(open))return content;
+  const end=content.lastIndexOf(close);
+  if(end<open.length)return;
+  const suffix=content.slice(end+close.length).trim();
+  if(suffix&&!(suffix.startsWith('<ADDITIONAL_METADATA>')&&suffix.endsWith('</ADDITIONAL_METADATA>')))return;
+  return content.slice(open.length,end).replace(/^\r?\n/,'').replace(/\r?\n$/,'');
+}
+
+
+export function readExplicitAgyInput(transcript:string,sessionId:string,root:AgyTranscriptRoot,initialNumSteps:number):AgyExplicitInput|undefined{
+  if(!Number.isSafeInteger(initialNumSteps)||initialNumSteps<1)return;
+  const file=resolveSafeAgyTranscriptPath(transcript,sessionId,root);
+  const opened=file&&openVerifiedTranscriptFd(file);
+  if(!opened)return;
+  const {fd,stat}=opened;
+  try{
+    const size=Number(stat.size),length=Math.min(size,TURN_END_CHUNK_BYTES),tail=Buffer.allocUnsafe(length);
+    if(!length||readSync(fd,tail,0,length,size-length)!==length)return;
+    const lines=tail.toString('utf8').trimEnd().split('\n');
+
+    const start=length<size?1:0,step=initialNumSteps-1;
+    if(lines.length<=start)return;
+    const row=JSON.parse(lines.pop()!);
+    if(row?.type!=='USER_INPUT'||row.source!=='USER_EXPLICIT'||row.status!=='DONE'||row.step_index!==step||
+      typeof row.content!=='string')return;
+    const text=explicitInputText(row.content);
+    if(text===undefined)return;
+    const markers:string[]=[];
+    for(let expected=step-1;expected>=0&&lines.length>start;expected--){
+      let prior;
+      try{prior=JSON.parse(lines.pop()!);}catch{break;}
+      if(prior?.step_index!==expected||typeof prior.type!=='string'||!prior.type||
+        prior.type==='USER_INPUT'||prior.source==='USER_EXPLICIT')break;
+      if(prior.type==='SYSTEM_MESSAGE'&&(prior.source==='SYSTEM_SDK'||prior.source==='SYSTEM')&&prior.status==='DONE'&&
+        typeof prior.content==='string'&&prior.content.startsWith('nxbridge:prompt:'))markers.push(prior.content);
+    }
+    return{step,text,markers:markers.reverse()};
+  }catch{return;}
+  finally{closeSync(fd);}
 }

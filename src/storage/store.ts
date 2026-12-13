@@ -518,7 +518,7 @@ export class Store {
     const inboundPermission=nativePermission?.permission??inbound?.permission??(sameNative?oldEndpoint?.nativeInbound?.permission:undefined);
     const sameModContext=sameNative&&previous?.sessionId===input.sessionId&&oldEndpoint?.bindingEpoch===current?.epoch;
 
-    const userSurface=sameNative?oldEndpoint?.nativeSession?.userSurface??(oldEndpoint?.nativeSession?.interactive===true?'composer':undefined):undefined;
+    const userSurface=sameNative&&input.host!=='agy'?oldEndpoint?.nativeSession?.userSurface??(oldEndpoint?.nativeSession?.interactive===true?'composer':undefined):undefined;
     const nativeSession={...(sameModContext?oldEndpoint?.nativeSession:{}),...input.endpoint.nativeSession,
       ...(input.endpoint.nativeSession?.userSurface===undefined&&userSurface?{userSurface}:{})};
     const nativeDecision=input.endpoint.nativeDecision??(sameNative&&previous?.sessionId===input.sessionId?oldEndpoint?.nativeDecision:undefined);
@@ -750,7 +750,8 @@ export class Store {
   candidateWindows(host:Host,cwd:string):Peer[]{
     return this.peers().filter(peer=>peer.enabled!==false&&peer.host===host&&peer.state!=='offline'&&
       ['root','fork'].includes(peer.kind)&&!this.cooperationFor(peer.id)&&!this.claudeRetirement(peer.id)&&
-      sameDirectory(peer.cwd,cwd)&&(peer.sessionId||this.endpoint(peer.id)?.pendingContext));
+      sameDirectory(peer.cwd,cwd)&&(host!=='agy'||this.endpoint(peer.id)?.nativeSession?.interactive===true)&&
+      (peer.sessionId||this.endpoint(peer.id)?.pendingContext));
   }
   candidates(host:Host,cwd:string):Peer[]{
     return this.candidateWindows(host,cwd).filter(peer=>['ready','busy','needsHuman','paused'].includes(peer.state)&&
@@ -1134,6 +1135,20 @@ export class Store {
   pendingFacts(peerId?:string):PendingMessageFacts[]{return statement(this.db,'SELECT m.id,m.pair_id,m.recipient,m.attempts'+this.pendingPairSource+(peerId?' AND m.recipient=?':'')+' ORDER BY m.rowid').all(...(peerId?[peerId]:[])).map(row=>({id:row.id as string,pairId:row.pair_id as string,to:row.recipient as string,attempts:row.attempts as number}));}
   pendingRecipients():string[]{return statement(this.db,'SELECT DISTINCT m.recipient'+this.pendingPairSource).all().map(row=>row.recipient as string);}
   firstPendingId(peerId:string,after=0):string|undefined{return statement(this.db,'SELECT m.id'+this.pendingPairSource+' AND m.recipient=? AND m.rowid>? ORDER BY m.rowid LIMIT 1').get(peerId,after)?.id as string|undefined;}
+  unsettledWakeMessages(peerId:string,member:CooperationMembership,anchor:string,after:number,through?:number):boolean{
+    const args=through===undefined?[anchor]:[after,through];
+
+    if(this.roomLedger){
+      if(!member.membershipId)return true;
+      const range=through===undefined?'d.message_id=?':'m.accepted_order>? AND m.accepted_order<=?';
+      return !!statement(this.db,'SELECT 1 FROM message_recipients d JOIN room_messages m ON m.id=d.message_id'+
+        ' WHERE d.membership_id=? AND '+range+' AND d.state IN ('+unsettledParameters+') LIMIT 1')
+        .get(member.membershipId,...args,...unsettledStates);
+    }
+    const range=through===undefined?'id=?':'rowid>? AND rowid<=?';
+    return !!statement(this.db,'SELECT 1 FROM messages WHERE pair_id=? AND recipient=? AND '+range+
+      ' AND state IN ('+unsettledParameters+') LIMIT 1').get(member.id,peerId,...args,...unsettledStates);
+  }
   hasPendingInRange(peerId:string,after:number,through:number):boolean{
     return !!statement(this.db,'SELECT 1'+this.pendingPairSource+' AND m.recipient=? AND m.rowid>? AND m.rowid<=? LIMIT 1').get(peerId,after,through);
   }

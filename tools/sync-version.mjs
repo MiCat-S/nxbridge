@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const workspace=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const pluginManifests=['plugins/claude/.claude-plugin/plugin.json','plugins/codex/.codex-plugin/plugin.json'];
+const pluginManifests=['plugins/agy/plugin.json','plugins/claude/.claude-plugin/plugin.json','plugins/codex/.codex-plugin/plugin.json'];
 
 export function synchronizeVersions(root=workspace,{check=false}={}){
   const version=JSON.parse(readFileSync(path.join(root,'package.json'),'utf8')).version;

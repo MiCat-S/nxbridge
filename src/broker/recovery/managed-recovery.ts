@@ -7,7 +7,7 @@ import { normalizedHome } from '../../integration/hooks/session-bindings.js';
 import { deterministicLaunchFailure, type LaunchPark } from '../../hosts/launch-park.js';
 import { isHistoryUnavailable,retryableRestartConfigFailure,LAUNCH_VERSION_PROBE_TEXT } from '../../hosts/launch-failure.js';
 import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagStep} from '../../hosts/claude/claude-resume.js';
-import {CLAUDE_LAUNCH_DIAGNOSTICS} from '../../shared/claude-launch-text.js';
+import {claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
 import { codexRecycleCompleted, codexRecycleFenced, type CodexRecycleOperation, type CodexRecycleDecision } from './codex-recycle.js';
 import { codexResumeCommand } from '../../hosts/codex/codex-hook-text.js';
 import { RECOVER_PARTNER_DESCRIPTION, recycleCleanupUserStep, recycleAmbiguousUserStep, recycleOldUnknownUserStep } from '../stuck-session-text.js';
@@ -99,9 +99,9 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
     return unknownRecoveryUserStep(sid,recoveryExitFor(store,incident.peerId,incident),human);
   }
   if(sessionObservationPending(incident.preconditionCode))return;
+  const root=claudeRootDiagnostic(incident.preconditionCode);
+  if(root)return human?root.zh:root.en;
   switch(incident.preconditionCode){
-    case 'claude_bypass_root_unsupported':
-      return human?CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported.zh:CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported.en;
     case CLAUDE_RESUME_FLAG_HOLD:{
       const raw=store.setting<ManagedIncident>(managedRecoveryKey(incident.peerId));
       return claudeResumeFlagStep(raw?.id===incident.id?raw.precondition??'':incident.precondition??'',human);

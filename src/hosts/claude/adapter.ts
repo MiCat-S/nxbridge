@@ -25,7 +25,7 @@ import type {ClaudeNativeReservation,ClaudeNativeRetirement} from '../../storage
 import type { NativeOwnership } from '../../process/owned-native.js';
 import { restoreState } from '../../broker/pairing/pair-restore.js';
 import { markOwnedCreationAbsent, ownedClaudeArgs, claudeInboxLaunchArgs } from '../owned-launch-policy.js';
-import { requireClaudeBypassConsent } from './claude-autonomy.js';
+import { claudeAutonomousEnvironment, requireClaudeBypassConsent } from './claude-autonomy.js';
 import type { HostLaunch } from '../host-launch.js';
 import { claudeProfileArgs } from '../../broker/profiles/profile-arguments.js';
 import { profileChangeFailure } from '../../broker/profiles/partner-profile.js';
@@ -65,9 +65,10 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
   private childMode():boolean{return claudeBackgroundMode(claudeBackground(this.home,this.config))==='child';}
 
   private async submitLaunch(peer:Peer,intent:NativeOwnership,launch:HostLaunch,args:string[],beforeLaunch?:()=>void|Promise<void>,
-    {beforeCreate,resumeBackground}:{beforeCreate?:()=>void|Promise<void>;resumeBackground?:boolean}={}):Promise<NativeOwnership>{
+    {beforeCreate,resumeBackground,autonomous}:{beforeCreate?:()=>void|Promise<void>;resumeBackground?:boolean;autonomous?:boolean}={}):Promise<NativeOwnership>{
     let marked=false,submitted=false;
     try{
+      if(autonomous)launch={...launch,env:claudeAutonomousEnvironment(launch.env)};
       launch.env.NXBRIDGE_OWNED_LAUNCH='claude:'+intent.id;launch.env.NXBRIDGE_MANAGED_PEER=peer.id;
       this.requireMember(peer);
 
@@ -108,7 +109,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     for(const note of launch.notes)this.emit('diagnostic',note);
     await beforeLaunch?.();binding={...await beginNativeLaunch(this.home,peer,launch.configHome),executable:launch.executable.command,profileId:launch.profile?.id,hostVersion:launch.profile?.version};saveNativeOwnership(binding);
     const profile=this.modelProfile(peer);
-    binding=await this.submitLaunch(peer,binding,launch,['--bg','--name',name,...ownedClaudeArgs(sourcePermission,profile),...claudeProfileArgs(profile)],beforeLaunch,{beforeCreate});
+    binding=await this.submitLaunch(peer,binding,launch,['--bg','--name',name,...ownedClaudeArgs(sourcePermission,profile),...claudeProfileArgs(profile)],beforeLaunch,{beforeCreate,autonomous:true});
     for(let i=0;i<15;i++){
       const agents=await this.list(undefined,launch.configHome);
       const matches=agents.filter(r=>r.id===binding!.handle);
@@ -187,7 +188,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     const registration=claudeRegistration({record,pid:agent.pid},record.messagingSocketPath);registration.endpoint.configHome=directory;
     return{...registration,state:agent.status==='waiting'?'needsHuman':agent.status==='busy'?'busy':'ready'};
   }
-  async wake(peer:Peer,endpoint?:Endpoint,_signal?:AbortSignal,beforeLaunch?:(cause?:ClaudeChildLaunchCause,workerLaunchId?:string)=>void|Promise<void>,affinity?:ClaudeChildLaunchAffinity&{nativeLaunchId?:string}):Promise<void>{
+  async wake(peer:Peer,endpoint?:Endpoint,_signal?:AbortSignal,beforeLaunch?:(cause?:ClaudeChildLaunchCause,workerLaunchId?:string)=>void|Promise<void>,affinity?:ClaudeChildLaunchAffinity&{nativeLaunchId?:string;ownedAutonomous?:boolean}):Promise<void>{
     this.requireMember(peer);
     requireClaudeBackground(this.home,this.config);
     const previous=nativeOwnership(this.home,peer.id,{includePreviousBoot:true});
@@ -247,7 +248,12 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     const resumeBackground=previous?.sessionId===peer.sessionId||prepared?.sessionId===peer.sessionId||
       !!affinity?.nativeLaunchId||endpoint?.managedSessionId===peer.sessionId||
       agents.some(agent=>agent.kind==='background'&&agent.sessionId===peer.sessionId);
-    intent=await this.submitLaunch(peer,intent,launch,['--resume',peer.sessionId!,'--bg'],beforeLaunch,{resumeBackground});
+
+    const mode=endpoint?.nativePermission?.mode;
+    const decision=endpoint?.nativeDecision;
+    const autonomous=peer.owner==='nxbridge'&&(mode&&mode!=='unknown'?mode==='bypassPermissions'||mode==='auto':
+      decision?decision.bash==='allow'&&decision.rule===undefined:affinity?.ownedAutonomous);
+    intent=await this.submitLaunch(peer,intent,launch,['--resume',peer.sessionId!,'--bg'],beforeLaunch,{resumeBackground,autonomous});
     for(let i=0;i<20;i++){
       const matches=(await this.list(peer.sessionId??undefined,launch.configHome)).filter(a=>a.sessionId===peer.sessionId&&a.id===intent.handle);
       if(matches.length===1&&matches[0].pid&&liveProcess(matches[0].pid)){await bindNativeLaunch(intent,matches[0]);return;}

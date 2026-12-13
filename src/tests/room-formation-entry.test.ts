@@ -4,6 +4,8 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {ElicitRequestSchema,type ElicitRequest,type ElicitResult} from '@modelcontextprotocol/sdk/types.js';
 import {serveMcp} from '../integration/mcp/server.js';
+import {elicitRoomFormation} from '../integration/mcp/room-formation.js';
+import {sendOutcome} from '../integration/mcp/send-outcome.js';
 import {roomAdminArgs,roomCommandArgs,runRoomAdmin,runRoomCommand} from '../app/commands/room-command.js';
 import {BrokerSession,type brokerCall} from '../ipc/ipc.js';
 import {RpcClient} from '../ipc/rpc.js';
@@ -90,6 +92,45 @@ async function mcpFixture(t:TestContext,handler?:(request:ElicitRequest)=>Elicit
     return{isError:result.isError,value:JSON.parse(result.content[0]!.text),text:result.content[0]!.text};
   }};
 }
+
+const gemini={getClientCapabilities:()=>({elicitation:{form:{}}}),elicitInput:async()=>assert.fail('Gemini 不调用 MCP 表单')};
+
+test('Gemini 即使声明表单能力也只排队计划编号和版本，旧草稿期间的新消息不会排队',async()=>{
+  const calls:Call[]=[];
+  const rpc:FormationRpc=async<T>(method:string,params:Record<string,unknown>)=>{
+    calls.push({method,params});return{status:'typed_pending'} as T;
+  };
+  const send=async(earlier:boolean)=>elicitRoomFormation(gemini,
+    {status:'formation_required',plan,pending_plan:earlier,pending_draft:earlier},rpc,{},'member',true,true);
+  const initial=await send(false);
+  assert.deepEqual(calls,[{method:'agy.foreground.formation',params:{plan_id:plan.plan_id,version:plan.version}}]);
+  assert.equal(initial.status,'formation_required');
+  assert.ok('reason' in initial&&initial.reason==='typed_pending');
+  assert.equal(sendOutcome(initial).send_outcome,'held');
+  assert.doesNotMatch(JSON.stringify(initial),/room form --member|attach-a|new-g|lease_id/);
+  const later=await send(true);
+  assert.equal(sendOutcome(later).send_outcome,'rejected');
+  assert.ok('message' in later);assert.match(later.message,/earlier draft stays pending.*neither sent nor queued/);
+  const queued={...plan,status:'queued' as const,pending_plan:true,reason_code:'waiting_rules'};
+  assert.equal((await elicitRoomFormation(gemini,queued,rpc,{},'member',true,true)).status,'queued');
+  assert.equal(calls.length,2);
+  const management=await elicitRoomFormation(gemini,queued,rpc,{},'member',false,true);
+  assert.equal(management.status,'queued');assert.ok('reason' in management&&management.reason==='typed_pending');
+  assert.equal(calls.length,3);
+});
+
+test('Gemini 窗口无法显示才建议使用原计划的终端入口，已取消时不建议重开',async()=>{
+  const request=async(latest:RoomFormationPlan)=>{
+    const rpc:FormationRpc=async<T>(method:string)=>{
+      if(method==='agy.foreground.formation')throw new BridgeError('unknown_method','旧协调器');
+      assert.equal(method,'room.formation.get');return latest as T;
+    };
+    return elicitRoomFormation(gemini,plan,rpc,{},'member',false,true);
+  };
+  assert.match(JSON.stringify(await request(plan)),/nxbridge room form --member member --plan plan/);
+  const cancelled=await request({...plan,status:'cancelled'});
+  assert.equal(cancelled.status,'formation_cancelled');assert.doesNotMatch(JSON.stringify(cancelled),/room form --member/);
+});
 
 test('Codex 首次发信由一份原生表单收齐各宿主的选择，模型看不到租约',async t=>{
   const requests:ElicitRequest[]=[];

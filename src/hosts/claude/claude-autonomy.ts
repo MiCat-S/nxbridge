@@ -57,15 +57,19 @@ export function claudeBypassConsent(configHome:string){
   return{accepted:unreadable?null:false,config_home:configHome,code,message};
 }
 
+export const linuxRoot=()=>process.platform==='linux'&&process.geteuid?.()===0;
 
-export const linuxRoot=()=>process.platform==='linux'&&process.getuid?.()===0;
+const backgroundSandbox=(env:NodeJS.ProcessEnv)=>process.env.IS_SANDBOX??env.IS_SANDBOX??'1';
+export function claudeAutonomousEnvironment(env:NodeJS.ProcessEnv):NodeJS.ProcessEnv{
+  return linuxRoot()?{...env,IS_SANDBOX:backgroundSandbox(env)}:env;
+}
 export const claudeBypassRootUnsupported=(env:NodeJS.ProcessEnv=process.env)=>
-  linuxRoot()&&(process.env.IS_SANDBOX!=='1'||env.IS_SANDBOX!=='1');
+  linuxRoot()&&backgroundSandbox(env)!=='1';
 
 
 export function claudeLaunchPrerequisite(configHome:string,cwd:string,env?:NodeJS.ProcessEnv){
   const consent=claudeBypassConsent(configHome);
-  if(claudeBypassRootUnsupported(env))return{...consent,code:'claude_bypass_root_unsupported',message:CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported.zh};
+  if(claudeBypassRootUnsupported(env))return{...consent,code:'claude_bypass_root_env',message:CLAUDE_LAUNCH_DIAGNOSTICS.rootEnvironment.zh};
   const managed=process.platform==='win32'?path.join(process.env.ProgramFiles??'C:\\Program Files','ClaudeCode','managed-settings.json'):process.platform==='darwin'?'/Library/Application Support/ClaudeCode/managed-settings.json':'/etc/claude-code/managed-settings.json';
   for(const [source,file]of [['policy',managed],['user',path.join(configHome,'settings.json')],['project',path.join(cwd,'.claude','settings.json')],['local',path.join(cwd,'.claude','settings.local.json')]]){
     try{

@@ -1,7 +1,8 @@
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import {connectAppServer,type CodexThread,type CodexContextReceipt,type CodexInjectionReadOptions} from './adapter.js';
-import { readCodexHistory } from './codex-history.js';
+import { readCodexHistory,type HistoryEvidence } from './codex-history.js';
+import {codexThreadIdle} from './codex-thread-state.js';
 import { readCodexThread } from './codex-evidence.js';
 import { codexPickupInjection, codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
 import { closeHostedWindow } from '../../broker/recovery/session-hosting.js';
@@ -135,7 +136,7 @@ export class CodexDaemons {
     const scope=this.wakeScope(peer,endpoint);if(!scope)return false;
     try{const {thread}=await this.readTarget(peer,endpoint,{connectedOnly:true});return thread.status?.type==='idle'&&this.wakeScope(peer,endpoint)===scope;}catch{return false;}
   }
-  private async readTarget(peer:Peer,endpoint:Endpoint,{turns,connectedOnly,acceptObservation}:{turns?:{turnIds?:readonly string[]};connectedOnly?:boolean;acceptObservation?:()=>boolean}={}){
+  private async readTarget(peer:Peer,endpoint:Endpoint,{turns,connectedOnly,acceptObservation}:{turns?:Pick<CodexInjectionReadOptions,'turnIds'|'newDelivery'>;connectedOnly?:boolean;acceptObservation?:()=>boolean}={}){
     if(this.closed||!endpoint.daemon||!endpoint.configHome||!endpoint.pid||!endpoint.procStart||!peer.sessionId)throw new DeliveryError('daemon_wake_unavailable','目标共享 daemon 路由不完整。');
     const connection=connectedOnly?this.clients.get(normalizedHome(endpoint.configHome)):await this.connection(normalizedHome(endpoint.configHome),{pid:endpoint.pid,procStart:endpoint.procStart});
     if(!connection||connection.rpc.closed||connection.pid!==endpoint.pid||connection.procStart!==endpoint.procStart||connection.address!==endpoint.daemon.address)throw new DeliveryError('daemon_identity_changed','共享 daemon 的原生路由已经改变。');
@@ -151,7 +152,10 @@ export class CodexDaemons {
     return{connection,thread};
   }
   async injectionState(peer:Peer,endpoint:Endpoint,options:CodexInjectionReadOptions={}){
-    const {thread}=await this.readTarget(peer,endpoint,{turns:{turnIds:options.turnIds}}),history=await readCodexHistory(thread.path,peer.sessionId!,options);
+    const {thread}=await this.readTarget(peer,endpoint,{turns:{turnIds:options.turnIds,newDelivery:options.newDelivery}});
+    if(options.newDelivery&&!codexThreadIdle(thread))
+      return{thread,history:{status:'unavailable',receipts:[],calls:[]} as HistoryEvidence};
+    const history=await readCodexHistory(thread.path,peer.sessionId!,options);
     this.store.setSetting('codexHistoryCompatibility:'+peer.id,{status:history.status,...(history.reason?{reason:history.reason}:{})});
     return{thread,history};
   }
