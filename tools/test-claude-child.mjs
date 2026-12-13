@@ -10,7 +10,8 @@ import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,readdirSync,existsSync,
 import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-const profileOnly=process.argv[4]==='--profile-only';
+const rootPrecondition=process.argv[4]==='--root-precondition';
+const profileOnly=rootPrecondition||process.argv[4]==='--profile-only';
 const stopProofOnly=process.argv[4]==='--stop-proof';
 const migrationProof=process.argv[4]==='--migration-proof',legacyPublish=process.argv[5];
 if(migrationProof)assert.ok(process.argv[3]&&legacyPublish,'迁移验收需要新旧两个发布入口');
@@ -139,11 +140,20 @@ async function failureFacts(){
  report.toolResults=requests.flatMap(request=>(request.messages??[]).flatMap(message=>Array.isArray(message.content)?message.content:[]).filter(value=>value.type==='tool_result'));
  report.nativeDebug=existsSync(nativeDebug)?readFileSync(nativeDebug,'utf8').split('\n').filter(line=>/module|\bmod\b|error|hooks/i.test(line)).slice(-50).join('\n'):'';
 }
-try{
+async function exerciseLifecycle(){
  if(process.argv[3]){const {stdout}=await promisify(execFile)(node,[migrationProof?legacyPublish:process.argv[3],'setup','--claude-command',node,'--claude-command-arg',wrapper,...(profileOnly?['--claude-command-arg','--settings','--claude-command-arg',JSON.stringify({env:{NXBRIDGE_PROFILE_SENTINEL:'preserved'}})]:[]),'--claude-home',claudehome,'--codex-home',home+'/.codex'],{env,cwd:directory,timeout:80000,maxBuffer:8*1024*1024});const installed=JSON.parse(stdout);assert.equal(installed.installed,true);report.buildId=installed.runtime.buildId;report.steps.push('共享 ZIP 独立安装并通过实际发布入口启动托管后端');}
  const native=await processIdentity(process.pid),source=await brokerCall('register',{host:'codex',sessionId:actor.sessionId,cwd:directory,name:'验收发送方',kind:'root',permission:'prompting',endpoint:{mode:'embedded',address:'',epoch:'child-lifecycle',pid:native.pid,procStart:native.startedAt}});
  if(profileOnly){
-  const selection=await brokerCall('pair.code',{actor});await brokerCall('pair.selection.commit',{actor,selection_id:selection.selection_id,action:'create'});
+  const selection=await brokerCall('pair.code',{actor});
+  const receipt=await brokerCall('pair.selection.commit',{actor,selection_id:selection.selection_id,action:'create'});
+  if(rootPrecondition){
+   assert.equal(receipt.status,'launch_precondition');
+   assert.equal(receipt.launch_precondition.code,'claude_bypass_root_unsupported');
+   assert.equal(requests.length,0);
+   report.steps.push('原生后台明确拒绝 root 无人审批启动，未发模型请求');
+   return;
+  }
+  assert.equal(receipt.status,'paired',JSON.stringify(receipt.launch_precondition));
   report.steps.push('经真实 broker create 逐字段采用默认模型与推理强度，并在首份任务前核验');
  }else{
 
@@ -283,6 +293,9 @@ try{
  phase++;await send();await ready();const afterHandbacks=recoveryIncident();assert.equal(afterHandbacks.id,crash.id);assert.deepEqual(afterHandbacks.attempts,crash.attempts);report.steps.push('前台归还与启动失败都能恢复同一会话，原故障仍只记录一次启动');
  const beforeWorker=claudeChild(bridge,peerId),countBefore=requests.length;await brokerCall('pause');await stopOwnedProcess(beforeWorker.worker,{force:true});await wait(()=>!liveProcess(beforeWorker.native.pid));assert.equal(requests.length,countBefore,JSON.stringify({phase,extra:requests.slice(countBefore).map(r=>({model:r.model,main:r.tools?.some(t=>t.name==='ListAgents'),messages:r.messages?.slice(-3).map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map(v=>({type:v.type,id:v.id,tool_use_id:v.tool_use_id,text:v.text?.slice(-300)})):String(m.content).slice(-300)}))})),record:claudeChild(bridge,peerId)}));assert.equal((await status()).pair.paused,true);await brokerCall('resume');await wait(()=>claudeChild(bridge,peerId)?.worker?.pid!==beforeWorker.worker.pid);phase++;await send();await ready();assert.equal(claudeChild(bridge,peerId).sessionId,sessionId);const nextCrash=recoveryIncident();assert.equal(nextCrash.id,crash.id);assert.equal(nextCrash.attempts.length,2);report.steps.push('暂停期间 worker 退出不重放、不建副本；恢复后同 ID 接续并登记故障启动');
  }
+}
+try{
+ await exerciseLifecycle();
  assert.deepEqual(errors,[]);report.requests=requests.length;report.passed=true;
 }catch(e){report.passed=false;report.error=e.stack;try{await failureFacts();}catch(error){report.diagnosticError=String(error);}process.exitCode=1;}
 finally{

@@ -25,13 +25,28 @@ test('实际 Claude 提问：本轮用户表单、成员交办及原生转交',{
     {id:'second',header:'第二题',question:'原生转交第二题？',isOther:true,options:[{label:'确认',description:'保留第二题'},{label:'取消',description:'另一选择'}]}];
   let phase:'init'|'typed'|'peer'|'forward'|'reopen'='init',requestId='',terminal:Terminal|undefined;
   const errors:string[]=[];
-  let requestCount=0,reopenedReceipt=false;
+  let requestCount=0,reopenedReceipt=false,previewRejected=false,typedAnswered=false;
   const model=http.createServer(async(req,res)=>{try{
     let raw='';for await(const c of req)raw+=c;
     if(!req.url?.includes('/v1/messages')||req.url.includes('count_tokens')){res.writeHead(200,{'content-type':'application/json'});res.end('{"input_tokens":1,"data":[]}');return;}
     const body=JSON.parse(raw),main=body.tools?.some((v:any)=>v.name==='ListAgents');
     const blocks=(body.messages??[]).flatMap((m:any)=>Array.isArray(m.content)?m.content:[]);
-    const id='native-form-'+phase,result=blocks.find((v:any)=>v.type==='tool_result'&&v.tool_use_id===id);
+    const receiptFor=(id:string)=>blocks.find((v:any)=>v.type==='tool_result'&&v.tool_use_id===id);
+    const originalId='native-form-'+phase,original=receiptFor(originalId);
+
+    if(main&&phase==='typed'&&original?.is_error){
+      const error=JSON.stringify(original.content);
+      assert.match(error,/InputValidationError/);
+      assert.match(error,/not previews/i);
+      assert.doesNotMatch(error,/did not answer|native_form_interrupted/);
+      previewRejected=true;
+    }
+    const retry=phase==='typed'&&previewRejected,id=retry?originalId+'-plain':originalId;
+    const result=retry?receiptFor(id):original;
+    if(main&&phase==='typed'&&result){
+      assert.ok(!result.is_error&&JSON.stringify(result.content).includes('甲'),'模型未收到本轮用户的原生答案');
+      typedAnswered=true;
+    }
     const ask=main&&phase!=='init'&&!result;
 
     const forward=phase==='forward'||phase==='reopen';
@@ -46,7 +61,8 @@ test('实际 Claude 提问：本轮用户表单、成员交办及原生转交',{
         reopenedReceipt=true;
       }
     }
-    const input=forward?{request_id:requestId,action:'needs_user',rationale:phase==='forward'?'NATIVE_FORWARD_CONTEXT':'需要你决定已保存的问题'}:{questions:nativeQuestions};
+    const questions=retry?nativeQuestions.map(q=>({...q,options:q.options.map(({label,description})=>({label,description}))})):nativeQuestions;
+    const input=forward?{request_id:requestId,action:'needs_user',rationale:phase==='forward'?'NATIVE_FORWARD_CONTEXT':'需要你决定已保存的问题'}:{questions};
     const text=main?'NATIVE_FORM_DONE_'+phase:'{"state":"done"}',content=ask?{type:'tool_use',id,name:forward?'mcp__nxbridge__answer_question':'AskUserQuestion',input}:{type:'text',text};
     const response={id:'form-'+(++requestCount),type:'message',role:'assistant',model:body.model,content:[content],stop_reason:ask?'tool_use':'end_turn',stop_sequence:null,usage:{input_tokens:10,output_tokens:5}};
     if(!body.stream){res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(response));return;}
@@ -78,16 +94,18 @@ test('实际 Claude 提问：本轮用户表单、成员交办及原生转交',{
   let s=await status();const c=s.peers.find((p:any)=>p.host==='claude'&&p.context),identity=await processIdentity(process.pid),x=await brokerCall<any>('register',{host:'codex',sessionId:'native-form-counterpart',cwd:root,kind:'root',permission:'prompting',endpoint:{mode:'embedded',address:'',epoch:'form-counterpart',pid:process.pid,procStart:identity.startedAt}},{home});
   await brokerCall('pair',{claude:c.id,codex:x.id},{home});await wait(async()=>(await status()).endpoints.some((e:any)=>e.peerId===c.id&&e.active&&e.questionSupport),'Mod 未发布问答能力');
   const actor=(callId:string)=>({host:'codex',sessionId:x.sessionId,callId});
-  const rendered=(offset:number,marker:string)=>stripVTControlCharacters(terminal!.output.slice(offset)).replace(/\s+/gu,'').includes(marker);
+  const visible=(offset:number)=>stripVTControlCharacters(terminal!.output.slice(offset)).replace(/\s+/gu,'');
+  const rendered=(offset:number,marker:string)=>visible(offset).includes(marker);
   const typedOffset=terminal.output.length;
   phase='typed';await terminal.prompt('用户本轮亲自请求提问');
-  await wait(()=>rendered(typedOffset,'NATIVE_TYPED_PREVIEW'),'未在用户输入轮次绘制原生表单和预览');
+  await wait(()=>rendered(typedOffset,previewRejected?'NATIVE_TYPED_DESCRIPTION':'NATIVE_TYPED_PREVIEW'),'未在用户输入轮次绘制原生表单的预览或重问说明');
   await terminal.prompt('');await terminal.prompt('');
   await wait(async()=>{
     s=await status();
     return s.questions.some((q:any)=>q.userAudience==='inline'&&q.status==='answered'&&q.answers?.q1?.answers[0]==='甲');
   },'本轮表单未提交原生答案');
   await wait(()=>terminal!.output.includes('NATIVE_FORM_DONE_typed'),'用户提问轮次未结束');
+  assert.ok(typedAnswered);
 
   phase='peer';
   await brokerCall('send',{actor:actor('member-task'),message:'成员交办的原生问题验收'},{home});
@@ -113,8 +131,10 @@ test('实际 Claude 提问：本轮用户表单、成员交办及原生转交',{
   const userOffset=terminal.output.length;
   phase='reopen';
   await terminal.prompt('继续');
-  await wait(()=>rendered(userOffset,'原生转交第一题？')&&
-    (rendered(userOffset,'TypeSomething.')||rendered(userOffset,'Typesomething.')),'未绘制完整原生第一题及自由选项');
+  await wait(()=>{
+    const page=visible(userOffset);
+    return page.includes('原生转交第一题？')&&/typesomething(?:\.|else)/iu.test(page);
+  },'未绘制完整原生第一题及自由选项');
   assert.ok(rendered(userOffset,'补充：NATIVE_FORWARD_CONTEXT'));
 
   const first=terminal.output.length;await terminal.prompt('');await wait(()=>rendered(first,'确认'),'未绘制原生第二题');
@@ -128,5 +148,5 @@ test('实际 Claude 提问：本轮用户表单、成员交办及原生转交',{
   }finally{saved.close();}
   await wait(()=>reopenedReceipt,'转交成员未收到已持久化的用户回执');
   assert.deepEqual(errors,[]);
-  t.diagnostic(JSON.stringify({nativePid:terminal.identity.pid,typed:true,peer:true,requestId,multiQuestion:true,realModelCalls:0}));
+  t.diagnostic(JSON.stringify({nativePid:terminal.identity.pid,typed:true,previewRejected,peer:true,requestId,multiQuestion:true,realModelCalls:0}));
 });

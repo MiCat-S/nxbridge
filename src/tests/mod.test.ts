@@ -2648,6 +2648,20 @@ test('Claude 内联问题弹不出表单时把原因交给后台：格式表达�
   inline('aborted',[{...items[0],isOther:false}]);h.response('user_submit',{request_id:'aborted',status:'cancelled'});
   await ask('a-aborted',AbortSignal.abort());
   assert.equal(submitted('aborted').action,'cancel');assert.equal('reason' in submitted('aborted'),false);
+
+  const hostText='Error: InputValidationError: Only an option\'s label and description are shown here, not previews.';
+  for(const [id,failure] of [['rejected',Error('nxbridge: $.ui.ask: no answer')],['rejected-empty',undefined]] as const){
+    h.uiFailure(failure as any);h.nativeResult({ref:1,isError:true,result:hostText,text:hostText});
+    inline(id,[{...items[0],options:[{label:'甲',description:'一',preview:'预览'},{label:'乙',description:'二'}]}]);
+    h.response('user_submit',{request_id:id,status:'cancelled',reason:'form_shape_unsupported'});
+    assert.deepEqual(await ask('a-'+id),{deny:hostText});
+    assert.equal(submitted(id).action,'cancel');assert.equal(submitted(id).reason,'form_shape_unsupported');
+  }
+
+  h.uiFailure(Error('dismissed'));h.nativeResult({ref:1,isError:true,result:'The user declined to answer',text:'The user declined to answer'});inline('declined',items);
+  h.response('user_submit',{request_id:'declined',status:'cancelled'});
+  assert.equal(JSON.parse((await ask('a-declined')).result).status,'cancelled');
+  assert.equal(submitted('declined').action,'cancel');assert.equal('reason' in submitted('declined'),false);
 });
 
 test('额度窗口读数只在宿主推来变化时记下测量时间，随原生进展交给后台，新一轮沿用不刷新；额度或账单类失败保留原始类别',async t=>{
@@ -5480,6 +5494,16 @@ test('这里显示不了的表单带原因放回，由后台改走通知/工具�
   assert.deepEqual(nativeOps(h).map((c:any)=>[c.operation,c.lease,c.reason]),[['native-user-claim',undefined,undefined],['native-user-release','lease-x','unrenderable']]);
   assert.equal(h.nativeCalls.length,0,'不弹表单');
   await h.tick();assert.equal(h.statuses.at(-1),'Gemini 有 1 个请求等你确认，本窗口空闲时会弹出');
+  try{later(3*60_000);await popTick(h);assert.equal(nativeOps(h).length,2,'不再弹出');}finally{restoreClock();}
+});
+
+test('宿主按输入校验拒收弹出的表单时带原因放回，不当成用户关掉、不在 2 分钟后反复重弹',async()=>{
+  const {h}=await nativeHarness([nativeRequest('req-v')]);
+  h.response('native-user-claim',{request_id:'req-v',lease:'lease-v',kind:'permission',expires_at:Date.now()+300_000,message:'m',options:[{id:'a',label:'允许',kind:'allow_once'},{id:'r',label:'拒绝',kind:'reject_once'}]});
+  const hostText='Error: InputValidationError: this form is not accepted here';
+  h.nativeResult({ref:1,isError:true,result:hostText,text:hostText});h.uiFailure(Error('nxbridge: $.ui.ask: no answer'));
+  await popTick(h);
+  assert.deepEqual(nativeOps(h).map((c:any)=>[c.operation,c.lease,c.reason]),[['native-user-claim',undefined,undefined],['native-user-release','lease-v','unrenderable']]);
   try{later(3*60_000);await popTick(h);assert.equal(nativeOps(h).length,2,'不再弹出');}finally{restoreClock();}
 });
 

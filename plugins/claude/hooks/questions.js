@@ -211,15 +211,20 @@ async function askUser($, next, e, context, tasks, verifiedUserTurn,outcome) {
     const form=questionForm(claim.question_items,claim.question_intro),timeout=claim.expires_at-Date.now();
 
 
-    let answer,issue=form?undefined:'form_shape_unsupported';
+
+    let answer,issue=form?undefined:'form_shape_unsupported',rejected;
     if(form&&timeout>0&&!next.signal.aborted)try{
       const native=await human($,next,()=>nativeForm($,form.questions,{timeoutMs:timeout}),context);
       answer=form.interpret(native.result);
-    }catch(error){if(error?.code==='native_form_incomplete')issue='window_form_unavailable';}
+    }catch(error){
+      if(error?.code==='native_form_incomplete')issue='window_form_unavailable';
+      else if(error?.code==='native_form_rejected'){issue='form_shape_unsupported';rejected=modelMessage(error);}
+    }
     if(await captureContext($)!==context||sources.current?.turnId!==turnId)return{deny:questionFailureText(outcome)};
     const aborted=next.signal.aborted,supported=claim.reason_supported===true;
     const result=await control($,'user_submit',{callId:e.tool_use_id+':inline',request_id:receipt.request_id,lease:claim.lease,
       ...(!aborted&&answer?answer:{action:'cancel',...(issue&&!aborted&&supported?{reason:issue}:{})}),turn_id:turnId,context,invocation:outcome});
+    if(rejected!==undefined&&!aborted)return{deny:rejected};
     if(issue&&!aborted)return unansweredResult(e,supported&&result?.reason?result:{...result,reason:issue});
     return e.tool==='AskUserQuestion'&&result.status==='answered'?answeredResult(e,result,receipt.request_id,true):unansweredResult(e,result);
   }catch(error){

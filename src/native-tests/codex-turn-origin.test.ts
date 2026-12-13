@@ -26,7 +26,7 @@ import {privateDirectory} from '../process/permissions.js';
 import {spawnContainedCommand} from '../process/contained-command.js';
 import {HEALTH_WAKE_NOTICE,WAKE_NOTICE,type Endpoint,type Peer} from '../types.js';
 import {NativeTerminal} from './terminal-fixture.js';
-import {startTerminal,type Terminal} from './portable-terminal-fixture.js';
+import {codexComposerReady,startTerminal,type Terminal} from './portable-terminal-fixture.js';
 import {readModelBody} from './model-http-fixture.js';
 import {preparePlugins} from '../install/setup.js';
 import {brokerCall,ensureBroker} from '../ipc/ipc.js';
@@ -170,6 +170,8 @@ test('真实 Codex MCP 用户问题按本轮来源和宿主表单能力处理',{
   terminal=await startTerminal(f.root,home,binary,['--no-daemon','--no-alt-screen','--dangerously-bypass-hook-trust'],f.root,
     {...process.env,...f.env,TERM:'xterm-256color',COLORTERM:'truecolor'});
   const status=()=>brokerCall<any>('status',{}, {home});
+
+  await terminal.wait(()=>codexComposerReady(terminal!.output,'gpt-5.1-codex'),'真实 Codex 尚未准备好接收提问');
   await terminal.prompt('初始化本地提问验收');
   await terminal.wait(()=>terminal!.output.includes('NATIVE_CODEX_QUESTION_DONE_init'),'真实 Codex 初始化未结束');
   const initial=await status(),user=initial.peers.find((peer:Peer)=>peer.host==='codex'&&peer.kind==='root');

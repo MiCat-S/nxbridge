@@ -81,7 +81,8 @@ async function handleRequest($, state, context, request, current, show,invocatio
   const open=()=>nativeForm($, form.questions, { timeoutMs: wait, plainSingle: !!claim.question_items && claim.tool_only === false });
   try { result = (await (show ? show(open) : open()))?.result; }
   catch (error) {
-    if (claim.question_items && error?.code === 'native_form_incomplete') {
+
+    if (error?.code === 'native_form_rejected' || claim.question_items && error?.code === 'native_form_incomplete') {
       await settle($, context, id, lease, undefined, 'unrenderable',invocation); state?.suppressed.set(id, Infinity); return;
     }
   }
