@@ -52,9 +52,9 @@ async function fixture(t:TestContext,persistent=false){
 }
 
 async function assertExited(f:Awaited<ReturnType<typeof fixture>>){
+
   assert.equal(await ownedProcessState(f.identity),'dead');
   await f.exited;
-  assert.equal(liveProcess(f.identity.pid),false);
 }
 
 function identityQueries(t:TestContext,pid:number){

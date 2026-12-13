@@ -284,4 +284,19 @@ try{
  const beforeWorker=claudeChild(bridge,peerId),countBefore=requests.length;await brokerCall('pause');await stopOwnedProcess(beforeWorker.worker,{force:true});await wait(()=>!liveProcess(beforeWorker.native.pid));assert.equal(requests.length,countBefore,JSON.stringify({phase,extra:requests.slice(countBefore).map(r=>({model:r.model,main:r.tools?.some(t=>t.name==='ListAgents'),messages:r.messages?.slice(-3).map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map(v=>({type:v.type,id:v.id,tool_use_id:v.tool_use_id,text:v.text?.slice(-300)})):String(m.content).slice(-300)}))})),record:claudeChild(bridge,peerId)}));assert.equal((await status()).pair.paused,true);await brokerCall('resume');await wait(()=>claudeChild(bridge,peerId)?.worker?.pid!==beforeWorker.worker.pid);phase++;await send();await ready();assert.equal(claudeChild(bridge,peerId).sessionId,sessionId);const nextCrash=recoveryIncident();assert.equal(nextCrash.id,crash.id);assert.equal(nextCrash.attempts.length,2);report.steps.push('暂停期间 worker 退出不重放、不建副本；恢复后同 ID 接续并登记故障启动');
  }
  assert.deepEqual(errors,[]);report.requests=requests.length;report.passed=true;
-}catch(e){report.passed=false;report.error=e.stack;try{await failureFacts();}catch(error){report.diagnosticError=String(error);}process.exitCode=1;}finally{hold=false;release?.();foreground?.kill();try{report.shutdown=await brokerCall('shutdown',{releaseOwned:true},{start:false});}catch(e){report.shutdownError=String(e);}try{report.processCleanup=await cleanupTestProcesses(directory);assert.deepEqual(report.processCleanup.notes,[]);if(ownRegistry&&path.dirname(ownRegistry)===path.resolve(tmpdir()))rmSync(ownRegistry,{recursive:true,force:true});}catch(e){report.passed=false;report.cleanupError=String(e);process.exitCode=1;}if(report.buildId)try{await new Promise(r=>setTimeout(r,200));const {stdout}=await promisify(execFile)(process.execPath,[bridge+'/bin/nxbridge.cjs','uninstall','--purge'],{env,cwd:directory,timeout:80000,maxBuffer:4*1024*1024});report.uninstall=JSON.parse(stdout);assert.equal(report.uninstall.removed,true);}catch(e){report.passed=false;report.cleanupError=String(e);process.exitCode=1;}model.closeAllConnections();await new Promise(r=>model.close(r));writeFileSync(fixture.directory+'/child-lifecycle-report.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));}
+}catch(e){report.passed=false;report.error=e.stack;try{await failureFacts();}catch(error){report.diagnosticError=String(error);}process.exitCode=1;}
+finally{
+ hold=false;release?.();foreground?.kill();
+
+ try{
+  report.processCleanup=await cleanupTestProcesses(directory);
+  assert.deepEqual(report.processCleanup.notes,[]);
+  if(ownRegistry&&path.dirname(ownRegistry)===path.resolve(tmpdir()))rmSync(ownRegistry,{recursive:true,force:true});
+ }catch(e){report.passed=false;report.cleanupError=String(e);process.exitCode=1;}
+ if(report.buildId)try{
+  const {stdout}=await promisify(execFile)(process.execPath,[bridge+'/bin/nxbridge.cjs','uninstall','--purge'],{env,cwd:directory,timeout:80000,maxBuffer:4*1024*1024});
+  report.uninstall=JSON.parse(stdout);assert.equal(report.uninstall.removed,true);
+ }catch(e){report.passed=false;report.cleanupError=String(e);process.exitCode=1;}
+ model.closeAllConnections();await new Promise(r=>model.close(r));
+ writeFileSync(fixture.directory+'/child-lifecycle-report.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
+}

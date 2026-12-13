@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net, {type AddressInfo} from 'node:net';
 import path from 'node:path';
-import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {copyFileSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {stringify} from 'smol-toml';
 import {readModelBody} from './model-http-fixture.js';
 import {temporaryDirectory} from '../tests/support/temporary.js';
@@ -45,13 +45,19 @@ test('原生 Codex 采样房间原文与普通取件后，向当前任务交办�
   broker.installRoomSupport(MEMBER_RULES);
   await ensureHome(home);
   const brokerCalls:{method:string;params:any;result?:any;error?:unknown}[]=[];
+  let laggingRollout:string;
   let failedAskRollout:unknown,observeRollout:(()=>unknown)|undefined;
   const server=await listenBroker(home,async(method,params,socket)=>{
     const context={connected:()=>!socket.destroyed};
     if(!['hook.client.mcp','receive','question.peer'].includes(method))return broker.dispatch(method,params,context);
     const request:typeof brokerCalls[number]={method,params};
     brokerCalls.push(request);
-    try{return request.result=await broker.dispatch(method,params,context);}
+    try{
+
+      const call=method==='hook.client.mcp'&&request.params.input?.tool_use_id==='ordinary-receive'
+        ?{...request.params,input:{...request.params.input,transcript_path:laggingRollout}}:params;
+      return request.result=await broker.dispatch(method,call,context);
+    }
     catch(error){
       request.error={code:(error as {code?:string}).code,message:String(error)};
       if(method==='question.peer'&&request.params?.actor?.callId==='ask-after-frame')failedAskRollout=observeRollout?.();
@@ -252,7 +258,12 @@ process.stdin.once('end',()=>void server.close());
     assert.equal(store.questions().length,0);
     assert.ok(originals.every(original=>store.rooms.deliveryFor(original.id,peer!.id)?.state==='accepted'));
   }
+  laggingRollout=path.join(root,path.basename(thread.path));
+  copyFileSync(thread.path,laggingRollout);
   const receiveTurn=await runTurn('读取本轮新的房间任务');
+  const snapshot=await readCodexTurnEvidence(laggingRollout,thread.id);
+  assert.equal(snapshot.status,'supported');
+  assert.notEqual(snapshot.openTurnId,receiveTurn);
   const emptyTurn=await runTurn('检查后续轮次的提问对象');
   const inputs=readCompleteJsonl(callsFile);
   const hookInputs=inputs.filter(input=>input.name==='nxbridge_hook');
@@ -294,7 +305,9 @@ process.stdin.once('end',()=>void server.close());
   };
   const routedQuestion=(index:number,callId:string)=>{
     const result=askResult(index,callId),brokerCall=brokerCalls.find(call=>call.method==='question.peer'&&call.params.actor.callId===callId);
-    assert.equal(typeof result.request_id,'string',JSON.stringify({callId,result,brokerError:brokerCall?.error}));
+    assert.equal(typeof result.request_id,'string',JSON.stringify({callId,result,brokerError:brokerCall?.error,
+      version,receiveTurn,priorTurn:snapshot.latestTurnId,priorCaughtUp:snapshot.caughtUp,
+      pickupStates:pickedUp.map(message=>store.rooms.deliveryFor(message.id,peer!.id)?.state)}));
     assert.equal(result.request_id,brokerCall?.result?.request_id);
     return store.question(result.request_id);
   };

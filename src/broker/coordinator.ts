@@ -6022,7 +6022,13 @@ export class Broker {
       const current=this.codexHookBoundaryCurrent(root,boundary.turnId,p.started_at,deadline,connected,input.context_key);
       const currentRoom=room?()=>current()&&this.store.membershipMatches(peer.id,room.member):undefined;
       const instructions=this.roomServices?.instructions;
-      if(current()&&(currentRoom?.()||instructions?.needsCodexSampling(peer))){
+      const inRoom=currentRoom?.();
+      if(inRoom||instructions?.needsCodexSampling(peer)&&current()){
+
+
+        if(inRoom&&codexMessageReadTool(input.tool_name,input.tool_namespace))for(const receipt of codexToolOutputReceipts(input.tool_response))
+          this.roomServices?.runtime.observed(peer,{...receipt,turnId:boundary.turnId,itemId:boundary.toolUseId},
+            {sessionId,epoch:endpoint.epoch,currentTask:true});
         const file=typeof input.transcript_path==='string'&&input.transcript_path||this.codexTranscript(peer);
         const evidence=await catchUpCodexTurnEvidence(file,sessionId,current);
         if(currentRoom?.())this.roomServices?.runtime.reconcileCodexHooks(peer);
@@ -6030,9 +6036,6 @@ export class Broker {
           if(evidence.modelSampling)instructions?.observeCodexSampling(peer,endpoint,evidence.modelSampling);
           if(currentRoom&&currentRoom()){
             this.roomServices?.runtime.observedCurrentCodexHooks(peer,endpoint,boundary.turnId,evidence.roomHooks??[]);
-            if(codexMessageReadTool(input.tool_name,input.tool_namespace))for(const receipt of codexToolOutputReceipts(input.tool_response))
-              this.roomServices?.runtime.observed(peer,{...receipt,turnId:boundary.turnId,itemId:boundary.toolUseId},
-                {sessionId,epoch:endpoint.epoch,currentTask:true});
             const result=output as {hookSpecificOutput?:{additionalContext?:string}}|undefined;
             const context=result?.hookSpecificOutput?.additionalContext??'';
             const extra=this.roomServices?.runtime.codexHookOriginals(peer,boundary,
