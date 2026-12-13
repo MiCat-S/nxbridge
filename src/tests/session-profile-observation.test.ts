@@ -104,6 +104,30 @@ test('只有已确认发布者的缺失文件才补读，真正缺失和没有�
   }
 });
 
+test('缓存命中时原生并发追加普通记录，权限核验等待稳定快照',async t=>{
+  const id='appending',file=path.join(temporary(t),id+'.jsonl');
+  writeFileSync(file,history(id),'utf8');
+  const initial=await readAppliedSessionSettings(file,id);
+  const stat=fs.statSync;let append=true;
+  t.mock.method(fs,'statSync',((...args:any[])=>{
+    if(append&&args[0]===file){
+      append=false;
+      appendFileSync(file,row('response_item',{type:'message'}),'utf8');
+    }
+    return Reflect.apply(stat,fs,args);
+  }) as typeof stat);syncBuiltinESMExports();
+  try{
+    const unstable=await readSessionProfile(file,id);
+    assert.equal(unstable.readFailure,'changed');assert.equal(unstable.verified,false);
+    assert.equal(unstable.settings.permissionProfile,undefined);
+    const stable=await readAppliedSessionSettings(file,id);
+    append=true;
+    const settled=await readAppliedSessionSettings(file,id);
+    assert.ok(settled.offset>stable.offset);
+    assert.deepEqual(settled.settings.permissionProfile,initial.settings.permissionProfile);
+  }finally{t.mock.restoreAll();syncBuiltinESMExports();}
+});
+
 test('读取途中改写历史只保留待复核，不伪装成错误身份或权限改变',async t=>{
   const file=path.join(temporary(t),'changing.jsonl'),id='changing';writeFileSync(file,history(id),'utf8');
   const read=fs.read;let changed=false;
