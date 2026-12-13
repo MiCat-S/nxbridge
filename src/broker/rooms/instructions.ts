@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {readFileSync,readdirSync,statSync,unlinkSync} from 'node:fs';
 import path from 'node:path';
 import type {Store} from '../../storage/store.js';
-import type {Endpoint,Host,Peer} from '../../types.js';
+import {codexNamespace,type Endpoint,type Host,type Peer} from '../../types.js';
 import type {AgyRoute} from '../../hosts/agy/contracts.js';
 import type {CodexModelSampling} from '../../hosts/codex/codex-turn-evidence.js';
 import {codexResumeCommand} from '../../hosts/codex/codex-hook-text.js';
@@ -242,7 +242,7 @@ export class RoomInstructions {
       matches(state.pull?.receipt)&&(state.pull?.offeredAt??0)>cutoff||
       matches(state.pullHint)&&(state.pullHint?.at??0)>cutoff)return;
     const file=this.ruleFile(next,this.full('codex',next));
-    const hint='nxbridge: current member rules not loaded in this session -> now, before more room work: call claude.status + read member_rules in full; output truncated -> read '+JSON.stringify(file)+' in parts (a preview is not the rules)';
+    const hint='nxbridge: current member rules not loaded in this session -> now, before more room work: call '+codexNamespace(context.endpoint)+'.status + read member_rules in full; output truncated -> read '+JSON.stringify(file)+' in parts (a preview is not the rules)';
     if(Buffer.byteLength(hint)>byteBudget)return;
     this.store.setSetting(stateKey(peer.id),{...state,pullHint:{revision,family,at:now}} satisfies RuleState);
     return hint;

@@ -155,8 +155,9 @@ export class TurnEndCoordinator {
   private retryHeld(role:Role,fact:Fact):boolean {
     return !!fact.noticeId&&this.notices.retryHold(role.pair.id,role.foreground.id,fact.noticeId)==='notice_retry_held';
   }
-  private meta(other:Peer,recipient:Peer,remaining:number,limit:number,fact?:Fact){
-    return{peerName:other.name,peerHost:other.host,recipientHost:recipient.host,remaining,limit,
+  private meta(role:Role,recipient:Peer,remaining:number,limit:number,fact?:Fact){
+    const background=recipient.id===role.background.id,other=background?role.foreground:role.background;
+    return{peerName:other.name,peerHost:other.host,recipientHost:recipient.host,mcpNamespace:(background?role.source:role.target).mcpNamespace,remaining,limit,
       ...(fact?.at!==undefined?{completedAt:fact.at}:{}),...(fact?.reason?{reason:fact.reason}:{})};
   }
   begin(peer:Peer,turnId:string):boolean {
@@ -304,9 +305,9 @@ export class TurnEndCoordinator {
       if(peer.id===role.foreground.id)this.foregroundState(peer,input.turn_id,true);
       this.store.setSetting(claimKey(peer.id),{scope,turnId:input.turn_id,id});
 
-      const budget=this.budget.status(role.foreground.id),other=peer.id===role.background.id?role.foreground:role.background;
+      const budget=this.budget.status(role.foreground.id);
       this.store.event('turn.end.tip',{peerId:peer.id,turnId:input.turn_id,kind,interventionId:id});
-      return{block:turnEndTip(kind,this.meta(other,peer,budget.remaining,budget.limit,fact)),intervention_id:id};
+      return{block:turnEndTip(kind,this.meta(role,peer,budget.remaining,budget.limit,fact)),intervention_id:id};
     });
   }
   refresh(pair:Pair):void {
@@ -333,7 +334,7 @@ export class TurnEndCoordinator {
     }
     const created=!fact.noticeId;
     fact.noticeId??='background-completed:'+randomUUID();
-    const message=turnEndTip('foreground_completed',this.meta(role.background,role.foreground,Math.max(0,budget.remaining-1),budget.limit,fact));
+    const message=turnEndTip('foreground_completed',this.meta(role,role.foreground,Math.max(0,budget.remaining-1),budget.limit,fact));
     const scope=noticeScope(pair,role.foreground,role.background,this.store.bindings.current(role.foreground.id)?.epoch,this.store.bindings.current(role.background.id)?.epoch);
     const notice:RuntimeNotice={id:fact.noticeId,message,state:'pending',source:'background_completed',kind:'background_completed:'+role.background.id,
       factKey:fact.turnId,tier:4,wake:true,readyOnly:true,scope,interventionId:fact.noticeId};

@@ -1,4 +1,5 @@
 import {type BigIntStats} from 'node:fs';
+import {codexBridgeTool} from '../../shared/codex-tool-name.js';
 import { open, type FileHandle } from 'node:fs/promises';
 import {setImmediate as yieldToIo} from 'node:timers/promises';
 import { codexChildResult, codexQueuedAgentMetadata } from './codex-subagent-read.js';
@@ -85,7 +86,7 @@ const systemUserKinds=new Set(['multi_agent.subagent_notification']);
 const systemUserSources=new Set(['agents_md','harness','skills']);
 const id=(value:unknown):value is string=>typeof value==='string'&&value.length>0;
 const sequence=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0;
-const sendTool=(name:string)=>name==='send_message'||name==='mcp__claude__send_message';
+const sendTool=(name:string)=>name==='send_message'||codexBridgeTool(name,undefined)==='send_message';
 const modelSampleType=(type:string,role?:string)=>type==='reasoning'||type==='message'&&role==='assistant'||workCalls.has(type);
 const sampleModel=(p:any)=>modelSampleType(p.type,p.role);
 const hookEvidenceType=(type:unknown,role?:string)=>typeof type!=='string'||modelSampleType(type,role)||
@@ -301,7 +302,7 @@ function evidenceOfInjection(cursor:Cursor,p:any,m:any,at:number):void{
   const callId=p.call_id,offered=cursor.offeredCall;
   if(!id(callId))return;
   if(p.type==='function_call'&&callId.startsWith('nxbridge-')&&callId.length>'nxbridge-'.length&&
-    (p.name==='receive_messages'&&p.namespace==='claude'||p.name==='mcp__claude__receive_messages')){
+    codexBridgeTool(p.name,p.namespace)==='receive_messages'){
     cursor.offeredCall={id:callId,sequence:m.history_sequence};
   }else if(p.type==='function_call_output'&&id(p.id)&&offered?.id===callId&&offered.sequence<m.history_sequence){
 
@@ -383,8 +384,9 @@ function pulledRulesEvidence(cursor:Cursor,turn:ActiveTurn,p:any,m:any,offset:nu
     }
   }
   if(!id(p.call_id))return;
-  if(p.type==='function_call'&&(p.name==='status'&&['claude','mcp__claude','mcp__plugin_nxbridge_codex'].includes(p.namespace)||
-    p.name==='mcp__claude__status'||p.name==='mcp__plugin_nxbridge_codex__status')){
+  if(p.type==='function_call'&&(codexBridgeTool(p.name,p.namespace)==='status'||
+    p.name==='status'&&['mcp__plugin_nxbridge_codex','mcp__plugin_nxbridge_bridge'].includes(p.namespace)||
+    p.name==='mcp__plugin_nxbridge_codex__status'||p.name==='mcp__plugin_nxbridge_bridge__status')){
     (turn.statusCalls??=new Set()).add(p.call_id);
   }else if(p.type==='function_call_output'&&turn.statusCalls?.delete(p.call_id)){
     const proof=memberRulesPullProof(p.output);

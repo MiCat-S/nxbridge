@@ -1,4 +1,4 @@
-import {hostLabel,type Host} from '../types.js';
+import {codexNamespace,hostLabel,type Endpoint,type Host} from '../types.js';
 
 
 
@@ -9,7 +9,7 @@ import {hostLabel,type Host} from '../types.js';
 export type TurnEndTipKind='background_zero'|'background_unreported'|'foreground_completed';
 export type CompletionReason='no_tools'|'work_after_message'|'unverified'|'reported';
 export type CompletionHold='foreground_busy'|'background_busy'|'pending_user'|'paused'|'disabled'|'runtime_unavailable'|'native_state_unverified'|'wake_budget_exhausted'|'no_foreground'|'notice_cooldown'|'budget_unavailable'|'notice_retry_held'|'foreground_tip_pending';
-export interface TurnEndTipFields {peerName:string;peerHost:Host;recipientHost:Host;completedAt?:number|string;reason?:CompletionReason;remaining:number;limit:number}
+export interface TurnEndTipFields {peerName:string;peerHost:Host;recipientHost:Host;mcpNamespace?:Endpoint['mcpNamespace'];completedAt?:number|string;reason?:CompletionReason;remaining:number;limit:number}
 export interface CompletionGuardView {
   background_id?:string;foreground_id?:string;state:'not_applicable'|'running'|'completed'|'pending'|'limited'|'unavailable';
   turn_id?:string;completed_at?:number|string;reason?:CompletionReason;hold?:CompletionHold;
@@ -30,9 +30,10 @@ const lastTurn:Record<CompletionReason,string>={no_tools:'no work-tool calls',wo
 
 export function turnEndTip(kind:TurnEndTipKind,fields:TurnEndTipFields):string{
   const peer=fields.peerName,codex=fields.recipientHost==='codex';
-  const ask=codex?`message it via claude.send_message reply_expected=true w/ next step`:`message it w/ [reply] + next step`;
+  const send=codex?`via ${codexNamespace(fields)}.send_message`:'by msg';
+  const ask=codex?`message it ${send} reply_expected=true w/ next step`:`message it w/ [reply] + next step`;
   if(kind==='background_zero')return`nxbridge: partner ${peer} is idle; this turn made no work-tool calls. You own open work -> do it now; ${peer} must act -> ${ask}; otherwise end without messaging`;
-  if(kind==='background_unreported')return`nxbridge: partner ${peer} is idle and hasn't seen work you did after your last msg to it -> report ${codex?'via claude.send_message':'by msg'} before ending (${codex?'reply_expected=true':'[reply]'} only if it must act); nothing worth reporting -> end without messaging`;
+  if(kind==='background_unreported')return`nxbridge: partner ${peer} is idle and hasn't seen work you did after your last msg to it -> report ${send} before ending (${codex?'reply_expected=true':'[reply]'} only if it must act); nothing worth reporting -> end without messaging`;
   const at=clock(fields.completedAt);
   return`nxbridge: partner ${peer} ended its turn${at?` at ${at}`:''} and is idle; last turn: ${lastTurn[fields.reason??'unverified']}. It owns open work -> ${ask}; done or needs the user -> end without messaging (auto check-ins left: ${fields.remaining}/${fields.limit})`;
 }

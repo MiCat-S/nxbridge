@@ -3,13 +3,13 @@ import type { Store } from '../storage/store.js';
 import { windowKey } from '../integration/hooks/session-bindings.js';
 import type { Endpoint, Peer, WindowIdentity } from '../types.js';
 
-export interface PendingCodexWindow {window:WindowIdentity;cwd:string;sessionId?:string;bridge:{pid:number;procStart:string};roomCapability?:1;mcpForm?:boolean}
+export interface PendingCodexWindow {window:WindowIdentity;cwd:string;sessionId?:string;bridge:{pid:number;procStart:string};roomCapability?:1;mcpNamespace?:Endpoint['mcpNamespace'];mcpForm?:boolean}
 
 export function registerPendingCodex(store:Store,input:PendingCodexWindow):Peer{
   return store.transaction(()=>{
     const key=windowKey(input.window),bound=store.bindings.get(key),record=store.setting<{peerId:string;confirmed?:boolean}>('pendingCodex:'+key);
-    const capabilities={...(input.roomCapability?{roomCapability:input.roomCapability}:{}),...(input.mcpForm===undefined?{}:{mcpForm:input.mcpForm})};
-    const observe=(endpoint:Endpoint)=>{if(input.mcpForm!==undefined||input.roomCapability)store.saveEndpoint({...endpoint,...capabilities,bridge:input.bridge,seenAt:Date.now()});};
+    const capabilities={mcpNamespace:input.mcpNamespace??'claude',...(input.roomCapability?{roomCapability:input.roomCapability}:{}),...(input.mcpForm===undefined?{}:{mcpForm:input.mcpForm})};
+    const observe=(endpoint:Endpoint)=>{if(input.mcpNamespace||input.mcpForm!==undefined||input.roomCapability)store.saveEndpoint({...endpoint,...capabilities,bridge:input.bridge,seenAt:Date.now()});};
     if(bound?.active){
       const endpoint=store.endpoints(bound.peerId).find(value=>value.active&&value.bindingEpoch===bound.epoch&&value.pid===bound.pid&&value.procStart===bound.procStart);
       if(endpoint)observe(endpoint);

@@ -7,7 +7,7 @@
 nxbridge 将 **Claude Code**、**Codex CLI** 和 **Antigravity CLI（`agy`）** 作为平等的房间成员接入：
 
 - **Claude Code：** 通过官方插件命令安装插件（Mod + 备用 MCP）；安装预检按必需能力判断。2.1.332 及更新版本支持核验成员规则送达；版本更早或读不出版本号时，配对、组房间、加成员和发信照常进行。已完成实际二进制测试的版本为 2.1.308、2.1.316、2.1.317、2.1.332、2.1.337（版本号带 `-dev` 等后缀的按未测试处理；规则送达只看数字部分）。
-- **Codex CLI：** 通过官方插件命令安装插件（限定 `claude` 命名空间的 MCP 工具与 hooks；命名空间沿用历史名称，可发给房间里任何成员），最低要求 0.164.0。
+- **Codex CLI：** 通过官方插件命令安装插件（限定 `nxbridge` 命名空间的 MCP 工具与 hooks；更新前已运行的旧会话重启前继续使用历史 `claude` 命名空间），最低要求 0.164.0。
 - **Antigravity CLI（`agy`）：** 无需安装插件；由协调器按需在后台以 `agy acp --dangerously-skip-permissions` 启动（权限类别为全部放行，只作用于这次启动，不改 `agy` 设置），并通过 `--add-dir <临时目录>` 提供 hook（声明在 `<临时目录>/.agents/hooks.json`，临时目录在 `~/.nxbridge/agy-hooks/launches/` 下）。Antigravity CLI（`agy`）有使用实际 `agy` 程序的原生测试，覆盖 ACP 握手、会话创建与恢复、消息往返、`/compact` 和轮中 hook 回执；未登录或模型服务不可用时相应用例跳过。
 
 ### Codex 版本兼容
@@ -70,8 +70,8 @@ Codex 最低要求 0.164.0，安装和更新在任何激活前拒绝能识别出
 
 **模型侧的通信入口**
 
-- **Claude：** 优先沿用原生 `ListAgents` 与 `SendMessage`，房间成员地址为 `nxbridge:<成员名>`（多个用逗号隔开）、`nxbridge:all`（发给整个房间）、`nxbridge:op`（转达用户原话），旧式两方配对地址为 `nxbridge:codex`；Mod 另注册 `/nxbridge` 命令及 `answer_question`、`ask_user`、`read_messages`、`choose_partner`、`select_partner`（延迟加载，仅用于旧式两方配对）、`partner_profile`、`recover_partner`、`set_enabled`、`config`、`checkpoint`、`reload_plugins`。同包 MCP（服务名沿用历史名称 `codex`，可发给任何成员）提供 Mod 不可用时的工具入口。
-- **Codex：** 使用限定在 `claude` 命名空间（沿用历史名称，可发给房间里任何成员）下的 MCP 工具：`claude.send_message`、`claude.status`、`claude.receive_messages`、`claude.read_messages`、`claude.ask`、`claude.answer_question`、`claude.partner_profile`、`claude.recover_partner`、`claude.set_enabled`、`claude.config`、`claude.checkpoint`、`claude.choose_partner`、`claude.select_partner`、`claude.resolve_native_request`。
+- **Claude：** 优先沿用原生 `ListAgents` 与 `SendMessage`，房间成员地址为 `nxbridge:<成员名>`（多个用逗号隔开）、`nxbridge:all`（发给整个房间）、`nxbridge:op`（转达用户原话），旧式两方配对地址为 `nxbridge:codex`；Mod 另注册 `/nxbridge` 命令（如 `/nxbridge room`，兼容 `/nxbridge pair`）及 `answer_question`、`ask_user`、`read_messages`、`choose_partner`、`select_partner`（延迟加载，仅用于旧式两方配对）、`partner_profile`、`recover_partner`、`set_enabled`、`config`、`checkpoint`、`reload_plugins`。同包 MCP（服务名 `bridge`，`mcp__plugin_nxbridge_bridge__*`；旧会话的 `codex` 仍兼容识别）提供 Mod 不可用时的工具入口。
+- **Codex：** 使用限定在 `nxbridge` 命名空间下的 MCP 工具：`nxbridge.send_message`、`nxbridge.status`、`nxbridge.receive_messages`、`nxbridge.read_messages`、`nxbridge.ask`、`nxbridge.answer_question`、`nxbridge.partner_profile`、`nxbridge.recover_partner`、`nxbridge.set_enabled`、`nxbridge.config`、`nxbridge.checkpoint`、`nxbridge.choose_partner`、`nxbridge.select_partner`、`nxbridge.resolve_native_request`（升级前已运行的旧会话重启前继续使用 `claude` 命名空间，历史与 hook 解析同时识别 `claude` 和 `nxbridge`）。
 - **Gemini（`agy`）：** 由协调器按需经 ACP 在后台启动，提供 `nxbridge` MCP 工具：`send_message`、`status`、`receive_messages`、`read_messages`、`ask`、`answer_question`、`partner_profile`、`recover_partner`、`set_enabled`、`checkpoint`（不含 `config`、`choose_partner`、`select_partner` 和 `resolve_native_request`）。运行中通过 `--add-dir <临时目录>` 提供的 `PreInvocation` hook（声明在 `<临时目录>/.agents/hooks.json`，临时目录在 `~/.nxbridge/agy-hooks/launches/` 下）在第 1 步之后按先进先出顺序注入新消息原文（上限 64 KiB，遇图片附件或超限时停止），并对照会话记录文件核验回执；无法确认时保持不确定、不重放。
 
 **本机通信的保护**
@@ -86,7 +86,7 @@ Codex 最低要求 0.164.0，安装和更新在任何激活前拒绝能识别出
 
 - 各端模型提示与 `partner` 技能使用精简英文，面向人的 CLI 和状态显示保留中文。
 - 模型特点写在 `docs/collaboration.md`，模型通过 `partner` 技能按需读取，人也可以直接看。
-- 成员规则每个对话只送一份全文：Codex 由 SessionStart hook 注入；Gemini（agy）随第一条工作提示送达；Claude 由 Mod 随新对话的第一次请求带上；压缩后只在旧的一份没有保留下来时再送，一轮很长时随下一次工具结果送到；模型系列变化时，在空闲时的下一次请求里补一份。三端的 MCP 说明都只有一句短指引，不带规则全文。全文开头固定为 “nxbridge (rules below = defaults”。没有加载 Mod 或 hook 时，Codex 先调用 `claude.status` 读取当前规则（`member_rules.text` 或 `.path`），取不到时再读技能附带的静态备份 `references/rules.md`；Claude 的技能同样提供 `references/rules.md`。这个静态文件由同一份源码按“模型系列未知”生成，构建和检查时核对一致。`partner` 技能同时随包提供命令速查 `references/cli-ops.md`。
+- 成员规则每个对话只送一份全文：Codex 由 SessionStart hook 注入；Gemini（agy）随第一条工作提示送达；Claude 由 Mod 随新对话的第一次请求带上；压缩后只在旧的一份没有保留下来时再送，一轮很长时随下一次工具结果送到；模型系列变化时，在空闲时的下一次请求里补一份。三端的 MCP 说明都只有一句短指引，不带规则全文。全文开头固定为 “nxbridge (rules below = defaults”。没有加载 Mod 或 hook 时，Codex 先调用 `nxbridge.status` 读取当前规则（`member_rules.text` 或 `.path`），取不到时再读技能附带的静态备份 `references/rules.md`；Claude 的技能同样提供 `references/rules.md`。这个静态文件由同一份源码按“模型系列未知”生成，构建和检查时核对一致。`partner` 技能同时随包提供命令速查 `references/cli-ops.md`。
 - 只有确认全文确实进了模型请求，nxbridge 才记这个成员已采用当前规则；模型系列变化后要等新的一节送达才重新记上。各宿主的规则送达都是尽力而为：成员尚未采用当前规则不挡配对、组房间、加成员和发信，也不挡支持房间协议的两方配对升级为房间；状态里这个成员带 `rules_ready: false` 和 `rules_gap`，写明还没确认的原因。客户端是否支持房间协议等真正的能力门槛另行检查。Codex 无法在会话中途确认规则送达时，重开窗口载入规则只是建议，不影响组房间和发信。Gemini 不会自行加入房间，只在组房间或加成员时由用户选择或自动新建。
 - Claude 的规则载体要求 Claude Code 2.1.332 或更新。版本更早或读不出版本号时，nxbridge 无法确认 Claude 已收到成员规则，但不影响配对、组房间、加成员和发信；`setup`、`update`、`doctor` 和状态写明这一点，升级 Claude Code 后即可确认规则送达。
 - Claude 是否已采用，由 Mod 在会话记录里找宿主写下的那一份规则原文（须仍在当前对话链上）：从末尾往前分块读到开头，记录多大、那一行在什么位置都能找到；读盘出错按找不到处理，扫描期间文件变化时重扫一次。找不到时不再挡住重送：空闲时提交的下一次输入带上全文，在随后的模型请求里确认；扫描还没结束时，最多等一个根轮次再重送。重送两次都没进到模型请求时记为未能确认，直到压缩、回退、模型系列变化或规则换版。规则换版后，按旧规则记下的确认不再算数。
@@ -167,11 +167,11 @@ nxbridge open claude
 nxbridge adopt codex [--session <会话ID>]       # 把 Codex 会话转到后台托管（同一会话、同一配对）
 nxbridge retire --member <成员ID>              # 重新核验并回收已离房或解除配对、由 nxbridge 启动的残留 Claude/Codex 后台（不适用于 Gemini）
 nxbridge release codex                          # 把后台 Codex 会话长期交给你自己的窗口
-nxbridge partner-profile codex|claude|agy [--model <模型>] [--effort <推理强度>] [--service-tier <档位>] [--reset]   # 查看或修改后台成员的模型、推理强度和服务档位（档位只限 Codex；命令行里 agy 也可写 gemini）
-nxbridge off|on claude|codex|agy [--member <成员ID>|--session <会话ID>|--pair <配对ID>]   # 关闭或重新开启成员
+nxbridge partner-profile codex|claude|agy [--model <模型>] [--effort <推理强度>] [--service-tier <档位>] [--reset]   # 查看或修改后台成员的模型、推理强度和服务档位（档位只限 Codex；agy 也可写 gemini）
+nxbridge off|on claude|codex|agy [--member <成员ID>|--session <会话ID>|--pair <配对ID>]   # 关闭或重新开启成员（agy 也可写 gemini）
 nxbridge pause
 nxbridge resume
-nxbridge restart codex [--session <会话ID>]
+nxbridge restart codex [--member <成员ID>|--session <会话ID>|--current]   # AI 建议用 --current（带当前关联和未送达核对），旧参数 --partner 仍兼容
 nxbridge restart codex --result <请求ID>         # 只查询某次重启请求的结果，不会再重启
 nxbridge recover codex --dry-run
 nxbridge recover codex --turn <turn ID>         # 中断卡住的这一轮，或让失败停下的后台 Codex 接着做
@@ -213,7 +213,7 @@ nxbridge doctor
 - **已打开但暂时不能选的窗口：** 同目录里已打开但尚未确认支持房间的 Claude 或 Codex 窗口不作为可选项列出，槽位题目下方会附带说明：使用 App Server 或共用后台服务的 Codex 窗口尚未确认在用新版插件时，提示在那个会话里让 Codex 调用一次 nxbridge 的 `status` 再打开选择框；其他尚未就绪的 Claude 或 Codex 窗口，提示插件可能还在加载、稍后重新打开选择框，一直看不到则关闭重开（Codex 会直接给出 `codex resume <会话 ID>` 命令）。
 - 任一槽位既没有候选也不能新建时，计划带原因代码挂起：不提交、不发草稿，也不悄悄略过该宿主。某个宿主的在线会话清单核验不完整时，这个槽位不自动新建，进表单只列已核验的会话，另给明确的“新建后台 <宿主>”一项（`reason_code: inventory_unverified`）；核验不了能否恢复的已归档后台会话直接跳过，不挡组房间。旧版工具（例如 Codex 插件的 `send_message`）、`select_partner`、配对码、终端 `nxbridge pair`、接回（`--restore`、`adopt`）和 `room create|join` 走同一套准入检查（挂起的组房间计划、启动或退役中、续开核验），明确指定成员 ID 也不例外；已有的配对照常收发。旧入口遇到候选核验不完整时同样不自动新建，而是打开选择框，只列已核验的窗口和确认可恢复的之前的后台搭档；新建前最后一次核对时候选又变得不完整，才按 `inventory_unverified` 不发草稿，AI 稍后重试同一调用，不要求用户重发；已排队的组房间计划保留原草稿。
 - 提交前重新核对所选候选和自动新建槽位的范围，有变化就不提交（`formation_changed`），重发会重新生成计划。成员资格、启动预留和原草稿在同一事务里写入；新建和接回的成员随后由各自的生命周期启动，回执标注“启动中”。被选中的用户 Codex 窗口同时记为可主动叫醒（见“Codex 共用后台服务（daemon）”）。
-- 新建或接回的成员没能启动时，原因写进成员行（`nxbridge status`、Claude `ListAgents`、Codex `claude.status` 和 Gemini `status`；正在自动重试的按“给人看的状态”暂缓显示）。权限变严按更严的设置自动重试；发起窗口关闭了 nxbridge、成员或房间暂停时保留启动预约，恢复后继续；Codex 不接受后台运行设置时保留预约，用户修好后在独立终端运行 `nxbridge room resume --room <房间 ID>`，用同一个待启动成员和原任务重试，不另建；还没核验到会话时结果按不明处理，不建第二个，原任务保留；发起窗口已离房或失去用户窗口归属时不再启动，需要的话由用户重新加成员（新成员）。
+- 新建或接回的成员没能启动时，原因写进成员行（`nxbridge status`、Claude `ListAgents`、Codex `nxbridge.status` 和 Gemini `status`；正在自动重试的按“给人看的状态”暂缓显示）。权限变严按更严的设置自动重试；发起窗口关闭了 nxbridge、成员或房间暂停时保留启动预约，恢复后继续；Codex 不接受后台运行设置时保留预约，用户修好后在独立终端运行 `nxbridge room resume --room <房间 ID>`，用同一个待启动成员和原任务重试，不另建；还没核验到会话时结果按不明处理，不建第二个，原任务保留；发起窗口已离房或失去用户窗口归属时不再启动，需要的话由用户重新加成员（新成员）。
 - 计划 10 分钟有效。只有用户主窗口能发起（后台成员、子代理不能）。确认只认原生来源：Claude Mod 表单、Codex MCP elicitation，或独立交互终端的 `nxbridge room form|grow --member <成员 ID> [--plan <计划 ID>]`；模型工具 `choose_partner` 只能打开表单，不能提交选择。
 - 关闭表单：Claude 关闭或选“这次先不组房间”为取消，超时或打不开为放回计划，两者都不发草稿、下次发信再问；Codex 表单里拒绝为取消、关掉为放回计划（可再打开），两者都不发草稿；终端输入 `q` 为取消，Ctrl+C 为放回计划。
 - 计划挂起期间再发信：新消息既不发出也不排队，结果写明之前的草稿（如有）在选好后发出。
@@ -221,7 +221,7 @@ nxbridge doctor
 
 **已在房间里**
 
-Claude 输入框 `/nxbridge pair`、Codex 输入框直接输入 `nxbridge pair`（后台支持组房间时让 Codex 调用 `choose_partner`）、模型工具 `choose_partner` 或终端 `nxbridge room grow` 显示当前成员；有已启用却不在房间里的宿主时，按同样规则生成加成员（`grow`）计划，没有候选且没离开过此房间的宿主直接新建加入。没有替换成员的表单；成员离开用终端 `nxbridge room leave`。带配对码的 `nxbridge pair <码>` 和独立终端里直接运行的 `nxbridge pair` 仍是旧的两方配对。离开过此房间的宿主不会自动加回，再加入一律由用户在表单里确认。新成员加入后，其他成员收到一条加入提醒。
+Claude 输入框 `/nxbridge room`（兼容 `/nxbridge pair`）、Codex 输入框直接输入 `nxbridge room`（兼容 `nxbridge pair`，后台支持组房间时让 Codex 调用 `choose_partner`）、模型工具 `choose_partner` 或终端 `nxbridge room grow` 显示当前成员；有已启用却不在房间里的宿主时，按同样规则生成加成员（`grow`）计划，没有候选且没离开过此房间的宿主直接新建加入。没有替换成员的表单；成员离开用终端 `nxbridge room leave`。带配对码的 `nxbridge pair <码>` 和独立终端里直接运行的 `nxbridge pair` 仍是旧的两方配对。离开过此房间的宿主不会自动加回，再加入一律由用户在表单里确认。新成员加入后，其他成员收到一条加入提醒。
 
 **旧的配对选择框**
 
@@ -238,7 +238,7 @@ Claude 输入框 `/nxbridge pair`、Codex 输入框直接输入 `nxbridge pair`�
 
 **换绑**
 
-已配对时 `/nxbridge pair`、模型工具 `choose_partner`（只打开选择框）或 Codex 输入框 `nxbridge pair` 打开同一选择框换绑：现有窗口 / 之前的后台搭档 / 新建后台 / 解除配对 / 保持不变，替换原子完成。
+已配对时 `/nxbridge room`（或 `/nxbridge pair`）、模型工具 `choose_partner`（只打开选择框）或 Codex 输入框 `nxbridge room`（或 `nxbridge pair`）打开同一选择框换绑：现有窗口 / 之前的后台搭档 / 新建后台 / 解除配对 / 保持不变，替换原子完成。
 
 - 没有原生提交证据的未送达消息标为作废（`cancelled_message_ids`，可由 AI 按需重发）。
 - 可能已被看到的列为 `uncertain_message_ids`。
@@ -280,7 +280,7 @@ Claude 输入框 `/nxbridge pair`、Codex 输入框直接输入 `nxbridge pair`�
 - **忙碌未回复（仅旧式两方配对）：** 对方收到同步提醒后又过一个同步周期仍未回复委派消息时，即使工作有进展也提醒委派方（只附加、不唤醒）。
 - 投递长时间停在某一状态、忙碌却无进展或只能等工具、进程或协调器掉线、Mod 未登记或版本过旧、Codex hooks 执行失败或长时间没有事件，都会作为一次性事实通知送达相关方，并出现在 `status` / `doctor` 和 Claude 状态栏。
 - 成员这一轮在原生重试用完后失败并停下（Claude、Codex 和 Gemini 都适用）：再等 30 秒（排队的消息或新一轮可能马上接上），然后叫醒其他成员一次（房间里为其他所有成员，两方配对为另一方），写明原因（有模型服务返回码时一并写出），由它决定发一条简短的继续消息、自己接手，还是告诉用户。不要求委派方事先标了要回复；同一轮只叫一次，新的失败轮次重新提醒，同类提醒每 10 分钟最多一次；限流、额度和登录这类通常会持续的原因，会提示先看状态、不要反复重发。nxbridge 不会自动替任何一方继续。
-- 唤醒 Codex 的次数用完（消息仍在它的持久收件箱），或消息已进入原生历史、但模型续跑 3 次都失败：对方空闲时叫醒发信方（房间里为其他所有成员）一次。nxbridge 在后台启动的成员，由发信方判断要不要发一条简短的继续消息再试；用户自己开的窗口，AI 会告诉用户在原窗口继续的具体一步（取件时还要调用 `claude.receive_messages`），不重启、不重发。还在重试或最后一次结果不明时只显示在状态里。
+- 唤醒 Codex 的次数用完（消息仍在它的持久收件箱），或消息已进入原生历史、但模型续跑 3 次都失败：对方空闲时叫醒发信方（房间里为其他所有成员）一次。nxbridge 在后台启动的成员，由发信方判断要不要发一条简短的继续消息再试；用户自己开的窗口，AI 会告诉用户在原窗口继续的具体一步（取件时还要调用 `nxbridge.receive_messages`，升级前旧会话为 `claude.receive_messages`），不重启、不重发。还在重试或最后一次结果不明时只显示在状态里。
 - 子代理完成时主线程已空闲（Codex）：Codex 原生在主线程空闲时只把子代理完成通知记入历史，不开新回合（V2 `trigger_turn=false`，V1 只注入不开回合）。nxbridge 记录本会话直属子代理的终止身份（`agent_id` 与子代理 turn ID）；完成时主线程已空闲，或主线程 Stop 时在原生历史里找不到主线程确切读入这条子代理结果的记录（只有后续模型输出不算），就归入一批持久的待处理完成，主线程空闲时叫醒一次。下一次 `UserPromptSubmit` 附上事实：读取原生历史里的子代理结果后继续（`SubagentStop` 略早于原生结果入队，结果通知还在到达时就在本回合内等待），不重跑已完成的子代理，仍在运行的子代理在本回合内等待或推进。能证明已读的不唤醒；证据不明的保留待处理，宁可多一次有界续跑，也不永久停住。
   - 主线程这一轮还开着时，nxbridge 也从主线程自己的原生历史核对（不依赖和主线程的连接，连接正在重建时也能核对）。这一轮还开着、最近 15 分钟内观察到进展时，按正在处理看待：不唤醒、不报异常，`status` 里只写明在核对：“Codex 的子代理已做完，正在核对主线程有没有接着处理（主线程这一轮还在进行，最近有进展），不用操作”。判断主线程接着处理了，只认历史里先有这个子代理那一条确切的结果、之后主线程这一轮又有它自己的工具或 MCP 调用，这样的结果在这一轮里不算待唤醒。协调器启动后的 60 秒内还没核对出结果、主线程又暂时连不上、在等重新接上或正忙时，同样只在 `status` 里写明，括号里是“nxbridge 刚重启，正在从会话记录核对主线程的进展”。这些都只是暂缓，不算已读：这一轮结束，或者 15 分钟没有观察到新进展，仍没能证明已读的，回到上面的待处理，按原来的条件叫醒一次。只有从没为这些结果提交过唤醒时才叫醒；提交过的（包括送达结果不明的）不重发，没法确认已处理时按下面的被动异常报告。
   - 只适用于已登记、已配对的根会话和分叉会话，沿用现有唤醒授权和闸门，不新建配对或宿主。中断暂停、暂停、禁用、上下文切换、授权和原生人工审批闸门在提交前和消费时都生效。
@@ -365,8 +365,8 @@ Codex 一轮工作长时间未见进展时，`status`、`/nxbridge` 和 Claude �
 
 开关来源：
 
-- 模型工具 `set_enabled` 只能关闭（target 为 `self`、目标成员或 `partner`，需 `user_requested`）。
-- 开启只接受人工来源：Claude 根窗口输入框的 `/nxbridge on [claude|codex|agy]`、Codex 输入框直接提交的 `nxbridge on [self|claude|codex|agy]`，或独立交互终端的 `nxbridge on <claude|codex|agy> [--member|--session|--pair]`（命令行里 `agy` 也可写 `gemini`）。
+- 模型工具 `set_enabled` 只能关闭（target 为 `self` 或目标成员 `target_member_id`，需 `user_requested`）。
+- 开启只接受人工来源：Claude 根窗口输入框的 `/nxbridge on [claude|codex|agy]`、Codex 输入框直接提交的 `nxbridge on [self|claude|codex|agy]`，或独立交互终端的 `nxbridge on <claude|codex|agy> [--member|--session|--pair]`（窗口内与命令行里 `agy` 均也可写 `gemini`）。
 - 终端的 `nxbridge off` 不要求交互终端：脚本和重定向输入也可以，只要命令不是在 Claude、Codex 或 Gemini 进程里启动的。
 
 **按宿主关闭**
@@ -377,7 +377,7 @@ Codex 一轮工作长时间未见进展时，`status`、`/nxbridge` 和 Claude �
 
 **Codex 和 Gemini 提问**
 
-- 处理其他成员交来的任务时，Codex 使用 `claude.ask`、Gemini 使用 `ask`，不要误用无人查看的原生提问（默认 `audience: "peer"` 问对应成员；省略 `to` 时问可核验的任务发起成员或房间内唯一其他成员，否则必须写 `to`；只有用户能决定时传 `audience: "user"`，由协调器按已核验的来源路由，忽略 `to`）。
+- 处理其他成员交来的任务时，Codex 使用 `nxbridge.ask`、Gemini 使用 `ask`，不要误用无人查看的原生提问（默认 `audience: "peer"` 问对应成员；省略 `to` 时问可核验的任务发起成员或房间内唯一其他成员，否则必须写 `to`；只有用户能决定时传 `audience: "user"`，由协调器按已核验的来源路由，忽略 `to`）。
 - 它立即返回 `request_id/pending`，答案随后以关联消息送达，保留原生 `answers` 结构并单列来源和理由（理由可选）。
 - 默认等待十分钟，到期明确报告未答复。
 - 用户直接交来的任务，需要用户决定时 Codex 仍用原生提问。
@@ -391,7 +391,7 @@ Codex 一轮工作长时间未见进展时，`status`、`/nxbridge` 和 Claude �
 
 **回答与升级**
 
-- 收到其他成员的问题后，均使用 `answer_question` 作答（Codex 为 `claude.answer_question`，Claude 和 Gemini 为 `answer_question`），需用户决定时提交 `needs_user`。
+- 收到其他成员的问题后，均使用 `answer_question` 作答（Codex 为 `nxbridge.answer_question`，Claude 和 Gemini 为 `answer_question`），需用户决定时提交 `needs_user`。
 - Claude 另注册 `ask_user`，把只有用户能做的决定交给用户：本轮是用户在本窗口输入的就直接弹出原生表单，否则转给用户正在对话的成员，答案以消息送回。
 
 **共同规则**
@@ -621,7 +621,7 @@ nxbridge partner-profile claude --effort high
 nxbridge partner-profile codex --reset
 ```
 
-- AI 也可以用 `partner_profile` 工具（Codex 为 `claude.partner_profile`，Claude 和 Gemini 为 `partner_profile`）查看或修改当前协作的后台成员。选什么模型由 AI 和你决定，nxbridge 只有上面的推荐默认值，不内置模型列表，以宿主实际接受并报告的为准；宿主不接受时报错，不改用别的模型。
+- AI 也可以用 `partner_profile` 工具（Codex 为 `nxbridge.partner_profile`，Claude 和 Gemini 为 `partner_profile`）查看或修改当前协作的后台成员。选什么模型由 AI 和你决定，nxbridge 只有上面的推荐默认值，不内置模型列表，以宿主实际接受并报告的为准；宿主不接受时报错，不改用别的模型。
 - 改动先记下，等成员这一轮做完、空闲时才生效，不打断正在做的事，等待期间消息照常送到。结果分项说明哪些已经生效（以宿主报告的实际值为准）、哪些还在等、哪些不支持。
 - 换模型后，这个会话的提示缓存要重新建立，接下来几轮的花费会高一些。
 - 后台 Codex：模型、推理强度和服务档位都在同一会话里切换，从下一轮开始生效。
@@ -664,7 +664,7 @@ nxbridge 自有的后台会话（Codex App Server、原生后台 Claude、Linux 
 
 **用尽之后**
 
-- 3 次快速重试用尽后，房间里的其他成员（两方配对时即对方 AI）可用 `recover_partner`（`preview` / `retry` / `result`，需要 `incident_id` 和写明的理由）为同一故障申请额外一次（每个故障只记一次），同样要通过前提检查、且没有未决的启动。`recover_partner` 另有 `recycle`，只用于下面的“卡住的后台 Codex”。Codex 侧是 `claude.recover_partner`，Claude 和 Gemini 侧是同名工具 `recover_partner`。
+- 3 次快速重试用尽后，房间里的其他成员（两方配对时即对方 AI）可用 `recover_partner`（`preview` / `retry` / `result`，需要 `incident_id` 和写明的理由）为同一故障申请额外一次（每个故障只记一次），同样要通过前提检查、且没有未决的启动。`recover_partner` 另有 `recycle`，只用于下面的“卡住的后台 Codex”。Codex 侧是 `nxbridge.recover_partner`，Claude 和 Gemini 侧是同名工具 `recover_partner`。
 - 之后仍按上面的低频节奏自动重试；用户也可以在独立终端操作（如 `nxbridge open`）。
 
 **就绪与通知**
@@ -904,7 +904,7 @@ Codex 0.166 默认开启 `daemon_auto_start`，所有平台都一样：不带参
 daemon 下 `/new` 不会卸载原线程，所以有限唤醒另加一道保守门槛：
 
 - 每次唤醒前和每次配对变更时都只读扫描已加载线程。同一配置目录、同一项目里出现比已选线程更新的交互式根线程（`/new` 后、新对话还没输入时就能看到），或者原生 SessionStart / 真实用户输入落在别的根线程上，就把已选线程视为可能已被取代。
-- 此时暂停对它的唤醒，`delivery_wait.state` 为 `context_changing`，点名原会话并建议在要用的对话里输入 `nxbridge pair`；消息保留，不自动转给新线程，也不自动改配对。
+- 此时暂停对它的唤醒，`delivery_wait.state` 为 `context_changing`，点名原会话并建议在要用的对话里输入 `nxbridge room`（兼容 `nxbridge pair`）；消息保留，不自动转给新线程，也不自动改配对。
 - 用户在原线程亲手输入一次，或重新明确选择后才恢复唤醒。
 - 代价是同一项目里另开一个 Codex 窗口也可能让原线程暂时只拉不推。子代理线程和其他项目不计入。
 
@@ -1101,7 +1101,7 @@ Codex 0.164 起（含 Mac 上的 0.167）对 `SessionEnd`、`Interrupt` hook 的
 
 **Codex `PostToolUse` 走 MCP**
 
-每次工具调用后都会触发 `PostToolUse`。插件声明里只有这一项是 `mcp_tool`：Codex 直接调用已经连着的 nxbridge MCP 服务上的一个隐藏入口，不启动任何进程。这个服务和提供 `claude.*` 工具的是同一个进程，隐藏入口不出现在模型的工具列表里。
+每次工具调用后都会触发 `PostToolUse`。插件声明里只有这一项是 `mcp_tool`：Codex 直接调用已经连着的 nxbridge MCP 服务上的一个隐藏入口，不启动任何进程。这个服务和提供 `nxbridge.*` 工具（旧会话为 `claude.*`）的是同一个进程，隐藏入口不出现在模型的工具列表里。
 
 - **身份**
   - 每次调用时，协调器都从这个 MCP 服务的进程向上重新核验所属的 Codex 进程和代次，不缓存身份。
@@ -1125,7 +1125,7 @@ Codex 0.164 起（含 Mac 上的 0.167）对 `SessionEnd`、`Interrupt` hook 的
 
 - **按进程身份找成员**：同一个 Codex 会话如果还留着一条离线的旧记录，按会话 ID 查找会命中两条，判为“无法确定”。因此 hook 先按核验过的上下文进程和代次，在活动端点里找成员，找不到才退回按会话查找。两个都活着的候选同时匹配时，仍判为无法确定。
 - **失败会报出来**：hook 到协调器的失败会记录下来，按 60 秒限频，并计入健康检查。只有身份核验通过以后才计入。客户端本来就会改走完整路径的那几种错误码不计入。
-- **工具结果附带提示**：Codex 调用 `claude.status`、`claude.send_message`、`claude.checkpoint` 时，如果有待收的消息，结果里附带一句取件提示。
+- **工具结果附带提示**：Codex 调用 `nxbridge.status`、`nxbridge.send_message`、`nxbridge.checkpoint` 时，如果有待收的消息，结果里附带一句取件提示。
   - 每轮只提示一次。
   - 已关闭的成员和子代理不提示。
   - 提示本身出错，不会让一次成功的发送变成失败。
@@ -1214,6 +1214,8 @@ Codex 0.164 起（含 Mac 上的 0.167）对 `SessionEnd`、`Interrupt` hook 的
 更新结果分开写明安装是否完成和协调器是否已切换（`brokerRestarted`）、现在由哪个协调器在服务（`servingGeneration`），以及交接情况（`handoff`：是否支持、是否用上、接续了几个会话、几个留给普通恢复）。没切换成功时，已接受的消息都保留。
 
 更新过程中会逐步打印协调器交接的阶段（预检、预留、准备、封存、等新协调器就绪、完成或失败）和已用时间，卡住时能看出停在哪一步。
+
+**命名空间兼容与降级：** 安装或更新时，运行时按插件目录里实际生效的 MCP 服务名工作（规范名为 Codex `nxbridge`、Claude 备用 `bridge`；旧安装或未重启的旧会话仍按历史名 `claude` / `codex` 正常兼容，不会产生重复服务，也不视为故障）。降级到更早版本时，须用目标版本执行一次 `nxbridge update` 并在 `/hooks` 重新信任。
 
 ## 卸载
 

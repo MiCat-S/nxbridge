@@ -107,6 +107,8 @@ const stopEvent=(prompt_id:string,stop_hook_active=false)=>({session_id:'session
 test('Claude Mod 实际注册的工具参数声明完整类型和数组元素',async()=>{
   const h=await harness();
   await h.run('session.start',{});
+  assert.deepEqual(h.tools.map(tool=>tool.name).sort(),['answer_question','ask_user','checkpoint','choose_partner','config',
+    'partner_profile','read_messages','recover_partner','reload_plugins','select_partner','set_enabled']);
   assertRegisteredToolSchemas(h.tools,'Claude Mod');
 });
 
@@ -283,10 +285,10 @@ test('Mod 已知无适用配对跳过停止查询，协作工具仍计动作但�
   assert.equal(h.calls.some(c=>c.operation==='turn-stop-check'),false);
   h.response('status',{paired:true});await h.tick();
   await h.run('turn.start',{turnId:'paired'});
-  for(const tool of ['ListAgents','mcp__plugin_nxbridge_codex__receive_messages','ToolSearch','sleep'])await h.run('tool.call',{tool,tool_use_id:tool});
+  for(const tool of ['ListAgents','mcp__plugin_nxbridge_bridge__receive_messages','mcp__plugin_nxbridge_codex__receive_messages','ToolSearch','sleep'])await h.run('tool.call',{tool,tool_use_id:tool});
   await h.run('classic.Stop',stopEvent('second'));
   const stats=h.calls.find(c=>c.operation==='turn-stop-check')?.stats;
-  assert.equal(stats?.actions,4);assert.equal(stats?.workTools,2);
+  assert.equal(stats?.actions,5);assert.equal(stats?.workTools,2);
 });
 
 test('Mod 仅在原生明确丢弃完成提醒时回报未提交，允许后台沿用原编号重试',async()=>{
@@ -1164,6 +1166,7 @@ test('Mod /nxbridge pair 与 choose_partner：已配对时可换绑、解除或�
   assert.equal(h.calls.filter(c=>c.operation==='selection-commit').at(-1).key,'a');
 
   assert.match((await h.run('command.run',{command:'nxbridge',args:'pair 1234',origin:{kind:'sdk'}})).text,/你本人在这个 Claude 窗口的输入框里提交/);
+  assert.match((await h.run('command.run',{command:'nxbridge',args:'room',origin:{kind:'sdk'}})).text,/Codex 窗口的输入框里输入 nxbridge room/);
   assert.deepEqual([h.calls.at(-1).operation,h.calls.at(-1).command,h.calls.at(-1).origin],['human-refused','pair','sdk']);assert.ok(!JSON.stringify(h.calls.at(-1)).includes('1234'));
   h.response('surfaces',['desktop']);h.response('pair-code-commit',{requester_name:'窗口乙'});
   assert.equal((await h.run('command.run',{command:'nxbridge',args:'pair 1234',origin:{kind:'sdk'}})).text,'已与 Codex 窗口「窗口乙」配对。');
@@ -3082,6 +3085,11 @@ test('Mod 开关：本窗口关闭后不登记、不注入、不发信，只保�
   h.response('switch',{member_id:'codex-peer',enabled:true,message:'已开启'});
   assert.equal((await h.run('command.run',{command:'nxbridge',args:'on codex',origin:{kind:'composer'}})).text,'已开启');
   assert.deepEqual([h.calls.at(-1).operation,h.calls.at(-1).target,h.calls.at(-1).enabled,h.calls.at(-1).origin],['switch','partner',true,'composer']);
+  for(const action of ['off','on']){
+    await h.run('command.run',{command:'nxbridge',args:action+' gemini',origin:{kind:'composer'}});
+    const call=h.calls.at(-1);
+    assert.deepEqual([call.operation,call.host,call.enabled,call.origin],['switch','agy',action==='on','composer']);
+  }
 
   h.response('surfaces',['vscode']);
   assert.equal((await h.run('command.run',{command:'nxbridge',args:'on codex',origin:{kind:'sdk'}})).text,'已开启');
@@ -3788,8 +3796,9 @@ test('Mod 在时子代理不能使用插件备用 MCP 的任何工具或代答�
   const h=await harness();await h.run('session.start',{});
   const fallbackDeny='nxbridge fallback tools: root session only; subagent -> native SendMessage to nxbridge:<name> (subagent policy applies)';
 
+  for(const server of ['plugin_nxbridge_bridge','plugin_nxbridge_codex','bridge','codex'])
   for(const name of ['send_message','status','read_messages','receive_messages','checkpoint','set_enabled','config','choose_partner','select_partner','partner_profile','recover_partner','future_tool']){
-    let reached=0;const tool='mcp__plugin_nxbridge_codex__'+name;
+    let reached=0;const tool='mcp__'+server+'__'+name;
     assert.deepEqual(await h.run('tool.call',{tool,agentId:'child',tool_use_id:'child-'+name},async()=>{reached++;return{};}),{deny:fallbackDeny},name);
     await h.run('tool.call',{tool,tool_use_id:'root-'+name},async()=>{reached++;return{};});
     assert.equal(reached,1,name);
@@ -5657,7 +5666,7 @@ test('Mod 辅助程序的组房间后续失败保留原草稿或之前的计划�
     h.response('formation-form',()=>{throw Error('nxbridge: $.process.run(node) failed to start: ENOENT');});
     const result=(await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'当前消息',tool_use_id:'formation-original'})).result;
     assert.equal(result.success,false);assert.match(result.message,/plan_id=plan.*original room plan.*do not resend/);assert.doesNotMatch(result.message,/nothing sent|retry once/);
-    assert.equal(result.display,previous?'这条消息没有发出，也没有存下来：之前的组队计划还没完成。要接着组队，在输入框输入 /nxbridge pair。':'这条消息已经随原来的组队计划保存，没有丢；要接着组队，在输入框输入 /nxbridge pair。');
+    assert.equal(result.display,previous?'这条消息没有发出，也没有存下来：之前的组队计划还没完成。要接着组队，在输入框输入 /nxbridge room。':'这条消息已经随原来的组队计划保存，没有丢；要接着组队，在输入框输入 /nxbridge room。');
     assert.equal(h.calls.some(call=>call.operation==='formation-cancel'),false);
   }
 });
@@ -5671,7 +5680,7 @@ test('Mod 辅助程序组队表单放回保留原草稿，迟到取消或放回�
     h.response('formation-release',mode==='release-pending'?plan:committed);h.response('formation-cancel',committed);
     const sent=(await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'原草稿',tool_use_id:'settle-'+mode})).result;
     if(mode==='release-pending'){
-      assert.equal(sent.success,false);assert.match(sent.message,/plan_id=plan.*do not resend/);assert.doesNotMatch(sent.message,/next send asks again/);assert.equal(sent.display,'这条消息已经随原来的组队计划保存，没有丢；要接着组队，在输入框输入 /nxbridge pair。');
+      assert.equal(sent.success,false);assert.match(sent.message,/plan_id=plan.*do not resend/);assert.doesNotMatch(sent.message,/next send asks again/);assert.equal(sent.display,'这条消息已经随原来的组队计划保存，没有丢；要接着组队，在输入框输入 /nxbridge room。');
     }else{assert.equal(sent.success,true);assert.match(sent.message,/m1/);assert.doesNotMatch(sent.message,/not sent|cancelled/);}
   }
 });
@@ -5741,8 +5750,8 @@ test('组房间：关闭按实际取消结算，超时或打不开保留原草�
       assert.equal(result.display,'原来的组队流程已经结束，这条消息已跟着处理，不用重发。');
       assert.equal(result.message,'original message draft was saved; original continuation closed; plan_id=plan; check its result; do not resend');
     }else{
-      assert.equal(result.display,'这条消息已经随原来的组队计划保存，没有丢；要接着组队，在输入框输入 /nxbridge pair。');
-      assert.equal(result.message,'original message draft was saved; plan_id=plan; user continues the original room plan via /nxbridge pair; do not resend');
+      assert.equal(result.display,'这条消息已经随原来的组队计划保存，没有丢；要接着组队，在输入框输入 /nxbridge room。');
+      assert.equal(result.message,'original message draft was saved; plan_id=plan; user continues the original room plan via /nxbridge room; do not resend');
     }
   }
 });
@@ -5800,8 +5809,8 @@ test('组房间：计划已变或缺了选择时让后台刷新候选再重问�
   h.error('formation-commit',{code:'formation_changed',message:'计划已变'});
   const outcome=await formRoom(h.$,plan,{interactive:true});
   assert.equal(outcome.status,'changed');assert.equal(h.nativeCalls.length,2);assert.equal(ops(h).at(-1),'formation-release');assert.equal(ops(h).includes('formation-cancel'),false);
-  assert.equal(formationText(outcome,{draft:true}),'你选择的时候可选的成员有了变化，这次没有组成房间，原来那条消息还保留着。要接着组队，在输入框输入 /nxbridge pair。');
-  assert.equal(formationModel(outcome,{draft:true}),'room not formed: members changed while the form was open; user continues the original room plan via /nxbridge pair; do not resend');
+  assert.equal(formationText(outcome,{draft:true}),'你选择的时候可选的成员有了变化，这次没有组成房间，原来那条消息还保留着。要接着组队，在输入框输入 /nxbridge room。');
+  assert.equal(formationModel(outcome,{draft:true}),'room not formed: members changed while the form was open; user continues the original room plan via /nxbridge room; do not resend');
 });
 
 test('组房间：有不可用或无候选的槽位时不弹表单、不提交，说明是哪个成员和原因',async()=>{
@@ -5809,7 +5818,7 @@ test('组房间：有不可用或无候选的槽位时不弹表单、不提交�
   const result=await formationSend(h.$,{status:'formation_required',plan},{interactive:true});
   assert.equal(h.nativeCalls.length,0);assert.deepEqual(ops(h),[]);
   assert.equal(result.success,false);
-  assert.equal(result.display,'这条消息已经随原来的组队计划保存，没有丢；要接着组队，在输入框输入 /nxbridge pair。 组队暂缓。Gemini 暂时加不进来（还没查清有哪些可用的会话）。');
+  assert.equal(result.display,'这条消息已经随原来的组队计划保存，没有丢；要接着组队，在输入框输入 /nxbridge room。 组队暂缓。Gemini 暂时加不进来（还没查清有哪些可用的会话）。');
   assert.match(result.message,/plan_id=plan.*do not resend; room formation pending: gemini unavailable \(inventory_unverified\)/);
   const empty=await formRoom(h.$,formationPlan([{slot_id:'codex',host:'codex',mode:'choose',candidates:[]}]),{interactive:true});
   assert.deepEqual(empty,{status:'blocked',slots:[{slot_id:'codex',host:'codex',reason_code:'no_candidates'}]});
@@ -5846,7 +5855,7 @@ test('组房间：子代理拒绝、无人可问不弹表单；表单开着时�
   let h=await formationHarness(plan);
   const sub=await formationSend(h.$,{status:'formation_required',plan},{interactive:true,agentId:'child'});
   assert.equal(sub.success,false);assert.match(sub.message,/plan_id=plan.*do not resend; room form: root session only$/);
-  assert.equal(formationModel(await formRoom(h.$,plan,{interactive:false}),{draft:true}),"room not formed: needs user's pick in a native form, no interactive user here; message not sent; tell user to type /nxbridge pair");
+  assert.equal(formationModel(await formRoom(h.$,plan,{interactive:false}),{draft:true}),"room not formed: needs user's pick in a native form, no interactive user here; message not sent; tell user to type /nxbridge room");
   assert.deepEqual(ops(h),[]);assert.equal(h.nativeCalls.length,0);
   h=await formationHarness(plan);
   h.nativeResult(answering((q:any)=>q.options[0].label));
@@ -5885,22 +5894,25 @@ test('组房间：后台不认识新操作时 /nxbridge pair 和 choose_partner 
   const text=await formationCommand(h.$,{args:'pair',origin:{kind:'composer'}});
   assert.equal(text.text,'已解除配对，之后再发信时会再问你。');
   assert.deepEqual(h.calls.filter((c:any)=>['formation-prepare','pair-code'].includes(c.operation)).map((c:any)=>c.operation),['formation-prepare','pair-code']);
+  assert.equal((await formationCommand(h.$,{args:'room',origin:{kind:'composer'}})).text,text.text);
   const opened=await formationOpenCall(h.$,{tool:'mcp__nxbridge__choose_partner',tool_use_id:'t'},async()=>({}),true);
   assert.equal(opened.result,'unpaired');
   assert.deepEqual(await formationOpenCall(h.$,{tool:'mcp__nxbridge__choose_partner',agentId:'child'},async()=>({}),true),{deny:'choose_partner: root session only'});
   const before=h.calls.filter((c:any)=>c.operation==='formation-prepare').length;
   h.response('pair-code-commit',{requester_name:'窗口甲'});
   assert.match((await formationCommand(h.$,{args:'pair 1234',origin:{kind:'composer'}})).text,/已与 Codex 窗口「窗口甲」配对/);
+  assert.match((await formationCommand(h.$,{args:'room 1234',origin:{kind:'composer'}})).text,/用法：\/nxbridge room/);
+  assert.match((await formationCommand(h.$,{args:'room',origin:{kind:'plugin'}})).text,/本人/);
   assert.match((await formationCommand(h.$,{args:'pair',origin:{kind:'plugin'}})).text,/本人/);
   assert.equal(h.calls.filter((c:any)=>c.operation==='formation-prepare').length,before,'配对码和非本人输入不准备组房间');
 });
 
-test('组房间：/nxbridge pair 由本人输入时打开组房间表单并给出中文结果',async()=>{
-  const plan=formationPlan([codexSlot]),h=await formationHarness(plan),{formationCommand}=await formationModule();
+for(const args of ['room','pair'])test('组房间：本人输入 /nxbridge '+args+' 打开组房间表单并给出中文结果',async()=>{
+  const plan=formationPlan([codexSlot]),h=await formationHarness(plan);
   h.response('formation-prepare',plan);
   h.nativeResult(answering((q:any)=>q.options[2].label));
   h.response('formation-commit',formationReceipt({draft_sent:false,draft_message_id:undefined,members:[{slot_id:'self',name:'甲',host:'claude',kind:'self',activation:'live'},{slot_id:'codex',name:'丁',host:'codex',kind:'new',activation:'starting'}]}));
-  const result=await formationCommand(h.$,{args:'pair',origin:{kind:'composer'}});
+  const result=await h.run('command.run',{command:'nxbridge',args,origin:{kind:'composer'}});
   assert.equal(result.text,'已组成房间：Claude（本窗口）、Codex（新建，启动中）。');
   assert.deepEqual(h.calls.find((c:any)=>c.operation==='formation-commit').selections,{codex:'c-bg'});
   assert.equal(h.calls.some((c:any)=>c.operation==='state'&&c.state==='needsHuman'),false,'命令不在模型轮次里');
@@ -6004,9 +6016,9 @@ test('组房间：之前的消息还在等组房间时，表单先说明这次�
   assert.equal(result.message,'original room plan was saved; original continuation closed; plan_id=plan; check its result; do not resend; this new message was not sent or queued');
   const suffix='; an earlier message still awaits room formation; this message was not sent or queued';
   const cases:[any,string,string][]=[
-    [{status:'released'},'这次没选成（选择框超时或打不开），原来那条消息还保留着。要接着组队，在输入框输入 /nxbridge pair。','room not formed (form timed out or unavailable, not a user decline); user continues the original room plan via /nxbridge pair; do not resend'],
+    [{status:'released'},'这次没选成（选择框超时或打不开），原来那条消息还保留着。要接着组队，在输入框输入 /nxbridge room。','room not formed (form timed out or unavailable, not a user decline); user continues the original room plan via /nxbridge room; do not resend'],
     [{status:'blocked',slots:[{slot_id:'agy',host:'agy',reason_code:'waiting_rules'}]},'组队暂缓。Gemini 暂时加不进来（还在等成员换上新规则），之前那条消息仍在等组房间，这次的新消息没有发出。','room formation pending: gemini unavailable (waiting_rules); report the pending condition if relevant'],
-    [{status:'changed'},'你选择的时候可选的成员有了变化，这次没有组成房间，原来那条消息还保留着。要接着组队，在输入框输入 /nxbridge pair。','room not formed: members changed while the form was open; user continues the original room plan via /nxbridge pair; do not resend'],
+    [{status:'changed'},'你选择的时候可选的成员有了变化，这次没有组成房间，原来那条消息还保留着。要接着组队，在输入框输入 /nxbridge room。','room not formed: members changed while the form was open; user continues the original room plan via /nxbridge room; do not resend'],
     [{status:'held'},'另一个窗口正开着这次组房间的选择框，请到那边选；之前那条消息仍在等组房间，这次的新消息没有发出。','room not formed: another window has this room form open; user picks there'],
     [{status:'closed',plan_status:'expired'},'这次组房间已经结束（已过期），之前那条消息仍在等组房间，这次的新消息没有发出；再发一次会重新问你。','room not formed: plan expired; resend to be asked again'],
     [{status:'failed',error:{message:'后台出错',model_message:'backend error'},uncertain:false},'没能完成组房间：后台出错。之前那条消息仍在等组房间，这次的新消息没有发出。','room form failed: backend error; tell user'],
@@ -6017,7 +6029,7 @@ test('组房间：之前的消息还在等组房间时，表单先说明这次�
     assert.equal(formationModel(outcome,{draft:true,pending:true}),en+suffix,outcome.status);
   }
 
-  assert.equal(formationText({status:'changed'},{draft:true}),'你选择的时候可选的成员有了变化，这次没有组成房间，原来那条消息还保留着。要接着组队，在输入框输入 /nxbridge pair。');
+  assert.equal(formationText({status:'changed'},{draft:true}),'你选择的时候可选的成员有了变化，这次没有组成房间，原来那条消息还保留着。要接着组队，在输入框输入 /nxbridge room。');
 });
 
 test('组房间：主动打开时计划里还有之前待发的消息，第一题前说明选好后会发出它',async()=>{
@@ -6071,12 +6083,12 @@ test('组房间：之前的待定计划没带消息时，只说这次的新消�
   assert.equal(result.message,'original room plan was saved; original continuation closed; plan_id=plan; check its result; do not resend; this new message was not sent or queued');
   const suffix='; an earlier room plan is pending; this message was not sent or queued';
   const cases:[any,string,string][]=[
-    [{status:'released'},'这次没选成（选择框超时或打不开）。要接着组队，在输入框输入 /nxbridge pair。','room not formed (form timed out or unavailable, not a user decline); user continues the original room plan via /nxbridge pair; do not resend'],
+    [{status:'released'},'这次没选成（选择框超时或打不开）。要接着组队，在输入框输入 /nxbridge room。','room not formed (form timed out or unavailable, not a user decline); user continues the original room plan via /nxbridge room; do not resend'],
     [{status:'blocked',slots:[{slot_id:'agy',host:'agy',reason_code:'waiting_rules'}]},'组队暂缓。Gemini 暂时加不进来（还在等成员换上新规则），这次的新消息没有发出。','room formation pending: gemini unavailable (waiting_rules); report the pending condition if relevant'],
-    [{status:'changed'},'你选择的时候可选的成员有了变化，这次没有组成房间。要接着组队，在输入框输入 /nxbridge pair。','room not formed: members changed while the form was open; user continues the original room plan via /nxbridge pair; do not resend'],
+    [{status:'changed'},'你选择的时候可选的成员有了变化，这次没有组成房间。要接着组队，在输入框输入 /nxbridge room。','room not formed: members changed while the form was open; user continues the original room plan via /nxbridge room; do not resend'],
     [{status:'held'},'另一个窗口正开着这次组房间的选择框，请到那边选；这次的新消息没有发出。','room not formed: another window has this room form open; user picks there'],
     [{status:'closed',plan_status:'cancelled'},'这次组房间已经结束（已取消），这次的新消息没有发出；再发一次会重新问你。','room not formed: plan cancelled; resend to be asked again'],
-    [{status:'no_user'},'组房间需要你在选择框里选，但这里没有可交互的界面；请在 Claude 输入框里输入 /nxbridge pair。这次的新消息没有发出。',"room not formed: needs user's pick in a native form, no interactive user here; tell user to type /nxbridge pair"],
+    [{status:'no_user'},'组房间需要你在选择框里选，但这里没有可交互的界面；请在 Claude 输入框里输入 /nxbridge room。这次的新消息没有发出。',"room not formed: needs user's pick in a native form, no interactive user here; tell user to type /nxbridge room"],
     [{status:'failed',error:{message:'后台出错',model_message:'backend error'},uncertain:false},'没能完成组房间：后台出错。这次的新消息没有发出。','room form failed: backend error; tell user'],
     [{status:'failed',error:{message:'后台超时',model_message:'backend timeout'},uncertain:true},'没能完成组房间：后台超时。结果不确定，可以用 /nxbridge 查看状态；这次的新消息没有发出。','room form failed: backend timeout; outcome uncertain; check status and do not resend while the original may still commit'],
   ];
@@ -6109,7 +6121,7 @@ test('组房间：提交时租约已被更新的表单换掉，说明选择没�
   h.error('formation-commit',{code:'formation_lease_changed',message:'租约已换'});
   const result=await formationSend(h.$,{status:'formation_required',plan,pending_draft:true},{interactive:true});
   assert.equal(result.success,false);
-  assert.equal(result.display,'这条消息没有发出，也没有存下来：之前的组队计划还没完成。要接着组队，在输入框输入 /nxbridge pair。 这个组房间的选择框已经在别处重新打开，这里的选择没有生效；请在最新打开的那个选择框里选。');
+  assert.equal(result.display,'这条消息没有发出，也没有存下来：之前的组队计划还没完成。要接着组队，在输入框输入 /nxbridge room。 这个组房间的选择框已经在别处重新打开，这里的选择没有生效；请在最新打开的那个选择框里选。');
   assert.match(result.message,/plan_id=plan.*this new message was not sent or queued.*room form replaced by a newer one.*user picks in the newest form/);
 });
 
@@ -6216,7 +6228,7 @@ test('组房间：后台抛出 formation_unavailable 时 /nxbridge pair 和 choo
   const plan=formationPlan([codexSlot]);h=await formationHarness(plan);
   h.error('formation-form',{code:'formation_unavailable',message:'组房间服务不可用'});
   const sent=await formationSend(h.$,{status:'formation_required',plan},{interactive:true});
-  assert.equal(sent.display,'这条消息已经随原来的组队计划保存，没有丢；要接着组队，在输入框输入 /nxbridge pair。 后台不支持组房间。');assert.equal(h.calls.some((c:any)=>c.operation==='pair-code'),false);
+  assert.equal(sent.display,'这条消息已经随原来的组队计划保存，没有丢；要接着组队，在输入框输入 /nxbridge room。 后台不支持组房间。');assert.equal(h.calls.some((c:any)=>c.operation==='pair-code'),false);
 
   h=await formationHarness(plan);
   h.response('formation-prepare',formationPlan([codexSlot],{reason_code:'formation_unavailable'}));

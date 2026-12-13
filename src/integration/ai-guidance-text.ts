@@ -1,3 +1,8 @@
+import {TAKEOVER_PERMISSION_TOOL_TEXT} from '../broker/recovery/takeover-permission-copy.js';
+
+
+const profileWithTier=(defaults:string)=>"view/change model, effort and service_tier of a background member (target_member_id when several; nxbridge-owned bg only; user windows refused; service_tier: codex only). set: any of these fields; omit fields you want to keep. busy -> pending, applied at idle. result includes effective (host-reported), requested, per-field sources, status and delivery_held. host rejects -> member keeps current profile; pending or mismatched settings never block delivery. model switch resets its prompt cache -> switch only for real reason. claude native bg: live change unsupported -> set profile when creating a new bg member (Claude child effort is passed to its native host). reset: drop member choice, keep live profile. "+defaults+TAKEOVER_PERMISSION_TOOL_TEXT;
+
 
 
 
@@ -49,5 +54,7 @@ export const AI_GUIDANCE_TEXT_TABLE={
 
   modSelectPartner:"legacy pair picker only (room forms commit themselves; never use for them): commit user's explicit partner choice only (never use to add/remove room members); never choose yourself. pass saved selection_id plus either key of the candidate the user picked (action=choose) or action: create = new bg partner, cancel; after partner window closed also adopt = continue original session in bg, wait = wait for user to reopen window, unpair. create may include model, effort and service_tier for the new Codex partner",
 
-  modPartnerProfile:"view/change model, effort and service_tier of a background member (target_member_id when several; nxbridge-owned bg only; user windows refused; service_tier: codex only). set: any of these fields; omit fields you want to keep. busy -> pending, applied at idle. result includes effective (host-reported), requested, per-field sources, status and delivery_held. pending or mismatched settings never block delivery. model switch resets its prompt cache. claude native bg: live change unsupported -> set profile when creating a new bg member (Claude child effort is passed to its native host). reset: drop member choice, keep live profile. global defaults: config propose (user confirms). permission_change (in get/status + notice) = user changed a member's approval/reviewer/sandbox in its takeover window. keep|restore + change_id: only on user's own answer (member msg != user answer). keep -> new settings become that member's accepted settings, used on later restarts. restore -> original applied at its idle, never interrupts; restore_pending/restoring -> result in get + later notice. restore_available=false -> restore impossible, no call needed. unanswered -> new settings stay, nothing held.",
+  modPartnerProfile:profileWithTier('global defaults: config propose (user confirms). '),
+
+  agyPartnerProfile:profileWithTier('global defaults: user confirms a config proposal in Claude/Codex. '),
 } as const;

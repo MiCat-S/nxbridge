@@ -20,7 +20,7 @@ test('第一轮前的新窗口是候选，发信只保存；实际对话接续�
   f.store.updatePeer(f.x.id,{state:'offline'});
   const input={window:{host:'codex' as const,pid:process.pid,procStart:native.startedAt,configHome:path.join(tmpdir(),'pending-codex')},cwd:f.c.cwd,bridge:{pid:process.pid,procStart:native.startedAt}};
   const pending=registerPendingCodex(f.store,input);assert.equal(pending.sessionId,null);assert.equal(registerPendingCodex(f.store,input).id,pending.id);
-  await f.broker.dispatch('window.pending',{...input,mcpForm:true,roomCapability:1});
+  await f.broker.dispatch('window.pending',{...input,mcpForm:true,mcpNamespace:'nxbridge',roomCapability:1});
   assert.equal(f.store.endpoint(pending.id)?.mcpForm,true,'MCP 初始化可更新尚未确认对话的窗口能力');
   assert.deepEqual(f.store.candidates('codex',f.c.cwd).map(p=>p.id),[pending.id]);
   const actor={host:'claude' as const,sessionId:'c',callId:'before-turn'},choice:any=await f.broker.dispatch('send',{actor,message:'启动前保存的任务'});
@@ -31,7 +31,9 @@ test('第一轮前的新窗口是候选，发信只保存；实际对话接续�
   assert.equal(actual.id,pending.id);assert.equal(f.store.pairFor(actual.id)!.id,pair.id);assert.equal(f.store.endpoint(actual.id)!.pendingContext,undefined);
   assert.equal(f.store.endpoint(actual.id)?.mcpForm,true,'首次原生对话确认保留同代次窗口的初始化能力');
   assert.equal(f.store.endpoint(actual.id)?.roomCapability,1);
+  assert.equal(f.store.endpoint(actual.id)?.mcpNamespace,'nxbridge');
   assert.equal(registerPendingCodex(f.store,{...input,mcpForm:false}).id,actual.id);
+  assert.equal(f.store.endpoint(actual.id)?.mcpNamespace,'claude','切回旧版 MCP 时不继承新版工具名称');
   assert.equal(f.store.endpoint(actual.id)?.mcpForm,false,'已绑定空闲窗口也会更新新的 MCP 能力');
 });
 

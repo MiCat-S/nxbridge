@@ -245,6 +245,58 @@ test('其他安装的 Codex 缓存不阻止同步自有版本，也不允许原�
   assert.ok(!JSON.parse(readFileSync(path.join(f.home,'setup-state.json'),'utf8')).cacheDirectories.some((cache:any)=>cache.directory===foreign));
 });
 
+test('命名空间迁移写入前中断，重跑仍只替换旧安装新增的名称，卸载保留后续修改',async t=>{
+  const f=fixture(t),configFile=path.join(f.codex,'config.toml'),stateFile=path.join(f.home,'setup-state.json');
+  const names={enabled:true,server_names:['notes','claude']},code={enabled:false,direct_only_tool_namespaces:['claude']};
+  mkdirSync(f.home);
+  writeFileSync(stateFile,JSON.stringify({version:1,marketplace:path.join(f.home,'marketplace'),hostHomes:{codex:f.codex,claude:f.claude},codexInstalled:true,claudeInstalled:false,changes:[
+    {keyPath:'features.non_prefixed_mcp_tool_names',before:{enabled:true,server_names:['notes']},after:names},
+    {keyPath:'features.code_mode',before:false,after:code},
+  ]}),'utf8');
+  writeFileSync(configFile,stringify({features:{non_prefixed_mcp_tool_names:{...names,server_names:[...names.server_names,'other']},code_mode:code}}),'utf8');
+  await assert.rejects(setup({home:f.home},{...f.services,checkpoint:step=>{if(step==='namespace-state')throw Error('模拟写入中断');}}),/模拟写入中断/);
+  assert.equal(f.edits.length,0);
+  await setup({home:f.home},f.services);
+  const config:any=parse(readFileSync(configFile,'utf8'));
+  assert.deepEqual(config.features.non_prefixed_mcp_tool_names.server_names,['notes','other','nxbridge']);
+  assert.deepEqual({...config.features.code_mode},{enabled:false,direct_only_tool_namespaces:['nxbridge']});
+  config.features.non_prefixed_mcp_tool_names.server_names.push('claude','later');
+  writeFileSync(configFile,stringify(config),'utf8');
+  assert.equal((await uninstall(f.home,{},f.services) as any).removed,true);
+  const restored:any=parse(readFileSync(configFile,'utf8'));
+  assert.deepEqual(restored.features.non_prefixed_mcp_tool_names.server_names,['notes','other','claude','later']);
+  assert.equal(restored.features.code_mode,false);
+});
+
+test('用户自己的 claude 服务不冲突，两个列表中预先存在的名称均不归安装器所有',async t=>{
+  const f=fixture(t),file=path.join(f.codex,'config.toml');
+  const original={mcp_servers:{claude:{command:'独立服务'}},features:{
+    non_prefixed_mcp_tool_names:{enabled:true,server_names:['claude']},code_mode:{direct_only_tool_namespaces:['nxbridge','notes']},
+  }};
+  writeFileSync(file,stringify(original),'utf8');
+  await setup({home:f.home},f.services);
+  assert.deepEqual((parse(readFileSync(file,'utf8')) as any).features.non_prefixed_mcp_tool_names.server_names,['claude','nxbridge']);
+  assert.equal((await uninstall(f.home,{},f.services) as any).removed,true);
+  assert.deepEqual(parse(readFileSync(file,'utf8')),parse(stringify(original)));
+});
+
+test('旧安装直接卸载只清理各列表里有归属记录的名称',async t=>{
+  const f=fixture(t),file=path.join(f.codex,'config.toml');
+  mkdirSync(f.home);
+  writeFileSync(path.join(f.home,'setup-state.json'),JSON.stringify({version:1,marketplace:path.join(f.home,'marketplace'),hostHomes:{codex:f.codex,claude:f.claude},codexInstalled:false,claudeInstalled:false,changes:[
+    {keyPath:'features.non_prefixed_mcp_tool_names',before:null,after:{enabled:true,server_names:['claude']}},
+    {keyPath:'features.code_mode',before:{direct_only_tool_namespaces:['claude']},after:{direct_only_tool_namespaces:['claude','nxbridge']}},
+  ]}),'utf8');
+  writeFileSync(file,stringify({features:{
+    non_prefixed_mcp_tool_names:{enabled:true,server_names:['claude','nxbridge']},
+    code_mode:{direct_only_tool_namespaces:['claude','nxbridge','notes']},
+  }}),'utf8');
+  assert.equal((await uninstall(f.home,{},f.services) as any).removed,true);
+  const {features}:any=parse(readFileSync(file,'utf8'));
+  assert.deepEqual(features.non_prefixed_mcp_tool_names.server_names,['nxbridge']);
+  assert.deepEqual(features.code_mode.direct_only_tool_namespaces,['claude','notes']);
+});
+
 test('命名空间管理策略在安装前检查，严格第三方工具策略沿用原生 MCP',async t=>{
   const control=(strict:boolean):SetupServices['control']=>async()=>{
     const rpc=new RpcClient(message=>{

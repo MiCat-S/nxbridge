@@ -1,5 +1,6 @@
 import type {Store} from '../../storage/store.js';
 import {partnerOf,type Endpoint,type Peer} from '../../types.js';
+import {memberToolName} from '../rooms/member-facts.js';
 import {sameTakeoverPermission,sameTakeoverHistory,sameTakeoverScope,takeoverActualPolicy,takeoverPermissionFields,type TakeoverPermissionEvidence,type TakeoverPermissionState,type TakeoverPermissionView,type AcceptedTakeoverPermission,type TakeoverRestoreIntent,type TakeoverRestoreUnavailable} from '../../hosts/takeover-permission.js';
 import {BridgeError,DeliveryError,RuntimeRecoveryHold} from '../../shared/errors.js';
 import {sameDirectory} from '../../shared/files.js';
@@ -163,7 +164,8 @@ export class TakeoverPermissions {
     const source=result?'takeover_permission_result':'takeover_permission_change';
     const noticeId=(result?resultNoticeId(choice,flight):'takeover-permission:'+choice.id+':'+recipient.sessionId)+(recipient.membershipId?':'+recipient.membershipId:'');
     const view=changeView(choice,flight),partner={host:peer.host,name:peer.name,member_id:peer.id};
-    const message=result?takeoverPermissionResult(view,partner):takeoverPermissionNotice(view,partner);
+    const profileTool=memberToolName(this.store,this.store.getPeer(recipient.id),'partner_profile');
+    const message=result?takeoverPermissionResult(view,partner,profileTool):takeoverPermissionNotice(view,partner,profileTool);
     if(!message)return;
     const roomScope=this.store.cooperationFor(recipient.id)?.kind==='room'?this.lifecycle.roomScope?.(this.store.peer(recipient.id)):undefined;
     this.delivery.enqueue(recipient.pairId,recipient.id,{id:noticeId,factKey:noticeId,source,kind:roomScope?'room:'+source:source,...(roomScope?{scope:roomScope}:{}),tier:3,wake:false,consumesNoticeCredit:false,

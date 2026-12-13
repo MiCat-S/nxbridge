@@ -1,4 +1,5 @@
 import {fstatSync,closeSync,type BigIntStats} from 'node:fs';
+import {codexBridgeNamespace,codexBridgeTool} from '../../shared/codex-tool-name.js';
 import {zstdRolloutPath} from '../history-layout.js';
 import type {RoomReceiptToken} from '../host-contract.js';
 import {currentZstdRollout,openRolloutSync,rememberRollout,ROLLOUT_HEADER_BYTES,rolloutMetadata,scanZstdRollout,type RolloutFrame,currentRollout,matchesRolloutPosition,matchesRolloutSeam,observeRolloutHeader,parseCodexRolloutRecord,readRolloutSeam,rolloutChanged,rolloutPosition,rolloutReads,rolloutRecordPrefix,rolloutSeamDigest,RolloutFrames,sameRollout,sameRolloutVersion,scanRollout,settleRollout,type RolloutPosition,type RolloutRead,type RolloutSeam} from './codex-rollout.js';
@@ -62,18 +63,13 @@ function irrelevantLargeLine(head:Buffer,cache:Cache):boolean{
   const {type,payload}=rolloutRecordPrefix(head);
   if(type!=='response_item')return type!==undefined;
   if(!payload.type||payload.call_id?.startsWith('nxbridge-'))return false;
-  if(payload.type==='function_call')return !!payload.name&&!codexReadToolName(payload.name);
+  if(payload.type==='function_call')return !!payload.name&&!codexMessageReadTool(payload.name,'nxbridge');
   if(payload.type==='function_call_output')return !!payload.call_id&&cache.calls.get(payload.call_id)?.receive===false;
   return true;
 }
-function codexReadToolName(name:unknown):ReadTool|undefined{
-  if(name==='receive_messages'||name==='mcp__claude__receive_messages')return 'receive_messages';
-  if(name==='read_messages'||name==='mcp__claude__read_messages')return 'read_messages';
-}
-const codexReadNamespace=(namespace:unknown)=>namespace==='claude'||namespace==='mcp__claude';
 export function codexMessageReadTool(name:unknown,namespace:unknown):ReadTool|undefined{
-  if(codexReadNamespace(namespace)||namespace===undefined&&(name==='mcp__claude__receive_messages'||name==='mcp__claude__read_messages'))
-    return codexReadToolName(name);
+  const tool=codexBridgeTool(name,namespace);
+  if(tool==='receive_messages'||tool==='read_messages')return tool;
 }
 
 export function codexOutputReceiptIds(output:unknown):string[]{
@@ -136,7 +132,7 @@ function accept(cache:Cache,line:Buffer,end:number,archive?:ArchivedTurns):void{
 
   const namespace=item.namespace===undefined?'claude':item.namespace;
   const tool=codexMessageReadTool(item.name,namespace);
-  const valid=item.name===undefined?codexReadNamespace(namespace):!!tool&&(!call?.tool||call.tool===tool);
+  const valid=item.name===undefined?codexBridgeNamespace(namespace):!!tool&&(!call?.tool||call.tool===tool);
   const receipts=valid?codexToolOutputReceipts(item.output,call?.count===1&&!call.receive&&!old):[];
   cache.outputs.set(item.call_id,{count:(old?.count??0)+1,afterCall:cache.calls.has(item.call_id),itemId:typeof item.id==='string'?item.id:item.call_id,
     ids:receipts.map(receipt=>receipt.messageId),...(receipts.some(receipt=>receipt.roomReceipt)?{orderedReceipts:receipts}:{})});

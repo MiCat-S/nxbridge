@@ -38,7 +38,8 @@ test('实时取件回执识别 Claude MCP 拆分名称并保留不同的批次�
     {messageId:'message',roomReceipt:first},{messageId:'notice',roomReceipt:first},
     {messageId:'message',roomReceipt:second},{messageId:'message'},
   ].map(receipt=>({...receipt,turnId:'turn',itemId:fn.id}));
-  for(const input of [fn,{...fn,namespace:undefined,name:'mcp__claude__receive_messages'},mcp])
+  for(const input of [fn,{...fn,namespace:undefined,name:'mcp__claude__receive_messages'},mcp,
+    {...fn,namespace:'nxbridge'},{...fn,namespace:undefined,name:'mcp__nxbridge__receive_messages'},{...mcp,server:'mcp__nxbridge'}])
     assert.deepEqual(codexContextReceipts(input,'turn'),expected);
   for(const input of [{...fn,namespace:'other',name:'mcp__claude__receive_messages'},{...mcp,server:'other'},
     {...mcp,status:'failed'},{...mcp,error:{message:'失败'}}])

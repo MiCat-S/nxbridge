@@ -399,7 +399,7 @@ export class Store {
     }
     if(binding?.active&&input.boundaryStartedAt!==undefined&&!this.bindings.acceptsBoundary(binding,input.sessionId,input.boundaryStartedAt,input.contextStart))throw new BridgeError('stale_context','原生回调开始后对话已经切换，未更新新上下文。');
     let previous=adoptId?this.peer(adoptId):binding?.active?this.peer(binding.peerId):undefined;
-    let pendingCapabilities:Pick<Endpoint,'mcpForm'|'roomCapability'>|undefined;
+    let pendingCapabilities:Pick<Endpoint,'mcpForm'|'roomCapability'|'mcpNamespace'>|undefined;
     const pending=window?this.setting<{peerId:string;proposedSessionId?:string}>('pendingCodex:'+windowKey(window)):undefined;
     if(pending&&input.host==='codex'){
       const candidate=this.peer(pending.peerId);
@@ -510,12 +510,14 @@ export class Store {
     else if(sameRuntimeContext)endpoint.modelObservation=oldEndpoint.modelObservation;
     if(sameRuntimeContext&&!endpoint.managedSessionId)endpoint.managedSessionId=oldEndpoint.managedSessionId;
     if(sameModContext){
+      endpoint.mcpNamespace??=oldEndpoint?.mcpNamespace;
       endpoint.mcpForm=input.endpoint.mcpForm??oldEndpoint?.mcpForm;
       endpoint.processKind=input.endpoint.processKind??oldEndpoint?.processKind;
       endpoint.roomCapability=input.endpoint.roomCapability??oldEndpoint?.roomCapability;
       endpoint.imageReceiver=input.endpoint.imageReceiver??oldEndpoint?.imageReceiver;
     }
     if(pendingCapabilities){
+      endpoint.mcpNamespace??=pendingCapabilities.mcpNamespace;
       endpoint.mcpForm??=pendingCapabilities.mcpForm;
       endpoint.roomCapability??=pendingCapabilities.roomCapability;
     }

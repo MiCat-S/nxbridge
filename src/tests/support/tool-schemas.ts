@@ -47,6 +47,11 @@ export function assertRegisteredToolSchemas(tools: readonly { name: string; inpu
     assert.equal(schemaObject(tool.inputSchema, path).type, 'object', path + ' 需要对象参数');
     assertTypedSchema(tool.inputSchema, path, allowImplicitUnionTypes);
     const validate = validator.getValidator(tool.inputSchema as JsonSchemaType);
+    if (tool.name === 'set_enabled') {
+      for (const target of [{target_member_id:'member-id'}, {target:'self'}, {target:'partner'}]) {
+        assert.equal(validate({...target, enabled:false, user_requested:true}).valid, true, path + ' 应允许 ' + JSON.stringify(target));
+      }
+    }
     if (tool.name !== 'config') continue;
     const samples = ['on-demand', 'notify', 'allow-verified', 'recommended', 'NXBRIDGE_TOKEN', '文本',
       0, 1, -0.5, true, false, [], [100, 200], ['node', '--argument', '']];

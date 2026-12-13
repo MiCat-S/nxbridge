@@ -7,6 +7,7 @@ import {actorSchema,text} from '../requests/contracts.js';
 import {implicitPartnerWork} from './implicit-partner.js';
 import {RuntimeRecoveryHold,BridgeError} from '../../shared/errors.js';
 import {pairOnlyRoomError} from '../../integration/mcp/room-error.js';
+import {memberToolName} from '../rooms/member-facts.js';
 import {formationHoldText} from '../../integration/room-formation-view.js';
 
 const inventoryUnverified=()=>{
@@ -34,7 +35,7 @@ export class SelectionResolver {
       const caller=this.store.resolve(input.actor);
       const cooperation=caller&&this.store.cooperationFor(caller.id);
       if(cooperation?.kind==='room'&&!this.store.selections.lineageControl(input.actor,input.selection_id,input.action))
-        throw pairOnlyRoomError(cooperation.id,caller!.id,true);
+        throw pairOnlyRoomError(cooperation.id,caller!.id,memberToolName(this.store,caller,'choose_partner'));
       if(input.action==='create')await this.resolvingSelections.get(input.selection_id)?.catch(()=>{});
       const provisional=this.store.selections.provisionalPartner(input.actor,input.selection_id),root=caller!;
       const result=await this.ports.applySelection(raw);

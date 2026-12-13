@@ -58,7 +58,7 @@ export const COMMAND_HELP_SPECS:Record<string,CommandHelpSpec>={
   },
   restart:{
     valueFlags:['--result',...TARGET_FLAGS],
-    usage:'用法：nxbridge restart codex [--partner | --member <成员 ID> | --pair <配对 ID> | --session <会话 ID>]\n  nxbridge restart codex --result <请求 ID>\n  按原会话重启后台 Codex，或查看重启请求结果\n  --help / -h：只显示帮助\n',
+    usage:'用法：nxbridge restart codex [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID> | --current]\n  nxbridge restart codex --result <请求 ID>\n  按原会话重启后台 Codex，或查看重启请求结果\n  --current 仅用于重启当前 Claude 窗口关联的托管 Codex；独立终端可用 --member 指定成员\n  --help / -h：只显示帮助\n',
   },
   recover:{
     valueFlags:['--turn','--incident','--revision','--reason',...TARGET_FLAGS],
@@ -85,7 +85,7 @@ export const COMMAND_HELP_SPECS:Record<string,CommandHelpSpec>={
   },
   'partner-profile':{
     valueFlags:['--model','--effort','--service-tier',...TARGET_FLAGS],
-    usage:'用法：nxbridge partner-profile codex|claude|agy [目标] [--model <模型>] [--effort <推理强度>] [--service-tier <档位>] [--reset] [--json]\n  查看或修改后台搭档的模型、推理强度和服务档位\n  --help / -h：只显示帮助\n',
+    usage:'用法：nxbridge partner-profile codex|claude|agy [目标] [--model <模型>] [--effort <推理强度>] [--service-tier <档位>] [--reset] [--json]\n  查看或修改后台成员的模型、推理强度和服务档位\n  --help / -h：只显示帮助\n',
   },
   broker:{
     usage:'用法：nxbridge broker status|stop|restart\n  查看、停止或重启后台协调器；停止后客户端仍可按需启动\n  --help / -h：只显示帮助\n',

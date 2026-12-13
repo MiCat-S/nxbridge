@@ -31,7 +31,7 @@ const verificationProfile=(peer:Peer,wanted:ModelProfile)=>peer.host==='codex'?{
 const retainsVerification=(peer:Peer,intent:PartnerProfileIntent)=>peer.host==='codex'&&intent.requested.serviceTier!==undefined&&intent.context!==undefined;
 export const hasProfile=(profile:ModelProfile)=>profileFields.some(field=>profile[field]!==undefined);
 const rejected=(code:string)=>['-32600','-32601','-32602','profile_change_unsupported','claude_control_rejected'].includes(code);
-const verificationMessage=(peer:Peer)=>`后台搭档实际用的模型或推理强度和所选的不一致，消息继续投递。运行 nxbridge status 核对，或用 nxbridge partner-profile ${peer.host} --reset 清除这个搭档的单独选择。`;
+const verificationMessage=(peer:Peer)=>`后台成员实际用的模型或推理强度和所选的不一致，消息继续投递。运行 nxbridge status 核对，或用 nxbridge partner-profile ${peer.host} --reset 清除这个成员的单独选择。`;
 export function profileChangeFailure(error:unknown,submitted:boolean,accepted=false):DeliveryError{
   const failure=error as {code?:unknown;phase?:string;uncertain?:boolean},code=String(failure.code??'profile_change_failed');
 

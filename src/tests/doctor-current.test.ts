@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { codexInitializeResult, registration } from './support/registration.js';
 import { fixture } from './support/broker-fixture.js';
 import { temporary } from './support/temporary.js';
@@ -14,13 +14,15 @@ import { loadConfig } from '../config/load.js';
 
 test('完整 Codex 能力诊断用只读 CLI 清单，保留禁用状态且不请求会刷缓存的 plugin/list',async t=>{
   const home=temporary(t),configHome=temporary(t),script=path.join(home,'doctor-control.mjs'),calls=path.join(home,'calls.jsonl');await ensureHome(home);
+  const plugin=path.join(home,'marketplace','plugins','codex');
   writeFileSync(script,`
-import {appendFileSync} from 'node:fs';
+import {appendFileSync,existsSync} from 'node:fs';
 import {createInterface} from 'node:readline';
+const compatibility=existsSync(${JSON.stringify(plugin)});
 const record=value=>appendFileSync(${JSON.stringify(calls)},JSON.stringify(value)+'\\n','utf8');
 const args=process.argv.slice(2);record({args});
 if(args[0]==='plugin'){
-  console.log(JSON.stringify([{id:'nxbridge@nxbridge-local',version:'0.1.0',installPath:'old-cache',installed:true,enabled:false},{id:'other',name:'SECRET'}]));
+  console.log(JSON.stringify([{id:'nxbridge@nxbridge-local',version:'0.1.0',installPath:'old-cache',installed:true,enabled:compatibility},{id:'other',name:'SECRET'}]));
 }else{
   createInterface({input:process.stdin}).on('line',line=>{
     const message=JSON.parse(line);record({method:message.method});if(!message.id)return;
@@ -28,7 +30,7 @@ if(args[0]==='plugin'){
       :message.method==='config/read'?{config:{features:{code_mode:true}}}
       :message.method==='configRequirements/read'?{requirements:{featureRequirements:{non_prefixed_mcp_tool_names:true}}}
       :message.method==='hooks/list'?{data:[{hooks:[{pluginId:'nxbridge@nxbridge-local',eventName:'stop',enabled:true,trustStatus:'trusted'}]}]}
-      :message.method==='mcpServerStatus/list'?{data:[{name:'claude',tools:{send_message:{}},authStatus:'unsupported'}]}
+      :message.method==='mcpServerStatus/list'?{data:compatibility?[{name:'claude',tools:{send_message:{}}}]:[{name:'claude',tools:{SECRET:{}}},{name:'nxbridge-tools',tools:{SECRET:{}}},{name:'nxbridge',tools:{send_message:{}},authStatus:'unsupported'}]}
       :{};
     console.log(JSON.stringify({id:message.id,result}));
   });
@@ -36,8 +38,13 @@ if(args[0]==='plugin'){
 `,'utf8');
   const result:any=await diagnoseCodexCapabilities({...loadConfig(home),codexBinary:script,codexHome:configHome},home,configHome);
   assert.deepEqual(result.plugin,[{name:'nxbridge',version:'0.1.0',installPath:'old-cache',installed:true,enabled:false,disabledReason:undefined}]);
-  assert.equal(result.namespaces.codeMode,true);assert.deepEqual(result.mcp,[{name:'claude',tools:['send_message'],authStatus:'unsupported'}]);
+  assert.equal(result.namespaces.codeMode,true);assert.deepEqual(result.mcp,[{name:'nxbridge',tools:['send_message'],authStatus:'unsupported'}]);
   assert.deepEqual(result.errors,{});assert.match(result.reception,/已信任/);assert.doesNotMatch(JSON.stringify(result),/SECRET/);
+  mkdirSync(plugin,{recursive:true});writeFileSync(path.join(plugin,'.mcp.json'),JSON.stringify({mcpServers:{claude:{command:'node'}}}),'utf8');
+  const compatible:any=await diagnoseCodexCapabilities({...loadConfig(home),codexBinary:script,codexHome:configHome},home,configHome);
+  assert.equal(compatible.namespaces.mcpServer,'claude');assert.equal(compatible.mcp[0].name,'claude');
+  const {buildDoctorVerdict}=await import('../app/commands/doctor-verdict.js');
+  assert.equal(buildDoctorVerdict({codexCapabilities:compatible}).issues.some(issue=>issue.code.startsWith('codex_')),false);
   const recorded=readFileSync(calls,'utf8').trim().split('\n').map(line=>JSON.parse(line));
   assert.ok(recorded.some(call=>JSON.stringify(call.args)===JSON.stringify(['plugin','list','--json','--marketplace','nxbridge-local'])));
   assert.equal(recorded.some(call=>call.method==='plugin/list'),false);
@@ -69,8 +76,8 @@ test('可自行处理的异常给出准确 Bash 命令与边界；信任和用�
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),base:PairObservation={pair,peer:{...f.x,owner:'nxbridge'},endpoint:f.store.endpoint(f.x.id),now:2000000,messages:[],transitioning:false,questionPending:false,integration:{scope:'test',since:1000000,turnsWithoutHook:0},version:'0.1.1',home:path.resolve("/AI's home")};
   const diagnostic=agentCommand(['doctor','--current'],base.home);assert.match(diagnostic,/AI'"'"'s home/);assert.match(diagnostic,/'doctor' '--current'$/);
   for(const integration of [{hookError:'failed'},{turnsWithoutHook:2},{wakeQueueError:'unreadable'}])assert.ok(pairIssues({...base,integration:{...base.integration,...integration}}).some(issue=>issue.message.includes(diagnostic)));
-  const managed=pairIssues({...base,replyContractActive:false}).find(issue=>issue.kind==='contract_inactive')!;assert.match(managed.message,/'restart' 'codex' '--partner'/);assert.match(managed.message,/no polling/);
-  const user=pairIssues({...base,peer:{...f.x,owner:'user'},replyContractActive:false}).find(issue=>issue.kind==='contract_inactive')!;assert.doesNotMatch(user.message,/--partner/);assert.match(user.message,/tell user/);
+  const managed=pairIssues({...base,replyContractActive:false}).find(issue=>issue.kind==='contract_inactive')!;assert.match(managed.message,/'restart' 'codex' '--current'/);assert.doesNotMatch(managed.message,/--partner/);assert.match(managed.message,/no polling/);
+  const user=pairIssues({...base,peer:{...f.x,owner:'user'},replyContractActive:false}).find(issue=>issue.kind==='contract_inactive')!;assert.doesNotMatch(user.message,/'restart' 'codex'|--partner/);assert.match(user.message,/tell user/);
 });
 
 test('Phase 3: doctor --current 覆盖多 Codex 房间且不运行旧协调器扫描，verdict 诚实标注未能检查与插件缓存滞后',async t=>{
@@ -239,6 +246,8 @@ test('W2c 文案：doctor 结论不指回自己、不夹原因码、按事实给
   assert.equal(disabled[0]!.severity,'error');
   assert.equal(dup.issues.some(i=>i.code==='codex_hooks_untrusted'),false);
   assert.ok(dup.issues.some(i=>i.code==='hooks_trust_required'));
+  assert.match(dup.issues.find(i=>i.code==='codex_mcp_legacy')!.step_zh!,/重启.*C:\\codex-home/);
+  assert.equal(dup.issues.some(i=>i.code==='codex_mcp_missing'),false);
 
 
   const mixed=buildDoctorVerdict({

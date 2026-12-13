@@ -44,7 +44,8 @@ function setup(t:TestContext,limit=4,startup?:StartupRoutes){
 for(const end of ['new_turn','failed'] as const)test('后台 Stop 干预在终态或后续轮次结清未知结果：'+end,t=>{
   const f=setup(t);f.guard.begin(f.bg(),'old');
   const tip=f.guard.checkStop(f.bg(),{turn_id:'old',stop_hook_active:false,stats:f.stats({partnerDriven:true})});
-  assert.ok(tip.block);assert.equal(f.guard.budget.status(f.c.id).awaitingProof,1);
+  assert.match(tip.block??'',/via claude\.send_message/);
+  assert.equal(f.guard.budget.status(f.c.id).awaitingProof,1);
   if(end==='new_turn')f.guard.begin(f.bg(),'next');else f.guard.native(f.bg(),{turnId:'old',state:'failed'});
   assert.equal(f.guard.budget.status(f.c.id).awaitingProof,0);assert.equal(f.guard.budget.status(f.c.id).used,1);
 });
@@ -60,6 +61,7 @@ test('后台无工具且没有最终正文的完成事实仍提醒；不伪造�
 
 test('普通确认仍保留后台无工作工具的提醒',t=>{
   const f=setup(t),turnId='ack-only',startedAt=Date.now();
+  f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,mcpNamespace:'nxbridge'});
   f.guard.begin(f.bg(),turnId);
   t.mock.timers.tick(1);
   f.store.accept(f.pair,f.bg(),'已收到','ack');
@@ -69,7 +71,7 @@ test('普通确认仍保留后台无工作工具的提醒',t=>{
   f.guard.refresh(f.pair);
   assert.equal(f.guard.status(f.bg()).reason,'no_tools');
   assert.match(f.pending()[0]?.message??'',/no work-tool calls/);
-  assert.match(f.guard.checkStop(f.bg(),{turn_id:'ack-stop',stop_hook_active:false,stats}).block??'',/no work-tool calls/);
+  assert.match(f.guard.checkStop(f.bg(),{turn_id:'ack-stop',stop_hook_active:false,stats}).block??'',/no work-tool calls.*via nxbridge\.send_message/);
 });
 
 function completedHistory(file:string,sessionId:string,turnId:string,startedAt:number,workAt:number,completedAt:number){

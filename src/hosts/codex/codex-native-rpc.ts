@@ -2,6 +2,14 @@ import { RpcClient, type RpcMessage, type RpcRequestOptions } from '../../ipc/rp
 import { BridgeError, DeliveryError, RuntimeRecoveryHold, describeError } from '../../shared/errors.js';
 import { preSubmitError } from '../../storage/storage-errors.js';
 import { loadedCodexThreads } from './codex-runtime-work.js';
+import { codexNamespace, type Endpoint, type Peer } from '../../types.js';
+import type { CodexFunctionOutput } from '../host-contract.js';
+
+
+export function codexPickupInjection(peer:Peer,endpoint:Endpoint,callId:string,output:CodexFunctionOutput){
+  const tool={call_id:callId,name:'receive_messages',namespace:codexNamespace(endpoint)};
+  return {threadId:peer.sessionId,items:[{type:'function_call',...tool,arguments:'{}'},{type:'function_call_output',...tool,output}]};
+}
 
 interface Waiting {nextAt:number;checking:boolean;wedged:boolean;pending:Set<object>}
 

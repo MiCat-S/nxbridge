@@ -297,7 +297,18 @@ export async function releaseOwnedProcess(record:OwnedProcessRecord,beforeSignal
   if(!sameStopAuthority(current,record)){
     throw new BridgeError('process_record_changed',`进程归属记录已经变化或无法核验，未停止（${record.role}；停止权限已经改变）。`);
   }
-  record=current;
+  try{await stopRegisteredProcess(current,beforeSignal);}
+  catch(error){
+
+    if(!(error instanceof BridgeError)||error.code!=='process_record_changed'||currentRecord(current))throw error;
+    const ended=current.windowsJob
+      ?ownedContainerComplete(current)&&(!current.windowsHolder||await ownedProcessState(current.windowsHolder)==='dead')
+      :current.posixGroup?await ownedGroupState(current.identity)==='dead'
+      :await ownedProcessState(current.identity)==='dead';
+    if(!ended||currentRecord(current))throw error;
+  }
+}
+async function stopRegisteredProcess(record:OwnedProcessRecord,beforeSignal?:()=>void):Promise<void>{
   if(record.releasedToUser)throw new BridgeError('process_owned_by_user','该进程已经交给用户窗口，未停止。');
   const guard=()=>{
     beforeSignal?.();
@@ -317,14 +328,7 @@ export async function releaseOwnedProcess(record:OwnedProcessRecord,beforeSignal
     }
   }
   else if(record.posixGroup){if(!ownedContainerComplete(record)){await stopOwnedGroup(record.identity,undefined,guard);completeOwnedContainer(record);}}
-  else{
-    try{await stopOwnedProcess(record.identity,{beforeSignal:guard});}
-    catch(error){
-
-      if(!(error instanceof BridgeError)||error.code!=='process_record_changed'||await ownedProcessState(record.identity)!=='dead'||currentRecord(record))throw error;
-      return;
-    }
-  }
+  else await stopOwnedProcess(record.identity,{beforeSignal:guard});
   await retireDeadOwnedProcess(record,'owned-release',beforeSignal);
 }
 export function transferOwnedPeerToUser(home:string,peerId:string):void{

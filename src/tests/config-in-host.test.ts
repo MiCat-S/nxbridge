@@ -35,6 +35,27 @@ test('双端模型安全写入直接生效，敏感项只生成精确差异，�
   }
 });
 
+test('后台成员的默认模型经确认后写回 partners 配置，手写值仍受保护',t=>{
+  const home=temporary(t),service=new InHostConfiguration(home),who=session('claude');
+  const key='partners.codex.model',file=path.join(home,'config.managed.toml');
+  const original='[partners.codex]\nmodel="old"\n';
+  writeFileSync(file,original,'utf8');
+  const proposal=makeProposal(service,who,{action:'propose',edits:[{key,value:'new'}]});
+  assert.deepEqual(proposal.diff,[{key,operation:'set',before:'old',after:'new',managedValue:'new'}]);
+  assert.equal(readFileSync(file,'utf8'),original);
+  service.confirm(who,proposal.token);
+  const entry=service.model(who,{action:'get',key}) as any;
+  assert.equal(entry.key,key);assert.equal(entry.value,'new');
+  assert.equal((service.model(who,{action:'list'}) as any).partner_defaults.codex.profile.model,'new');
+  const reset=makeProposal(service,who,{action:'unset',key});
+  assert.equal(reset.status,'needs_confirmation');service.confirm(who,reset.token);
+  assert.equal(loadBridgeConfig(home).partnerProfiles?.codex?.model,undefined);
+  writeFileSync(path.join(home,'config.toml'),original,'utf8');
+  assert.match((service.human(who,['get',key]) as any).text,/partners\.codex\.model = old（手写 config\.toml/);
+  assert.throws(()=>service.model(who,{action:'set',key,value:'other'}),{code:'config_user_override'});
+  assert.throws(()=>service.human(who,['unset',key]),{code:'config_user_override'});
+});
+
 test('SDK 用户提示默认关闭，模型只能提案，开启和恢复默认均由用户确认',t=>{
   const key='hosts.claude.sdk_user_prompt';
   for(const host of ['claude','codex'] as const){

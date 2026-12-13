@@ -60,7 +60,7 @@ import {implicitPartnerMayHaveStarted} from '../../storage/settings.js';
 import {markOwnedCreationAbsent,ownedCreationWasAbsent} from '../../hosts/owned-launch-policy.js';
 import {reloadOutcome,MOD_RELOAD_SETTLE_MS,type ModReloadEvidence} from '../../integration/mod/mod-reload.js';
 import {legacyOwnedModReloadStatus,matchesModSource,matchModRefreshPermissions,MOD_RESUME_IDENTITY_HOLD,modResumeIdentityText,modOpenStopUnconfirmed,modRefreshPermissions,modRefreshRecoveryReason,modRefreshStatusView,modStopUnsettled,ownedModRefresh,pendingOwnedModLaunch,pendingOwnedModStop,writeOwnedModRefresh,type ModStopActuator,type OwnedModRefresh} from '../../integration/mod/owned-mod-refresh.js';
-import {currentMemberEndpoint} from '../rooms/member-facts.js';
+import {currentMemberEndpoint,memberToolName} from '../rooms/member-facts.js';
 import {MOD_REVISION} from '../../mod-revision.js';
 import {VERSION} from '../../version.js';
 
@@ -1012,21 +1012,24 @@ export class BrokerLifecycleCoordinator {
     if(!membership||membership.id!==incident.pairId||incident.membershipId!==undefined&&incident.membershipId!==membership.membershipId||incident.sessionId!==peer.sessionId)return;
     const recipients=store.cooperationMembers(membership.id).filter(id=>id!==peer.id).map(id=>store.peer(id));
     if(!recipients.length)return;
-    let bootstrapToClaude=false,modelStep:string|undefined;
+    const retryStep=(tool:string)=>`inspect recovery; request ${tool} retry once with recorded reason`;
+    let bootstrapToClaude=false,retry=false,modelStep:string|undefined;
     const published=this.services.managedRecovery.publishNotice(incident,current=>{
       if(current.recycle&&(current.recycle.phase!=='handback'||current.state==='ready'))return;
       bootstrapToClaude=current.state==='blocked'&&current.preconditionCode==='bootstrap_required'&&recipients.length===1&&recipients[0]?.host==='claude';
       const counts=store.incomingDeliveryCounts(peer.id),extra=current.state==='exhausted'&&current.attempts.filter(row=>!row.extra&&!row.user).length===3&&!current.attempts.some(row=>row.extra),unfinished=current.state==='ready'&&current.attempts.length>0&&!!current.notice?.interrupted;
       const prior={...current.notice!};delete prior.ai_action;delete prior.user_step;
+      retry=extra;
       const view=this.publicRecoveryIncident(peer,current),facts={...view,preconditionCode:current.preconditionCode};
       const step=recoveryUserStep(store,peer,facts);
       modelStep=recoveryUserStep(store,peer,facts,false);
-      return{...prior,incident_id:current.id,partner:peer.name,nxbridge_did:view===current||current.state==='ready'?did:view.error??view.precondition??'read-only reconciliation',msgs:{held:counts.held+counts.accepted,uncertain:counts.unknown+counts.sending+counts.runtimeQueued},wake:!current.wakeAdmitted&&(extra||unfinished),...(bootstrapToClaude?{ai_action:'attempt nxbridge bootstrap once; it verifies independent launch before handover. If refused, tell the user in the originating window to run nxbridge bootstrap in ordinary PowerShell outside Claude/Codex. Keep pending messages; do not resend.'}:extra?{ai_action:'inspect recovery; request recover_partner retry once with recorded reason'}:unfinished?{ai_action:'inspect original history, partial work and unresolved effects; decide whether a NEW authorized check-progress instruction is needed'}:{}),...(step?{user_step:step}:{})};
+      return{...prior,incident_id:current.id,partner:peer.name,nxbridge_did:view===current||current.state==='ready'?did:view.error??view.precondition??'read-only reconciliation',msgs:{held:counts.held+counts.accepted,uncertain:counts.unknown+counts.sending+counts.runtimeQueued},wake:!current.wakeAdmitted&&(extra||unfinished),...(bootstrapToClaude?{ai_action:'attempt nxbridge bootstrap once; it verifies independent launch before handover. If refused, tell the user in the originating window to run nxbridge bootstrap in ordinary PowerShell outside Claude/Codex. Keep pending messages; do not resend.'}:extra?{ai_action:retryStep('recover_partner')}:unfinished?{ai_action:'inspect original history, partial work and unresolved effects; decide whether a NEW authorized check-progress instruction is needed'}:{}),...(step?{user_step:step}:{})};
     });
     if(!published)return;
-    const payload=published.notice;
-    const message='nxbridge runtime notice (not partner task or user approval): '+JSON.stringify({...payload,user_step:modelStep});
-    if(!published.noticeAdmitted||payload.wake)for(const recipient of recipients){
+    if(!published.noticeAdmitted||published.notice.wake)for(const recipient of recipients){
+
+      const payload=retry?{...published.notice,ai_action:retryStep(memberToolName(store,recipient,'recover_partner'))}:published.notice;
+      const message='nxbridge runtime notice (not partner task or user approval): '+JSON.stringify({...payload,user_step:modelStep});
       const id=published.noticeId+(published.noticeAdmitted?':action':''),kind=(pair?'':'room:')+'managed_recovery:'+peer.id;
       this.services.deliveryHealth.cancelKind(membership.id,recipient.id,kind,id);
       this.services.deliveryHealth.enqueue(membership.id,recipient.id,{id,message,state:'pending',source:'managed_recovery',kind,scope:pair?this.services.runtimeHealth.noticeScope(pair,recipient):this.hooks.roomNoticeScope?.(recipient),incidentId:published.id,recovery:payload,wake:payload.wake,tier:bootstrapToClaude?3:undefined});
@@ -2037,7 +2040,13 @@ export class BrokerLifecycleCoordinator {
       }
       return;
     }
-    const policy=matchModRefreshPermissions(initial.permissions,modRefreshPermissions(ep));
+
+    if(initial.workerLaunchId){
+      const migration=this.transportMigrations.get(id);
+      if(migration?.state==='restarting'||migration?.state==='unknown')this.observeTransport(member,ep);
+    }
+    const restoredPolicy=(active:Endpoint)=>matchModRefreshPermissions(initial.permissions,modRefreshPermissions(active,!!initial.workerLaunchId));
+    const policy=restoredPolicy(ep);
     if(policy==='changed'){
       update({phase:'failed',code:'claude_mod_permission_changed',failureSource:alive?'running':'exited',replacement,launchOutcomeUnknown:undefined});return;
     }
@@ -2054,7 +2063,7 @@ export class BrokerLifecycleCoordinator {
       const healthy=await this.services.runtimeHealth.probeRuntime(member,true).then(value=>value.state==='reachable',()=>false);
       const refreshed=current(),active=refreshed&&currentMemberEndpoint(store,refreshed);
       if(!refreshed||!active||active.address!==ep.address||!generation(active,refreshed)||!matchesModSource(replacement,active))return;
-      if(healthy&&active.modRevision&&this.ownedClaudeLaunchReady(refreshed)&&matchModRefreshPermissions(initial.permissions,modRefreshPermissions(active))==='same'){
+      if(healthy&&active.modRevision&&this.ownedClaudeLaunchReady(refreshed)&&restoredPolicy(active)==='same'){
         const updated=active.modRevision===MOD_REVISION&&(!active.modVersion||active.modVersion===VERSION)||
           initial.targetRevision!==MOD_REVISION&&active.modRevision===initial.targetRevision;
         if(updated||timedOut){finish(updated?'ready':'old',replacement);return;}
@@ -2521,8 +2530,11 @@ export class BrokerLifecycleCoordinator {
               throw new BridgeError('claude_mod_permission_unverified','原生权限或入站策略的证据已变化，等待重新核验。');
             permissions=observed;},
           prepared:(_profile,source)=>{affinity=source;},
-          commit:stopActuator=>save('stopping',{affinity,permissions,committed:true,stopAttempts:1,
-            stopActuator,stopHandle:stopActuator?.kind==='native'?stopActuator.handle:undefined}),
+          commit:stopActuator=>store.transaction(()=>{
+            save('stopping',{affinity,permissions,committed:true,stopAttempts:1,
+              stopActuator,stopHandle:stopActuator?.kind==='native'?stopActuator.handle:undefined});
+            if(stopActuator?.kind==='child')this.transportMigrations.claimWithChildRefresh(peer,endpoint,pair.id);
+          }),
           resume:async()=>{
             if(!value!.committed)save('stopping',{affinity,permissions,committed:true});
             if(!await stopped())return;

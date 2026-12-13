@@ -16,13 +16,14 @@ import {claudeSessionEndHook} from './hook-client.js';
 import { disabledMember } from '../../broker/member-control.js';
 import { formatStatus } from '../mcp/presentation.js';
 import { codexHookApproval } from '../../hosts/codex/codex-permission.js';
-import {claudeFallbackTool} from '../../hosts/claude/mcp-authority.js';
-import {codexHookContextBudget} from './hook-output.js';
+import {claudeFallbackRpcName,claudeFallbackTool} from '../../hosts/claude/mcp-authority.js';
+import {codexHookContextBudget,hookMemberCommand} from './hook-output.js';
 
 export interface HookExecution {
   home?:string;configHome?:string;startedAt?:number;deadline?:number;
   claude?:{identity:Awaited<ReturnType<typeof claudeIdentity>>;address?:string;configHome:string;ownedLaunch?:{peerId:string;launchId:string}};
   runtime?:Awaited<ReturnType<typeof codexProcessIdentity>>;identityMs?:number;elapsedMs?:number;
+  mcpNamespace?:'claude'|'nxbridge';
   mcpForm?:boolean;
   call?:typeof callBroker;
 }
@@ -32,7 +33,7 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   const startedAt=execution.startedAt??hookStartedAt();
   const deadline=execution.deadline??(host==='codex'?hookDeadline(startedAt,hookBudget(host,input.hook_event_name).request):undefined);
   const brokerCall=<T=any>(method:string,params:unknown={},options:Parameters<typeof callBroker>[2]={})=>(execution.call??callBroker)<T>(method,params,{...options,deadline});
-  const control=input.hook_event_name==='UserPromptSubmit'&&!input.agent_id&&!input.agent_transcript_path&&typeof input.prompt==='string'?/^\s*nxbridge\s+(on|off|status)(?:\s+(self|codex|claude|agy))?\s*$/.exec(input.prompt):null;
+  const control=hookMemberCommand(input);
   const disabledResult=host==='codex'&&input.hook_event_name==='UserPromptSubmit'&&isEmbeddedWake(input.prompt)?{continue:false}:{};
   if(!control&&disabledMember(home,{host,sessionId:input.session_id})){input.nxbridge_disabled=true;return disabledResult;}
   if(host==='claude'){
@@ -51,7 +52,7 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
     if(fallback){
       const result=await brokerCall<{authorized:boolean}>('claude.mcp.authorize',{
         origin:{sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt},
-        input:{tool_use_id:input.tool_use_id,tool_name:input.tool_name,tool_input:input.tool_input},
+        input:{tool_use_id:input.tool_use_id,tool_name:claudeFallbackRpcName(input.tool_name),tool_input:input.tool_input},
       });
       if(!result.authorized)return{hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:HOOK_DENY_REASONS.rootProof}};
     }
@@ -59,13 +60,15 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   }
   const identityStartedAt=performance.now(),runtime=execution.runtime??await codexProcessIdentity(remainingTime(deadline,10000)),identityMs=execution.identityMs??performance.now()-identityStartedAt,registrationStartedAt=performance.now();
   const disabled=disabledMember(home,{host,sessionId:input.session_id,...runtime,configHome});
+  const runControl=async(actor:Actor,command:NonNullable<typeof control>)=>{
+    if(command.action==='status')return{decision:'block',reason:formatStatus(await brokerCall('status',{actor},{timeout:8000}))};
+    const target=command.host&&command.host!==host?'partner':'self';
+    const result=await brokerCall<any>('member.switch',{actor,target,host:command.host,enabled:command.action==='on',user_requested:true,origin:'composer'},{mutation:true,timeout:8000});
+    return{decision:'block',reason:result.message};
+  };
   if(disabled){
     input.nxbridge_disabled=true;if(!control)return disabledResult;
-    const actor={host,memberId:disabled.peerId,sessionId:disabled.sessionId!,callId:randomUUID()};
-    if(control[1]==='status')return{decision:'block',reason:formatStatus(await brokerCall('status',{actor},{timeout:8000}))};
-    const target=control[2]&&control[2]!=='self'&&control[2]!==host?'partner':'self';
-    const result=await brokerCall<any>('member.switch',{actor,target,host:control[2]==='self'?undefined:control[2],enabled:control[1]==='on',user_requested:true,origin:'composer'},{mutation:true,timeout:8000});
-    return{decision:'block',reason:result.message};
+    return runControl({host,memberId:disabled.peerId,sessionId:disabled.sessionId!,callId:randomUUID()},control);
   }
   input.context_key=`${runtime.pid}:${runtime.procStart}:${input.transcript_path??input.session_id}`;
   if(input.hook_event_name==='SubagentStop'&&typeof input.agent_id==='string'&&typeof input.agent_transcript_path==='string'&&typeof input.transcript_path==='string'){
@@ -77,7 +80,7 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   if((!runtime.appServer||runtime.managedDaemon)&&['SessionStart','UserPromptSubmit','PostToolUse'].includes(input.hook_event_name)&&!input.agent_id&&!input.agent_transcript_path){
     const approval=input.permission_mode?{approval:codexHookApproval(input.permission_mode)}:{};
     const nativeSession=typeof input.transcript_path==='string'&&input.transcript_path?{transcriptPath:input.transcript_path}:undefined;
-    const registered=await brokerCall<{binding?:Actor['binding']}>('mcp.register',{host:'codex',sessionId:input.session_id,context_key:input.context_key,cwd:input.cwd??process.cwd(),name:'Codex',kind:'root',boundaryStartedAt:startedAt,contextStart:input.hook_event_name==='SessionStart',contextReason:input.source==='resume'?'switch':input.source==='fork'?'fork':input.hook_event_name==='SessionStart'&&input.source==='startup'?'reset':'unknown',permission:'unknown',endpoint:{mode:'embedded',address:'',epoch:`embedded:${runtime.pid}:${runtime.procStart}:${input.session_id}`,pid:runtime.pid,procStart:runtime.procStart,configHome,nativeSession,codexPermission:approval,...(execution.mcpForm===undefined?{}:{mcpForm:execution.mcpForm}),...(runtime.managedDaemon?{daemon:{address:'',...approval},processKind:'app-server'}:{})}},{start:input.hook_event_name==='SessionStart',timeout:input.hook_event_name==='SessionStart'?8000:2000});
+    const registered=await brokerCall<{binding?:Actor['binding']}>('mcp.register',{host:'codex',sessionId:input.session_id,context_key:input.context_key,cwd:input.cwd??process.cwd(),name:'Codex',kind:'root',boundaryStartedAt:startedAt,contextStart:input.hook_event_name==='SessionStart',contextReason:input.source==='resume'?'switch':input.source==='fork'?'fork':input.hook_event_name==='SessionStart'&&input.source==='startup'?'reset':'unknown',permission:'unknown',endpoint:{mode:'embedded',address:'',epoch:`embedded:${runtime.pid}:${runtime.procStart}:${input.session_id}`,pid:runtime.pid,procStart:runtime.procStart,configHome,nativeSession,codexPermission:approval,mcpNamespace:execution.mcpNamespace,...(execution.mcpForm===undefined?{}:{mcpForm:execution.mcpForm}),...(runtime.managedDaemon?{daemon:{address:'',...approval},processKind:'app-server'}:{})}},{start:input.hook_event_name==='SessionStart',timeout:input.hook_event_name==='SessionStart'?8000:2000});
     input.actor={host:'codex',sessionId:input.session_id,callId:randomUUID(),...(registered.binding?{binding:registered.binding}:{})};
   }
   }catch(error){
@@ -90,13 +93,7 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
     if(current.binding)input.actor={host:'codex',sessionId:input.session_id,callId:randomUUID(),binding:current.binding};
   }
   }catch(error){if(!['ENOENT','ECONNREFUSED','EPIPE','disconnected','broker_timeout','timeout','starting','handoff_retry','stopping','storage_busy','rpc_backpressure','broker_busy'].includes((error as {code?:string}).code??''))throw error;}
-  if(control){
-    const actor=input.actor??{host,sessionId:input.session_id,callId:randomUUID()};
-    if(control[1]==='status')return{decision:'block',reason:formatStatus(await brokerCall('status',{actor},{timeout:8000}))};
-    const target=control[2]&&control[2]!=='self'&&control[2]!==host?'partner':'self';
-    const result=await brokerCall<any>('member.switch',{actor,target,host:control[2]==='self'?undefined:control[2],enabled:control[1]==='on',user_requested:true,origin:'composer'},{mutation:true,timeout:8000});
-    return{decision:'block',reason:result.message};
-  }
+  if(control)return runControl(input.actor??{host,sessionId:input.session_id,callId:randomUUID()},control);
   const monitor=['PostToolUse','UserPromptSubmit','SessionStart'].includes(input.hook_event_name)&&!input.agent_id&&!input.agent_transcript_path;
   if(monitor&&input.hook_event_name==='SessionStart'&&input.source==='compact'&&typeof input.transcript_path==='string'){
     try{input.nxbridge_compacted_message_ids=await compactedMessageIds(input.transcript_path);}

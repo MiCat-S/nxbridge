@@ -52,7 +52,7 @@ test('连续身份故障五分钟后仅在对应会话提示，恢复或长时�
 test('未核验的普通 hook 不取件，控制码、唤醒和需要凭据的工具仍被拦截',()=>{
   const submit=(prompt:string)=>unverifiedHookOutput('codex','UserPromptSubmit',{prompt});
   assert.deepEqual(submit('普通输入'),{});
-  for(const prompt of ['nxbridge pair 1234','nxbridge config confirm abc','nxbridge off'])assert.equal(submit(prompt).decision,'block');
+  for(const prompt of ['nxbridge room','nxbridge pair 1234','nxbridge config confirm abc','nxbridge off','nxbridge on gemini'])assert.equal(submit(prompt).decision,'block');
   assert.deepEqual(submit(WAKE_NOTICE),{continue:false});
   assert.equal(unverifiedHookOutput('codex','PreToolUse',{tool_input:{message:'nxref:msg:test'}}).hookSpecificOutput?.permissionDecision,'deny');
 });
@@ -107,6 +107,11 @@ test('轻量客户端复用登记、通知、控制与失败保护，旧协调�
   const enableAgy=await invoke('UserPromptSubmit',{prompt:'nxbridge on agy'});
   assert.equal(enableAgy.result.decision,'block');assert.deepEqual(enableAgy.calls,['hook.client']);
   assert.equal(store.peer(agy.id).enabled,true);assert.equal(store.peer(peer.id).enabled,false);
+  for(const action of ['off','on']){
+    const gemini=await invoke('UserPromptSubmit',{prompt:'nxbridge '+action+' gemini'});
+    assert.equal(gemini.result.decision,'block');assert.deepEqual(gemini.calls,['hook.client']);
+    assert.equal(store.peer(agy.id).enabled,action==='on');assert.equal(store.peer(peer.id).enabled,false);
+  }
   uncertain=true;const unknownAgy=await invoke('UserPromptSubmit',{prompt:'nxbridge on agy'});uncertain=false;
   assert.equal(unknownAgy.result.decision,'block');assert.deepEqual(unknownAgy.calls,['hook.client']);
   assert.match(unknownAgy.result.reason,/结果尚未确认/);

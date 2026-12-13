@@ -228,7 +228,7 @@ test('旧 JSON 支持新内部配置结构并按已知项迁移，错误嵌套�
   ensureConfiguration(home);assert.equal(readFileSync(legacy,'utf8'),raw);
   assert.equal(configurationStatus(home).entries.find(item=>item.key==='partners.codex.profile_source')!.value,'frozen');
   assert.deepEqual(profileDefaults(home,loadBridgeConfig(home),'codex'),{model:'legacy-model',effort:0});
-  for(const value of [null, [], 0, 'invalid', {codex:[]}, {claude:null}]){
+  for(const value of [null, [], 0, 'invalid', {codex:[]}, {claude:null}, {agy:0}]){
     const invalid=temporary(t),file=path.join(invalid,'config.json'),text=JSON.stringify({partnerProfiles:value});writeFileSync(file,text,'utf8');
     assert.throws(()=>loadBridgeConfig(invalid),{code:'invalid_config'});assert.equal(readFileSync(file,'utf8'),text);
   }

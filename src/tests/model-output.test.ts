@@ -134,6 +134,8 @@ test('模型工具只转换各自的时钟，保留配置值、问答原文和�
     ['config',config,{...config,expiresAt:second}],
     ['checkpoint',{registeredAt:exact,path:exact},{registeredAt:second,path:exact}],
     ['receive_messages',{partner_profile:{at},messages:[payload]},{partner_profile:{at:second},messages:[payload]}],
+    ['choose_partner',{expires_at:at},{expires_at:second}],
+    ['partner_profile',{at},{at:second}],
     ['recover_partner',{incident,recovery},{
       incident:{...incident,openedAt:second,updatedAt:second,attempts:[{at:second,reason:exact}]},
       recovery:{...recovery,recycle:{...recovery.recycle,since:second,work:{lastProgressAt:second}}},

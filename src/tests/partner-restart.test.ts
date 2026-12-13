@@ -24,8 +24,11 @@ test('保留暂停的重启失败不把原有中断改成重启故障暂停',asy
 });
 
 test('搭档重启只接受独立 Claude 的当前托管配对，预检目标不能换成其他成员',async t=>{
-  assert.deepEqual(restartArguments(['codex','--partner']),{partner:true});
-  for(const args of [['codex','--partner','--member','other'],['codex','--partner','other']])assert.throws(()=>restartArguments(args),{code:'invalid_arguments'});
+  assert.deepEqual(restartArguments(['codex','--member','m']),{peer_id:'m'});
+  for(const flag of ['--current','--partner']){
+    assert.deepEqual(restartArguments(['codex',flag]),{partner:true});
+    for(const args of [['codex',flag,'--member','other'],['codex',flag,'other']])assert.throws(()=>restartArguments(args),{code:'invalid_arguments'});
+  }
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),actor={host:'claude' as const,sessionId:'c',callId:'restart'};
   for(const selector of [{},{actor:{host:'codex',sessionId:'x',callId:'self'}},{peer_id:f.x.id}])await assert.rejects(f.broker.dispatch('codex.restart.target',{...selector,partner:true}),{code:'partner_context_required'});
   await assert.rejects(f.broker.dispatch('codex.restart.target',{actor,partner:true}),{code:'unowned_runtime'});
@@ -40,7 +43,7 @@ test('搭档重启只接受独立 Claude 的当前托管配对，预检目标不
 });
 
 test('自动搭档重启只拒绝目标入站未确认消息，仍保留暂停及上下文保护',async t=>{
-  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),actor={host:'claude' as const,sessionId:'c',callId:'safe'},input={actor,partner:true};
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),actor={host:'claude' as const,sessionId:'c',callId:'safe'},input={actor,...restartArguments(['codex','--current'])};
   f.store.updatePeer(f.x.id,{owner:'nxbridge'});let calls=0;(f.codex as any).restart=async()=>{calls++;};
   const unsent=f.store.accept(pair,f.c,'从未提交的来信','unsent');assert.equal((await f.broker.dispatch('codex.restart.target',input) as any).peer_id,f.x.id);assert.equal(f.store.message(unsent.id).attempts,0);
   for(const state of ['sending','runtimeQueued','held'] as DeliveryState[]){

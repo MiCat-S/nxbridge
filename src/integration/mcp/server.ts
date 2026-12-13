@@ -84,7 +84,8 @@ const agyTools=[...MESSAGE_TOOLS.filter(tool=>['send_message','status','receive_
   ...(tool.name==='receive_messages'?{annotations:{...tool.annotations,readOnlyHint:true}}:{}),
 
   ...(tool.name==='send_message'?{inputSchema:{...tool.inputSchema,anyOf:sendAlternatives,properties:{...tool.inputSchema.properties,to:{anyOf:[{type:'string'},roomToArray],description:AGY_FIELD_DESCRIPTIONS.to},image_refs:imageRefsJson(AGY_FIELD_DESCRIPTIONS.image_refs)}}}:{}),
-})),{...PARTNER_PROFILE_TOOL,inputSchema:{...PARTNER_PROFILE_TOOL.inputSchema,properties:{...PARTNER_PROFILE_TOOL.inputSchema.properties,
+})),{...PARTNER_PROFILE_TOOL,description:AI_GUIDANCE_TEXT_TABLE.agyPartnerProfile,
+  inputSchema:{...PARTNER_PROFILE_TOOL.inputSchema,properties:{...PARTNER_PROFILE_TOOL.inputSchema.properties,
     effort:{anyOf:[{type:'string'},{type:'number',minimum:modelProfileEffortJson.minimum}]},service_tier:{type:'string'}}}},
   RECOVER_PARTNER_TOOL,MEMBER_CONTROL_TOOL,agyAskTool,agyAnswerTool,CHECKPOINT_TOOL];
 const agyToolNames=new Set(agyTools.map(tool=>tool.name));
@@ -104,18 +105,20 @@ export function registerMcpIdentity<T=any>(connection:Pick<BrokerSession,'reques
 
 
 export function codexPartnerActor(actor:Actor,registered:{id:string;kind?:Peer['kind'];binding?:Actor['binding']}):Actor{
-  if(registered.kind==='subagent'||registered.kind==='unknown'&&actor.via)throw new BridgeError('subagent_denied','Codex 子代理只能向父代理汇报，由独立主会话调用 Claude 搭档工具。');
-  if(!registered.kind||!['root','fork'].includes(registered.kind))throw new BridgeError('unverified_identity','尚未核验独立 Codex 主会话身份，不能调用搭档工具。');
+  if(registered.kind==='subagent'||registered.kind==='unknown'&&actor.via)throw new BridgeError('subagent_denied','Codex 子代理只能向父代理汇报，由独立主会话调用成员工具。');
+  if(!registered.kind||!['root','fork'].includes(registered.kind))throw new BridgeError('unverified_identity','尚未核验独立 Codex 主会话身份，不能调用成员工具。');
   const {via,...independent}=actor;
   return{...independent,memberId:registered.id,...(registered.binding?{binding:registered.binding}:{})};
 }
 
-export async function serveMcp(host:Host,options:{connection?:BrokerSession;transport?:Transport;codexRuntime?:ReturnType<typeof codexProcessIdentity>;agyLaunch?:ReturnType<typeof agyMcpLaunch>}={}):Promise<Server>{
+export async function serveMcp(host:Host,options:{connection?:BrokerSession;transport?:Transport;codexRuntime?:ReturnType<typeof codexProcessIdentity>;claudeRuntime?:typeof claudeIdentity;agyLaunch?:ReturnType<typeof agyMcpLaunch>}={}):Promise<Server>{
   const instructions=host==='agy'?AGY_MCP_INSTRUCTIONS:host==='codex'?CODEX_MCP_INSTRUCTIONS:CLAUDE_PARTNER_INSTRUCTIONS;
-  const server=new Server({name:host==='agy'?'nxbridge':host==='codex'?'claude':'codex',version:VERSION},{capabilities:{tools:{}},instructions});
+  const codexNamespace=process.env.NXBRIDGE_MCP_NAMESPACE==='claude'?'claude':'nxbridge';
+  const name=host==='codex'?codexNamespace:host==='agy'?'nxbridge':process.env.NXBRIDGE_MCP_NAMESPACE==='codex'?'codex':'bridge';
+  const server=new Server({name,version:VERSION},{capabilities:{tools:{}},instructions});
   let closing=false;
   const connection=options.connection??new BrokerSession();
-  const hooks=new McpHook(connection),hookReceipts=new Map<string|number,string>();
+  const hooks=new McpHook(connection,undefined,codexNamespace),hookReceipts=new Map<string|number,string>();
   const pendingGate=new PendingProjectionGate();
   const brokerCall=<T=any>(method:string,params:unknown={},options:{timeout?:number;mutation?:boolean}={})=>connection.request<T>(method,params,options);
   const agyLaunch=host==='agy'?(options.agyLaunch??agyMcpLaunch()):undefined;
@@ -138,7 +141,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
       const native=await nativeIdentity();
       localContext={host,...native,sessionId:native.resumeSessionId,configHome:codexHome()};
       if(disabledMember(bridgeHome(),localContext)){locallyDisabled=true;startupRegistered=true;return;}
-      if(!native.appServer)await brokerCall('window.pending',{window:{host:'codex',configHome:codexHome(),pid:native.pid,procStart:native.procStart},cwd:process.cwd(),...(native.resumeSessionId?{sessionId:native.resumeSessionId}:{}),bridge:await bridgeIdentity(),...(initialized?{roomCapability:1,mcpForm:!!server.getClientCapabilities()?.elicitation?.form}:{})},{mutation:true});
+      if(!native.appServer)await brokerCall('window.pending',{mcpNamespace:codexNamespace,window:{host:'codex',configHome:codexHome(),pid:native.pid,procStart:native.procStart},cwd:process.cwd(),...(native.resumeSessionId?{sessionId:native.resumeSessionId}:{}),bridge:await bridgeIdentity(),...(initialized?{roomCapability:1,mcpForm:!!server.getClientCapabilities()?.elicitation?.form}:{})},{mutation:true});
       startupRegistered=true;
     }catch(error){process.stderr.write('nxbridge 启动窗口登记：'+(error instanceof Error?error.message:String(error))+'\n');}
   })().finally(()=>{starting=undefined;});
@@ -150,21 +153,27 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
     catch(error){process.stderr.write('nxbridge 启动环境登记：'+(error instanceof Error?error.message:String(error))+'\n');}
   };
 
-  const registerClaudeStartup=async()=>{try{const identity=await claudeIdentity(),address=process.env.CLAUDE_CODE_MESSAGING_SOCKET;localContext={host,sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt};locallyDisabled=!!disabledMember(bridgeHome(),localContext);if(address&&!locallyDisabled){const registration=claudeRegistration(identity,address,false);registration.replyContract=1;registration.endpoint.bridge=await bridgeIdentity();if(initialized)registration.endpoint.mcpForm=!!server.getClientCapabilities()?.elicitation?.form;await brokerCall('register',registration,{timeout:15000});}}catch{}};
+  const resolveClaude=options.claudeRuntime??claudeIdentity;
+  const registerClaudeStartup=async()=>{try{const identity=await resolveClaude(),address=process.env.CLAUDE_CODE_MESSAGING_SOCKET;localContext={host,sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt};locallyDisabled=!!disabledMember(bridgeHome(),localContext);if(address&&!locallyDisabled){const registration=claudeRegistration(identity,address,false);registration.replyContract=1;registration.endpoint.bridge=await bridgeIdentity();if(initialized)registration.endpoint.mcpForm=!!server.getClientCapabilities()?.elicitation?.form;await brokerCall('register',registration,{timeout:15000});}}catch{}};
   if(host==='claude')await registerClaudeStartup();
   server.oninitialized=()=>{initialized=true;if(closing)return;if(host==='codex')void registerStartup();else if(host==='claude')void registerClaudeStartup();};
   let reconnect:NodeJS.Timeout|undefined,maintenance:Promise<void>|undefined,retries=0;
   const schedule=()=>{if(closing||reconnect||maintenance)return;reconnect=setTimeout(()=>{reconnect=undefined;void maintain();},Math.min(30000,1000*2**Math.min(retries++,5)));reconnect.unref();};
   const maintain=()=>maintenance??=(async()=>{if(localContext)locallyDisabled=!!disabledMember(bridgeHome(),localContext);if(locallyDisabled)return;try{await connection.connect();if(!startupRegistered)await registerStartup();if(startupRegistered)retries=0;}catch{}})().finally(()=>{maintenance=undefined;if(!closing&&!locallyDisabled&&(!connection.connected||!startupRegistered))schedule();});
   connection.on('disconnected',()=>{capabilities=undefined;startupRegistered=host!=='codex';pendingGate.reset();schedule();});void maintain();
-  const tools=host==='agy'?agyTools:host==='codex'?[...MESSAGE_TOOLS,askTool,ANSWER_TOOL,CONFIGURATION_TOOL,CHECKPOINT_TOOL]:[...MESSAGE_TOOLS,CONFIGURATION_TOOL,CHECKPOINT_TOOL].map(tool=>['select_partner','partner_profile'].includes(tool.name)?{...tool,inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,service_tier:{type:'string'}}}}:tool);
+  const tools=host==='agy'?agyTools:host==='codex'?[...MESSAGE_TOOLS,askTool,ANSWER_TOOL,CONFIGURATION_TOOL,CHECKPOINT_TOOL]:
+    [...MESSAGE_TOOLS,CONFIGURATION_TOOL,CHECKPOINT_TOOL].map(tool=>['select_partner','partner_profile'].includes(tool.name)?{
+      ...tool,description:tool.name==='partner_profile'?AI_GUIDANCE_TEXT_TABLE.modPartnerProfile:tool.description,
+      inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,service_tier:{type:'string'}}},
+    }:tool);
   const profileFields={...modelProfileSchema.shape,service_tier:host==='codex'?z.never().optional():z.string().min(1).optional()};
   server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:host==='codex'?
     tools.map(tool=>tool.name==='choose_partner'?{...tool,description:AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerCodex,
       inputSchema:{...tool.inputSchema,properties:formationChooseProperties}}:tool.name==='select_partner'?{...tool,
       description:AI_GUIDANCE_TEXT_TABLE.mcpSelectPartnerCodex}:tool):tools}));
   server.setRequestHandler(CallToolRequestSchema,async(request,extra)=>{
-    const sending=request.params.name==='send_message';
+    const toolName=request.params.name;
+    const sending=toolName==='send_message';
     let sendRequestId:string|undefined;
     let resolutionOnly=false;
     const result=(value:unknown,isError=false)=>({...(isError?{isError:true}:{}),content:[{type:'text' as const,text:JSON.stringify(value)}]});
@@ -173,13 +182,13 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
       return sending?result(sendOutcome(value),true):result(value);
     };
     try{
-      if(host==='agy'&&!agyToolNames.has(request.params.name))throw Object.assign(new BridgeError('unknown_tool','当前 Gemini 会话只使用房间工具。'),{model_message:AGY_UNKNOWN_TOOL_MESSAGE});
-      if(request.params.name===CODEX_HOOK_TOOL){
+      if(host==='agy'&&!agyToolNames.has(toolName))throw Object.assign(new BridgeError('unknown_tool','当前 Gemini 会话只使用房间工具。'),{model_message:AGY_UNKNOWN_TOOL_MESSAGE});
+      if(toolName===CODEX_HOOK_TOOL){
         if(host!=='codex')throw new BridgeError('unknown_tool','此隐藏入口仅供 Codex hook 使用。');
         const output=await hooks.run(request.params.arguments,(request.params._meta??{}) as Record<string,unknown>,extra.requestId,hookReceipts,extra.signal,!!server.getClientCapabilities()?.elicitation?.form);
         return{content:[{type:'text' as const,text:JSON.stringify(output)}]};
       }
-      if(request.params.name==='set_enabled'&&(request.params.arguments as {enabled?:boolean}|undefined)?.enabled===true)throw new BridgeError('member_enable_human_required','开启必须由用户亲自输入 nxbridge on（Claude 使用 /nxbridge on），或在独立终端运行 nxbridge on <宿主> --member <成员 ID>。');
+      if(toolName==='set_enabled'&&(request.params.arguments as {enabled?:boolean}|undefined)?.enabled===true)throw new BridgeError('member_enable_human_required','开启必须由用户亲自输入 nxbridge on（Claude 使用 /nxbridge on），或在独立终端运行 nxbridge on <宿主> --member <成员 ID>。');
       let actor:Actor;
       let agyMembershipId:string|undefined;
       if(host==='codex'){
@@ -189,12 +198,13 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         if(disabled){
 
           codexPartnerActor(identity.actor,{id:disabled.peerId,kind:identity.registration.kind});
-          locallyDisabled=true;if(request.params.name!=='status')return off({host,id:disabled.peerId});
+          locallyDisabled=true;if(toolName!=='status')return off({host,id:disabled.peerId});
           actor={...identity.actor,memberId:disabled.peerId,sessionId:disabled.sessionId!};
         }else{
         locallyDisabled=false;
         identity.registration.boundaryStartedAt=boundaryStartedAt;
         identity.registration.endpoint.bridge=await bridgeIdentity();
+        identity.registration.endpoint.mcpNamespace=codexNamespace;
         identity.registration.endpoint.mcpForm=!!server.getClientCapabilities()?.elicitation?.form;
 
         const registered=await registerMcpIdentity<{id:string;enabled?:boolean;kind?:Peer['kind'];binding?:Actor['binding']}>(connection,'mcp.register',identity.registration);actor=codexPartnerActor(identity.actor,registered);if(registered.enabled===false)return off({host,id:registered.id});await capture(actor.sessionId,await codexRuntime!);
@@ -204,13 +214,13 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         actor=identity.actor;
         agyMembershipId=identity.route.membershipId;
       }else{
-        const identity=await claudeIdentity(),address=process.env.CLAUDE_CODE_MESSAGING_SOCKET;
+        const identity=await resolveClaude(),address=process.env.CLAUDE_CODE_MESSAGING_SOCKET;
         localContext={host,sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt};
         const disabled=disabledMember(bridgeHome(),localContext);
-        if(disabled){locallyDisabled=true;if(request.params.name!=='status')return off({host,id:disabled.peerId});actor={host,sessionId:disabled.sessionId!,memberId:disabled.peerId,callId:randomUUID()};}
+        if(disabled){locallyDisabled=true;if(toolName!=='status')return off({host,id:disabled.peerId});actor={host,sessionId:disabled.sessionId!,memberId:disabled.peerId,callId:randomUUID()};}
         else{
         locallyDisabled=false;
-        if(claudeRootTool(request.params.name))await brokerCall('claude.mcp.consume',{
+        if(claudeRootTool(toolName))await brokerCall('claude.mcp.consume',{
           origin:{sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt},
           tool_use_id:typeof request.params._meta?.['claudecode/toolUseId']==='string'?request.params._meta['claudecode/toolUseId']:undefined,
           tool:request.params.name,input:request.params.arguments??{},
@@ -231,7 +241,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         {mutation:method!=='room.formation.get',timeout:45000});
       const formationForm=(initial:Parameters<typeof elicitRoomFormation>[1],fromSend=false)=>elicitRoomFormation(server,initial,formationRpc,
         {signal:extra.signal,relatedRequestId:extra.requestId},actor.memberId,fromSend);
-      switch(request.params.name){
+      switch(toolName){
         case'set_enabled':{const args=z.object({...memberControlFields,enabled:z.boolean(),user_requested:z.literal(true)}).parse(request.params.arguments);value=await brokerCall('member.switch',{actor,...args},{mutation:true});break;}
         case'read_messages':{
           const args=readSchema.parse(request.params.arguments),native=(await (args.image_refs?.length?roomCapabilities():optionalCapabilities())).images===true;
@@ -310,7 +320,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         case'status':z.object({}).parse(request.params.arguments??{});value=await brokerCall('status',{actor,model_view:true});break;
         case'receive_messages':z.object({}).parse(request.params.arguments??{});
           value=await brokerCall('receive',(await optionalCapabilities()).images?{...actor,result_format:'mcp'}:actor,{mutation:host!=='agy'});break;
-        default:throw new BridgeError('unknown_tool','未知的搭档工具。');
+        default:throw new BridgeError('unknown_tool','未知的成员工具。');
       }
       const pendingScope=[actor.memberId??'',actor.sessionId??'',actor.binding?.epoch??'',agyMembershipId??''].join('\0');
       const hasUnread=!!(value&&typeof value==='object'&&('unread_pending' in value||'pending_inbound' in value));
@@ -332,13 +342,13 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
           pendingGate.reset();
         }
       }
-      if(['read_messages','receive_messages'].includes(request.params.name)&&value&&typeof value==='object'&&'mcp_content' in value){
+      if(['read_messages','receive_messages'].includes(toolName)&&value&&typeof value==='object'&&'mcp_content' in value){
         const content=[...(value.mcp_content as CallToolResult['content'])];
         if(Object.keys(hint).length)content.push({type:'text' as const,text:JSON.stringify(hint)});
         return{content};
       }
       if(Object.keys(hint).length&&value&&typeof value==='object')value={...value,...hint};
-      const output=modelToolResult(request.params.name,value);
+      const output=modelToolResult(toolName,value);
       if(sending){
         const outcome=sendOutcome(output,sendRequestId,resolutionOnly);
         const correction='resolutions' in outcome&&Array.isArray(outcome.resolutions)&&

@@ -91,7 +91,7 @@ nxbridge codex
 
 ### `setup` 做什么、不做什么
 
-`setup` 在 nxbridge 私有目录准备 Claude、Codex 插件，通过各自的官方插件命令安装，并通过 Codex 官方配置接口合并限定在 `claude` 命名空间（沿用历史名称，可发给房间里任何成员）的工具设置。Gemini 不需要安装插件，由协调器按需在后台经 ACP 启动 `agy`。
+`setup` 在 nxbridge 私有目录准备 Claude、Codex 插件，通过各自的官方插件命令安装，并通过 Codex 官方配置接口合并限定在 `nxbridge` 命名空间下的工具设置（更新旧版时自动移除 nxbridge 之前登记的 `claude` 命名空间）。Gemini 不需要安装插件，由协调器按需在后台经 ACP 启动 `agy`。
 
 - 它不会修改模型、审批、沙箱或 hooks 信任，也不安装系统服务或修改 shell profile。
 - 已有同名 MCP 配置会明确报冲突，不会被覆盖。
@@ -160,7 +160,7 @@ nxbridge setup --prepare-only
 
 更新后，已打开的窗口要重新加载才会用上新版本：
 
-- **Claude：** 窗口执行 `/reload-plugins`；如果在用 `codex` MCP 备用入口，再到 `/mcp` 里重新连接。
+- **Claude：** 窗口执行 `/reload-plugins`；如果在用 `bridge` MCP 备用入口，再到 `/mcp` 里重新连接。
 - **Codex：** 信任 hooks 后，nxbridge 后台的 Codex 会在空闲时自动按原会话重启（Windows 上独立后台还没启动时，先在普通 PowerShell 运行一次 `nxbridge bootstrap`），或在 Codex 之外的终端执行 `nxbridge restart codex`；你自己开的 Codex 窗口，按提示退出后用原会话 ID 恢复。
 - **Gemini：** 后台 Gemini（`agy`）由协调器直接持有；更新交接时会等待当前轮次完成后关闭旧进程，之后由新协调器在下次唤醒时按原会话恢复并直接使用新版本运行文件，无需手动重新加载。
 

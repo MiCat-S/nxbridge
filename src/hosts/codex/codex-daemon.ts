@@ -3,14 +3,14 @@ import path from 'node:path';
 import {connectAppServer,type CodexThread,type CodexContextReceipt,type CodexInjectionReadOptions} from './adapter.js';
 import { readCodexHistory } from './codex-history.js';
 import { readCodexThread } from './codex-evidence.js';
-import { codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
+import { codexPickupInjection, codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
 import { closeHostedWindow } from '../../broker/recovery/session-hosting.js';
 import { codexIsManagedDaemon, generationFormat, liveProcess, probeProcesses, processIdentity } from '../../process/process.js';
 import { normalizedHome } from '../../integration/hooks/session-bindings.js';
 import {codexHome} from '../../shared/local-paths.js';
 import {runCli} from '../../process/host-command.js';
 import {BridgeError,DeliveryError,describeError} from '../../shared/errors.js';
-import {pairMemberIds,HEALTH_WAKE_NOTICE,ROOM_WAKE_NOTICE,type BridgeConfig,type Peer,type RegisterInput,type CodexPermissionEvidence} from '../../types.js';
+import {pairMemberIds,HEALTH_WAKE_NOTICE,roomWakeNotice,type BridgeConfig,type Peer,type RegisterInput,type CodexPermissionEvidence} from '../../types.js';
 import { daemonContextChanged, daemonWakeAuthorized, observeDaemonContext } from './daemon-wake.js';
 import { classifyCodexPermission, codexEvidenceContext, persistedCodexPermission, observeCodexPermission } from './codex-permission.js';
 import type { RpcClient } from '../../ipc/rpc.js';
@@ -145,7 +145,7 @@ export class CodexDaemons {
   async inject(peer:Peer,endpoint:Endpoint,callId:string,output:import('../host-contract.js').CodexFunctionOutput,authorize?:()=>void):Promise<void>{
     await submitCodexMutation('thread/inject_items',async options=>{
       const rpc=await this.mutationTarget(peer,endpoint);
-      await rpc.request('thread/inject_items',{threadId:peer.sessionId,items:[{type:'function_call',call_id:callId,name:'receive_messages',namespace:'claude',arguments:'{}'},{type:'function_call_output',call_id:callId,name:'receive_messages',namespace:'claude',output}]},authorize?{...options,beforeSend:authorize}:options);
+      await rpc.request('thread/inject_items',codexPickupInjection(peer,endpoint,callId,output),authorize?{...options,beforeSend:authorize}:options);
     });
   }
   async continueInjected(peer:Peer,endpoint:Endpoint,cause:'partner'|'notice'|'queue'|'children'='partner',authorize?:()=>void):Promise<string>{
@@ -159,7 +159,7 @@ export class CodexDaemons {
     this.clearWakeCheck(peer.id,scope);return codexStartedTurn(result);
   }
   async wake(peer:Peer,endpoint:Endpoint,beforeSubmit:()=>Promise<boolean>,message:string|(()=>string)=HEALTH_WAKE_NOTICE,
-    cause:CodexTurnCause=typeof message==='function'?'notice':message===ROOM_WAKE_NOTICE?'partner':'children'):Promise<string|undefined>{
+    cause:CodexTurnCause=typeof message==='function'?'notice':message===roomWakeNotice(endpoint)?'partner':'children'):Promise<string|undefined>{
     const scope=this.wakeScope(peer,endpoint),rpc=await this.mutationTarget(peer,endpoint);
     const origin=await this.turnOrigin?.(peer,cause);
     if(!await beforeSubmit())return;

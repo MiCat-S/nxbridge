@@ -19,5 +19,14 @@ test('拼错的命令输出说明到 stderr 并以失败退出',t=>{
 test('帮助列出全部面向用户的命令并成功退出',t=>{
   const result=run(temporary(t),'help');
   assert.equal(result.status,0);
-  for(const command of ['on/off claude|codex','config list','reload','retire --member','doctor [--current]','partner-profile'])assert.ok(result.stdout.includes(command),command);
+  for(const command of ['on/off claude|codex|agy','config list','reload','retire --member','doctor [--current]','partner-profile'])assert.ok(result.stdout.includes(command),command);
+  assert.doesNotMatch(result.stdout,/--partner/);
+});
+
+test('后台成员设置沿用 partner-profile，并校验宿主专属参数',t=>{
+  const home=temporary(t);
+  const help=run(home,'partner-profile','--help');
+  assert.equal(help.status,0);assert.match(help.stdout,/nxbridge partner-profile codex\|claude\|agy/);
+  const invalid=run(home,'partner-profile','gemini','--service-tier','fast');
+  assert.equal(invalid.status,1);assert.match(invalid.stderr,/--service-tier 仅用于 Codex/);
 });

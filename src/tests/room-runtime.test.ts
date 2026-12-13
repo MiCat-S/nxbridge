@@ -193,7 +193,10 @@ test('缺少原生采样证据时只给取件提示，保留此前未知投递�
   assert.ok(f.runtime.codexHookOriginals(f.x,boundary,2500,()=>true,true));
   const fresh=f.send(f.c,'未领取的原文'),key='roomBatchHookBoundary:'+f.x.id,before=f.store.setting(key);
   const pointer=f.runtime.codexHookOriginals(f.x,{...boundary,turnId:'new-turn',toolUseId:'new-tool'},2500,()=>true);
-  assert.ok(pointer);assert.match(pointer,/call receive_messages/);
+  assert.ok(pointer);assert.match(pointer,/call claude\.receive_messages/);
+  f.store.saveEndpoint({...f.endpoint(f.y.id),mcpNamespace:'nxbridge'});
+  const other=f.runtime.codexHookOriginals(f.y,boundary,2500,()=>true);
+  assert.match(other??'',/call nxbridge\.receive_messages/,'同一房间的另一窗口使用独立命名空间');
   assert.deepEqual([...codexRoomHookIdentities(pointer)],[]);
   assert.doesNotMatch(pointer,/旧批次的原文|未领取的原文/);
   assert.equal(f.delivery(old.id).state,'unknown');assert.equal(f.delivery(old.id).attempts,1);

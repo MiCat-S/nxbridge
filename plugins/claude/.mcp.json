@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "codex": {
+    "bridge": {
       "command": "node",
       "args": [
         "${CLAUDE_PLUGIN_ROOT}/bridge.cjs",

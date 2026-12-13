@@ -16,7 +16,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { spawnPosixSupervisor, posixSupervisorExit, startPosixNative } from '../../process/posix/posix-supervisor.js';
 import { RpcClient, clearRpcFaults, type RpcMessage } from '../../ipc/rpc.js';
 import {BridgeError,DeliveryError,RuntimeRecoveryHold,describeError} from '../../shared/errors.js';
-import {HEALTH_WAKE_NOTICE,WAKE_NOTICE,type BridgeConfig,type CodexPermissionEvidence,type Endpoint,type ModelProfile,type Peer,type PeerState,type RegisterInput} from '../../types.js';
+import {HEALTH_WAKE_NOTICE,wakeNotice,type BridgeConfig,type CodexPermissionEvidence,type Endpoint,type ModelProfile,type Peer,type PeerState,type RegisterInput} from '../../types.js';
 import {sameDirectory} from '../../shared/files.js';
 import {bridgeHome,codexHome} from '../../shared/local-paths.js';
 import { normalizedHome } from '../../integration/hooks/session-bindings.js';
@@ -59,7 +59,7 @@ import type {CooperationMembership} from '../../shared/room-model.js';
 import { assertSessionProfileAvailable, materializeCodexResumeSettings, resumeSession, readSessionProfile, settleSessionProfile, waitForSessionProfile, sessionFile, planCodexResume, planTakenOverCodexResume, verifyCodexResumeAck, verifyResumedSession, verifyRestartProfileCurrent, readAppliedSessionSettings, persistedServiceTier, withPersistedCodexPermission, type SessionProfile, type SessionPolicy } from './codex-session-profile.js';
 import {verifyCodexResumeIdentity,verifyCodexResumePrerequisites} from './codex-resume-prerequisites.js';
 import { CodexOwnedRoutes, exitedOwnedCodexRoute, ownedCodexLease, type OwnedCodexRoute } from './codex-owned-routes.js';
-import { CodexNativeRpc, codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
+import { CodexNativeRpc, codexPickupInjection, codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
 import { codexParent, codexRuntimeEndpoint, codexSubagent, codexUserWindow } from './codex-lineage.js';
 import { codexThreadState } from './codex-thread-state.js';
 import { queueCodexWake } from './queue-wake.js';
@@ -1191,7 +1191,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       throw error;
     }finally{this.coldControls.delete(beforeResume);this.verifyingControls.delete(rpc);}
   }
-  async wake(peer:Peer,endpoint:Endpoint,signal?:AbortSignal,beforeSubmit?:()=>Promise<boolean>,message:string|(()=>string)=WAKE_NOTICE,started?:(turnId:string)=>void):Promise<void>{
+  async wake(peer:Peer,endpoint:Endpoint,signal?:AbortSignal,beforeSubmit?:()=>Promise<boolean>,message:string|(()=>string)=wakeNotice(endpoint),started?:(turnId:string)=>void):Promise<void>{
     let submitted=false;
     await deliveryStep(()=>this.threadOperation(peer,endpoint,async()=>{
       if(signal?.aborted)return;
@@ -1320,7 +1320,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
     return this.threadOperation(peer,endpoint,()=>submitCodexMutation('thread/inject_items',async options=>{
       const rpc=await this.attachThread(peer,endpoint);
       this.requireMember(peer.id);this.ownedRoutes.require({peer,endpoint},rpc);
-      await rpc.request('thread/inject_items',{threadId:peer.sessionId,items:[{type:'function_call',call_id:callId,name:'receive_messages',namespace:'claude',arguments:'{}'},{type:'function_call_output',call_id:callId,name:'receive_messages',namespace:'claude',output}]},authorize?{...options,beforeSend:authorize}:options);
+      await rpc.request('thread/inject_items',codexPickupInjection(peer,endpoint,callId,output),authorize?{...options,beforeSend:authorize}:options);
     }));
   }
   async continueInjected(peer:Peer,endpoint:Endpoint,cause:CodexTurnCause='partner',authorize?:()=>void):Promise<string>{

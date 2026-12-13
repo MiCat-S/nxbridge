@@ -7,6 +7,10 @@ import {HELP_TEXT} from './help.js';
 import {guardCommandArgs} from './command-args.js';
 const print=(value:unknown)=>process.stdout.write(JSON.stringify(value,null,2)+'\n');
 const humanTty=(json:boolean)=>Boolean(process.stdout.isTTY)&&!json;
+
+export const planPluginSetupV1:typeof import('../install/setup.js').planPluginSetupV1=async plan=>
+  (await import('../install/setup.js')).planPluginSetupV1(plan);
+
 const pick=(args:string[],name:string):string|undefined=>{const i=args.indexOf(name);return i<0?undefined:args[i+1];};
 function parseCliHost(value:unknown,options:{allowAgy?:boolean;usage:string}):Host{
   const raw=typeof value==='string'?value.trim().toLowerCase():'';

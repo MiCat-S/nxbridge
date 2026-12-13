@@ -48,7 +48,7 @@ Claude Code 2.1.332 或更新的版本可核验协作规则已送到；版本更
 
 在项目目录里打开 Claude Code 或 Codex，像平常一样交代任务就行，一般不用说该谁来做。想指定时直接说，比如“这次让 Codex 审查一下”“问问 Gemini”。
 
-第一次发信时组房间：没有可选的现有会话时，其他成员直接在后台启动；有的话在一个选择框里由你选。想看后台的 Codex 或 Claude 在做什么，运行 `nxbridge open codex` 或 `nxbridge open claude`。已在房间里时，在 Claude 输入 `/nxbridge pair`、在 Codex 输入 `nxbridge pair`，可以查看成员、加入缺少的成员。
+第一次发信时组房间：没有可选的现有会话时，其他成员直接在后台启动；有的话在一个选择框里由你选。想看后台的 Codex 或 Claude 在做什么，运行 `nxbridge open codex` 或 `nxbridge open claude`。已在房间里时，在 Claude 输入 `/nxbridge room`（或 `/nxbridge pair`）、在 Codex 输入 `nxbridge room`（或 `nxbridge pair`），可以查看成员、加入缺少的成员。
 
 常用命令：
 

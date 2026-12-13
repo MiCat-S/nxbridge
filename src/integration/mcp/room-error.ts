@@ -3,8 +3,8 @@ import {modelError} from './model-error.js';
 import {BridgeError} from '../../shared/errors.js';
 
 
-export function pairOnlyRoomError(roomId:string,memberId:string,selection=false):BridgeError{
-  const code=selection?'room_select_partner':'room_member_not_pair',room_params={room_id:roomId,member_id:memberId};
+export function pairOnlyRoomError(roomId:string,memberId:string,chooseTool?:string):BridgeError{
+  const code=chooseTool?'room_select_partner':'room_member_not_pair',room_params={room_id:roomId,member_id:memberId,chooseTool};
   const text=roomErrorText(code,room_params)!;
   return Object.assign(new BridgeError(code,text.user!),{model_message:text.model,user_text:text.user,room_params});
 }

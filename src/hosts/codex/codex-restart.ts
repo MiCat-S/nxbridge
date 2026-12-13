@@ -71,9 +71,10 @@ export async function finishStoppedCodexMcp(onStopped:()=>void,close:()=>void,cl
 }
 
 export function restartArguments(args:string[]):RestartSelector{
-  if(args.length===2&&args[0]==='codex'&&args[1]==='--partner')return{partner:true};
+
+  if(args.length===2&&args[0]==='codex'&&(args[1]==='--current'||args[1]==='--partner'))return{partner:true};
   const flags={'--session':'session_id','--member':'peer_id','--pair':'pair_id'} as const,key=flags[args[1] as keyof typeof flags];
-  if(args[0]!=='codex'||![1,3].includes(args.length)||(args.length===3&&(!key||!args[2]||args[2].startsWith('-'))))throw new BridgeError('invalid_arguments','用法：nxbridge restart codex [--partner | --session <会话 ID> | --member <成员 ID> | --pair <配对 ID>]；--partner 仅供当前 Claude 窗口重启自己的托管搭档。');
+  if(args[0]!=='codex'||![1,3].includes(args.length)||(args.length===3&&(!key||!args[2]||args[2].startsWith('-'))))throw new BridgeError('invalid_arguments','用法：nxbridge restart codex [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID> | --current]。--current 仅用于重启当前 Claude 窗口关联的托管 Codex。');
   return args.length===3?{[key!]:args[2]}:{};
 }
 

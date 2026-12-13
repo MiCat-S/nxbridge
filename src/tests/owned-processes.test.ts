@@ -161,6 +161,21 @@ test('Windows 停止持有器前记录已退休则正常结束，变更或转交
   }
 });
 
+test('POSIX 容器在信号前由另一入口回收时，确认整组退出且不重建凭据',{skip:process.platform!=='linux'},async t=>{
+  const temp=temporaryDirectory(),home=temp.directory;
+  const leader=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'}),closed=once(leader,'close');
+  t.after(async()=>{if(leader.exitCode===null&&leader.signalCode===null)leader.kill();await closed;await temp.cleanup();});
+  await once(leader,'spawn');
+  const record=await recordOwnedProcess(home,{role:'host-control',identity:await processIdentity(leader.pid!),parent:await processIdentity(process.pid),posixGroup:true,proof:{kind:'spawn'}});
+  await releaseOwnedProcess(record,()=>{
+
+    leader.kill('SIGKILL');
+    forgetOwnedProcess(record,'child-exited');
+  });
+  await closed;
+  assert.equal(ownedContainerComplete(record),false);
+});
+
 test('并发回收已经退休并清除完成凭据的 POSIX 容器时，旧快照不再重新核验或终止',{skip:process.platform==='win32'},async t=>{
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge');mkdirSync(home);t.after(temp.cleanup);
   const child=spawnPosixSupervisor(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});

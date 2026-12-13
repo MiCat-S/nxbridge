@@ -4,7 +4,7 @@ import { reloadAction, reloadOutcome, reloadStatusView, recordReloadAttempt, mod
 import { MOD_REVISION } from '../mod-revision.js';
 import { VERSION } from '../version.js';
 import type {OwnedModRefresh} from '../integration/mod/owned-mod-refresh.js';
-import {modRefreshPermissions,pendingOwnedModLaunch,pendingOwnedModStop} from '../integration/mod/owned-mod-refresh.js';
+import {matchModRefreshPermissions,modRefreshPermissions,pendingOwnedModLaunch,pendingOwnedModStop} from '../integration/mod/owned-mod-refresh.js';
 import {markOwnedCreationAbsent} from '../hosts/owned-launch-policy.js';
 import {MOD_RESUME_IDENTITY_HOLD} from '../integration/mod/owned-mod-refresh.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
@@ -1453,6 +1453,21 @@ for(const revision of [MOD_REVISION,REV])test('后继 Mod 实际权限改变时�
   await f.pump();assert.equal(f.state()?.state,'ready');
   assert.equal(lifecycle(f.broker).deliveryActivationHold(f.peer.id),undefined);
   assert.equal(f.stops.length,1);assert.equal(f.starts.length,1);
+});
+
+test('托管子进程恢复默认审批可用启动探测核验，缺失或变化的证据不能代替原策略',t=>{
+  const f=backgroundFixture(t),old=f.store.endpoint(f.peer.id)!,observedAt=Date.now();
+  const original={...old,nativePermission:{mode:'default',permission:'prompting' as const,observedAt},
+    nativeDecision:{bash:'ask' as const,observedAt},nativeInbound:{policy:'default' as const,observedAt}};
+  const expected=modRefreshPermissions(original),restored={...original,nativePermission:undefined};
+  const compare=(endpoint:typeof old)=>matchModRefreshPermissions(expected,modRefreshPermissions(endpoint,true));
+  assert.equal(compare(restored),'same');
+  assert.equal(matchModRefreshPermissions(expected,modRefreshPermissions(restored)),'pending');
+  assert.equal(compare({...restored,nativeDecision:undefined}),'pending');
+  assert.notEqual(compare({...restored,nativeDecision:{...original.nativeDecision,rule:'Bash(*)'}}),'same');
+  assert.equal(compare({...restored,nativeDecision:{bash:'allow',observedAt}}),'changed');
+  assert.equal(compare({...restored,nativeInbound:{policy:'accept',observedAt}}),'changed');
+  assert.equal(matchModRefreshPermissions({...expected!,mode:'acceptEdits'},modRefreshPermissions(restored,true)),'pending');
 });
 
 test('原后台权限不明时保留进程，新连接的入站证据缺失时超时也不放行',async t=>{

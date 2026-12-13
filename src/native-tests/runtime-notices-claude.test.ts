@@ -283,7 +283,7 @@ test('官方 Claude：被动事实不启动空闲轮次、正常下一轮可见�
   const launchFile=path.join(home,'run','launch-broker.json'),launch=existsSync(launchFile)?JSON.parse(readFileSync(launchFile,'utf8')):undefined;
   t.diagnostic(JSON.stringify({brokerRestart:{noticeAfterReleaseMs:Date.now()-restartReleasedAt,launchAfterReleaseMs:launch?.spawnedAt?launch.spawnedAt-restartReleasedAt:null,clockTicks:(await observedEvents()).filter(e=>e.event==='clock-tick'&&e.at>=restartReleasedAt).map(e=>({clock:e.clock,afterReleaseMs:e.at-restartReleasedAt}))}}));
   const status=await brokerCall('status'),outgoing=status.messages.filter((m:any)=>m.from===sourceId);assert.ok(outgoing.length);assert.ok(outgoing.every((m:any)=>m.state==='accepted'&&m.attempts===0));
-  assert.equal(status.messages.some((m:any)=>/runtime monitor/.test(m.body)),false);assert.ok(main().every(r=>!(r.body.messages??[]).some((m:any)=>JSON.stringify(m).includes('claude.status()'))));
+  assert.equal(status.messages.some((m:any)=>/runtime monitor/.test(m.body)),false);assert.ok(main().every(r=>!(r.body.messages??[]).some((m:any)=>/(?:claude|nxbridge)\.status\(\)/.test(JSON.stringify(m)))));
   assert.equal(main().some(r=>JSON.stringify(r.body.messages).includes('nxbridge notice pickup ')),false,'取件协议不能泄露到模型请求');
   assert.equal((await controlsSince(['monitor-enqueue'],failedAt)).length,1,'整个会话只有终态失败使用原生唤醒队列，且只用一次');
   assert.equal((await Promise.all(['reachable again','bridge restarted','broker endpoint unavailable'].map(text=>preparedSince(text,0)))).some(Boolean),false,'恢复、重启和短暂离线事实不推送给模型');

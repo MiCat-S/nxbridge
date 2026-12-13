@@ -18,7 +18,7 @@ import { HumanTurns } from './human-turns.js';
 import { providerText, failedText } from './provider.js';
 import { humanOrigin, humanPrompt, inputSource, attestedHuman } from './human-origin.js';
 import { permissionText, pairPermission, admissionText } from './admission.js';
-import { TurnCompletion, checkTurnStop, closeTurnStop, turnCompletionFacts, modReloadBoundary, publishStopConfirmation } from './turn-completion.js';
+import { TurnCompletion, isFallbackTool, checkTurnStop, closeTurnStop, turnCompletionFacts, modReloadBoundary, publishStopConfirmation } from './turn-completion.js';
 import { createNativeUser, observeNativeRequests, nativeRequestsText, nextNativeRequest, popNativeRequest } from './native-user.js';
 import { createRoom, observeCapabilities, roomEnabled, roomPending, imagesEnabled, parseAddress, parseMarkers, bridgeAddress, roomSendFields, roomSendText, rosterSize, rosterLines, canonicalRoom, currentRoster, tickRoster, captureImages, uploadImages, holdUploads, dropUploads, awaitUploads, failedUploads, failedUploadText, pendingUploads, pendingUploadText } from './room.js';
 import { prepareFirstMemberRules, prepareInputMemberRules, prepareToolMemberRules, rejectMemberRuleCarrier, settleMemberRuleInput, recordMemberRulesRow, confirmMemberRulesStep, finishMemberRulesTurn, compactMemberRules, pruneMemberRules, observeComposedMemberModel } from './member-rule-adoption.js';
@@ -691,7 +691,7 @@ export function register(on) {
     const questionOutcome=beginQuestionInvocation(e);
 
 
-    if(e.agentId&&typeof e.tool==='string'&&e.tool.startsWith('mcp__plugin_nxbridge_codex__'))return{deny:'nxbridge fallback tools: root session only; subagent -> native SendMessage to nxbridge:<name> (subagent policy applies)'};
+    if(e.agentId&&isFallbackTool(e.tool))return{deny:'nxbridge fallback tools: root session only; subagent -> native SendMessage to nxbridge:<name> (subagent policy applies)'};
     const health=await healthFor($,e,turns,agentProgress),turnId=health?.turnId,work=!/receive_messages$/.test(e.tool??'');
 
 
@@ -784,7 +784,7 @@ export function register(on) {
       await reloadStart($);
       await switchStart($);
       await observeImageReceiver($);
-      await $.command.register({ name: 'nxbridge', description: '查看成员状态或修改配置', argumentHint: '[pair|on|off [self|claude|codex|agy]|config list|get|set|unset|confirm]' });
+      await $.command.register({ name: 'nxbridge', description: '组房间、查看成员状态或修改配置', argumentHint: '[room|on|off [self|claude|codex|agy]|config list|get|set|unset|confirm]' });
       { const started=await call($, 'context-start');observeCapabilities(room,started,true);observeFormation(started,true); }
       const startedContext=await captureContext($);
       markContextStarted(startedContext);pruneMemberRules($,startedContext);
@@ -1007,7 +1007,7 @@ export function register(on) {
 
   on('command.run', { command: 'nxbridge' }, async ($,e) => {
     try { if(SWITCH_COMMAND.test(e.args?.trim()??''))return await switchCommand($,e);
-      return /^pair(?:\s|$)/.test(e.args?.trim()??'')?await formationCommand($,e):await configurationCommand($,e); }
+      return /^(?:room|pair)(?:\s|$)/.test(e.args?.trim()??'')?await formationCommand($,e):await configurationCommand($,e); }
     catch (error) { return { text: userMessage(error) }; }
   });
 

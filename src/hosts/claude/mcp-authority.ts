@@ -6,8 +6,11 @@ interface Ticket extends ClaudeToolOrigin {tool:string;input:unknown;expiresAt:n
 
 
 export function claudeFallbackTool(name:unknown):string|undefined{
-  return typeof name==='string'?/^mcp__(?:codex|plugin_nxbridge_codex)__(\w+)$/.exec(name)?.[1]:undefined;
+  return typeof name==='string'?/^mcp__(?:plugin_nxbridge_)?(?:bridge|codex)__(\w+)$/.exec(name)?.[1]:undefined;
 }
+
+
+export const claudeFallbackRpcName=(name:string)=>name.replace(/^mcp__(plugin_nxbridge_)?bridge__(\w+)$/,'mcp__$1codex__$2');
 
 export const CLAUDE_ROOT_TOOLS=['read_messages','receive_messages','resolve_native_request'] as const;
 export const claudeRootTool=(name:string)=>CLAUDE_ROOT_TOOLS.some(tool=>tool===name);

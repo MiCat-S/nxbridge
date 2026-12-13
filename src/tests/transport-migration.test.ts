@@ -5,6 +5,19 @@ import { fixture } from './support/broker-fixture.js';
 import { TransportMigrations,ownedTransportPaths,persistentTransportPath } from '../broker/recovery/transport-migration.js';
 import type { OwnedProcessRecord } from '../process/owned-processes.js';
 
+test('插件更新只合并同一托管子进程的迁移，迟到的预检不能覆盖已提交的停止',t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.updatePeer(f.c.id,{owner:'nxbridge'}),endpoint=f.store.endpoint(peer.id)!;
+  const migrations=new TransportMigrations(f.store),value=migrations.observe(peer,pair.id,endpoint,['old'])!;
+  migrations.hold(value,'claude_inbox_scheduled_work','等待定时任务');
+  migrations.claimWithChildRefresh(peer,{...endpoint,procStart:'other'},pair.id);
+  assert.equal(migrations.get(peer.id)?.attempts,0);
+  migrations.claimWithChildRefresh(peer,endpoint,pair.id);
+  migrations.hold(value,'session_busy','迟到的预检');
+  assert.equal(migrations.get(peer.id)?.state,'restarting');
+  const ready=migrations.observe(peer,pair.id,{...endpoint,address:'persistent',epoch:'new'},[])!;
+  assert.equal(ready.state,'ready');assert.equal(ready.attempts,1);
+});
+
 test('迁移预检连续缺少原会话历史时低频复核，不消费停止额度',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.updatePeer(f.x.id,{owner:'nxbridge'}),endpoint=f.store.endpoint(peer.id)!;
   let now=1000;const migrations=new TransportMigrations(f.store,()=>now),value=migrations.observe(peer,pair.id,endpoint,['old'])!;

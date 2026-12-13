@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { VERSION } from '../version.js';
@@ -30,14 +30,21 @@ test('运行时、协调器及两端发布元数据采用同一个版本',async 
   for(const file of ['package.json','package-lock.json','plugins/claude/.claude-plugin/plugin.json','plugins/codex/.codex-plugin/plugin.json','publish/publish.json','publish/plugins/claude/.claude-plugin/plugin.json','publish/plugins/codex/.codex-plugin/plugin.json'])assert.equal(readJson<any>(path.join(PACKAGE_ROOT,file)).version,VERSION,file);
 });
 
-test('安装器从目标交付清单读取版本，不把自身版本写入新版市场',async t=>{
+test('安装器按目标包读取版本和技能目录，旧包的协作指南仍和原技能放在一起',async t=>{
   const root=temporary(t),payload=path.join(root,'payload'),home=path.join(root,'bridge'),version='9.8.7';
   for(const host of ['claude','codex']){
     const plugin=path.join(payload,'plugins',host),metadata=path.join(plugin,host==='claude'?'.claude-plugin':'.codex-plugin');mkdirSync(metadata,{recursive:true});
     writeFileSync(path.join(metadata,'plugin.json'),JSON.stringify({name:'nxbridge',version}),'utf8');
+    const skill=path.join(plugin,'skills','partner');mkdirSync(skill,{recursive:true});
+    writeFileSync(path.join(skill,'SKILL.md'),'---\nname: partner\n---\n','utf8');
     writeFileSync(path.join(plugin,'.mcp.json'),JSON.stringify({mcpServers:{[host==='claude'?'codex':'claude']:{command:'node',args:['bridge.cjs']}}}),'utf8');
   }
   writeFileSync(path.join(payload,'nxbridge-collaboration.md'),'搭档规则','utf8');
   const marketplace=await preparePlugins(home,{packageRoot:payload});
   assert.equal(readJson<any>(path.join(marketplace,'.claude-plugin','marketplace.json')).plugins[0].version,version);
+  for(const host of ['claude','codex']){
+    const skills=path.join(marketplace,'plugins',host,'skills');
+    assert.equal(readFileSync(path.join(skills,'partner','references','collaboration.md'),'utf8'),'搭档规则');
+    assert.equal(existsSync(path.join(skills,'member')),false);
+  }
 });

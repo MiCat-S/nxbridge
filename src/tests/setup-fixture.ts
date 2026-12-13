@@ -57,11 +57,17 @@ export function fixture(t:Parameters<typeof temporary>[0]){
 
 export const autonomousNext=process.platform==='linux'&&process.getuid?.()===0?['Claude 原生禁止 root/sudo 使用无人审批模式。请以普通 Linux 用户运行 nxbridge；原草稿已保留。']:[];
 
+export function revisedHooks(content:Buffer):Buffer{
+  const document=JSON.parse(content.toString('utf8'));
+  document.hooks.SessionStart[0].hooks[0].statusMessage='隔离更新后的会话登记';
+  return Buffer.from(JSON.stringify(document)+'\n');
+}
+
 export function publishRevision(directory:string,name:string):string{
   const source=path.join(directory,name);cpSync(path.join(PACKAGE_ROOT,'publish'),source,{recursive:true});
-  for(const file of ['nxbridge.mjs','plugins/codex/hooks/hooks.json']){
-    const target=path.join(source,file);writeFileSync(target,readFileSync(target,'utf8')+'\n','utf8');
-  }
+  const entry=path.join(source,'nxbridge.mjs'),hooks=path.join(source,'plugins/codex/hooks/hooks.json');
+  writeFileSync(entry,readFileSync(entry,'utf8')+'\n','utf8');
+  writeFileSync(hooks,revisedHooks(readFileSync(hooks)));
   const filename=path.join(source,'publish.json'),manifest=readJson<any>(filename);
   manifest.files=fileHashes(source,['publish.json']);
   manifest.buildId=manifest.version+'-'+createHash('sha256').update(JSON.stringify({files:manifest.files,dependencies:manifest.dependencies})).digest('hex').slice(0,12);

@@ -27,7 +27,7 @@ import { codexHookRefreshRecords } from '../hosts/codex/codex-hook-refresh.js';
 import { requireIndependentWindows } from './support/windows-job.js';
 import { untilUpgrade } from './support/broker-upgrade-fixture.js';
 
-import { fixture, autonomousNext, publishRevision } from './setup-fixture.js';
+import { fixture, autonomousNext, publishRevision, revisedHooks } from './setup-fixture.js';
 
 test('卸载只撤下同一成员和原生预约已结算的关闭提示',()=>{
   const notes=['房间收尾','两个成员的同样提示','两个成员的同样提示','其他协作者'];
@@ -157,11 +157,43 @@ test('其他发布目标的加载待办不会污染这次未改变的插件',asy
   assert.equal(readJson<any>(filename).pendingReloadGuidance,undefined);
 });
 
+test('兼容模板按目标包安装入口切换两端唯一服务和 Codex 取件钩子，降级时沿用旧名',async t=>{
+  const f=fixture(t);
+  for(const variant of ['current','legacy']){
+    const packageRoot=path.join(f.directory,variant),codex=path.join(packageRoot,'plugins','codex');
+    for(const host of ['codex','claude']){
+      const plugin=path.join(packageRoot,'plugins',host),skills=path.join(plugin,'skills','partner');
+      mkdirSync(skills,{recursive:true});
+      writeFileSync(path.join(skills,'SKILL.md'),`---\nname: partner\n---\n`,'utf8');
+      mkdirSync(path.join(plugin,`.${host}-plugin`));
+      atomicJson(path.join(plugin,`.${host}-plugin`,'plugin.json'),{name:'nxbridge',version:VERSION});
+      atomicJson(path.join(plugin,'.mcp.json'),{mcpServers:{[host==='codex'?'claude':'codex']:{command:'node',args:['bridge.cjs','mcp','--host',host]}}});
+    }
+    writeFileSync(path.join(packageRoot,'nxbridge-collaboration.md'),'协作指南','utf8');
+    mkdirSync(path.join(codex,'hooks'));
+    const hook={type:'mcp_tool',server:'claude',tool:'nxbridge_hook'};
+    atomicJson(path.join(codex,'hooks','hooks.json'),{hooks:{PostToolUse:[{hooks:[hook,{...hook,tool:'other'}]}]}});
+    if(variant==='current')writeFileSync(path.join(packageRoot,'runtime-setup.mjs'),'export {};','utf8');
+    const root=await preparePlugins(path.join(f.home,variant),{packageRoot});
+    const namespace=variant==='current'?'nxbridge':'claude';
+    for(const host of ['codex','claude']){
+      const target=path.join(root,'plugins',host),{mcpServers}=readJson<any>(path.join(target,'.mcp.json'));
+      const name=host==='codex'?namespace:variant==='current'?'bridge':'codex';
+      assert.deepEqual(Object.keys(mcpServers),[name]);
+      assert.deepEqual(mcpServers[name].args,[path.join(target,'bridge.cjs'),'mcp','--host',host]);
+    }
+    const installed=readJson<any>(path.join(root,'plugins','codex','hooks','hooks.json'));
+    assert.deepEqual(installed.hooks.PostToolUse[0].hooks,[{...hook,server:namespace},{...hook,tool:'other'}]);
+  }
+});
+
 test('重复准备保留稳定入口及未变文件，清理废弃文件而不删除插件目录',async t=>{
   const f=fixture(t),root=await preparePlugins(f.home),target=path.join(root,'plugins','codex'),bridge=path.join(target,'bridge.cjs'),old=new Date('2000-01-01T00:00:00Z');
   utimesSync(bridge,old,old);const before=statSync(bridge).mtimeMs;writeFileSync(path.join(target,'obsolete.js'),'已废弃','utf8');
   await preparePlugins(f.home);assert.equal(statSync(bridge).mtimeMs,before);assert.equal(existsSync(path.join(target,'obsolete.js')),false);assert.ok(existsSync(path.join(target,'.mcp.json')));
-  const server=readJson<any>(path.join(target,'.mcp.json')).mcpServers.claude;
+  const {mcpServers}=readJson<any>(path.join(target,'.mcp.json'));
+  assert.deepEqual(Object.keys(mcpServers),['nxbridge']);
+  const server=mcpServers.nxbridge;
   for(const name of ['NXBRIDGE_PROCESS_REGISTRY','NXBRIDGE_TEST_SCOPE']){assert.ok(server.env_vars.includes(name),'原生 MCP 必须转交测试归属变量');assert.equal(server.env?.[name],undefined,'插件只声明变量名，不固化本次测试路径或范围');}
 });
 
@@ -389,7 +421,7 @@ test('协调器交接失败不会把安装留在“没装完”状态：恢复�
 test('安装预检拒绝 Node、命名空间、市场和命令冲突，检查失败不写安装目录',async t=>{
   const f=fixture(t);
   await assert.rejects(setup({home:f.home},{...f.services,nodeVersion:'23.0.0'}),{code:'node_version'});assert.equal(existsSync(f.home),false);
-  writeFileSync(path.join(f.codex,'config.toml'),'[mcp_servers.claude]\ncommand="用户命令"\n','utf8');
+  writeFileSync(path.join(f.codex,'config.toml'),'[mcp_servers.nxbridge]\ncommand="用户命令"\n','utf8');
   await assert.rejects(setup({home:f.home},f.services),{code:'namespace_conflict'});assert.equal(existsSync(f.home),false);
   rmSync(path.join(f.codex,'config.toml'));
   f.registry.codex.market=true;f.marketSource(path.join(f.directory,'foreign'));
@@ -463,7 +495,7 @@ test('安装等待协调器启动超时后保留目标，释放原预约后可�
   const now=performance.now.bind(performance),stateFile=path.join(f.home,'setup-state.json');
   const activeFiles=[previous.entry,path.join(f.codex,'config.toml')],hookFile=path.join(f.cache('codex'),'hooks','hooks.json');
   const activeBytes=activeFiles.map(file=>readFileSync(file));
-  const previousHooks=readFileSync(hookFile),candidateHooks=readFileSync(path.join(from,'plugins/codex/hooks/hooks.json'));
+  const previousHooks=readFileSync(hookFile),candidateHooks=revisedHooks(previousHooks);
   assert.notDeepEqual(candidateHooks,previousHooks);
   const hookRefresh=codexHookRefreshRecords(f.home);
   let advance=0;

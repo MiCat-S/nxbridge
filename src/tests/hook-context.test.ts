@@ -82,6 +82,22 @@ test('原有已核验键不受端点歧义影响，缺失键和 SessionStart 伪
   assert.equal((await broker.dispatch('hook',{...input,context_key:`${process.pid}:test:/transcripts/x.jsonl`}) as any).hookSpecificOutput.permissionDecision,'deny');
 });
 
+test('原生主窗口输入 room 或 pair 都使用当前窗口的成员选择工具，配对码只允许跟在 pair 后面',async t=>{
+  const {broker,store}=fixture(t),configHome=temporary(t);
+  const peer=store.register(registration('codex','current',{endpoint:{mode:'embedded',address:'',epoch:'current',pid:123,procStart:'native',configHome}}));
+  const binding=store.bindings.current(peer.id)!,actor={host:'codex',sessionId:'current',callId:'hook',binding:{key:binding.key,epoch:binding.epoch}};
+  const submit=(prompt:string)=>broker.dispatch('hook',{session_id:'current',hook_event_name:'UserPromptSubmit',context_key:'123:native:current',prompt,actor}) as Promise<any>;
+  for(const prompt of ['nxbridge room','nxbridge pair']){
+    assert.match((await submit(prompt)).hookSpecificOutput.additionalContext,/Call claude\.choose_partner now/);
+  }
+  store.saveEndpoint({...store.endpoint(peer.id)!,mcpNamespace:'nxbridge'});
+  for(const prompt of ['nxbridge room','nxbridge pair']){
+    assert.match((await submit(prompt)).hookSpecificOutput.additionalContext,/Call nxbridge\.choose_partner now/);
+  }
+  const invalid=await submit('nxbridge room 1234');
+  assert.equal(invalid.decision,'block');assert.match(invalid.reason,/nxbridge pair 和四位配对码/);
+});
+
 test('SessionStart 未登记时，后续已核验根 hook 补齐缺失键；跨会话、代次和子代理不补齐',async t=>{
   const {broker,store}=fixture(t),configHome=temporary(t),input=registration('codex','current',{endpoint:{mode:'embedded',address:'',epoch:'current',pid:123,procStart:'native',configHome}}),peer=store.register(input),binding=store.bindings.current(peer.id)!,actor={host:'codex' as const,sessionId:'current',callId:'hook',binding:{key:binding.key,epoch:binding.epoch}};
   const call=(key:string,extra:object={})=>broker.dispatch('hook',{session_id:'current',hook_event_name:'UserPromptSubmit',context_key:key,prompt:'正常任务',actor,...extra});

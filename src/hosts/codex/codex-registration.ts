@@ -5,6 +5,15 @@ import {readJson} from '../../shared/files.js';
 import {settleFileRead} from '../../shared/file-observation.js';
 
 
+export function installedCodexNamespace(home:string):'claude'|'nxbridge'{
+  try{
+    const {mcpServers}=readJson<{mcpServers:Record<string,unknown>}>(path.join(home,'marketplace','plugins','codex','.mcp.json'));
+    if(mcpServers.claude&&!mcpServers.nxbridge)return 'claude';
+  }catch{                                     }
+  return 'nxbridge';
+}
+
+
 export async function inspectCodexRegistration(home:string,deadline=performance.now()+250){
   const result=await settleFileRead(()=>inspectRegistration(home),result=>result.pending,Math.min(deadline,performance.now()+250));
   return result.status;
@@ -35,12 +44,13 @@ function inspectRegistration(home:string){
     const features=config.features as Record<string,unknown>|undefined;
     const names=features?.non_prefixed_mcp_tool_names as boolean|{enabled?:boolean;server_names?:string[]}|undefined;
     const code=features?.code_mode as boolean|{enabled?:boolean;direct_only_tool_namespaces?:string[]}|undefined;
-    const directNames=names===true||typeof names==='object'&&names?.enabled===true&&(names.server_names===undefined||names.server_names.includes('claude'));
-    const directTools=code===false||typeof code==='object'&&code?.enabled===false||typeof code==='object'&&code?.direct_only_tool_namespaces?.includes('claude');
+    const namespace=installedCodexNamespace(home);
+    const directNames=names===true||typeof names==='object'&&names?.enabled===true&&(names.server_names===undefined||names.server_names.includes(namespace));
+    const directTools=code===false||typeof code==='object'&&code?.enabled===false||typeof code==='object'&&code?.direct_only_tool_namespaces?.includes(namespace);
     const applied=new Set(setup.changes?.map(change=>change.keyPath));
 
     if(features?.code_mode_only_strict_3p_tools!==true&&(applied.has('features.non_prefixed_mcp_tool_names')&&!directNames||applied.has('features.code_mode')&&!directTools)){
-      issues.push({code:'codex_namespace_missing',message:'安装时写入 Codex 配置文件的 claude 工具设置已缺失或被改动，新开或重新加载的 Codex 窗口可能找不到搭档工具。请运行 nxbridge setup 恢复，然后重启 Codex；如果是你有意改的，可以忽略这条提示。'});
+      issues.push({code:'codex_namespace_missing',message:'安装时写入 Codex 配置文件的 nxbridge 工具设置已缺失或被改动，新开或重新加载的 Codex 窗口可能找不到成员工具。请运行 nxbridge setup 恢复，然后重启 Codex。如果是你有意改的，可以忽略这条提示。'});
       return result('repair_required',true);
     }
     return result('current');

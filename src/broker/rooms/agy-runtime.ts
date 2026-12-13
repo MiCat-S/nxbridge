@@ -31,6 +31,7 @@ import {ProviderPauses,resetPause} from '../health/provider-pause.js';
 import {agyOutsideBucket,agyUsageReset} from '../../hosts/provider-reset-signals.js';
 import {hostEnabled} from '../../config/host-enabled.js';
 import {agyStatusText} from '../../integration/room-copy.js';
+import {memberToolName} from './member-facts.js';
 import {recommendedProfile} from '../profiles/frozen-profile.js';
 import {AgyUserRequests,type AgyNativeUserPort,type AgyUserOrigin} from './agy-user-requests.js';
 import type {MemberRuleAdoption,MemberRuleDelivery} from './instructions.js';
@@ -689,7 +690,7 @@ export class AgyRoomRuntime {
     for(const {batch} of outcomes)batch.settled=true;
   }
 
-  status(roomId:string):AgyRoomStatus|undefined{
+  status(roomId:string,viewer?:Peer):AgyRoomStatus|undefined{
     const member=this.store.rooms.members(roomId).find(entry=>this.store.getPeer(entry.peerId)?.host==='agy');
     if(!member)return;
     const scope={roomId,memberId:member.peerId,membershipId:member.id};
@@ -706,7 +707,7 @@ export class AgyRoomRuntime {
     const modelSelectionProtected=this.ports.modelSelectionProtected?.(this.store.peer(member.peerId))?true:undefined;
     const recommendedModel=recommendedProfile('agy').model;
     const facts={...current,rearmPending,profileSource,profilePending,modelSelectionProtected,progress,now:Date.now(),member:roomMemberName(this.store.peer(member.peerId)),recommendedModel};
-    const status_text=agyStatusText(facts);
+    const status_text=agyStatusText(facts,memberToolName(this.store,viewer,'partner_profile'));
     return{...current,recommendedModel,profileSource,...(modelSelectionProtected?{modelSelectionProtected}:{}),...(profilePending?{profilePending}:{}),...(rearmPending?{rearmPending}:{}),...(progress?{progress}:{}),...(status_text?{status_text}:{})};
   }
 

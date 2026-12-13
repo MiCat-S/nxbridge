@@ -123,9 +123,13 @@ export function publishSource(home:string,from?:string):{directory:string;repair
   if(source&&existsSync(path.join(source,'publish.json'))&&!sameDirectory(source,PACKAGE_ROOT))return{directory:source,repair:false};
   return{directory:PACKAGE_ROOT,repair:ownsRuntime(home,PACKAGE_ROOT)};
 }
-export function verifyPublish(root:string,contents?:Map<string,Buffer>):RuntimeManifest{
+export function requireRuntimeManifest(root:string):RuntimeManifest{
   const manifest=runtimeManifest(root);
   if(!manifest)throw new BridgeError('publish_missing','没有找到构建好的 publish 目录。请在工程目录里先运行 npm run build:publish，或用 --from 指定一个 publish 目录。');
+  return manifest;
+}
+export function verifyPublish(root:string,contents?:Map<string,Buffer>):RuntimeManifest{
+  const manifest=requireRuntimeManifest(root);
   if(!/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(manifest.version))throw new BridgeError('publish_invalid','发布版本号无效。');
   const files=fileHashes(root,['publish.json','.nxbridge-runtime.json'],contents);
 
@@ -146,9 +150,7 @@ export function verifyPublish(root:string,contents?:Map<string,Buffer>):RuntimeM
   if(Object.keys(files).some(file=>/(?:^|\/)(?:node_modules|tests|native-tests)(?:\/|$)|\.map$|\.d\.ts$/.test(file)))throw new BridgeError('publish_invalid','发布目录包含开发文件或未内联的依赖。');
   return manifest;
 }
-export async function stageRuntime(home:string,source:string):Promise<RuntimeCandidate>{
-  const manifest=runtimeManifest(source);
-  if(!manifest)throw new BridgeError('publish_missing','没有找到构建好的 publish 目录。请在工程目录里先运行 npm run build:publish，或用 --from 指定一个 publish 目录。');
+export async function stageRuntime(home:string,source:string,manifest=requireRuntimeManifest(source)):Promise<RuntimeCandidate>{
   assertRuntimeLedgerCompatibility(home,manifest);
   const {buildId,version}=manifest,root=path.join(home,'runtime'),directory=path.join(root,buildId),entry=path.join(directory,'nxbridge.mjs');
   if(!inside(root,directory)||!sameDirectory(path.dirname(directory),root))throw new BridgeError('publish_invalid','发布构建编号不能包含目录路径。');

@@ -131,13 +131,28 @@ await copy(path.join(root,'plugins'),path.join(output,'plugins'));
 const markdown=source=>readFileSync(path.join(root,source),'utf8').replaceAll('\r\n','\n').replace(/<!--[\s\S]*?-->/g,'').trim()+'\n';
 writeFileSync(path.join(output,'nxbridge-collaboration.md'),markdown('docs/collaboration.md'),'utf8');
 
-for(const host of ['claude','codex'])writeFileSync(path.join(output,'plugins',host,'skills','partner','references','cli-ops.md'),markdown('docs/cli-ops.md'),'utf8');
+for(const host of ['claude','codex']){
+  const plugin=path.join(output,'plugins',host),references=path.join(plugin,'skills','partner','references');
+  for(const name of ['cli-ops','collaboration'])writeFileSync(path.join(references,name+'.md'),markdown('docs/'+name+'.md'),'utf8');
+  const file=path.join(plugin,'.mcp.json'),config=JSON.parse(readFileSync(file,'utf8'));
+  const name=host==='codex'?'nxbridge':'bridge',legacy=host==='codex'?'claude':'codex';
+  if(!config.mcpServers[name]||Object.keys(config.mcpServers).length!==1)throw Error(host+' 应只注册一个成员服务');
+  config.mcpServers={[legacy]:config.mcpServers[name]};
+  writeFileSync(file,JSON.stringify(config,null,2)+'\n','utf8');
+  if(host==='codex'){
+    const file=path.join(plugin,'hooks','hooks.json'),config=JSON.parse(readFileSync(file,'utf8'));
+    for(const group of config.hooks.PostToolUse)for(const hook of group.hooks)if(hook.type==='mcp_tool'&&hook.server===name)hook.server=legacy;
+    writeFileSync(file,JSON.stringify(config,null,2)+'\n','utf8');
+  }
+}
 for(const document of documents)writeFileSync(path.join(output,document.name),document.text,'utf8');
 mkdirSync(path.join(output,'tools'));
 writeFileSync(path.join(output,'tools','collect-macos-evidence.mjs'),"import '../macos-evidence.mjs';\n",'utf8');
 writeFileSync(path.join(output,'tools','macos-validation.md'),readFileSync(path.join(root,'tools','macos-validation.md'),'utf8').replaceAll('\r\n','\n'),'utf8');
 const notices=thirdPartyNotices(metafiles,root);writeFileSync(path.join(output,'THIRD-PARTY-NOTICES.md'),notices.text,'utf8');
 writeFileSync(path.join(output,'broker-custody-v1'),'1\n','utf8');
+
+writeFileSync(path.join(output,'runtime-setup.mjs'),"export {planPluginSetupV1} from './runtime-dispatch.mjs';\n",'utf8');
 writeFileSync(path.join(output,ROOM_SCHEMA_MANIFEST_ENTRY),ROOM_SCHEMA_VERSION+'\n','utf8');
 const review=notices.packages.filter(item=>item.review);
 if(review.length)throw Error('第三方许可证需要人工审阅，未生成发布清单：\n'+review.map(item=>item.name+'@'+item.version+' '+item.license).join('\n'));

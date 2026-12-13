@@ -7,6 +7,8 @@ import { disabledMember } from '../../broker/member-state.js';
 import {BridgeError} from '../../shared/errors.js';
 import {isEmbeddedWake,type Actor,type Host} from '../../types.js';
 import {lineSplitter} from '../../shared/line-splitter.js';
+import {hookMemberCommand} from './hook-output.js';
+import {claudeFallbackRpcName} from '../../hosts/claude/mcp-authority.js';
 import {CLAUDE_MOD_END_REQUEST_MS,hookBudget,hookDeadline,hookStartedAt,remainingTime} from '../../shared/time-budget.js';
 
 export const CLAUDE_SESSION_END_METHOD='hook.session-end.claude';
@@ -54,7 +56,7 @@ export async function claudeSessionEndMod(input:ClaudeEndInput,home:string,confi
 
 export async function hookClient(host:Host,input:any,provided:(ack:()=>Promise<void>)=>void,fallback:()=>Promise<unknown>):Promise<unknown>{
   if(host==='claude'&&input.hook_event_name==='SessionEnd')return claudeSessionEndHook({session_id:input.session_id,reason:input.reason});
-  const home=bridgeHome(),control=input.hook_event_name==='UserPromptSubmit'&&!input.agent_id&&!input.agent_transcript_path&&typeof input.prompt==='string'&&/^\s*nxbridge\s+(?:on|off|status)(?:\s+(?:self|codex|claude|agy))?\s*$/.test(input.prompt);
+  const home=bridgeHome(),control=hookMemberCommand(input);
   try{
     if(!control&&disabledMember(home,{host,sessionId:input.session_id})){input.nxbridge_disabled=true;return host==='codex'&&input.hook_event_name==='UserPromptSubmit'&&isEmbeddedWake(input.prompt)?{continue:false}:{};}
     if(setupDisabled(home))return fallback();
@@ -63,7 +65,9 @@ export async function hookClient(host:Host,input:any,provided:(ack:()=>Promise<v
   const timeout=()=>Math.max(1,deadline-performance.now());
   let reply:any;
   const peerId=process.env.NXBRIDGE_MANAGED_PEER,marker=process.env.NXBRIDGE_OWNED_LAUNCH;
-  try{reply=await request(home,host==='claude'?'hook.client.claude':'hook.client',{hook_pid:process.pid,config_home:host==='claude'?claudeHome():codexHome(),cwd:process.cwd(),started_at:startedAt,elapsed_ms:performance.now(),input,...(host==='claude'?{messaging_socket:process.env.CLAUDE_CODE_MESSAGING_SOCKET||undefined,owned_launch:peerId&&marker?.startsWith('claude:')?{peerId,launchId:marker.slice(7)}:undefined}:{})},timeout());}
+  const wireInput=host==='claude'&&input.hook_event_name==='PreToolUse'&&typeof input.tool_name==='string'?
+    {...input,tool_name:claudeFallbackRpcName(input.tool_name)}:input;
+  try{reply=await request(home,host==='claude'?'hook.client.claude':'hook.client',{hook_pid:process.pid,config_home:host==='claude'?claudeHome():codexHome(),cwd:process.cwd(),started_at:startedAt,elapsed_ms:performance.now(),input:wireInput,...(host==='claude'?{messaging_socket:process.env.CLAUDE_CODE_MESSAGING_SOCKET||undefined,owned_launch:peerId&&marker?.startsWith('claude:')?{peerId,launchId:marker.slice(7)}:undefined}:{})},timeout());}
   catch(error){
     const detail=error as {hookUnsubmitted?:boolean;code?:string};
     if(detail.hookUnsubmitted||['unknown_method','-32601','starting','hook_identity_unavailable'].includes(detail.code??'')||host==='claude'&&['process_identity_unknown','native_identity_unavailable'].includes(detail.code??''))return fallback();

@@ -9,7 +9,7 @@ import {MEMBER_RULES_SOURCES as SOURCES,MOD_RULES_FILE,SKILL_RULES_FILES,FROZEN_
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const OUTPUTS=[MOD_RULES_FILE,...Object.values(SKILL_RULES_FILES)];
 
-test('Claude 生成副本与当前规则源码一致，Codex 静态副本保留 P0 原始字节',async()=>{
+test('Claude 生成副本与当前规则源码一致，Codex 静态副本保留服务名切换时冻结的原始字节',async()=>{
   assert.deepEqual(await synchronizeMemberRules(root,{check:true}),OUTPUTS);
   const {rules}=await loadMemberRules(root);
   for(const [host,relative] of Object.entries(SKILL_RULES_FILES))
@@ -40,8 +40,8 @@ test('--check 发现生成文件或规则源码的任何改动；重新生成后
   for(const relative of OUTPUTS)assert.doesNotMatch(readFileSync(path.join(scratch,relative),'utf8'),/talk often \(short msgs/,relative);
   assert.deepEqual(readFileSync(frozen),originalFrozen);
   writeFileSync(frozen,Buffer.concat([originalFrozen,Buffer.from('\n')]));
-  await assert.rejects(synchronizeMemberRules(scratch),/Codex 静态规则副本必须保留 P0 原始字节/);
-  await assert.rejects(synchronizeMemberRules(scratch,{check:true}),/Codex 静态规则副本必须保留 P0 原始字节/);
+  await assert.rejects(synchronizeMemberRules(scratch),/Codex 静态规则副本必须保留服务名切换时冻结的原始字节/);
+  await assert.rejects(synchronizeMemberRules(scratch,{check:true}),/Codex 静态规则副本必须保留服务名切换时冻结的原始字节/);
   writeFileSync(frozen,originalFrozen);
 
   const textSource=path.join(scratch,SOURCES[2]),skills=Object.values(SKILL_RULES_FILES).map(relative=>readFileSync(path.join(scratch,relative),'utf8'));

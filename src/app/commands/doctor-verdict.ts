@@ -268,6 +268,10 @@ export const VERDICT_TEXT_TABLE={
 
   codexMcpMissing:'Codex did not report nxbridge MCP server.',
 
+  codexMcpLegacy:'Codex still reports the old nxbridge MCP server name (claude).',
+
+  stepRestartCodexMcp:'Restart the Codex windows that use this config home and resume your sessions.',
+
   stepCheckCodexMcp:'Verify nxbridge plugin enabled in Codex, then restart the Codex windows that use this config home.',
 
   brokerDegraded:(stages:string)=>`broker degraded stage(s): ${stages}`,
@@ -893,8 +897,12 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
         addIssue({severity:'error',area:'Codex hooks',code:'codex_hooks_untrusted',zh:`Codex${codexHome?`（${codexHome}）`:''}有 ${untrusted.length} 个 nxbridge hook 未启用或未信任。`,en:VERDICT_TEXT_TABLE.codexHooksUntrusted(untrusted.length,codexHome?` (${codexHome})`:''),step_zh:`在${codexHome?`使用这个配置目录（${codexHome}）的`:''} Codex 窗口里运行 /hooks 并信任 nxbridge。`,step_en:VERDICT_TEXT_TABLE.stepTrustCodexHooks});
       }
     }
-    if(Array.isArray(cap.mcp)&&cap.mcp.length===0&&!cap.errors?.['mcpServerStatus/list']){
-      addIssue({severity:'warning',area:'Codex MCP',code:'codex_mcp_missing',zh:'Codex 未报告 nxbridge MCP 服务。',en:VERDICT_TEXT_TABLE.codexMcpMissing,step_zh:`确认 nxbridge 插件在 Codex 里已启用，然后重启${codexHome?`使用这个配置目录（${codexHome}）的`:'所有'} Codex 窗口。`,step_en:VERDICT_TEXT_TABLE.stepCheckCodexMcp});
+    const mcpServer=cap.namespaces?.mcpServer??'nxbridge';
+    if(Array.isArray(cap.mcp)&&!cap.errors?.['mcpServerStatus/list']&&!cap.mcp.some((server:any)=>server.name===mcpServer)){
+      const windows=codexHome?`使用这个配置目录（${codexHome}）的 Codex 窗口`:'所有 Codex 窗口';
+      if(cap.mcp.some((server:any)=>server.name==='claude')){
+        addIssue({severity:'warning',area:'Codex MCP',code:'codex_mcp_legacy',zh:'Codex 仍报告旧版 nxbridge MCP 服务名 claude。',en:VERDICT_TEXT_TABLE.codexMcpLegacy,step_zh:`重启${windows}，然后恢复原会话。`,step_en:VERDICT_TEXT_TABLE.stepRestartCodexMcp});
+      }else addIssue({severity:'warning',area:'Codex MCP',code:'codex_mcp_missing',zh:'Codex 未报告 nxbridge MCP 服务。',en:VERDICT_TEXT_TABLE.codexMcpMissing,step_zh:`确认 nxbridge 插件在 Codex 里已启用，然后重启${windows}。`,step_en:VERDICT_TEXT_TABLE.stepCheckCodexMcp});
     }
   }
 

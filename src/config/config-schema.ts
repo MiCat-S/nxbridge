@@ -56,7 +56,7 @@ export function configurationField(key:string):ConfigField{
   const value=CONFIG_FIELDS.find(field=>field.key===key);if(!value)throw new BridgeError('config_key_unknown',`未知配置项 ${key}；用 nxbridge config list 查看可用键名。`);return value;
 }
 export function legacyDocument(value:Record<string,unknown>):Record<string,unknown>{
-  for(const prefix of ['retention','partnerProfiles','partnerProfiles.codex','partnerProfiles.claude']){
+  for(const prefix of ['retention','partnerProfiles','partnerProfiles.codex','partnerProfiles.claude','partnerProfiles.agy']){
     const item=configValue(value,prefix);
     if(item!==undefined&&(!item||typeof item!=='object'||Array.isArray(item)))throw new BridgeError('invalid_config',`${prefix} 必须是配置对象；旧 JSON 未修改。`);
   }

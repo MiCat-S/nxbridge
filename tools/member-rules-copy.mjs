@@ -14,7 +14,7 @@ export const MEMBER_RULES_SOURCES=[RULES_SOURCE,FAMILY_SOURCE,TEXT_SOURCE,HOST_S
 export const MOD_RULES_FILE='plugins/claude/hooks/member-rules.generated.js';
 export const SKILL_RULES_FILES={claude:'plugins/claude/skills/partner/references/rules.md'};
 export const FROZEN_CODEX_RULES_FILE='plugins/codex/skills/partner/references/rules.md';
-export const FROZEN_CODEX_RULES_SHA256='5646f1a6d70923ca164b20a0be31041ae593f9bc80c364fcaca7a8e1d7e7216e';
+export const FROZEN_CODEX_RULES_SHA256='6e72663bbb5585ecb4a62026678524c504a5748d9481ec5d4ef6c85ee6e2960d';
 
 
 function transpile(root,relative){
@@ -78,7 +78,7 @@ export async function memberRulesFiles(root=workspace){
 export async function synchronizeMemberRules(root=workspace,{check=false}={}){
   const frozen=path.join(root,FROZEN_CODEX_RULES_FILE);
   if(!existsSync(frozen)||createHash('sha256').update(readFileSync(frozen)).digest('hex')!==FROZEN_CODEX_RULES_SHA256)
-    throw Error('Codex 静态规则副本必须保留 P0 原始字节：'+FROZEN_CODEX_RULES_FILE);
+    throw Error('Codex 静态规则副本必须保留服务名切换时冻结的原始字节：'+FROZEN_CODEX_RULES_FILE);
   const files=await memberRulesFiles(root);
   for(const [relative,text] of Object.entries(files)){
     const filename=path.join(root,relative);

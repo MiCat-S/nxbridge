@@ -5,13 +5,14 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
 import { queueCodexWake, windowsQueueSocketVacant, type CodexQueueOptions, type CodexQueueParams } from '../hosts/codex/queue-wake.js';
+import { codexPickupInjection } from '../hosts/codex/codex-native-rpc.js';
 import { selectHostLaunch } from '../hosts/host-launch.js';
 import { saveUserProfile } from './support/launch-profile.js';
 import { saveManagedRuntime, type ManagedRuntime } from '../hosts/managed-runtimes.js';
 import { managedMarker } from '../install/installation.js';
 import { RpcClient, type RpcMessage } from '../ipc/rpc.js';
 import { BridgeError, DeliveryError } from '../shared/errors.js';
-import { HEALTH_WAKE_NOTICE, OWN_CHILDREN_WAKE_NOTICE, WAKE_NOTICE, type Endpoint, type Peer } from '../types.js';
+import { HEALTH_WAKE_NOTICE, OWN_CHILDREN_WAKE_NOTICE, WAKE_NOTICE, codexTool, isEmbeddedWake, roomWakeNotice, wakeNotice, type Endpoint, type Peer } from '../types.js';
 import { temporary } from './support/temporary.js';
 
 const clientUserMessageId='bridge-reserved-client-id';
@@ -39,6 +40,31 @@ function fixture(t:TestContext,address='ws://127.0.0.1:48195'){
     queueCodexWake(home,DEFAULT_CONFIG,peer,target,{...options,requestRemote,beforeSubmit},io);
   return{home,peer,endpoint,runtime,configHome,image,native,io,request};
 }
+
+test('新旧 Codex 端点分别注入和入队，自动唤醒只识别两版完整提示',async t=>{
+  const f=fixture(t),modern={...f.endpoint,mcpNamespace:'nxbridge' as const};
+  for(const [endpoint,namespace] of [
+    [f.endpoint,'claude'],
+    [{...f.endpoint,mcpNamespace:'claude'},'claude'],
+    [modern,'nxbridge'],
+  ] as const){
+    assert.equal(codexTool(endpoint,'partner_profile'),namespace+'.partner_profile');
+    const call={call_id:'one',name:'receive_messages',namespace};
+    assert.deepEqual(codexPickupInjection(f.peer,endpoint,'one','正文'),{threadId:f.peer.sessionId,items:[
+      {type:'function_call',...call,arguments:'{}'},{type:'function_call_output',...call,output:'正文'},
+    ]});
+    for(const message of [wakeNotice(endpoint),roomWakeNotice(endpoint)]){
+      assert.ok(message.endsWith(' -> '+namespace+'.receive_messages()'));
+      assert.equal(isEmbeddedWake(message),true);
+      assert.equal(isEmbeddedWake(message+' 用户补充'),false);
+      await queueCodexWake(f.home,DEFAULT_CONFIG,f.peer,endpoint,{...options,message,requestRemote:async(params,authorize)=>{
+        await authorize();assert.equal(params.input[0].text,message);return confirmation(params);
+      }},f.io);
+    }
+  }
+  await assert.rejects(queueCodexWake(f.home,DEFAULT_CONFIG,f.peer,modern,{...options,message:WAKE_NOTICE,
+    requestRemote:async()=>assert.fail('不应向新窗口发送旧工具名')},f.io),{code:'queue_route_unverified'});
+});
 
 test('专用 Codex 入队使用已核验的原端点，回执绑定桥接提交编号',async t=>{
   const f=fixture(t),order:string[]=[];

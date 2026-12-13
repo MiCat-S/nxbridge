@@ -106,7 +106,7 @@ test('Windows 同项目目录大小写别名共用信任证据，项目配置变
 test('插件完整安装目录及原生信任记录变更会立即撤销同配置目录的缓存',async t=>{
   const home=temporary(t),otherHome=temporary(t),project=temporary(t),otherProject=temporary(t);
   const versions=path.join(home,'plugins','cache','nxbridge-local','nxbridge');
-  const guide=path.join(versions,'local','skills','partner','references','collaboration.md');
+  const guide=path.join(versions,'local','skills','member','references','collaboration.md');
   mkdirSync(path.dirname(guide),{recursive:true});writeFileSync(guide,'当前指南','utf8');
   const approvals=path.join(home,'.hook-trust'),approvalFile=path.join(approvals,'plugin-baseline');
   mkdirSync(approvals);writeFileSync(approvalFile,'sha256:old','utf8');

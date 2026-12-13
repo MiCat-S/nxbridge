@@ -133,14 +133,24 @@ async function endForeground(){const p=foreground,closed=new Promise(r=>p.once('
 async function failureFacts(){
  if(existsSync(directory+'/effort-command-proof.json'))report.nativeEffortEvidence=JSON.parse(readFileSync(directory+'/effort-command-proof.json','utf8'));
  report.brokerLog=existsSync(bridge+'/run/broker.log')?readFileSync(bridge+'/run/broker.log','utf8').slice(-6000):'';
- const store=new Store(bridge+'/nxbridge.db');
- try{report.diagnostics=store.events(0,100000).filter(event=>/mod\.|question\.|context\.|claude\.|message\./.test(event.type)).slice(-80);report.modDiagnostic=peerId?store.setting('modReceiptDiagnostic:'+peerId):undefined;if(migrationProof&&peerId)report.migrationState=store.setting('transportMigration:'+peerId);if(peerId)report.recovery=store.setting(managedRecoveryKey(peerId));}finally{store.close();}
+ const store=Store.openMaintenance(bridge+'/nxbridge.db');
+ try{report.diagnostics=store.events(0,100000).filter(event=>/mod\.|question\.|context\.|claude\.|message\./.test(event.type)).slice(-80);report.modDiagnostic=peerId?store.setting('modReceiptDiagnostic:'+peerId):undefined;if(migrationProof&&peerId){
+   const endpoint=store.endpoint(peerId);
+   report.migrationState={transport:store.setting('transportMigration:'+peerId),refresh:store.setting('modReloadRestart:'+peerId),
+    recovery:store.setting(managedRecoveryKey(peerId)),permission:endpoint?.nativePermission,decision:endpoint?.nativeDecision,inbound:endpoint?.nativeInbound};
+  }if(peerId)report.recovery=store.setting(managedRecoveryKey(peerId));}finally{store.close();}
  report.nativeErrors=existsSync(nativeErrors)?readFileSync(nativeErrors,'utf8').slice(-4000):'';
  report.nativeInit=existsSync(nativeOutput)?readFileSync(nativeOutput,'utf8').split('\n').flatMap(line=>{try{const value=JSON.parse(line);return value.type==='system'&&value.subtype==='init'?[{plugins:value.plugins,errors:value.errors,mcpServers:value.mcp_servers}]:[];}catch{return[];}}):[];
  report.toolResults=requests.flatMap(request=>(request.messages??[]).flatMap(message=>Array.isArray(message.content)?message.content:[]).filter(value=>value.type==='tool_result'));
  report.nativeDebug=existsSync(nativeDebug)?readFileSync(nativeDebug,'utf8').split('\n').filter(line=>/module|\bmod\b|error|hooks/i.test(line)).slice(-50).join('\n'):'';
 }
 async function exerciseLifecycle(){
+
+ let legacy;
+ if(!profileOnly){
+  const store=new Store(bridge+'/nxbridge.db');
+  try{legacy=store.placeholder('claude',directory);}finally{store.close();}
+ }
  if(process.argv[3]){const {stdout}=await promisify(execFile)(node,[migrationProof?legacyPublish:process.argv[3],'setup','--claude-command',node,'--claude-command-arg',wrapper,...(profileOnly?['--claude-command-arg','--settings','--claude-command-arg',JSON.stringify({env:{NXBRIDGE_PROFILE_SENTINEL:'preserved'}})]:[]),'--claude-home',claudehome,'--codex-home',home+'/.codex'],{env,cwd:directory,timeout:80000,maxBuffer:8*1024*1024});const installed=JSON.parse(stdout);assert.equal(installed.installed,true);report.buildId=installed.runtime.buildId;report.steps.push('共享 ZIP 独立安装并通过实际发布入口启动托管后端');}
  const native=await processIdentity(process.pid),source=await brokerCall('register',{host:'codex',sessionId:actor.sessionId,cwd:directory,name:'验收发送方',kind:'root',permission:'prompting',endpoint:{mode:'embedded',address:'',epoch:'child-lifecycle',pid:native.pid,procStart:native.startedAt}});
  if(profileOnly){
@@ -157,19 +167,18 @@ async function exerciseLifecycle(){
   report.steps.push('经真实 broker create 逐字段采用默认模型与推理强度，并在首份任务前核验');
  }else{
 
-  const {Store}=await import(base+'storage/store.js'),{ensureClaudeChild,claudeChildFile}=await import(base+'hosts/claude/claude-child.js'),store=new Store(bridge+'/nxbridge.db');
-  try{
-   const legacy=store.placeholder('claude',directory);
-   const legacyControlIntent=migrationProof?()=>{
+  const {ensureClaudeChild,claudeChildFile}=await import(base+'hosts/claude/claude-child.js');
+  const legacyControlIntent=migrationProof?()=>{
 
-    const file=claudeChildFile(bridge,legacy.id),intent=JSON.parse(readFileSync(file,'utf8'));
-    assert.equal(intent.phase,'starting');assert.equal(intent.worker,undefined);
-    legacyControl=path.join(home,'.run',path.basename(intent.address));
-    writeFileSync(file,JSON.stringify({...intent,address:legacyControl}));
-   }:undefined;
-   const child=await ensureClaudeChild(bridge,config,legacy,undefined,undefined,legacyControlIntent,migrationProof?{model:'sonnet',effort:'low'}:undefined);
-   store.updatePeer(legacy.id,{sessionId:child.sessionId});store.adopt(legacy.id,child.registration);store.pair(legacy.id,source.id);
-  }finally{store.close();}
+   const file=claudeChildFile(bridge,legacy.id),intent=JSON.parse(readFileSync(file,'utf8'));
+   assert.equal(intent.phase,'starting');assert.equal(intent.worker,undefined);
+   legacyControl=path.join(home,'.run',path.basename(intent.address));
+   writeFileSync(file,JSON.stringify({...intent,address:legacyControl}));
+  }:undefined;
+  const child=await ensureClaudeChild(bridge,config,legacy,undefined,undefined,legacyControlIntent,migrationProof?{modelProfile:{model:'sonnet',effort:'low'}}:undefined);
+  const owned=await brokerCall('register',child.registration);
+  assert.equal(owned.id,legacy.id);assert.equal(owned.owner,'nxbridge');assert.equal(owned.sessionId,child.sessionId);
+  await brokerCall('pair',{claude:owned.id,codex:source.id});
  }
  if(profileOnly){await wait(async()=>(await brokerCall('partner.profile',{actor,action:'get'})).status==='applied');const initial=await brokerCall('partner.profile',{actor,action:'get'});assert.equal(initial.requested.model,'sonnet');assert.equal(initial.effective.effort,'low');report.initialProfile=initial.effective;const changed=await brokerCall('partner.profile',{actor,action:'set',effort:'medium'});assert.equal(changed.status,'applied',JSON.stringify(changed));assert.equal(changed.effective.effort,'medium');assert.equal(requests.length,0);report.steps.push('首份任务前回读启动别名与推理强度，并在无 turn 快照时切换设置，未发模型请求');}
  await send();await ready();let record=claudeChild(bridge,peerId);assert.equal(record.phase,'active');const initialInbox=migrationProof?record.registration.endpoint.address:inboxPath(record);assert.notEqual(record.worker.pid,record.native.pid);assert.equal(record.native.parentPid,record.wrapper.pid);const reference=readdirSync(bridge+'/run').find(n=>n.startsWith('runtime-'+record.worker.pid+'-'));assert.ok(reference);if(report.buildId)assert.equal(JSON.parse(readFileSync(bridge+'/run/'+reference,'utf8')).buildId,report.buildId);report.sessionId=sessionId;report.pairId=(await status()).pair.id;report.steps.push('包装器拒绝 native bg，托管 worker 发布 inbox 并完成真实模型→Mod 回信；工作进程登记运行时引用');
@@ -186,7 +195,7 @@ async function exerciseLifecycle(){
     .filter(project=>project.isDirectory()).map(project=>path.join(projectRoot,project.name,sessionId+'.jsonl')).find(file=>existsSync(file));
   assert.ok(transcript&&existsSync(transcript),'真实历史路径必须可读取');
   const history=readFileSync(transcript,'utf8'),recoveryKey='managedRecovery:'+peerId;
-  const {Store}=await import(base+'storage/store.js'),fact=key=>{const store=new Store(bridge+'/nxbridge.db');try{return store.setting(key);}finally{store.close();}};
+  const fact=key=>{const store=Store.openMaintenance(bridge+'/nxbridge.db');try{return store.setting(key);}finally{store.close();}};
   const crashBefore=fact(recoveryKey)?.attempts??[],migration=()=>fact('transportMigration:'+peerId);
   const oldEndpoint=async()=>(await status()).endpoints.find(e=>e.peerId===peerId&&e.active&&e.pid===old.native.pid);
   phase++;toolMode='CronCreate';await send();await wait(async()=>{assert.deepEqual(errors,[]);return !!scheduledId&&(await oldEndpoint())?.nativeBackground?.crons===1;});

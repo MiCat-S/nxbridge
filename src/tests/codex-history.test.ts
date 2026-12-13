@@ -277,6 +277,9 @@ test('持久回执接受 Claude 工具的原生命名空间并拒绝不符的显
   const dir=temporary(t),id='tool-namespaces',meta={type:'session_meta',payload:{id}},callId='call';
   const cases=[
     ['receive_messages','mcp__claude','mcp__claude__receive_messages',undefined,true],
+    ['receive_messages','nxbridge','mcp__nxbridge__receive_messages',undefined,true],
+    ['mcp__nxbridge__read_messages',undefined,'read_messages','mcp__nxbridge',true],
+    ['mcp__nxbridge__read_messages','other',undefined,undefined,false],
     ['mcp__claude__read_messages',undefined,'read_messages','mcp__claude',true],
     ['receive_messages','claude',undefined,'mcp__claude',true],
     ['receive_messages','other',undefined,undefined,false],

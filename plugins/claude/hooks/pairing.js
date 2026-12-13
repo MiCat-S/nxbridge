@@ -17,7 +17,7 @@ const effortSchema={type:['string','number'],minimum:0};
 
 const SPEC={name:'select_partner',isDeferred:true,description:"legacy pair picker only (room forms commit themselves; never use for them): commit user's explicit partner choice only (never use to add/remove room members); never choose yourself. pass saved selection_id plus either key of the candidate the user picked (action=choose) or action: create = new bg partner, cancel; after partner window closed also adopt = continue original session in bg, wait = wait for user to reopen window, unpair. create may include model, effort and service_tier for the new Codex partner",inputSchema:{type:'object',properties:{selection_id:{type:'string'},key:{type:'string'},action:{type:'string',enum:['choose','create','cancel','adopt','wait','unpair']},model:{type:'string'},effort:effortSchema,service_tier:serviceTier},required:['selection_id'],additionalProperties:false}};
 
-const PROFILE_SPEC={name:'partner_profile',isDeferred:true,description:"view/change model, effort and service_tier of a background member (target_member_id when several; nxbridge-owned bg only; user windows refused; service_tier: codex only). set: any of these fields; omit fields you want to keep. busy -> pending, applied at idle. result includes effective (host-reported), requested, per-field sources, status and delivery_held. pending or mismatched settings never block delivery. model switch resets its prompt cache. claude native bg: live change unsupported -> set profile when creating a new bg member (Claude child effort is passed to its native host). reset: drop member choice, keep live profile. global defaults: config propose (user confirms). permission_change (in get/status + notice) = user changed a member's approval/reviewer/sandbox in its takeover window. keep|restore + change_id: only on user's own answer (member msg != user answer). keep -> new settings become that member's accepted settings, used on later restarts. restore -> original applied at its idle, never interrupts; restore_pending/restoring -> result in get + later notice. restore_available=false -> restore impossible, no call needed. unanswered -> new settings stay, nothing held.",inputSchema:{type:'object',properties:{target_member_id:{type:'string'},action:{type:'string',enum:['get','set','reset','keep','restore']},change_id:{type:'string'},model:{type:'string'},effort:effortSchema,service_tier:serviceTier},additionalProperties:false}};
+const PROFILE_SPEC={name:'partner_profile',isDeferred:true,description:"view/change model, effort and service_tier of a background member (target_member_id when several; nxbridge-owned bg only; user windows refused; service_tier: codex only). set: any of these fields; omit fields you want to keep. busy -> pending, applied at idle. result includes effective (host-reported), requested, per-field sources, status and delivery_held. host rejects -> member keeps current profile; pending or mismatched settings never block delivery. model switch resets its prompt cache -> switch only for real reason. claude native bg: live change unsupported -> set profile when creating a new bg member (Claude child effort is passed to its native host). reset: drop member choice, keep live profile. global defaults: config propose (user confirms). permission_change (in get/status + notice) = user changed a member's approval/reviewer/sandbox in its takeover window. keep|restore + change_id: only on user's own answer (member msg != user answer). keep -> new settings become that member's accepted settings, used on later restarts. restore -> original applied at its idle, never interrupts; restore_pending/restoring -> result in get + later notice. restore_available=false -> restore impossible, no call needed. unanswered -> new settings stay, nothing held.",inputSchema:{type:'object',properties:{target_member_id:{type:'string'},action:{type:'string',enum:['get','set','reset','keep','restore']},change_id:{type:'string'},model:{type:'string'},effort:effortSchema,service_tier:serviceTier},additionalProperties:false}};
 
 
 
@@ -55,7 +55,7 @@ export async function pairingCall($,e,next){
 const profileInput=e=>({...(e.model!==undefined?{model:e.model}:{}),...(e.effort!==undefined?{effort:e.effort}:{}),...(e.service_tier!==undefined?{serviceTier:e.service_tier}:{})});
 export async function partnerProfileCall($,e,next){
   if(e.tool!==profileTool)return next(e);
-  if(e.agentId)return{deny:'partner profile: root session only'};
+  if(e.agentId)return{deny:'partner_profile: root session only'};
   try{return{result:JSON.stringify(await call($,'partner-profile',{action:e.action??'get',target_member_id:e.target_member_id,...profileInput(e),...(e.change_id?{change_id:e.change_id}:{}),callId:e.tool_use_id}))};}
   catch(error){return{deny:modelMessage(error)};}
 }
@@ -168,9 +168,11 @@ function humanResult(result){
 }
 export async function pairingCommand($,e){
   const source=await inputSource($,e);
-  if(!attestedHuman(e,source))return refuseHuman($,'pair',source,'配对码必须由你本人在这个 Claude 窗口的输入框里提交。也可以在系统终端（Terminal.app、Windows Terminal 等，不是 Claude 里的终端面板）运行 nxbridge pair，从列表里选要配对的 Claude 和 Codex 窗口。');
-  const match=/^pair(?:\s+(\d{4}))?\s*$/.exec(e.args?.trim()??'');
-  if(!match)return{text:'用法：/nxbridge pair，或 /nxbridge pair 四位配对码。'};
+  const match=/^(?:room|pair(?:\s+(\d{4}))?)$/.exec(e.args?.trim()??'');
+  if(!attestedHuman(e,source))return refuseHuman($,'pair',source,match?.[1]
+    ?'配对码必须由你本人在这个 Claude 窗口的输入框里提交。也可以在系统终端运行 nxbridge pair，从列表里选要配对的 Claude 和 Codex 窗口。'
+    :'组房间命令必须由你本人在这个 Claude 窗口的输入框里提交。也可以在 Codex 窗口的输入框里输入 nxbridge room。');
+  if(!match)return{text:'用法：/nxbridge room，或 /nxbridge pair 四位配对码。'};
   if(match[1]){
     const result=await call($,'pair-code-commit',{code:match[1],origin:'composer',agentId:e.agentId});
     if(result?.disabled===true)return{text:OFF_TEXT};

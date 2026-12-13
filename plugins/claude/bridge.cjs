@@ -3,6 +3,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const filename = path.join(__dirname, 'runtime.json');
+if (process.argv[2] === 'mcp') process.env.NXBRIDGE_MCP_NAMESPACE = Object.keys(JSON.parse(fs.readFileSync(path.join(__dirname, '.mcp.json'), 'utf8')).mcpServers)[0];
 const bundled = path.resolve(__dirname, '../../nxbridge.mjs');
 const runtime = fs.existsSync(filename) ? JSON.parse(fs.readFileSync(filename, 'utf8')) : { node: process.execPath, entry: fs.existsSync(bundled) ? bundled : path.resolve(__dirname, '../../dist/cli.js') };
 const args = process.argv.slice(2);

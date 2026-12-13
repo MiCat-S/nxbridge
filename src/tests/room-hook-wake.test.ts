@@ -66,6 +66,17 @@ for(const sender of ['claude','agy'] as const)for(const third of [false,true])te
   assert.equal(f.store.question(asked.request_id).to,original.senderId,'重建观察时钟后的首次真实房间任务能够找到交接人');
 });
 
+test('Codex 重启后仍能识别队列里的旧唤醒，当前取件指引只使用新窗口的工具名',async t=>{
+  const f=setup(t);
+  f.store.saveEndpoint({...f.endpoint,mcpNamespace:'nxbridge'});
+  f.send('queued-before-restart');
+  const result=await f.prompt(ROOM_WAKE_NOTICE);
+  assert.notEqual(result.continue,false);
+  assert.match(result.hookSpecificOutput!.additionalContext,/room msgs\/notices pending -> nxbridge\.receive_messages\(\)/);
+  const projection=await f.broker.dispatch('messages.pending-hint',f.actor) as {unread_pending:{hint:string}};
+  assert.match(projection.unread_pending.hint,/call nxbridge\.receive_messages/);
+});
+
 test('前台成员在正常工具回调中获知房间进展，不依赖旧配对待收计数或空闲唤醒授权',async t=>{
   const f=setup(t);f.send('mid-turn-progress','progress');
   assert.equal(f.store.pendingCount(f.x.id),0);

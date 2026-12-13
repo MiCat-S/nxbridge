@@ -217,10 +217,11 @@ test('没有状态取件时按原生上下文节流规则指引，超预算不�
   const f=setup(t),copy=composer(),rules=new RoomInstructions(f.store,copy,()=> 'gpt',f.broker.home);
   const hint=(budget=2500)=>rules.codexPullHint(f.x,'PostToolUse',budget);
   assert.equal(hint(1),undefined);
-  assert.match(hint()!,/call claude.status/);
+  assert.match(hint()!,/call claude\.status/);
   assert.equal(hint(),undefined);
+  f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,mcpNamespace:'nxbridge'});
   t.mock.timers.tick(10001);
-  assert.match(hint()!,/call claude.status/);
+  assert.match(hint()!,/call nxbridge\.status/);
   assert.equal(hint(),undefined);
   copy.MEMBER_RULES_REVISION='mr:fixture-2';
   assert.match(hint()!,/fixture-2-gpt\.md/);

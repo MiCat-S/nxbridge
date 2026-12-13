@@ -8,7 +8,7 @@ import type { TurnHealth } from '../health/turn-health.js';
 import { SILENCE_MS } from '../health/turn-health.js';
 import { providerBlocked, modelRequestText } from '../../hosts/codex/codex-model-request.js';
 import type { SyncReminder } from '../delivery/communication-tips.js';
-import {pairMemberIds,partnerOf,type Endpoint,type Pair,type Peer} from '../../types.js';
+import {codexNamespace,pairMemberIds,partnerOf,type Endpoint,type Pair,type Peer} from '../../types.js';
 import { MOD_REVISION } from '../../mod-revision.js';
 import { resourceEvidence, type ResourceHealth } from '../health/resource-health.js';
 import { HEALTH_UNVERIFIED_MS } from '../health/notice-policy.js';
@@ -120,7 +120,7 @@ export function pairIssues(value:PairObservation):PairIssue[]{
       const exhausted=continuation.attempts>=3&&!continuation.uncertain;
       add('continuation_failed','正文已进入原生持久历史，但模型续跑失败：'+(continuation.error??'续跑已达到三次尝试上限')+(exhausted?'；自动续跑已停止':continuation.uncertain?'；最近一次续跑结果未知':'；仍会自动重试')+'；请在原窗口继续，勿重发正文',JSON.stringify([continuation.scope??null,continuation.anchor]),exhausted&&!value.questionPending);
     }
-    if(integration.pickup?.exhausted)add('pickup_exhausted',`已尝试 ${integration.pickup.attempts} 次唤醒，但 Codex 尚未取件；消息正文仍在持久收件箱，自动唤醒已停止。请在原 Codex 窗口继续并调用 claude.receive_messages，或查看 nxbridge status/doctor；不要重发正文${integration.pickup.error?'；最近唤醒错误：'+integration.pickup.error:''}`,JSON.stringify([integration.pickup.scope??null,integration.pickup.anchor??null]),!value.questionPending);
+    if(integration.pickup?.exhausted)add('pickup_exhausted',`已尝试 ${integration.pickup.attempts} 次唤醒，但 Codex 尚未取件；消息正文仍在持久收件箱，自动唤醒已停止。请在原 Codex 窗口继续并调用 ${codexNamespace(endpoint)}.receive_messages，或查看 nxbridge status/doctor；不要重发正文${integration.pickup.error?'；最近唤醒错误：'+integration.pickup.error:''}`,JSON.stringify([integration.pickup.scope??null,integration.pickup.anchor??null]),!value.questionPending);
     if(integration.wakeQueueError)add('wake_queue_unverified',`原生唤醒队列无法核验（${integration.wakeQueueError}）；保留消息，通过 hooks 取件，兼容唤醒最多每十分钟尝试一次; ${diagnosisAdvice(value.home)}`);
     if(integration.hookError&&!hookTimedOut(integration.hookError)){
       if(integration.hookTrustIssue)add(integration.hookTrustIssue,hookTrustMessage(peer,integration.hookTrustIssue));
@@ -196,7 +196,7 @@ function automationStoppedText(peer:Peer,endpoint:Endpoint|undefined,kind:string
     : `your msg is in partner ${peer.name}'s (${peer.host}) durable history, but starting its model failed ${continuation?.attempts??3} times${continuation?.error?' ('+continuation.error.replace(/\s+/g,' ').slice(0,300)+')':''}; it will not process it by itself; do not resend the body`;
   const action=peer.owner==='nxbridge'&&!endpoint?.daemon
     ? 'It is an nxbridge-owned background partner: decide whether one short resume msg is worth a fresh attempt, else tell the user.'
-    : `It is a user-owned window: AI cannot restart it; tell the user the exact step: continue in the original ${peer.host} window "${peer.name}" (session ${peer.sessionId??'unknown'})${kind==='pickup_exhausted'?' and call claude.receive_messages there':''}; no restart, no resend.`;
+    : `It is a user-owned window: AI cannot restart it; tell the user the exact step: continue in the original ${peer.host} window "${peer.name}" (session ${peer.sessionId??'unknown'})${kind==='pickup_exhausted'?' and call '+codexNamespace(endpoint)+'.receive_messages there':''}; no restart, no resend.`;
   return `nxbridge runtime monitor (not partner reply or user msg): ${facts}. ${action} Meanwhile continue work that does not depend on it.`;
 }
 

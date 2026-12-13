@@ -124,7 +124,7 @@ process.stdin.once('end',()=>void server.close());
       const call=preformationRequest!==undefined?(requests.length===preformationRequest?['status','before-formation-status'] as const:undefined):
         modelCalls[requests.length-1]??(explicitTarget&&requests.length===modelCalls.length+1?['ask','ask-explicit'] as const:undefined);
       const item=call?(()=>{
-        const [name,callId]=call,tool=tools.find((tool:any)=>tool.name===name||tool.name===`mcp__claude__${name}`);
+        const [name,callId]=call,tool=tools.find((tool:any)=>tool.name===name||tool.name===`mcp__nxbridge__${name}`);
         assert.ok(tool,`模型目录缺少 MCP 工具 ${name}：`+JSON.stringify(tools.map((candidate:any)=>[candidate.type,candidate.namespace,candidate.name])));
         return{type:'function_call',id:'fc-'+id,call_id:callId,name:tool.name,
           ...(tool.namespace?{namespace:tool.namespace}:{}),arguments:JSON.stringify(name==='ask'?{questions,...(callId==='ask-explicit'?{to:explicitTarget}:{})}:{})};
@@ -169,8 +169,8 @@ process.stdin.once('end',()=>void server.close());
   writeFileSync(configFile,stringify({model:modelName,model_provider:'post_tool_local',tool_output_token_limit:toolOutputTokens,
     approval_policy:'never',sandbox_mode:'read-only',web_search:'disabled',check_for_update_on_startup:false,
     projects:{[root]:{trust_level:'trusted'}},features:{hooks:true,apps:false,remote_plugin:false,
-      code_mode:{enabled:false,direct_only_tool_namespaces:['claude']}},
-    mcp_servers:{claude:{command:process.execPath,args:[fixture],env:{HOME:root,USERPROFILE:root,CODEX_HOME:codexHome}}},
+      code_mode:{enabled:false,direct_only_tool_namespaces:['nxbridge']}},
+    mcp_servers:{nxbridge:{command:process.execPath,args:[fixture],env:{HOME:root,USERPROFILE:root,CODEX_HOME:codexHome}}},
     model_providers:{post_tool_local:{name:'隔离验收',base_url:'http://127.0.0.1:'+(model.address() as AddressInfo).port+'/v1',
       wire_api:'responses',requires_openai_auth:false,request_max_retries:0,stream_max_retries:0}},
   }),'utf8');
@@ -206,7 +206,7 @@ process.stdin.once('end',()=>void server.close());
     }catch(error){return{readError:(error as Error).name};}
   };
   const mcp=await rpc.request('mcpServerStatus/list',{threadId:thread.id,limit:100});
-  const tools=mcp.data.find((server:any)=>server.name==='claude')?.tools;
+  const tools=mcp.data.find((server:any)=>server.name==='nxbridge')?.tools;
   assert.ok(tools?.status&&tools?.ask&&tools?.receive_messages,JSON.stringify({version,errors,mcp:mcp.data}));
   const nativeProcess=await nativeDescendant(child.pid!,'codex',0,undefined,record);
   peer=store.register(registration('codex',thread.id,{cwd:root,endpoint:{mode:'app-server',address,epoch:'native-post-tool',
@@ -395,7 +395,7 @@ process.stdin.once('end',()=>void server.close());
       pid:nativeProcess.pid,procStart:nativeProcess.startedAt,configHome:codexHome,processKind:'app-server',nativeSession:{transcriptPath:unpairedThread.path}}}));
     assert.equal(store.cooperationFor(unpaired.id),undefined);
     const unpairedMcp=await rpc.request('mcpServerStatus/list',{threadId:unpairedThread.id,limit:100});
-    assert.ok(unpairedMcp.data.find((server:any)=>server.name==='claude')?.tools?.status);
+    assert.ok(unpairedMcp.data.find((server:any)=>server.name==='nxbridge')?.tools?.status);
     const statusSnapshot=broker.status.bind(broker);
     let fillStatusBudget=true;
     t.mock.method(broker,'status',(actor?:Parameters<Broker['status']>[0],options?:Parameters<Broker['status']>[1])=>{

@@ -72,13 +72,16 @@ test('生成的命令入口支持中文路径并转发参数、标准输入和�
 
 test('相同 Node 的安装入口及两端插件不创建额外父进程，新调用读取当前运行时',async t=>{
   const directory=temporary(t),home=path.join(directory,'home'),entry=path.join(directory,'entry.mjs'),next=path.join(directory,'next.mjs');
-  const stub=(revision:string)=>`console.log(JSON.stringify({pid:process.pid,parent:process.ppid,revision:${JSON.stringify(revision)},args:process.argv.slice(2)}));`;
+  const stub=(revision:string)=>`console.log(JSON.stringify({pid:process.pid,parent:process.ppid,namespace:process.env.NXBRIDGE_MCP_NAMESPACE,revision:${JSON.stringify(revision)},args:process.argv.slice(2)}));`;
   writeFileSync(entry,stub('first'),'utf8');writeFileSync(next,stub('next'),'utf8');const plan=planShim(home,{entry,pathValue:''});installShim(plan);
   const launch=async(file:string,command='mcp')=>new Promise<any>((resolve,reject)=>{const child=spawn(process.execPath,[file,command,'--host','codex'],{stdio:['ignore','pipe','pipe'],windowsHide:true});let output='',error='';child.stdout!.on('data',chunk=>output+=chunk);child.stderr!.on('data',chunk=>error+=chunk);child.once('error',reject);child.once('close',code=>{try{assert.equal(code,0,error);const result=JSON.parse(output);assert.equal(result.pid,child.pid);assert.equal(result.parent,process.pid);resolve(result);}catch(error){reject(error);}});});
   const launcher=path.join(home,'bin','nxbridge.cjs');assert.equal((await launch(launcher)).revision,'first');
   for(const host of ['codex','claude'])for(const installed of [false,true]){
-    const plugin=path.join(directory,host+installed);mkdirSync(plugin);cpSync(path.join(PACKAGE_ROOT,'plugins',host,'bridge.cjs'),path.join(plugin,'bridge.cjs'));
-    writeFileSync(path.join(plugin,'runtime.json'),JSON.stringify({node:process.execPath,entry,home,...(installed?{launcher}:{})}),'utf8');assert.equal((await launch(path.join(plugin,'bridge.cjs'))).revision,'first');
+    const plugin=path.join(directory,host+installed);mkdirSync(plugin);
+    for(const file of ['bridge.cjs','.mcp.json'])cpSync(path.join(PACKAGE_ROOT,'plugins',host,file),path.join(plugin,file));
+    writeFileSync(path.join(plugin,'runtime.json'),JSON.stringify({node:process.execPath,entry,home,...(installed?{launcher}:{})}),'utf8');
+    const first=await launch(path.join(plugin,'bridge.cjs'));
+    assert.equal(first.revision,'first');assert.equal(first.namespace,host==='codex'?'nxbridge':'bridge');
   }
   const pointer=path.join(home,'bin','runtime.json'),runtime=JSON.parse(readFileSync(pointer,'utf8'));writeFileSync(pointer,JSON.stringify({...runtime,entry:next}),'utf8');assert.equal((await launch(launcher)).revision,'next');
   for(const command of ['mcp','mod','hook']){

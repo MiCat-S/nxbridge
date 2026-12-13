@@ -62,7 +62,7 @@ export const errors:Record<string,string>={
   broker_start_backoff:'previous broker start failed; automatic starts backing off; AI may run nxbridge repair to inspect',
   broker_upgrade_pending:'broker upgrade not finished; no new writer started; tell user to rerun nxbridge update from an ordinary terminal outside Claude/Codex',
   invalid_arguments:'invalid args',token_missing:'auth token env missing',partner_starting:'partner not ready',embedded_active:'embedded session active; release before remote resume',
-  inbox_unavailable:'claude inbox unavailable',unknown_tool:'unknown partner tool',invalid_inbox:'invalid claude inbox',stale_session:'stale session process',
+  inbox_unavailable:'claude inbox unavailable',unknown_tool:'unknown nxbridge tool',invalid_inbox:'invalid claude inbox',stale_session:'stale session process',
   claude_identity_missing:'claude process identity unavailable',offline:'partner offline',stale_endpoint:'stale endpoint; re-register',peer_key_mismatch:'peer key/process mismatch',
   inbox_preflight:'inbox preflight failed',inbox_timeout:'inbox timeout',inbox_write:'inbox write failed',
   inbox_error:'inbox connect failed',inbox_closed:'inbox closed; check auth/policy before retry',ambiguous_implicit:'multiple background sessions; human must select',

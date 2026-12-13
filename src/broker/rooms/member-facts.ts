@@ -1,5 +1,5 @@
 import type {Store} from '../../storage/store.js';
-import type {Endpoint,ModelProfile,Peer} from '../../types.js';
+import {codexTool,type Endpoint,type ModelProfile,type Peer,type PartnerToolName} from '../../types.js';
 import type {RoomMemberFacts} from '../../shared/room-model.js';
 import {BridgeError} from '../../shared/errors.js';
 import {classifyModelFamily} from '../../shared/model-family.js';
@@ -18,6 +18,11 @@ export function currentMemberEndpoint(store:Store,peer:Peer):Endpoint|undefined{
   if(binding?(binding.transitioning||binding.sessionId!==peer.sessionId||binding.epoch!==endpoint.bindingEpoch||
     binding.pid!==endpoint.pid||binding.procStart!==endpoint.procStart):endpoint.bindingEpoch!==undefined)return;
   return endpoint;
+}
+
+
+export function memberToolName(store:Store,viewer:Peer|undefined,name:PartnerToolName):string{
+  return viewer?.host==='codex'?codexTool(currentMemberEndpoint(store,viewer),name):name;
 }
 
 export function observedMemberFacts(store:Store,peer:Peer,agyProfile?:(peer:Peer,endpoint:Endpoint)=>ModelProfile|undefined):RoomMemberFacts{
