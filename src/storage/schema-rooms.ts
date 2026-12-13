@@ -2,7 +2,7 @@ import {embeddedSource} from "../shared/embedded-source.js";
 import type {DatabaseSync} from 'node:sqlite';
 import {BridgeError} from '../shared/errors.js';
 import {clearLegacyOwnership,initializeSchema} from './schema.js';
-import {rollbackSqlite} from './sql-statements.js';
+import {observedRows,rollbackSqlite,statement} from './sql-statements.js';
 import {writeSetting} from './settings.js';
 import {ROOM_SCHEMA_VERSION} from '../shared/room-schema-version.js';
 
@@ -21,6 +21,28 @@ const endpointActiveIndex=`CREATE INDEX IF NOT EXISTS endpoint_active ON endpoin
 export const pairRoomMessageColumns=`m.accepted_order AS rowid,m.id,m.room_id AS pair_id,m.sender_id AS sender,
   d.peer_id AS recipient,m.in_reply_to,m.original_reply_to,m.reply_source,d.reply_required AS reply_expected,
   m.via,m.call_id,d.state,m.created_at,d.updated_at,d.evidence,d.error,d.attempts,d.delivery_epoch,m.snapshot_required`;
+export const pairRoomDispatchSource=` FROM message_recipients d CROSS JOIN room_messages m ON m.id=d.message_id
+  CROSS JOIN rooms r ON r.id=d.room_id AND r.kind='pair'`;
+const pairMembers=` CROSS JOIN room_members c ON c.room_id=r.id AND c.left_at IS NULL
+  JOIN peers pc ON pc.id=c.peer_id AND pc.host='claude'
+  CROSS JOIN room_members x ON x.room_id=r.id AND x.left_at IS NULL
+  JOIN peers px ON px.id=x.peer_id AND px.host='codex'`;
+const pairFields='SELECT r.id,c.peer_id AS claude,x.peer_id AS codex,r.paused,r.archived,r.created_at';
+const activePairs=pairFields+` FROM rooms r ${pairMembers} WHERE r.archived=0 AND r.kind='pair'`;
+
+export function activePairRows(db:DatabaseSync,rooms:boolean){
+  return observedRows(db,'pairs',()=>statement(db,rooms?activePairs+' ORDER BY r.created_at,r.rowid':
+    'SELECT * FROM pairs WHERE archived=0 ORDER BY created_at,rowid').all());
+}
+
+export function activePairRow(db:DatabaseSync,peerId:string,rooms:boolean){
+
+  return observedRows(db,'pairFor:'+peerId,()=>rooms?
+    statement(db,pairFields+` FROM room_members self CROSS JOIN rooms r ON r.id=self.room_id ${pairMembers}
+      WHERE self.peer_id=? AND self.left_at IS NULL AND r.archived=0 AND r.kind='pair'
+        AND (c.id=self.id OR x.id=self.id)`).get(peerId):
+    statement(db,'SELECT * FROM pairs WHERE archived=0 AND (claude=? OR codex=?)').get(peerId,peerId));
+}
 
 export function repairRoomSchema(db:DatabaseSync):void{
   clearLegacyOwnership(db);
@@ -30,6 +52,15 @@ export function repairRoomSchema(db:DatabaseSync):void{
   db.exec(roomReceiptPendingIndex);
   db.exec(roomReplyDutyIndex);
   db.exec(endpointActiveIndex);
+  db.exec(                          embeddedSource("sql", `
+    CREATE INDEX IF NOT EXISTS active_rooms ON rooms(archived,kind,created_at);
+    CREATE INDEX IF NOT EXISTS room_sender_order ON room_messages(room_id,sender_membership_id,accepted_order DESC);
+    CREATE INDEX IF NOT EXISTS room_message_reply ON room_messages(room_id,in_reply_to);
+    CREATE INDEX IF NOT EXISTS room_delivery_issue ON message_recipients(membership_id,message_id)
+      WHERE state IN ('accepted','sending','runtimeQueued','held','unknown','refused','expired');
+    CREATE INDEX IF NOT EXISTS questions_room ON questions(pair_id);
+    CREATE INDEX IF NOT EXISTS lineage_peer_session ON session_lineage(peer_id,session_id);
+  `));
 }
 
 export function ledgerVersion(db:DatabaseSync):number{
@@ -41,6 +72,8 @@ export function ledgerVersion(db:DatabaseSync):number{
 
 export function initializeRoomSchema(db:DatabaseSync):void{
   if(ledgerVersion(db)===ROOM_SCHEMA_VERSION)return;
+
+  if(db.prepare('PRAGMA page_count').get()?.page_count===0)db.exec('PRAGMA auto_vacuum=INCREMENTAL');
   initializeSchema(db);
   db.exec(                          embeddedSource("sql", `PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE`));
   try{

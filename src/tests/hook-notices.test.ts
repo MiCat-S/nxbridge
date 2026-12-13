@@ -101,11 +101,11 @@ test('Codex 记录还没结束的后台终端任务挡住重启：只说记录�
   assert.match(formatStatus({paired:true,self:{id:'me',name:'Claude',host:'claude',state:'ready'},partner:{id:'bg',name:'后台搭档',host:'codex',state:'ready'},pending:0,questions:[],integrationIssues:[{...refresh('blocked'),work_blocker:{thread_id:'t1'}}]}),/没法确认这个后台 Codex 能安全重启/);
 });
 
-test('被进程挡住时写出进程号和程序名，一直不退出才需要手动命令；独立后台没启动时先 bootstrap',()=>{
+test('被进程挡住时只写进程号，一直不退出才需要手动命令；独立后台没启动时先 bootstrap',()=>{
   const base={paired:true,self:{id:'me',name:'Claude',host:'claude',state:'ready'},partner:{id:'bg',name:'后台搭档',host:'codex',state:'ready'},pending:0,questions:[]};
   const blocked=formatStatus({...base,integrationIssues:[{...refresh('blocked'),blocker:{pid:4242,image:'C:\\Program Files\\nodejs\\node.exe'}}]});
-  assert.match(blocked,/要等进程 4242（node\.exe）退出才能自动重启，退出后 nxbridge 会自己重试.*nxbridge restart codex --member bg/);
-  assert.match(hookRefreshMessage('blocked','cmd',false,{pid:9,image:'/usr/bin/git'}),/waits for PID 9 \(git\) to exit.*run cmd outside codex when idle \(that process may be stopped too\)/);
+  assert.match(blocked,/要等进程 4242 退出才能自动重启，退出后 nxbridge 会自己重试.*nxbridge restart codex --member bg/);
+  assert.match(hookRefreshMessage('blocked','cmd',false,{pid:9,image:'codex-code-mode-host (deleted)'}),/waits for PID 9 to exit.*run cmd outside codex when idle \(that process may be stopped too\)/);
   assert.match(blocked,/可以停掉的进程.*（这个进程可能会被一并结束）/);
 
   assert.match(hookRefreshMessage('blocked','cmd',true),/没法确认这个后台 Codex 能安全重启.*投递不受影响.*运行 cmd/);assert.doesNotMatch(hookRefreshMessage('blocked','cmd',true),/等.*进程.*退出/);

@@ -5,6 +5,7 @@ import {BridgeError} from '../../shared/errors.js';
 import type { Store, MessageFacts } from '../../storage/store.js';
 import {noticeScope} from '../health/contracts.js';
 import {type DeliveryHealth} from '../health/delivery.js';
+import {refreshHealth} from '../health/refresh.js';
 import type { TurnHealth } from '../health/turn-health.js';
 import { SILENCE_MS } from '../health/turn-health.js';
 import { providerBlocked } from '../../hosts/codex/codex-model-request.js';
@@ -16,7 +17,7 @@ import { resourceEvidence, type ResourceHealth } from '../health/resource-health
 import { HEALTH_UNVERIFIED_MS } from '../health/notice-policy.js';
 import { inboundAdmission, inboundWarning } from '../../hosts/claude/claude-inbound.js';
 import { hookTrustMessage, type HookTrustIssue } from '../../hosts/codex/codex-hook-trust.js';
-import { mcpCleanupMessage } from '../../hosts/codex/codex-hook-text.js';
+import { mcpCleanupMessage,wakeRefreshMessage } from '../../hosts/codex/codex-hook-text.js';
 import { readMcpCleanup } from '../health/mcp-cleanup.js';
 import { diagnosisAdvice, partnerRestartAdvice } from '../../app/commands/agent-command.js';
 import { daemonDelivery } from '../delivery/delivery-guidance.js';
@@ -27,6 +28,7 @@ import {currentMemberEndpoint} from '../rooms/member-facts.js';
 import type {CodexDeliveryHold} from '../delivery/codex-delivery-gate.js';
 import {codexRuntimeEndpoint,codexRuntimeRoute,type CodexRuntimeRoute} from '../../hosts/codex/codex-lineage.js';
 import type {ProviderPauseRuntime} from '../health/provider-pause-runtime.js';
+import {terminalIssue} from '../health/notice-policy.js';
 
 export interface IntegrationEvidence {
   nativeHookDurations?:{event:string;durationMs:number}[];
@@ -56,12 +58,19 @@ export function idleHintText(issue:PairIssue):string{
 
 
 const HOOK_BLOCKED_SETTLE_MS=3*60_000;
-export function hookPairIssues(issues:readonly {code:string;message:string;state?:string;since?:number;request_id?:string;quarantined?:boolean;tier?:PairIssue['tier'];scope?:string;owner?:string}[],deferOutdatedServiceNotice?:()=>boolean,idleGeneration?:()=>string|undefined):PairIssue[]{
+export function hookPairIssues(issues:readonly {code:string;message:string;state?:string;since?:number;request_id?:string;quarantined?:boolean;tier?:PairIssue['tier'];scope?:string;owner?:string;error_code?:string}[],deferOutdatedServiceNotice?:()=>boolean,idleGeneration?:()=>string|undefined,wake?:()=>{turnId?:string;at:number}|undefined):PairIssue[]{
   return issues.flatMap<PairIssue>(issue=>{
 
     if(issue.scope==='config'&&issue.owner==='user')return[];
     if(issue.code!=='hooks_refresh_pending')return{kind:issue.code,message:issue.message,...(issue.tier!==undefined?{tier:issue.tier}:{})};
     const state=issue.state??'waiting_idle';
+    if(state==='blocked'&&issue.error_code==='wake_turn_unverified'){
+      const pending=wake?.();
+      if(pending?.turnId)return{kind:issue.code,factKey:'wake:'+pending.turnId,tier:3,settleMs:300000,
+        firstSeenAt:Math.max(pending.at,issue.since??0),
+        message:wakeRefreshMessage(false)};
+      return[];
+    }
     const generation=state==='waiting_idle'&&idleGeneration?.();
     if(generation)return [{kind:issue.code,message:issue.message,factKey:state,tier:1},
       {kind:'hooks_idle_hint',message:'Waiting for a safe point to refresh hooks.',tier:3,settleMs:300000,firstSeenAt:issue.since,factKey:generation}];
@@ -250,6 +259,8 @@ export function issueTier(issue:PairIssue,peer:Peer,now:number,health:TurnHealth
   }
 }
 export class PairAnomalies {
+
+  private modPulses=new Map<string,{scope:string;base:number;seenAt:number;currentAt?:number;version?:string;revision?:string}>();
   constructor(private store:Store,private notices:DeliveryHealth,private version:string,private resources?:ResourceHealth,private home?:string,private deliveryHold?:(peer:Peer)=>CodexDeliveryHold|undefined,private hookIssues?:(peer:Peer)=>PairIssue[],private providerPauses?:ProviderPauseRuntime){}
   private providerFacts(peer:Peer,health?:TurnHealth){
     const pause=this.providerPauses?.effective(peer),covered=health?.state==='failed'&&
@@ -293,6 +304,11 @@ export class PairAnomalies {
   }
   private normalizeEvidence(peer:Peer,value:IntegrationEvidence|undefined,scope:string):IntegrationEvidence{
     if(value?.scope!==scope)return{scope,since:Date.now(),turnsWithoutHook:0};
+    const pulse=this.modPulses.get(peer.id);
+    if(pulse?.scope===scope&&pulse.base===value.modSeenAt&&pulse.revision===value.modRevision&&pulse.version===value.modVersion){
+      value.modSeenAt=pulse.seenAt;
+      if(pulse.currentAt!==undefined)value.currentModAt=pulse.currentAt;
+    }
     if(!value.hookRuntime||this.store.endpoints(peer.id).some(endpoint=>endpoint.active&&codexRuntimeEndpoint(endpoint,value.hookRuntime!,'route')))return value;
 
     const current={...value};delete current.hookError;delete current.hookTrustIssue;delete current.hookTimeouts;delete current.hookRuntime;return current;
@@ -323,7 +339,11 @@ export class PairAnomalies {
     return{peerId:peer.id,source:'codex hook/completed',events};
   }
   integration(peer:Peer,input:{nativeHook?:{event:string;durationMs:number};turn?:true;turnFailed?:true;turnId?:string;hook?:true;hookSeen?:true;sessionStart?:true;nativeInput?:true;hookError?:string;hookRuntime?:CodexRuntimeRoute|null;hookTrustIssue?:HookTrustIssue|null;modVersion?:string;modRevision?:string;mod?:true;mcp?:true;wakeQueueError?:string|null;pickup?:IntegrationEvidence['pickup']|null;subagentHold?:IntegrationEvidence['subagentHold']|null}):void{
-    const value=this.currentEvidence(peer);
+    const key='integration:'+peer.id,stored=this.store.setting<IntegrationEvidence>(key),base=stored?.modSeenAt;
+    const value=this.normalizeEvidence(peer,stored,this.scope(peer));
+    const heartbeat=input.mod&&base!==undefined&&value.modSeenAt!==undefined&&
+      Object.keys(input).every(field=>field==='mod'||field==='modVersion'||field==='modRevision');
+    const priorStale=value.modStale,priorSource=value.modObservation?.source;
     if(input.sessionStart){value.nativeSessionAt=Date.now();delete value.firstNativeInteractionAt;}
     if((input.nativeInput||input.turn)&&value.firstNativeInteractionAt===undefined)value.firstNativeInteractionAt=Date.now();
     if(input.pickup!==undefined){if(input.pickup)value.pickup=input.pickup;else delete value.pickup;}
@@ -373,17 +393,27 @@ export class PairAnomalies {
       value.modSeenAt=now;
     }
     if(input.mcp)value.mcpInteractionAt=Date.now();
-    this.store.setSetting('integration:'+peer.id,value);
+    if(heartbeat&&base!==undefined&&now>=base&&now-base<30000&&priorStale===value.modStale&&
+      priorSource===value.modObservation?.source&&value.modVersion===prior?.value.version&&value.modRevision===prior?.value.revision){
+      const pulse={scope:value.scope,base,seenAt:now,currentAt:value.currentModAt,version:value.modVersion,revision:value.modRevision};
+      this.store.afterCommit('mod_heartbeat',()=>{
+        this.modPulses.set(peer.id,pulse);
+        if(this.modPulses.size>256)this.modPulses.delete(this.modPulses.keys().next().value!);
+      });
+    }else{
+      this.store.setSetting(key,value);
+      if(this.modPulses.has(peer.id))this.store.afterCommit('mod_heartbeat',()=>this.modPulses.delete(peer.id));
+    }
     const mod=/^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(input.modVersion??'');
     if(peer.host==='claude'&&mod&&(Number(mod[1])>0||Number(mod[2])>1||Number(mod[2])===1&&Number(mod[3])>=1))this.store.adoptReplyContract(peer.id,'mod');
   }
   observe(pair:Pair,peer:Peer,observed?:TurnHealth,syncReminder?:SyncReminder,site?:string,queuedBehindTurn?:()=>boolean):void{
     const {pause,health}=this.providerFacts(peer,observed);
-    this.store.transaction(()=>{
+    refreshHealth(this.store,apply=>{
       const eligible=!pair.paused&&!['paused','needsHuman','offline','starting'].includes(peer.state);
       const binding=this.store.bindings.current(peer.id),peerScope=JSON.stringify([peer.sessionId,binding?.epoch]),scope=JSON.stringify([pair.id,peerScope]);
       const key='pairIssues:'+peer.id,previous=this.store.setting<Incidents>(key),recipient=partnerOf(pair,peer.id),partner=this.store.peer(recipient),partnerBinding=this.store.bindings.current(recipient),endpoint=this.storedEndpoint(peer),now=Date.now();
-      const integration=this.currentEvidence(peer,this.scope(peer,endpoint)),direct=this.store.setting<{scope?:string;continuation?:{anchor:string;attempts:number;uncertain?:boolean;error?:string}}>('codexDirect:'+peer.id),lastMessage=this.store.lastMessageFacts(pair.id,peer.id),messages=eligible?this.store.deliveryIssueFacts(pair.id,peer.id):[];
+      const integration=this.currentEvidence(peer,this.scope(peer,endpoint)),direct=this.store.setting<{scope?:string;continuation?:{anchor:string;attempts:number;uncertain?:boolean;error?:string}}>('codexDirect:'+peer.id),lastMessage=syncReminder?this.store.lastMessageFacts(pair.id,peer.id):undefined,messages=eligible?this.store.deliveryIssueFacts(pair.id,peer.id):[];
       const deliveryHold=this.deliveryHold?.(peer);
       const value:Incidents={scope,issues:pairIssues({queuedBehindTurn,deliveryHold,nativeHistory:this.store.setting('codexHistoryCompatibility:'+peer.id),continuation:direct?.continuation?{...direct.continuation,scope:direct.scope}:undefined,pair,peer,endpoint,partnerPermission:partner.permission,home:this.home,now,messages:pause||deliveryHold?.code==='provider_paused'?messages.filter(message=>message.state!=='accepted'):messages,transitioning:binding?.transitioning??false,questionPending:this.store.questions(true).some(q=>q.from===peer.id||q.to===peer.id),health,integration,version:this.version,modRevision:MOD_REVISION,replyContractActive:!!this.store.setting('replyContract:'+peer.id),syncReminder,unanswered:syncReminder?this.store.seenSinceLastSendFacts(pair.id,peer.id,binding?.activatedAt??pair.createdAt):undefined,lastMessage:syncReminder?lastMessage:undefined}),notices:[]};
       const receipt=this.store.setting<{sessionId?:string;reportedAt?:number;diagnostic:{consecutive:number;last_error:{at:number}}}>('modReceiptDiagnostic:'+peer.id);
@@ -409,9 +439,9 @@ export class PairAnomalies {
       const expected=eligible&&value.issues.some(issue=>issue.kind==='busy_unanswered'&&!issue.tier)&&
         this.store.expectedReplyFacts(pair.id,peer.id,binding?.activatedAt??pair.createdAt).length>0;
 
-      const needsDependency=eligible&&value.issues.some(dependencyTimed);
+      const needsDependency=eligible&&value.issues.some(issue=>dependencyTimed(issue)||issue.terminal&&terminalIssue(issue.kind));
       const dependencySince=needsDependency?this.store.deliveryDependencySince(pair.id,peer.id):undefined;
-      const contact=dependencySince!==undefined?Math.max(lastMessage?.createdAt??0,this.store.setting<number>('functionalDelivery:'+peer.id)??0):0;
+      const contact=dependencySince!==undefined?Math.max((syncReminder?lastMessage:this.store.lastMessageFacts(pair.id,peer.id))?.createdAt??0,this.store.setting<number>('functionalDelivery:'+peer.id)??0):0;
       const tier=(issue:PairIssue)=>issueTier(issue,peer,now,health,{dependencySince,contact,expected,daemon:!!endpoint?.daemon});
       const receiptFailed=receipt?.sessionId===peer.sessionId&&receipt.diagnostic.consecutive>0&&(receipt.reportedAt??receipt.diagnostic.last_error.at)>=(integration.modSeenAt??0);
 
@@ -425,7 +455,12 @@ export class PairAnomalies {
       const noticeTier=(issue:PairIssue,target:string):3|4=>issue.kind==='mod_stale'&&target===peer.id?(staleNotice?.tier??3):tier(issue)===4?4:3;
 
 
-      for(const notice of previous?.notices??[])if(previous?.scope!==scope||!value.issues.some(issue=>issue.kind===notice.kind&&targets(issue).includes(notice.recipient)&&(!FACT_KINDS.has(issue.kind)||issue.factKey===notice.factKey))){this.notices.cancel(pair.id,notice.recipient,notice.id);this.store.event('health.pair.cancel',{pairId:pair.id,peerId:peer.id,recipient:notice.recipient,noticeId:notice.id,kind:notice.kind,scopeChanged:previous?.scope!==scope,inIssues:value.issues.some(issue=>issue.kind===notice.kind),site:site??null});}else value.notices.push(notice);
+      for(const notice of previous?.notices??[])if(previous?.scope!==scope||!value.issues.some(issue=>issue.kind===notice.kind&&targets(issue).includes(notice.recipient)&&(!FACT_KINDS.has(issue.kind)||issue.factKey===notice.factKey))){
+        apply(()=>{
+          this.notices.cancel(pair.id,notice.recipient,notice.id);
+          this.store.event('health.pair.cancel',{pairId:pair.id,peerId:peer.id,recipient:notice.recipient,noticeId:notice.id,kind:notice.kind,scopeChanged:previous?.scope!==scope,inIssues:value.issues.some(issue=>issue.kind===notice.kind),site:site??null});
+        });
+      }else value.notices.push(notice);
       const managed=this.store.setting<{pairId:string;state:string}>('managedRecovery:'+peer.id);
 
       if(!pair.paused)for(const issue of value.issues.filter(issue=>(issue.kind==='subagent_completion_held'||issue.kind==='hooks_refresh_pending'&&issue.terminal||peer.launchFailure||!['paused','needsHuman','offline'].includes(peer.state)||peer.state==='offline'&&issue.kind==='turn_failed')&&(issue.kind!=='launch_failed'||managed?.pairId!==pair.id||managed.state==='closed')))for(const target of targets(issue)){
@@ -448,11 +483,14 @@ export class PairAnomalies {
         if(issue.kind==='hooks_idle_hint')message='nxbridge runtime monitor: '+idleHintText(issue);
         else if(issue.kind==='turn_failed')message=turnFailedText(peer,health,issue);
         else if(tierFor===4&&(issue.kind==='continuation_failed'||issue.kind==='pickup_exhausted'))message=automationStoppedText(peer,endpoint,issue.kind,integration.pickup,direct?.continuation);
-        if(existing)this.notices.updatePending(pair.id,target,id,message,scope,issue.factKey,{tier:tierFor});
-        else this.notices.enqueue(pair.id,target,{id,source:'pair_anomaly',state:'pending',scope,message,tier:tierFor,kind:'pair_anomaly:'+peer.id+':'+issue.kind,issueKey:peer.id+':'+issue.kind,factKey:issue.factKey,asOf:issue.asOf});
-        if(!existing)this.store.event('health.pair.alert',{pairId:pair.id,peerId:peer.id,recipient:target,noticeId:id,...issue});
+        const terminal=terminalIssue(issue.kind)?{waitingOnFailure:!!issue.terminal&&dependencySince!==undefined}:{};
+        if(existing)this.notices.updatePending(pair.id,target,id,message,scope,issue.factKey,{tier:tierFor,...terminal},apply);
+        else apply(()=>{
+          this.notices.enqueue(pair.id,target,{id,source:'pair_anomaly',state:'pending',scope,message,tier:tierFor,...terminal,kind:'pair_anomaly:'+peer.id+':'+issue.kind,issueKey:peer.id+':'+issue.kind,factKey:issue.factKey,asOf:issue.asOf});
+          this.store.event('health.pair.alert',{pairId:pair.id,peerId:peer.id,recipient:target,noticeId:id,...issue});
+        });
       }
-      if(JSON.stringify(previous)!==JSON.stringify(value))this.store.setSetting(key,value);
+      if(JSON.stringify(previous)!==JSON.stringify(value))apply(()=>this.store.setSetting(key,value));
     });
   }
   issues(peerId:string):PairIssue[]{return this.store.setting<Incidents>('pairIssues:'+peerId)?.issues.filter(issue=>issue.kind!=='hooks_idle_hint')??[];}

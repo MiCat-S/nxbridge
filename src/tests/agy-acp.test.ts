@@ -3556,6 +3556,10 @@ test('review 3f396212 回归：部分 CAS 失败副本在同次 settle 转 unkno
   assert.equal(dbScanCalls,1);
   assert.equal(transcriptSourceCalls,1);
   assert.equal(f.store.rooms.deliveryFor(delayed.id,agy.peerId)?.state,'unknown');
+  const sessions=new Map([[agyPeer.id,agyPeer.sessionId]]);
+  f.store.rooms.setPaused(p.pair.id,true);
+  roomRuntime.prune(sessions);
+  f.store.rooms.setPaused(p.pair.id,false);
 
 
   assert.equal(await roomRuntime.reconcile(agyPeer),true);
@@ -3572,6 +3576,16 @@ test('review 3f396212 回归：部分 CAS 失败副本在同次 settle 转 unkno
   assert.equal(await roomRuntime.reconcile(agyPeer),true);
   assert.equal(f.store.rooms.deliveryFor(delayed.id,agy.peerId)?.state,'contextObserved','文件增长后巡检立即放行并收敛迟到副本');
   assert.equal(dbScanCalls,2);
+
+  const cursors=(roomRuntime as unknown as {agyCursors:Map<string,unknown>}).agyCursors;
+  const reading=roomRuntime.reconcile(agyPeer);
+  f.store.rooms.leave(p.pair.id,agyPeer.id);
+  roomRuntime.prune(sessions);
+  assert.equal(cursors.size,1);
+  assert.equal(await reading,false);
+  roomRuntime.prune(sessions);
+  assert.equal(cursors.size,0);
+  assert.equal(f.store.rooms.delivery({messageId:m2.id,membershipId:agy.id})?.state,'unknown');
 });
 
 test('W2b 必选信封回归：post-cutoff 贴近上限首条保留完整正文与 prompt_batch + roomBatch，传输 unknown 后按精确批次正向收敛',async t=>{
@@ -3664,4 +3678,17 @@ test('W2b 必选信封回归：post-cutoff 贴近上限首条保留完整正文�
   assert.equal(settled?.state,'contextObserved','post-cutoff 贴近上限副本必须在 transcript 落盘后正向收敛');
   assert.equal(settled?.evidence,'原生宿主确认房间原文进入同一会话。','必须通过精确批次 observed 回执收敛');
   assert.ok(!settled?.evidence?.startsWith('AGY legacy USER_INPUT'),'post-cutoff 副本绝不走 legacy USER_INPUT 路径');
+  const caches=services as unknown as {agyOpen:Map<string,unknown>;agyPendingFacts:Map<string,string>;agyDeliveredFacts:Map<string,string>};
+  const prune=()=>services.prune(new Map([[agy.id,agy.sessionId]]),f.store.endpoints());
+  const {agyCursors}=services.runtime as unknown as {agyCursors:Map<string,{cursor:{offset:number;retainBatchIds?:ReadonlySet<string>}}>};
+  const position=agyCursors.get(agy.id)!.cursor.offset;
+  assert.ok(position>0);
+  await until(()=>services.agy.routeUsage(route)==='live');
+  prune();
+  assert.equal(agyCursors.get(agy.id)?.cursor.offset,position);
+  assert.equal(agyCursors.get(agy.id)?.cursor.retainBatchIds,undefined);
+  assert.equal(caches.agyOpen.size,1);assert.equal(caches.agyDeliveredFacts.size,1);
+  services.agy.events.stateChanged!(route,'offline');
+  prune();
+  assert.equal(caches.agyOpen.size,0);assert.equal(caches.agyPendingFacts.size,0);assert.equal(caches.agyDeliveredFacts.size,0);
 });

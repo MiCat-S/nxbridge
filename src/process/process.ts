@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import {BridgeError} from '../shared/errors.js';
-import { readWindowsHookIdentity, readWindowsProcessArguments, readWindowsProcessGenerations, readWindowsJobMembers, readWindowsAncestors } from './windows/windows-hook-identity.js';
+import { readWindowsHookIdentity, readWindowsProcessArguments, readWindowsProcessGenerations, readWindowsJobMembers, readWindowsAncestors, windowsIdentitySession } from './windows/windows-hook-identity.js';
 import { remainingTime } from '../shared/time-budget.js';
 import { normalizePsStart,parsePsProcess,PS_IDENTITY_FIELDS,psEnvironment,readLinuxProcess,readPosixAncestry,selectLinuxProcesses } from './posix/posix-process.js';
 import {readDarwinArguments} from './posix/darwin-native.js';
@@ -213,6 +213,7 @@ export function compareGeneration(saved:unknown,format:GenerationFormat|undefine
 }
 interface ProbeRequest {records:ProbeIdentity[];resolve:(states:ProbeState[])=>void;reject:(error:unknown)=>void}
 const probeBatches=new Map<number,ProbeRequest[]>();
+const sessionBatches=new WeakMap<object,typeof probeBatches>();
 const probeDiagnostics:{batches:number;requests:number;nativeQueries:number;nativeDurationMs:number;last?:{at:number;durationMs:number;pidCount:number;outcome:'ok'|'timeout'|'failed';code?:string}}={batches:0,requests:0,nativeQueries:0,nativeDurationMs:0};
 export const processProbeStatus=()=>({...probeDiagnostics,...(probeDiagnostics.last?{last:{...probeDiagnostics.last}}:{})});
 
@@ -220,11 +221,18 @@ export function probeProcesses(records:ProbeIdentity[],timeout=1500,deadline?:nu
   if(!records.length)return Promise.resolve([]);probeDiagnostics.requests++;
 
   if(deadline!==undefined)return probeProcessesNow(records,timeout,deadline);
+
+  const session=process.platform==='win32'?windowsIdentitySession():undefined;
+  let batches=probeBatches;
+  if(session){
+    batches=sessionBatches.get(session)??new Map();
+    sessionBatches.set(session,batches);
+  }
   return new Promise((resolve,reject)=>{
-    const pending=probeBatches.get(timeout);if(pending){pending.push({records,resolve,reject});return;}
-    const batch:ProbeRequest[]=[{records,resolve,reject}];probeBatches.set(timeout,batch);
+    const pending=batches.get(timeout);if(pending){pending.push({records,resolve,reject});return;}
+    const batch:ProbeRequest[]=[{records,resolve,reject}];batches.set(timeout,batch);
     setImmediate(()=>{
-      probeBatches.delete(timeout);probeDiagnostics.batches++;
+      batches.delete(timeout);probeDiagnostics.batches++;
       void probeProcessesNow(batch.flatMap(r=>r.records),timeout).then(states=>{let offset=0;for(const request of batch){request.resolve(states.slice(offset,offset+request.records.length));offset+=request.records.length;}},error=>{for(const request of batch)request.reject(error);});
     });
   });

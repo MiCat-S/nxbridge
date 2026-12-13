@@ -336,9 +336,17 @@ export function transferOwnedPeerToUser(home:string,peerId:string):void{
     const updated={...record,releasedToUser:true};atomicJson(filename(updated),updated);
   }
 }
-export async function releaseRecordedProcesses(home:string,filter:(record:OwnedProcessRecord)=>boolean):Promise<string[]>{
+export async function releaseRecordedProcesses(home:string,filter:(record:OwnedProcessRecord)=>boolean,
+  onPending?:(record:OwnedProcessRecord,elapsedMs:number)=>void):Promise<string[]>{
   const {records,notes}=ownedProcesses(home);
-  for(const record of records.filter(filter).sort((a,b)=>Number(a.role==='broker')-Number(b.role==='broker')||b.createdAt-a.createdAt))try{await releaseOwnedProcess(record);}catch(error){notes.push(`自有进程 ${record.identity.pid} 回收未完成：${describeError(error)}`);}
+  for(const record of records.filter(filter).sort((a,b)=>Number(a.role==='broker')-Number(b.role==='broker')||b.createdAt-a.createdAt)){
+    const start=performance.now();
+    try{await releaseOwnedProcess(record);}catch(error){
+      if(onPending&&!record.windowsJob&&!record.windowsHolder&&!record.posixGroup&&error instanceof BridgeError&&error.code==='process_stop_pending')
+        onPending(record,Math.round(performance.now()-start));
+      else notes.push(`自有进程 ${record.identity.pid}（${record.role}）回收未完成：${describeError(error)}`);
+    }
+  }
   return notes;
 }
 export async function registerCurrentProcess(home:string,role:OwnedProcessRole,extra:Partial<Pick<OwnedProcessRecord,'peerId'|'sessionId'|'parent'|'configHome'|'posixGroup'>>={}):Promise<OwnedProcessRecord>{const record=await recordOwnedProcess(home,{role,identity:await processIdentity(process.pid),proof:{kind:'spawn'},...extra});if(record.posixGroup)configurePosixCompletion(record.completionFile!);return record;}

@@ -451,7 +451,7 @@ test('等待轮次证据与普通读取独立合并，补页遇循环或预算�
   const {rpc,requests}=mockRpc(({method,params})=>{
     if(method==='thread/read')return {thread:{id:params.threadId}};
     if(params.threadId==='loop')return {data:[{id:params.cursor??'latest',status:'completed'}],nextCursor:'same'};
-    if(params.threadId==='long')return {data:[{id:params.cursor??'latest',status:'completed'}],nextCursor:String(Number(params.cursor??0)+1)};
+    if(params.threadId==='long'||params.threadId==='restart')return {data:[{id:params.cursor??'latest',status:'completed'}],nextCursor:String(Number(params.cursor??0)+1)};
     if(params.cursor==='older')return {data:[{id:'waiting',status:'failed'}]};
     return {data:[{id:'newer',status:'completed'}],nextCursor:'older'};
   });
@@ -459,6 +459,8 @@ test('等待轮次证据与普通读取独立合并，补页遇循环或预算�
   const [recent,older]=await Promise.all([readCodexThread(rpc,'thread'),readCodexThread(rpc,'thread',{turnIds:['waiting']})]);
   assert.deepEqual(recent.turns?.map(turn=>turn.id),['newer']);
   assert.deepEqual(older.turns?.map(turn=>turn.id),['waiting','newer']);
+  const exact=await readCodexThread(rpc,'restart',{turnIds:['6'],requireSummary:true});
+  assert.equal(exact.turns?.length,4);assert.equal(exact.turns?.at(-1)?.id,'latest');
   for(const [threadId,pages] of [['loop',2],['long',4]] as const){
     const observed=await readCodexThread(rpc,threadId,{turnIds:['missing']});
     assert.equal(observed.turns?.some(turn=>turn.id==='missing'),false);

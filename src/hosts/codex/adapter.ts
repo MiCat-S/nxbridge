@@ -99,7 +99,7 @@ export type VerifyCodexRestartDeliveries=(thread:CodexThread,children?:readonly 
 export interface CodexRestartOptions {
   identityMigration?:boolean;verificationRecovery?:boolean;lostSocketRecovery?:boolean;requesterSession?:string;
   profileReadGuard?:()=>void;claimStop?:()=>void;
-  deliveryChildren?:readonly string[];verifyDelivery?:VerifyCodexRestartDeliveries;
+  wakeTurnId?:string;deliveryChildren?:readonly string[];verifyDelivery?:VerifyCodexRestartDeliveries;
   refreshHooks?:boolean;
   beforeStop?:()=>void|Promise<void>;beforeLaunch?:()=>void|Promise<void>;beforeCommit?:()=>Promise<void>;onStopSubmitted?:()=>void;
 }
@@ -1549,7 +1549,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
     if(file)try{const info=statSync(file,{bigint:true,throwIfNoEntry:false});if(info)history=`${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;}catch{history='unavailable';}
     return[this.hookWorkRevisions.get(endpoint.address),history];
   }
-  async hookRestartReadiness(peer:Peer,endpoint:Endpoint){
+  async hookRestartReadiness(peer:Peer,endpoint:Endpoint,wakeTurnId?:string){
     const runtime=runtimeFor(this.home,{endpoint:endpoint.address})?.value;
     if(!runtime)throw new BridgeError('runtime_missing','找不到这个后台 Codex 可以核对的运行记录。');
     const scope=this.verificationSubject(peer),native=endpoint.native??endpoint;
@@ -1569,7 +1569,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       return{ready:true,progress:[absent?'notLoaded':'loadedUnleased',this.hookRestartProgress(peer,endpoint)]};
     }
     return codexHookRestartReadiness(rpc,peer.sessionId!,{
-      home:this.home,runtime,guard,
+      home:this.home,runtime,guard,wakeTurnId,
       childControl:(rpc,method,id,beforeSend,timeout)=>this.readChildWork(rpc,runtime,peer,endpoint,method,id,beforeSend,timeout),
     });
   }
@@ -1606,7 +1606,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       const connectOld=peer.owner==='nxbridge'&&original?.kind==='owned'&&!options.identityMigration&&!options.verificationRecovery&&!options.lostSocketRecovery
         ?()=>this.attach(peer,endpoint,{prepare:()=>guard('prepare'),deadline:performance.now()+30000,onResumeSubmitted:()=>{maintenanceResumeSubmitted=true;},
           subscribeLoaded:{purpose:'maintenance',authorize:async()=>()=>guard('prepare')}}):undefined;
-      return restartCodexRuntime({peer,endpoint,home:this.home,connect:address=>this.connect(address),connectOld,...(interrupted?.sessionVerification?{profile:interrupted.sessionVerification.profile}:{}),profileReadGuard:options.profileReadGuard,claimStop:options.claimStop,deliveryChildren:options.deliveryChildren,verifyDelivery:options.verifyDelivery,beforeCommit:options.beforeCommit,onStopSubmitted:options.onStopSubmitted,onStopped:()=>this.emit('runtimeStopped',endpoint),verifyResume:async profile=>{
+      return restartCodexRuntime({peer,endpoint,home:this.home,connect:address=>this.connect(address),connectOld,...(interrupted?.sessionVerification?{profile:interrupted.sessionVerification.profile}:{}),profileReadGuard:options.profileReadGuard,claimStop:options.claimStop,wakeTurnId:options.wakeTurnId,deliveryChildren:options.deliveryChildren,verifyDelivery:options.verifyDelivery,beforeCommit:options.beforeCommit,onStopSubmitted:options.onStopSubmitted,onStopped:()=>this.emit('runtimeStopped',endpoint),verifyResume:async profile=>{
         prepared??=await this.prepareRuntimeLaunch(peer.cwd,peer.id,peer.sessionId!,original?.configHome??endpoint.configHome,options.requesterSession,original);
         await verifyCodexResumePrerequisites({home:this.home,configHome:prepared.launch.configHome,launch:prepared.launch,profile});
       },...(options.identityMigration?{
@@ -1619,7 +1619,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       }:{}),
         ...(options.lostSocketRecovery?{borrowLostSocket:(runtime,native)=>this.borrowLostConnection(peer,endpoint,runtime,native)}:{}),
         ...(peer.owner==='nxbridge'&&original?.peerId===peer.id&&(original.kind==='owned'||original.kind==='legacy'&&options.identityMigration)?{childControl:(rpc:RpcClient,method:CodexChildWorkMethod,id:string,beforeSend:()=>void,timeout?:number)=>this.readChildWork(rpc,original,peer,endpoint,method,id,beforeSend,timeout)}:{}),
-        beforeStop:options.refreshHooks?async()=>{
+        refreshHooks:options.refreshHooks,beforeStop:options.refreshHooks?async()=>{
 
           const control=await timeCodexRestart('launch_hooks_connect',()=>configClient(this.config,this.home,prepared!.launch));
           try{

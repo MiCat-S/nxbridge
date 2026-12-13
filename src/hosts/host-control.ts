@@ -7,7 +7,8 @@ export { hostControlFailure } from '../shared/host-control-error.js';
 const pending=new Map<string,Promise<void>>();
 
 
-export async function acquireHostControl(command:string,deadline?:number):Promise<()=>void>{
+export async function acquireHostControl(command:string,deadline?:number,signal?:AbortSignal):Promise<()=>void>{
+  signal?.throwIfAborted();
   let key=path.resolve(command);try{key=realpathSync.native(key);}catch{                  }
   if(process.platform==='win32')key=key.toLowerCase();
   const previous=pending.get(key)??Promise.resolve();
@@ -15,19 +16,25 @@ export async function acquireHostControl(command:string,deadline?:number):Promis
   let unlock!:()=>void;
   const gate=new Promise<void>(resolve=>unlock=resolve),tail=previous.then(()=>gate);
   pending.set(key,tail);
-  if(timeout===undefined)await previous;
+  if(timeout===undefined&&!signal)await previous;
   else{
     let timer:NodeJS.Timeout|undefined;
+    let cancel:(()=>void)|undefined;
     try{
       await Promise.race([previous,new Promise<never>((_,reject)=>{
-        timer=setTimeout(()=>reject(new BridgeError('timeout','等待原生控制队列超时。')),timeout);
+        if(timeout!==undefined)timer=setTimeout(()=>reject(new BridgeError('timeout','等待原生控制队列超时。')),timeout);
+        if(signal){
+          cancel=()=>reject(signal.reason);
+          signal.addEventListener('abort',cancel,{once:true});
+        }
       })]);
+      signal?.throwIfAborted();
       remainingTime(deadline,Infinity);
     }catch(error){
 
       unlock();void tail.then(()=>{if(pending.get(key)===tail)pending.delete(key);});
       throw error;
-    }finally{clearTimeout(timer);}
+    }finally{clearTimeout(timer);if(cancel)signal!.removeEventListener('abort',cancel);}
   }
   let released=false;
   return()=>{if(released)return;released=true;unlock();if(pending.get(key)===tail)pending.delete(key);};

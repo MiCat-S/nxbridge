@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { CodexHookTrust, hookTrustFromList, hookTrustMessage, readCodexHookTrust } from '../hosts/codex/codex-hook-trust.js';
+import { CodexHookTrust, hookTrustFromList, hookTrustMessage, hookTrustReader, readCodexHookTrust } from '../hosts/codex/codex-hook-trust.js';
+import {acquireHostControl} from '../hosts/host-control.js';
 import { configHookTrustMessage } from '../hosts/codex/codex-hook-text.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { codexInitializeResult } from './support/registration.js';
@@ -31,6 +32,63 @@ test('新控制进程只读取目标配置与 hooks 清单，不写入信任或�
   assert.ok(methods.every(row=>path.resolve(row.configHome)===path.resolve(configHome)));
   assert.ok(methods.every(row=>sameDirectory(row.cwd,home)));
   assert.deepEqual(methods.at(-1).params,{cwds:[home]});assert.equal(readFileSync(file,'utf8'),before);
+});
+
+test('八个同环境项目共用一次清单，乱序结果按项目匹配，漏项和重复项独立保留未知',async t=>{
+  const home=temporary(t),configHome=temporary(t),script=path.join(home,'list.mjs'),calls=path.join(home,'calls');
+  const projects=Array.from({length:8},(_,i)=>path.join(home,'project-'+i));
+  for(const project of projects)mkdirSync(project);
+  writeFileSync(script,`import{createInterface}from'node:readline';import{appendFileSync}from'node:fs';
+    createInterface({input:process.stdin}).on('line',line=>{
+      const m=JSON.parse(line);
+      if(!m.id)return;
+      let result=${JSON.stringify(codexInitializeResult)};
+      if(m.method==='hooks/list'){
+        appendFileSync(${JSON.stringify(calls)},JSON.stringify(m.params.cwds));
+        const data=m.params.cwds.slice(0,-1).map((cwd,i)=>({cwd,hooks:[{pluginId:'nxbridge@nxbridge-local',trustStatus:i%2?'modified':'trusted'}]}));
+        if(process.platform==='win32')data[0].cwd=data[0].cwd.toUpperCase().replaceAll('\\\\','/');
+        result={data:[...data.reverse(),data[0]]};
+      }
+      console.log(JSON.stringify({id:m.id,result}));
+    });`,'utf8');
+  const controller=new AbortController(),read=hookTrustReader({...DEFAULT_CONFIG,codexBinary:script},home,()=>controller.signal);
+  assert.deepEqual(await Promise.all(projects.map(cwd=>read(configHome,cwd))),['trusted','required','trusted','required','trusted','required','unknown','unknown']);
+  assert.deepEqual(JSON.parse(readFileSync(calls,'utf8')),projects);
+});
+
+test('取消排队中的信任检查不越过原控制租约，退出后后续请求可继续',async()=>{
+  const command=process.execPath,release=await acquireHostControl(command),controller=new AbortController();
+  const pending=acquireHostControl(command,performance.now()+15000,controller.signal);
+  let entered=false;
+  const next=acquireHostControl(command).then(unlock=>{entered=true;unlock();});
+  try{
+    controller.abort();await assert.rejects(pending,{name:'AbortError'});
+    assert.equal(entered,false);
+  }finally{release();await next;}
+  assert.ok(entered);
+});
+
+test('十小时项目轮换后只保留近期的闲置信任检查，活动窗口、在途检查和近期访问仍有效',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const home=temporary(t),project=(index:number)=>path.join(home,'cwd-'+index);
+  for(let i=0;i<135;i++)mkdirSync(project(i));
+  let finish!:(result:'trusted')=>void;
+  const gate=new Promise<'trusted'>(resolve=>{finish=resolve;});
+  const trust=new CodexHookTrust(async(_home,cwd)=>cwd===project(0)?gate:cwd===project(1)?'required':'trusted');
+  const pending=trust.check(home,project(0));
+  for(let i=1;i<135;i++){
+    await trust.check(home,project(i));
+    t.mock.timers.tick(300000);
+  }
+  assert.equal(trust.current(home,project(2)),'trusted');
+  trust.prune([{configHome:home,cwd:project(1)}]);
+  assert.equal((trust as unknown as {checks:Map<string,unknown>}).checks.size,130);
+  assert.equal(trust.check(home,project(0)),pending);
+  assert.equal(trust.current(home,project(1)),'required');
+  assert.equal(trust.current(home,project(2)),'trusted');
+  assert.equal(trust.current(home,project(3)),'unknown');
+  assert.equal(trust.current(home,project(134)),'trusted');
+  finish('trusted');assert.equal(await pending,'trusted');
 });
 
 test('并发故障共用一次磁盘检查，人工信任或一分钟到期后刷新；检查中变化不采用旧结果',async t=>{
@@ -78,14 +136,30 @@ test('同一配置连续两次复查期间保留原信任提醒，批准后才�
   assert.deepEqual(events(),['health.pair.alert','health.pair.cancel']);
 });
 
-test('没有待刷新后台或 hook 故障时，元数据不变不会按时间反复启动原生检查',async t=>{
+test('维护检查即使元数据不变也每十五分钟重新确认原生信任',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const home=temporary(t),file=path.join(home,'config.toml');writeFileSync(file,'原配置','utf8');let reads=0;
   const trust=new CodexHookTrust(async()=>{reads++;return'trusted';});
   await trust.check(home,home,{refreshExpired:false});
   for(let index=0;index<4;index++){t.mock.timers.tick(60000);assert.equal(await trust.check(home,home,{refreshExpired:false}),'trusted');}
+  assert.equal(reads,1);t.mock.timers.tick(11*60000);await trust.check(home,home,{refreshExpired:false});assert.equal(reads,2);
+  writeFileSync(file,'更新后的配置','utf8');await trust.check(home,home,{refreshExpired:false});assert.equal(reads,3);
+});
 
-  assert.equal(reads,1);writeFileSync(file,'更新后的配置','utf8');await trust.check(home,home,{refreshExpired:false});assert.equal(reads,2);
+test('未知信任逐次退避到十五分钟，配置变化立即探测并从一分钟重新起算',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const home=temporary(t);let reads=0;
+  const trust=new CodexHookTrust(async()=>{reads++;return'unknown';});
+  const check=()=>trust.check(home,home,{refreshExpired:false});
+  await check();
+  for(const minutes of [1,2,4,8,15,15]){
+    const before=reads;
+    t.mock.timers.tick(minutes*60000-1);await check();assert.equal(reads,before);
+    t.mock.timers.tick(1);await check();assert.equal(reads,before+1);
+  }
+  writeFileSync(path.join(home,'config.toml'),'更新','utf8');
+  await check();assert.equal(reads,8);
+  t.mock.timers.tick(60000);await check();assert.equal(reads,9);
 });
 
 test('Windows 同项目目录大小写别名共用信任证据，项目配置变动仍撤销缓存',{skip:process.platform!=='win32'},async t=>{

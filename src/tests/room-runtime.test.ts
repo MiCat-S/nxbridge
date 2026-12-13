@@ -80,6 +80,25 @@ function brokerRuntime(f:ReturnType<typeof setup>):RoomRuntime{
   return (f.broker as unknown as {roomServices:RoomServices}).roomServices.runtime;
 }
 
+test('房间历史核验只延后对应成员，完成时只补查仍在原房间的成员',async t=>{
+  const f=setup(t),runtime=brokerRuntime(f),slow=deferred<void>(),started=deferred<void>();
+  const broker=f.broker as unknown as {observeCodexHistory(peer:Peer):Promise<void>};
+  t.mock.method(broker,'observeCodexHistory',async(peer:Peer)=>{
+    if(peer.id===f.x.id){started.resolve();await slow.promise;}
+  });
+  const checked:string[]=[];
+  t.mock.method(f.broker,'reconcile',async()=>true);
+  t.mock.method(runtime,'reconcile',async(peer:Peer)=>{checked.push(peer.id);return true;});
+  const pumping=f.broker.pump();
+  try{
+    await started.promise;await delay(0);
+    assert.ok(checked.includes(f.y.id));
+    assert.ok(!checked.includes(f.x.id));
+  }finally{slow.resolve();await pumping;}
+  assert.equal(checked.filter(id=>id===f.x.id).length,1);
+  assert.equal(checked.filter(id=>id===f.y.id).length,1);
+});
+
 test('房间 Codex 沿用生命周期投递保护，冲突解除后原文只投递一次',async t=>{
   const f=setup(t);
   f.store.updatePeer(f.x.id,{owner:'nxbridge'});

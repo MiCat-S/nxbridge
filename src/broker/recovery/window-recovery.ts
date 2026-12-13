@@ -20,6 +20,17 @@ interface PendingWindow {peerId:string;input:RegisterInput;state:'unverified'|'c
 interface WindowSource {peer:Peer;membership?:ReturnType<Store['cooperationFor']>;endpoints:Endpoint[];binding?:string;hostingHome?:string}
 interface ManagedConflict {memberId:string;sessionId:string;pairId:string;input:RegisterInput;detached:boolean;reason?:string}
 interface NativeContinuation {sessionId:string;home:string;parents:string[]}
+interface EstablishedWindow {
+  binding:SessionBinding;
+  peer:Peer;
+  membership:NonNullable<ReturnType<Store['cooperationFor']>>;
+  pending:boolean;
+}
+export interface WindowRegistrationOptions {
+  managedCodexChecked?:boolean;
+  daemonForkParent?:string;
+  established?:EstablishedWindow|null;
+}
 export interface ContinuationRepair {repair_command:string;previous_member:string;current_member:string;original_partner:string}
 export type RelationshipOperation=
   | {kind:'inspect'|'establish'|'restore'}
@@ -91,15 +102,18 @@ export class WindowRecovery {
           store.transaction(()=>{const latest=this.checkSource(source),binding=store.bindings.activate({host:latest.host,configHome:endpoint.configHome!,pid:identity.pid,procStart:identity.startedAt},latest.id,latest.sessionId!,'legacy verified window');store.saveEndpoint({...endpoint,bindingEpoch:binding.epoch});});
         }catch(error){store.event('context.backfill.unverified',{peerId:peer.id,error:describeError(error)});}
       }
-      for(const peer of store.peers()){
-        if(peer.owner!=='user'||!peer.sessionId||!['claude','codex'].includes(peer.host)||!memberEnabled(store,peer))continue;
+      for(const {id} of store.peers()){
+        const peer=store.getPeer(id);
+        if(!peer||peer.owner!=='user'||!peer.sessionId||!['claude','codex'].includes(peer.host)||!memberEnabled(store,peer))continue;
         const binding=store.bindings.current(peer.id),endpoint=store.endpoint(peer.id);
         if(!binding?.active||binding.transitioning||!endpoint?.active||endpoint.daemon||endpoint.bindingEpoch!==binding.epoch||endpoint.pendingContext)continue;
         const home=binding.configHome;
         if(!this.scope(peer.host,peer.cwd,home).some(candidate=>candidate.id!==peer.id&&candidate.sessionId!==peer.sessionId&&store.cooperationFor(candidate.id)))continue;
         await store.faults.run('startup_continuation:'+peer.id,async()=>{
+          const input={host:peer.host,sessionId:peer.sessionId!,cwd:peer.cwd,name:peer.name,kind:peer.kind,endpoint,expectedBinding:{key:binding.key,epoch:binding.epoch}};
+          const established=this.establishedWindow(input);
           if((await this.probe([binding]))[0]!=='alive')return;
-          await this.register({host:peer.host,sessionId:peer.sessionId!,cwd:peer.cwd,name:peer.name,kind:peer.kind,endpoint,expectedBinding:{key:binding.key,epoch:binding.epoch}});
+          await this.register(input,{established});
         });
       }
     });
@@ -275,6 +289,7 @@ export class WindowRecovery {
     const peers=scope(),before=existing?this.store.getPeer(existing):undefined,saved=before&&this.continuation(before,home);
     if(!peers.length&&!saved&&input.contextReason!=='fork')return;
     if(saved&&before?.sessionId===input.sessionId&&before.kind==='fork'&&!this.pending()[before.id]&&
+      (input.host!=='codex'||saved.parents.length===1&&input.contextReason!=='fork')&&
       !this.predecessors(saved.parents,peers,home).length)
       return store.register({...input,kind:'fork',parentId:before.parentId??undefined});
     for(const peer of peers)sources.set(peer.id,this.source(peer));
@@ -402,27 +417,43 @@ export class WindowRecovery {
       return{state:'needs_choice' as const,proofDeadline,continuation};
   }
   related(peer:Peer){return peer.sessionId?this.store.bindings.related(peer.host,peer.sessionId,peer.id,{inactive:peer.host==='claude'}):[];}
-  async register(input:RegisterInput,options:{managedCodexChecked?:boolean;daemonForkParent?:string}={}):Promise<Peer>{
+
+  establishedWindow(input:RegisterInput):EstablishedWindow|null{
+    if(input.host!=='codex'||input.endpoint.mode!=='embedded'||input.endpoint.daemon)return null;
+    const window=registrationWindow(input),binding=window&&this.store.bindings.get(windowKey(window));
+    if(!binding?.active)return null;
+    const peer=this.store.getPeer(binding.peerId),membership=this.store.cooperationFor(binding.peerId);
+    if(peer?.owner!=='user'||!membership)return null;
+    return{binding,peer,membership,pending:!!this.pending()[peer.id]};
+  }
+  async register(input:RegisterInput,options:WindowRegistrationOptions={}):Promise<Peer>{
+    const established=options.established===undefined?this.establishedWindow(input):options.established;
     let managedUnverified=false;
 
-    if(this.managedRejoin&&!(input.host==='codex'&&options.managedCodexChecked)){try{const rejoined=await this.managedRejoin(input);if(rejoined)return rejoined;}catch(error){if(!(error instanceof BridgeError)||error.code!=='managed_proof_unverified')throw error;managedUnverified=true;}}
+    const checkManaged=input.host==='codex'&&options.managedCodexChecked?undefined:this.managedRejoin;
+    if(checkManaged){
+      try{const rejoined=await checkManaged(input);if(rejoined)return rejoined;}
+      catch(error){if(!(error instanceof BridgeError)||error.code!=='managed_proof_unverified')throw error;managedUnverified=true;}
+    }
     if(input.kind==='subagent'||input.kind==='unknown')return this.store.register(input);
     const endpoint=input.endpoint,window=recoveryWindow(input);if(!window)return this.store.register(input);
-    const key=windowKey(window),known=this.store.bindings.get(key),provisional=this.store.setting<{peerId:string}>('pendingCodex:'+key);
+    const key=windowKey(window),known=established?.binding??this.store.bindings.get(key),provisional=this.store.setting<{peerId:string;confirmed?:boolean}>('pendingCodex:'+key);
     if(known&&!known.active&&known.sessionId===input.sessionId){
       const inherited=this.store.getPeer(known.peerId);
       if(inherited&&inherited.sessionId!==input.sessionId&&this.continuation(inherited,window.configHome))
         throw new BridgeError('stale_context','原操作所属上下文已经改变。');
     }
-    const exact=this.store.peers().find(peer=>peer.host===input.host&&peer.sessionId===input.sessionId&&this.store.endpoints(peer.id).some(ep=>ep.pid===window.pid&&ep.procStart===window.procStart&&ep.configHome&&normalizedHome(ep.configHome)===window.configHome&&ep.address===endpoint.address));
-    const existing=known?.active?known.peerId:provisional?.peerId??exact?.id;
-    const membership=existing?this.store.cooperationFor(existing):undefined,destination=existing?this.store.getPeer(existing):undefined;
+    const existing=known?.active?known.peerId:provisional?.peerId??this.store.peers().find(peer=>peer.host===input.host&&peer.sessionId===input.sessionId&&
+      this.store.endpoints(peer.id).some(ep=>ep.pid===window.pid&&ep.procStart===window.procStart&&ep.configHome&&normalizedHome(ep.configHome)===window.configHome&&ep.address===endpoint.address))?.id;
+    const membership=established?.membership??(existing?this.store.cooperationFor(existing):undefined);
+    const destination=established?.peer??(existing?this.store.getPeer(existing):undefined);
+    const changedContext=()=>new RegistrationRace('context_changed','恢复核验期间新窗口上下文已经改变。');
     const checkDestination=(sources:Iterable<WindowSource>)=>{
       const current=this.store.bindings.get(key);
-      const changed=current?.active!==known?.active||current?.epoch!==known?.epoch||current?.peerId!==known?.peerId||current?.transitioning!==known?.transitioning;
+      const changed=current?.active!==known?.active||current?.epoch!==known?.epoch||current?.peerId!==known?.peerId||current?.sessionId!==known?.sessionId||current?.transitioning!==known?.transitioning;
 
 
-      if(changed&&current?.active&&!current.transitioning&&current.sessionId===input.sessionId&&!input.expectedBinding&&
+      if(!established&&changed&&current?.active&&!current.transitioning&&current.sessionId===input.sessionId&&!input.expectedBinding&&
         (input.boundaryStartedAt===undefined||this.store.bindings.acceptsBoundary(current,input.sessionId,input.boundaryStartedAt,input.contextStart))&&
         (!known?.active||known.peerId!==current.peerId&&known.sessionId===input.sessionId)){
         const source=Array.from(sources).find(row=>row.peer.id===current.peerId),joined=this.store.getPeer(current.peerId);
@@ -436,10 +467,26 @@ export class WindowRecovery {
           return joined;
       }
       const peer=existing?this.store.getPeer(existing):undefined;
-      if((known?.active||current?.active)&&changed||existing&&(!peer||peer.sessionId!==destination?.sessionId||peer.cwd!==destination?.cwd||
-        peer.owner!==destination?.owner||!memberEnabled(this.store,peer)||!this.store.membershipMatches(existing,membership)))
-        throw new RegistrationRace('context_changed','恢复核验期间新窗口上下文已经改变。');
+      if((known?.active||current?.active)&&changed||existing&&(!peer||peer.sessionId!==destination?.sessionId||
+        peer.owner!==destination?.owner||!memberEnabled(this.store,peer)||!this.store.membershipMatches(existing,membership)))throw changedContext();
+      const older=established&&input.boundaryStartedAt!==undefined&&input.boundaryStartedAt<(current?.codexRegistrationAt??0);
+      if(peer&&(peer.cwd!==destination?.cwd||established&&(older||peer.name!==destination?.name||peer.permission!==destination?.permission))){
+
+        if(established&&!established.pending&&!this.pending()[peer.id]&&(!provisional||provisional.confirmed)&&
+          current?.active&&!current.transitioning&&current.key===key&&current.sessionId===input.sessionId&&peer.sessionId===input.sessionId&&
+          peer.host===input.host&&(peer.kind==='root'||peer.kind==='fork')&&
+          (input.kind!=='fork'||peer.kind==='fork'&&(!input.parentId||input.parentId===peer.parentId))&&
+          !input.contextStart&&(!input.contextReason||input.contextReason==='unknown')&&!input.expectedContextRecovery&&
+          (!input.expectedBinding||input.expectedBinding.key===key&&input.expectedBinding.epoch===current.epoch)&&
+          (input.boundaryStartedAt===undefined||this.store.bindings.acceptsBoundary(current,input.sessionId,input.boundaryStartedAt))&&
+          this.store.activeEndpoints(peer.id).some(ep=>!ep.pendingContext&&ep.bindingEpoch===current.epoch&&ep.mode===endpoint.mode&&
+            ep.address===endpoint.address&&ep.pid===window.pid&&ep.procStart===window.procStart))return peer;
+        throw changedContext();
+      }
     };
+    if(established&&(options.established||checkManaged)){
+      const current=checkDestination([]);if(current)return current;
+    }
     const waiting=existing?this.pending()[existing]:undefined;
     const daemonParent=input.host==='codex'&&endpoint.daemon&&options.daemonForkParent!==input.sessionId?options.daemonForkParent:undefined;
     const markDaemonParent=(peer:Peer)=>{

@@ -126,6 +126,7 @@ export const errors:Record<string,string>={
   claude_launch_unverified:'bg claude launch unverifiable; nothing adopted/stopped; human: nxbridge doctor / nxbridge pair',claude_release_pending:'bg claude launch result unconfirmed; release retried later',
   host_update_unverified:'running host has an update-renamed image, but the current executable in the same directory is missing; tell user to reopen the original session at a safe point; plugin reload cannot fix host identity',
   native_identity_unavailable:'Windows native identity helper unavailable; inspect nxbridge doctor in the originating window',
+  hook_identity_unavailable:'native hook identity unavailable. Check nxbridge doctor in the originating window. Do not replay an unconfirmed operation.',
   process_owned_by_user:'session handed to user window; nxbridge wont restore/stop it',process_identity_unknown:'native process identity could not be verified; operation unconfirmed; inspect nxbridge doctor in the originating window',process_record_changed:'ownership record changed/unverifiable; nothing stopped',
 };
 export const MODEL_ERROR_FALLBACK='call failed (unmapped nxbridge error); tell user (originating window)';

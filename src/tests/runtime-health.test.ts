@@ -203,6 +203,21 @@ test('协调器离线时已读但明确待回复的依赖仍保留原时钟，�
   assert.equal(health.get(pair.id,x.id,pending.id),undefined);assert.equal(store.messages().length,2);
 });
 
+test('本地通知复用内存账本，核验原生身份和上下文，已提交超时不再领取',async t=>{
+  const home=temporary(t),store=new Store(':memory:');t.after(()=>store.close());
+  const native={pid:process.pid,procStart:'current'};
+  const x=store.register(registration('codex','local',{endpoint:{mode:'embedded',address:'',epoch:'local',...native}}));
+  store.pair(store.register(registration('claude','partner')).id,x.id);
+  store.setSetting('hookContext:current','local');
+  const monitor=t.mock.fn(async(params:any)=>{assert.equal(params.actor.memberId,x.id);return{notices:[]};});
+  const read=(context:string,identity=native)=>collectRuntimeNotices(home,'codex','local',identity,context,undefined,undefined,{local:{store,monitor}});
+  await read('old');await read('current',{...native,procStart:'old'});assert.equal(monitor.mock.callCount(),0);
+  await read('current');assert.equal(monitor.mock.callCount(),1);
+  monitor.mock.mockImplementation(async()=>{throw Object.assign(new Error('超时'),{code:'timeout',uncertain:true});});
+  await assert.rejects(read('current'),{uncertain:true});assert.equal(monitor.mock.callCount(),2);
+  assert.equal(existsSync(path.join(home,'nxbridge.db')),false);
+});
+
 test('协调器协议或内部错误保留真实原因，不伪造离线投递事件',async t=>{
   const temp=temporaryDirectory(),home=temp.directory;await ensureHome(home);const store=new Store(path.join(home,'nxbridge.db'));
   const native=await processIdentity(process.pid),x=store.register(registration('codex','monitor-root',{endpoint:{mode:'embedded',address:'',epoch:'monitor',pid:process.pid,procStart:native.startedAt}}));

@@ -5,6 +5,7 @@ import type {OutstandingDeliveryFact} from '../../storage/rooms.js';
 import {HealthNoticePolicy,noticeTier,type WakeNotice} from './notice-policy.js';
 import {type RuntimeAvailability,type DeliveryCounts,unsettledCount,type RuntimeNotice,type HealthStorage,deliveryHealthKey,runtimeNoticeText} from './contracts.js';
 import {missingClaudeInboxModelText,missingCodexSocketModelText} from './runtime-incidents.js';
+import {refreshHealth,type ApplyChange} from './refresh.js';
 interface DeliveryIncident {id:string;active:boolean;reasons:string[];notices:RuntimeNotice[];checkedAt:number;scope?:string;revision?:number;alertAdmitted?:boolean;restartSignature?:string;since?:number;dependencySince?:number;unverified?:{since:number;lastAt:number;count:number}}
 const countsText=(c:DeliveryCounts)=>((Object.entries({unsent:c.accepted,sending:c.sending,'queued-unread':c.runtimeQueued,held:c.held,unknown:c.unknown}).filter(([,count])=>count).map(([label,count])=>`${label}=${count}`).join(', '))||'none');
 const waitingIdle=(notice:RuntimeNotice)=>(notice.source==='idle_unanswered'||notice.source==='background_completed')&&!notice.admitted&&notice.state==='denied'&&notice.error==='condition resolved before delivery';
@@ -83,7 +84,7 @@ export class DeliveryHealth {
     });
   }
   enqueue(pairId:string,recipientId:string,notice:RuntimeNotice):void{
-    this.storage.transaction(()=>{
+    refreshHealth(this.storage,apply=>{
       if(this.policy.sameFact(recipientId,notice))return;
       const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key)??{id:randomUUID(),active:false,reasons:[],notices:[],checkedAt:Date.now()};
       const existing=value.notices.find(n=>n.id===notice.id);
@@ -91,88 +92,81 @@ export class DeliveryHealth {
 
         const cancelled=existing.state==='denied'&&existing.error==='condition resolved before delivery';
         if(notice.source==='managed_recovery'&&!existing.admitted&&(existing.state==='pending'||existing.state==='sending'||cancelled)){
+          const before=JSON.stringify(existing);
           if(cancelled){delete existing.error;delete existing.claimedAt;}
-          Object.assign(existing,notice);this.storage.setSetting(key,value);
+          Object.assign(existing,notice);
+          if(before!==JSON.stringify(existing))apply(()=>this.storage.setSetting(key,value));
         }
         return;
       }
-      value.notices=this.retain(recipientId,value.notices,n=>!!n.retainUntilReconciled||n.state==='pending'||n.state==='sending'||waitingIdle(n)&&n.kind!==notice.kind);value.notices.push(notice);this.storage.setSetting(key,value);
+      apply(()=>{
+        value.notices=this.retain(recipientId,value.notices,n=>!!n.retainUntilReconciled||n.state==='pending'||n.state==='sending'||waitingIdle(n)&&n.kind!==notice.kind);
+        value.notices.push(notice);this.storage.setSetting(key,value);
+      });
     });
   }
-  cancel(pairId:string,recipientId:string,id:string):void{
-    this.cancelWhere(pairId,recipientId,notice=>notice.id===id);
+  cancel(pairId:string,recipientId:string,id:string,parent?:ApplyChange):void{
+    this.cancelWhere(pairId,recipientId,notice=>notice.id===id,parent);
   }
-  resolveRetainedWhere(pairId:string,recipientId:string,ended:(notice:RuntimeNotice)=>boolean):void{
-    const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key);
-    const resolved=value?.notices.filter(notice=>notice.retainUntilReconciled&&ended(notice))??[];
-    if(!value||!resolved.length)return;
-    this.storage.transaction(()=>{
+  resolveRetainedWhere(pairId:string,recipientId:string,ended:(notice:RuntimeNotice)=>boolean,parent?:ApplyChange):void{
+    refreshHealth(this.storage,apply=>{
+      const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key);
+      const resolved=value?.notices.filter(notice=>notice.retainUntilReconciled&&ended(notice))??[];
+      if(!value||!resolved.length)return;
       for(const notice of resolved){
         delete notice.retainUntilReconciled;
         if(!notice.admitted&&(notice.state==='pending'||notice.state==='sending')){
           notice.state='denied';notice.error='condition resolved before delivery';
         }
       }
-      this.storage.setSetting(key,value);
-    });
+      apply(()=>this.storage.setSetting(key,value));
+    },parent);
   }
-  cancelWhere(pairId:string,recipientId:string,ended:(notice:RuntimeNotice)=>boolean):void{
+  cancelWhere(pairId:string,recipientId:string,ended:(notice:RuntimeNotice)=>boolean,parent?:ApplyChange):void{
     const key=deliveryHealthKey(pairId,recipientId);
     const pending=(notice:RuntimeNotice)=>!notice.admitted&&(notice.state==='pending'||notice.state==='sending')&&ended(notice);
-    if(!this.storage.setting<DeliveryIncident>(key)?.notices.some(pending))return;
-    this.storage.transaction(()=>{
+    refreshHealth(this.storage,apply=>{
       const value=this.storage.setting<DeliveryIncident>(key);let changed=false;
       for(const notice of value?.notices??[])if(pending(notice)){
         notice.state='denied';notice.error='condition resolved before delivery';changed=true;
       }
-      if(changed)this.storage.setSetting(key,value);
-    });
+      if(changed)apply(()=>this.storage.setSetting(key,value));
+    },parent);
   }
-  reconcileNotice(pairId:string,recipientId:string,id:string):boolean{
-    return this.storage.transaction(()=>{
+  reconcileNotice(pairId:string,recipientId:string,id:string,parent?:ApplyChange):boolean{
+    return refreshHealth(this.storage,apply=>{
       const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key),notice=value?.notices.find(n=>n.id===id);
       if(!value||!notice)return false;
+      const pending=!notice.admitted&&(notice.state==='pending'||notice.state==='sending');
+      if(!notice.retainUntilReconciled&&!pending)return notice.admitted===true;
       delete notice.retainUntilReconciled;
-      if(!notice.admitted&&(notice.state==='pending'||notice.state==='sending')){
+      if(pending){
         notice.state='denied';notice.error='condition resolved before delivery';
       }
-      this.storage.setSetting(key,value);
+      apply(()=>this.storage.setSetting(key,value));
       return notice.admitted===true;
-    });
+    },parent);
   }
   cancelSource(pairId:string,recipientId:string,source:string):void{
-    this.storage.transaction(()=>{
-      const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key);if(!value)return;
-      let changed=false;
-      for(const notice of value.notices)if(notice.source===source&&!notice.admitted&&(notice.state==='pending'||notice.state==='sending')){notice.state='denied';notice.error='condition resolved before delivery';changed=true;}
-      if(changed)this.storage.setSetting(key,value);
-    });
+    this.cancelWhere(pairId,recipientId,notice=>notice.source===source);
   }
   cancelKind(pairId:string,recipientId:string,kind:string,keep?:string):void{
-    this.storage.transaction(()=>{
-      const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key);
-      if(!value)return;
-      let changed=false;
-      for(const notice of value.notices)if(notice.kind===kind&&notice.id!==keep&&!notice.admitted&&(notice.state==='pending'||notice.state==='sending')){
-        notice.state='denied';notice.error='condition resolved before delivery';changed=true;
-      }
-      if(changed)this.storage.setSetting(key,value);
-    });
+    this.cancelWhere(pairId,recipientId,notice=>notice.kind===kind&&notice.id!==keep);
   }
 
   promoteIdleNotices(pairId:string,recipientId:string):void{
-    this.storage.transaction(()=>{
+    refreshHealth(this.storage,apply=>{
       const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key);
       if(!value)return;
       let changed=false;
       for(const notice of value.notices)if(notice.wakeWhenIdle&&!notice.admitted&&notice.state==='pending'){
         delete notice.wakeWhenIdle;notice.wake=true;notice.tier=4;changed=true;
       }
-      if(changed)this.storage.setSetting(key,value);
+      if(changed)apply(()=>this.storage.setSetting(key,value));
     });
   }
-  updatePending(pairId:string,recipientId:string,id:string,message:string,scope?:string,factKey?:string,fields?:Partial<RuntimeNotice>):void{
-    this.storage.transaction(()=>{
+  updatePending(pairId:string,recipientId:string,id:string,message:string,scope?:string,factKey?:string,fields?:Partial<RuntimeNotice>,parent?:ApplyChange):void{
+    refreshHealth(this.storage,apply=>{
       const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key),notice=value?.notices.find(n=>n.id===id&&!n.admitted&&(n.state==='pending'||n.state==='sending'||waitingIdle(n)));
       if(notice){
         const previous=JSON.stringify(notice);
@@ -180,25 +174,32 @@ export class DeliveryHealth {
         if(notice.state==='denied'){notice.state='pending';delete notice.error;delete notice.claimedAt;}
         notice.message=message;notice.scope=scope;if(factKey!==undefined)notice.factKey=factKey;if(fields)Object.assign(notice,fields);
         if(JSON.stringify(notice)===previous)return;
-        notice.revision=(notice.revision??0)+1;this.storage.setSetting(key,value);
+        notice.revision=(notice.revision??0)+1;apply(()=>this.storage.setSetting(key,value));
       }
-    });
+    },parent);
   }
   succeeded(pairId:string,senderId:string,now=Date.now()):void{
-    this.storage.transaction(()=>{
+    refreshHealth(this.storage,apply=>{
       const key=deliveryHealthKey(pairId,senderId),value=this.storage.setting<DeliveryIncident>(key);if(!value)return;
+      const before=value.checkedAt===now?JSON.stringify(value):undefined;
       for(const notice of value.notices)if(notice.kind==='runtime'&&!notice.admitted){notice.state='denied';notice.error='condition resolved before delivery';}
-      if(value.active)this.storage.event('health.delivery.recovered',{pairId,senderId,incidentId:value.id,functionalSuccessAt:now});
-      value.active=false;value.checkedAt=now;delete value.dependencySince;this.storage.setSetting(key,value);
+      if(value.active)apply(()=>this.storage.event('health.delivery.recovered',{pairId,senderId,incidentId:value.id,functionalSuccessAt:now}));
+      value.active=false;value.checkedAt=now;delete value.dependencySince;
+      if(before===undefined||before!==JSON.stringify(value))apply(()=>this.storage.setSetting(key,value));
     });
   }
   observe(pair:Pair,sender:Peer,partner:Peer,counts:DeliveryCounts,availability:RuntimeAvailability,monitor=false,scope?:string,awaitingReply=false):void{
-    this.storage.transaction(()=>{
+    refreshHealth(this.storage,apply=>{
       const key=deliveryHealthKey(pair.id,sender.id),previous=this.storage.setting<DeliveryIncident>(key),now=availability.checked_at;
       if(previous&&(!scope||previous.scope===scope)&&now<previous.checkedAt)return;
+
+      const before=previous?.checkedAt===now?JSON.stringify(previous):undefined;
+      const save=(value:DeliveryIncident)=>{
+        if(before===undefined||before!==JSON.stringify(value))apply(()=>this.storage.setSetting(key,value));
+      };
       const managed=this.storage.setting<{pairId:string;state:string}>('managedRecovery:'+partner.id);
       if(managed?.pairId===pair.id&&managed.state!=='closed'){
-        if(previous){previous.active=false;previous.checkedAt=now;for(const notice of previous.notices)if(notice.kind==='runtime'&&!notice.admitted)notice.state='denied';this.storage.setSetting(key,previous);}return;
+        if(previous){previous.active=false;previous.checkedAt=now;for(const notice of previous.notices)if(notice.kind==='runtime'&&!notice.admitted)notice.state='denied';save(previous);}return;
       }
       let incident:DeliveryIncident=previous??{id:availability.incident?.id??randomUUID(),active:false,reasons:[],notices:[],checkedAt:now};
       if(previous?.scope&&scope&&previous.scope!==scope){
@@ -219,12 +220,12 @@ export class DeliveryHealth {
       if(!bad&&incident.active&&unsettled&&(!functional||functional<(incident.since??0)||now-functional<30000))bad=true;
       if(availability.incident?.state==='recovering'){
         for(const notice of incident.notices)if(notice.kind==='runtime'&&!notice.admitted)notice.state='denied';
-        incident.checkedAt=now;this.storage.setSetting(key,incident);return;
+        incident.checkedAt=now;save(incident);return;
       }
       if(!bad){
         for(const notice of incident.notices)if(notice.kind==='runtime'&&!notice.admitted)notice.state='denied';
-        if(incident.active)this.storage.event('health.delivery.recovered',{pairId:pair.id,senderId:sender.id,incidentId:incident.id,functionalSuccessAt:functional});
-        incident.active=false;incident.checkedAt=now;incident.scope=scope??incident.scope;this.storage.setSetting(key,incident);return;
+        if(incident.active)apply(()=>this.storage.event('health.delivery.recovered',{pairId:pair.id,senderId:sender.id,incidentId:incident.id,functionalSuccessAt:functional}));
+        incident.active=false;incident.checkedAt=now;incident.scope=scope??incident.scope;save(incident);return;
       }
       if(!dependent&&!incident.active&&!monitor)return;
       if(!incident.active){incident.id=availability.incident?.id??randomUUID();incident.since=availability.incident?.since??now;incident.alertAdmitted=false;}
@@ -232,7 +233,7 @@ export class DeliveryHealth {
 
       if(!dependent){
         for(const notice of incident.notices)if(notice.kind==='runtime'&&!notice.admitted){notice.state='denied';notice.error='condition resolved before delivery';}
-        this.storage.setSetting(key,incident);return;
+        save(incident);return;
       }
       const cause=availability.incident,hard=cause!==undefined&&!['transient','unknown'].includes(cause.causeClass),age=Math.max(0,Math.min(now-incident.since,now-(incident.dependencySince??now))),tier=dependent&&(hard||age>=300000)?3:1;
       const reason=cause?.code??(availability.state==='reachable'?'awaiting context receipt':availability.reasons[0]??'runtime availability unverified');
@@ -242,24 +243,29 @@ export class DeliveryHealth {
       const alert=incident.notices.findLast(notice=>notice.incidentId===incident.id&&notice.kind==='runtime');
       if(alert&&!alert.admitted){Object.assign(alert,{message,tier,scope,since:incident.since,layer:cause?.layer??'delivery',causeClass:cause?.causeClass??'unknown',action});if(alert.state==='denied'&&alert.error==='condition resolved before delivery'){alert.state='pending';delete alert.error;}}
       else if(!alert){
+
+        incident.notices=incident.notices.filter(n=>n.kind!=='runtime'||n.source||n.retainUntilReconciled||
+          n.incidentId===incident.id||n.state!=='submitted'&&n.state!=='denied');
         incident.notices.push({id:randomUUID(),message,state:'pending',incidentId:incident.id,phase:'alert',kind:'runtime',tier,wake:false,since:incident.since,factKey:incident.id,layer:cause?.layer??'delivery',causeClass:cause?.causeClass??'unknown',action,...(scope?{scope}:{})});
-        this.storage.event('health.delivery.alert',{pairId:pair.id,senderId:sender.id,incidentId:incident.id,code:cause?.code,counts});
+        apply(()=>this.storage.event('health.delivery.alert',{pairId:pair.id,senderId:sender.id,incidentId:incident.id,code:cause?.code,counts}));
       }
-      this.storage.setSetting(key,incident);
+      save(incident);
     });
   }
   restarted(pair:Pair,sender:Peer,counts:DeliveryCounts,messages:{id:string;state:string}[],recoveredSending:number):void{
     if(!unsettledCount(counts))return;
-    this.storage.transaction(()=>{
-      const key=deliveryHealthKey(pair.id,sender.id),value=this.storage.setting<DeliveryIncident>(key)??{id:randomUUID(),active:false,reasons:[],notices:[],checkedAt:Date.now()};
 
-      const signature=JSON.stringify(messages.map(({id,state})=>[id,state]).sort((a,b)=>a[0]!.localeCompare(b[0]!)));
+    const signature=JSON.stringify(messages.map(({id,state})=>[id,state]).sort((a,b)=>a[0]!.localeCompare(b[0]!)));
+    refreshHealth(this.storage,apply=>{
+      const key=deliveryHealthKey(pair.id,sender.id),value=this.storage.setting<DeliveryIncident>(key)??{id:randomUUID(),active:false,reasons:[],notices:[],checkedAt:Date.now()};
       const changed=value.restartSignature!==signature;
       if(!changed&&!value.notices.some(n=>n.kind==='bridge_restart'))return;
-      value.restartSignature=signature;
-      value.notices=this.retain(sender.id,value.notices,n=>n.kind!=='bridge_restart');
-      this.storage.setSetting(key,value);
-      if(changed)this.storage.event('health.delivery.restart',{pairId:pair.id,senderId:sender.id,counts,recoveredSending});
+      apply(()=>{
+        value.restartSignature=signature;
+        value.notices=this.retain(sender.id,value.notices,n=>n.kind!=='bridge_restart');
+        this.storage.setSetting(key,value);
+        if(changed)this.storage.event('health.delivery.restart',{pairId:pair.id,senderId:sender.id,counts,recoveredSending});
+      });
     });
   }
   private pending(value:DeliveryIncident|undefined,senderId:string,onlyRuntime:boolean,view?:NativeUserNoticeView):RuntimeNotice[]{
@@ -276,11 +282,11 @@ export class DeliveryHealth {
     return this.groups(visible?pending.filter(visible):pending,senderId);
   }
   take(pairId:string,senderId:string,onlyRuntime=false):RuntimeNotice[]{
-    return this.storage.transaction(()=>{
+    return refreshHealth(this.storage,apply=>{
       const key=deliveryHealthKey(pairId,senderId),value=this.storage.setting<DeliveryIncident>(key);if(!value)return[];
       const pending=this.pending(value,senderId,onlyRuntime,this.nativeUserView(senderId,value));
       for(const notice of value.notices)if(pending.some(n=>n.id===notice.id)){notice.state='sending';notice.claimedAt=Date.now();}
-      if(pending.length)this.storage.setSetting(key,value);return this.groups(pending,senderId);
+      if(pending.length)apply(()=>this.storage.setSetting(key,value));return this.groups(pending,senderId);
     });
   }
   private recordedNotice(pairId:string,recipient:string,id:string):RuntimeNotice|undefined{
@@ -339,9 +345,12 @@ export class DeliveryHealth {
       const view=this.nativeUserView(senderId,value);
 
       const valid=(n:RuntimeNotice)=>!(n.scope&&(n.kind==='room:native_user'&&view?view.scope:scope)!==n.scope||n.source!=='managed_recovery'&&n.incidentId&&(n.incidentId!==value.id||n.phase==='alert'&&!value.active||n.phase==='recovery'&&value.active));
-      for(const n of value.notices)if(!n.admitted&&(n.state==='pending'||n.state==='sending')&&!valid(n)&&!isStaleDeliveryNotice(n))n.state='denied';
+      let denied=false;
+      for(const n of value.notices)if(!n.admitted&&(n.state==='pending'||n.state==='sending')&&!valid(n)&&!isStaleDeliveryNotice(n)){
+        n.state='denied';denied=true;
+      }
       const eligible=this.policy.filterEligible(senderId,value.notices.filter(n=>!n.admitted&&(n.state==='pending'||n.state==='sending')&&(!onlyRuntime||runtimeOnlyNotice(n))&&nativeUserVisible(n,view)&&!!n.readyOnly===!!notice.readyOnly&&valid(n)&&(!visible||visible(n))));
-      if(!eligible.includes(notice)){this.storage.setSetting(key,value);return;}
+      if(!eligible.includes(notice)){if(denied)this.storage.setSetting(key,value);return;}
       let pending=eligible;
       if(Number.isFinite(maxBytes)){
         let bytes=Buffer.byteLength(runtimeNoticeText(notice));
@@ -355,7 +364,7 @@ export class DeliveryHealth {
         });
       }
       const combined=this.combined([notice,...pending.filter(n=>n!==notice)],senderId);
-      if(requireWake&&!combined.wake){this.storage.setSetting(key,value);return;}
+      if(requireWake&&!combined.wake){if(denied)this.storage.setSetting(key,value);return;}
 
       const claimedAt=Date.now();
       for(const n of pending){n.admitted=true;n.state='unknown';n.batchId=id;n.claimedAt=claimedAt;if(!n.source&&n.phase==='alert')value.alertAdmitted=true;
@@ -388,7 +397,8 @@ export class DeliveryHealth {
   notes(pairId:string,recipient:string,viewerId?:string,limit=3):{text:string}[]{
     const select=(value:DeliveryIncident|undefined)=>(value?.notices??[]).filter(notice=>noticeTier(notice)===2&&notice.state!=='denied'&&(!viewerId||!notice.reportedTo?.includes(viewerId))).slice(-limit);
     const key=deliveryHealthKey(pairId,recipient);
-    if(!viewerId)return select(this.storage.setting<DeliveryIncident>(key)).map(notice=>({text:notice.message}));
+    const current=select(this.storage.setting<DeliveryIncident>(key));
+    if(!viewerId||!current.length)return current.map(notice=>({text:notice.message}));
     return this.storage.transaction(()=>{
       const value=this.storage.setting<DeliveryIncident>(key),notices=select(value);
 

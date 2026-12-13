@@ -95,7 +95,7 @@ export function readCodexThread(rpc:RpcClient,threadId:string,options:ThreadRead
           turns.push(turn);
         }
         cursor=page.nextCursor;
-        if(!remaining.size||typeof cursor!=='string'||!cursor||cursors.has(cursor))break;
+        if(!remaining.size||!page.data.length||typeof cursor!=='string'||!cursor||cursors.has(cursor))break;
         cursors.add(cursor);
       }
 

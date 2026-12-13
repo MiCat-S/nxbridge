@@ -2,7 +2,7 @@ import { writeTransport, clearWrite } from './mod-read.js';
 import { stopDeadline } from './mod-deadline.js';
 
 
-const operations=new Set(['state','prompt','register','recovery','observe','tip-agent','tip-sync','ref-capture','turn-stop-check','turn-completed']);
+const operations=new Set(['send','state','prompt','register','recovery','observe','tip-agent','tip-sync','ref-capture','turn-stop-check','turn-completed']);
 const bytes=value=>new TextEncoder().encode(value);
 const json=value=>JSON.stringify(value).replace(/[^\x00-\x7f]/g,char=>'\\u'+char.charCodeAt(0).toString(16).padStart(4,'0'));
 
@@ -28,6 +28,7 @@ async function exchange($,transport,body,maximum,admit){
 export async function smallWrite($,context,input,admission){
   const transport=writeTransport(context);
   if(!transport||!operations.has(input.operation)||context.contextStart!==false)return{handled:false};
+  if(input.operation==='send'&&(input.via||input.image_refs?.length))return{handled:false};
   const deadline=admission??stopDeadline(input.operation,input),budget=maximum=>deadline?deadline.check(maximum):maximum;
   let nonce,ticket;
 

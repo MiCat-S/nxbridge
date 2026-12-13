@@ -20,7 +20,12 @@ interface CreditSummary {lastAt?:number;kinds:Record<string,KindCredit>}
 interface Admission extends CreditSummary {sequence?:number;baseline?:CreditSummary;claims?:Record<string,CreditSummary>}
 
 
-export type WakeNotice=Pick<RuntimeNotice,'source'|'tier'|'wake'|'kind'|'factKey'|'phase'|'epoch'|'recovery'>;
+export type WakeNotice=Pick<RuntimeNotice,'source'|'tier'|'wake'|'kind'|'factKey'|'phase'|'epoch'|'recovery'|'waitingOnFailure'>;
+export const terminalIssue=(kind:string)=>kind==='turn_failed'||kind==='continuation_failed'||kind==='pickup_exhausted';
+export function terminalWake(notice:WakeNotice):boolean{
+  return notice.source==='pair_anomaly'&&notice.tier===4&&notice.waitingOnFailure===true&&!!notice.factKey&&
+    terminalIssue(notice.kind?.split(':').at(-1)??'');
+}
 export function noticeCanWake(notice:WakeNotice,_recipient:string):boolean{
   if(notice.tier!==undefined)return notice.tier===4;
   if(notice.source==='claude_auto_mode')return notice.wake===true&&notice.kind?.startsWith('claude_auto_mode:')===true&&!!notice.factKey;
@@ -92,7 +97,9 @@ export class HealthNoticePolicy {
   canWake(recipient:string,notice:WakeNotice):boolean{
     if(!noticeCanWake(notice,recipient))return false;
     if(notice.source!=='pair_anomaly')return true;
-    return this.storage.getPeer?.(recipient)?.owner==='nxbridge'&&!this.foregroundWindow?.(recipient);
+    const peer=this.storage.getPeer?.(recipient);
+    if(terminalWake(notice)&&peer?.state==='ready')return true;
+    return peer?.owner==='nxbridge'&&!this.foregroundWindow?.(recipient);
   }
 
   presentation(recipient:string,notice:RuntimeNotice):{tier:0|1|2|3|4;wake:boolean}{

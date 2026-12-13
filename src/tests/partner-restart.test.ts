@@ -91,6 +91,32 @@ for(const change of ['quiesced','no-proof','wrong-thread','new-reservation','rep
   assert.equal(f.store.message(anchor.id).state,'contextObserved');assert.equal(f.codex.woken.length,0);
 });
 
+for(const status of ['completed','failed','interrupted','earlier','unproven','inProgress','different','missing'] as const)test('已知唤醒轮次与历史未知投递同时存在时，必须分别核验唤醒终态和投递历史：'+status,async t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id)!;
+  f.store.updatePeer(f.x.id,{owner:'nxbridge'});
+  const old=f.store.accept(pair,f.c,'未知投递','stranded');
+  f.store.claim(old.id);f.store.transition(old.id,'unknown');
+  const before=f.store.message(old.id),history=path.join(temporary(t),'history.jsonl');
+  writeFileSync(history,JSON.stringify({type:'session_meta',payload:{id:'x'}})+'\n');
+  const key='codexWake:'+f.x.id,wake={scope:JSON.stringify([pair.id,'x',endpoint.epoch,endpoint.bindingEpoch]),anchor:'wake',attempts:1,at:1,turnId:'turn'};
+  f.store.setSetting(key,wake);
+  let stopped=false;
+  (f.codex as any).restart=async(_peer:Peer,_endpoint:Endpoint,guard:(stage?:'prepare')=>void,options:any)=>{
+    guard('prepare');assert.throws(()=>guard(),{code:'delivery_unsettled'});
+    assert.equal(options.wakeTurnId,'turn');
+    const turns=status==='missing'?[]:status==='different'?[{id:'other',status:'completed'}]:
+      status==='earlier'||status==='unproven'?[{id:'turn',status:'failed'},{id:'later',status:'completed'}]:[{id:'turn',status}];
+    await options.verifyDelivery({id:'x',path:status==='unproven'?undefined:history,turns});
+    guard();stopped=true;
+    return{oldPid:1,pid:2,resumed:{model:'test'}};
+  };
+  const restart=f.broker.dispatch('codex.restart',{peer_id:f.x.id});
+  const ended=['completed','failed','interrupted','earlier'].includes(status);
+  if(ended)await restart;else await assert.rejects(restart,{code:'delivery_unsettled'});
+  assert.equal(stopped,ended);assert.deepEqual(f.store.setting(key),ended?undefined:wake);
+  assert.deepEqual(f.store.message(old.id),before);assert.equal(f.codex.woken.length,0);
+});
+
 test('唤醒提交不明、多次预约或仍有待投递时，重启预检保留预约',async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),input={actor:{host:'claude',sessionId:'c',callId:'wake'},partner:true};
   f.store.updatePeer(f.x.id,{owner:'nxbridge'});

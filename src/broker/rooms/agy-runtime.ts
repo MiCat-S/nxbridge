@@ -310,6 +310,14 @@ export class AgyRoomRuntime {
     return !this.jobs.size&&!this.closes.size&&[...this.live.values()].every(entry=>entry.opened.state==='ready'||entry.opened.state==='offline');
   }
 
+
+  routeUsage(route:AgyRoute):'pending'|'live'|undefined{
+    const entry=this.live.get(route.roomId);
+    if(entry&&!sameRoute(entry.opened.route,route))return;
+    if(this.jobs.has(route.roomId)||this.closes.has(route.roomId))return 'pending';
+    if(entry)return entry.active?'pending':'live';
+  }
+
   drain(paused:boolean):void{this.draining=paused;if(!paused)this.ports.wake();}
 
   private findLive(kind:'mcp'|'hook',token:string):Live|undefined{

@@ -16,7 +16,8 @@ import {saveManagedRuntime,removeManagedRuntime,runtimeFor} from '../hosts/manag
 import {codexRuntimeRoute} from '../hosts/codex/codex-lineage.js';
 import {BridgeError,DeliveryError} from '../shared/errors.js';
 import {CodexNativeWorkError,type CodexNativeWorkBlocker} from '../shared/codex-native-work.js';
-import {hookPairIssues} from '../broker/pairing/pair-anomalies.js';
+import {hookPairIssues,issueTier} from '../broker/pairing/pair-anomalies.js';
+import {roomHealthText} from '../broker/health/group-health-text.js';
 import {processIdentity} from '../process/process.js';
 import {createHash} from 'node:crypto';
 import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
@@ -65,6 +66,21 @@ function harness(t:TestContext){
   return{...f,trust,hooks,calls,requests,mark,add,replace,settle,sweep,get controller(){return controller;},reload(){controller=create();return controller;},advance(milliseconds:number){now+=milliseconds;},setPump(value:Promise<void>){pump=value;},ready(value:boolean){nativeReady=value;},progress(){nativeProgress++;},setTrust(value:HookTrust){trustValue=value;writeFileSync(path.join(f.home,'config.toml'),value+' '+randomUUID(),'utf8');}};
 }
 
+test('维护只保留活跃地址的重试预算与当前项目的 hook 观察结果',async t=>{
+  const f=harness(t),broker=f.broker as unknown as {maintain():void;recordMaintenance?:Promise<void>;
+    providerRetries:Map<string,unknown>;codexHooks:{observed:Map<string,string>}};
+  const endpoint=f.store.endpoint(f.x.id)!,active=JSON.stringify([path.resolve(f.home),path.resolve(f.home)]);
+  const budget={scope:'active'},observed=broker.codexHooks.observed;
+  broker.providerRetries.set(endpoint.address,budget);observed.set(active,'required');
+  for(let i=0;i<120;i++){
+    broker.providerRetries.set('unix://old-'+i,{scope:'departed'});
+    observed.set(JSON.stringify([f.home,path.join(f.home,'project-'+i)]),'unknown');
+  }
+  broker.maintain();await broker.recordMaintenance;
+  assert.deepEqual([...broker.providerRetries],[[endpoint.address,budget]]);
+  assert.deepEqual([...observed],[[active,'required']]);
+});
+
 test('安全点提示只适用于已信任且订阅有效的忙碌后台根会话',async t=>{
   const f=harness(t);f.mark();f.store.updatePeer(f.x.id,{state:'busy'});
   const peer=f.store.peer(f.x.id);
@@ -77,6 +93,43 @@ test('安全点提示只适用于已信任且订阅有效的忙碌后台根会�
   f.setTrust('required');await f.sweep();
   assert.equal(f.controller.idleHintGeneration(peer,()=>true),undefined);
   assert.equal(f.calls.length,0);
+});
+
+test('配对刷新只归因于本次原生唤醒，重载后和重试抖动期间不重复通知',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=harness(t),broker=f.broker as any,pair=f.store.pairFor(f.x.id)!,endpoint=f.store.endpoint(f.x.id)!;
+  const key='codexWake:'+f.x.id,wake={scope:JSON.stringify([pair.id,f.x.sessionId,endpoint.epoch,endpoint.bindingEpoch]),
+    anchor:'original',at:Date.now(),attempts:1,turnId:'private-native-turn'};
+  f.store.setSetting(key,wake);f.mark();
+  Object.assign(f.hooks,{wakeKey:broker.codexHooks.hooks.wakeKey});
+  broker.codexHooks=f.controller;
+  let code='delivery_unsettled';
+  f.hooks.restart=async(_peer,_endpoint,onRequest)=>{
+    onRequest(randomUUID());
+    throw Object.assign(new BridgeError(code,'停止前核验未完成'),{restartPhase:'before_stop'});
+  };
+  const notice=()=>{
+    broker.runtimeHealth.refreshNoticeConditions(pair,'periodic_pump');
+    return f.broker.deliveryHealth.peek(pair.id,f.c.id,false,n=>n.kind?.endsWith(':hooks_refresh_pending')===true)
+      .find(n=>n.message.includes('wake turn'));
+  };
+  await f.sweep();t.mock.timers.tick(300000);assert.equal(notice(),undefined);
+  code='wake_turn_unverified';f.progress();await f.sweep();
+  broker.codexHooks=f.reload();
+  f.hooks.autoRefresh=()=>false;await f.sweep();f.hooks.autoRefresh=()=>true;
+  assert.equal(f.controller.runtimeIssues([f.x.id])[0]?.error_code,code);
+  for(const stale of [{scope:'previous'},{anchor:'changed'},{at:wake.at+1},{attempts:2},{error:'failed'},{exhausted:true}]){
+    f.store.setSetting(key,{...wake,...stale});assert.equal(notice(),undefined);
+  }
+  f.store.setSetting(key,wake);
+  const first=notice()!;
+  assert.match(first.message,/codex: Plugin refresh/);assert.doesNotMatch(first.message,/private-native-turn/);
+  assert.equal(first.wake,false);
+  assert.ok(f.broker.deliveryHealth.prepare(pair.id,f.c.id,first.id,first.scope));
+  f.broker.deliveryHealth.outcome(pair.id,f.c.id,first.id,'submitted');
+  f.ready(false);f.progress();await f.sweep();assert.equal(notice(),undefined);
+  f.ready(true);f.progress();await f.sweep();assert.equal(f.controller.runtimeIssues([f.x.id])[0]?.state,'blocked');
+  assert.equal(notice(),undefined);
 });
 
 test('状态起点来自最早的 Codex 刷新记录，重试和重载保留旧起点',async t=>{
@@ -253,6 +306,24 @@ test('原生快照之后因新任务中止，不借自身历史变化重新触�
   f.mark();await f.sweep();assert.equal(writes,1);assert.equal(f.controller.deliveryHold(f.x.id),undefined);
   for(let index=0;index<10;index++){f.progress();f.advance(100);await f.sweep();}
   assert.equal(reads,1);assert.equal(writes,1);assert.equal(f.controller.runtimeIssues([f.x.id])[0]!.state,'blocked');
+});
+
+test('旧唤醒阻挡插件刷新满五分钟只被动提醒，不重新提交',async t=>{
+  const f=harness(t);
+  f.hooks.restart=async()=>{throw Object.assign(new BridgeError('wake_turn_unverified','唤醒待确认'),{restartPhase:'before_stop'});};
+  f.mark();await f.sweep();
+  const issues=f.controller.runtimeIssues([f.x.id]);
+  const pending=()=>({turnId:'original-turn',at:1000});
+  const issue=hookPairIssues(issues,undefined,undefined,pending)[0]!;
+  const since=Math.max(issues[0]!.since??0,pending().at);
+  assert.equal(issueTier(issue,f.x,since+299999,undefined,{}),1);
+  assert.equal(issueTier(issue,f.x,since+300000,undefined,{}),3);
+  const text=roomHealthText(f.x,issue,undefined,[],3)!;
+  assert.match(text,/wake turn ended.*may arrive late.*Do not resend/);assert.doesNotMatch(text,/original-turn/);
+  assert.equal(hookPairIssues(issues,undefined,undefined,pending)[0]!.factKey,issue.factKey);
+  assert.deepEqual(hookPairIssues(issues),[]);
+  assert.match(hookRefreshIssueMessage({state:'blocked',error_code:'wake_turn_unverified'},true),/先不重启.*消息都已保存.*请不要重发/);
+  assert.equal(f.codex.woken.length,0);
 });
 
 for(const kind of ['active','queue'] as const)test('正常轮次和队列只等待空闲，持续多久都不生成故障通知：'+kind,async t=>{
@@ -671,6 +742,22 @@ test('单个后台的只读核验失败不阻塞其他后台，读取恢复后�
   f.hooks.readiness=async(peer,endpoint)=>{if(peer.id===f.x.id&&unavailable)throw new DeliveryError('disconnected','原连接暂时不可读');return ready(peer,endpoint);};
   await f.sweep();assert.deepEqual(f.calls.map(call=>call.peerId),[second.id]);assert.match(f.controller.runtimeIssues([f.x.id])[0]!.error!,/暂时不可读/);
   unavailable=false;f.progress();await f.sweep();assert.deepEqual(f.calls.map(call=>call.peerId),[second.id,f.x.id]);
+});
+
+test('旧版误记为阻塞的已删除助手只触发一次完整重查，核验仍拒绝时保留等待',{skip:process.platform!=='linux'},async t=>{
+  const f=harness(t);f.mark();
+  const owner=await processIdentity(process.pid);
+  f.hooks.restart=async(peer,endpoint,onRequest)=>{
+    f.calls.push({peerId:peer.id,endpoint});onRequest(randomUUID());
+    throw Object.assign(new BridgeError('runtime_workload_active','核验未通过'),{restartPhase:'before_stop',
+      restartBlocker:{pid:owner.pid,procStart:owner.startedAt,image:'codex-code-mode-host (deleted)'}});
+  };
+  await f.sweep();
+  const prior=f.store.setting<{entries:[string,{blocker:{image:string}}][]}>('codexHookRestarts')!;
+  prior.entries[0]![1].blocker.image='codex-code-mode-host (deleted)';
+  f.store.setSetting('codexHookRestarts',prior);
+  for(let i=0;i<2;i++){f.advance(60000);f.reload();await f.sweep();}
+  assert.equal(f.calls.length,2);
 });
 
 test('活进程阻塞结论只在同一份就绪证据内复用，新进展或精确代次退出后重新核验',async t=>{

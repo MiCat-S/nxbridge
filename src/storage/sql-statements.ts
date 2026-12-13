@@ -3,8 +3,13 @@ import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { BridgeError } from '../shared/errors.js';
 
 type Rows=ReturnType<StatementSync['get']>|ReturnType<StatementSync['all']>;
-interface Observation {changes?:number;rows:Map<string,Rows>}
-const statements=new WeakMap<DatabaseSync,{cache:Map<string,StatementSync>;transaction:boolean;observation?:Observation}>();
+interface Observation {
+  rows:Map<string,Rows>;
+  decoded:WeakMap<object,unknown>;
+  version?:number;
+  verifyVersion:boolean;
+}
+const statements=new WeakMap<DatabaseSync,{cache:Map<string,StatementSync>;transaction:boolean;observation?:Observation;tracked?:boolean}>();
 
 const MAX_STATEMENTS=256;
 function connectionState(db:DatabaseSync){
@@ -21,31 +26,77 @@ export function assertSqliteTransaction(db:DatabaseSync):void{
 export function requireSqliteTransaction(db:DatabaseSync,transaction:boolean):void{
   const state=connectionState(db);
   state.transaction=transaction;
-  state.observation?.rows.clear();
+  if(transaction&&state.observation)state.observation.verifyVersion=true;
+}
+
+
+export function trackObservedWrites(db:DatabaseSync,rooms:boolean):void{
+  const state=connectionState(db);
+  if(state.tracked)return;
+  db.function('invalidate_observation',()=>{
+    state.observation?.rows.clear();
+    return null;
+  });
+
+  db.function('invalidate_setting',key=>{
+    state.observation?.rows.delete('setting:'+key);
+    return null;
+  });
+  db.exec(                          embeddedSource("sql", `
+    CREATE TEMP TRIGGER observe_setting_insert AFTER INSERT ON main.settings BEGIN SELECT invalidate_setting(NEW.key); END;
+    CREATE TEMP TRIGGER observe_setting_delete AFTER DELETE ON main.settings BEGIN SELECT invalidate_setting(OLD.key); END;
+    CREATE TEMP TRIGGER observe_setting_update AFTER UPDATE ON main.settings BEGIN
+      SELECT invalidate_setting(OLD.key);
+      SELECT invalidate_setting(NEW.key) WHERE NEW.key<>OLD.key;
+    END;`));
+  const tables=['peers','endpoints','window_bindings','questions',...(rooms?['rooms','room_members']:['pairs'])];
+  for(const table of tables)for(const op of ['INSERT','UPDATE','DELETE']){
+    db.exec(`CREATE TEMP TRIGGER observe_${table}_${op} AFTER ${op} ON main.${table}
+      BEGIN SELECT invalidate_observation(); END`);
+  }
+  state.tracked=true;
 }
 
 
 export function withSqliteObservation<T>(db:DatabaseSync,work:()=>T):T{
   const state=connectionState(db);
   if(state.observation)return work();
-  state.observation={rows:new Map()};
+  state.observation={rows:new Map(),decoded:new WeakMap(),verifyVersion:!state.transaction};
   try{return work();}finally{state.observation=undefined;}
 }
 
 
 export function observedRows<T extends Rows>(db:DatabaseSync,key:string,read:()=>T):T{
-  const scope=connectionState(db).observation;
+  const {observation:scope,transaction}=connectionState(db);
   if(!scope)return read();
-  if(scope.changes===undefined||scope.rows.has(key)){
-
-    const change=statement(db,'SELECT total_changes() AS n WHERE total_changes()<>?').get(scope.changes??-1);
-    if(!change)return scope.rows.get(key) as T;
-    scope.changes=change.n as number;
-    scope.rows.clear();
+  if(transaction)assertSqliteTransaction(db);
+  if(scope.verifyVersion){
+    const version=Number(statement(db,'PRAGMA data_version').get()!.data_version);
+    if(version!==scope.version)scope.rows.clear();
+    scope.version=version;scope.verifyVersion=false;
   }
+  if(scope.rows.has(key))return scope.rows.get(key) as T;
   const rows=read();
   scope.rows.set(key,rows);
   return rows;
+}
+
+
+function copyJson<T>(value:T):T{
+  if(!value||typeof value!=='object')return value;
+  if(Array.isArray(value))return value.map(copyJson) as T;
+  const result={...value};
+  for(const key in result)if(typeof result[key]==='object')result[key]=copyJson(result[key]);
+  return result;
+}
+
+export function observedJson<T>(db:DatabaseSync,row:object,raw:string):T{
+  const cache=connectionState(db).observation?.decoded;
+
+  if(!cache||raw.length>4096)return JSON.parse(raw) as T;
+  let value=cache.get(row);
+  if(value===undefined){value=JSON.parse(raw);cache.set(row,value);}
+  return copyJson(value) as T;
 }
 
 
@@ -60,7 +111,7 @@ export function statement(db:DatabaseSync,sql:string):StatementSync{
 
 export function rollbackSqlite(db:DatabaseSync,savepoint?:string):void{
 
-  if(savepoint)connectionState(db).observation?.rows.clear();
+  connectionState(db).observation?.rows.clear();
   if(!db.isOpen||!db.isTransaction)return;
   try{
     if(savepoint){db.exec('ROLLBACK TO '+savepoint);db.exec('RELEASE '+savepoint);}

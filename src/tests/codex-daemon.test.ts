@@ -445,6 +445,29 @@ test('旧代次死亡探测迟到时不写入新租约的连续性记录',async 
   assert.equal(f.store.setting('daemonContinuity:'+peer.id),undefined);
 });
 
+test('维护期间同名线程结束又启动，旧父链核验仍失败且两次读取都释放跟踪',async t=>{
+  const f=await setup(t),root=thread('restarted'),child=thread('child',{parentThreadId:root.id});
+  await f.client.applySnapshot(f.domain,[root]);
+  const peer=f.store.find('codex',root.id)!,home=normalizedHome(f.domain.configHome);
+  const state=f.client as unknown as {clients:Map<string,unknown>;registrations:Set<unknown>;endedThreads:Map<string,unknown>};
+  let restart=true;
+  const rpc={closed:false,close(){this.closed=true;},request:async(_method:string,{threadId}:{threadId:string})=>{
+    if(threadId===root.id&&restart){
+      restart=false;
+      await f.client.ended(peer);
+      f.client.prune(new Map(),[]);
+      assert.equal(state.endedThreads.size,1);
+      const next=await f.client.registration(home,f.domain,root.id,true);
+      assert.equal(next.sessionId,root.id);
+      assert.equal(state.endedThreads.size,0);
+    }
+    return{thread:threadId===child.id?child:root};
+  }};
+  state.clients.set(home,{...f.domain,rpc,at:0,revision:0,threads:[root]});
+  await assert.rejects(f.client.registration(home,f.domain,child.id),{code:'daemon_thread_ended'});
+  assert.equal(restart,false);assert.equal(state.registrations.size,0);
+});
+
 test('未变化 daemon 快照不写数据库；其他线程结束不误拒当前入站，结束墓碑阻止旧列表复活',async t=>{
   const f=await setup(t),a=thread('stable'),b=thread('ended');await f.client.applySnapshot(f.domain,[a,b]);
   let endOther=false;const rpc={closed:false,close(){this.closed=true;},request:async(_method:string,params:{threadId:string})=>{if(endOther&&params.threadId===a.id){endOther=false;await f.client.ended(f.store.find('codex',b.id)!);}return{thread:params.threadId===a.id?a:b};}};
@@ -453,7 +476,13 @@ test('未变化 daemon 快照不写数据库；其他线程结束不误拒当前
   for(let i=0;i<3;i++)await f.client.applySnapshot(connection,[a,b],connection.revision);
   assert.equal(changes(),before);
   endOther=true;assert.equal((await f.client.registration(f.domain.configHome,f.domain,a.id)).sessionId,a.id);
+  f.client.prune(new Map(),f.store.endpoints());
   await f.client.applySnapshot(connection,[a,b],connection.revision);assert.equal(f.store.find('codex',b.id)?.state,'offline');assert.equal(f.store.bindings.current(f.store.find('codex',b.id)!.id),undefined);
+  const ended=(f.client as unknown as {endedThreads:Map<string,unknown>}).endedThreads;
+  assert.equal(ended.size,1);
+  connection.procStart=differentGeneration(f.domain.procStart);
+  f.client.prune(new Map(),[]);
+  assert.equal(ended.size,0);
 });
 
 test('同一线程 ID 在独立 daemon home 中不能合并；历史和临时子线程不进入候选',async t=>{

@@ -73,6 +73,21 @@ export class RoomServices {
     return [route.roomId,route.membershipId,route.generation,route.sessionId].join(':');
   }
 
+  prune(sessions:ReadonlyMap<string,string|null>,endpoints:readonly Endpoint[]):void{
+    this.runtime.prune(sessions);
+    this.instructions.prune(sessions,endpoints);
+    const retained=new Set<string>();
+    for(const [id,{route}] of this.agyOpen){
+      const usage=this.agy.routeUsage(route);
+      if(!usage){this.agyOpen.delete(id);continue;}
+      const key=this.agyFactsKey(route);
+      retained.add(key);
+      if(usage==='live')this.agyPendingFacts.delete(key);
+    }
+    for(const map of [this.agyDeliveredFacts,this.agyPendingFacts])
+      for(const key of map.keys())if(!retained.has(key))map.delete(key);
+  }
+
   constructor(private store:Store,config:BridgeConfig,private adapters:Adapters,home:string,ports:RoomServicePorts,rules?:MemberRulesComposer){
     this.nativeUser=new NativeRoomUser(store,ports.userRequest,ports.userRequestEnded);
     this.instructions=new RoomInstructions(store,rules,peer=>observedMemberFacts(store,peer,(p,e)=>this.agyProfile(p,e)).model_family,home);
@@ -344,7 +359,7 @@ export class RoomServices {
     if(health?.state==='failed'&&health.imageRejection)this.images.rejectExposed(peer,endpoint,health.turnId,health.imageRejection);
   }
 
-  poll():void{this.runtime.poll();this.agy.poll();}
+  poll(pending?:ReadonlySet<string>):void{this.runtime.poll({pending});this.agy.poll();}
   drain(paused:boolean):void{this.images.probes.drain(paused);this.runtime.drain(paused);this.agy.drain(paused);}
   handoffReady():boolean{return this.runtime.handoffReady()&&this.agy.handoffReady();}
   async stop(releaseOwned:boolean):Promise<void>{this.images.probes.stop();this.nativeUser.close();await this.agy.stop(releaseOwned);await this.runtime.stop();}

@@ -1,5 +1,6 @@
 import { overrideEnvironment } from '../tests/support/environment.js';
 import test from 'node:test';
+import {DatabaseSync} from 'node:sqlite';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -96,7 +97,8 @@ test('原生 Codex：nxref 首请求展开、短父调用、模型覆盖、最�
       assert.ok(expanded,'原生父轮结束前未取得子代理最终引用；'+logs.slice(-3500));
       assert.equal(expanded.text,`[nxref agent:${childId}]\nNATIVE_REF_CHILD_FINAL 子代理最终答案\n[/nxref]`);
       t.diagnostic(JSON.stringify({schemaV2,spawnResultId:childId,rootId,capture:true}));
-      const store=new Store(path.join(home,'nxbridge.db'));try{assert.equal(store.message(sourceId).body,full);}finally{store.close();}
+      const store=new Store(new DatabaseSync(path.join(home,'nxbridge.db'),{readOnly:true,timeout:300}),false);
+      try{assert.equal(store.message(sourceId).body,full);}finally{store.close();}
     }else{assert.equal(children.length,0);assert.match(JSON.stringify(own.at(-1)!.body.input),/nxref not expanded: nxref not found: msg must be in current pair/);}
   }
   t.diagnostic('真实原生 CLI + 回环假模型；真实模型调用 0。');

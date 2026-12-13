@@ -16,6 +16,7 @@ import { ClaudeAdapter } from '../hosts/claude/adapter.js';
 import { NativeTerminal } from './terminal-fixture.js';
 import { stripVTControlCharacters } from 'node:util';
 import { Store } from '../storage/store.js';
+import {DatabaseSync} from 'node:sqlite';
 import { prepareOwnedLaunch, selectHostLaunch } from '../hosts/host-launch.js';
 import { beginNativeLaunch, saveNativeOwnership, nativeLaunchHandle, bindNativeLaunch } from '../process/owned-native.js';
 
@@ -54,7 +55,7 @@ test('官方 Claude 自动模式不可用：保留历史的手动副本、实际
   await setupPublish();const identity=await processIdentity(process.pid);
   const source=await brokerCall('register',{host:'codex',sessionId:'mode-source',cwd:root,kind:'root',permission:'prompting',endpoint:{mode:'embedded',address:'',epoch:'mode-source',pid:process.pid,procStart:identity.startedAt}});
 
-  const store=new Store(path.join(home,'nxbridge.db'));
+  const store=new Store(new DatabaseSync(path.join(home,'nxbridge.db'),{timeout:300}),false);
   try{
     const peer=store.placeholder('claude',root),launch=await prepareOwnedLaunch(selectHostLaunch('claude',config,{home,cwd:root}));
     let ownership=await beginNativeLaunch(home,peer,claudehome);
@@ -63,7 +64,7 @@ test('官方 Claude 自动模式不可用：保留历史的手动副本、实际
     ownership={...ownership,handle:nativeLaunchHandle(output)};saveNativeOwnership(ownership);
     const until=Date.now()+15000;
     while(!ownership.sessionId){const agent=(await adapter.list(undefined,claudehome)).find(agent=>agent.id===ownership.handle);if(agent?.sessionId)ownership=await bindNativeLaunch(ownership,agent);else{assert.ok(Date.now()<until,'既有自动模式夹具未就绪');await delay(100);}}
-    store.updatePeer(peer.id,{sessionId:ownership.sessionId});store.pair(peer.id,source.id);
+    store.transaction(()=>{store.updatePeer(peer.id,{sessionId:ownership.sessionId});store.pair(peer.id,source.id);});
   }finally{store.close();}
   const sent=await brokerCall('send',{actor:{host:'codex',sessionId:'mode-source',callId:'initial'},message:'AUTO_MODE_INITIAL'});
   let status:any,sourceId='',memberId='',pairId='';

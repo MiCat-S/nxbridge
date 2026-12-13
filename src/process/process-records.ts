@@ -1,4 +1,6 @@
 import path from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+import {setImmediate as yieldToIo} from 'node:timers/promises';
 import { readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { managedMarker } from '../install/installation.js';
 import { retireDeadOwnedProcess, retireOwnedProcessRecord, ownedProcesses, ownedRecordState, ownedRecordPredatesBoot, ownedRecordMatchesGeneration, ownedContainerComplete, ownedContainerRetirementReady, isCurrentLinuxBoot, predatesLinuxBoot, processRegistryRoot, type OwnedProcessRecord } from './owned-processes.js';
@@ -14,6 +16,8 @@ import { sameDirectory } from '../shared/files.js';
 import { rotateContainedCommandLog } from './contained-command.js';
 
 interface BoundGeneration {home:string;peerId?:string;launchId?:string;native?:{pid:number;startedAt:string}}
+
+let retiredCache=new Map<string,{version:string;home:string;retiredAt:number}>();
 const nativeGeneration=(binding:NativeOwnership|undefined):BoundGeneration|undefined=>binding?.phase==='bound'&&!binding.releasedToUser&&typeof binding.id==='string'&&!!binding.id?
   {home:binding.home,peerId:binding.peerId,launchId:binding.id,native:binding.native}:undefined;
 const runtimeGeneration=(home:string,runtime:ManagedRuntime|undefined):BoundGeneration|undefined=>runtime?.kind==='owned'&&runtime.state==='ready'&&!predatesLinuxBoot(runtime.bootId)?
@@ -33,7 +37,9 @@ function supersededNativeGeneration(record:OwnedProcessRecord,binding:BoundGener
 }
 
 
-export async function pruneDeadProcessRecords(home:string,options:{retention?:Partial<RetentionConfig>;referencedPeers?:Set<string>}={}):Promise<{owned:number;runtime:number;artifacts:number;notes:string[]}>{
+export async function pruneDeadProcessRecords(home:string,options:{retention?:Partial<RetentionConfig>;referencedPeers?:Set<string>;signal?:AbortSignal}={}):Promise<{owned:number;runtime:number;artifacts:number;notes:string[]}>{
+  let owned=0,removedRuntime=0,artifacts=0;
+  const result=()=>({owned,runtime:removedRuntime,artifacts,notes});
   const snapshot=ownedProcesses(home),notes=[...snapshot.notes],runtime:{file:string;content:string;pid:number;generation:string;generationFormat?:GenerationFormat}[]=[];
   const bindings=new Map((options.referencedPeers?.size?nativeOwnershipRecords(home):[]).map(binding=>['claude-native:'+binding.peerId,nativeGeneration(binding)]));
   let managed:RuntimeRecord[]=[];
@@ -71,22 +77,52 @@ export async function pruneDeadProcessRecords(home:string,options:{retention?:Pa
   }
   const identities=new Map<string,{pid:number;procStart:string;generationFormat?:GenerationFormat}>();
   const key=(pid:number,generation:string,format?:GenerationFormat)=>`${pid}:${generation}:${format??''}`;
+  const successors=new Map<string,ManagedRuntime>();
+  const replaced=new Set(managed.flatMap(({value})=>value.nativeExited&&value.peerId&&options.referencedPeers?.has(value.peerId)?[value.peerId]:[]));
+  for(const {value} of managed){
+    if(!value.peerId||!replaced.has(value.peerId)||value.nativeExited||!value.pid||!value.procStart)continue;
+    successors.set(value.id,value);
+    identities.set(key(value.pid,value.procStart,value.generationFormat),{pid:value.pid,procStart:value.procStart,generationFormat:value.generationFormat});
+  }
   for(const record of snapshot.records)if(!record.windowsJob&&!record.posixGroup)identities.set(key(record.identity.pid,record.identity.startedAt,record.identity.generationFormat),{pid:record.identity.pid,procStart:record.identity.startedAt,generationFormat:record.identity.generationFormat});
   for(const record of runtime)identities.set(key(record.pid,record.generation,record.generationFormat),{pid:record.pid,procStart:record.generation,generationFormat:record.generationFormat});
   for(const child of children)for(const identity of [child.record.worker,child.record.wrapper,child.record.native,child.record.foreground])if(identity)identities.set(key(identity.pid,identity.startedAt,identity.generationFormat),{pid:identity.pid,procStart:identity.startedAt,generationFormat:identity.generationFormat});
   const values=[...identities.values()],states=await probeProcesses(values),byIdentity=new Map(values.map((value,index)=>[key(value.pid,value.procStart,value.generationFormat),states[index]]));
 
+  if(options.signal?.aborted)return result();
   const containers=new Map<string,Awaited<ReturnType<typeof ownedRecordState>>>();
   await Promise.all(snapshot.records.filter(record=>record.windowsJob||record.posixGroup).map(async record=>{containers.set(record.id,await ownedRecordState(record));}));
   const recordState=(record:OwnedProcessRecord)=>process.platform==='linux'&&ownedRecordPredatesBoot(record)?'dead':containers.get(record.id)??byIdentity.get(key(record.identity.pid,record.identity.startedAt,record.identity.generationFormat));
-  let owned=0,removedRuntime=0,artifacts=0;
+  if(options.signal?.aborted)return result();
   const activeLaunches=new Set(snapshot.records.filter(record=>recordState(record)!=='dead').map(record=>record.proof.launchId));
   const pendingLaunches=new Set(managed.filter(({value})=>pendingManagedRuntimeEvidence(value)).map(({value})=>value.kind==='legacy'?value.endpoint:value.id));
   try{
     const states=await Promise.all(managed.map(record=>managedRuntimeState(home,record.value,snapshot.records)));
-    for(let i=0;i<managed.length;i++)if(states[i]!=='dead'||pendingManagedRuntimeEvidence(managed[i]!.value)||managed[i]!.value.peerId&&options.referencedPeers?.has(managed[i]!.value.peerId!))activeLaunches.add(managed[i]!.value.id);else if(managed[i]!.value.failureCode!=='bootstrap_required')try{removeManagedRuntime(managed[i]!);removedRuntime++;}catch(error){notes.push('失效托管运行时记录清理未完成：'+describeError(error));}
+    if(options.signal?.aborted)return result();
+
+    const current=managedRuntimes(home),byFile=new Map(current.map(record=>[record.file,record]));
+    for(const [i,record] of managed.entries()){
+      const value=record.value;
+      activeLaunches.add(value.id);
+      if(states[i]!=='dead'||pendingManagedRuntimeEvidence(value)||value.failureCode==='bootstrap_required'||
+        !isDeepStrictEqual(byFile.get(record.file),record))continue;
+      if(value.peerId&&options.referencedPeers?.has(value.peerId)){
+        if(value.kind!=='owned'||!value.nativeExited||value.subscriptionRepair&&['pending','uncertain'].includes(value.subscriptionRepair.outcome)||
+          value.childControlChecks&&Object.keys(value.childControlChecks.pending).length)continue;
+        let successor:ManagedRuntime|undefined;
+        try{successor=runtimeFor(home,{peerId:value.peerId},current)?.value;}
+        catch(error){if((error as BridgeError).code==='runtime_ambiguous')continue;throw error;}
+        if(!successor||successor.nativeExited||!runtimeGeneration(home,successor)?.native||successor.createdAt<=value.createdAt||
+          !isDeepStrictEqual(successors.get(successor.id),successor)||
+          byIdentity.get(key(successor.pid!,successor.procStart!,successor.generationFormat))!=='alive'||
+          pendingManagedRuntimeEvidence(successor)||successor.sessionId!==value.sessionId)continue;
+      }
+      try{removeManagedRuntime(record);removedRuntime++;activeLaunches.delete(value.id);}
+      catch(error){notes.push('失效托管运行时记录清理未完成：'+describeError(error));}
+    }
   }catch(error){notes.push('保留无法核验的托管运行时记录：'+describeError(error));}
   for(const record of snapshot.records)if(recordState(record)==='dead')try{
+    if(options.signal?.aborted)return result();
     if(record.proof.launchId&&pendingLaunches.has(record.proof.launchId))continue;
     const referenced=!!record.peerId&&!!options.referencedPeers?.has(record.peerId);
     if(referenced&&!supersededNativeGeneration(record,bindings.get(record.role+':'+record.peerId)))continue;
@@ -124,9 +160,25 @@ export async function pruneDeadProcessRecords(home:string,options:{retention?:Pa
   if(rotateContainedCommandLog(home))artifacts++;
   const retired=path.join(processRegistryRoot(),'retired');let retiredNames:string[]=[];
   try{retiredNames=readdirSync(retired);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')notes.push('已退出进程的归属快照无法读取：'+describeError(error));}
+  const nextRetired:typeof retiredCache=new Map(),owner=path.resolve(home);
+  let scanned=0;
   for(const name of retiredNames.filter(name=>/^[a-f0-9-]{36}\.json$/.test(name)))try{
-    const file=path.join(retired,name),record=JSON.parse(readFileSync(file,'utf8'));
-    if(record.version===1&&record.id+'.json'===name&&record.home===path.resolve(home)&&Number.isFinite(record.retiredAt)&&now-record.retiredAt>retention.historyMaxAgeMs){if(record.completionFile)try{unlinkSync(record.completionFile);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}unlinkSync(file);artifacts++;}
+
+    if(++scanned%64===0)await yieldToIo();
+    if(options.signal?.aborted)return result();
+    const file=path.join(retired,name),stat=statSync(file,{bigint:true});
+    const version=[stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':'),cached=retiredCache.get(file);
+    if(cached?.version===version&&(path.relative(owner,cached.home)!==''||now-cached.retiredAt<=retention.historyMaxAgeMs)){
+      nextRetired.set(file,cached);continue;
+    }
+    const record=JSON.parse(readFileSync(file,'utf8'));
+    if(record.version!==1||record.id+'.json'!==name||typeof record.home!=='string'||!path.isAbsolute(record.home)||!Number.isFinite(record.retiredAt))continue;
+    if(path.relative(owner,record.home)!==''||now-record.retiredAt<=retention.historyMaxAgeMs){
+      nextRetired.set(file,{version,home:record.home,retiredAt:record.retiredAt});continue;
+    }
+    if(record.completionFile)try{unlinkSync(record.completionFile);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
+    unlinkSync(file);artifacts++;
   }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')notes.push('保留无法读取的已退出进程快照：'+describeError(error));}
-  return{owned,runtime:removedRuntime,artifacts,notes};
+  retiredCache=nextRetired;
+  return result();
 }

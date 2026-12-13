@@ -26,6 +26,7 @@ import {custodyInvalidation} from './codex-handoff.js';
 import {assertCodexFamilyWork,assertCodexRuntimeScope,assertCodexWorkIdle as idle,assertNoPendingCodexWork,codexThreadLoaded,durable,forgetAbsentChildControls,probeCodexChildWork,type CodexChildWorkControl} from './codex-runtime-work.js';
 import { prepareRestartProfile } from './codex-restart-profile.js';
 import type {ConfirmCodexTailTurn,VerifyCodexRestartDeliveries} from './adapter.js';
+import {verifyWakeTurn} from './codex-runtime-work.js';
 import type {CodexTerminalTurn} from './codex-turn-evidence.js';
 import type { CodexServiceTierError } from './codex-service-tier.js';
 import { timeCodexRestart, traceCodexRestartMcpCleanup,traceCodexRestartReplacement } from './codex-restart-timing.js';
@@ -39,6 +40,8 @@ interface CodexStopOptions extends SessionProfileReadOptions {
   profileReadGuard?:()=>void;claimStop?:()=>void;
   profile?:SessionProfile;inspect?:(address:string)=>Promise<RpcClient>;verifyDelivery?:VerifyCodexRestartDeliveries;observeThread?:(thread:any)=>void;onStopped?:()=>void;onStopSubmitted?:()=>void;
   deliveryChildren?:readonly string[];
+  wakeTurnId?:string;
+  refreshHooks?:boolean;
   acquire?: (rpc:RpcClient,runtime:ManagedRuntime)=>Promise<SessionProfile>;
   borrowLostSocket?:(saved:ManagedRuntime,native:ProcessIdentity)=>Promise<RpcClient>;
   beforeStop?:()=>void|Promise<void>;
@@ -130,15 +133,21 @@ export async function stopCodexRuntime(options:CodexStopOptions):Promise<{oldPid
   await timeCodexRestart('runtime_scope',()=>assertCodexRuntimeScope(rpc,id,{inspectOnly:!!options.childControl,observed:loaded=>forgetAbsentChildControls(home,saved,threadId=>loaded.has(threadId))}));
 
   const acquired=await timeCodexRestart('acquire_subscription',()=>options.acquire?.(rpc,saved));
-  const readThread=()=>timeCodexRestart('native_thread_check',()=>readCodexThread(rpc,id));
-  const readIdleThread=async()=>{const thread=await readThread();inspectThread(thread,true);return thread;};
-  const live={thread:await readThread()};inspectThread(live.thread,true);await timeCodexRestart('terminal_proof_first',()=>durable(live.thread));
+  const readIdleThread=async(proveWake=false)=>{
+    const wake=proveWake&&options.wakeTurnId;
+    const thread=await timeCodexRestart('native_thread_check',()=>readCodexThread(rpc,id,
+      wake?{turnIds:[wake],requireSummary:true,deadline:options.deadline}:{}));
+    inspectThread(thread,true);
+    if(wake)await verifyWakeTurn(thread,wake,!!options.refreshHooks);
+    return thread;
+  };
+  const live={thread:await readIdleThread(true)};await timeCodexRestart('terminal_proof_first',()=>durable(live.thread));
   const prepareGuard=()=>guard('prepare');
   const inspectRuntimeScope=async(phaseGuard:()=>void=guard,deliveryChildren?:readonly string[])=>{
     const children=await timeCodexRestart('runtime_scope',()=>assertCodexRuntimeScope(rpc,id,{deliveryChildren,observed:loaded=>forgetAbsentChildControls(home,saved,threadId=>loaded.has(threadId)),
       ...(options.childControl?{probe:(threadId,metadata)=>probeCodexChildWork(home,saved,threadId,()=>codexThreadLoaded(rpc,threadId),
         (method,beforeSend)=>options.childControl!(rpc,method,threadId,beforeSend),phaseGuard,metadata)}:{})}));
-    const thread=await readIdleThread();
+    const thread=await readIdleThread(!!deliveryChildren);
     return{thread,children};
   };
   let owners:OwnedProcessRecord[]|undefined,mcpWorkload:ReturnType<typeof createMcpWorkload>|undefined,inspectWorkload:(()=>Promise<void>)|undefined;
@@ -179,7 +188,7 @@ export async function stopCodexRuntime(options:CodexStopOptions):Promise<{oldPid
   const unloaded=live.thread.status?.type==='notLoaded';
   await verify();await assertNoPendingCodexWork(rpc,id,{allowUnloaded:unloaded});
   const checked=options.verifyDelivery&&options.deliveryChildren?.length
-    ?await inspectRuntimeScope(prepareGuard,options.deliveryChildren):{thread:await readIdleThread(),children:[]};
+    ?await inspectRuntimeScope(prepareGuard,options.deliveryChildren):{thread:await readIdleThread(true),children:[]};
   const verified=checked.thread;
   if(unloaded&&verified.status?.type!=='notLoaded')throw new BridgeError('session_busy','已卸载线程在停止核验期间重新加载，未停止运行时。');
   const tailTurns=new Map<string,{path:string;terminal:CodexTerminalTurn}>();

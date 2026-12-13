@@ -19,12 +19,28 @@ test('稳定恢复的心跳不反复开库，其他窗口写入的新故障立�
   const {DatabaseSync}=createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite'),original=DatabaseSync.prototype.exec;
   let reads=0;t.mock.method(DatabaseSync.prototype,'exec',function(this:import('node:sqlite').DatabaseSync,sql:string){if(sql.includes('BEGIN IMMEDIATE'))reads++;return original.call(this,sql);});
   observeBrokerReachable(root,243000);const warm=reads;
-  for(let index=0;index<30;index++)observeBrokerReachable(root,244000+index);
+  for(let index=0;index<30;index++){
+    observeBrokerReachable(root,244000+index);
+    assert.equal(await brokerOutageNotice(root,who,{now:244000+index,reachable:true},alive),undefined);
+  }
   assert.equal(reads,warm);
   await brokerOutageNotice(root,who,{now:300000,admit:false},alive);
   assert.equal(brokerOutageState(root)?.closedAt,undefined);
   const before=reads;observeBrokerReachable(root,301000);
   assert.ok(reads>before);assert.equal(brokerOutageState(root)?.healthySince,301000);
+});
+
+test('恢复缓存按当前时钟检查通知期限，保留每个窗口的领取机会',async t=>{
+  const root=home(t),first=actor('claude');await prime(root,first);
+  await brokerOutageNotice(root,first,{now:121001},alive);
+  for(let now=122000;now<=242000;now+=30000)observeBrokerReachable(root,now);
+  observeBrokerReachable(root,243000);
+  const recovery=(session:string,now:number)=>brokerOutageNotice(root,actor(session),{now,reachable:true},alive);
+  assert.equal(await recovery('late',542001),undefined);
+  assert.equal((await recovery('late',542000))?.phase,'recovery');
+  observeBrokerReachable(root,542000);
+  assert.equal((await recovery('other',200000))?.phase,'recovery');
+  assert.equal(brokerOutageState(root)?.closedAt,200000);
 });
 
 test('持续两分钟后所有窗口共用一次原子领取，原生 hook 和 Mod 不重复处理',async t=>{

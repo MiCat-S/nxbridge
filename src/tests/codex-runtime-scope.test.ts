@@ -56,8 +56,8 @@ function native(t:TestContext,values:CodexThread[],loaded=values.map(thread=>thr
     probe:(id,thread)=>probeCodexChildWork(home,generation,id,async()=>loaded.includes(id),(method,beforeSend)=>rpc.request(method,{threadId:id,limit:1},{timeout:20,beforeSend}),()=>{},thread),
   });
   const controlTimeouts:number[]=[];
-  const readiness=(timeout?:number)=>codexHookRestartReadiness(rpc,'root',{
-    home,runtime,timeout,guard:()=>{},
+  const readiness=(timeout?:number,wakeTurnId?:string)=>codexHookRestartReadiness(rpc,'root',{
+    home,runtime,timeout,wakeTurnId,guard:()=>{},
     childControl:(connection,method,id,beforeSend,remaining)=>{
       assert.equal(connection,rpc);assert.ok(remaining);controlTimeouts.push(remaining);
       return rpc.request(method,{threadId:id,limit:1},{timeout:remaining,beforeSend});
@@ -67,6 +67,24 @@ function native(t:TestContext,values:CodexThread[],loaded=values.map(thread=>thr
 }
 const child=(id:string,parent='root',status='idle'):CodexThread=>({id,cwd:'/project',parentThreadId:parent,status:{type:status}});
 const root:CodexThread={id:'root',cwd:'/project',status:{type:'idle'}};
+
+test('刷新巡检在子代理检查前核对唤醒，分页缺失时只接受同线程完整闭合的原生记录',async t=>{
+  const file=path.join(temporary(t),'history.jsonl'),turns=[{id:'later',status:'completed'}];
+  const f=native(t,[{...root,path:file,turns},child('child')]);
+  const write=(events:object[])=>writeFileSync(file,[{type:'session_meta',payload:{id:'root'}},
+    ...events.map(payload=>({type:'event_msg',timestamp:new Date().toISOString(),payload}))].map(row=>JSON.stringify(row)+'\n').join(''));
+  const start={type:'task_started',turn_id:'wake'},abort={type:'turn_aborted',turn_id:'wake'};
+  for(const events of [[],[start],[abort],[start,{...abort,thread_id:'another'}],[start,abort,start]]){
+    write(events);
+    const result=await f.readiness(5000,'wake');
+    assert.ok(!result.ready);assert.equal(result.code,'wake_turn_unverified');
+    assert.equal(f.calls.includes('thread/loaded/list'),false);
+  }
+  for(const end of [abort,{type:'task_complete',turn_id:'wake',status:'failed'}]){
+    write([start,end]);assert.equal((await f.readiness(5000,'wake')).ready,true);
+  }
+  assert.ok(f.calls.includes('thread/loaded/list'));
+});
 
 for(const loadedChild of [true,false])test('投递核验返回同宿主子线程的完整持久快照：'+(loadedChild?'已加载':'已卸载'),async t=>{
   const nested={...child('delivery-child','root',loadedChild?'idle':'notLoaded'),turns:[{id:'child-final',status:'completed'}]};

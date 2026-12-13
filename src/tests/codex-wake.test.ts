@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {appendFileSync,writeFileSync} from 'node:fs';
+import {appendFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import { CodexWakeSignals, CODEX_WAKE_RETRY_MS, codexWakeScope } from '../hosts/codex/codex-wake.js';
 import { codexContextReceipts } from '../hosts/codex/adapter.js';
@@ -9,6 +9,29 @@ import {roomNoticeScope} from '../broker/health/contracts.js';
 import {registration} from './support/registration.js';
 import { fixture } from './support/broker-fixture.js';
 import {temporary} from './support/temporary.js';
+
+test('历史路径发现共用短期命中与未命中，显式路径和代次改变立即生效，歧义不能被吞掉',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {store,broker,x}=fixture(t),home=temporary(t),sessions=path.join(home,'sessions');
+  const {codexTranscript}=broker as unknown as {codexTranscript(peer:typeof x,limited?:boolean):string|undefined};
+  const endpoint={...store.endpoint(x.id)!,configHome:home};
+  store.saveEndpoint(endpoint);
+  mkdirSync(sessions);const file=path.join(sessions,x.sessionId+'.jsonl');
+  assert.equal(codexTranscript(x,true),undefined);
+  writeFileSync(file,'');
+  assert.equal(codexTranscript(x),undefined);
+  t.mock.timers.tick(5001);
+  assert.equal(codexTranscript(x),file);
+  store.setSetting('codexTranscript:'+x.id,{sessionId:x.sessionId,file:'explicit'});
+  assert.equal(codexTranscript(x),'explicit');
+  store.setSetting('codexTranscript:'+x.id,null);
+  writeFileSync(path.join(sessions,'rollout-later-'+x.sessionId+'.jsonl'),'');
+  assert.equal(codexTranscript(x),file);
+  store.deactivate(x.id,endpoint.epoch);
+  store.saveEndpoint({...endpoint,epoch:'next'});
+  assert.equal(codexTranscript(x,true),undefined);
+  assert.throws(()=>codexTranscript(x),{code:'session_ambiguous'});
+});
 
 test('专用宿主一批只唤醒一次；忽略取件后有限重试，重启协调器也不能无限重试',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});

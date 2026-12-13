@@ -554,10 +554,15 @@ export class CodexUserHookGenerations {
       }
       return changed;
     };
-    if(merge(preview).size)provenance(this.home,true,db=>{
+    let result=merge(preview).size?provenance(this.home,true,db=>{
 
-      for(const [configHome,state] of merge(readStates(db)))set(db,configHome,state);
-    });
+      const latest=readStates(db);
+      for(const [configHome,state] of merge(latest)){
+        set(db,configHome,state);
+        latest.states.set(configHome,state);
+      }
+      return latest;
+    }):preview;
     const modes=new Map<string,'app-server'|'embedded'>(),toProbe=new Map<string,CodexUserHookCandidate>();
     const collectMode=(window:CodexUserHookCandidate)=>{
       if(window.mode==='daemon')return;
@@ -571,15 +576,17 @@ export class CodexUserHookGenerations {
         if(!predatesLinuxBoot(bootId))collectMode(window);
     };
     for(const window of eligible.values())if(live.get(generation(window))!=='dead')collectMode(window);
-    collectPersisted(readAll(this.home).states);
-    await Promise.all([...toProbe].map(async ([key,window])=>{
-      if(modes.has(key))return;
-      const mode=await this.io.serverMode(window);
-      if(mode)modes.set(key,mode);
-    }));
-
-    let result=readAll(this.home);
     collectPersisted(result.states);
+    if(toProbe.size){
+      await Promise.all([...toProbe].map(async ([key,window])=>{
+        if(modes.has(key))return;
+        const mode=await this.io.serverMode(window);
+        if(mode)modes.set(key,mode);
+      }));
+
+      result=readAll(this.home);
+      collectPersisted(result.states);
+    }
     const refinements=(states:ReadStates['states'])=>{
       return [...states].flatMap(([configHome,state])=>{
         const marks=Object.values(state.marks).filter(({window,bootId})=>window.mode==='embedded'&&!predatesLinuxBoot(bootId)&&modes.get(generation(window))==='app-server');

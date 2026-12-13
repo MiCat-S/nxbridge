@@ -81,8 +81,8 @@ function workBlockerMessage(work:HookRefreshWorkBlocker,human:boolean,now:number
 }
 const imageName=(image:string)=>image.split(/[\\/]/).pop()||image;
 const blockerName=(blocker:HookRefreshBlocker,human:boolean)=>human
-  ?`进程 ${blocker.pid}${blocker.image?`（${imageName(blocker.image)}）`:''}`
-  :`PID ${blocker.pid}${blocker.image?` (${imageName(blocker.image)})`:''}`;
+  ?`进程 ${blocker.pid} `
+  :`PID ${blocker.pid}`;
 export function hookRefreshRetryLimitMessage(command:string,human=false):string{
   return human
     ?'后台 Codex 的自动刷新几次都没成功，已停止自动重试；它仍在运行原来的版本。'+(command?`想现在换到新版本，可以等它空闲时在 Codex 之外的终端运行 ${command}。`:'')
@@ -135,10 +135,16 @@ interface HookRefreshIssue {
 }
 
 export function hookRefreshIssueMessage(issue:HookRefreshIssue,human=false):string{
+  if(issue.state==='blocked'&&issue.error_code==='wake_turn_unverified')return wakeRefreshMessage(human);
 
   const exit=issue.exit_command&&(issue.exit_scope==='pair'||issue.exit_scope==='room')?{kind:issue.exit_scope,command:issue.exit_command}:undefined;
   return issue.error_code==='hooks_refresh_retry_limit'?hookRefreshRetryLimitMessage(issue.retry_command??'',human):
     hookRefreshMessage(issue.state??'waiting_idle',exit??issue.retry_command??'',human,issue.blocker,issue.error,hookRefreshWorkBlocker(issue.work_blocker));
+}
+
+export function wakeRefreshMessage(human:boolean):string{
+  return human?'后台 Codex 的插件更新暂停了。nxbridge 无法确认它上次被唤醒的那一轮是否已经结束，所以先不重启它。消息都已保存，可能会晚到，请不要重发。':
+    'Plugin refresh needs attention. No confirmation that the wake turn ended. Messages may arrive late. Check the original session for progress and reassign urgent work if needed. Do not resend.';
 }
 
 

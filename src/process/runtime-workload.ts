@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { BridgeError } from '../shared/errors.js';
@@ -9,7 +9,7 @@ import { cacheBelongsTo, installedCacheDirectories, managedMarker, ownsMarketpla
 import type { OwnedProcessRecord } from './owned-processes.js';
 import { ownedProcessState } from './process-stop.js';
 import { codexArguments, processAncestors, processDescendants, processIdentity, type ProcessIdentity } from './process.js';
-import { psEnvironment,selectLinuxProcesses,normalizePsStart } from './posix/posix-process.js';
+import { psEnvironment,readLinuxProcess,selectLinuxProcesses,normalizePsStart } from './posix/posix-process.js';
 import {captureMcpGroups,cleanupMcpGroups,readMcpIdentities,recheckMcpGroups,type McpGroupProof} from './posix/mcp-groups.js';
 import {matchesMcpCommand,type McpCommand,type McpCommandContext} from './mcp-command.js';
 import {readWindowsProcessArguments} from './windows/windows-hook-identity.js';
@@ -250,12 +250,25 @@ export async function configuredMcpInfrastructure(native: ProcessIdentity, comma
 }
 
 
+function unlinkedLinuxImage(identity:ProcessIdentity){
+  const current=readLinuxProcess(identity.pid);
+  return current?.startedAt===identity.startedAt&&current.parentPid===identity.parentPid&&current.image===identity.image&&
+    statSync('/proc/'+identity.pid+'/exe').nlink===0;
+}
+
+
 export async function codexNativeHelperInfrastructure(native:ProcessIdentity,candidate:ProcessIdentity,readArguments=codexArguments):Promise<boolean>{
   const name=process.platform==='win32'?'codex-code-mode-host.exe':'codex-code-mode-host';
   if(candidate.parentPid!==native.pid||!native.image||!candidate.image||!generationOrdered(native,candidate))return false;
-  let image:string,nativeImage:string;
-  try{image=realpathSync.native(candidate.image);nativeImage=realpathSync.native(native.image);}catch{return false;}
-  if((process.platform==='win32'?path.basename(image).toLowerCase():path.basename(image))!==name||!sameDirectory(path.dirname(image),path.dirname(nativeImage)))return false;
+  try{
+    if(process.platform==='linux'&&candidate.image.endsWith(' (deleted)')){
+      if(path.basename(native.image)!=='codex (deleted)'||path.basename(candidate.image)!==name+' (deleted)'||
+        path.dirname(native.image)!==path.dirname(candidate.image)||!unlinkedLinuxImage(native)||!unlinkedLinuxImage(candidate))return false;
+    }else{
+      const image=realpathSync.native(candidate.image),nativeImage=realpathSync.native(native.image);
+      if((process.platform==='win32'?path.basename(image).toLowerCase():path.basename(image))!==name||!sameDirectory(path.dirname(image),path.dirname(nativeImage)))return false;
+    }
+  }catch{return false;}
   const args=await readArguments(candidate);
   return args.length===3&&args[1]==='--listen'&&args[2]==='grpc+stdio://';
 }

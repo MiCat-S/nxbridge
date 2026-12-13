@@ -8,6 +8,9 @@ import {DELIVERY_GRACE_MS,FLAP_MS,deliveryOverdue,dependencyTimed,issueTier,type
 import {providerPauseFact,type ProviderPause} from './provider-pause.js';
 import {pauseText,roomHealthText} from './group-health-text.js';
 import type {DeliveryHealth} from './delivery.js';
+import {refreshHealth,type ApplyChange} from './refresh.js';
+import {terminalIssue,terminalWake} from './notice-policy.js';
+import {deliveryHealthKey,roomNoticeScope,type RuntimeNotice} from './contracts.js';
 import type {TurnHealth} from './turn-health.js';
 import {displayTimestamp} from '../../shared/time.js';
 import type {ManagedIncident} from '../recovery/managed-recovery.js';
@@ -28,17 +31,37 @@ const isDelivery=(issue:PairIssue)=>issue.kind.startsWith('delivery_')||issue.ki
 const isOwn=(issue:PairIssue)=>issue.kind==='mod_missing'||issue.kind==='mod_stale'||issue.kind==='hooks_idle_hint';
 export const isGroupHealthWake=(kind:string|undefined)=>kind?.startsWith('room:health:')===true;
 
+
+export function currentTerminalNotices(store:Store,peer:Peer,roomId:string,membershipId:string,admittedId?:string){
+  const notices=store.setting<{notices:RuntimeNotice[]}>(deliveryHealthKey(roomId,peer.id))?.notices;
+  const result=new Map<string,{subject:Peer;body:string;failed:boolean}>();
+  if(!notices||peer.state!=='ready')return result;
+  const scope=roomNoticeScope(roomId,membershipId,peer,store.endpoint(peer.id)?.epoch,store.bindings.current(peer.id)?.epoch);
+  for(const notice of notices){
+    if(!terminalWake(notice)||notice.scope!==scope||!notice.subjectSession||!isGroupHealthWake(notice.kind))continue;
+    if(admittedId?notice.id!==admittedId||notice.batchId!==admittedId:notice.admitted||notice.state!=='pending')continue;
+    const subject=store.getPeer(notice.subjectSession.id);
+    if(!subject||subject.sessionId!==notice.subjectSession.sessionId||!/^[-0-9a-f]{36}$/i.test(subject.id)||subject.state==='busy')continue;
+    const current=store.setting<GroupFacts>(keyFor(subject));
+    if(current?.groupId!==roomId||!current.notices.some(row=>row.id===notice.id&&row.target===peer.id&&row.scope===scope&&row.fact===notice.factKey))continue;
+    const failed=notice.kind!.endsWith(':turn_failed');
+    const reason=failed?'its turn failed':notice.kind!.endsWith(':pickup_exhausted')?'automatic wake attempts ran out':'automatic continuation failed';
+    result.set(notice.id,{subject,failed,body:'nxbridge: member '+subject.id+' stopped because '+reason+'. Check nxbridge status for details. Decide whether to take over or message it. Do not resend earlier messages.'});
+  }
+  return result;
+}
+
 export class GroupHealthNotices {
   constructor(private store:Store,private delivery:DeliveryHealth){}
 
   issues(peer:Peer):PairIssue[]{return this.store.setting<GroupFacts>(keyFor(peer))?.issues.filter(issue=>issue.kind!=='hooks_idle_hint')??[];}
 
   clear(groupId:string,subject:Peer):void{
-    const key=keyFor(subject),previous=this.store.setting<GroupFacts>(key);
-    if(previous?.groupId!==groupId)return;
-    this.store.transaction(()=>{
-      for(const notice of previous.notices)this.delivery.reconcileNotice(groupId,notice.target,notice.id);
-      this.store.setSetting(key,null);
+    refreshHealth(this.store,apply=>{
+      const key=keyFor(subject),previous=this.store.setting<GroupFacts>(key);
+      if(previous?.groupId!==groupId)return;
+      for(const notice of previous.notices)this.delivery.reconcileNotice(groupId,notice.target,notice.id,apply);
+      apply(()=>this.store.setSetting(key,null));
     });
   }
 
@@ -118,6 +141,9 @@ export class GroupHealthNotices {
   }
 
   refresh(input:GroupObservation,now=Date.now()):void{
+    refreshHealth(this.store,apply=>this.project(input,now,apply));
+  }
+  private project(input:GroupObservation,now:number,apply:ApplyChange):void{
     const {id,kind,subject,health,pause}=input;
     const key=keyFor(subject),previous=this.store.setting<GroupFacts>(key);
     const scope=JSON.stringify([id,input.membershipId,subject.sessionId,this.store.bindings.current(subject.id)?.epoch]);
@@ -133,7 +159,7 @@ export class GroupHealthNotices {
     const gone=[...recent,...(prior?.issues??[]).filter(dependencyTimed).map(old=>({...old,goneAt:now}))]
       .filter(old=>!issues.some(issue=>sameIssue(old,issue)));
     const notices:NoticeRef[]=[],value:GroupFacts={groupId:id,scope,issues,notices,...(gone.length?{gone}:{})};
-    const save=()=>{if(JSON.stringify(value)!==JSON.stringify(previous))this.store.setSetting(key,value);};
+    const save=()=>{if(JSON.stringify(value)!==JSON.stringify(previous))apply(()=>this.store.setSetting(key,value));};
     const candidates=issues.filter(issue=>!(pause&&issue.kind==='turn_failed')&&
       (dependencyTimed(issue)||issueTier(issue,subject,now,health,{})>=3));
     const {incident,recovery}=input;
@@ -157,42 +183,44 @@ export class GroupHealthNotices {
     const targets=input.peers(),prefix=(kind==='room'?'room:health:':'provider_health:')+subject.id+':';
     const subjectSession=subject.sessionId?{id:subject.id,sessionId:subject.sessionId}:undefined;
     const work=this.work(input,targets,candidates);
-    this.store.transaction(()=>{
-      for(const issue of candidates)for(const target of targets){
-        const member=target.peer.id;
-        if((member===subject.id)!==isOwn(issue))continue;
-        const next=this.notice(input,issue,work.get(member),now);
-        if(!next)continue;
-        const {tier,wake,message,fact,held}=next;
-        const old=prior?.notices?.find(row=>row.kind===issue.kind&&row.target===member&&row.scope===target.scope&&
-          (row.fact===fact||isDelivery(issue)&&this.delivery.get(id,member,row.id)));
+    for(const issue of candidates)for(const target of targets){
+      const member=target.peer.id;
+      if((member===subject.id)!==isOwn(issue))continue;
+      const next=this.notice(input,issue,work.get(member),now);
+      if(!next)continue;
+      const {tier,wake,message,fact,held}=next;
 
-        const noticeId=old?.id??'group-health:'+randomUUID();
-        notices.push({id:noticeId,kind:issue.kind,target:member,scope:target.scope,fact,...(held?{held:true}:{})});
-        if(old){
-          this.delivery.updatePending(id,member,noticeId,message,target.scope,fact,{tier,wake});
-          continue;
-        }
+      const terminal=terminalIssue(issue.kind)?{waitingOnFailure:!!issue.terminal&&work.get(member)?.dependencySince!==undefined}:{};
+      const old=prior?.notices?.find(row=>row.kind===issue.kind&&row.target===member&&row.scope===target.scope&&
+        (row.fact===fact||isDelivery(issue)&&this.delivery.get(id,member,row.id)));
+
+      const noticeId=old?.id??'group-health:'+randomUUID();
+      notices.push({id:noticeId,kind:issue.kind,target:member,scope:target.scope,fact,...(held?{held:true}:{})});
+      if(old){
+        this.delivery.updatePending(id,member,noticeId,message,target.scope,fact,{tier,wake,...terminal},apply);
+        continue;
+      }
+      apply(()=>{
         this.delivery.enqueue(id,member,{id:noticeId,source:'pair_anomaly',state:'pending',scope:target.scope,
-          kind:prefix+issue.kind,issueKey:subject.id+':'+issue.kind,factKey:fact,message,tier,wake,subjectSession,
+          kind:prefix+issue.kind,issueKey:subject.id+':'+issue.kind,factKey:fact,message,tier,wake,subjectSession,...terminal,
           ...(issue.kind==='provider_pause'?{retainUntilReconciled:true}:{})});
         this.store.event('health.group.alert',{groupId:id,memberId:subject.id,recipient:member,kind:issue.kind,fact},[subject.id,member]);
+      });
+    }
+    for(const before of previous?.notices??[]){
+      if(notices.some(current=>current.id===before.id))continue;
+      const stillHeld=prior&&!pause&&before.held&&targets.some(dest=>dest.peer.id===before.target&&dest.scope===before.scope)&&
+        work.get(before.target)?.messages.some(m=>m.state==='accepted');
+      if(stillHeld&&before.kind==='provider_resumed'){notices.push(before);continue;}
+      const admitted=this.delivery.reconcileNotice(previous?.groupId??id,before.target,before.id,apply);
+      if(stillHeld&&before.kind==='provider_pause'&&admitted){
+        const resumed={...before,id:before.id+':resumed',kind:'provider_resumed'};
+        notices.push(resumed);
+        apply(()=>this.delivery.enqueue(id,before.target,{id:resumed.id,source:'pair_anomaly',state:'pending',tier:3,
+          kind:prefix+resumed.kind,scope:before.scope,phase:'recovery',subjectSession,
+          message:`nxbridge runtime monitor. ${subject.name} (${subject.host}) is eligible for queued delivery again. No resend is needed.`}));
       }
-      for(const before of previous?.notices??[]){
-        if(notices.some(current=>current.id===before.id))continue;
-        const stillHeld=prior&&!pause&&before.held&&targets.some(dest=>dest.peer.id===before.target&&dest.scope===before.scope)&&
-          work.get(before.target)?.messages.some(m=>m.state==='accepted');
-        if(stillHeld&&before.kind==='provider_resumed'){notices.push(before);continue;}
-        const admitted=this.delivery.reconcileNotice(previous?.groupId??id,before.target,before.id);
-        if(stillHeld&&before.kind==='provider_pause'&&admitted){
-          const resumed={...before,id:before.id+':resumed',kind:'provider_resumed'};
-          notices.push(resumed);
-          this.delivery.enqueue(id,before.target,{id:resumed.id,source:'pair_anomaly',state:'pending',tier:3,
-            kind:prefix+resumed.kind,scope:before.scope,phase:'recovery',subjectSession,
-            message:`nxbridge runtime monitor. ${subject.name} (${subject.host}) is eligible for queued delivery again. No resend is needed.`});
-        }
-      }
-      save();
-    });
+    }
+    save();
   }
 }

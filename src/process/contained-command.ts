@@ -14,6 +14,10 @@ import {remainingTime} from '../shared/time-budget.js';
 const failures=new WeakMap<ChildProcess,Error>();
 const exits=new WeakMap<ChildProcess,NativeProcessExit>();
 const startedChildren=new WeakSet<ChildProcess>();
+type CommandRole='command'|'hook-trust'|'codex-config'|'version'|'agy'|'agy-usage'|'claude-inbox';
+const starts=new Map<CommandRole,number>();
+
+export const controlCommandStarts=()=>Object.fromEntries(starts);
 export const CONTAINED_COMMAND_EXIT_GRACE_MS=2000;
 export const containedCommandFailure=(child:ChildProcess)=>failures.get(child);
 export const containedCommandExit=(child:ChildProcess,code=child.exitCode,signal=child.signalCode):NativeProcessExit=>exits.get(child)??{code,signal};
@@ -50,7 +54,8 @@ function receiveStatus(child:ChildProcess,stream:NodeJS.ReadWriteStream,home:str
 const posixCommandSource=                                 embeddedSource("javascript", `
 import {spawn} from 'node:child_process';
 import {Socket} from 'node:net';
-const {command,args,grace,supervisorModule}=JSON.parse(Buffer.from(process.argv[1],'base64').toString('utf8')),{supervise}=await import(supervisorModule);
+const {command,args,grace,supervisorModule,role}=JSON.parse(Buffer.from(process.argv[1],'base64').toString('utf8')),{supervise}=await import(supervisorModule);
+process.title='nx-'+role;
 const owner=new Socket({fd:3,readable:true,writable:true}),supervisor=supervise();
 owner.on('end',()=>supervisor.stop());owner.on('error',()=>supervisor.stop());owner.resume();
 const child=spawn(command,args,{stdio:[0,1,2]});
@@ -67,12 +72,14 @@ child.once('exit',async(code,signal)=>{
 `);
 
 
-export async function spawnContainedCommand(command:string,args:string[],options:SpawnOptions&{home?:string;beforeSpawn?:()=>void|Promise<void>;deadline?:number}={}):Promise<ChildProcess>{
-  const {home,beforeSpawn,deadline,...settings}=options;
+export async function spawnContainedCommand(command:string,args:string[],options:SpawnOptions&{role?:CommandRole;home?:string;beforeSpawn?:()=>void|Promise<void>;deadline?:number}={}):Promise<ChildProcess>{
+  const {home,beforeSpawn,deadline,role='command',...settings}=options;
   const launch=async(executable:string,argv:string[],spawnOptions:SpawnOptions)=>{
     const checked=beforeSpawn?.();if(checked)await checked;
     if(deadline!==undefined)remainingTime(deadline,Infinity);
-    return spawn(executable,argv,spawnOptions);
+    const child=spawn(executable,argv,spawnOptions);
+    child.once('command-spawn',()=>starts.set(role,(starts.get(role)??0)+1));
+    return child;
   };
   if(process.platform==='win32'){
     const helper=await windowsHookIdentityHelper(home,deadline===undefined?undefined:remainingTime(deadline,10000));
@@ -87,7 +94,7 @@ export async function spawnContainedCommand(command:string,args:string[],options
     child.once('close',()=>{for(const socket of connections)socket.destroy();server.close();});
     return child;
   }
-  const encoded=Buffer.from(JSON.stringify({command,args,grace:CONTAINED_COMMAND_EXIT_GRACE_MS,supervisorModule:'data:text/javascript;base64,'+Buffer.from(posixSupervisorSource).toString('base64')})).toString('base64');
+  const encoded=Buffer.from(JSON.stringify({command,args,role,grace:CONTAINED_COMMAND_EXIT_GRACE_MS,supervisorModule:'data:text/javascript;base64,'+Buffer.from(posixSupervisorSource).toString('base64')})).toString('base64');
   const child=await launch(process.execPath,['--input-type=module','-e',posixCommandSource,encoded],{...settings,detached:true,stdio:['pipe','pipe','pipe','pipe'],shell:false});
   receiveStatus(child,child.stdio[3] as unknown as NodeJS.ReadWriteStream,home??bridgeHome(),command);return child;
 }
@@ -103,9 +110,9 @@ export async function closeContainedCommand(child:ChildProcess,grace=1000+CONTAI
   });
 }
 
-export async function executeContainedCommand(command:string,args:string[],options:{input?:string;signal?:AbortSignal;cwd?:string;env?:NodeJS.ProcessEnv;home?:string;timeout:number;deadline?:number;maxBuffer:number;beforeSpawn?:()=>void|Promise<void>;onSpawn?:()=>void}):Promise<{stdout:string;stderr:string}>{
+export async function executeContainedCommand(command:string,args:string[],options:{role?:CommandRole;input?:string;signal?:AbortSignal;cwd?:string;env?:NodeJS.ProcessEnv;home?:string;timeout:number;deadline?:number;maxBuffer:number;beforeSpawn?:()=>void|Promise<void>;onSpawn?:()=>void}):Promise<{stdout:string;stderr:string}>{
   let child:ChildProcess;
-  try{child=await spawnContainedCommand(command,args,{cwd:options.cwd,env:options.env,home:options.home,beforeSpawn:options.beforeSpawn,deadline:options.deadline,stdio:['pipe','pipe','pipe']});}catch(error){throw Object.assign(Error('控制进程容器准备失败'),{ownershipError:error});}
+  try{child=await spawnContainedCommand(command,args,{role:options.role,cwd:options.cwd,env:options.env,home:options.home,beforeSpawn:options.beforeSpawn,deadline:options.deadline,stdio:['pipe','pipe','pipe']});}catch(error){throw Object.assign(Error('控制进程容器准备失败'),{ownershipError:error});}
   let stdout=Buffer.alloc(0),stderr=Buffer.alloc(0),failure:Error|undefined,killed=false;
   const collect=(kind:'stdout'|'stderr',chunk:Buffer)=>{
     const previous=kind==='stdout'?stdout:stderr;

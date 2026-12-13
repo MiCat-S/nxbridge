@@ -5,7 +5,7 @@ import {setImmediate as yieldToIo} from 'node:timers/promises';
 import { codexChildResult, codexQueuedAgentMetadata } from './codex-subagent-read.js';
 import {codexRoomHookIdentities,type CodexRoomHookIdentity} from '../../shared/codex-room-hook-frame.js';
 import {memberRulesPullProof,type MemberRulesPullProof} from '../../shared/member-rule-pull.js';
-import {currentRollout,matchesRolloutSeam,parseCodexRolloutRecord,readRolloutSeam,rolloutHeader,rolloutReads,rolloutRecordPrefix,RolloutFrames,sameRollout,sameRolloutVersion,scanRollout,settleRollout,type RolloutFrame,type RolloutSeam} from './codex-rollout.js';
+import {currentRollout,matchesRolloutSeam,parseCodexRolloutRecord,readRolloutSeam,rolloutHeader,rolloutReads,rolloutRecordPrefix,RolloutCache,RolloutFrames,sameRollout,sameRolloutVersion,scanRollout,settleRollout,type RolloutFrame,type RolloutSeam} from './codex-rollout.js';
 
 interface Final {itemId:string;text:string;at:number}
 interface Injection {messageId:string;itemId:string;historySequence:number}
@@ -31,6 +31,7 @@ export interface CodexTurnEvidence {
   memberRules?:MemberRulesPullProof[];
   reason?:string;
   completedTargets?:readonly string[];
+  closedTarget?:string;
   hookSnapshot?:{complete:boolean;covered:readonly string[];historical:readonly string[];tailGap?:HookTailGap};
 }
 
@@ -46,7 +47,7 @@ export interface CodexRoomHookEvidence {
 interface HookTurnCoverage {closed:boolean;damaged:boolean;boundary?:number;completion?:number;cleanClose?:number}
 interface HookTurnStart {turnId:string;at:number;offset:number}
 interface FullHookScan {
-  requested:ReadonlyMap<string,string>;turns:Map<string,HookTurnCoverage>;retained:Map<string,number>;candidates:Map<string,number>;
+  turns:Map<string,HookTurnCoverage>;retained:Map<string,number>;candidates:Map<string,number>;
   overflow:Set<string>;active?:HookTurnStart;
   tail?:{terminal:CodexTerminalTurn;offset:number;gap:boolean};
   tailFloor?:number;
@@ -66,7 +67,7 @@ interface Cursor {
   idleBoundary:boolean;queuedAgentMetadata:boolean;lastCompletedAt?:number;latestTurnId?:string;
   active?:ActiveTurn;turns:CodexCompletedTurn[];
   latestTurnEnd?:CodexTurnEvidence['latestTurnEnd'];
-  targets?:{requested:ReadonlySet<string>;completed:Set<string>;fallback?:'tail'|'queued'};
+  targets?:{completed:Set<string>;fallback?:'tail'|'queued'};
   offeredCall?:{id:string;sequence:number};offeredInjection?:Injection;
   hookFrames:Map<string,{frame:RoomHookFrame;offset:number}>;
   sampledHooks:Map<string,{frame:SampledRoomHookFrame;offset:number}>;
@@ -76,7 +77,7 @@ interface Cursor {
 
 const SCAN_BYTES=8*1024*1024,SCAN_MS=60;
 const HOOK_VARIANTS_PER_TOKEN=8;
-const cursors=new Map<string,Cursor>(),pending=new Map<string,{stat:BigIntStats;work:Promise<CodexTurnEvidence>}>();
+const cursors=new RolloutCache<Cursor>(),pending=new Map<string,{stat:BigIntStats;query:string;work:Promise<CodexTurnEvidence>}>();
 const startEvents=new Set(['task_started','turn_started']);
 const completeEvents=new Set(['task_complete','turn_complete']);
 const ordinaryHookEvents=new Set(['user_message','agent_reasoning','agent_message','token_count','item_started','item_completed']);
@@ -96,6 +97,9 @@ function clearHookCandidates(cursor:Cursor):void{
   cursor.hookFrames.clear();
   cursor.fullHooks?.candidates.clear();
 }
+
+
+const hookScope=(turnId:string,tokenId:string)=>JSON.stringify([turnId,tokenId]);
 
 function changeHookCount(counts:Map<string,number>,token:string,delta:number):void{
   const count=(counts.get(token)??0)+delta;
@@ -120,7 +124,7 @@ function forgetSampledHookTurn(cursor:Cursor,full:FullHookScan,turnId:string):vo
   for(const [key,{frame}] of cursor.sampledHooks){
     if(frame.turnId!==turnId)continue;
     cursor.sampledHooks.delete(key);
-    changeHookCount(full.retained,frame.token.id,-1);
+    changeHookCount(full.retained,hookScope(turnId,frame.token.id),-1);
   }
 }
 
@@ -248,7 +252,7 @@ function complete(cursor:Cursor,p:any,at:number):void{
   if(turn&&turn.turnId!==p.turn_id)return resetEvidence(cursor,[turn.turnId,p.turn_id]);
   cursor.latestTurnId=p.turn_id;
   const failed=p.error!=null||p.status!=null&&p.status!=='completed';
-  if(cursor.targets?.requested.has(p.turn_id)){
+  if(cursor.targets){
     if(!failed&&(!turn||at>=turn.startedAt))cursor.targets.completed.add(p.turn_id);
     else cursor.targets.completed.delete(p.turn_id);
   }
@@ -349,8 +353,9 @@ function roomHookEvidence(cursor:Cursor,p:any,m:any,offset:number):void{
       cursor.sampledHooks.set(key,{frame:{...frame,sampledThroughSequence:sampled},offset:at});
       cursor.hookFrames.delete(key);
       if(full){
-        changeHookCount(full.candidates,frame.token.id,-1);
-        changeHookCount(full.retained,frame.token.id,1);
+        const scope=hookScope(turnId,frame.token.id);
+        changeHookCount(full.candidates,scope,-1);
+        changeHookCount(full.retained,scope,1);
       }
     }
   }
@@ -360,13 +365,14 @@ function roomHookEvidence(cursor:Cursor,p:any,m:any,offset:number):void{
     const carrier=source?.type==='tool'?'mcp':source?.type==='harness'&&source.hook===true?'command':undefined;
     if(!carrier||native?.content_item_kinds?.[index]!=='hooks.additional_context'||part?.type!=='input_text'||typeof part.text!=='string')continue;
     for(const frame of codexRoomHookIdentities(part.text)){
-      if(full&&(full.requested.get(frame.token.id)!==turnId||full.turns.get(turnId)?.damaged))continue;
+      if(full?.turns.get(turnId)?.damaged)continue;
       const key=JSON.stringify([turnId,frame.token.id,frame.fingerprint,carrier]);
       if(cursor.hookFrames.has(key)||cursor.sampledHooks.has(key))continue;
       if(full){
-        const variants=(full.retained.get(frame.token.id)??0)+(full.candidates.get(frame.token.id)??0);
-        if(variants>=HOOK_VARIANTS_PER_TOKEN){full.overflow.add(frame.token.id);continue;}
-        changeHookCount(full.candidates,frame.token.id,1);
+        const scope=hookScope(turnId,frame.token.id);
+        const variants=(full.retained.get(scope)??0)+(full.candidates.get(scope)??0);
+        if(variants>=HOOK_VARIANTS_PER_TOKEN){full.overflow.add(scope);continue;}
+        changeHookCount(full.candidates,scope,1);
       }
       cursor.hookFrames.set(key,{frame:{...frame,turnId,itemId:p.id,carrier,historySequence:m.history_sequence},offset});
     }
@@ -566,19 +572,27 @@ export async function readCodexRoomHookEvidence(file:unknown,sessionId:string,re
     historical:hookSnapshot?.historical??[],bytesRead,...(reason?{reason}:{}),...(hookSnapshot?.tailGap?{tailGap:hookSnapshot.tailGap}:{})};
 }
 
+
+export async function codexWakeTurnClosed(file:string,sessionId:string,turnId:string):Promise<boolean>{
+  const evidence=await readEvidence(file,sessionId,SCAN_BYTES,[[turnId,turnId]]);
+  return evidence.closedTarget===turnId;
+}
+
 async function readEvidence(file:unknown,sessionId:string,maxBytes:number,requested?:readonly [string,string][],targets?:readonly string[]):Promise<CodexTurnEvidence>{
   if(!id(file)||!id(sessionId))return empty('unavailable');
   const fd=await open(file,'r').catch(()=>undefined);if(!fd)return empty('unavailable');
   const stat=await fd.stat({bigint:true}).catch(()=>undefined);
   if(!stat){await fd.close();return empty('unavailable');}
-  const key=JSON.stringify(targets?[file,sessionId,'turns',targets]:requested?[file,sessionId,requested]:[file,sessionId]),running=pending.get(key);
+  const key=JSON.stringify([file,sessionId,targets?'turns':requested?'hooks':'tail']),running=pending.get(key);
+  const query=JSON.stringify(targets??requested??null);
   if(running){
     await fd.close();
-    if(sameRolloutVersion(running.stat,stat))return running.work;
+    if(running.query===query&&sameRolloutVersion(running.stat,stat))return running.work;
+
     await running.work;
     return readEvidence(file,sessionId,maxBytes,requested,targets);
   }
-  const work=read(file,sessionId,key,fd,stat,maxBytes,requested,targets).finally(()=>pending.delete(key));pending.set(key,{stat,work});return work;
+  const work=read(file,sessionId,key,fd,stat,maxBytes,requested,targets).finally(()=>pending.delete(key));pending.set(key,{stat,query,work});return work;
 }
 
 
@@ -600,20 +614,19 @@ async function read(file:string,sessionId:string,key:string,fd:FileHandle,stat:B
     if(cursor&&!sameRolloutVersion(cursor.stat,stat)&&(!sameRollout(cursor.stat,stat)||stat.size<=cursor.stat.size||!cursor.seam||!await matchesRolloutSeam(read,cursor.seam))){
       cursors.delete(key);cursor=undefined;
     }
-    const fromHeader=cursor?.targets?.fallback==='queued';
+    const priorTargets=cursor?.targets;
+    const fromHeader=priorTargets?.fallback==='queued'&&targets?.some(id=>!priorTargets.completed.has(id));
     if(!cursor||fromHeader){
       const header=await rolloutHeader(read,size,sessionId);if(!header)return empty('unsupported');
       const offset=requested||fromHeader?header.end:Math.max(header.end,size-SCAN_BYTES),skip=offset>header.end&&(await read(offset-1,1))[0]!==10;
       cursor={stat,frames:new RolloutFrames(offset,undefined,skip,!!requested),idleBoundary:offset===header.end,queuedAgentMetadata:false,turns:[],
         hookFrames:new Map(),sampledHooks:new Map(),sampledRules:new Map(),
-        ...(targets?{targets:{requested:new Set(targets),completed:new Set<string>(),...(offset>header.end?{fallback:'tail' as const}:{})}}:{}),
-        ...(requested?{fullHooks:{requested:new Map(requested),turns:new Map(requested.map(([,turnId])=>[turnId,{closed:false,damaged:false}])),
+        ...(targets?{targets:{completed:new Set<string>(),...(offset>header.end?{fallback:'tail' as const}:{})}}:{}),
+        ...(requested?{fullHooks:{turns:new Map(),
           retained:new Map(),candidates:new Map(),overflow:new Set()}}:{})};
     }
-    cursors.delete(key);cursors.set(key,cursor);
-    if(cursors.size>16)cursors.delete(cursors.keys().next().value!);
     const active=cursor,{frames}=active,limit=Math.min(size,frames.offset+maxBytes);
-    let bytesRead=0;let snapshotSeam=cursor.fullHooks?await readRolloutSeam(read,size):undefined;
+    let bytesRead=0;let snapshotSeam=cursor.fullHooks?(cursor.seam?.end===size?cursor.seam:await readRolloutSeam(read,size)):undefined;
     if(frames.offset<limit){
       snapshotSeam??=await readRolloutSeam(read,limit);
       bytesRead=await scanRollout(read,frames,limit,frame=>{
@@ -628,28 +641,46 @@ async function read(file:string,sessionId:string,key:string,fd:FileHandle,stat:B
     const complete=frames.offset===size&&!frames.partial&&current.size===stat.size;
     const full=cursor.fullHooks,covered:string[]=[],historical:string[]=[],closedBeforeGap:string[]=[];
     const tail=full?.tail?.gap?full.tail:undefined;
-    if(complete&&full){
+    let overflow=false;
+    if(complete&&full&&requested){
       let later=-1;
       for(const turn of full.turns.values())if(turn.completion!==undefined)later=Math.max(later,turn.completion);
-      for(const [token,turnId] of full.requested){
-        const state=full.turns.get(turnId)!;
-        if(state.closed&&!state.damaged&&!full.overflow.has(token))covered.push(token);
+      for(const [token,turnId] of requested){
+        const state=full.turns.get(turnId);if(!state)continue;
+        if(full.overflow.has(hookScope(turnId,token)))overflow=true;
+        else if(state.closed&&!state.damaged)covered.push(token);
         if(state.boundary!==undefined&&later>state.boundary)historical.push(token);
         if(tail&&state.cleanClose!==undefined&&state.cleanClose>(full.tailFloor??-1)&&state.cleanClose<=tail.offset)closedBeforeGap.push(token);
       }
     }
-    const caughtUp=complete&&(!full||covered.length===full.requested.size);
-    const reason=complete&&full&&!caughtUp?(full.overflow.size?'原生钩子历史的回执变体超出保留范围':'原生钩子历史包含损坏记录或无法核验的轮次边界'):undefined;
-    if(caughtUp&&cursor.targets?.fallback==='tail'&&cursor.targets.completed.size<cursor.targets.requested.size)
-      cursor.targets.fallback='queued';
+    const caughtUp=complete&&(!requested||covered.length===requested.length);
+    const target=requested?.length===1?requested[0]![1]:undefined;
+    const closedTarget=caughtUp&&target&&full?.turns.get(target)?.cleanClose!==undefined?target:undefined;
+    const reason=complete&&full&&!caughtUp?(overflow?'原生钩子历史的回执变体超出保留范围':'原生钩子历史包含损坏记录或无法核验的轮次边界'):undefined;
+    const completedTargets=targets?.filter(id=>active.targets!.completed.has(id));
+    if(caughtUp&&cursor.targets?.fallback&&targets&&completedTargets)
+      cursor.targets.fallback=completedTargets.length<targets.length?'queued':'tail';
     if(!cursor.fullHooks)for(const map of [cursor.hookFrames,cursor.sampledHooks])
       for(const [key,{offset}] of map)if(offset<frames.offset-SCAN_BYTES)map.delete(key);
     for(const [key,{offset}] of cursor.sampledRules)if(offset<frames.offset-SCAN_BYTES)cursor.sampledRules.delete(key);
-    const roomHooks=[...cursor.sampledHooks.values()].map(value=>value.frame);
+    const wanted=requested&&new Map(requested),roomHooks:SampledRoomHookFrame[]=[];
+    let hookBytes=0;
+    for(const {frame} of cursor.sampledHooks.values()){
+      hookBytes+=768+frame.messageIds.length*96;
+      if(!wanted||wanted.get(frame.token.id)===frame.turnId)roomHooks.push(frame);
+    }
     const memberRules=[...cursor.sampledRules.values()].map(value=>value.proof);
+    const turn=cursor.active;
+    const indexes=cursor.hookFrames.size*864+hookBytes+cursor.sampledRules.size*256+
+      (full?(full.turns.size+full.overflow.size)*192:0)+(cursor.targets?.completed.size??0)*96+
+      (turn?(turn.calls.size+turn.userInputs.length+(turn.statusCalls?.size??0))*96+(turn.memberRules?.size??0)*256:0);
+    const answers=cursor.turns.reduce((sum,value)=>sum+(value.final?.text.length??0)*2+value.userInputs.length*96,
+      (turn?.answer?.text?.length??0)*2);
+    cursors.set(key,cursor,frames.offset<size||cursor.targets?.fallback==='queued',frames.retainedBytes+indexes+answers);
     return{status:'supported',caughtUp,latestTurnId:cursor.latestTurnId,latestTurnEnd:cursor.latestTurnEnd,openTurnId:cursor.active?.turnId,
       ...(cursor.active?.modelSampling?{modelSampling:cursor.active.modelSampling}:{}),
-      turns:[...cursor.turns],bytesRead,...(cursor.targets?{completedTargets:[...cursor.targets.completed]}:{}),
+      turns:[...cursor.turns],bytesRead,...(completedTargets?{completedTargets}:{}),
+      ...(closedTarget?{closedTarget}:{}),
       ...(full?{hookSnapshot:{complete,covered,historical,...(tail&&closedBeforeGap.length?{tailGap:{terminal:tail.terminal,closed:closedBeforeGap}}:{})}}:{}),
       ...(roomHooks.length?{roomHooks}:{}),...(memberRules.length?{memberRules}:{}),...(reason?{reason}:{})};
   }catch{cursors.delete(key);return empty('unavailable');}

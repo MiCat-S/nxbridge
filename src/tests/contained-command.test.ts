@@ -11,7 +11,7 @@ import { processIdentity, type ProcessIdentity } from '../process/process.js';
 import { ownedProcessState } from '../process/process-stop.js';
 import { rememberOwnedChild, recordOwnedProcess, releaseRecordedProcesses } from '../process/owned-processes.js';
 import { temporary } from './support/temporary.js';
-import { containedCommandStatus } from '../process/contained-command.js';
+import { containedCommandStatus, controlCommandStarts } from '../process/contained-command.js';
 
 async function capture(child:ChildProcess):Promise<{stdout:Buffer;stderr:Buffer;code:number|null}>{
   const stdout:Buffer[]=[],stderr:Buffer[]=[];
@@ -30,7 +30,9 @@ test('容器参数、标准流字节和退出码与直接执行一致',async t=>
   const direct=await directPending.catch(error=>error as {stdout:Buffer;stderr:Buffer;code:number});
   const began=performance.now(),contained=await capture(await spawnContainedCommand(process.execPath,args,{home,stdio:['pipe','pipe','pipe']}));
   assert.equal(contained.code,23);assert.deepEqual(contained.stdout,direct.stdout);assert.deepEqual(contained.stderr,direct.stderr);
-  const warm=performance.now();await executeContainedCommand(process.execPath,['-e',"console.log('ok')"],{home,timeout:5000,maxBuffer:1024});
+  const before=controlCommandStarts();
+  const warm=performance.now();await executeContainedCommand(process.execPath,['-e',"console.log('ok')"],{role:'version',home,timeout:5000,maxBuffer:1024});
+  assert.deepEqual(controlCommandStarts(),{...before,version:(before.version??0)+1});
   const status=containedCommandStatus(home);assert.equal(status.observedReapings,0,'系统控制台宿主不应污染异常后代统计：'+JSON.stringify(status));
   t.diagnostic(JSON.stringify({containedColdMs:Math.round(warm-began),containedWarmMs:Math.round(performance.now()-warm)}));
 });

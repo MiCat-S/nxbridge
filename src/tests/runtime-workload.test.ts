@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync,writeFileSync,symlinkSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync,writeFileSync,symlinkSync,unlinkSync } from 'node:fs';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import path from 'node:path';
 import { assertRuntimeWorkloadIdle, codexNativeHelperInfrastructure, configuredMcpInfrastructure, createMcpWorkload,nativeMcpPath,ownedWindowsConsoleInfrastructure,pluginMcpCommands,verifyMcpRoot,type RuntimeWorkloadScope } from '../process/runtime-workload.js';
 import {matchesMcpCommand,mcpArgumentsProvable,mcpInterpreter} from '../process/mcp-command.js';
@@ -39,6 +41,28 @@ test('原生常驻助手只接受包内实映像、直接父代次和固定服�
   const alias=path.join(packageDirectory,'外部别名');symlinkSync(otherDirectory,alias,process.platform==='win32'?'junction':'dir');
   assert.equal(await codexNativeHelperInfrastructure(native,{...helper,image:path.join(alias,name)},async()=>args),false);
   await assert.rejects(codexNativeHelperInfrastructure(native,helper,async()=>{throw Error('精确代次已改变');}),/精确代次已改变/);
+});
+
+test('Linux 升级删除文件后仍须核实两个运行映像、父代次和服务参数',{skip:process.platform!=='linux'},async t=>{
+  const temp=temporaryDirectory();t.after(()=>temp.cleanup());
+  const native=path.join(temp.directory,'codex'),helper=path.join(temp.directory,'codex-code-mode-host');
+
+  copyFileSync(process.execPath,native);copyFileSync(process.execPath,helper);
+  const parent=spawn(native,['-e',`const child=require('node:child_process').spawn(process.argv[1],
+    ['-e','process.stdin.resume();process.send(process.pid);process.disconnect()'],{stdio:['pipe','ignore','inherit','ipc']});
+    child.once('message',pid=>process.send(pid));process.stdin.resume().on('end',()=>child.stdin.end());`,helper],
+    {stdio:['pipe','ignore','inherit','ipc']});
+  const closed=once(parent,'close');
+  t.after(async()=>{parent.stdin!.end();await closed;});
+  const [pid]=await once(parent,'message',{signal:AbortSignal.timeout(10000)});
+  unlinkSync(native);unlinkSync(helper);
+  const root=await processIdentity(parent.pid!),child=await processIdentity(Number(pid));
+  const args=async()=>[helper,'--listen','grpc+stdio://'];
+  assert.equal(await codexNativeHelperInfrastructure(root,child,args),true);
+  assert.equal(await codexNativeHelperInfrastructure(root,child),false);
+  assert.equal(await codexNativeHelperInfrastructure({...root,startedAt:'1'},child,args),false);
+  assert.equal(await codexNativeHelperInfrastructure(root,{...child,startedAt:'9999999999999'},args),false);
+  assert.equal(await codexNativeHelperInfrastructure(root,{...child,image:helper},args),false);
 });
 
 test('Windows 系统控制台只接受同一 Job 内已核验的原生监督父链',{skip:process.platform!=='win32'},async()=>{

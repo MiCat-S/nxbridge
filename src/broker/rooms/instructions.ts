@@ -97,7 +97,17 @@ export class RoomInstructions {
     return !this.codexNeedsSessionStart(peer,endpoint)&&(current||state.carrierRevision===next.revision)?endpoint:undefined;
   }
 
-  private samplingScope(peer:Peer,endpoint:Endpoint):string{
+  prune(sessions:ReadonlyMap<string,string|null>,endpoints:readonly Endpoint[]):void{
+    if(!this.codexSampling.size)return;
+    const expired=new Set(this.codexSampling.keys());
+    for(const endpoint of endpoints){
+      const witness=this.codexSampling.get(endpoint.peerId),sessionId=sessions.get(endpoint.peerId);
+      if(witness&&endpoint.active&&sessionId&&witness.scope===this.samplingScope({sessionId},endpoint))expired.delete(endpoint.peerId);
+    }
+    for(const id of expired)this.codexSampling.delete(id);
+  }
+
+  private samplingScope(peer:Pick<Peer,'sessionId'>,endpoint:Endpoint):string{
     const native=endpoint.native??endpoint;
     return JSON.stringify([peer.sessionId,endpoint.epoch,endpoint.bindingEpoch,endpoint.address,
       endpoint.configHome,endpoint.runtimeId,native.pid,native.procStart,endpoint.neutralRulesEpoch]);

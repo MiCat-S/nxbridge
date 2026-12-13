@@ -43,6 +43,7 @@ test('上下文切换通知只读不领取，最终提交保留未知且不在�
 });
 
 test('宿主身份错误保留根因，自更新不可核验指向原窗口而非插件重载',()=>{
+  assert.match(modelError(new BridgeError('hook_identity_unavailable','身份未核验')).message,/native hook identity unavailable.*nxbridge doctor/);
   const generic=modelError(new BridgeError('process_identity_unknown','native ancestor generation changed'));
   assert.match(generic.message,/native ancestor generation changed/);assert.doesNotMatch(generic.message,/left running/);
   const update=modelError(new BridgeError('host_update_unverified','同目录入口不存在'));assert.match(update.message,/reopen.*original session/);assert.match(update.message,/reload cannot fix/);

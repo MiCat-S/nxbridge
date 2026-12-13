@@ -66,6 +66,7 @@ export function roomHealthText(subject:Peer,issue:PairIssue,health:TurnHealth|un
       return prefix+facts+' '+action+' Do not resend the body.';
     }
     case 'hooks_refresh_pending':
+      if(issue.factKey?.startsWith('wake:'))return prefix+issue.message;
       return prefix+(issue.terminal?'Automatic hook refresh stopped without confirming a restart. Reassign urgent work without replaying messages.':
         'Updated hooks have not loaded yet. Continue independent work without interrupting the current session.');
     case 'mod_stale':

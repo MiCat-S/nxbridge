@@ -60,7 +60,7 @@ async function runSelectedCli(host:Host,args:string[],selection:HostLaunch,optio
     const refuse=(error:unknown):never=>{refusal={error};throw error;};
     try{
 
-      if(!background)return(await executeContainedCommand(exe.command,argv,{...settings,deadline:options.deadline,home:options.home??bridgeHome(),onSpawn:options.onSpawn,
+      if(!background)return(await executeContainedCommand(exe.command,argv,{...settings,role:args[0]==='--version'?'version':'command',deadline:options.deadline,home:options.home??bridgeHome(),onSpawn:options.onSpawn,
         beforeSpawn:guard&&(()=>{try{return guard()?.catch(refuse);}catch(error){return refuse(error);}})})).stdout;
       const pending=execute(exe.command,argv,{...settings,windowsHide:true,encoding:'utf8'});
       pending.child.once('spawn',()=>options.onSpawn?.());pending.child.stdin?.end();

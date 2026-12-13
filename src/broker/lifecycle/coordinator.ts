@@ -1337,9 +1337,10 @@ export class BrokerLifecycleCoordinator {
     this.services.deliveryHealth.enqueue(pair.id,recipient.id,{id,message:'nxbridge runtime notice (not partner task or user approval): '+text,state:'pending',source:'claude_auto_mode',kind:'claude_auto_mode:'+peer.id,factKey:value.old_session_id+':'+value.phase,scope:this.services.runtimeHealth.noticeScope(pair,recipient),wake:true});
     this.environment.store.setSetting(claudeAutoKey(peer.id),{...value,notice_id:id,notified_phase:value.phase});
   }
-  async sweepClaudeAuto():Promise<void>{
+  async sweepClaudeAuto(scope?:ReadonlySet<string>):Promise<void>{
     const {store,home}=this.environment;
     for(const pair of store.pairs()){
+      if(scope&&!scope.has(pair.id))continue;
       const peer=store.peer(pair.claude),endpoint=store.endpoint(peer.id);
       if(endpoint)observeClaudeAuto(store,peer,endpoint);
       let value=store.setting<ClaudeAutoFallback>(claudeAutoKey(peer.id));

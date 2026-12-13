@@ -9,6 +9,7 @@ import {sameDirectory} from '../../shared/files.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
 import {managedRuntimes} from '../../hosts/managed-runtimes.js';
 import {codexHookRefreshRecords,completeCodexHookRefresh,codexHookInstallPending,type CodexHookRefreshRecord} from '../../hosts/codex/codex-hook-refresh.js';
+import {wakeRefreshMessage} from '../../hosts/codex/codex-hook-text.js';
 import {codexRuntimeEndpoint,codexRuntimeRoute,type CodexRuntimeRoute} from '../../hosts/codex/codex-lineage.js';
 import {codexOpenRestartEligible} from '../../hosts/codex/codex-open.js';
 import {configHookTrustMessage,codexResumeCommand,hookRefreshMessage,hookRefreshRetryLimitMessage,hookRefreshUnavailableMessage,staleUserWindowsMessage,userWindowReloadText,type HookRefreshState,type HookRefreshWorkBlocker} from '../../hosts/codex/codex-hook-text.js';
@@ -34,13 +35,14 @@ interface Hooks {
   nativeActive?(peer:Peer,endpoint:Endpoint):boolean;
   progress(peer:Peer,endpoint:Endpoint):unknown;
   workProgress?(peer:Peer,endpoint:Endpoint):unknown;
+  wakeKey?(peer:Peer,endpoint:Endpoint):string|undefined;
   readiness(peer:Peer,endpoint:Endpoint):Promise<{ready:boolean;progress?:unknown;blocker?:CodexNativeWorkBlocker;error?:string;code?:string}>;
   restart(peer:Peer,endpoint:Endpoint,onRequest:(requestId:string)=>void,membership:CooperationMembership):Promise<{restarted?:boolean;text?:string}>;
   changed(peer:Peer):void;track(work:Promise<void>):void;
 }
 interface Target {peer:Peer;endpoint:Endpoint;configHome:string}
 interface RequestBroker {pid:number;startedAt:string}
-interface Attempt {peerId:string;sessionId:string;source:CodexRuntimeRoute;configHome:string;progress:string;startedAt?:number;held:boolean;phase?:'preflight'|'committing'|'stopping';requestId?:string;requestBroker?:RequestBroker;submitted?:boolean;maintenanceResumeFailures?:number;maintenanceResumeFailureRequestId?:string;readiness?:string;retryUsed?:boolean;retryProgress?:string;blocked?:boolean;error?:string;code?:string;pausedBefore?:boolean;pausedByFailure?:boolean;quarantined?:boolean;blocker?:{pid:number;procStart:string;image?:string};nativeWork?:CodexNativeWorkBlocker;nativeWorkAt?:number;workProgress?:string}
+interface Attempt {wakeKey?:string;peerId:string;sessionId:string;source:CodexRuntimeRoute;configHome:string;progress:string;startedAt?:number;held:boolean;phase?:'preflight'|'committing'|'stopping';requestId?:string;requestBroker?:RequestBroker;submitted?:boolean;maintenanceResumeFailures?:number;maintenanceResumeFailureRequestId?:string;readiness?:string;retryUsed?:boolean;retryProgress?:string;blocked?:boolean;error?:string;code?:string;pausedBefore?:boolean;pausedByFailure?:boolean;quarantined?:boolean;blocker?:{pid:number;procStart:string;image?:string};nativeWork?:CodexNativeWorkBlocker;nativeWorkAt?:number;workProgress?:string}
 const parseRequestBroker=(value:unknown):RequestBroker|undefined=>{
   const broker=value as Partial<RequestBroker>|null|undefined,pid=broker?.pid,startedAt=broker?.startedAt;
   if(typeof pid!=='number'||!Number.isSafeInteger(pid)||pid<=0||typeof startedAt!=='string'||!startedAt)return;
@@ -110,6 +112,19 @@ export class CodexHooks {
     if(removed)this.saveAttempts();
   }
   get pending():boolean{return!!(this.work||this.checking);}
+  prune(peers:ReadonlyMap<string,Peer>,endpoints:readonly Endpoint[]):void{
+    const scopes=new Map<string,{configHome:string;cwd:string}>();
+    const add=(configHome:string,cwd:string)=>scopes.set(JSON.stringify([path.resolve(configHome),path.resolve(cwd)]),{configHome,cwd});
+    for(const endpoint of endpoints){
+      if(!endpoint.active)continue;
+      const peer=peers.get(endpoint.peerId),home=endpoint.configHome??this.config.codexHome;
+      if(peer?.host==='codex'&&home)add(home,peer.cwd);
+    }
+    for(const window of [...this.users.windows(),...this.users.liveWindows()])add(window.configHome,window.cwd);
+    for(const key of this.observed.keys())if(!scopes.has(key))this.observed.delete(key);
+    this.trust.prune(scopes.values());
+  }
+
   private serviceOutdated():boolean{return activeRuntime(this.home)?.buildId!==this.hooks.servingBuildId();}
   private configTargets(peer:Peer):Target[]{
     if(peer.host!=='codex'||!this.hooks.enabled(peer.id))return[];
@@ -272,6 +287,10 @@ export class CodexHooks {
   requested(requestId:string):void{
     for(const attempt of this.attempts.values())if(attempt.requestId===requestId&&!attempt.submitted){attempt.submitted=true;attempt.requestBroker=this.boundRequestBroker(attempt,this.store.restartRequest(requestId));this.saveAttempts();return;}
   }
+  waitingForWake(endpoint:Endpoint,key:string):boolean{
+    const attempt=this.attempts.get(JSON.stringify(codexRuntimeRoute(endpoint)));
+    return attempt?.code==='wake_turn_unverified'&&attempt.wakeKey===key;
+  }
   committing(requestId:string):void{
     const attempt=[...this.attempts.values()].find(value=>value.requestId===requestId);if(!attempt)return;
     attempt.held=true;attempt.phase='committing';this.saveAttempts();
@@ -292,7 +311,7 @@ export class CodexHooks {
 
     const work=result.nativeWorkBlocker;
     const waiting=work?work.kind==='active'||work.kind==='queue'||'verdict'in work&&work.verdict==='verified_live':
-      result.restartBlocker&&result.code==='runtime_workload_active'||['session_busy','subagent_active','delivery_unsettled','handoff_retry'].includes(result.code??'');
+      result.restartBlocker&&result.code==='runtime_workload_active'||['session_busy','subagent_active','delivery_unsettled','wake_turn_unverified','handoff_retry'].includes(result.code??'');
     if(waiting)return false;
     attempt.maintenanceResumeFailures=(attempt.maintenanceResumeFailures??0)+1;attempt.maintenanceResumeFailureRequestId=attempt.requestId;
     return true;
@@ -393,7 +412,8 @@ export class CodexHooks {
       const exit=exitOnly?recoveryExitFor(this.store,peer.id):undefined;
       const command=exitOnly||!scope?undefined:state==='bootstrap_required'?'nxbridge bootstrap':state==='service_outdated'?'nxbridge update':state==='held'?(route?'nxbridge restart codex --member ':'nxbridge open codex --member ')+peer.id:state==='blocked'&&!workBlocker&&manualRetryCodes.has(attempt?.code??'')?'nxbridge restart codex --member '+peer.id:undefined;
       const reason=restartIncomplete?undefined:attempt?.error;
-      const message=exhausted?hookRefreshRetryLimitMessage(command??'',human):hookRefreshMessage(state,exit??command??'',human,attempt?.blocker,reason,workBlocker);
+      const message=state==='blocked'&&attempt?.code==='wake_turn_unverified'?wakeRefreshMessage(human):
+        exhausted?hookRefreshRetryLimitMessage(command??'',human):hookRefreshMessage(state,exit??command??'',human,attempt?.blocker,reason,workBlocker);
       const errorCode=restartIncomplete?'restart_incomplete':exhausted?'hooks_refresh_retry_limit':attempt?.code;
       const since=attempt?attempt.startedAt:endpoint?this.markedSince(peer,endpoint,configHome):undefined;
       return[{scope:'runtime' as const,code:'hooks_refresh_pending',peerId:peer.id,owner:'nxbridge' as const,config_home:configHome,state,...(since!==undefined?{since}:{}),...(command?{retry_command:command}:{}),...(exit?{exit_command:exit.command,exit_scope:exit.kind}:{}),message,...(workBlocker?{work_blocker:workBlocker}:{}),...(attempt?.held&&attempt.requestId?{request_id:attempt.requestId}:{}),...(attempt?.quarantined?{quarantined:true as const}:{}),...(attempt?.blocker?{blocker:{pid:attempt.blocker.pid,...(attempt.blocker.image?{image:attempt.blocker.image}:{})}}:{}),...(reason?{error:reason}:{}),...(errorCode?{error_code:errorCode}:{}),...(exhausted?{human_message:hookRefreshRetryLimitMessage(command??'',true)}:{}),...(attempt?.maintenanceResumeFailures?{maintenance_attempts:attempt.maintenanceResumeFailures}:{})}];
@@ -486,11 +506,8 @@ export class CodexHooks {
     for(const window of [...this.users.windows(),...this.users.liveWindows()])checks.set(JSON.stringify([path.resolve(window.configHome),path.resolve(window.cwd)]),{configHome:window.configHome,cwd:window.cwd});
     const changedHomes=new Set<string>();
     const observations=this.trust.observe(trust=>{
-      const activeHomes=new Set([
-        ...this.records.map(record=>trust.configKey(record.value.configHome)),
-        ...targets.filter(value=>!!this.hooks.evidence(value.peer).hookError).map(value=>trust.configKey(value.configHome)),
-      ]);
-      return [...checks.entries()].map(([key,target])=>({key,target,work:trust.check(target.configHome,target.cwd,{refreshExpired:activeHomes.has(trust.configKey(target.configHome))})}));
+
+      return [...checks.entries()].map(([key,target])=>({key,target,work:trust.check(target.configHome,target.cwd,{refreshExpired:false})}));
     });
 
     let batch:TrustObservationBatch|undefined;
@@ -549,6 +566,7 @@ export class CodexHooks {
         const workProgress=this.stableProgress(peer,endpoint,trustRevision),stableRetry=!!(previous?.nativeWork||previous?.retryProgress!==undefined);
         const sameReadiness=previous?.readiness===readinessProgress;
         const sameWork=previous?.workProgress===workProgress;
+        const wakeKey=this.hooks.wakeKey?.(peer,endpoint);
 
         if(!failedRestart&&(stableRetry?!sameWork:!sameReadiness))this.readinessRetries.delete(key);
         const retry=this.readinessRetries.get(key),reevaluate=!!previous&&(stableRetry||sameReadiness)&&(!retry||this.now()>=retry.due);
@@ -556,7 +574,12 @@ export class CodexHooks {
         let readiness:Awaited<ReturnType<Hooks['readiness']>>;
         let blockerEnded=false;
         try{
-          if(previous?.blocker&&(stableRetry?sameWork:sameReadiness)){if(await ownedProcessState({pid:previous.blocker.pid,startedAt:previous.blocker.procStart})!=='dead')continue;blockerEnded=true;}
+          if(previous?.blocker&&(stableRetry?sameWork:sameReadiness)){
+
+            const legacyHelper=process.platform==='linux'&&previous.blocker.image==='codex-code-mode-host (deleted)';
+            if(!legacyHelper&&await ownedProcessState({pid:previous.blocker.pid,startedAt:previous.blocker.procStart})!=='dead')continue;
+            blockerEnded=true;
+          }
           if(sameReadiness&&!blockerEnded&&!reevaluate)continue;
           readiness=await this.hooks.readiness(peer,endpoint);
         }
@@ -572,6 +595,7 @@ export class CodexHooks {
           const attempt:Attempt={peerId:peer.id,sessionId:peer.sessionId!,source:codexRuntimeRoute(endpoint),configHome,startedAt,progress:'native_work_pending',readiness:readinessProgress,held:false,phase:'preflight',workProgress,
             retryProgress:previous?.retryProgress,retryUsed:previous?.retryUsed,maintenanceResumeFailures:previous?.maintenanceResumeFailures,maintenanceResumeFailureRequestId:previous?.maintenanceResumeFailureRequestId,blocked:!!readiness.blocker&&this.workBlocked(readiness.blocker),error:readiness.error,code:readiness.code};
           if(readiness.blocker){
+            if(readiness.code==='wake_turn_unverified')attempt.wakeKey=wakeKey;
             if(previous?.nativeWork&&this.workIdentity(previous.nativeWork)!==this.workIdentity(readiness.blocker))this.readinessRetries.delete(key);
             this.setWork(attempt,readiness.blocker,previous);
           }
@@ -588,6 +612,7 @@ export class CodexHooks {
         const attempt:Attempt={peerId:peer.id,sessionId:peer.sessionId!,source:codexRuntimeRoute(endpoint),configHome,startedAt,progress,readiness:readinessProgress,retryUsed:identical&&!retryExpired,maintenanceResumeFailures:previous?.maintenanceResumeFailures,maintenanceResumeFailureRequestId:previous?.maintenanceResumeFailureRequestId,held:false,phase:'preflight',submitted:false,pausedBefore:peer.state==='paused'};this.attempts.set(key,attempt);
         this.activeRuntime=endpoint.runtimeId;
         try{
+          attempt.wakeKey=wakeKey;
           const result=await this.hooks.restart(peer,endpoint,requestId=>{attempt.requestId=requestId;this.saveAttempts();},membership);
           if(result.restarted===false){this.attempts.delete(key);this.readinessRetries.delete(key);this.saveAttempts();continue;}
           if(result.restarted!==true){attempt.held=true;attempt.error=result.text;this.readinessRetries.delete(key);this.saveAttempts();break;}
@@ -601,7 +626,8 @@ export class CodexHooks {
           attempt.held=(error as {restartPhase?:string}).restartPhase!=='before_stop';attempt.error=describeError(error);
           attempt.code=(error as {code?:string}).code;
           attempt.pausedByFailure=attempt.code==='restart_incomplete'&&attempt.pausedBefore===false&&this.store.peer(peer.id).pauseReason==='restart_incomplete';
-          attempt.blocker=(error as {restartBlocker?:{pid:number;procStart:string;image?:string}}).restartBlocker;
+          const blocker=(error as {restartBlocker?:{pid:number;procStart:string}}).restartBlocker;
+          attempt.blocker=blocker&&{pid:blocker.pid,procStart:blocker.procStart};
           const nativeWork=(error as {nativeWorkBlocker?:CodexNativeWorkBlocker}).nativeWorkBlocker;
           if(nativeWork)this.setWork(attempt,nativeWork);
           attempt.blocked=!attempt.held&&this.workBlocked(nativeWork);

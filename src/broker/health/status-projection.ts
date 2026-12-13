@@ -65,6 +65,7 @@ interface IntegrationIssue {
   retry_command?:string;exit_command?:string;since?:number;
 }
 interface Projection {
+  blockedWakes?:readonly {subjectId:string;recipientId:string;failed:boolean;reason:'mod'|'identity'|'policy'|'connection'}[];
   quietClock?:StatusQuietClock;
   room?:{id:string;paused:boolean;kind?:'room'|'pair'}|null;
   loss?:PairLoss&{restore_state:string};
@@ -99,6 +100,19 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     seen.add(key);ranked.push({priority,problem:{...(member_id?{member_id}:{}),owner,zh,en},timing});
   };
   const {room,agy,members,loss,permission}=input;
+  for(const {subjectId,recipientId,failed,reason} of input.blockedWakes??[]){
+    const subject=members.find(member=>member.member_id===subjectId),target=members.find(member=>member.member_id===recipientId);
+    if(!subject?.enabled||!target?.enabled)continue;
+    const [zh,en]={
+      policy:['Claude 的跨会话消息设置不允许','Claude inbound policy'],
+      mod:['插件还没重新加载','Mod not loaded'],
+      identity:['窗口身份或权限暂时无法核实','window identity or permissions unverified'],
+      connection:['窗口连接不可用','window connection unavailable'],
+    }[reason];
+    const window=input.selfId===recipientId?'这个窗口':'「'+target.name+'」窗口';
+    add('user',15,{zh:(failed?'这一轮失败后停下了':'自动续跑或唤醒次数已用完，已停下')+'。nxbridge 没能自动叫醒'+window+'（'+zh+'）。在'+window+'发一句话即可继续。',
+      en:(failed?'Turn failed.':'Automatic continuation or wake attempts ran out.')+' nxbridge could not wake '+target.name+' ('+en+'). Send a message in that window to continue.'},subjectId);
+  }
   if(input.continuation)ranked.push({priority:15,problem:input.continuation});
   if(room?.paused){
     if(room.kind==='pair'){
@@ -229,10 +243,11 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       add('auto',160,restartPauseStatus(member.pause_detail),id,automaticRecovery&&!member.pause_detail?{since:recovery?.since}:undefined);
     }
     const health=member.health;
-    const cause=!pause&&member.host==='codex'&&providerStatusCause(health);
+    const blocked=input.blockedWakes?.some(row=>row.subjectId===id&&row.failed);
+    const cause=!blocked&&!pause&&member.host==='codex'&&providerStatusCause(health);
     if(cause)add('auto',150,STATUS_PROJECTION_TEXT.codexCause(cause),id,!cause.failed?
       {since:health?.retry?.since??health?.modelRequest?.since,clockKey:JSON.stringify([id,health?.turnId])} :undefined);
-    else if(!pause&&health?.state==='failed'&&member.host!=='agy')
+    else if(!blocked&&!pause&&health?.state==='failed'&&member.host!=='agy')
       add('auto',150,STATUS_PROJECTION_TEXT.failed,id);
     else if(!pause&&health?.state==='networkRetrying')
       add('auto',150,STATUS_PROJECTION_TEXT.reconnecting,id,{since:health.retry?.since});

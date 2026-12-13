@@ -1,6 +1,6 @@
 import {type BigIntStats} from 'node:fs';
 import {open} from 'node:fs/promises';
-import {currentRollout,matchesRolloutPosition,matchesRolloutSeam,parseCodexRolloutRecord,readRolloutSeam,rememberRollout,ROLLOUT_SCAN_BYTES,ROLLOUT_SCAN_MS,rolloutHeader,rolloutPosition,rolloutReads,rolloutSeamDigest,RolloutFrames,RolloutTurnStart,rolloutStartEvents,rolloutEndEvents,sameRollout,sameRolloutVersion,scanRollout,settleRollout,withRolloutSync,type RolloutFrame,type RolloutPosition,type RolloutSeam} from './codex-rollout.js';
+import {currentRollout,matchesRolloutPosition,matchesRolloutSeam,parseCodexRolloutRecord,readRolloutSeam,RolloutCache,ROLLOUT_SCAN_BYTES,ROLLOUT_SCAN_MS,rolloutHeader,rolloutPosition,rolloutReads,rolloutSeamDigest,RolloutFrames,RolloutTurnStart,rolloutStartEvents,rolloutEndEvents,sameRollout,sameRolloutVersion,scanRollout,settleRollout,withRolloutSync,type RolloutFrame,type RolloutPosition,type RolloutSeam} from './codex-rollout.js';
 
 export type CodexSubagentReadFloor=RolloutPosition;
 export interface CodexSubagentReadCandidate {key:string;agentId:string;childTurnId:string;agentPath?:string;floor:CodexSubagentReadFloor}
@@ -48,7 +48,7 @@ interface EvidenceScan {
   input:string;signatures:Set<string>;candidates:Map<number,CodexSubagentReadCandidate[]>;
   cursor?:ContinuationCursor;frames?:RolloutFrames;proof?:CodexSubagentContinuation;
 }
-const continuationCache=new Map<string,EvidenceScan>();
+const continuationCache=new RolloutCache<EvidenceScan>();
 const running=new Map<string,{input:string;work:Promise<CodexSubagentContinuation>}>();
 
 interface SampledChildResult {key:string;sequence:number;turnId?:string}
@@ -162,12 +162,12 @@ async function readContinuation(file:string,sessionId:string,pending:readonly Co
     const state:EvidenceScan=cached??{descriptor,seam,headerEnd,input,signatures,candidates,fullPrefix:!!pending.length,
       ...(!pending.length?{lookback:new RolloutTurnStart(headerEnd,size,seam.bytes.at(-1)!==10)}:{})};
     Object.assign(state,{descriptor,seam,input,signatures,candidates,proof:undefined});
-    rememberRollout(continuationCache,cacheKey,state,16,scan=>!scan.proof);
     const budget={bytes:ROLLOUT_SCAN_BYTES,deadline:performance.now()+ROLLOUT_SCAN_MS};
     if(state.lookback&&state.lookback.offset===undefined)await state.lookback.advance(readAt,budget,sessionId);
     const start=state.lookback?state.lookback.offset:headerEnd;
     if(start===undefined){
       await settleRollout(file,descriptor,readAt,seam);
+      continuationCache.set(cacheKey,state,true,(state.lookback?.retainedBytes??0)+input.length*4);
       return empty(true);
     }
     const frames=state.frames??=new RolloutFrames(start,undefined,false,true);
@@ -350,7 +350,9 @@ async function readContinuation(file:string,sessionId:string,pending:readonly Co
       else evidenceGap(frame.end);
     },budget.deadline);
     const current=await settleRollout(file,descriptor,readAt,seam);
-    if(current.size!==descriptor.size||frames.offset!==size)return empty(true);
+    const continuing=current.size!==descriptor.size||frames.offset!==size;
+    continuationCache.set(cacheKey,state,continuing,frames.retainedBytes+input.length*4+pending.length*384+intervals.size*256+taintedAgents.size*96);
+    if(continuing)return empty(true);
     const {openTurnId,closedTurnId,lastProgressAt}=cursor;
     const legacy=new Map<string,{turnId:string;completed:boolean}>();
     for(const [key,match] of cursor.legacy)if(match.turnId&&!cursor.legacyAmbiguous.has(key)&&pendingKeys.has(key))

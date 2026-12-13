@@ -338,10 +338,13 @@ test('Phase 3 实路径：verdict 在脱敏后构建、doctor 有界探测仅在
   assert.ok(legacyCalls[0].deadline<=beforeProbe+5500&&legacyCalls[0].deadline>=beforeProbe+4000);
 
 
+  writeFileSync(path.join(home,'config.json'),JSON.stringify({agyBinary:path.join(home,'missing-agy'),codexHome:path.join(home,'codex'),claudeHome:path.join(home,'claude')}),'utf8');
   const secret='test-bearer-token-not-a-real-secret-0123456789';
   const report:any=await diagnose(home,{observe:async()=>{throw new Error(`Authorization: Bearer ${secret}`);}});
   assert.ok(report.verdict&&typeof report.verdict.summary_zh==='string');
   assert.ok(report.broker&&typeof report.broker.error==='string');
+  const order=Object.keys(report);
+  assert.ok(order.indexOf('claudeBackground')<order.indexOf('broker')&&order.indexOf('broker')<order.indexOf('geminiHost'));
   assert.ok(report.verdict.unchecked.some((u:any)=>u.section==='broker'));
   assert.doesNotMatch(JSON.stringify(report),new RegExp(secret),'敏感凭据不得泄漏到 doctor JSON 或 verdict');
 

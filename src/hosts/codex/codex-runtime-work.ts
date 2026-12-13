@@ -13,11 +13,13 @@ import {timeCodexRestart} from './codex-restart-timing.js';
 import {codexThreadIdle,codexThreadState} from './codex-thread-state.js';
 import {currentRollout,observeRolloutHeader,parseCodexRolloutRecord,rolloutReads,RolloutFrames,scanRollout} from './codex-rollout.js';
 import {settleFileRead} from '../../shared/file-observation.js';
+import {codexWakeTurnClosed} from './codex-turn-evidence.js';
 
 export type CodexChildWorkMethod='thread/queue/list'|'thread/backgroundTerminals/list';
 export interface CodexChildWorkPage {data:unknown[];nextCursor?:string|null}
 export type CodexChildWorkControl=(rpc:RpcClient,method:CodexChildWorkMethod,id:string,beforeSend:()=>void,timeout?:number)=>Promise<CodexChildWorkPage>;
 export interface CodexFamilyWorkOptions {
+  wakeTurnId?:string;
   home:string;runtime:ManagedRuntime;guard:()=>void;childControl:CodexChildWorkControl;timeout?:number;
 }
 export type CodexHookRestartReadiness={ready:true;progress?:unknown}|{ready:false;blocker:CodexNativeWorkBlocker;error?:string;code?:string};
@@ -234,10 +236,19 @@ export async function assertNoPendingCodexWork(rpc:RpcClient,id:string,options:{
   }catch(error){throw unverified(error,scope);}
 }
 
-async function assertRootWork(rpc:RpcClient,id:string,deadline?:number):Promise<CodexThread>{
-  const thread=await readCodexThread(rpc,id,{deadline,requireSummary:deadline!==undefined});
+
+export async function verifyWakeTurn(thread:CodexThread,turnId:string,refresh:boolean):Promise<void>{
+  const turn=thread.turns?.find(value=>value.id===turnId);
+  if(turn?['completed','failed','interrupted'].includes(turn.status):
+    thread.path&&await codexWakeTurnClosed(thread.path,thread.id,turnId))return;
+  throw new BridgeError(refresh?'wake_turn_unverified':'delivery_unsettled','无法确认原生唤醒轮次已结束，保留原会话和消息。');
+}
+
+async function assertRootWork(rpc:RpcClient,id:string,deadline?:number,wakeTurnId?:string):Promise<CodexThread>{
+  const thread=await readCodexThread(rpc,id,{deadline,requireSummary:deadline!==undefined,turnId:wakeTurnId});
   assertCodexWorkIdle(thread,true);
   await assertNoPendingCodexWork(rpc,id,{allowUnloaded:thread.status?.type==='notLoaded',deadline});
+  if(wakeTurnId)await verifyWakeTurn(thread,wakeTurnId,true);
   return thread;
 }
 
@@ -247,7 +258,7 @@ export async function assertCodexFamilyWork(rpc:RpcClient,id:string,options:Code
   const checkPhase=()=>{guard();codexEvidenceTimeout(deadline,5000);};
   try{
     checkPhase();currentChildControls(home,runtime);
-    const thread=await assertRootWork(rpc,id,deadline);
+    const thread=await assertRootWork(rpc,id,deadline,options.wakeTurnId);
     await assertCodexRuntimeScope(rpc,id,{readinessDeadline:deadline,
       observed:loaded=>{checkPhase();forgetAbsentChildControls(home,runtime,threadId=>loaded.has(threadId));},
       probe:(threadId,metadata)=>probeCodexChildWork(home,runtime,threadId,()=>codexThreadLoaded(rpc,threadId,deadline),

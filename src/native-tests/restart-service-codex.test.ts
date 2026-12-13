@@ -174,7 +174,7 @@ test('显式独立引导后重启托管会话，旧 MCP 竞争不改变协调器
       registeredSocketDirectory:ownedSocketDirectory(home),runnerTemp:process.env.TEMP,serviceTemp:environment.TEMP,restartOutput:result.stdout}));
   }
   assert.equal(socketRemains,false,'确认旧进程退出后应清理自有 socket');
-  const verified=new Store(path.join(home,'nxbridge.db'));
+  const verified=new Store(new DatabaseSync(path.join(home,'nxbridge.db'),{readOnly:true,timeout:300}),false);
   try{assert.ok(verified.events(0,10000).some(event=>event.type==='codex.restarted'));}finally{verified.close();}
   const check=await connectAppServer(after.endpoint,config,managedRuntimeToken(home,after.endpoint),home,{readOnly:true});
   try{

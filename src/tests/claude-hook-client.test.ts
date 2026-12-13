@@ -324,7 +324,8 @@ test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲�
     assert.deepEqual(classic.calls,['hook.client.claude']);
     const successor=store.bindings.current(peer.id)!;
     assert.equal(successor.sessionId,liveSid);assert.notEqual(successor.epoch,previous.epoch);assert.equal(successor.transitioning,false);
-    if(step.returning&&step.end==='between')assert.equal(store.setting('claudeContextHold:'+peer.id),null);
+
+    if(step.returning&&step.end==='between')assert.equal(store.setting('claudeContextHold:'+peer.id),undefined);
     if(step.end==='mod-first')assert.equal(successor.epoch,afterMod.epoch);
     if(step.end==='after'){
       await classicEnd(false);
@@ -375,7 +376,7 @@ test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲�
   save({...record,sessionId:'unverified-other'});
   try{await assert.rejects(broker.dispatch('register',staleRegistration),generic);}
   finally{save({...record,sessionId:liveSid});}
-  assert.equal(store.setting('claudeContextHold:'+peer.id),null);
+  assert.equal(store.setting('claudeContextHold:'+peer.id),undefined);
   observeRegistration=undefined;
   await broker.dispatch('pair',{claude:peer.id,codex:(await broker.dispatch('register',{host:'codex',sessionId:'resume-recovery-codex',cwd:root,kind:'root',
     endpoint:{mode:'embedded',address:'',epoch:'resume-recovery-codex',pid:null,procStart:null}}) as {id:string}).id});

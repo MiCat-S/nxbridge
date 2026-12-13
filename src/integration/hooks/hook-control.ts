@@ -27,6 +27,7 @@ export interface HookExecution {
   mcpNamespace?:'claude'|'nxbridge';
   mcpForm?:boolean;
   call?:typeof callBroker;
+  localMonitor?:NonNullable<Parameters<typeof collectRuntimeNotices>[7]>['local'];
 }
 export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=>void,execution:HookExecution={}):Promise<unknown>{
   const began=performance.now(),home=execution.home??bridgeHome(),configHome=execution.configHome??codexHome();
@@ -122,7 +123,7 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   }
   if(disabledMember(home,{host,sessionId:input.session_id,...runtime,configHome})){input.nxbridge_disabled=true;return disabledResult;}
   if(result?.continue===false)return result;
-  if(monitor&&!notices.length)try{notices=await collectRuntimeNotices(home,'codex',input.session_id,runtime,input.context_key,undefined,undefined,{deadline});}catch(error){process.stderr.write('nxbridge 运行时监测：'+describeError(error)+'\n');}
+  if(monitor&&!notices.length)try{notices=await collectRuntimeNotices(home,'codex',input.session_id,runtime,input.context_key,undefined,undefined,{deadline,local:execution.localMonitor});}catch(error){process.stderr.write('nxbridge 运行时监测：'+describeError(error)+'\n');}
   const {nxbridge_member_rules:ruleOutput,...output}=result??{};
   if(ruleOutput&&disabledMember(home,{host,sessionId:input.session_id,...runtime,configHome})){input.nxbridge_disabled=true;return disabledResult;}
   const original=output.hookSpecificOutput??{},context=[original.additionalContext,...notices.map(runtimeNoticeText)].filter(Boolean).join('\n\n');

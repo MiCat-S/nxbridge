@@ -243,6 +243,26 @@ test('旧配对 Claude 直接用原生消息头上的地址答复，明确关联
   assert.deepEqual(f.store.expectedReplyFacts(pair.id,f.c.id),[]);
 });
 
+test('Mod 快速发送在慢探测期间返回原编号，切换配对后不能代投给新成员',async t=>{
+  const f=setup(t),pair=f.store.pair(f.c.id,f.x.id);
+  const modSend={membership:f.store.cooperationFor(f.c.id),feedbackUntil:performance.now()};
+  const send=(callId:string)=>(f.broker as any).dispatchAdmitted('send',{actor:f.actor(f.c,callId),message:'已入账测试'},false,{modSend});
+  t.mock.method(f.broker,'pump',async()=>{});
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  t.mock.method((f.broker as any).runtimeHealth,'deliveryAvailability',async()=>{
+    await gate;return{state:'reachable',reasons:[],checked_at:Date.now()};
+  });
+  try{
+    const result=await send('quick');
+    assert.equal(result.persisted,true);assert.match(result.message,/Delivery continues/);
+    assert.equal(f.store.message(result.message_id).callId,f.c.sessionId+':quick');
+  }finally{release();}
+  t.mock.method(f.broker as any,'syncPendingWindows',async()=>{f.store.unpair(pair.id);});
+  await assert.rejects(send('changed'),{code:'room_membership_changed'});
+  assert.equal(f.store.messageByCall(f.c.id,f.c.sessionId+':changed'),undefined);
+});
+
 test('旧配对带正文引用无需回复的消息时，重试不重复发送，也不改写原投递证据',async t=>{
   const f=setup(t),pair=f.store.pair(f.c.id,f.x.id);
   f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,roomCapability:undefined});

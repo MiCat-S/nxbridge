@@ -17,9 +17,20 @@ import {BridgeError} from '../shared/errors.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {WAKE_NOTICE} from '../types.js';
 import { writeMemberControls } from '../broker/member-control.js';
-import {WindowsIdentityTimeout} from '../process/windows/windows-identity-session.js';
+import {WindowsIdentitySession,WindowsIdentityTimeout} from '../process/windows/windows-identity-session.js';
+import {withWindowsIdentityHome} from '../process/windows/windows-hook-identity.js';
 import {HookIdentityChecks,unverifiedHookOutput} from '../broker/health/hook-identity.js';
 import {QUIET_MS} from '../shared/status-visibility.js';
+
+test('异步作用域外停止协调器仍由服务统一关闭身份助手',async t=>{
+  const temp=temporaryDirectory(),home=temp.directory,store=new Store(':memory:');
+  const session=new WindowsIdentitySession(home),close=t.mock.method(session,'close');
+  t.after(async()=>{session.close();store.close();await temp.cleanup();});
+  const broker=await withWindowsIdentityHome(home,async()=>new Broker(store,{...DEFAULT_CONFIG,implicit:'never'},
+    {codex:new FakeAdapter(),claude:new FakeAdapter(),agy:new FakeAdapter()} as any,home),session);
+  await broker.stop();
+  assert.equal(close.mock.callCount(),0);
+});
 
 test('hook 身份只在原预算内重查一次，超时不沿用旧身份，身份冲突不重试',async()=>{
   const checks=new HookIdentityChecks(),scope={host:'codex' as const,sessionId:'one',configHome:process.cwd()};

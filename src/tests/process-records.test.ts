@@ -17,7 +17,7 @@ import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { FakeAdapter } from './support/fake-adapter.js';
 import { temporaryDirectory } from './support/temporary.js';
 import { saveNativeOwnership, type NativeOwnership } from '../process/owned-native.js';
-import { saveManagedRuntime, type ManagedRuntime } from '../hosts/managed-runtimes.js';
+import { managedRuntimes, saveManagedRuntime, type ManagedRuntime } from '../hosts/managed-runtimes.js';
 import { claudeChildFile } from '../hosts/claude/claude-child.js';
 import { launchIndependentWindows } from '../process/windows/windows-background.js';
 import { requireIndependentWindows } from './support/windows-job.js';
@@ -156,6 +156,35 @@ test('Windows 旧推断完成凭据仍须核验 Job，存活成员及查询错�
   assert.ok(ownedProcesses(home).records.some(value=>value.id===record.id));assert.equal(liveProcess(record.identity.pid),true);
 });
 
+test('引用中的已退出代次仅在同会话有唯一就绪后继时清理，保留包装器、恢复凭据和歧义',async t=>{
+  const temp=temporaryDirectory(),home=temp.directory,native=await processIdentity(process.pid),references=new Set<string>(),kept:string[]=[];
+  t.after(()=>temp.cleanup());
+  for(const mode of ['replaced','wrapper','pending','bootstrap','duplicate','different','unknown','deadNext','unknownNext','exitedNext','changed']){
+    const peerId=randomUUID(),sessionId=randomUUID();references.add(peerId);
+    const old:ManagedRuntime={id:randomUUID(),peerId,sessionId,owner:managedMarker(home),kind:'owned',state:'failed',
+      endpoint:mode,createdAt:1,nativeExited:true,pid:native.pid,procStart:differentGeneration(native.startedAt),
+      generationFormat:mode==='unknown'?undefined:generationFormat};
+    if(mode==='wrapper')Object.assign(old,{wrapperPid:native.pid,wrapperProcStart:native.startedAt});
+    if(mode==='pending')old.unregisteredCreation={attempt:'attempt',cwd:home};
+    if(mode==='bootstrap')old.failureCode='bootstrap_required';
+    saveManagedRuntime(home,old);
+    if(mode!=='replaced')kept.push(old.id);
+    const next:ManagedRuntime={id:randomUUID(),peerId,sessionId:mode==='different'?randomUUID():sessionId,owner:old.owner,
+      kind:'owned',state:'ready',endpoint:mode+'-new',createdAt:2,pid:native.pid,procStart:native.startedAt,generationFormat};
+    if(mode==='deadNext'||mode==='unknownNext')Object.assign(next,{procStart:differentGeneration(native.startedAt),
+      generationFormat:mode==='deadNext'?generationFormat:undefined,wrapperPid:native.pid,wrapperProcStart:native.startedAt});
+    if(mode==='exitedNext'){next.state='failed';next.nativeExited=true;kept.push(next.id);}
+    saveManagedRuntime(home,next);
+    if(mode==='duplicate')saveManagedRuntime(home,{...next,id:randomUUID(),endpoint:mode+'-other'});
+    if(mode==='changed'){
+      const pending=pruneDeadProcessRecords(home,{referencedPeers:references});
+      saveManagedRuntime(home,{...next,state:'starting'});
+      assert.equal((await pending).runtime,1);
+    }
+  }
+  assert.deepEqual(managedRuntimes(home).filter(record=>record.value.nativeExited).map(record=>record.value.id).sort(),kept.sort());
+});
+
 test('Codex 旧单进程证明只由唯一就绪的自有运行时代次取代，未知和歧义仍保留',async t=>{
   const temp=temporaryDirectory(),home=temp.directory,identity=await processIdentity(process.pid),old={...identity,startedAt:differentGeneration(identity.startedAt)},references=new Set<string>(),kept:string[]=[];
   t.after(async()=>{for(const record of ownedProcesses(home).records)forgetOwnedProcess(record);await temp.cleanup();});
@@ -226,6 +255,7 @@ test('退出后保留最小归属快照但不再授权回收，周期维护只�
   const retired=path.join(processRegistryRoot(),'retired'),file=(id:string)=>path.join(retired,id+'.json'),snapshot=JSON.parse(readFileSync(file(recent.id),'utf8'));
   assert.deepEqual(snapshot,{version:1,id:recent.id,home:path.resolve(home),role:'proxy',pid:identity.pid,generation:identity.startedAt,launchId:'owned-proxy',retiredAt:snapshot.retiredAt,reason:'child-exited'});
   assert.ok(snapshot.retiredAt>=now);forgetOwnedProcess(recent,'owned-release');assert.equal(readFileSync(file(recent.id),'utf8'),JSON.stringify(snapshot,null,2)+'\n','重复退出回调不覆盖最初原因');
+  assert.equal((await pruneDeadProcessRecords(home)).artifacts,0);
   for(const record of [old,foreign])atomicJson(file(record.id),{...JSON.parse(readFileSync(file(record.id),'utf8')),retiredAt:now-8*86400000});
   const result=await pruneDeadProcessRecords(home);assert.deepEqual(result.notes,[]);assert.equal(result.artifacts,1);
   assert.equal(existsSync(file(old.id)),false);assert.equal(existsSync(file(recent.id)),true);assert.equal(existsSync(file(foreign.id)),true);

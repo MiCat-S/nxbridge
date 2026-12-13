@@ -83,7 +83,13 @@ function trackedDirectory(directory:string,root:string,prefix:string){
   const fixture:FixtureRoot={realPath:realpathSync.native(directory),linkedNodes:new Set()};
   fixtureRoots.set(path.resolve(directory),fixture);
   registerTestDirectory(directory);
-  return{directory,cleanup:async()=>{if(path.dirname(path.resolve(directory))!==path.resolve(root)||!path.basename(directory).startsWith(prefix))throw Error('临时目录越界');const cleanup=await cleanupTestProcesses(directory);if(cleanup.notes.length)throw Error('隔离进程回收未完成，保留测试目录：'+cleanup.notes.join('；'));await removeFixture(directory,fixture.linkedNodes);fixtureRoots.delete(path.resolve(directory));}};
+  return{directory,cleanup:async()=>{
+    if(path.dirname(path.resolve(directory))!==path.resolve(root)||!path.basename(directory).startsWith(prefix))throw Error('临时目录越界');
+    const cleanup=await cleanupTestProcesses(directory);
+    for(const diagnostic of cleanup.diagnostics)process.stderr.write(diagnostic+'\n');
+    if(cleanup.notes.length)throw Error('隔离进程回收未完成，保留测试目录：'+cleanup.notes.join('；'));
+    await removeFixture(directory,fixture.linkedNodes);fixtureRoots.delete(path.resolve(directory));
+  }};
 }
 export function temporary(t:TestContext):string{const tmp=temporaryDirectory();t.after(tmp.cleanup);return tmp.directory;}
 

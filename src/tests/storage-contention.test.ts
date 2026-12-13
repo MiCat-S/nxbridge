@@ -95,17 +95,53 @@ test('事务回滚后丢弃临时读值，独立回执和 await 后的读取可�
       }),/外层回滚/);
       assert.equal(store.setting(key),undefined);
       store.transaction(()=>store.setSetting(key,3));
+      assert.equal(store.setting(key),3);
+      other.setSetting(key,5);
+      store.transaction(()=>assert.equal(store.setting(key),5,'取得写锁后核对其他连接的新提交'));
+      assert.equal(store.setting(key),5);
       assert.equal(store.setting(change),undefined);
       other.setSetting(change,{admitted:true});
       assert.deepEqual(store.setting(change),{admitted:true});
     });
     const pending=store.withObservation(async()=>{
-      assert.equal(store.setting(key),3);
+      assert.equal(store.setting(key),5);
       await Promise.resolve();
       return store.setting(key);
     });
     other.setSetting(key,4);
     assert.equal(await pending,4);
+  }finally{other.close();}
+});
+
+test('独立连接同毫秒替换批次和领取通知，巡检重读精确凭据，不覆盖已准入结果',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {store,c,x,pair,filename}=healthFixture(t),other=Store.openMaintenance(filename);
+  try{
+    const message=store.accept(pair,c,'未确认','foreign-batch');
+    store.claim(message.id);store.transition(message.id,'unknown');
+    const membershipId=store.rooms.membership(pair.id,x.id)!.id,key='roomBatch:'+message.id;
+    const batches=()=>store.codexRoomBatches<{id:string}>(membershipId,true).map(batch=>batch.id);
+    const batch=(id:string)=>({[membershipId]:{transport:'codex',id,claims:[{id:message.id}]}});
+    store.setSetting(key,batch('old'));assert.deepEqual(batches(),['old']);
+    other.setSetting(key,batch('new'));assert.deepEqual(batches(),['new']);
+    other.deleteSetting(key);assert.deepEqual(batches(),[]);
+
+    const health=new DeliveryHealth(store),fallback=new DeliveryHealth(other);
+    const notice={id:'claim-race',state:'pending',kind:'explicit_recovery',message:'原文',retainUntilReconciled:true} as const;
+    health.enqueue(pair.id,c.id,notice);
+    const db=(store as unknown as {db:DatabaseSync}).db,exec=db.exec.bind(db);
+    let race=true;
+    t.mock.method(db,'exec',(sql:string)=>{
+      if(race&&sql==='BEGIN IMMEDIATE'){
+        race=false;
+        assert.equal(fallback.prepare(pair.id,c.id,notice.id)?.message,notice.message);
+      }
+      exec(sql);
+    });
+    store.withObservation(()=>health.resolveRetainedWhere(pair.id,c.id,n=>n.id===notice.id));
+    assert.equal(race,false);
+    assert.equal(health.noticeState(pair.id,c.id,notice.id),'unknown');
+    assert.equal(health.get(pair.id,c.id,notice.id),undefined);
   }finally{other.close();}
 });
 

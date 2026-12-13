@@ -35,6 +35,7 @@ export interface SessionBinding extends WindowIdentity {
   observedAt: number;
   activatedAt?: number;
   firstInWindow?: boolean;
+  codexRegistrationAt?: number;
   lifecycleBoundaryAt?: number;
   contextStartFloorAt?: number;
   contextEndAt?: number;

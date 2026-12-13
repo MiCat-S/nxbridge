@@ -177,6 +177,20 @@ test('单夹具不读取并行夹具的损坏归属，全局收尾仍报告并�
   assert.deepEqual(global.pids,[],'仅有原生意图记录不能获得进程终止权限');
 });
 
+test('独立进程首次等待超时后核验精确代次，保留角色和等待时长', {skip:process.platform!=='linux'},async t=>{
+  const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge');mkdirSync(home);
+  const child=spawn(process.execPath,['-e',`let count=0;process.on('SIGTERM',()=>{if(++count===2)process.exit(0)});console.log('ready');setInterval(()=>{},1000)`],{stdio:['ignore','pipe','ignore']});
+  const closed=once(child,'close');
+  t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await closed;await temp.cleanup();});
+  await once(child.stdout,'data');
+  const record=await rememberOwnedChild(home,child,'host-control');assert.ok(record);
+  const result=await cleanupTestProcesses(temp.directory);
+  assert.deepEqual(result.notes,[]);
+  assert.ok(result.diagnostics.some(line=>line.includes('host-control '+record.identity.pid+'/')&&line.includes('ms')));
+  assert.ok(result.processes.some(row=>row.pid===record.identity.pid&&row.procStart===record.identity.startedAt&&row.after==='dead'));
+  assert.ok(!ownedProcesses(home).records.some(row=>row.id===record.id));
+});
+
 test('外层监督器回收夹具内单独登记目录的子进程，拒绝目录越界',async t=>{
   const temp=temporaryDirectory(),registry=path.join(temp.directory,'child-registry'),home=path.join(temp.directory,'bridge'),previous=process.env.NXBRIDGE_PROCESS_REGISTRY;
   registerTestDirectory(temp.directory,registry);assert.throws(()=>registerTestDirectory(temp.directory,path.dirname(temp.directory)),/必须位于隔离夹具内/);

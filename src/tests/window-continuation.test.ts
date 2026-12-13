@@ -167,6 +167,101 @@ test('同一房间内重新加入的成员资格不能发送旧资格的草稿',
   assert.equal(f.store.rooms.history(room.id).length,0);
 });
 
+function codexFork(f:ReturnType<typeof setup>){
+  const input=f.input(second,20,'codex'),folder=path.join(f.home,'sessions');
+  mkdirSync(folder);
+  const file=path.join(folder,'rollout-example-'+second+'.jsonl');
+  writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:second,forked_from_id:first}})+'\n','utf8');
+  input.endpoint.nativeSession={transcriptPath:file};
+  return input;
+}
+
+for(const link of ['根会话','已分叉','多条父链'])test('已组队的同一 Codex 窗口并发更新目录不会丢弃工具回调或回写旧目录：'+link,async t=>{
+  const f=setup(t),input=codexFork(f);
+  const old=f.store.register(f.input(first,10,'codex')),current=f.store.register(input);
+  const pair=f.store.pair(f.c.id,current.id),binding=f.store.bindings.current(current.id)!;
+  f.store.pair(f.store.register(f.input(third,30)).id,old.id);
+  if(link!=='根会话'){
+    const parents=link==='已分叉'?[first]:[first,third];
+    f.store.setSetting('nativeContinuation:'+current.id,{sessionId:second,home:binding.configHome,parents});
+    if(link==='已分叉')f.store.updatePeer(current.id,{kind:'fork',parentId:first});
+  }
+  const recovery=f.recover(),next=path.join(f.home,'projects');
+  const earlier=recovery.register({...input,name:'旧回调',boundaryStartedAt:Date.now()});
+  assert.equal(f.store.peer(current.id).name,input.name,'读取原生父链时登记仍未提交');
+  const updated=f.store.register({...input,kind:link==='已分叉'?'fork':'root',name:'新回调',cwd:next,permission:'bypass'});
+  assert.deepEqual(await earlier,updated);
+  assert.deepEqual(f.store.peer(current.id),updated);
+  assert.equal(f.store.bindings.current(current.id)?.epoch,binding.epoch);
+  assert.equal(f.store.cooperationFor(current.id)?.id,pair.id);
+  assert.equal(f.store.setting<Record<string,unknown>>('windowRecoveryPending')?.[current.id],undefined);
+});
+
+for(const stage of ['归属核验','MCP 预检'])test('Codex 同窗目录在'+stage+'期间更新时保留较新的登记',async t=>{
+  const f=setup(t),input=f.input(second,20,'codex');
+  const current=f.store.register(input);f.store.pair(f.c.id,current.id);
+  const recovery=new WindowRecovery(f.store,undefined,undefined,undefined,async()=>undefined);
+  const key='20:generation-20:'+second;
+  const earlier=stage==='归属核验'?recovery.register(input):f.broker.dispatch('mcp.register',{...input,context_key:key});
+  const updated=f.store.register({...input,cwd:path.join(f.home,'projects'),name:'新回调'});
+  const result=await earlier as {id:string;binding?:Actor['binding']};
+  assert.equal(result.id,current.id);
+  if(stage==='MCP 预检'){
+    assert.deepEqual(result.binding,actor(f.store,current.id).binding);
+    await f.broker.dispatch('hook',{session_id:second,hook_event_name:'PostToolUse',context_key:key,
+      actor:{host:'codex',sessionId:second,callId:'tool',binding:result.binding}});
+    assert.equal(f.store.setting<{peerId:string}>('lastHook')?.peerId,current.id);
+  }
+  assert.equal(f.store.peer(current.id).cwd,updated.cwd);
+  assert.equal(f.store.peer(current.id).name,updated.name);
+});
+
+test('晚到的旧回调继续执行，不能回写名称、目录或权限',async t=>{
+  const f=setup(t),input=f.input(second,20,'codex'),at=Date.now()-1000;
+  const current=f.store.register({...input,boundaryStartedAt:at}),key='20:generation-20:'+second;
+  f.store.pair(f.c.id,current.id);
+  const updated=f.store.register({...input,cwd:path.join(f.home,'projects'),permission:'bypass',name:'当前窗口',boundaryStartedAt:at+200});
+  const result=await f.broker.dispatch('mcp.register',{...input,context_key:key,permission:'prompting',boundaryStartedAt:at+100}) as Actor;
+  assert.deepEqual(result.binding,actor(f.store,current.id).binding);
+  await f.broker.dispatch('hook',{session_id:second,hook_event_name:'PostToolUse',context_key:key,permission_mode:'default',
+    nxbridge_rule_output_started_at:at+100,actor:{host:'codex',sessionId:second,callId:'late',binding:result.binding}});
+  assert.equal(f.store.setting<{peerId:string}>('lastHook')?.peerId,current.id);
+  const peer=f.store.peer(current.id);
+  assert.deepEqual([peer.cwd,peer.name,peer.permission],[updated.cwd,updated.name,updated.permission]);
+  const newest=f.store.register({...input,boundaryStartedAt:at+300});
+  assert.equal(newest.cwd,input.cwd);
+});
+
+for(const change of ['切换会话','更换搭档','改变归属','开始切换','待核验','显式分叉','旧租约'])test('Codex 目录并发更新不能绕过上下文检查：'+change,async t=>{
+  const f=setup(t),input=codexFork(f),current=f.store.register(input);
+  const binding=f.store.bindings.current(current.id)!;
+  f.store.pair(f.c.id,current.id);
+  f.store.register(f.input(first,10,'codex'));
+  const earlier=f.recover().register({...input,contextReason:change==='显式分叉'?'fork':'unknown',
+    expectedBinding:change==='旧租约'?{key:binding.key,epoch:'expired'}:undefined});
+  const next=path.join(f.home,'projects');
+  f.store.register({...input,cwd:next,sessionId:change==='切换会话'?third:second});
+  if(change==='更换搭档')f.store.pair(f.store.register(f.input(third,30)).id,current.id,true);
+  if(change==='改变归属')f.store.updatePeer(current.id,{owner:'nxbridge'});
+  if(change==='开始切换')f.store.bindings.save({...binding,transitioning:true});
+  if(change==='待核验')f.store.setSetting('windowRecoveryPending',{[current.id]:{peerId:current.id,input,state:'unverified',nextAt:0,deadline:Date.now()+5000}});
+  await assert.rejects(earlier,{code:'context_changed'});
+  assert.equal(f.store.peer(current.id).cwd,next);
+  assert.equal(f.store.peer(current.id).sessionId,change==='切换会话'?third:second);
+});
+
+for(const reason of ['后来出现同目录成员','显式分叉','已有父链'])test('已组队 Codex 窗口继续核验原生分叉：'+reason,async t=>{
+  const f=setup(t),input=codexFork(f),current=f.store.register(input),pair=f.store.pair(f.c.id,current.id);
+  const home=f.store.bindings.current(current.id)!.configHome;
+  if(reason==='后来出现同目录成员')f.store.register(f.input(first,10,'codex'));
+  if(reason==='已有父链')f.store.setSetting('nativeContinuation:'+current.id,{sessionId:second,home,parents:[third]});
+  const peer=await f.recover().register({...input,contextReason:reason==='显式分叉'?'fork':'unknown'});
+  assert.equal(peer.id,current.id);
+  assert.equal(f.store.cooperationFor(peer.id)?.id,pair.id);
+  assert.deepEqual(f.store.setting('nativeContinuation:'+peer.id),{sessionId:second,home,parents:reason==='已有父链'?[third,first]:[first]});
+  if(reason!=='已有父链'){assert.equal(peer.kind,'fork');assert.equal(peer.parentId,first);}
+});
+
 test('非 daemon Codex 只使用当前 rollout 根元数据的 forked_from_id',async t=>{
   const f=setup(t),old=f.store.register(f.input(first,10,'codex')),pair=f.store.pair(f.c.id,old.id);
   const folder=path.join(f.home,'sessions');mkdirSync(folder);

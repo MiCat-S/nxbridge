@@ -32,10 +32,10 @@ export function currentZstdRollout(file:string,snapshot:BigIntStats):void{
   if(!current?.isFile()||!sameRolloutVersion(snapshot,current)||fs.lstatSync(codexRolloutPath(file),{throwIfNoEntry:false}))throw rolloutChanged();
 }
 
-export type RolloutRead=(start:number,length:number)=>Promise<Buffer>;
+export type RolloutRead=(start:number,length:number,scratch?:Buffer)=>Promise<Buffer>;
 export function rolloutReads(fd:number|FileHandle):RolloutRead{
-  return async(start,length)=>{
-    const bytes=Buffer.allocUnsafe(length);let offset=0;
+  return async(start,length,bytes=Buffer.allocUnsafe(length))=>{
+    let offset=0;
     while(offset<length){
       const count=typeof fd==='number'?await new Promise<number>((resolve,reject)=>readAt(fd,bytes,offset,length-offset,start+offset,(error,count)=>error?reject(error):resolve(count)))
         :(await fd.read(bytes,offset,length-offset,start+offset)).bytesRead;
@@ -150,6 +150,7 @@ export class RolloutFrames {
   private oversize?:{head:Buffer;nul:boolean;carry:Buffer;invalidUtf8:boolean;projection?:RolloutProjectionReader};
   constructor(start:number,private limit=ROLLOUT_LINE_BYTES,private skippingPrefix=false,private projectOversize=false){this.offset=this.boundary=start;}
   get partial():boolean{return this.skippingPrefix||this.offset!==this.boundary;}
+  get retainedBytes():number{return this.skippingPrefix?0:this.oversize?.head.length??this.offset-this.boundary;}
   clone():RolloutFrames{
     const copy=new RolloutFrames(this.boundary,this.limit,this.skippingPrefix,this.projectOversize);
     copy.offset=this.offset;copy.parts=[...this.parts];
@@ -158,7 +159,10 @@ export class RolloutFrames {
   push(bytes:Buffer,accept:AcceptFrame):void{
     for(let from=0;from<bytes.length;){
       const next=bytes.indexOf(10,from),to=next<0?bytes.length:next;
-      this.add(bytes.subarray(from,to));this.offset+=to-from;
+
+      const part=bytes.subarray(from,to);
+      const retain=next<0&&!this.skippingPrefix&&!this.oversize&&this.offset-this.boundary+part.length<=this.limit;
+      this.add(retain?Buffer.from(part):part);this.offset+=to-from;
       if(next<0)return;
       this.offset++;
       if(this.finish(accept)===false)return;
@@ -205,9 +209,10 @@ export class RolloutFrames {
 
 export async function scanRollout(read:RolloutRead,frames:RolloutFrames,end:number,accept:AcceptFrame,deadline=Infinity):Promise<number>{
   const start=frames.offset;let yieldedAt=start,yieldedTime=performance.now();
+  const scratch=end-start>CHUNK?Buffer.allocUnsafe(CHUNK):undefined;
   let stopped=false;
   while(frames.offset<end){
-    const length=Math.min(CHUNK,end-frames.offset),bytes=await read(frames.offset,length);
+    const length=Math.min(CHUNK,end-frames.offset),bytes=await read(frames.offset,length,scratch);
     if(bytes.length!==length)throw rolloutChanged();
     frames.push(bytes,frame=>{const result=accept(frame);stopped=result===false;return result;});
     if(stopped||performance.now()>=deadline)break;
@@ -227,6 +232,7 @@ export class ReverseRolloutFrames {
     this.rowEnd=end;
   }
   get done():boolean{return this.rowEnd===this.floor&&!this.row;}
+  get retainedBytes():number{return (this.block?.bytes.length??0)+(this.row?.frames.retainedBytes??0);}
 
   async scan(read:RolloutRead,budget:{bytes:number;deadline:number},accept:AcceptFrame):Promise<void>{
     while(!this.done&&budget.bytes>0&&performance.now()<budget.deadline){
@@ -270,12 +276,43 @@ export interface RolloutHeader {meta:Record<string,any>;end:number}
 export const ROLLOUT_SCAN_BYTES=8*1024*1024,ROLLOUT_SCAN_MS=60;
 
 
-export function rememberRollout<K,V>(cache:Map<K,V>,key:K,value:V,limit:number,retain?:(value:V)=>boolean):void{
-  cache.delete(key);cache.set(key,value);
-  if(cache.size<=limit)return;
-  for(const [old,current] of cache){
-    if(old!==key&&!retain?.(current))cache.delete(old);
-    if(cache.size<=limit)break;
+
+const CACHE_BYTES=128*1024*1024;
+interface RolloutEntry {owner:{delete(key:string):void};key:string;bytes:number;continueUntil:number}
+const recent=new Set<RolloutEntry>();
+let retainedBytes=0;
+
+export class RolloutCache<V> {
+  private readonly entries=new Map<string,RolloutEntry&{value:V}>();
+  get(key:string):V|undefined{
+    const entry=this.entries.get(key);if(!entry)return;
+    this.entries.delete(key);this.entries.set(key,entry);
+    recent.delete(entry);recent.add(entry);
+    return entry.value;
+  }
+  delete(key:string):void{
+    const entry=this.entries.get(key);if(!entry)return;
+    this.entries.delete(key);
+    recent.delete(entry);retainedBytes-=entry.bytes;
+  }
+  set(key:string,value:V,continuing=false,weight=0):void{
+    this.delete(key);
+    const now=performance.now();
+    const entry={owner:this,key,value,bytes:2048+2*key.length+weight,continueUntil:continuing?now+300000:0};
+    this.entries.set(key,entry);
+    recent.add(entry);retainedBytes+=entry.bytes;
+    if(this.entries.size>128)for(const old of this.entries.values()){
+      if(old.continueUntil<=now)this.delete(old.key);
+      if(this.entries.size<=128)break;
+    }
+    if(this.entries.size>256){this.delete(key);return;}
+    if(retainedBytes<=CACHE_BYTES)return;
+
+    for(const old of recent){
+      if(old!==entry&&old.continueUntil<=now)old.owner.delete(old.key);
+      if(retainedBytes<=CACHE_BYTES)return;
+    }
+    if(recent.size>1)this.delete(key);
   }
 }
 
@@ -284,12 +321,14 @@ export const rolloutEndEvents:ReadonlySet<string>=new Set(['task_complete','turn
 
 
 export class RolloutTurnStart {
-  private readonly scan:ReverseRolloutFrames;
+  private scan?:ReverseRolloutFrames;
   offset?:number;
+  get retainedBytes():number{return this.scan?.retainedBytes??0;}
   constructor(private readonly floor:number,end:number,partial=false,private readonly turnId?:string){
     this.scan=new ReverseRolloutFrames(floor,end,partial);
   }
   async advance(read:RolloutRead,budget:{bytes:number;deadline:number},sessionId:string):Promise<void>{
+    if(!this.scan)return;
     await this.scan.scan(read,budget,frame=>{
       const projected=frame.kind==='oversize'?frame.projection:undefined;
       const row=frame.kind==='line'?parseCodexRolloutRecord(frame.bytes):undefined;
@@ -304,6 +343,7 @@ export class RolloutTurnStart {
       }
     });
     if(this.scan.done)this.offset??=this.floor;
+    if(this.offset!==undefined)this.scan=undefined;
   }
 }
 export function rolloutMetadata(row:Record<string,any>|null,sessionId?:string):Record<string,any>|undefined{

@@ -27,6 +27,20 @@ function setup(t:TestContext){
   return {...f,y,room,delivery,send,refresh,pending};
 }
 
+test('插件刷新等待同一唤醒回执时，只给有依赖的发件人一次被动提醒',t=>{
+  const {x,c,y,send,refresh,pending}=setup(t);
+  send(c,x,'waiting',true);
+  const at=Date.now(),issues=hookPairIssues([{code:'hooks_refresh_pending',message:'',state:'blocked',error_code:'wake_turn_unverified'}],
+    undefined,undefined,()=>({turnId:'waiting-turn',at}));
+  refresh(issues);assert.deepEqual(pending(c),[]);
+  t.mock.timers.tick(300000);refresh(issues);
+  const notice=pending(c)[0]!;
+  assert.match(notice.message,/wake turn ended/);assert.doesNotMatch(notice.message,/waiting-turn/);assert.equal(notice.wake,false);
+  assert.deepEqual(pending(y),[]);assert.deepEqual(pending(x),[]);
+  refresh(issues);assert.deepEqual(pending(c).map(n=>n.id),[notice.id]);
+  refresh([]);assert.deepEqual(pending(c),[]);
+});
+
 test('额度暂停按实际等待升降档，只有欠回复时被动提示，无关成员不收，已领取的过时通知也撤销',t=>{
   const f=setup(t),{x,c,y,store,send,refresh,pending}=f;
   const pause:ProviderPause={kind:'quota',attempts:1,observedAt:Date.now(),resumeAt:Date.now()+60000,configFingerprint:'test'};
@@ -115,6 +129,29 @@ test('房间重试与沉默分别按依赖和最后进展计时，短暂缺样�
   assert.equal(pending(c)[0]?.wake,true);assert.deepEqual(pending(y),[]);
   store.rooms.leave(room.id,c.id);store.rooms.join(room.id,c.id);refresh([terminal]);
   assert.deepEqual(pending(c),[],'同一窗口重新加入不继承旧资格');
+});
+
+test('前台只为所等成员的终止事实唤醒，旧版排队记录重算后和其他提示合并仍保留唤醒资格',t=>{
+  const {store,room,c,x,y,send,refresh,delivery,pending}=setup(t);
+  for(const peer of [c,y]){
+    store.updatePeer(peer.id,{owner:'user'});
+    store.rooms.transition(send(peer,x,peer.id,true),'contextObserved');
+  }
+  const issue={kind:'turn_failed',terminal:true,factKey:'failure',message:'失败',firstSeenAt:Date.now()-31000};
+  const extra={kind:'hooks_restart_required',message:'恢复中'};
+  refresh([extra,issue]);
+  for(const peer of [c,y]){
+    const notice=pending(peer)[0]!;
+    assert.equal(notice.tier,4);assert.equal(notice.wakeComponentIds?.length,1);
+    const id=notice.wakeComponentIds![0]!;
+    delivery.updatePending(room.id,peer.id,id,'旧版',notice.scope,issue.factKey,{waitingOnFailure:undefined});
+    assert.equal(pending(peer)[0]!.wake,false);
+    refresh([extra,issue]);
+    assert.deepEqual(pending(peer)[0]!.wakeComponentIds,[id]);
+    store.updatePeer(peer.id,{state:'busy'});assert.equal(pending(peer)[0]!.wake,false);
+    store.updatePeer(peer.id,{state:'ready'});
+  }
+  refresh([extra]);assert.equal(pending(c)[0]?.wake,false);
 });
 
 test('待发的投递提醒合并编号，已送出的提醒只在新增消息后再发',t=>{

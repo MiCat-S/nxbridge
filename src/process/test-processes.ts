@@ -9,7 +9,7 @@ import {loadConfig} from '../config/load.js';
 import {runCli} from './host-command.js';
 import { matchesProcess, processAncestors, processIdentity, type ProcessIdentity } from './process.js';
 import {parseProcProcess,psEnvironment,selectLinuxProcesses} from './posix/posix-process.js';
-import { ownedProcesses, ownedRecordState, processRegistryDirectory, processRegistryRoot, recordOwnedProcess, releaseRecordedProcesses, ownedContainerComplete, completeOwnedContainer, type OwnedProcessRecord } from './owned-processes.js';
+import { ownedProcesses, ownedRecordState, processRegistryDirectory, processRegistryRoot, recordOwnedProcess, releaseRecordedProcesses, retireOwnedProcessRecord, ownedContainerComplete, completeOwnedContainer, type OwnedProcessRecord } from './owned-processes.js';
 import { ownedProcessState, stopOwnedProcess, stopOwnedGroup } from './process-stop.js';
 import { stopWindowsJob } from './windows/windows-hook-identity.js';
 import { brokerCall } from '../ipc/ipc.js';
@@ -167,6 +167,7 @@ export async function cleanupTestProcesses(directory?:string):Promise<{pids:numb
   if(directory&&!allowed(directory)){reject(directory);return{pids,notes,processes:[],diagnostics};}
   const permitted=(home:string)=>{if(allowed(home))return true;reject(home);return false;};
   const controls=testRecords<Control>(controlsDirectory()).filter(value=>value.scope===process.env.NXBRIDGE_TEST_SCOPE);
+  const slow:OwnedProcessRecord[]=[];
   for(const value of controls){
     if(directory&&!inside(directory,value.home))continue;
     if(!permitted(value.home)||!permitted(value.configHome))continue;
@@ -199,7 +200,10 @@ export async function cleanupTestProcesses(directory?:string):Promise<{pids:numb
         }catch(error){diagnostics.push('隔离 Claude supervisor 正常关闭未完成：'+describeError(error));}
       }
     }
-    notes.push(...await releaseRecordedProcesses(home,record=>record.scope===process.env.NXBRIDGE_TEST_SCOPE));
+    notes.push(...await releaseRecordedProcesses(home,record=>record.scope===process.env.NXBRIDGE_TEST_SCOPE,(record,elapsedMs)=>{
+      diagnostics.push(`进程 ${record.role} ${record.identity.pid}/${record.identity.startedAt} 首次停止等待 ${elapsedMs}ms，按原代次复核。`);
+      slow.push(record);
+    }));
   }
 
 
@@ -209,6 +213,15 @@ export async function cleanupTestProcesses(directory?:string):Promise<{pids:numb
     const key=record.identity.pid+':'+record.identity.startedAt;pids.push(record.identity.pid);identities.set(key,record.identity);
     if(record.windowsHolder){pids.push(record.windowsHolder.pid);identities.set(record.windowsHolder.pid+':'+record.windowsHolder.startedAt,record.windowsHolder);}
     try{if(record.windowsJob){if(!ownedContainerComplete(record))try{await stopWindowsJob(record.windowsJob,record.identity,undefined,undefined,record.windowsHolder);completeOwnedContainer(record);}catch(error){if(!ownedContainerComplete(record))throw error;}if(record.windowsHolder)await stopOwnedProcess(record.windowsHolder);}else if(record.posixGroup){if(!ownedContainerComplete(record)){await stopOwnedGroup(record.identity);completeOwnedContainer(record);}}else await stopOwnedProcess(record.identity);}catch(error){notes.push(`测试进程 ${key} 的最终回收未完成：${describeError(error)}`);}
+  }
+
+  for(const record of slow){
+    const {pid,startedAt}=record.identity;
+    try{
+      const after=await ownedProcessState(record.identity);
+      if(after==='dead')retireOwnedProcessRecord(record,'test-cleanup-late-exit');
+      else notes.push(`自有进程 ${record.role} ${pid}/${startedAt} 超时后状态为 ${after}，保留归属记录。`);
+    }catch(error){notes.push(`复核 ${record.role} ${pid}/${startedAt} 失败：${describeError(error)}`);}
   }
   const remaining=externalHomes(directory,controls,ownershipNotes).filter(home=>allowed(home)).flatMap(home=>ownedProcesses(home).records.filter(record=>record.scope===process.env.NXBRIDGE_TEST_SCOPE));
   for(const record of remaining)if(await ownedRecordState(record)!=='dead')notes.push(`隔离进程 ${record.identity.pid}/${record.identity.startedAt} 尚未核验退出；归属证据保留于 ${processRegistryRoot()}`);

@@ -7,7 +7,7 @@ import {PASSIVE_ROOM_COPY_SQL,type CooperationMembership,type Room,type RoomAcce
   type RoomSend,type RoomTopic,type RoomTopicRelease,type RoomResolution,type RoomReplyResolution} from '../shared/room-model.js';
 import {RoomTopics} from './room-topics.js';
 import {MediaLedger,messageAttachmentsProjection} from './media.js';
-import {statement} from './sql-statements.js';
+import {observedRows,statement} from './sql-statements.js';
 import {writeSetting} from './settings.js';
 import {openRoomReply,roomReplyKey,type RoomReplyFact} from './room-reply-facts.js';
 
@@ -210,8 +210,8 @@ export class RoomLedger {
     return row?roomFrom(row):undefined;
   }
   cooperationFor(peerId:string):CooperationMembership|undefined{
-    const row=statement(this.db,`SELECT r.id,r.kind,r.paused,m.id AS membership_id,m.legacy_role FROM room_members m JOIN rooms r ON r.id=m.room_id
-      WHERE m.peer_id=? AND m.left_at IS NULL AND r.archived=0`).get(peerId);
+    const row=observedRows(this.db,'cooperationFor:'+peerId,()=>statement(this.db,`SELECT r.id,r.kind,r.paused,m.id AS membership_id,m.legacy_role FROM room_members m JOIN rooms r ON r.id=m.room_id
+      WHERE m.peer_id=? AND m.left_at IS NULL AND r.archived=0`).get(peerId));
     return row?{id:row.id as string,kind:row.kind as RoomKind,paused:!!row.paused,membershipId:row.membership_id as string,
       ...(row.legacy_role?{legacyMember:true as const}:{})}:undefined;
   }
@@ -589,37 +589,42 @@ export class RoomLedger {
   outboundFacts(roomId:string,senderMembershipId:string,active?:RoomOutboundActiveDelivery):RoomOutboundFacts{
 
 
-    const row=statement(this.db,`WITH copies AS (
+
+    const row=statement(this.db,`WITH copies AS NOT MATERIALIZED (
       SELECT m.id AS message_id,m.accepted_order,m.topic_id,d.peer_id,d.membership_id,d.addressed,
         d.reply_required,d.replied_at,d.reply_message_id,d.state,d.eligibility,d.attempts,d.delivery_epoch,
-        (${openRoomReply}) AS reply_open
+        CASE WHEN d.reply_required=1 AND d.replied_at IS NULL AND d.eligibility='ready'
+          THEN (${openRoomReply}) ELSE 0 END AS reply_open
       FROM room_messages m JOIN rooms r ON r.id=m.room_id AND r.kind='room' AND r.archived=0
       JOIN room_members sender ON sender.id=m.sender_membership_id AND sender.left_at IS NULL
       JOIN message_recipients d ON d.message_id=m.id AND d.eligibility IN ('ready','deferred')
       JOIN room_members recipient ON recipient.id=d.membership_id AND recipient.left_at IS NULL
       WHERE m.room_id=? AND m.sender_membership_id=?
     ), classified AS MATERIALIZED (
-      SELECT copies.*,CASE
+      SELECT message_id,accepted_order,peer_id,CASE
         WHEN eligibility='deferred' THEN 'topic_held'
         WHEN state IN ('accepted','sending','runtimeQueued','held','unknown') THEN state
         WHEN state='contextObserved' AND reply_open THEN 'awaiting_reply'
-      END AS bucket,
-        (eligibility='ready' AND state IN ('contextObserved','responded') AND NOT reply_open) AS completed
-      FROM copies
+      END AS bucket FROM copies
+      WHERE eligibility='deferred' OR state IN ('accepted','sending','runtimeQueued','held','unknown')
+        OR (state='contextObserved' AND reply_required=1 AND replied_at IS NULL)
     ), active_copies AS MATERIALIZED (
       SELECT c.message_id,c.membership_id,c.peer_id,j.value->>'kind' AS kind
-      FROM json_each(?) j CROSS JOIN classified c ON c.membership_id=? AND c.message_id=j.value->>'messageId'
+      FROM json_each(?) j CROSS JOIN copies c ON c.membership_id=? AND c.message_id=j.value->>'messageId'
       WHERE c.eligibility='ready' AND c.attempts=j.value->>'attempts' AND c.delivery_epoch=j.value->>'epoch'
         AND c.topic_id IS j.value->>'topicId'
         AND c.state=CASE WHEN j.value->>'kind'='midturn_observed' THEN 'contextObserved' ELSE 'sending' END
     ), latest AS (
       SELECT DISTINCT message_id,accepted_order FROM classified WHERE bucket IS NOT NULL
       ORDER BY accepted_order DESC LIMIT 5
+    ), recent_copies AS MATERIALIZED (
+      SELECT c.* FROM latest CROSS JOIN copies c ON c.message_id=latest.message_id
     )
     SELECT (
       SELECT json_group_array(json_object('messageId',c.message_id,'topicId',c.topic_id,'peerId',c.peer_id,
         'membershipId',c.membership_id,'addressed',c.addressed,'state',c.state,'eligibility',c.eligibility,
-        'attempts',c.attempts,'epoch',c.delivery_epoch,'activeDelivery',a.kind,'completed',c.completed,'replyRequired',c.reply_required,
+        'attempts',c.attempts,'epoch',c.delivery_epoch,'activeDelivery',a.kind,
+        'completed',(c.eligibility='ready' AND c.state IN ('contextObserved','responded') AND NOT c.reply_open),'replyRequired',c.reply_required,
         'replyOpen',c.reply_open,'repliedAt',c.replied_at,'replyMessageId',CASE WHEN c.reply_required=1 THEN c.reply_message_id ELSE (
           SELECT reply.id FROM room_messages reply
           JOIN message_recipients visible ON visible.message_id=reply.id AND visible.membership_id=? AND visible.eligibility='ready'
@@ -628,7 +633,7 @@ export class RoomLedger {
             AND reply.reply_source='explicit' AND (reply.in_reply_to=c.message_id OR reply.original_reply_to=c.message_id)
           ORDER BY reply.accepted_order DESC LIMIT 1
         ) END) ORDER BY c.accepted_order DESC,c.membership_id)
-      FROM latest JOIN classified c ON c.message_id=latest.message_id
+      FROM recent_copies c
       LEFT JOIN active_copies a ON a.message_id=c.message_id AND a.membership_id=c.membership_id
     ) AS recent, (
       SELECT json_group_array(json_object('peerId',peer_id,'bucket',bucket,'count',n)) FROM (

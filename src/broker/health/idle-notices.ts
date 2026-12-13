@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Store, MessageFacts } from '../../storage/store.js';
 import {noticeScope} from './contracts.js';
 import {type DeliveryHealth} from './delivery.js';
+import {refreshHealth} from './refresh.js';
 import { partnerOf, type Pair, type Peer } from '../../types.js';
 
 export interface IdleSnapshot {
@@ -26,15 +27,15 @@ export class IdleNotices {
   constructor(private store:Store,private notices:DeliveryHealth){}
   observe(pair:Pair,partner:Peer,minutes:number):void{
     if(minutes)minutes=Math.max(5,minutes);
-    this.store.transaction(()=>{
+    refreshHealth(this.store,apply=>{
       const delegator=this.store.peer(partnerOf(pair,partner.id)),binding=this.store.bindings.current(partner.id),recipientBinding=this.store.bindings.current(delegator.id),key='idleNotice:'+partner.id;
       const scope=JSON.stringify([pair.id,binding?.epoch??partner.sessionId,recipientBinding?.epoch??delegator.sessionId]),previous=this.store.setting<Episode>(key);
 
       const oldScope=previous?JSON.parse(previous.scope):undefined;
       const sameContext=previous?.scope===scope||Array.isArray(oldScope)&&typeof oldScope[2]==='number'&&oldScope[0]===pair.id&&oldScope[1]===(binding?.epoch??partner.sessionId);
       const episode:Episode=sameContext?{...previous!,scope}:{scope,recipient:delegator.id,pairId:pair.id};
-      const save=()=>{if(!previous||previous.scope!==episode.scope||previous.noticeId!==episode.noticeId)this.store.setSetting(key,episode);};
-      if(!sameContext&&previous?.noticeId)this.notices.cancel(previous.pairId,previous.recipient,previous.noticeId);
+      const save=()=>{if(!previous||previous.scope!==episode.scope||previous.noticeId!==episode.noticeId)apply(()=>this.store.setSetting(key,episode));};
+      if(!sameContext&&previous?.noticeId)this.notices.cancel(previous.pairId,previous.recipient,previous.noticeId,apply);
       const deliveryScope=noticeScope(pair,delegator,partner,recipientBinding?.epoch,binding?.epoch);
       const ready=!!minutes&&!pair.paused&&!pair.archived&&partner.state==='ready'&&!!partner.sessionId&&!binding?.transitioning&&Date.now()-(partner.stateSince??Date.now())>=minutes*60000;
       const records=this.notices.recordedForSource(pair.id,delegator.id,'idle_unanswered');
@@ -42,9 +43,9 @@ export class IdleNotices {
         this.store.expectedReplyFacts(pair.id,partner.id,binding?.activatedAt??pair.createdAt,-1):[];
       const open=new Set(obligations.map(value=>value.id));
       this.notices.resolveRetainedWhere(pair.id,delegator.id,notice=>notice.source==='idle_unanswered'&&
-        (notice.scope!==deliveryScope||!notice.affectedMessageIds?.some(id=>open.has(id))));
+        (notice.scope!==deliveryScope||!notice.affectedMessageIds?.some(id=>open.has(id))),apply);
       if(!ready){
-        if(episode.noticeId)this.notices.cancel(pair.id,delegator.id,episode.noticeId);
+        if(episode.noticeId)this.notices.cancel(pair.id,delegator.id,episode.noticeId,apply);
         save();return;
       }
 
@@ -52,22 +53,26 @@ export class IdleNotices {
         (notice.admitted||notice.state==='denied'&&notice.error!=='condition resolved before delivery'))
         .flatMap(notice=>notice.affectedMessageIds??[]));
       const messages=obligations.filter(value=>!offered.has(value.id)).slice(0,3);
+      if(!messages.length){
+        if(episode.noticeId)this.notices.cancel(episode.pairId,episode.recipient,episode.noticeId,apply);
+        save();return;
+      }
       const lastMessage=this.store.lastMessageFacts(pair.id,partner.id);
       const queued=this.store.hasQueuedMessages(pair.id,partner.id);
       const message=idleUnanswered({pair,partner,delegator,since:partner.stateSince??Date.now(),now:Date.now(),minutes,transitioning:binding?.transitioning??false,queued,questionTowardDelegator:this.store.questions(true).some(q=>q.from===partner.id&&q.to===delegator.id),messages,lastMessage});
-      if(!message&&episode.noticeId)this.notices.cancel(episode.pairId,episode.recipient,episode.noticeId);
+      if(!message&&episode.noticeId)this.notices.cancel(episode.pairId,episode.recipient,episode.noticeId,apply);
       if(message){
         const affectedMessageIds=messages.map(value=>value.id);
         const issueKey=JSON.stringify([deliveryScope,[...affectedMessageIds].sort()]);
         const pending=records.find(notice=>notice.id===episode.noticeId&&!notice.admitted&&notice.scope===deliveryScope);
         const fields={affectedMessageIds,issueKey,retainUntilReconciled:true as const};
         if(pending&&!(pending.state==='denied'&&pending.error!=='condition resolved before delivery'))
-          this.notices.updatePending(pair.id,delegator.id,pending.id,message,deliveryScope,issueKey,fields);
-        else{
+          this.notices.updatePending(pair.id,delegator.id,pending.id,message,deliveryScope,issueKey,fields,apply);
+        else apply(()=>{
           episode.noticeId=randomUUID();this.notices.enqueue(pair.id,delegator.id,{id:episode.noticeId,message,state:'pending',source:'idle_unanswered',
             kind:'idle_unanswered:'+partner.id,wake:false,tier:3,...fields,factKey:issueKey,scope:deliveryScope});
           this.store.event('health.idle.unanswered',{pairId:pair.id,peerId:partner.id,recipient:delegator.id,noticeId:episode.noticeId,unanswered:affectedMessageIds,since:partner.stateSince});
-        }
+        });
       }
       save();
     });
