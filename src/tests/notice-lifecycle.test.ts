@@ -57,18 +57,12 @@ for(const change of ['hold','route','transition'] as const)test('主动通知在
   if(change==='hold')assert.equal(lifecycle(f.broker).deliveryActivationHold(f.c.id),'session_conflict');
 });
 
-for(const tier of [3,4] as const)test('重启清点摘要保留在状态提示中，只有可投递通知算作待处理：'+tier,t=>{
+for(const tier of [3,4] as const)test('重启清点不创建摘要，只有可投递通知算作待处理：'+tier,t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),health=f.broker.deliveryHealth;
   health.restarted(pair,f.x,{...emptyDeliveryCounts(),unknown:1},[{id:'unconfirmed',state:'unknown'}],1);
   const saved=f.store.setting<{notices:{id:string;kind:string;state:string}[]}>('turnHealthDelivery:'+pair.id+':'+f.x.id)!;
-  const summary=saved.notices.find(notice=>notice.kind==='bridge_restart')!;
-  assert.equal(summary.state,'pending');
-  assert.equal(health.hasPending(pair.id,f.x.id),false,'信息摘要不需要原生投递，不能挡住重启');
-  assert.deepEqual(health.peek(pair.id,f.x.id),[]);
-  assert.match(health.notes(pair.id,f.x.id,f.x.id)[0]!.text,/bridge restarted/);
-  assert.deepEqual(health.notes(pair.id,f.x.id,f.x.id),[],'同一查看者只看一次摘要');
-  assert.equal(health.noticeState(pair.id,f.x.id,summary.id),'pending','查看提示不伪造原生提交回执');
-
+  assert.deepEqual(saved.notices,[]);
+  assert.equal(health.hasPending(pair.id,f.x.id),false);
   health.enqueue(pair.id,f.x.id,{id:'action',kind:'room:delivery_terminal',tier,state:'pending',message:'需要接收方处理的故障'});
   assert.equal(health.hasPending(pair.id,f.x.id),true);
   const [notice]=health.take(pair.id,f.x.id);
@@ -77,7 +71,7 @@ for(const tier of [3,4] as const)test('重启清点摘要保留在状态提示�
   assert.equal(health.hasPending(pair.id,f.x.id),true,'已领取但未提交的通知仍待处理');
   health.outcome(pair.id,f.x.id,notice.id,'submitted');
   assert.equal(health.hasPending(pair.id,f.x.id),false);
-  assert.match(health.notes(pair.id,f.x.id,f.c.id)[0]!.text,/bridge restarted/,'其他查看者仍能看到原摘要');
+  assert.deepEqual(health.notes(pair.id,f.x.id,f.c.id),[]);
 });
 
 for(const otherAction of [false,true])test('已准入混合批次按当前原生请求核验续跑，并保留其他行动：'+otherAction,t=>{
@@ -214,8 +208,9 @@ test('通用通知在提交超时后退回有界重试，下一边界送达一�
 
 test('最终消费重查 hooks 证据，不提交已领取的陈旧正文',async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);
-  f.broker.pairAnomalies.integration(f.x,{hookError:'old-hook-error'});f.broker.pairAnomalies.observe(pair,f.x);
+  f.broker.pairAnomalies.integration(f.x,{hookError:'old-hook-error token=secret-data'});f.broker.pairAnomalies.observe(pair,f.x);
   const claimed=f.broker.deliveryHealth.take(pair.id,f.c.id)[0]!;assert.match(claimed.message,/old-hook-error/);
+  assert.doesNotMatch(claimed.message,/secret-data/);
   f.broker.pairAnomalies.integration(f.x,{hook:true});
   const result=await (f.broker as any).runtimeHealth.healthNotice(pair.id,f.x,claimed.id,claimed.message,claimed.source);
   assert.equal(result,'denied');assert.equal(f.claude.delivered.length,0);assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false);

@@ -6,6 +6,7 @@ import {daemonContextChanged} from '../../hosts/codex/daemon-wake.js';
 import {codexResumeCommand} from '../../hosts/codex/codex-hook-text.js';
 import {readMcpCleanup,refreshMcpCleanup} from './mcp-cleanup.js';
 import {Store} from '../../storage/store.js';
+import type {Room} from '../../shared/room-model.js';
 import {brokerRecoveryNotice} from '../broker-outage.js';
 import {BridgeError,DeliveryError,describeError} from '../../shared/errors.js';
 import {pairMemberIds,partnerOf,type Actor,type BridgeConfig,type Endpoint,type Peer,type Pair} from '../../types.js';
@@ -118,7 +119,7 @@ export class BrokerHealthCoordinator {
   });}
 
   incidentNotes(ids:string[],viewerId?:string){
-    const notes:{incidentId?:string;text:string}[]=this.incidentViews(ids).filter(value=>value.state!=='recovering').map(value=>({incidentId:value.id,text:value.code==='claude_inbox_missing'?missingClaudeInboxModelText(this.environment.store.peer(value.peerId),value.peerId===viewerId):value.code==='codex_socket_target_missing'?missingCodexSocketModelText(this.environment.store.peer(value.peerId),value.peerId===viewerId):`Delivery unconfirmed since ${new Date(value.since).toISOString().slice(11,16)} UTC (${value.attempts} attempts, ${value.code}); messages kept, ${value.state==='blocked'?'same request held; inspect status action':'auto-retrying'}; do not resend.`})).slice(0,3);
+    const notes:{incidentId?:string;text:string}[]=this.incidentViews(ids).filter(value=>value.state!=='recovering'&&value.code!=='reply_socket_conflict'&&value.code!=='delivery_unsettled').map(value=>({incidentId:value.id,text:value.code==='claude_inbox_missing'?missingClaudeInboxModelText(this.environment.store.peer(value.peerId),value.peerId===viewerId):value.code==='codex_socket_target_missing'?missingCodexSocketModelText(this.environment.store.peer(value.peerId),value.peerId===viewerId):`Delivery unconfirmed since ${new Date(value.since).toISOString().slice(11,16)} UTC (${value.attempts} attempts, ${value.code}); messages kept, ${value.state==='blocked'?'same request held; inspect status action':'auto-retrying'}; do not resend.`})).slice(0,3);
     for(const id of ids){
       if(notes.length===3)break;
       const pair=this.environment.store.pairFor(id);
@@ -279,7 +280,10 @@ export class BrokerHealthCoordinator {
 
   refreshNoticeConditions(pair:Pair,site:string):void{
     const {store}=this.environment;
-      if(!this.hooks.enabled(pair.claude)||!this.hooks.enabled(pair.codex))return;
+      if(!this.hooks.enabled(pair.claude)||!this.hooks.enabled(pair.codex)){
+        for(const id of pairMemberIds(pair))this.groupNotices.clear(pair.id,store.peer(id));
+        return;
+      }
       this.services.turnEnds.refresh(pair);
       const stages=[...new Set(store.faults.status().filter(value=>value.degraded).map(value=>value.stage.split(':')[0]!))].sort(),key='brokerDegraded:'+pair.id;
       let degraded=store.setting<{id:string}>(key);
@@ -295,36 +299,59 @@ export class BrokerHealthCoordinator {
         const failure=this.hooks.ownedClaudeLaunchFailure(peer);
       const pause=this.hooks.providerPauses?.effective(peer);
       this.groupNotices.refresh({id:pair.id,kind:'pair',subject:peer,issues:[],pause,
+        incident:peer.host==='claude'?this.services.incidents.current(peer,this.runtimeEndpoint(id)):undefined,
+        recovery:this.services.managedRecovery.get(id),membershipId:store.cooperationFor(id)?.membershipId,
         peers:()=>pairMemberIds(pair).map(id=>store.peer(id)).map(peer=>({peer,scope:this.noticeScope(pair,peer)}))});
       this.services.pairAnomalies.observe(pair,failure?{...peer,launchFailure:failure}:peer,health,
-        this.services.communicationTips.syncReminder(peer,this.environment.config.syncTipMinutes),site);
+        this.services.communicationTips.syncReminder(peer,this.environment.config.syncTipMinutes),site,()=>this.queuedBehindTurn(peer,Date.now()));
         this.services.idleNotices.observe(pair,peer,this.environment.config.idleNoticeMinutes);
       }
     }
 
   withModelLogs<T>(work:()=>T):T{return this.modelRequests.batch(work);}
   refreshRoomNotices():void{
-    const {store}=this.environment;
-    for(const room of store.rooms.activeGroups()){
-      if(room.paused)continue;
-      const members=store.rooms.members(room.id).filter(member=>this.hooks.enabled(member.peerId));
+    for(const room of this.environment.store.rooms.activeGroups())if(!room.paused)this.refreshGroup(room);
+  }
+
+  recheckRoomHealthNotices(roomId:string,recipient:Peer,subjects:ReadonlySet<string>):void{
+    const room=this.environment.store.rooms.room(roomId);
+    if(room?.kind==='room'&&!room.archived&&!room.paused)this.refreshGroup(room,{recipient,subjects});
+  }
+  private refreshGroup(room:Room,recheck?:{recipient:Peer;subjects:ReadonlySet<string>}):void{
+      const {store}=this.environment;
+      const members=store.rooms.members(room.id).filter(member=>{
+        if(this.hooks.enabled(member.peerId))return true;
+        if(!recheck)this.groupNotices.clear(room.id,store.peer(member.peerId));
+        return false;
+      });
+      if(recheck)for(const subject of recheck.subjects){
+        if(members.some(member=>member.peerId===subject)&&!this.hooks.startupPending?.(subject))continue;
+        const obsolete=(notice:RuntimeNotice)=>notice.kind?.startsWith('room:health:'+subject+':')===true;
+        this.services.deliveryHealth.resolveRetainedWhere(room.id,recheck.recipient.id,obsolete);
+        this.services.deliveryHealth.cancelWhere(room.id,recheck.recipient.id,obsolete);
+      }
       const recipients=members.map(member=>{
         const peer=store.peer(member.peerId);
         return {peer,scope:roomNoticeScope(room.id,member.id,peer,store.endpoint(peer.id)?.epoch,store.bindings.current(peer.id)?.epoch)};
       });
       for(const member of members){
+        if(recheck&&!recheck.subjects.has(member.peerId))continue;
         const peer=store.peer(member.peerId);
         if(this.hooks.startupPending?.(peer.id))continue;
-        if(peer.host==='codex'){this.hooks.refreshHookTrust(peer);this.checkMcpCleanup(peer);}
+        if(!recheck&&peer.host==='codex'){this.hooks.refreshHookTrust(peer);this.checkMcpCleanup(peer);}
         const endpoint=store.endpoint(peer.id),health=peer.host==='agy'?this.hooks.agyHealth?.(peer):this.peerHealth(peer);
-        if(peer.host==='claude')this.hooks.providerPauses?.observeClaude(peer,endpoint,health);
+        if(!recheck&&peer.host==='claude')this.hooks.providerPauses?.observeClaude(peer,endpoint,health);
         const failure=this.hooks.ownedClaudeLaunchFailure(peer),subject=failure?{...peer,launchFailure:failure}:peer;
         const pause=this.hooks.providerPauses?.effective(peer);
-        const issues=this.services.pairAnomalies.roomIssues(room,subject,health,this.hooks.roomPickup?.(peer));
-        this.groupNotices.refresh({id:room.id,kind:'room',subject,membershipId:member.id,issues,health,
+        const messages=store.deliveryIssueFacts(room.id,peer.id);
+        const issues=this.services.pairAnomalies.roomIssues(room,subject,health,this.hooks.roomPickup?.(peer),messages,()=>this.queuedBehindTurn(peer,Date.now()));
+        const delivery=peer.host==='claude'?store.setting<{code:string;epoch:string;membershipId:string;message:string;nextAt:number;messageIds:string[]}>('roomDeliveryStatus:'+peer.id):undefined;
+        this.groupNotices.refresh({id:room.id,kind:'room',subject,membershipId:member.id,issues,health,messages,
+          recovery:this.services.managedRecovery.get(peer.id),
+          incident:delivery?.code==='reply_socket_conflict'&&delivery.membershipId===member.id&&delivery.epoch===endpoint?.epoch?
+            {code:delivery.code,message:delivery.message,retryAt:delivery.nextAt,affectedMessageIds:delivery.messageIds,state:'blocked'}:undefined,
           peers:()=>recipients,pause});
       }
-    }
   }
 
   private noticeBlocked(pair:Pair,recipient:Peer):boolean{
@@ -438,7 +465,13 @@ export class BrokerHealthCoordinator {
         health=current?{...health,tools:[...pending.tools],state:pending.tools.length?'waitingTool':'silent',progressEvidence:health.progressEvidence!==false&&pending.complete}:{...health,progressEvidence:false};
       }
       if(!health||peer.host!=='codex'||!peer.sessionId||!endpoint?.configHome||!endpoint.pid)return health;
-      return withModelRequest(health,this.modelRequests.read(endpoint.configHome,peer.sessionId,health.turnId,endpoint.pid));
+      const result=withModelRequest(health,this.modelRequests.read(endpoint.configHome,peer.sessionId,health.turnId,endpoint.pid));
+      if(result.modelRequest?.blocking&&result.modelRequest.state==='retrying'){
+        const issues=this.environment.store.cooperationFor(peer.id)?.kind==='room'?this.groupIssues(peer):this.services.pairAnomalies.issues(peer.id);
+        const since=issues.find(issue=>issue.kind==='provider_retry'&&issue.factKey===health.turnId)?.firstSeenAt;
+        if(since!==undefined)return {...result,modelRequest:{...result.modelRequest,since}};
+      }
+      return result;
     }
 
   private pendingToolScope(peer:Peer,endpoint:Endpoint|undefined,health:TurnHealth):string{

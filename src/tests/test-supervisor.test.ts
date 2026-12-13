@@ -124,6 +124,8 @@ for(const stopping of [false,true])test('清理器等待原代次退出后再回
   t.after(async()=>{await server.close();try{await stopOwnedProcess(proof.identity);await closed;}finally{await temp.cleanup();}});
   const result=await cleanupTestProcesses(temp.directory);
   assert.deepEqual(result.notes,[]);assert.deepEqual(result.diagnostics,[]);
+
+  await closed;
   assert.equal(child.exitCode,0,'必须让原进程正常退出，不能抢先终止');
   assert.ok(result.processes.some(value=>value.pid===proof.identity.pid&&value.procStart===proof.identity.startedAt&&value.after==='dead'));
 });

@@ -1,4 +1,5 @@
 import { VERSION } from '../version.js';
+import {CLAUDE_LAUNCH_DIAGNOSTICS} from '../shared/claude-launch-text.js';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -55,7 +56,7 @@ export function fixture(t:Parameters<typeof temporary>[0]){
 }
 
 
-export const autonomousNext=process.platform==='linux'&&process.getuid?.()===0?['Claude 原生禁止 root/sudo 使用无人审批模式。请以普通 Linux 用户运行 nxbridge；原草稿已保留。']:[];
+export const autonomousNext=process.platform==='linux'&&process.getuid?.()===0&&process.env.IS_SANDBOX!=='1'?[CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported.zh]:[];
 
 export function revisedHooks(content:Buffer):Buffer{
   const document=JSON.parse(content.toString('utf8'));

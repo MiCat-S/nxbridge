@@ -95,8 +95,22 @@ test('轻量客户端复用登记、通知、控制与失败保护，旧协调�
   assert.equal(store.bindings.current(peer.id)?.transitionReason,undefined,'同一会话压缩后继续运行，旧切换原因应作废');assert.equal(store.bindings.current(peer.id)?.epoch,binding.epoch);
   uncertain=true;const unknown=await invoke('UserPromptSubmit',{prompt:WAKE_NOTICE});assert.equal(unknown.result.continue,false);assert.deepEqual(unknown.calls,['hook.client']);assert.match(unknown.err,/结果未知/);uncertain=false;
   const stop=await invoke('Stop');assert.equal(stop.result.systemMessage,undefined);
+  const recovery=(broker as any).windowRecovery,register=recovery.register;
+  recovery.register=async()=>{throw Object.assign(new BridgeError('context_changed','窗口已切换 token=private-test-key'),{operation:'registration_race'});};
+  try{
+    const stale=await invoke('PostToolUse');assert.equal(stale.err,'');assert.deepEqual(stale.result,{});
+    assert.equal((await invoke('UserPromptSubmit',{prompt:WAKE_NOTICE})).result.continue,false);
+    assert.equal((await invoke('UserPromptSubmit',{prompt:'nxbridge off'})).result.decision,'block');
+    const failures=store.events().filter(event=>event.type==='hook.broker.failed'&&(event.data as any).code==='context_changed');
+    assert.equal(failures.length,1);
+    const fact=failures[0]!.data as any;assert.equal(fact.peerId,undefined);assert.match(fact.detail,/窗口已切换/);assert.doesNotMatch(fact.detail,/private-test-key/);
+    recovery.register=async()=>{throw new BridgeError('stale_context','旧会话无法接续');};
+    assert.match((await invoke('PostToolUse')).err,/旧会话无法接续/);
+  }finally{recovery.register=register;}
   const hook=(broker as any).hook;(broker as any).hook=async(p:any)=>{await hook.call(broker,p);throw new BridgeError('starting','执行后出现的同名错误');};
   const afterMutation=await invoke('Interrupt');assert.deepEqual(afterMutation.calls,['hook.client']);assert.match(afterMutation.err,/执行后出现/);(broker as any).hook=hook;
+  const recorded=store.events().filter(event=>event.type==='hook.broker.failed'&&(event.data as any).detail==='执行后出现的同名错误');
+  assert.equal(recorded.length,1);assert.equal((recorded[0]!.data as any).peerId,peer.id);assert.equal((recorded[0]!.data as any).code,'starting');
   const interrupt=await invoke('Interrupt');assert.ok(interrupt.wallMs<3000,JSON.stringify(interrupt));assert.equal(store.peer(peer.id).state,'paused');
   const end=await invoke('SessionEnd');assert.ok(end.wallMs<3000,JSON.stringify(end));assert.equal(store.bindings.current(peer.id)?.transitioning,true);
   await invoke('SessionStart',{source:'resume'});store.updatePeer(peer.id,{enabled:false});writeMemberControls(home,store);

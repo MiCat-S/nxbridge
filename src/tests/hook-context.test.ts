@@ -31,6 +31,17 @@ test('自有 App Server 的离线重复会话不遮住原生 hook；真实活动
   assert.match(store.setting<any>('hookCallFailure:'+x.id).error,/多个活动会话/);
 });
 
+test('无归属的故障按会话和代码限频，记录失败不改变原始异常，身份回退不记故障',t=>{
+  const {broker,store}=fixture(t);
+  const record=(id:string,code:string,reason:string)=>(broker as any).recordHookFailure({session_id:id,hook_event_name:'x'.repeat(512)},Object.assign(Error(reason),{code}));
+  record('a','hook_identity_unavailable','回退');
+  for(const i of [1,2])for(const id of ['a','b'])record(id,'context_changed','失败'+i);
+  const events=store.events().filter(row=>row.type==='hook.broker.failed');
+  assert.equal(events.length,2);assert.equal((events[0]!.data as any).event.length,64);
+  const mock=t.mock.method(store,'event',()=>{throw Error('无法写入诊断');});
+  try{assert.doesNotThrow(()=>record('c','context_changed','窗口切换'));}finally{mock.mock.restore();}
+});
+
 test('登记与 hook 上下文同事务提交，写入失败时不遗留半登记窗口',t=>{
   const store=new Store(':memory:');t.after(()=>store.close());const configHome=temporary(t),input=registration('codex','atomic',{endpoint:{mode:'embedded',address:'',epoch:'atomic',pid:123,procStart:'generation',configHome},hookContextKey:'123:generation:atomic'});
   (store as any).db.exec("CREATE TEMP TRIGGER reject_context BEFORE INSERT ON settings WHEN NEW.key LIKE 'hookContext:%' BEGIN SELECT RAISE(ABORT,'context fixture'); END");

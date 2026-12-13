@@ -199,10 +199,10 @@ test('自有后台恢复失败沿用既有三次加一次预算，旧用户窗�
   assert.deepEqual(g.claude.delivered.map(message=>message.id),[fresh.id]);
 });
 
-test('回执路径被替换时明确报告冲突位置及人工动作，不能伪装成已经发送',t=>{
+test('回执路径被替换时向发件模型提供冲突位置，不能伪装成已经发送',t=>{
   const f=fixture(t),ep=f.store.endpoint(f.c.id),incident=f.broker.incidents.failed(f.c,ep,new DeliveryError('reply_socket_conflict','Claude 回执套接字地址已被其他文件占用：/isolated/reply.sock'));
   assert.equal(incident.state,'blocked');assert.equal(incident.layer,'transport');assert.equal(incident.causeClass,'configuration');
-  assert.equal(incident.action?.owner,'user');assert.match(incident.message,/\/isolated\/reply.sock/);assert.doesNotMatch(incident.userText,/\/isolated/);
+  assert.equal(incident.action?.owner,'model');assert.match(incident.message,/\/isolated\/reply.sock/);assert.doesNotMatch(incident.userText,/\/isolated/);
 });
 
 test('存活窗口的无效通道由实际提交拒绝并保留待发原文；停止前再次忙碌时不终止后台',async t=>{

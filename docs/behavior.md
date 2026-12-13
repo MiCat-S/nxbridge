@@ -590,7 +590,8 @@ nxbridge setup --clear-claude-command
 
 - **启动前提：** Claude 要求后台全部放行之前由用户本人接受过一次风险提示，只认所选配置目录的用户设置 `skipDangerousModePermissionPrompt: true`（或旧版 `.claude.json` 的 `bypassPermissionsModeAccepted`），`--settings` 和 `settings.local.json` 不算。nxbridge 只读检查；缺失时返回 `claude_bypass_consent_required`，不启动、不降级，保留原发送草稿，并在 doctor、setup/update 结果和选择框给出用户的一步：运行一次 `claude --dangerously-skip-permissions` 并接受。读不出设置时按“未知”报告，不当作缺失。
 - **派活前核对：** 新会话第一份工作之前，后台必须拿到 Mod 登记的实际事实：原生权限模式为 bypassPermissions，或者模式未知（原生 SessionStart 不带模式）而引擎对一条不匹配任何规则的 Bash 探测命令的判定（`$.tool.check`，不运行、不弹窗）为 allow 且没有规则；需要接收设置时还要求实际生效值为 accept。已知的非全部放行模式、ask / deny、被托管或项目设置降级（`permissions.disableBypassPermissionsMode`）或接收设置被更严格的来源覆盖，都按明确的启动前提处理，同一会话重试，不重复启动、不带着需要人批准的模式继续。
-- Linux / WSL 以 root 运行时，Claude 拒绝 `--dangerously-skip-permissions`（原生错误：cannot be used with root/sudo privileges），nxbridge 把它作为明确的启动前提报告（`claude_bypass_root_unsupported`），不设置 `IS_SANDBOX` 之类的绕过，也不降级为手动模式。
+- 在 Linux / WSL 的普通 root 环境中，Claude 不允许后台无人审批模式（`claude_bypass_root_unsupported`）。要让 Claude 加入，请在同一项目打开一个启用 nxbridge 的 Claude 窗口，在组队或加成员时选它。也可以改用普通 Linux 用户运行 nxbridge。nxbridge 不会自动换用户、替换成员、改成手动模式或设置 `IS_SANDBOX`。只有协调器和实际启动环境都已带有 `IS_SANDBOX=1` 时，才按已有沙箱环境继续原生检查。用户授权、项目和组织策略仍然有效。
+- 组队启动因 root 限制、缺少原生授权或本地设置明确禁用而暂停时，nxbridge 保留原成员和消息。协调器重启后仍会核对原来的限制，条件不变就不会反复启动。限制解除后，原房间会按原来的权限和成员资格继续核验，无需重发消息。不同 Linux 账户的状态不会自动迁移。
 
 ### 后台成员的模型、推理强度和服务档位
 

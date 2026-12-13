@@ -19,6 +19,8 @@ import type {Host,ModelProfile,Peer,PermissionClass} from '../types.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 import {formationActivationKey} from '../storage/settings.js';
+import {requireClaudeBypassConsent} from '../hosts/claude/claude-autonomy.js';
+import {overrideEnvironment} from './support/environment.js';
 
 function setup(t:TestContext){
   const f=fixture(t,{agyBinary:process.execPath,agyRooms:true,partnerProfiles:{
@@ -26,7 +28,8 @@ function setup(t:TestContext){
   }}),home=f.broker.home,config=f.broker.config;
   const profiles=new PartnerProfiles(f.store,home,config),agy={previousProcessState:async()=> 'dead' as const},
     prepareMember=lifecycle(f.broker).prepareRoomMember.bind(lifecycle(f.broker));
-  const hosts=new RoomFormationHosts({store:f.store,config,home,profiles,agy,prepareMember,activateAgy:()=>{},wake:()=>{}});
+  const hosts=new RoomFormationHosts({store:f.store,config,home,profiles,agy,prepareMember,
+    launchHeld:(peer,activation)=>lifecycle(f.broker).roomLaunchHeld(peer,activation),activateAgy:()=>{},wake:()=>{}});
   const reserve=(host:Host,origin:Peer=host==='claude'?f.x:f.c,requestedProfile?:ModelProfile)=>{
     const peer=f.store.placeholder(host,origin.cwd),room=f.store.rooms.roomFor(origin.id)??f.store.rooms.create([origin.id]);
     const member=f.store.rooms.join(room.id,peer.id,room.revision),actor={
@@ -185,6 +188,28 @@ for(const host of ['claude','codex'] as const)test(`组队提交后无需原草�
   assert.equal(adapter.created.length,1);
   assert.equal(f.store.peer(peer.id).sessionId,'implicit-'+peer.id);
   assert.equal(formationActivation(f.store,peer.id),undefined);
+});
+
+test('Linux root 时暂停首次创建，旧版重试记录和手动恢复不能绕过前置条件',{skip:process.platform!=='linux'},async t=>{
+  const f=setup(t),{peer}=f.reserve('claude'),life=lifecycle(f.broker);
+  t.after(overrideEnvironment({IS_SANDBOX:'0'}));delete process.env.IS_SANDBOX;
+  t.mock.method(process as typeof process&{getuid:()=>number},'getuid',()=>0);
+  const code='claude_bypass_root_unsupported',original=f.claude.create.bind(f.claude);
+  const create=t.mock.method(f.claude,'create',async(...args:Parameters<typeof original>)=>{
+    requireClaudeBypassConsent(f.home,peer.cwd);return original(...args);
+  });
+  await assert.rejects(f.prepareMember(peer),{code});
+  const held=formationActivation(f.store,peer.id)!;
+  assert.equal(held.launchPark?.code,code);
+  f.store.setSetting(formationActivationKey(peer.id),{...held,launchPark:undefined,nextAt:Date.now()-1});
+  const poll=async()=>{f.hosts.poll();await f.hosts.drain();};
+  writeFileSync(path.join(f.home,'settings.json'),JSON.stringify({skipDangerousModePermissionPrompt:true}),'utf8');
+  await poll();assert.equal(formationActivation(f.store,peer.id)?.launchPark?.code,code);
+  life.launchInputsChanged();await poll();await assert.rejects(f.prepareMember(peer),{code});
+  assert.equal(create.mock.callCount(),1);assert.equal(f.claude.created.length,0);
+  process.env.IS_SANDBOX='1';await poll();
+  assert.equal(create.mock.callCount(),2);assert.equal(f.claude.created[0]?.id,peer.id);
+  assert.equal(formationActivation(f.store,peer.id),undefined);assert.equal(f.store.peer(peer.id).launchFailure,undefined);
 });
 
 test('创建前可重试，创建请求结果未知时阻止新的原生提交',async t=>{

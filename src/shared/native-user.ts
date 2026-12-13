@@ -45,5 +45,5 @@ export interface NativeUserInput {
   request:NativeUserRequestContent&{route:{roomId:string;memberId:string;membershipId?:string;generation?:string;sessionId?:string};requestKey?:string;origin?:unknown};
   expiresAt:number;
   signal:AbortSignal;
-  questionPresentation?:{requestId:string;toolOnly?:true};
+  questionPresentation?:{requestId:string;toolOnly?:true;leaseChanged?:(lease?:{id:string;expiresAt:number})=>void};
 }

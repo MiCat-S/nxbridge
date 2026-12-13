@@ -115,7 +115,8 @@ test('重启清点安全重试 accepted，sending 变 unknown；通知失败不�
   assert.equal(f.store.message(a.id).state,'contextObserved');assert.equal(f.store.message(a.id).attempts,1);assert.equal(f.store.message(b.id).state,'unknown');assert.equal(f.store.message(b.id).attempts,1);
   assert.equal(f.claude.delivered.length,0);const pickup=await f.broker.dispatch('health.monitor',{actor:{host:'claude',sessionId:'c',callId:'restart-fact'}}) as any;
   assert.equal(pickup.notices.length,0);const status=f.broker.status({host:'claude',sessionId:'c',callId:'requested-status'}) as any;
-  const notice=status.notes.find((n:any)=>n.text.includes('bridge restarted'));assert.ok(notice);assert.match(notice.text,/1 interrupted sends now unknown/);
+  assert.equal(status.notes.some((n:any)=>n.text.includes('bridge restarted')),false);
+  assert.ok(f.store.events().some(e=>e.type==='health.delivery.restart'&&(e.data as any).recoveredSending===1));
   assert.equal(f.store.messages().length,2);await f.broker.pump();assert.equal(f.store.message(b.id).attempts,1);
 });
 

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { readFileSync, realpathSync } from 'node:fs';
 import {BridgeError} from '../../shared/errors.js';
+import {CLAUDE_LAUNCH_DIAGNOSTICS} from '../../shared/claude-launch-text.js';
 
 
 
@@ -57,9 +58,14 @@ export function claudeBypassConsent(configHome:string){
 }
 
 
-export function claudeLaunchPrerequisite(configHome:string,cwd:string){
+export const linuxRoot=()=>process.platform==='linux'&&process.getuid?.()===0;
+export const claudeBypassRootUnsupported=(env:NodeJS.ProcessEnv=process.env)=>
+  linuxRoot()&&(process.env.IS_SANDBOX!=='1'||env.IS_SANDBOX!=='1');
+
+
+export function claudeLaunchPrerequisite(configHome:string,cwd:string,env?:NodeJS.ProcessEnv){
   const consent=claudeBypassConsent(configHome);
-  if(process.platform==='linux'&&process.getuid?.()===0)return{...consent,code:'claude_bypass_root_unsupported',message:'Claude 原生禁止 root/sudo 使用无人审批模式。请以普通 Linux 用户运行 nxbridge；原草稿已保留。'};
+  if(claudeBypassRootUnsupported(env))return{...consent,code:'claude_bypass_root_unsupported',message:CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported.zh};
   const managed=process.platform==='win32'?path.join(process.env.ProgramFiles??'C:\\Program Files','ClaudeCode','managed-settings.json'):process.platform==='darwin'?'/Library/Application Support/ClaudeCode/managed-settings.json':'/etc/claude-code/managed-settings.json';
   for(const [source,file]of [['policy',managed],['user',path.join(configHome,'settings.json')],['project',path.join(cwd,'.claude','settings.json')],['local',path.join(cwd,'.claude','settings.local.json')]]){
     try{
@@ -69,6 +75,11 @@ export function claudeLaunchPrerequisite(configHome:string,cwd:string){
   return consent;
 }
 
-export function requireClaudeBypassConsent(configHome:string,cwd=configHome):void{
-  const value=claudeLaunchPrerequisite(configHome,cwd);if(value.accepted!==true||value.code)throw new BridgeError(value.code!,value.message!);
+export function requireClaudeBypassConsent(configHome:string,cwd=configHome,launch?:{env:NodeJS.ProcessEnv;profile?:{id:string}}):void{
+  const value=claudeLaunchPrerequisite(configHome,cwd,launch?.env);
+
+  if(value.accepted!==true||value.code)throw Object.assign(new BridgeError(value.code!,value.message!),{
+    claudeConfigHome:configHome,claudeProfileId:launch?.profile?.id,
+    claudePolicySource:'policy_source' in value?value.policy_source:undefined,
+  });
 }

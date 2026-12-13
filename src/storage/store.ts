@@ -6,7 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { pairLossKey, recordPairLoss, type PairLossCause } from '../broker/pairing/pair-loss.js';
-import {BridgeError} from '../shared/errors.js';
+import {BridgeError,RegistrationRace} from '../shared/errors.js';
 import {MESSAGE_ID_PREFIX_RE,SHORT_MESSAGE_ID_MIN,ambiguousMessageError,minimalDisambiguatingPrefixes} from '../shared/message-ids.js';
 import {legacyManagedPeerName} from '../shared/host-metadata.js';
 import {legacyMessageText,validateMessageText,type MessageContent} from '../shared/message-content.js';
@@ -25,7 +25,8 @@ import {endpointMayBeActive,initializeRoomSchema,ledgerVersion,pairRoomMessageCo
 import {ROOM_SCHEMA_VERSION} from '../shared/room-schema-version.js';
 import {canTransitionDelivery,RoomLedger,type OutstandingDeliveryFact} from './rooms.js';
 import {MediaLedger} from './media.js';
-import type {CooperationMembership,RoomAttachment,RoomDelivery} from '../shared/room-model.js';
+import {PASSIVE_ROOM_COPY_SQL,type CooperationMembership,type RoomAttachment,type RoomDelivery} from '../shared/room-model.js';
+import {openRoomReply} from './room-reply-facts.js';
 import { claudeRecoveryBoundary, claudeRecoveryWorkChanged, hookContextMatches, registrationWindow, SessionBindings, windowKey } from '../integration/hooks/session-bindings.js';
 import { PairSelections } from '../broker/pairing/pair-selection.js';
 import { memberEnabled } from '../broker/member-control.js';
@@ -218,6 +219,11 @@ export class Store {
     if(!question)throw new BridgeError('record_invalid','问题记录无法解析：'+row.id);
     return question;
   }
+  questionByForm(requestId:string):PartnerQuestion|undefined{
+    const row=statement(this.db,`SELECT id,data FROM questions WHERE CASE WHEN json_valid(data)
+      THEN json_extract(data,'$.claimedForm.requestId')=? END`).get(requestId);
+    return row?this.readQuestion(row):undefined;
+  }
   question(id:string):PartnerQuestion{const row=statement(this.db,'SELECT id,data FROM questions WHERE id=?').get(id);if(!row)throw new BridgeError('question_missing','问题不存在。');return this.readQuestion(row);}
   questionByCall(key:string):PartnerQuestion|undefined{const row=statement(this.db,'SELECT id,data FROM questions WHERE actor_key=?').get(key);return row?this.readQuestion(row):undefined;}
   questionMemberships(id:string):{roomId:string;from:string|null;to:string|null;current:boolean}|undefined{
@@ -397,7 +403,7 @@ export class Store {
         recovery.completedAt>Date.now()||(input.boundaryStartedAt??-1)<recovery.completedAt||claudeRecoveryWorkChanged(peer,recovery.completedAt))
         throw new BridgeError('stale_context','原操作所属上下文已经改变。');
     }
-    if(binding?.active&&input.boundaryStartedAt!==undefined&&!this.bindings.acceptsBoundary(binding,input.sessionId,input.boundaryStartedAt,input.contextStart))throw new BridgeError('stale_context','原生回调开始后对话已经切换，未更新新上下文。');
+    if(binding?.active&&input.boundaryStartedAt!==undefined&&!this.bindings.acceptsBoundary(binding,input.sessionId,input.boundaryStartedAt,input.contextStart))throw new RegistrationRace('stale_context','原生回调开始后对话已经切换，未更新新上下文。');
     let previous=adoptId?this.peer(adoptId):binding?.active?this.peer(binding.peerId):undefined;
     let pendingCapabilities:Pick<Endpoint,'mcpForm'|'roomCapability'|'mcpNamespace'>|undefined;
     const pending=window?this.setting<{peerId:string;proposedSessionId?:string}>('pendingCodex:'+windowKey(window)):undefined;
@@ -618,6 +624,14 @@ export class Store {
       this.assertAcquirable(id);
       if(target.host!==input.host)throw new BridgeError('invalid_adoption','接续成员的宿主不一致。');
       const window=registrationWindow(input),binding=window&&this.bindings.get(windowKey(window));
+
+      if(window&&input.host==='codex'&&!binding?.active){
+        const pending=this.setting<{peerId:string;confirmed?:boolean}>('pendingCodex:'+windowKey(window));
+        if(pending&&!pending.confirmed){
+          if(provisionalId&&pending.peerId!==provisionalId)throw new RegistrationRace('context_changed','核验期间临时窗口已改变。');
+          provisionalId=pending.peerId;
+        }
+      }
       const existing=provisionalId?this.peer(provisionalId):binding?.active?this.peer(binding.peerId):this.peersForSession(input.host,input.sessionId).find(p=>p.id!==id&&!this.bindings.current(p.id)&&this.endpoints(p.id).some(e=>e.epoch===input.endpoint.epoch&&e.address===input.endpoint.address));
       if(existing && existing.id!==id){
         this.assertAcquirable(existing.id);
@@ -871,10 +885,28 @@ export class Store {
 
     if(member?.id===pairId&&member.kind==='room'&&member.membershipId)return statement(this.db,
       'SELECT '+pairRoomMessageColumns+roomDeliverySource+
-      " WHERE d.membership_id=? AND (d.eligibility='ready' AND d.state IN ('accepted','sending','runtimeQueued','held') OR "+
+      " JOIN room_members sender ON sender.id=m.sender_membership_id AND sender.left_at IS NULL"+
+      " WHERE d.membership_id=? AND d.eligibility='ready' AND NOT ("+PASSIVE_ROOM_COPY_SQL+") AND (d.state IN ('accepted','sending','runtimeQueued','held') OR "+
       "d.state IN ('unknown','refused','expired') AND m.accepted_order>COALESCE((SELECT MAX(history.accepted_order) FROM message_recipients seen JOIN room_messages history ON history.id=seen.message_id WHERE seen.membership_id=? AND seen.state IN ('contextObserved','responded')),0))"+
       ' ORDER BY m.accepted_order').all(member.membershipId,member.membershipId).map(factsFrom);
     return deliveryIssueRows(this.db,pairId,recipient).map(factsFrom);
+  }
+
+  roomHealthReplies(roomId:string,memberId:string):{sender:string;recipient:string;since:number}[]{
+    return statement(this.db,`SELECT m.sender_id AS sender,d.peer_id AS recipient,min(d.updated_at) AS since
+      FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
+      JOIN room_members recipient ON recipient.id=d.membership_id AND recipient.left_at IS NULL
+      WHERE d.room_id=? AND d.state='contextObserved' AND ${openRoomReply}
+        AND (d.peer_id=? OR m.sender_id=?) GROUP BY m.sender_id,d.peer_id`).all(roomId,memberId,memberId)
+      .map(row=>({sender:row.sender as string,recipient:row.recipient as string,since:Number(row.since)}));
+  }
+  roomLastContact(roomId:string,senderId:string,recipientId:string):number|undefined{
+    return statement(this.db,`SELECT m.created_at FROM room_messages m
+      JOIN room_members sender ON sender.id=m.sender_membership_id AND sender.left_at IS NULL
+      JOIN message_recipients d ON d.message_id=m.id AND d.eligibility='ready'
+      JOIN room_members recipient ON recipient.id=d.membership_id AND recipient.left_at IS NULL
+      WHERE m.room_id=? AND m.sender_id=? AND d.peer_id=? AND NOT (${PASSIVE_ROOM_COPY_SQL})
+      ORDER BY m.accepted_order DESC LIMIT 1`).get(roomId,senderId,recipientId)?.created_at as number|undefined;
   }
   recycleDeliveryFacts(pairId:string,recipient:string):MessageFacts[]{
     const member=this.cooperationFor(recipient);
@@ -941,6 +973,12 @@ export class Store {
       WHERE pair_id=? AND sender=? AND recipient=? AND (state='unknown' OR state='accepted' AND ?) AND created_at<=?
       ORDER BY created_at,rowid LIMIT 1`).get(scope.id,peerId,recipient,Number(queueEligible),cutoff) as OutstandingDeliveryFact|undefined;
     return row&&{...row};
+  }
+  oldestAcceptedAt(peerId:string,member:NonNullable<ReturnType<Store['cooperationFor']>>):number|undefined{
+    const row=member.membershipId
+      ?statement(this.db,"SELECT min(m.created_at) AS since FROM message_recipients d JOIN room_messages m ON m.id=d.message_id WHERE d.membership_id=? AND d.state='accepted'").get(member.membershipId)
+      :statement(this.db,"SELECT min(created_at) AS since FROM messages WHERE pair_id=? AND recipient=? AND state='accepted'").get(member.id,peerId);
+    return typeof row?.since==='number'?row.since:undefined;
   }
   incomingDeliveryCounts(peerId:string):DeliveryCounts{
     const member=this.cooperationFor(peerId);

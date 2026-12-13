@@ -1,5 +1,7 @@
 
 export const CLAUDE_LAUNCH_DIAGNOSTICS={
+  rootUnsupported:{zh:'Linux / WSL 下以 root 运行时，Claude 不允许后台无人审批模式，所以无法启动后台 Claude。要让 Claude 加入，请打开一个启用 nxbridge 的 Claude 窗口，在组队或加成员时选它。也可以改用普通 Linux 用户运行 nxbridge。',
+    en:'Claude disallows unattended background mode as root on Linux / WSL. Open an interactive Claude window with nxbridge enabled and select it when forming or growing the room, or run nxbridge as a regular Linux user.'},
   missingHandle:{zh:'Claude 启动后台时没有返回能对上的会话编号，启动记录先留着。',
     en:'Claude did not return a matching background session ID. The launch record was kept.'},
   manualOutcomeUnknown:{zh:'上次手动审批后台的启动结果不明，未重复启动。',

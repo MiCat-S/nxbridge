@@ -36,7 +36,7 @@ test('冷恢复的关闭证据来自实际 WebSocket 结束事件',async t=>{
   const websocket=[...server.clients][0]!,remoteClosed=once(websocket,'close');
 
   rpc.disconnected();assert.equal(rpc.closed,true);assert.equal(websocket.readyState,websocket.OPEN);
-  assert.equal(await (adapter as any).closeColdResumeTransport(rpc),true);
+  assert.equal(await (adapter as any).closeResumeTransport(rpc),true);
   await remoteClosed;
 });
 
@@ -53,11 +53,11 @@ for(const seal of [false,true])test('原生连接迟关闭时'+(seal?'停止协�
   websocket.pause();const remoteClosed=once(websocket,'close');
   const setTimer=setTimeout,wait=t.mock.method(globalThis,'setTimeout',(callback:()=>void,ms?:number)=>setTimer(callback,ms===1500?0:ms));
   let evidence=false;let observed!:()=>void;const observation=new Promise<void>(resolve=>observed=resolve);
-  try{assert.equal(await (adapter as any).closeColdResumeTransport(rpc,()=>{evidence=true;observed();}),false);}
+  try{assert.equal(await (adapter as any).closeResumeTransport(rpc,()=>{evidence=true;observed();}),false);}
   finally{wait.mock.restore();}
   assert.equal(evidence,false);if(seal)adapter.close();
   websocket.resume();await remoteClosed;
-  if(seal)assert.equal(await (adapter as any).closeColdResumeTransport(rpc),true);else await observation;
+  if(seal)assert.equal(await (adapter as any).closeResumeTransport(rpc),true);else await observation;
   assert.equal(evidence,!seal);
 });
 
@@ -122,7 +122,7 @@ for(const outcome of ['无关闭证据','重试成功','命名权限重试成功
     return{rpc,sent,late:()=>lateReply()};
   };
   const acquire=(host:CodexAdapter,rpc:RpcClient)=>(host as any).acquireMigrationRoot(rpc,runtime,peer,endpoint,(stage?:'prepare')=>assert.equal(stage,'prepare'));
-  const proof=(host:CodexAdapter)=>t.mock.method(host as any,'closeColdResumeTransport',async(rpc:RpcClient,onClosed:()=>void)=>{rpc.close();onClosed();return true;});
+  const proof=(host:CodexAdapter)=>t.mock.method(host as any,'closeResumeTransport',async(rpc:RpcClient,onClosed:()=>void)=>{rpc.close();onClosed();return true;});
   if(outcome.endsWith('未提交')){
     const first=client('success');await assert.rejects(acquire(adapter,first.rpc),{code:outcome==='封存未提交'?'handoff_sealed':'rpc_backpressure',uncertain:false,phase:'prepare'});
     assert.deepEqual(first.sent,['thread/loaded/list']);assert.equal(runtimeFor(home,{id:runtime.id})!.value.coldResumeUnconfirmed,undefined);assert.equal(first.rpc.closed,false);return;

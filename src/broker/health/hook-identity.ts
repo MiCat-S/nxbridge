@@ -61,14 +61,14 @@ export class HookIdentityChecks {
 }
 
 
-export function unverifiedHookOutput(host:Host,event:string,input:Record<string,unknown>){
+export function unverifiedHookOutput(host:Host,event:string,input:Record<string,unknown>,changed=false){
   if(event==='UserPromptSubmit'){
     if(isEmbeddedWake(input.prompt))return{continue:false};
     if(hookControlPrompt(input.prompt))
-      return{decision:'block',reason:'暂时确认不了这个窗口的进程身份，这条 nxbridge 命令没有执行，请稍后再输入一次。'};
+      return{decision:'block',reason:changed?'窗口状态刚刚变化，这条 nxbridge 命令没有执行，请再输入一次。':'暂时确认不了这个窗口的进程身份，这条 nxbridge 命令没有执行，请稍后再输入一次。'};
   }
   const message=(input.tool_input as {message?:unknown}|undefined)?.message;
   if(event==='PreToolUse'&&(host==='claude'||typeof message==='string'&&message.includes('nxref:')))
-    return{hookSpecificOutput:{hookEventName:event,permissionDecision:'deny',permissionDecisionReason:'window process identity unverifiable right now (transient); not executed; retry later'}};
+    return{hookSpecificOutput:{hookEventName:event,permissionDecision:'deny',permissionDecisionReason:changed?'window state just changed; not executed; retry':'window process identity unverifiable right now (transient); not executed; retry later'}};
   return{};
 }

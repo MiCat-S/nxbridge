@@ -7,6 +7,7 @@ import { normalizedHome } from '../../integration/hooks/session-bindings.js';
 import { deterministicLaunchFailure, type LaunchPark } from '../../hosts/launch-park.js';
 import { isHistoryUnavailable,retryableRestartConfigFailure,LAUNCH_VERSION_PROBE_TEXT } from '../../hosts/launch-failure.js';
 import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagStep} from '../../hosts/claude/claude-resume.js';
+import {CLAUDE_LAUNCH_DIAGNOSTICS} from '../../shared/claude-launch-text.js';
 import { codexRecycleCompleted, codexRecycleFenced, type CodexRecycleOperation, type CodexRecycleDecision } from './codex-recycle.js';
 import { codexResumeCommand } from '../../hosts/codex/codex-hook-text.js';
 import { RECOVER_PARTNER_DESCRIPTION, recycleCleanupUserStep, recycleAmbiguousUserStep, recycleOldUnknownUserStep } from '../stuck-session-text.js';
@@ -31,7 +32,7 @@ export interface ManagedIncident {
   membershipId?:string|null;
   openedAt:number;updatedAt:number;state:'pending'|'recovering'|'ready'|'blocked'|'exhausted'|'unknown'|'closed';preconditionCode?:string;
   proof:RecoveryProof;attempts:Attempt[];nextAt:number;precondition?:string;error?:string;
-  launchPark?:LaunchPark;
+  launchPark?:LaunchPark;changedFields?:string[];
   noticeId:string;wakeAdmitted?:boolean;noticeAdmitted?:boolean;notice?:RecoveryNotice;
 
   ownedModRefreshProjection?:true;
@@ -99,6 +100,8 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
   }
   if(sessionObservationPending(incident.preconditionCode))return;
   switch(incident.preconditionCode){
+    case 'claude_bypass_root_unsupported':
+      return human?CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported.zh:CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported.en;
     case CLAUDE_RESUME_FLAG_HOLD:{
       const raw=store.setting<ManagedIncident>(managedRecoveryKey(incident.peerId));
       return claudeResumeFlagStep(raw?.id===incident.id?raw.precondition??'':incident.precondition??'',human);
@@ -124,7 +127,7 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
     }
     case 'owned_profile_unverified':case 'restart_profile_unverified':case 'restart_profile_changed':{
       const exit=recoveryExitFor(store,incident.peerId,incident);
-      return human?'原来的设置核对不了，nxbridge 不会换别的设置硬接。告诉 Claude，由它帮你查原因。'+(exit?'确定恢复不了的话，'+exitWaitingStep(exit):''):
+      return human?'原来的设置核对不了，nxbridge 不会换别的设置硬接。消息已保留。'+(exit?'确定恢复不了的话，'+exitWaitingStep(exit):''):
         'Original settings cannot be verified. Preserve them and inspect the cause.'+(exit?' To stop waiting, '+exitWaitingStep(exit,false)+'.':'');
     }
 
@@ -183,8 +186,7 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
       return '无法证明当前后台可以安全重启，已保留原会话；下一次正常恢复会改用持久目录中的消息连接。运行 nxbridge status 查看';
     case 'claude_inbox_scheduled_work':
       return '等原会话的后台任务和定时任务结束；核验空闲后会自动接着同一会话，消息已保留';
-    case 'claude_inbox_delivery_unsettled':
-      return '运行 nxbridge status 核对原消息的接收情况；结果不明的发送不会自动重放';
+    case 'claude_inbox_delivery_unsettled':case 'delivery_unsettled':
     case 'session_busy':case 'runtime_workload_active':
     case 'owned_subscription_waiting':case 'owned_subscription_waiting_idle':case 'takeover_unverified':
       return;
@@ -207,8 +209,6 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
 
         ?`nxbridge 无法确认后台 Codex（PID ${incident.proof.pid}）是它单独启动的（可能是共用的后台或你自己的窗口），所以不会结束它；消息都还在。确定这个进程不再需要的话，等它空闲后自己关掉或结束它`
         :'nxbridge 无法确认这个后台 Codex 是它单独启动的（可能是共用的后台或你自己的窗口），所以不会结束它；消息都还在';
-    case 'delivery_unsettled':
-      return '运行 nxbridge status 核对原消息的接收情况；结果不明的发送不会自动重放';
 
     default:
       return;
@@ -355,6 +355,7 @@ export class ManagedRecovery {
     const previous=current.state==='blocked'&&!current.launchPark?current.preconditionCode:undefined;
     current.nextAt=park?Number.MAX_SAFE_INTEGER:preconditionRecheckAt(preconditionCode,previous,current.nextAt,this.now());
     current.state='blocked';current.precondition=describeError(error).slice(0,1200);current.preconditionCode=preconditionCode;
+    current.changedFields=preconditionCode==='restart_profile_changed'?(error as {changedFields?:string[]}).changedFields:undefined;
     current.error=current.precondition;current.launchPark=park;
     this.stable.delete(value.peerId);this.save(current,value);
   }

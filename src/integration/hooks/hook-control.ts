@@ -14,6 +14,7 @@ import { compactedMessageIds } from '../../broker/delivery/compacted-messages.js
 import {hookBudget,hookDeadline,hookStartedAt,remainingTime} from '../../shared/time-budget.js';
 import {claudeSessionEndHook} from './hook-client.js';
 import { disabledMember } from '../../broker/member-control.js';
+import { unverifiedHookOutput } from '../../broker/health/hook-identity.js';
 import { formatStatus } from '../mcp/presentation.js';
 import { codexHookApproval } from '../../hosts/codex/codex-permission.js';
 import {claudeFallbackRpcName,claudeFallbackTool} from '../../hosts/claude/mcp-authority.js';
@@ -34,6 +35,13 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   const deadline=execution.deadline??(host==='codex'?hookDeadline(startedAt,hookBudget(host,input.hook_event_name).request):undefined);
   const brokerCall=<T=any>(method:string,params:unknown={},options:Parameters<typeof callBroker>[2]={})=>(execution.call??callBroker)<T>(method,params,{...options,deadline});
   const control=hookMemberCommand(input);
+  const staleRegistration=(error:unknown)=>{
+    const failure=error as {operation?:string;uncertain?:boolean};
+    if(failure?.uncertain||failure?.operation!=='registration_race')return;
+
+    delete input.context_key;
+    return unverifiedHookOutput(host,input.hook_event_name,input,true);
+  };
   const disabledResult=host==='codex'&&input.hook_event_name==='UserPromptSubmit'&&isEmbeddedWake(input.prompt)?{continue:false}:{};
   if(!control&&disabledMember(home,{host,sessionId:input.session_id})){input.nxbridge_disabled=true;return disabledResult;}
   if(host==='claude'){
@@ -47,7 +55,8 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
       registration.contextStart=input.hook_event_name==='SessionStart';
       registration.contextReason=input.source==='clear'?'reset':input.source==='resume'?'switch':'unknown';
       registration.boundaryStartedAt=execution.startedAt??performance.timeOrigin;
-      await brokerCall('register',registration);
+      try{await brokerCall('register',registration);}
+      catch(error){const skipped=staleRegistration(error);if(skipped)return skipped;throw error;}
     }
     if(fallback){
       const result=await brokerCall<{authorized:boolean}>('claude.mcp.authorize',{
@@ -84,6 +93,7 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
     input.actor={host:'codex',sessionId:input.session_id,callId:randomUUID(),...(registered.binding?{binding:registered.binding}:{})};
   }
   }catch(error){
+    const skipped=staleRegistration(error);if(skipped)return skipped;
     process.stderr.write('nxbridge hook 登记：'+describeError(error)+'\n');
     if(!['ENOENT','ECONNREFUSED','EPIPE','disconnected','broker_timeout','timeout','starting','handoff_retry','stopping','storage_busy','rpc_backpressure','broker_busy','daemon_thread_ended','daemon_unavailable','daemon_identity_changed','unverified_parent'].includes((error as {code?:string}).code??''))throw error;
   }

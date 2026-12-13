@@ -19,6 +19,7 @@ import {formationActivation} from '../broker/rooms/formation-activation.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {WindowRecovery} from '../broker/recovery/window-recovery.js';
 import {ClaudeLineage} from '../hosts/claude/claude-lineage.js';
+import {requireClaudeBypassConsent} from '../hosts/claude/claude-autonomy.js';
 import {codexResumeCommand} from '../hosts/codex/codex-hook-text.js';
 import {configurationStatus,writeConfiguration} from '../config/configuration.js';
 import {normalizedHome} from '../integration/hooks/session-bindings.js';
@@ -938,6 +939,54 @@ for(const reject of [false,true])test(`组队明确${reject?'拒绝创建参数'
   assert.equal(f.store.peer(member.peerId).sessionId,'verified-retry');
   assert.equal(f.store.rooms.membership(roomId,member.peerId)?.id,member.id);
   assert.deepEqual(f.store.rooms.history(roomId).map(message=>message.body),['等待后台采用审核策略的原稿']);
+});
+
+test('Claude 预检暂停跨协调器重启，组队和房间来信只在设置修复后启动同一成员一次',async t=>{
+  const f=await setup(t,'codex',false,true),room=f.store.rooms.create([f.origin.id]),peer=f.store.placeholder('claude',f.home);
+  f.config.partnerProfiles={claude:{source:'host'}};
+  const member=f.store.rooms.join(room.id,peer.id,room.revision),origin=f.actor(f.origin,'待启动成员');
+  f.hosts.reserve({planId:'claude-policy',roomId:room.id,member,peer,origin,kind:'new'});
+  const {message}=f.store.rooms.accept({roomId:room.id,senderId:f.origin.id,expectedRevision:f.store.rooms.room(room.id)!.revision,
+    callId:'原信',body:'等条件解除后继续',addressees:[{peerId:peer.id,replyRequired:true}]});
+  const file=path.join(f.home,'.claude','settings.local.json');
+  mkdirSync(path.dirname(file),{recursive:true});
+  atomicJson(file,{permissions:{disableBypassPermissionsMode:'disable'}});
+  atomicJson(path.join(f.home,'settings.json'),{skipDangerousModePermissionPrompt:true});
+  if(process.platform==='linux')t.mock.method(process as typeof process&{getuid:()=>number},'getuid',()=>1000);
+  const code='claude_bypass_disabled';
+  t.mock.method(f.broker.adapters.claude,'create',async()=>{requireClaudeBypassConsent(f.home,peer.cwd);throw Error('没有拦住本地策略');});
+  await assert.rejects(lifecycle(f.broker).prepareRoomMember(peer),{code});
+  const first=f.store.peer(peer.id).launchFailure;
+  assert.deepEqual(first?.claude,{policySource:'local'});
+  assert.equal(formationActivation(f.store,peer.id)?.launchPark?.code,code);
+  await f.closeBroker();
+
+  const store=new Store(f.db),claude=new FakeAdapter(),broker=new Broker(store,f.config,{codex:new FakeAdapter(),claude,agy:f.agy} as unknown as Adapters,f.home);
+  try{
+    t.mock.method(broker,'pump',async()=>{});broker.installRoomSupport();
+    const {formationHosts:hosts,roomServices:{runtime}}=broker as unknown as {formationHosts:RoomFormationHosts;roomServices:RoomServices};
+    const create=t.mock.method(claude,'create'),life=lifecycle(broker);
+    const pump=async()=>{
+      hosts.poll();runtime.poll();await hosts.drain();
+      const until=performance.now()+5000;
+      while(!runtime.handoffReady()){assert.ok(performance.now()<until);await new Promise(resolve=>setTimeout(resolve,5));}
+    };
+    t.mock.timers.enable({apis:['Date'],now:Date.now()});
+    for(let i=0;i<3;i++){
+      t.mock.timers.tick(15*60_000);life.launchInputsChanged();await pump();
+      await assert.rejects(life.prepareRoomMember(store.peer(peer.id)),{code});
+    }
+    assert.equal(create.mock.callCount(),0);assert.deepEqual(store.peer(peer.id).launchFailure,first);
+    assert.equal(store.setting('roomDeliveryStatus:'+peer.id),undefined);
+    assert.equal(store.events().filter(event=>event.type==='room.delivery.failed').length,0);
+    assert.equal(store.rooms.deliveryFor(message.id,peer.id)?.attempts,0);
+    atomicJson(file,{});life.launchInputsChanged();await pump();await pump();
+    assert.equal(create.mock.callCount(),1);assert.equal(formationActivation(store,peer.id),undefined);
+    assert.equal(store.peer(peer.id).launchFailure,undefined);
+    assert.equal(store.rooms.membership(room.id,peer.id)?.id,member.id);
+    assert.deepEqual(claude.delivered.map(copy=>copy.id),[message.id]);
+    assert.equal(store.rooms.deliveryFor(message.id,peer.id)?.attempts,1);
+  }finally{await broker.stop();store.close();}
 });
 
 test('调用原生创建后暂停房间并核实回收空线程，解除暂停即可继续原成员',async t=>{

@@ -92,7 +92,7 @@ test('交接核验等待原线程补完普通输出，不误丢原配置，也�
   const changed=await verifyRestartProfileCurrent(original,{exact:true});assert.equal(changed.settings.model,'changed-model');
   await verifyCodexResumeAck(original,ack,{cwd:directory});
   appendFileSync(file,update(id,{...saved,approval_policy:'never'}),'utf8');
-  await assert.rejects(verifyRestartProfileCurrent(original,{exact:true}),{code:'restart_profile_changed'});
+  await assert.rejects(verifyRestartProfileCurrent(original,{exact:true}),{code:'restart_profile_changed',changedFields:['approvalPolicy']});
 });
 
 test('持久设置读取不等待错误身份或坏档案，半条历史仍受五秒预算约束',async t=>{

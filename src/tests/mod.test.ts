@@ -4685,6 +4685,18 @@ test('原生状态栏在旧配对显示续接修复，在无配对时只显示�
   assert.equal(await show({paired:false,status_bar:{user:choice}}),choice);
 });
 
+test('后台给配对也带状态栏（含空对象）时只按状态栏显示；本地逐项判断只用于不带状态栏的旧后台',async()=>{
+  const h=await roomHarness();
+  const show=async(status:object)=>{h.response('status',status);await h.tick();await h.flush();return h.statuses.at(-1);};
+  const info='Codex：断线后正在重新接上（已 7 分钟；每 30 秒自动重试）';
+
+  assert.equal(await show(pairedStatus({status_bar:{},paused:true})),undefined);
+  assert.equal(await show(pairedStatus({status_bar:{},partner:{member_id:'codex-id',state:'ready',health:{state:'silent',progressEvidence:false}}})),undefined);
+  assert.equal(await show(pairedStatus({status_bar:{info},partner:{member_id:'codex-id',state:'ready',health:{state:'networkRetrying'}}})),info);
+
+  assert.match((await show(pairedStatus({paused:true})))??'',/配对已暂停/);
+});
+
 test('ListAgents：新后台的房间成员行实时显示（不用两分钟的名册缓存）；旧后台照旧用名册行',async()=>{
   const original={result:{listing:'原生列表'}};
   const h=await roomHarness();h.response('room-status',roomMembers('codex','gemini'));

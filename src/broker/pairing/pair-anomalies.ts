@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 import {displayTimestamp} from '../../shared/time.js';
 import {BridgeError} from '../../shared/errors.js';
 import type { Store, MessageFacts } from '../../storage/store.js';
@@ -6,7 +7,8 @@ import {noticeScope} from '../health/contracts.js';
 import {type DeliveryHealth} from '../health/delivery.js';
 import type { TurnHealth } from '../health/turn-health.js';
 import { SILENCE_MS } from '../health/turn-health.js';
-import { providerBlocked, modelRequestText } from '../../hosts/codex/codex-model-request.js';
+import { providerBlocked } from '../../hosts/codex/codex-model-request.js';
+import {providerCause} from '../../shared/provider-cause.js';
 import type { SyncReminder } from '../delivery/communication-tips.js';
 import {codexNamespace,pairMemberIds,partnerOf,type Endpoint,type Pair,type Peer} from '../../types.js';
 import { MOD_REVISION } from '../../mod-revision.js';
@@ -47,16 +49,22 @@ export const hookTimedOut=(error:string)=>/\bhook timed out\b|\bhook[^;\n]*\btim
 
 export interface PairIssue {kind:string;message:string;factKey?:string;terminal?:boolean;firstSeenAt?:number;asOf?:number;tier?:1|2|3|4;settleMs?:number}
 
-const FACT_KINDS=new Set(['turn_failed','continuation_failed','pickup_exhausted','subagent_completion_held','hooks_refresh_pending']);
+const FACT_KINDS=new Set(['turn_failed','provider_retry','continuation_failed','pickup_exhausted','subagent_completion_held','hooks_refresh_pending','hooks_idle_hint']);
+export function idleHintText(issue:PairIssue):string{
+  return `Updated hooks load only after a restart (pending since ${displayTimestamp(issue.firstSeenAt)}). At a safe point, end your turn briefly; nxbridge then restarts this same session (context kept, ~1 min). Otherwise keep working.`;
+}
 
 
 const HOOK_BLOCKED_SETTLE_MS=3*60_000;
-export function hookPairIssues(issues:readonly {code:string;message:string;state?:string;request_id?:string;quarantined?:boolean;tier?:PairIssue['tier'];scope?:string;owner?:string}[],deferOutdatedServiceNotice?:()=>boolean):PairIssue[]{
-  return issues.flatMap(issue=>{
+export function hookPairIssues(issues:readonly {code:string;message:string;state?:string;since?:number;request_id?:string;quarantined?:boolean;tier?:PairIssue['tier'];scope?:string;owner?:string}[],deferOutdatedServiceNotice?:()=>boolean,idleGeneration?:()=>string|undefined):PairIssue[]{
+  return issues.flatMap<PairIssue>(issue=>{
 
     if(issue.scope==='config'&&issue.owner==='user')return[];
     if(issue.code!=='hooks_refresh_pending')return{kind:issue.code,message:issue.message,...(issue.tier!==undefined?{tier:issue.tier}:{})};
     const state=issue.state??'waiting_idle';
+    const generation=state==='waiting_idle'&&idleGeneration?.();
+    if(generation)return [{kind:issue.code,message:issue.message,factKey:state,tier:1},
+      {kind:'hooks_idle_hint',message:'Waiting for a safe point to refresh hooks.',tier:3,settleMs:300000,firstSeenAt:issue.since,factKey:generation}];
 
     if(state==='held'&&issue.quarantined)return{kind:issue.code,message:issue.message,factKey:'quarantine:'+(issue.request_id??''),tier:3};
     if(state==='held')return{kind:issue.code,message:issue.message,factKey:'held:'+(issue.request_id??''),terminal:true,tier:4};
@@ -67,6 +75,7 @@ export function hookPairIssues(issues:readonly {code:string;message:string;state
 }
 export interface PairObservation {
   deliveryHold?:CodexDeliveryHold;
+  queuedBehindTurn?:()=>boolean;
   nativeHistory?:{status:string;reason?:string};
 
   continuation?:{anchor:string;attempts:number;uncertain?:boolean;error?:string;scope?:string};
@@ -77,7 +86,10 @@ export interface PairObservation {
   partnerPermission?:Peer['permission'];home?:string;
   pickup?:{exhausted?:boolean;attempts:number;error?:string;anchor?:string;scope?:string};
 }
-const grace=120000;
+export const DELIVERY_GRACE_MS=120000;
+const grace=DELIVERY_GRACE_MS;
+export const deliveryOverdue=(message:MessageFacts,now:number)=>now-message.updatedAt>=grace&&
+  ['accepted','sending','runtimeQueued','held','unknown','refused','expired'].includes(message.state);
 const modMissing='no recent verified Mod registration/heartbeat; pure MCP may require extra native approval';
 const modIsStale=(value:IntegrationEvidence,version:string,revision?:string)=>
   (value.modVersion!==undefined?value.modVersion!==version:revision===undefined)||(revision!==undefined&&value.modRevision!==revision);
@@ -97,7 +109,8 @@ export function pairIssues(value:PairObservation):PairIssue[]{
 
   if(peer.state==='offline'){if(endpoint)failedTurn();return issues;}
   if(providerBlocked(health)){
-    add('provider_retry',modelRequestText(health!.modelRequest!)+'；等待模型服务，必要时由用户检查供应商。');
+    const request=health!.modelRequest!;
+    add('provider_retry',`${providerCause(request).en} at ${displayTimestamp(request.at)}. The host is retrying. Continue independent work without resending.`,health!.turnId);
     return issues;
   }
   if(peer.host==='claude'){
@@ -134,7 +147,11 @@ export function pairIssues(value:PairObservation):PairIssue[]{
   failedTurn();
   if(health?.state==='ready'&&health.nativeIssue&&health.nativeIssue.kind!=='tool_failed')add('native_denied',`${peer.host} turn ${health.turnId}: observed ${health.nativeIssue.kind} for ${health.nativeIssue.tool??'native tool'}${health.nativeIssue.item_id?' ('+health.nativeIssue.item_id+')':''}; tool fact only, task outcome remains unverified; inspect the original turn and partner reply, do not auto-replay or change permissions`);
   if(value.pair.paused||['paused','needsHuman','offline','starting'].includes(peer.state))return issues;
-  const pending=value.messages.filter(m=>m.to===peer.id&&now-m.updatedAt>=grace&&['accepted','sending','runtimeQueued','held','unknown','refused','expired'].includes(m.state));
+  const overdue=value.messages.filter(m=>m.to===peer.id&&deliveryOverdue(m,now));
+
+  const progressing=overdue.length&&(value.queuedBehindTurn?.()??(peer.state==='busy'&&health&&health.progressEvidence!==false&&
+    ['running','waitingTool'].includes(health.state)&&now>=health.lastProgressAt&&now-health.lastProgressAt<SILENCE_MS));
+  const pending=progressing?overdue.filter(m=>['unknown','expired','refused'].includes(m.state)):overdue;
   const stalled=peer.state==='busy'&&health&&!['needsHuman','ready','failed'].includes(health.state)&&now-health.lastProgressAt>=SILENCE_MS;
   for(const state of [...new Set(pending.map(m=>m.state))]){
     if(['accepted','sending','runtimeQueued'].includes(state)&&peer.state!=='ready'&&!stalled)continue;
@@ -178,7 +195,7 @@ function failureStatus(health:TurnHealth|undefined):{status?:number;kind?:string
 
 const refusedRequest=(failure:{status?:number;kind?:string})=>failure.kind==='http'&&failure.status!==undefined&&failure.status>=400&&failure.status<500&&![401,403,408,429].includes(failure.status);
 
-function failureCause(health:TurnHealth|undefined):string{
+export function failureCause(health:TurnHealth|undefined):string{
   const request=health?.modelRequest,failure=failureStatus(health),code=failure.status;
   const cause=request?.state==='failed'&&request.kind==='timeout'?'model request timeout':request?.state==='failed'&&request.kind==='network'?'provider unreachable':failure.kind==='quota'?`provider rate limit/quota (${code??429})`:failure.kind==='auth'?`provider rejected credentials (${code??'auth'})`:code&&code>=500?`provider unavailable (${code})`:code?`provider refused the request (${code}${failure.type?' '+failure.type:''})`:request?.state==='failed'?'model request failed':undefined;
   const error=health?.error?.replace(/\s+/g,' ').trim().slice(0,300);
@@ -204,14 +221,34 @@ export function turnFailedText(peer:Peer,health:TurnHealth|undefined,issue:PairI
   const failure=failureStatus(health),persistent=failure.kind==='quota'||failure.kind==='auth';
   const decide=refusedRequest(failure)
     ? 'The provider refused the request itself (4xx, e.g. "model requires a newer Codex"); this usually repeats. Tell the user the exact error (user-owned fix, e.g. upgrade Codex or switch model; do not upgrade it yourself). If the work is still needed, at most one short resume msg (such refusals are sometimes intermittent), never loop resends; or take the work over.'
-    : `Decide: if you still need that work, send it one short resume msg (it continues from its own session history; do not resend the full task); or take the work over; or tell the user.${persistent?' Quota/auth errors usually persist: check nxbridge status before resending; do not loop resends.':''}`;
+    : `Decide: if you still need that work, send it one short resume msg (it continues from its own session history; do not resend the full task); or take the work over; or tell the user.${persistent?' Quota/auth errors usually persist. Wait for access to return before retrying. Do not loop resends.':''}`;
   return `nxbridge runtime monitor (not partner reply or user msg): your partner ${peer.name} (${peer.host}) turn ${health?.turnId??'unknown'} failed (observed ${displayTimestamp(issue.firstSeenAt??Date.now())}): ${failureCause(health)}. Native retries are exhausted; it will not resume this work by itself; nothing was replayed. ${decide} Repeat failures are rate-limited.`;
 }
 const CURRENT_MOD_PREFERENCE_MS=120_000;
 
-const FLAP_MS=120_000;
+export const FLAP_MS=120_000;
 
 const DEPENDENCY_MS=5*60_000,QUIET_MS=15*60_000,DELIVERY_STUCK_MS=3*60_000;
+export const dependencyTimed=(issue:PairIssue)=>!issue.tier&&['provider_retry','turn_retrying','turn_silent','tool_wait','progress_unverified'].includes(issue.kind);
+
+export function issueTier(issue:PairIssue,peer:Peer,now:number,health:TurnHealth|undefined,
+  {dependencySince,contact=0,expected,daemon}:{dependencySince?:number;contact?:number;expected?:boolean;daemon?:boolean}):1|2|3|4{
+  const age=now-(issue.firstSeenAt??now);
+  if(issue.tier)return age>=(issue.settleMs??0)?issue.tier:1;
+  const waited=(since:number)=>now-Math.max(dependencySince??now,contact,since);
+  switch(issue.kind){
+    case'contract_inactive':return peer.host==='codex'&&peer.owner==='nxbridge'&&!daemon?3:1;
+    case'hooks_timeout':case'hooks_missing':case'native_denied':return 1;
+    case'provider_retry':case'turn_retrying':return waited(issue.firstSeenAt??now)>=DEPENDENCY_MS?3:1;
+    case'turn_silent':case'tool_wait':case'progress_unverified':return waited(health?.lastProgressAt??issue.firstSeenAt??now)>=QUIET_MS?3:1;
+    case'busy_unanswered':return expected?3:1;
+
+    case'turn_failed':return issue.terminal&&['ready','unknown','offline'].includes(peer.state)&&age>=TURN_FAILED_SETTLE_MS?4:1;
+    case'continuation_failed':case'pickup_exhausted':return issue.terminal&&peer.state==='ready'?4:1;
+    case'delivery_accepted':case'delivery_sending':case'delivery_runtimeQueued':case'delivery_held':return age>=DELIVERY_STUCK_MS?3:2;
+    default:return 3;
+  }
+}
 export class PairAnomalies {
   constructor(private store:Store,private notices:DeliveryHealth,private version:string,private resources?:ResourceHealth,private home?:string,private deliveryHold?:(peer:Peer)=>CodexDeliveryHold|undefined,private hookIssues?:(peer:Peer)=>PairIssue[],private providerPauses?:ProviderPauseRuntime){}
   private providerFacts(peer:Peer,health?:TurnHealth){
@@ -219,12 +256,13 @@ export class PairAnomalies {
       (this.providerPauses?.verifying(peer)||this.providerPauses?.failureCovered(peer,health.turnId));
     return {pause,health:covered?undefined:health};
   }
-  roomIssues(room:PairObservation['pair'],peer:Peer,observed?:TurnHealth,pickup?:IntegrationEvidence['pickup']):PairIssue[]{
+  roomIssues(room:PairObservation['pair'],peer:Peer,observed?:TurnHealth,pickup?:IntegrationEvidence['pickup'],
+    messages=this.store.deliveryIssueFacts(room.id,peer.id),queuedBehindTurn?:()=>boolean):PairIssue[]{
     const {pause,health}=this.providerFacts(peer,observed);
     const endpoint=this.storedEndpoint(peer),integration=this.currentEvidence(peer,this.scope(peer,endpoint));
     const direct=this.store.setting<{scope?:string;continuation?:PairObservation['continuation']}>('codexDirect:'+peer.id);
-    const binding=this.store.bindings.current(peer.id),messages=this.store.deliveryIssueFacts(room.id,peer.id);
-    const issues=pairIssues({pair:room,peer,endpoint,now:Date.now(),messages:pause?messages.filter(message=>message.state!=='accepted'):messages,
+    const binding=this.store.bindings.current(peer.id);
+    const issues=pairIssues({pair:room,peer,endpoint,now:Date.now(),queuedBehindTurn,messages:pause?messages.filter(message=>message.state!=='accepted'):messages,
       transitioning:binding?.transitioning??false,health,integration:{...integration,pickup},
       version:this.version,modRevision:MOD_REVISION,home:this.home,
       replyContractActive:!!this.store.setting('replyContract:'+peer.id),deliveryHold:this.deliveryHold?.(peer),
@@ -339,7 +377,7 @@ export class PairAnomalies {
     const mod=/^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(input.modVersion??'');
     if(peer.host==='claude'&&mod&&(Number(mod[1])>0||Number(mod[2])>1||Number(mod[2])===1&&Number(mod[3])>=1))this.store.adoptReplyContract(peer.id,'mod');
   }
-  observe(pair:Pair,peer:Peer,observed?:TurnHealth,syncReminder?:SyncReminder,site?:string):void{
+  observe(pair:Pair,peer:Peer,observed?:TurnHealth,syncReminder?:SyncReminder,site?:string,queuedBehindTurn?:()=>boolean):void{
     const {pause,health}=this.providerFacts(peer,observed);
     this.store.transaction(()=>{
       const eligible=!pair.paused&&!['paused','needsHuman','offline','starting'].includes(peer.state);
@@ -347,7 +385,7 @@ export class PairAnomalies {
       const key='pairIssues:'+peer.id,previous=this.store.setting<Incidents>(key),recipient=partnerOf(pair,peer.id),partner=this.store.peer(recipient),partnerBinding=this.store.bindings.current(recipient),endpoint=this.storedEndpoint(peer),now=Date.now();
       const integration=this.currentEvidence(peer,this.scope(peer,endpoint)),direct=this.store.setting<{scope?:string;continuation?:{anchor:string;attempts:number;uncertain?:boolean;error?:string}}>('codexDirect:'+peer.id),lastMessage=this.store.lastMessageFacts(pair.id,peer.id),messages=eligible?this.store.deliveryIssueFacts(pair.id,peer.id):[];
       const deliveryHold=this.deliveryHold?.(peer);
-      const value:Incidents={scope,issues:pairIssues({deliveryHold,nativeHistory:this.store.setting('codexHistoryCompatibility:'+peer.id),continuation:direct?.continuation?{...direct.continuation,scope:direct.scope}:undefined,pair,peer,endpoint,partnerPermission:partner.permission,home:this.home,now,messages:pause||deliveryHold?.code==='provider_paused'?messages.filter(message=>message.state!=='accepted'):messages,transitioning:binding?.transitioning??false,questionPending:this.store.questions(true).some(q=>q.from===peer.id||q.to===peer.id),health,integration,version:this.version,modRevision:MOD_REVISION,replyContractActive:!!this.store.setting('replyContract:'+peer.id),syncReminder,unanswered:syncReminder?this.store.seenSinceLastSendFacts(pair.id,peer.id,binding?.activatedAt??pair.createdAt):undefined,lastMessage:syncReminder?lastMessage:undefined}),notices:[]};
+      const value:Incidents={scope,issues:pairIssues({queuedBehindTurn,deliveryHold,nativeHistory:this.store.setting('codexHistoryCompatibility:'+peer.id),continuation:direct?.continuation?{...direct.continuation,scope:direct.scope}:undefined,pair,peer,endpoint,partnerPermission:partner.permission,home:this.home,now,messages:pause||deliveryHold?.code==='provider_paused'?messages.filter(message=>message.state!=='accepted'):messages,transitioning:binding?.transitioning??false,questionPending:this.store.questions(true).some(q=>q.from===peer.id||q.to===peer.id),health,integration,version:this.version,modRevision:MOD_REVISION,replyContractActive:!!this.store.setting('replyContract:'+peer.id),syncReminder,unanswered:syncReminder?this.store.seenSinceLastSendFacts(pair.id,peer.id,binding?.activatedAt??pair.createdAt):undefined,lastMessage:syncReminder?lastMessage:undefined}),notices:[]};
       const receipt=this.store.setting<{sessionId?:string;reportedAt?:number;diagnostic:{consecutive:number;last_error:{at:number}}}>('modReceiptDiagnostic:'+peer.id);
       const hookIssues=this.hookIssues?.(peer)??[];
       if(hookIssues.length)value.issues=[...value.issues.filter(issue=>!hookIssues.some(extra=>extra.kind===issue.kind||extra.kind==='hooks_refresh_pending'&&issue.kind==='hooks_restart_required')),...hookIssues];
@@ -358,7 +396,7 @@ export class PairAnomalies {
       const same=(row:{kind:string;message:string;factKey?:string},issue:PairIssue)=>row.kind===issue.kind&&(issue.kind==='mod_stale'?row.message===issue.message:FACT_KINDS.has(issue.kind)?row.factKey===issue.factKey:true);
       const recent=previous?.scope===scope?[...previous.issues,...(previous.gone??[]).filter(row=>now-row.goneAt<FLAP_MS)]:[];
       for(const issue of value.issues){
-        const old=recent.find(row=>same(row,issue));issue.firstSeenAt=old?.firstSeenAt??now;
+        const old=recent.find(row=>same(row,issue));issue.firstSeenAt=issue.firstSeenAt??old?.firstSeenAt??now;
 
         const unchanged=old&&'asOf'in old&&old.message===issue.message&&old.factKey===issue.factKey;
         issue.asOf=integration.modObservation?.observedAt??(unchanged?old.asOf:undefined)??now;
@@ -371,28 +409,10 @@ export class PairAnomalies {
       const expected=eligible&&value.issues.some(issue=>issue.kind==='busy_unanswered'&&!issue.tier)&&
         this.store.expectedReplyFacts(pair.id,peer.id,binding?.activatedAt??pair.createdAt).length>0;
 
-      const needsDependency=eligible&&value.issues.some(issue=>!issue.tier&&['provider_retry','turn_retrying','turn_silent','tool_wait','progress_unverified'].includes(issue.kind));
-      const dependencySince=needsDependency?this.store.deliveryDependencySince(pair.id,peer.id):undefined,dependent=dependencySince!==undefined;
-      const contact=dependent?Math.max(lastMessage?.createdAt??0,this.store.setting<number>('functionalDelivery:'+peer.id)??0):0;
-      const waited=(since:number)=>dependent?now-Math.max(dependencySince!,contact,since):0;
-      const tier=(issue:PairIssue):1|2|3|4=>{
-        if(issue.tier)return now-(issue.firstSeenAt??now)>=(issue.settleMs??0)?issue.tier:1;
-        const age=now-(issue.firstSeenAt??now);
-        switch(issue.kind){
-          case'contract_inactive':return peer.host==='codex'&&peer.owner==='nxbridge'&&!endpoint?.daemon?3:1;
-          case'hooks_timeout':case'hooks_missing':case'native_denied':return 1;
-          case'provider_retry':case'turn_retrying':return dependent&&waited(issue.firstSeenAt??now)>=DEPENDENCY_MS?3:1;
-          case'turn_silent':case'tool_wait':case'progress_unverified':return dependent&&waited(health?.lastProgressAt??issue.firstSeenAt??now)>=QUIET_MS?3:1;
-          case'busy_unanswered':return expected?3:1;
-
-
-          case'turn_failed':return issue.terminal&&['ready','unknown','offline'].includes(peer.state)&&age>=TURN_FAILED_SETTLE_MS?4:1;
-
-          case'continuation_failed':case'pickup_exhausted':return issue.terminal&&peer.state==='ready'?4:1;
-          case'delivery_accepted':case'delivery_sending':case'delivery_runtimeQueued':case'delivery_held':return age>=DELIVERY_STUCK_MS?3:2;
-          default:return 3;
-        }
-      };
+      const needsDependency=eligible&&value.issues.some(dependencyTimed);
+      const dependencySince=needsDependency?this.store.deliveryDependencySince(pair.id,peer.id):undefined;
+      const contact=dependencySince!==undefined?Math.max(lastMessage?.createdAt??0,this.store.setting<number>('functionalDelivery:'+peer.id)??0):0;
+      const tier=(issue:PairIssue)=>issueTier(issue,peer,now,health,{dependencySince,contact,expected,daemon:!!endpoint?.daemon});
       const receiptFailed=receipt?.sessionId===peer.sessionId&&receipt.diagnostic.consecutive>0&&(receipt.reportedAt??receipt.diagnostic.last_error.at)>=(integration.modSeenAt??0);
 
       const staleIssue=value.issues.find(issue=>issue.kind==='mod_stale'),staleNotice=staleIssue&&this.store.cooperationFor(peer.id)?.kind!=='room'
@@ -400,7 +420,7 @@ export class PairAnomalies {
       const staleEvidence=staleNotice?.tier===3?this.modStale(peer,now)?.evidence:undefined;
       const reloadStatus=staleEvidence&&reloadOutcomeModelText(reloadOutcome(this.store,peer.id,MOD_REVISION,staleEvidence),peer.owner,peer.sessionId);
 
-      const targets=(issue:PairIssue):string[]=>tier(issue)<3?[]:issue.kind==='mod_missing'?[peer.id,recipient]:issue.kind==='mod_stale'?(!staleNotice?[]:[peer.id,...(receiptFailed?[recipient]:[])]):[recipient];
+      const targets=(issue:PairIssue):string[]=>tier(issue)<3?[]:issue.kind==='hooks_idle_hint'?[peer.id]:issue.kind==='mod_missing'?[peer.id,recipient]:issue.kind==='mod_stale'?(!staleNotice?[]:[peer.id,...(receiptFailed?[recipient]:[])]):[recipient];
 
       const noticeTier=(issue:PairIssue,target:string):3|4=>issue.kind==='mod_stale'&&target===peer.id?(staleNotice?.tier??3):tier(issue)===4?4:3;
 
@@ -417,13 +437,16 @@ export class PairAnomalies {
           ?' The affected Claude window has its own reload status; do not relay this to Claude or repeat a reload already handled.':'';
         const scope=noticeScope(pair,recipientPeer,other,(target===peer.id?binding:partnerBinding)?.epoch,(target===peer.id?partnerBinding:binding)?.epoch),evidence=issue.kind==='hooks_timeout'?resourceEvidence(this.resources?.snapshot().sample):'';let message=`nxbridge runtime monitor (not partner reply or user msg): ${peer.host}: ${missingHere?modMissing:issue.message}.${fallback} Facts only; inspect and decide; no task replay; AI actions limited to the explicitly scoped steps above.${evidence?' '+evidence:''}`;
         const tierFor=noticeTier(issue,target);
-
-        if(issue.kind==='launch_failed'||issue.kind==='history_receipt_unverified')message+=' '+diagnosisAdvice(this.home);
+        if(issue.kind==='launch_failed')message=`nxbridge: ${peer.host} background launch failed (${peer.launchFailure?.code??'unknown'}). Messages remain queued. Reassign urgent work without resending the originals.`;
+        if(issue.kind==='history_receipt_unverified')message='nxbridge: Codex history format is unsupported. Wait for the matching tool result before relying on delivery. Do not resend.';
+        if(issue.kind==='wake_queue_unverified')message='nxbridge: Codex wake queue could not be verified. Hook pickup remains available. Do not resend.';
+        if(issue.kind==='hooks_blocked')message=`nxbridge: ${peer.host} hook failed (${redactDiagnosticText(integration.hookError??'no detail')}). Automatic pickup may be delayed. Continue independent work.`;
 
 
         if(issue.kind==='mod_stale'&&target===peer.id&&this.notices.canWake(target,{source:'pair_anomaly',tier:tierFor}))message=`nxbridge: this window's Claude Mod is outdated (loaded ${integration.modRevision??integration.modVersion??'unknown'}, current ${MOD_REVISION}; current stable since ${displayTimestamp(issue.firstSeenAt??now)}). Call reload_plugins once now: it reloads when this turn ends and does not disturb the current task. Later updates reload automatically, so this will not repeat. If the tool is unavailable, tell the user to run /reload-plugins in this window.`;
         if(issue.kind==='mod_stale'&&target===peer.id&&reloadStatus)message=`nxbridge runtime monitor: ${reloadStatus}`;
-        if(issue.kind==='turn_failed')message=turnFailedText(peer,health,issue);
+        if(issue.kind==='hooks_idle_hint')message='nxbridge runtime monitor: '+idleHintText(issue);
+        else if(issue.kind==='turn_failed')message=turnFailedText(peer,health,issue);
         else if(tierFor===4&&(issue.kind==='continuation_failed'||issue.kind==='pickup_exhausted'))message=automationStoppedText(peer,endpoint,issue.kind,integration.pickup,direct?.continuation);
         if(existing)this.notices.updatePending(pair.id,target,id,message,scope,issue.factKey,{tier:tierFor});
         else this.notices.enqueue(pair.id,target,{id,source:'pair_anomaly',state:'pending',scope,message,tier:tierFor,kind:'pair_anomaly:'+peer.id+':'+issue.kind,issueKey:peer.id+':'+issue.kind,factKey:issue.factKey,asOf:issue.asOf});
@@ -432,5 +455,5 @@ export class PairAnomalies {
       if(JSON.stringify(previous)!==JSON.stringify(value))this.store.setSetting(key,value);
     });
   }
-  issues(peerId:string):PairIssue[]{return this.store.setting<Incidents>('pairIssues:'+peerId)?.issues??[];}
+  issues(peerId:string):PairIssue[]{return this.store.setting<Incidents>('pairIssues:'+peerId)?.issues.filter(issue=>issue.kind!=='hooks_idle_hint')??[];}
 }

@@ -134,7 +134,9 @@ export class NativeRoomUser implements AgyNativeUserPort {
     if(entry.lease&&entry.lease.expiresAt>now)throw new BridgeError('native_request_claimed','此原生请求已在用户表单中处理。');
 
     const expiresAt=Math.min(entry.expiresAt,now+FORM_LEASE_MS),lease=randomUUID();
-    entry.lease={id:lease,expiresAt};
+    const issued={id:lease,expiresAt};
+    entry.questionPresentation?.leaseChanged?.(issued);
+    entry.lease=issued;
     const {request}=entry,member=this.store.getPeer(request.route.memberId),base={request_id:id,lease,expires_at:expiresAt,label:member?roomMemberName(member):'Gemini'};
     if(request.kind==='permission'){
       const options=request.options.map(option=>({id:option.optionId,label:option.name,kind:option.kind}));
@@ -187,6 +189,7 @@ export class NativeRoomUser implements AgyNativeUserPort {
       entry.finish(decision);
       return{pending:false};
     }
+    entry.questionPresentation?.leaseChanged?.();
     delete entry.lease;
     if(reason==='unrenderable'){
       entry.nativeFormRequired=true;

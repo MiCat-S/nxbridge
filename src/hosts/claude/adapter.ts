@@ -104,7 +104,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
       if(binding.phase==='bound'&&binding.sessionId){await this.wake({...peer,sessionId:binding.sessionId},undefined,undefined,beforeLaunch);return binding.sessionId;}
       throw new BridgeError('claude_start_pending','上次后台启动结果尚未核验；保留启动记录，未重复创建。请运行 doctor。');
     }
-    requireClaudeBypassConsent(launch.configHome,peer.cwd);
+    requireClaudeBypassConsent(launch.configHome,peer.cwd,launch);
     for(const note of launch.notes)this.emit('diagnostic',note);
     await beforeLaunch?.();binding={...await beginNativeLaunch(this.home,peer,launch.configHome),executable:launch.executable.command,profileId:launch.profile?.id,hostVersion:launch.profile?.version};saveNativeOwnership(binding);
     const profile=this.modelProfile(peer);
@@ -328,7 +328,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     const launch=await prepareOwnedLaunch(await selectSessionLaunch('claude',this.config,{home:this.home,cwd:peer.cwd,sessionId:peer.sessionId??undefined,configHome:child?.configHome??binding?.configHome??endpoint.configHome,executable:child?.executable??binding?.executable,profileId:child?.profileId??binding?.profileId}));
     if(!child&&!this.childMode())assertClaudeResumeOptions(launch,binding?.nativeImage);
     if(await restoreState(peer,launch.configHome)==='gone')throw new BridgeError('session_not_found','原配置目录中没有该 Claude 会话，未停止原进程。');
-    if(child?.launchSourcePermission!==undefined||endpoint.nativePermission?.mode==='bypassPermissions')requireClaudeBypassConsent(launch.configHome,peer.cwd);
+    if(child?.launchSourcePermission!==undefined||endpoint.nativePermission?.mode==='bypassPermissions')requireClaudeBypassConsent(launch.configHome,peer.cwd,launch);
 
     if(child)await claudeInboxLaunchArgs(this.home,launch,true);
 

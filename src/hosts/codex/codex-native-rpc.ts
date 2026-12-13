@@ -11,7 +11,7 @@ export function codexPickupInjection(peer:Peer,endpoint:Endpoint,callId:string,o
   return {threadId:peer.sessionId,items:[{type:'function_call',...tool,arguments:'{}'},{type:'function_call_output',...tool,output}]};
 }
 
-interface Waiting {nextAt:number;checking:boolean;wedged:boolean;pending:Set<object>}
+interface Waiting {nextAt:number;checking:boolean;wedged:boolean;pending:Set<{onWaitSuperseded?:()=>void}>}
 
 
 export async function submitCodexMutation<T>(operation:string,submit:(options:RpcRequestOptions)=>Promise<T>):Promise<T>{
@@ -48,13 +48,18 @@ export class CodexNativeRpc extends RpcClient {
     this.on('notification',(message:RpcMessage)=>{
       const id=message.params?.threadId;
       if(typeof id==='string'&&(['thread/unloaded','thread/closed','thread/archived','thread/deleted'].includes(message.method??'')
-        ||message.method==='thread/status/changed'&&message.params?.status?.type==='notLoaded'))this.waiting.delete(id);
+        ||message.method==='thread/status/changed'&&message.params?.status?.type==='notLoaded'))this.clearAbsentWait(id);
     });
   }
 
 
   seal():void{this.sealed=true;}
   hasHandoffPending():boolean{return [...this.waiting.values()].some(state=>state.checking);}
+  canCloseRepair(id:string):boolean{
+    const state=this.waiting.get(id);
+    return !this.closed&&!this.sealed&&!this.hasPendingRequests&&this.waiting.size===1&&!!state&&!state.checking&&
+      state.pending.size===1&&!!state.pending.values().next().value?.onWaitSuperseded;
+  }
 
 
   resumeForHandoff(args:Record<string,unknown>,options:Required<Pick<RpcRequestOptions,'timeout'|'beforeSend'>>&Pick<RpcRequestOptions,'onResponse'>):Promise<any>{
@@ -66,7 +71,13 @@ export class CodexNativeRpc extends RpcClient {
   }
 
 
-  confirmThreadAbsent(id:string):void{this.waiting.delete(id);this.emit('threadAbsent',id);}
+  confirmThreadAbsent(id:string):void{this.clearAbsentWait(id);this.emit('threadAbsent',id);}
+  private clearAbsentWait(id:string):void{
+    const state=this.waiting.get(id);
+    if(!state)return;
+    this.waiting.delete(id);
+    if(!this.sealed)for(const evidence of state.pending)evidence.onWaitSuperseded?.();
+  }
 
   private hold(state:Pick<Waiting,'wedged'>):RuntimeRecoveryHold{
     return state.wedged
@@ -101,13 +112,19 @@ export class CodexNativeRpc extends RpcClient {
       }
       throw this.hold(state);
     }
-    const evidence={};
-    const onLateSuccess=permit?()=>{
-      try{if(this.closed||this.threadGuard?.(method,id,options)!==permit)return;}catch{return;}
+    const repair=method==='thread/resume'?options.onLateSuccess:undefined;
+    const evidence={onWaitSuperseded:options.onWaitSuperseded};
+    const settleWaiting=()=>{
+      try{if(this.closed||this.sealed||!repair&&this.threadGuard?.(method,id,options)!==permit)return;}catch{return;}
       const current=this.waiting.get(id);
-      if(current?.pending.delete(evidence)&&!current.pending.size)this.waiting.delete(id);
-    }:undefined;
-    try{const result=await super.request<T>(method,params,{...options,onLateSuccess});if(method==='thread/delete')this.confirmThreadAbsent(id);return result;}
+      if(!current?.pending.delete(evidence))return;
+      if(!current.pending.size)this.waiting.delete(id);
+      return true;
+    };
+
+    const onLateSuccess=permit||repair?(result:unknown)=>{if(settleWaiting()&&repair)repair(result);}:undefined;
+    const onLateError:RpcRequestOptions['onLateError']=permit||repair?error=>{if(settleWaiting())options.onLateError?.(error);}:undefined;
+    try{const result=await super.request<T>(method,params,{...options,onLateSuccess,onLateError});if(method==='thread/delete')this.confirmThreadAbsent(id);return result;}
     catch(error){
       if((error as BridgeError).code!=='timeout')throw error;
 

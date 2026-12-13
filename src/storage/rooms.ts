@@ -105,20 +105,27 @@ export class RoomLedger {
     if(fact.withdrawn)return 'withdrawn';
   }
 
-  resolutionVisible(roomId:string,memberId:string,message:RoomMessage,bodyless:boolean):boolean{
-    if(message.roomId!==roomId||this.membership(roomId,message.senderId)?.id!==message.senderMembershipId)return false;
-    if(bodyless&&message.senderMembershipId===memberId)return true;
+  resolutionReference(roomId:string,memberId:string,message:RoomMessage,mode:'bookkeeping'|'explicit'|'implicit'):'request'|'notice'|undefined{
+    if(message.roomId!==roomId||this.membership(roomId,message.senderId)?.id!==message.senderMembershipId)return;
+    if(message.senderMembershipId===memberId)return mode==='bookkeeping'?'request':undefined;
     const copy=this.delivery({messageId:message.id,membershipId:memberId});
-    return !!copy?.addressed&&copy.replyRequired&&copy.eligibility==='ready';
+    if(copy?.eligibility!=='ready')return;
+    if(copy.addressed&&copy.replyRequired)return 'request';
+
+    if(mode==='explicit'&&!statement(this.db,'SELECT 1 FROM message_recipients WHERE message_id=? AND reply_required=1 LIMIT 1').get(message.id))
+      return 'notice';
   }
 
   private resolutionTargets(room:Room,sender:RoomMember,ids:readonly string[],addressed:ReadonlyMap<string,boolean>|undefined,
     explicit:boolean):ResolutionTarget[]{
-    const targets:ResolutionTarget[]=[];
+    const targets:ResolutionTarget[]=[],bodyless=!addressed;
+    const mode=bodyless?'bookkeeping':explicit?'explicit':'implicit';
     for(const messageId of new Set(ids)){
-      const original=this.message(messageId),bodyless=!addressed;
+      const original=this.message(messageId);
       const fail=()=>new BridgeError('reply_resolution_unavailable','此编号的回复义务不属于当前成员，或已经结束。');
-      if(!original||!this.resolutionVisible(room.id,sender.id,original,bodyless)){if(explicit)throw fail();continue;}
+      const reference=original&&this.resolutionReference(room.id,sender.id,original,mode);
+      if(!original||!reference){if(explicit)throw fail();continue;}
+      if(reference==='notice')continue;
       const own=original.senderMembershipId===sender.id;
       const wrongRecipient=addressed&&!addressed.has(original.senderId);
       if(wrongRecipient&&explicit)throw new BridgeError('reply_recipient_required','请将答复同时发给所解决请求的原发件人。');

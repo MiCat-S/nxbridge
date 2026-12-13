@@ -9,6 +9,7 @@ import type {RoomFormationActivationRecord} from './formation.js';
 import {currentMemberEndpoint} from './member-facts.js';
 import {formationActivationKey as key} from '../../storage/settings.js';
 import type {CreationBoot} from '../../process/creation-boot.js';
+import type {LaunchPark} from '../../hosts/launch-park.js';
 
 interface ActivationOrigin {peerId:string;membershipId:string;sessionId?:string|null}
 
@@ -27,6 +28,7 @@ export interface FormationActivation {
   creationBoot?:CreationBoot;
   nextAt?:number;
   rejectionCode?:string;
+  launchPark?:LaunchPark;
 }
 
 export function sourcePermission(store:Store,peer:Peer):PermissionClass{
@@ -117,7 +119,15 @@ export function holdRejectedFormationCreation(store:Store,peerId:string,entry:Fo
 
 export function recheckFormationCreation(store:Store,peerId:string):boolean{
   const entry=formationActivation(store,peerId);
+  if(entry?.launchPark)return true;
   return !!entry&&(entry.state==='submitted'||entry.state==='pending'&&entry.nextAt===waitingForRetry)&&updateFormationActivation(store,peerId,entry,entry.state);
+}
+
+
+export function setFormationLaunchPark(store:Store,peerId:string,entry:FormationActivation,launchPark?:LaunchPark):void{
+  const current=formationActivation(store,peerId);
+  if(current?.state!=='pending'||current.planId!==entry.planId||current.membershipId!==entry.membershipId)return;
+  store.setSetting(key(peerId),{...current,launchPark,nextAt:undefined});
 }
 
 export function verifyFormationActivationTarget(store:Store,peerId:string,entry:FormationActivation,sessionId=entry.sessionId):void{

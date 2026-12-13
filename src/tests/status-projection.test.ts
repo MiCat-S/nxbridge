@@ -11,6 +11,18 @@ import {BridgeError} from '../shared/errors.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 
+test('无错误码的配对启动失败显示脱敏原因和原成员重试命令，房间不套用配对步骤',()=>{
+  const members=[{member_id:'x',name:'Codex',address:'codex',host:'codex',state:'offline',enabled:true,
+    launchFailure:{message:'入口不可用 token=sample-secret',at:123}}] as const;
+  const project=(kind:'pair'|'room')=>projectStatus({members,room:{kind,id:'r',paused:false}}).problems[0]!;
+  const pair=project('pair');
+  assert.equal(pair.owner,'user');
+  assert.match(pair.zh,/入口不可用.*nxbridge open codex --member x/);
+  assert.match(pair.en,/入口不可用/);
+  assert.doesNotMatch(pair.zh+pair.en,/sample-secret/);
+  assert.doesNotMatch(project('room').zh,/入口不可用|nxbridge open/);
+});
+
 test('关闭成员时区分房间暂存和旧配对拒收新消息',()=>{
   const members=[{member_id:'x',name:'Codex',address:'codex',host:'codex',state:'offline',enabled:false}] as const;
   const room=projectStatus({members,room:{id:'r',paused:false}}).problems[0]!;
@@ -194,6 +206,28 @@ test('最后一轮失败优先采用有结构的原生原因，裸文本不猜�
   assert.match(quota?.zh??'',/额度.*429/);
   assert.match(providerStatusCause({state:'failed',error:'服务：{"status":400,"error":{"message":"requires a newer version of Codex"}}'})?.en??'',/newer Codex version/);
   assert.equal(providerStatusCause({state:'failed',error:'quota maybe; retry limit'})?.zh,'quota maybe; retry limit');
+});
+
+test('Claude 的 root 启动限制只显示一行，给出普通用户和已有交互窗口两种选择',()=>{
+  const code='claude_bypass_root_unsupported';
+  for(const recovery of [undefined,{state:'blocked',precondition:code,next_at:Number.MAX_SAFE_INTEGER}]){
+    const member={member_id:'c',name:'Claude',address:'claude',host:'claude',state:'offline',enabled:true,
+      launch_failure:{code},recovery} as const;
+    const status=projectStatus({room:{id:'r',paused:false},members:[member]});
+    assert.equal(status.problems.length,1);assert.equal(status.problems[0]?.owner,'user');
+    assert.match(status.problems[0]!.zh,/root.*无人审批.*启用 nxbridge 的 Claude 窗口.*组队.*加成员.*普通 Linux 用户.*消息已保留/);
+    assert.match(status.problems[0]!.en,/root.*interactive Claude window.*regular Linux user/);
+    assert.doesNotMatch(status.problems[0]!.zh,/IS_SANDBOX|room resume|nxbridge open|重发|暂时没有启动成功/);
+  }
+});
+
+test('Claude 房间只显示核实过的权限来源或配置目录，旧记录仍提供可执行步骤',()=>{
+  const member={member_id:'c',name:'Claude',address:'claude',host:'claude',state:'offline',enabled:true} as const;
+  const line=(code:string,claude?:{configHome?:string;policySource?:'local'})=>projectStatus({
+    room:{id:'room',paused:false},members:[{...member,launch_failure:{code,claude}}]}).problems[0]!.zh;
+  assert.match(line('claude_bypass_consent_required',{configHome:'/selected'}),/selected.*claude --dangerously-skip-permissions.*自动继续/);
+  assert.match(line('claude_bypass_consent_required'),/Claude 配置.*claude --dangerously-skip-permissions/);
+  assert.match(line('claude_bypass_disabled',{policySource:'local'}),/项目本地设置/);
 });
 
 test('恢复行接管启动故障的步骤，状态和诊断只显示同一处处理方式',()=>{

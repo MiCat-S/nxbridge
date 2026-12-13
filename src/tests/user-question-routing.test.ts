@@ -309,9 +309,16 @@ test('显式前台提问只在本人原生轮次发放一次租约，旧轮次�
   assert.equal(fallback.status,'cancelled');assert.match(fallback.model_text,/ask the user in plain text/);
   assert.doesNotMatch(fallback.model_text,/resumes|reload|answer arrives/);
   assert.ok(!f.store.questions(true).some(q=>q.id===unavailable.request_id));
+  const delayed=await f.broker.dispatch('question.user',{...input,actor:{...actor,callId:'inline-delayed'}}) as any;
   const held=await f.broker.dispatch('question.user',{...input,actor:{...actor,callId:'member-woke',turnId:'unproven'}}) as any;
   assert.equal(held.reason,'user_turn_unverified');
   assert.equal(held.inline_form,undefined);
+  t.mock.method(Date,'now',()=>delayed.inline_form.expires_at+1);
+  const late=await f.broker.dispatch('question.user.submit',{...answer,request_id:delayed.request_id,lease:delayed.inline_form.lease}) as any;
+  assert.equal(late.status,'timed_out');assert.equal(late.applied,false);
+  assert.deepEqual(late.late_user_answer.answers,{choice:{answers:['甲']}});
+  assert.equal(f.broker.deliveryHealth.get(f.room.id,f.user.id,'question-late:'+delayed.request_id),undefined);
+  assert.ok(!f.broker.deliveryHealth.peek(f.room.id,f.user.id).some(n=>n.id==='question-result:'+delayed.request_id));
 });
 
 test('多位成员可分别转交用户问题，同时继续独立的工程问答',async t=>{
@@ -564,7 +571,7 @@ test('旧格式能力挂起反复重试也只使用已保存的原窗口',async 
   f.broker.questions.sweep();await waitFor(()=>f.services.nativeUser.status(f.c.id).length===1);
 });
 
-test('协调器接续后只在原窗口的新输入边界恢复同一个未答转交',async t=>{
+for(const delivered of [false,true])test('协调器接续后只在原窗口恢复未答转交或采纳仍有效的回答：'+delivered,async t=>{
   const f=setup(t),origin=observedUserOrigin(f.store,f.c.id,f.room.id)!;
   const request=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'before-restart'),version:1,questions}) as any;
   await f.broker.dispatch('question.answer',{actor:f.actor(f.c,'forward-before-restart'),input:{
@@ -576,11 +583,18 @@ test('协调器接续后只在原窗口的新输入边界恢复同一个未答�
   f.broker.questions.recoverAfterStart();
   const held=f.store.question(request.request_id);
   assert.equal(held.status,'needs_user');assert.equal(held.expiresAt,Date.parse(request.expires_at));
-  await assert.rejects(f.broker.dispatch('native-user.answer',{actor,request_id:old.request_id,lease:claim.lease,action:'accept',
-    content:{choice:'乙'}}),{code:'native_request_expired'});
+  const submit=()=>f.broker.dispatch('native-user.answer',{actor,request_id:old.request_id,lease:claim.lease,action:'accept',content:{choice:'乙'}});
+  if(delivered){
+    assert.deepEqual(await submit(),{applied:true});
+    assert.equal(f.store.question(request.request_id).answers?.choice?.answers[0],'乙');
+    f.broker.questions.freshUserBoundary(origin,Date.now()+1);
+    assert.equal(f.services.nativeUser.status(f.c.id).length,0);
+    return;
+  }
   f.broker.questions.freshUserBoundary(origin,Date.now()+1);
   await waitFor(()=>f.services.nativeUser.status(f.c.id).length===1);
   assert.notEqual(f.services.nativeUser.status(f.c.id)[0]!.request_id,old.request_id);
+  await assert.rejects(submit(),{code:'native_request_expired'});
   assert.equal(f.store.question(request.request_id).expiresAt,held.expiresAt);
 });
 
@@ -792,7 +806,7 @@ test('旧配对的文字转交在取消后不能从底层通知取件或重新�
   assert.equal(f.broker.deliveryHealth.prepare(pair.id,f.x.id,id,notice.scope),undefined);
 });
 
-test('用户问题到期后旧租约不能提交答案，后续询问另存原始快照',async t=>{
+test('问题到期后仅保留原窗口最后一份租约的用户意见，不变更终态或重复通知',async t=>{
   const f=setup(t),made=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'deadline'),version:1,questions}) as any;
   await f.broker.dispatch('question.answer',{actor:f.actor(f.c,'deadline-forward'),input:{request_id:made.request_id,action:'needs_user',rationale:'请用户决定。'}});
   await waitFor(()=>f.services.nativeUser.status(f.user.id).length===1);
@@ -802,10 +816,54 @@ test('用户问题到期后旧租约不能提交答案，后续询问另存原�
   f.broker.questions.sweep();assert.equal(f.store.question(saved.id).status,'timed_out');
   const expired=await f.broker.dispatch('question.get',{actor:f.actor(f.x,'expired'),request_id:saved.id}) as any;
   assert.equal(expired.reason,'user_routing_timed_out');assert.match(expired.message,/^no user answer in time/);
-  await assert.rejects(f.broker.dispatch('native-user.answer',{actor,request_id:id,lease:form.lease,action:'accept',content:{choice:'甲'}}),{code:'native_request_expired'});
+  const answer={actor,request_id:id,lease:form.lease,action:'accept',content:{choice:'甲'}};
+  for(const changed of [{actor:f.actor(f.x,'other')},{lease:'00000000-0000-4000-8000-000000000000'}])
+    await assert.rejects(f.broker.dispatch('native-user.answer',{...answer,...changed}),{code:'native_request_expired'});
+  for(let i=0;i<2;i++)assert.deepEqual(await f.broker.dispatch('native-user.answer',answer),{applied:false,recorded:true});
+  await assert.rejects(f.broker.dispatch('native-user.answer',{...answer,content:{choice:'乙'}}),{code:'idempotency_conflict'});
+  const late=f.store.question(saved.id);
+  assert.equal(late.status,'timed_out');assert.equal(late.answers,undefined);
+  const notice=f.broker.deliveryHealth.get(f.room.id,f.x.id,'question-late:'+saved.id)!;
+  assert.deepEqual(JSON.parse(notice.message).late_user_answer.answers.choice.answers,['甲']);
+  assert.equal(f.services.nativeUser.status(f.user.id).length,0);
   const next=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'deadline:user'),version:1,questions}) as any;
   assert.notEqual(next.request_id,saved.id);assert.equal(next.status,'pending');
   assert.deepEqual(f.store.question(next.request_id).original,saved.original);
+});
+
+test('用户表单释放后旧租约不能补交意见，只有新租约能在表单过期后留下原话',async t=>{
+  const f=setup(t),made=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'ask-form'),version:1,questions}) as any;
+  await f.broker.dispatch('question.answer',{actor:f.actor(f.c,'relay-form'),input:{request_id:made.request_id,action:'needs_user'}});
+  await waitFor(()=>f.services.nativeUser.status(f.user.id).length===1);
+  const request_id=f.services.nativeUser.status(f.user.id)[0]!.request_id,actor=f.actor(f.user,'answer-form');
+  const old=await f.broker.dispatch('native-user.claim',{actor,request_id}) as any;
+  await f.broker.dispatch('native-user.release',{actor,request_id,lease:old.lease});
+  const fresh=await f.broker.dispatch('native-user.claim',{actor,request_id}) as any;
+  assert.ok(fresh.expires_at<Date.parse(made.expires_at));
+  t.mock.method(Date,'now',()=>fresh.expires_at+1);
+  const submit=(lease:string)=>f.broker.dispatch('native-user.answer',{actor,request_id,lease,action:'accept',content:{choice:'用户补充'}});
+  await assert.rejects(submit(old.lease),{code:'native_request_expired'});
+  assert.deepEqual(await submit(fresh.lease),{applied:true});
+  assert.equal(f.store.question(made.request_id).status,'answered');
+  assert.equal(f.services.nativeUser.status(f.user.id).length,0);
+});
+
+test('提问人禁用期间已打开的用户表单仍结算一次，重新启用后可取回答',async t=>{
+  const f=setup(t),made=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'before-disable'),version:1,questions}) as any;
+  await f.broker.dispatch('question.answer',{actor:f.actor(f.c,'forward'),input:{request_id:made.request_id,action:'needs_user'}});
+  await waitFor(()=>f.services.nativeUser.status(f.user.id).length===1);
+  const request_id=f.services.nativeUser.status(f.user.id)[0]!.request_id,actor=f.actor(f.user,'answer');
+  const form=await f.broker.dispatch('native-user.claim',{actor,request_id}) as any;
+  f.store.updatePeer(f.x.id,{enabled:false});
+  await f.broker.dispatch('native-user.answer',{actor,request_id,lease:form.lease,action:'accept',content:{choice:'乙'}});
+  f.store.updatePeer(f.x.id,{enabled:true});f.broker.questions.sweep();
+  const q=f.store.question(made.request_id);
+  assert.equal(q.status,'answered');assert.deepEqual(q.answers?.choice?.answers,['乙']);
+  const results=f.store.rooms.pendingGroup(f.x.id).filter(copy=>{
+    const message=f.store.rooms.message(copy.messageId)!;
+    return message.callId==='question-result:'+q.id;
+  });
+  assert.equal(results.length,1);
 });
 
 test('旧问题的已批准转交可以继续，旧客户端读取现有回执',async t=>{

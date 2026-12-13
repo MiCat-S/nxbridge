@@ -85,7 +85,7 @@ const blockerName=(blocker:HookRefreshBlocker,human:boolean)=>human
   :`PID ${blocker.pid}${blocker.image?` (${imageName(blocker.image)})`:''}`;
 export function hookRefreshRetryLimitMessage(command:string,human=false):string{
   return human
-    ?'后台 Codex 的自动刷新几次都没成功，已停止自动重试；它仍在运行原来的版本。'+(command?`想现在换到新版本，可以等它空闲时在 Codex 之外的终端运行 ${command}；`:'')+'一直这样的话，告诉 Claude，由它帮你处理。'
+    ?'后台 Codex 的自动刷新几次都没成功，已停止自动重试；它仍在运行原来的版本。'+(command?`想现在换到新版本，可以等它空闲时在 Codex 之外的终端运行 ${command}。`:'')
     :'Automatic refresh failed repeatedly; automatic retries stopped. The original Codex process keeps running on its current version. Find and fix the cause (restart --result, doctor)'+(command?`, then run ${command} outside Codex while the session is idle`:'')+'. Involve the user only for steps only they can do.';
 }
 

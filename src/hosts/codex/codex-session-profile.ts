@@ -457,13 +457,15 @@ export function assertRestartProfileCurrent(profile:SessionProfile,current:Sessi
   if(!current.verified||!current.complete||regressed){
     throw new BridgeError('restart_profile_unverified','原会话历史暂时无法完整核验，已保留消息，稍后再核对。');
   }
-  if((options.exact||(current.settingsOffset??0)>(profile.settingsOffset??0))&&(
-      !samePermission(current.settings.permissionProfile,profile.settings.permissionProfile)
-      ||options.exact&&profile.activePermission!==undefined&&!isDeepStrictEqual(current.activePermission,profile.activePermission)
-      ||options.exact&&!isDeepStrictEqual(codexCollaborationContext(current.settings.collaborationMode),codexCollaborationContext(profile.settings.collaborationMode))
-      ||(options.exact?['modelProvider','cwd','approvalPolicy','approvalsReviewer','runtimeWorkspaceRoots','disabledPluginIds']:
-        ['modelProvider','cwd','approvalPolicy','approvalsReviewer','runtimeWorkspaceRoots']).some(key=>!isDeepStrictEqual(current.settings[key],profile.settings[key]))))
-    throw new BridgeError('restart_profile_changed','原会话在自动重启快照后写入了不同的设置，已保留消息，等待确认原会话设置。');
+  if(!options.exact&&(current.settingsOffset??0)<=(profile.settingsOffset??0))return;
+
+  const fields=['modelProvider','cwd','approvalPolicy','approvalsReviewer','runtimeWorkspaceRoots'];
+  if(options.exact)fields.push('disabledPluginIds');
+  const changedFields=fields.filter(key=>!isDeepStrictEqual(current.settings[key],profile.settings[key]));
+  if(!samePermission(current.settings.permissionProfile,profile.settings.permissionProfile))changedFields.push('permissionProfile');
+  if(options.exact&&profile.activePermission!==undefined&&!isDeepStrictEqual(current.activePermission,profile.activePermission))changedFields.push('activePermission');
+  if(options.exact&&!isDeepStrictEqual(codexCollaborationContext(current.settings.collaborationMode),codexCollaborationContext(profile.settings.collaborationMode)))changedFields.push('collaborationMode');
+  if(changedFields.length)throw Object.assign(new BridgeError('restart_profile_changed','原会话在自动重启快照后写入了不同的设置，已保留消息，等待确认原会话设置。'),{changedFields});
 }
 
 

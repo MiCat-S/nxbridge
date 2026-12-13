@@ -597,6 +597,25 @@ test('全局状态：房间段落接在配对后，成员不算未配对窗口�
   assert.deepEqual(formatGlobalRoomRows(undefined),[]);
 });
 
+test('配对带 problems 时状态类说明只按后台投影显示（含全局状态）；不带时照旧逐项显示',()=>{
+  const self={id:'c1',name:'Claude',host:'claude',state:'ready',cwd:'C:/work/p'};
+  const partner={id:'x1',name:'Codex',host:'codex',state:'offline',cwd:'C:/work/p',health:{state:'silent',progressEvidence:false},delivery_wait:{message:'旧的等待说明'},hosting:{history_recovery:{fragments:1}}};
+  const legacy=formatStatus({paired:true,paused:true,self,partner,pending:0,questions:[]});
+  assert.match(legacy,/配对已暂停/);assert.match(legacy,/旧的等待说明/);assert.match(legacy,/进度暂时无法观测/);
+  const problems=[{member_id:'x1',owner:'auto',zh:'断线后正在重新接上（已 7 分钟；每 30 秒自动重试）',en:'x'},{owner:'auto',zh:'不该显示',en:'y',quiet:true}];
+  const projected=formatStatus({paired:true,paused:true,self,partner,pending:0,questions:[],problems});
+  assert.doesNotMatch(projected,/配对已暂停|旧的等待说明|进度暂时无法观测|不该显示/);
+  assert.match(projected,/^已配对\n/);
+  assert.match(projected,/Codex（ID x1）：断线后正在重新接上/);
+
+  assert.match(projected,/会话记录里有一段/);assert.match(projected,/待处理消息：0；待处理问题：0/);
+
+  assert.match(formatStatus({paired:false,self,problems:[{member_id:'c1',owner:'user',zh:'要你选：x',en:'x'}]}),/Claude（ID c1）：要你选：x/);
+  const global=formatGlobalStatus({pairs:[{id:'p',claude:'c1',codex:'x1',paused:true,problems}],peers:[self,partner],messages:[],questions:[],capabilities:{}});
+  assert.match(global,/Codex（ID x1）：断线后正在重新接上/);
+  assert.doesNotMatch(global,/配对已暂停|旧的等待说明|不该显示/);
+});
+
 test('配对和房间状态各显示一次后台给出的 Gemini 纳入说明',()=>{
   const agy_enrollment={state:'waiting_rules',status_text:{zh:'等待规则采纳，暂时无需操作。',en:'Waiting for rule adoption.'}};
   const claude={id:'c1',name:'Claude',host:'claude',cwd:'C:\\work\\p',state:'ready'};

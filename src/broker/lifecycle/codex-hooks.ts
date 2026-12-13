@@ -364,6 +364,13 @@ export class CodexHooks {
     }
     return oldest;
   }
+  idleHintGeneration(peer:Peer,subscribed:(endpoint:Endpoint)=>boolean):string|undefined{
+    if(peer.kind!=='root'||peer.state!=='busy'||this.deliveryHold(peer.id)||this.recordErrors.length||this.attemptsUnavailable)return;
+    const target=this.automaticTarget(peer,this.hooks.endpoint(peer));
+    if(!target||!subscribed(target.endpoint)||this.withConfigObservation(trust=>trust.current(target.configHome,peer.cwd))!=='trusted')return;
+    const {runtimeId,pid,procStart}=target.endpoint;
+    return JSON.stringify([runtimeId,pid,procStart]);
+  }
   runtimeIssues(ids?:readonly string[],human=false){
     const peers=ids?[...new Set(ids)].flatMap(id=>{const peer=this.store.getPeer(id);return peer?[peer]:[];}):this.store.peers();
     const owned=peers.filter(peer=>peer.host==='codex'&&peer.owner==='nxbridge');

@@ -12,6 +12,7 @@ import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { nativeOwnership } from '../process/owned-native.js';
 import { claudeObservedPermission } from '../hosts/claude/claude-inbound.js';
 import {BridgeError} from '../shared/errors.js';
+import {overrideEnvironment} from './support/environment.js';
 
 beforeEach(t=>{if(process.platform==='linux'&&'mock'in t)t.mock.method(process as typeof process&{getuid:()=>number},'getuid',()=>1000);});
 
@@ -93,8 +94,21 @@ test('未知入站设置继续等待原生观测，不误报为组织限制',asy
   store.saveEndpoint({...endpoint,nativeInbound:{policy:'accept',observedAt:Date.now()}});await waiting;assert.equal(store.setting<any>('ownedClaudePolicy:'+c.id).verified,true);
 });
 
-test('Linux root 明确报告原生启动限制，不要求无效确认或回退人工模式',{skip:process.platform!=='linux'},t=>{
-  t.mock.method(process as typeof process&{getuid:()=>number},'getuid',()=>0);assert.equal(claudeLaunchPrerequisite(temporary(t),'/project').code,'claude_bypass_root_unsupported');
+test('Linux root 只接受当前进程和实际宿主都已有的沙箱声明，仍须原生同意和策略许可',{skip:process.platform!=='linux'},t=>{
+  t.mock.method(process as typeof process&{getuid:()=>number},'getuid',()=>0);
+  const home=temporary(t),settings=path.join(home,'settings.json'),code='claude_bypass_root_unsupported';
+  t.after(overrideEnvironment({IS_SANDBOX:'0'}));delete process.env.IS_SANDBOX;
+  const check=(env:NodeJS.ProcessEnv)=>claudeLaunchPrerequisite(home,home,env).code;
+  assert.equal(check({}),code);
+  assert.equal(check({IS_SANDBOX:'1'}),code,'不能继承旧画像的沙箱声明');
+  process.env.IS_SANDBOX='1';
+  assert.equal(check({}),code,'只在协调器中设置时仍暂停');
+  assert.equal(check({IS_SANDBOX:'true'}),code);
+  assert.equal(check({IS_SANDBOX:'1'}),'claude_bypass_consent_required');
+  writeFileSync(settings,JSON.stringify({skipDangerousModePermissionPrompt:true}),'utf8');
+  assert.equal(check({IS_SANDBOX:'1'}),undefined);
+  writeFileSync(settings,JSON.stringify({skipDangerousModePermissionPrompt:true,permissions:{disableBypassPermissionsMode:'disable'}}),'utf8');
+  assert.equal(check({IS_SANDBOX:'1'}),'claude_bypass_disabled');
 });
 
 test('投递最终边界遇到用户切换会话时保留原消息，恢复进程也必须重新核验',async t=>{

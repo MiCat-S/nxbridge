@@ -216,7 +216,7 @@ export function modelStatus(status:any):Record<string,unknown>{
     if(!['claude_inbox_missing','codex_socket_target_missing','reply_socket_conflict'].includes(incident.code))return incident;
     const {userText:_userText,action,...facts}=incident,self=incident.peerId===status.self?.id;
     const host=incident.code==='codex_socket_target_missing'?'Codex':'Claude';
-    const message=incident.state==='recovering'?(self?'Your '+host:host+' partner')+' transport is responding again; observing stability. Uncertain sends are not replayed.':incident.code==='claude_inbox_missing'?missingClaudeInboxModelText(self?status.self:status.partner,self):incident.code==='codex_socket_target_missing'?missingCodexSocketModelText(self?status.self:status.partner,self):'Claude reply listener address is occupied by another file; delivery is blocked before submission. Tell user to inspect the occupied path in nxbridge status; do not resend tasks.';
+    const message=incident.state==='recovering'?(self?'Your '+host:host+' partner')+' transport is responding again; observing stability. Uncertain sends are not replayed.':incident.code==='claude_inbox_missing'?missingClaudeInboxModelText(self?status.self:status.partner,self):incident.code==='codex_socket_target_missing'?missingCodexSocketModelText(self?status.self:status.partner,self):'Claude reply listener address is occupied by another file; delivery is blocked before submission. Do not remove the file or resend tasks.';
     return{...facts,message,...(action?{action:{owner:action.owner,text:message}}:{})};
   })};
   const peer=(p:any,self=false)=>({member_id:p.id,session_id:p.sessionId,enabled:p.enabled!==false,

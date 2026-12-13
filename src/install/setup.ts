@@ -461,8 +461,13 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
   }));
 
   type RuntimeSelection=(ReturnType<typeof launchMetadata>&{purpose:string})|{error:string;code:string;missingHome?:string};
+  let claudeEnv:NodeJS.ProcessEnv|undefined;
   const runtimeLaunches=Object.fromEntries((['codex','claude'] as const).map((host):[Host,RuntimeSelection]=>{
-    try{return[host,{...launchMetadata(selectHostLaunch(host,config,{home})),purpose:'runtime-default'}];}
+    try{
+      const launch=selectHostLaunch(host,config,{home});
+      if(host==='claude')claudeEnv=launch.env;
+      return[host,{...launchMetadata(launch),purpose:'runtime-default'}];
+    }
     catch(error){const missingHome=(error as {missingHome?:string})?.missingHome;return[host,{error:describeError(error),code:error instanceof BridgeError?error.code:'launch_selection_failed',...(missingHome?{missingHome}:{})}];}
   }));
   const runtimeNotes=[...preflightNotes,...Object.entries(runtimeLaunches).flatMap(([host,launch])=>{
@@ -474,7 +479,7 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
     const remedy=launch.missingHome?`把目录恢复到原位置；或者正常打开一次 ${host}，nxbridge 会记下新的配置目录；也可以在系统终端运行 nxbridge config set hosts.${host}.home <配置目录> 指定。`:key?`检查你设置的 hosts.${host}.${key}（运行 nxbridge config get hosts.${host}.${key} 查看）并改正。`:`在系统终端运行 nxbridge config set hosts.${host}.binary <程序完整路径>。`;
     return[`安装不受影响，但修好之前，nxbridge 没法在后台启动 ${host}：${cause}。${remedy}`];
   })];
-  const claudeAutonomy=background.mode==='native'?claudeLaunchPrerequisite(services.claudeDirectory,process.cwd()):undefined;
+  const claudeAutonomy=background.mode==='native'||background.mode==='child'?claudeLaunchPrerequisite(services.claudeDirectory,process.cwd(),claudeEnv):undefined;
   const preflight={requiredCapabilities:{passed:true,codex:['App Server initialize','config/read','configRequirements/read','plugin marketplace list','plugin list','命名空间策略'],claude:['plugin marketplace list','plugin list']},claudeBackground:background,...(claudeAutonomy?{claudeAutonomy}:{}),compatibility:{hosts:Object.fromEntries(versions.map(({host,version},index)=>[host,{...versionCompatibility(host,version),reported:versionViews[index]!.version}])),platform:platformCompatibility()},notice:'必需的只读能力检查通过；不调用模型，不证明已有窗口已加载插件或完整会话协议可用。'};
   const binPlan={directory:shim.directory,reason:shim.reason,command:shim.command,...(shim.notice?{notice:shim.notice}:{})};
   const actions=[`把 ${source.directory} 复制到 nxbridge 私有目录；保留当前版和上一版，仍在被运行中进程使用的旧版稍后再清理`,`准备 ${root} 下的插件文件`,`同步两端已安装插件；保留已有启用状态，不代为批准 hooks`,shim.directory?`安装自有命令 ${shim.files[0]!.file}`:shim.notice!,direct?`将 Codex 中本插件的工具命名空间设为 ${namespace}`:'保留 Codex 命名空间配置',`平滑重启 broker；现有会话和 App Server 不受影响`];

@@ -125,7 +125,12 @@ export function pruneSettings(db:DatabaseSync,owners:SettingOwners,rooms=false):
   const roomTable=rooms?'rooms':'pairs';
   for(const [table,families] of [['peers',peerFamilies],[roomTable,pairFamilies],[rooms?'room_messages':'messages',messageFamilies]] as const){
     const remove=statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND NOT EXISTS (SELECT 1 FROM '+table+' WHERE id=substr(settings.key,?))');
-    for(const family of families)remove.run(...familyRange(family),family.length+2);
+    for(const family of families){
+      if(rooms&&family==='roomBatch'){
+        statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND substr(key,?) NOT IN (SELECT id FROM retained_messages)')
+          .run(...familyRange(family),family.length+2);
+      }else remove.run(...familyRange(family),family.length+2);
+    }
   }
 
   for(const {key,value} of statement(db,'SELECT key,value FROM settings WHERE key>=? AND key<?').all(...familyRange('roomReceipt'))){

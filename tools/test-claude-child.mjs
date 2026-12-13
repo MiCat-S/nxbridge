@@ -11,6 +11,7 @@ import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 const rootPrecondition=process.argv[4]==='--root-precondition';
+if(rootPrecondition)delete process.env.IS_SANDBOX;
 const profileOnly=rootPrecondition||process.argv[4]==='--profile-only';
 const stopProofOnly=process.argv[4]==='--stop-proof';
 const migrationProof=process.argv[4]==='--migration-proof',legacyPublish=process.argv[5];

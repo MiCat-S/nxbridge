@@ -15,7 +15,7 @@ import {hasProfile,type PartnerProfiles} from '../profiles/partner-profile.js';
 import {resolveProfileDefaults} from '../profiles/frozen-profile.js';
 import {agyExecutable} from './agy-runtime.js';
 import {hostEnabled} from '../../config/host-enabled.js';
-import {finishDetachedFormationLaunch,formationActivation,nextFormationRetry,recordFormationFailure,reserveFormationActivation,scopedDetachedFormationLaunches}
+import {finishDetachedFormationLaunch,formationActivation,nextFormationRetry,recordFormationFailure,reserveFormationActivation,scopedDetachedFormationLaunches,type FormationActivation}
   from './formation-activation.js';
 import type {RoomFormationActivationRecord,RoomFormationHostPolicy,RoomFormationInventory,RoomFormationInventoryRequest,
   RoomFormationObservedCandidate,RoomFormationPreviousMember,RoomFormationResumeOwnership} from './formation.js';
@@ -27,6 +27,7 @@ interface HostPorts {
   profiles:PartnerProfiles;
   agy:Pick<AgyHostOps,'previousProcessState'>;
   prepareMember(peer:Peer):Promise<void>;
+  launchHeld(peer:Peer,activation:FormationActivation):boolean;
   activateAgy(peer:Peer):void;
   wake():void;
   hostEnabled?(host:Host):boolean;
@@ -174,12 +175,12 @@ export class RoomFormationHosts {
         if(!peer||!memberEnabled(store,peer)||['paused','needsHuman'].includes(peer.state)||
           !hostEnabled(this.ports.config,peer.host)||this.ports.hostEnabled?.(peer.host)===false||this.starting.has(peer.id))continue;
         const activation=formationActivation(store,peer.id);
-        if(!activation||activation.state==='blocked'||activation.nextAt&&activation.nextAt>Date.now())continue;
+        if(!activation||this.ports.launchHeld(peer,activation))continue;
         if(peer.host==='agy'){activateAgy(peer);continue;}
         const start=Promise.resolve().then(()=>store.faults.run('room_formation_activation:'+peer.id,async()=>{
           try{await prepareMember(peer);}catch(error){
             const current=formationActivation(store,peer.id),fresh=store.getPeer(peer.id);
-            if(!current||current.planId!==activation.planId||current.membershipId!==activation.membershipId||!fresh||
+            if(!current||current.launchPark||current.planId!==activation.planId||current.membershipId!==activation.membershipId||!fresh||
               !memberEnabled(store,fresh)||['paused','needsHuman'].includes(fresh.state)||store.cooperationFor(peer.id)?.paused)return;
             recordFormationFailure(store,fresh,current,error,nextFormationRetry(current));
           }

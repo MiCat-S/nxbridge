@@ -1,4 +1,4 @@
-import type {Host,PeerState} from '../types.js';
+import type {Host,Peer,PeerState} from '../types.js';
 import type {ModelFamily} from './model-family.js';
 
 export type RoomKind='pair'|'room';
@@ -59,7 +59,7 @@ export interface RoomMemberView extends RoomMemberFacts {
   state:PeerState;
   enabled:boolean;
   host_enabled?:boolean;
-  launch_failure?:{code:string;at?:number};
+  launch_failure?:{code:string;at?:number;claude?:NonNullable<Peer['launchFailure']>['claude']};
   health?:{state:string;completion?:string;modelRequest?:{state:string;kind:string;statusCode?:number;blocking?:boolean;at:number}};
   provider_pause?:{kind:string;scope:'member'|'account';windowLabel?:string;resetsAt?:number;resumeAt?:number;
     model?:string;modelGroup?:string;alternativeGroups?:{name:string;remainingPct:number}[];heldCount:number;observedAt?:number};

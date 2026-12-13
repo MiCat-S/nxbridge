@@ -254,11 +254,12 @@ export class DeliveryHealth {
       const key=deliveryHealthKey(pair.id,sender.id),value=this.storage.setting<DeliveryIncident>(key)??{id:randomUUID(),active:false,reasons:[],notices:[],checkedAt:Date.now()};
 
       const signature=JSON.stringify(messages.map(({id,state})=>[id,state]).sort((a,b)=>a[0]!.localeCompare(b[0]!)));
-      if(value.restartSignature===signature)return;
-      value.restartSignature=signature;const id=randomUUID();
-      value.notices=this.retain(sender.id,value.notices,n=>!!n.retainUntilReconciled||n.kind!=='bridge_restart'&&(n.state==='pending'||n.state==='sending'||waitingIdle(n)));
-      value.notices.push({id,state:'pending',kind:'bridge_restart',message:`nxbridge runtime monitor (not partner reply or user msg): bridge restarted; undelivered msgs rechecked. pending: ${countsText(counts)}${recoveredSending?'; '+recoveredSending+' interrupted sends now unknown':''}. only safely unsent msgs retry; unknown msgs never auto-replayed; nothing resent`});
-      this.storage.setSetting(key,value);this.storage.event('health.delivery.restart',{pairId:pair.id,senderId:sender.id,noticeId:id,counts,recoveredSending});
+      const changed=value.restartSignature!==signature;
+      if(!changed&&!value.notices.some(n=>n.kind==='bridge_restart'))return;
+      value.restartSignature=signature;
+      value.notices=this.retain(sender.id,value.notices,n=>n.kind!=='bridge_restart');
+      this.storage.setSetting(key,value);
+      if(changed)this.storage.event('health.delivery.restart',{pairId:pair.id,senderId:sender.id,counts,recoveredSending});
     });
   }
   private pending(value:DeliveryIncident|undefined,senderId:string,onlyRuntime:boolean,view?:NativeUserNoticeView):RuntimeNotice[]{
@@ -291,9 +292,10 @@ export class DeliveryHealth {
   noticeState(pairId:string,recipient:string,id:string):RuntimeNotice['state']|undefined{
     return this.recordedNotice(pairId,recipient,id)?.state;
   }
-  pendingNoticeReceipts(roomId:string,recipient:string):ReadonlySet<string>{
+  pendingNoticeReceipts(roomId:string,recipient:string):ReadonlyMap<string,number|undefined>{
     const incident=this.storage.setting<DeliveryIncident>(deliveryHealthKey(roomId,recipient));
-    return new Set(incident?.notices.filter(notice=>notice.admitted&&notice.state==='unknown').map(notice=>notice.id));
+    return new Map(incident?.notices.filter(notice=>notice.admitted&&notice.state==='unknown')
+      .map(notice=>[notice.id,notice.claimedAt??notice.since]));
   }
   get(pairId:string,senderId:string,id:string):RuntimeNotice|undefined{
     const value=this.storage.setting<DeliveryIncident>(deliveryHealthKey(pairId,senderId)),notice=value?.notices.find(notice=>notice.id===id);
@@ -355,7 +357,8 @@ export class DeliveryHealth {
       const combined=this.combined([notice,...pending.filter(n=>n!==notice)],senderId);
       if(requireWake&&!combined.wake){this.storage.setSetting(key,value);return;}
 
-      for(const n of pending){n.admitted=true;n.state='unknown';n.batchId=id;if(!n.source&&n.phase==='alert')value.alertAdmitted=true;
+      const claimedAt=Date.now();
+      for(const n of pending){n.admitted=true;n.state='unknown';n.batchId=id;n.claimedAt=claimedAt;if(!n.source&&n.phase==='alert')value.alertAdmitted=true;
         if(n.source==='managed_recovery'&&n.recovery){const incident=this.storage.setting<import('../recovery/managed-recovery.js').ManagedIncident>('managedRecovery:'+n.kind?.replace(/^(?:room:)?managed_recovery:/,''));if(incident&&incident.id===n.incidentId&&(n.id===incident.noticeId||n.id===incident.noticeId+':action')){incident.noticeAdmitted=true;if(n.recovery.wake)incident.wakeAdmitted=true;this.storage.setSetting('managedRecovery:'+incident.peerId,incident);}}
       }
       this.policy.claim(senderId,id,pending);

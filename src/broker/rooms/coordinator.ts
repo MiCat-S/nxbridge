@@ -9,7 +9,7 @@ import {hostLabel,type Actor,type Host,type Peer} from '../../types.js';
 import {requireMemberEnabled} from '../member-control.js';
 import {roomImageSelection,type PreparedRoomImages} from './images.js';
 import {roomAddressRank,roomAlias,roomMemberName,type RoomRouteMember} from './presentation.js';
-import {resolveRoomMessageId} from './message-ids.js';
+import {resolveRoomMessageId,resolveVisibleRoomMessageId} from './message-ids.js';
 import {ambiguousMessageError} from '../../shared/message-ids.js';
 import {observedMemberFacts} from './member-facts.js';
 
@@ -202,10 +202,14 @@ export class RoomCoordinator {
     return{capabilities:this.capabilities,room,self_member_id:peer.id,members:this.memberViews(room.id,peer.host,withHealth)};
   }
 
-  memberViews(roomId:string,viewerHost?:Host,withHealth=true):RoomMemberView[]{
-    return this.store.rooms.members(roomId).map(member=>{
-      const current=this.store.peer(member.peerId);
-      const address=roomAlias(this.store,roomId,current.id);
+  memberViews(roomId:string,viewerHost?:Host,withHealth=true,statusPeers?:ReadonlyMap<string,Peer>):RoomMemberView[]{
+    const members=this.store.rooms.members(roomId);
+
+    const partial=statusPeers&&members.some(member=>!statusPeers.has(member.peerId));
+    return members.flatMap(member=>{
+      const current=statusPeers?statusPeers.get(member.peerId):this.store.peer(member.peerId);
+      if(!current)return [];
+      const address=partial?current.id:roomAlias(this.store,roomId,current.id);
       const hostEnabled=this.ports.hostEnabled?.(current.host)??true;
       const unavailable=this.ports.unavailableRecommendations?.(current);
       const health=withHealth?this.ports.memberHealth?.(current):undefined;
@@ -214,7 +218,8 @@ export class RoomCoordinator {
         ...(health?{health}:{}),
         ...this.ports.providerFacts?.(current),
         ...(this.ports.hostEnabled?{host_enabled:hostEnabled}:{}),
-        ...(current.launchFailure?{launch_failure:{code:current.launchFailure.code??'launch_failed',at:current.launchFailure.at}}:{}),
+        ...(current.launchFailure?{launch_failure:{code:current.launchFailure.code??'launch_failed',at:current.launchFailure.at,
+          ...(current.launchFailure.claude?{claude:current.launchFailure.claude}:{})}}:{}),
         ...this.memberFacts(current),address,reply_syntax:viewerHost==='claude'?`nxbridge:${address}#<id8>`:`to=${address}, in_reply_to=<message_id>`};
     });
   }
@@ -261,14 +266,14 @@ export class RoomCoordinator {
     if(route.references.length)throw new BridgeError('resolution_address_reference','仅记录请求处理结果时，请只在处理标记中填写请求编号。');
     const resolutions=this.store.rooms.resolveOnly(room.id,member,room.kind==='pair'?pairCallId(input.actor):input.actor.callId,
       room.kind==='pair'?'':actorScope(input.actor),pairCallId(input.actor),roomRequestFingerprint(input,route),
-      ()=>this.resolveRequests(room,member,route.resolves!,true));
+      ()=>this.resolveRequests(room,member,route.resolves!,'bookkeeping'));
     return{status:'resolved' as const,resolved_request_ids:resolutions.map(item=>item.message_id),resolutions,
       model_text:'Request resolution recorded.',user_text:'已记录请求处理结果。'};
   }
 
-  private resolveRequests(room:Room,member:RoomMember,references:readonly string[],bodyless=false):string[]{
+  private resolveRequests(room:Room,member:RoomMember,references:readonly string[],mode:'bookkeeping'|'explicit'='explicit'):string[]{
     return references.map(reference=>this.resolveReply(room.id,reference,
-      message=>this.store.rooms.resolutionVisible(room.id,member.id,message,bodyless)).id);
+      message=>!!this.store.rooms.resolutionReference(room.id,member.id,message,mode)).id);
   }
 
   pairResolutions(input:RoomSendRequest,sender:Peer):string[]|undefined{
@@ -342,6 +347,12 @@ export class RoomCoordinator {
       const replay=ledger.retry(room.id,member.id,peer.id,legacyCallId,'',requestKey,true);
       if(replay)return replay;
     }
+
+    const replyTarget=(message:RoomMessage)=>{
+      if(message.senderMembershipId===member.id)return true;
+      const copy=ledger.delivery({messageId:message.id,membershipId:member.id});
+      return !!copy&&copy.eligibility!=='cancelled';
+    };
     const legacy=!pair&&ledger.messageByCall(peer.id,legacyCallId,'');
     if(legacy){
 
@@ -354,7 +365,7 @@ export class RoomCoordinator {
         [...new Set(route.selectors.map(value=>this.resolveMember(members,value).peerId))];
       if(route.selectors.length&&(requested.length!==addressed.length||requested.some(id=>!addressed.some(copy=>copy.peerId===id))))
         throw new BridgeError('idempotency_conflict','同一次原生调用不能改变收件人。');
-      const replies=route.references.map(value=>this.resolveReply(room.id,value));
+      const replies=route.references.map(value=>this.resolveReply(room.id,value,replyTarget));
       if(replies.some(reply=>reply.id!==replies[0]?.id))throw routingConflict();
       const content=roomImageSelection(route.body,input.image_refs??[],prepared?.sourceRefs);
       const attachments=retainedAttachments??(content.refs.length?this.ports.imageAttachments?.(peer,input.actor,content.refs,prepared):[]);
@@ -372,11 +383,7 @@ export class RoomCoordinator {
       if((operator||explicitAll)&&route.selectors.length!==1||operator&&(route.close||route.references.length||input.reply_expected||route.required||route.resolves)||
         route.close&&route.replyExpected)throw routingConflict();
       const named=route.selectors.filter(value=>value!=='op'&&value!=='all');
-
-      const explicit=route.references.map(reference=>this.resolveReply(room.id,reference,message=>{
-        const copy=ledger.delivery({messageId:message.id,membershipId:member.id});
-        return message.senderMembershipId===member.id||!!copy&&copy.eligibility!=='cancelled';
-      }));
+      const explicit=route.references.map(reference=>this.resolveReply(room.id,reference,replyTarget));
       if(explicit.some(item=>item.id!==explicit[0]!.id))throw routingConflict();
       const counterpart=pair?members.find(candidate=>candidate.id!==member.id):undefined;
       let addressees=explicitAll||all&&input.reply_expected?members.filter(candidate=>candidate.id!==member.id):named.map(value=>this.resolveMember(members,value));
@@ -422,15 +429,14 @@ export class RoomCoordinator {
 
   read(actor:Actor,input:{message_ids?:readonly string[];before?:number;limit?:number}={}){
     const {room,member}=this.context(actor);
-    const visibleToMember=(message:RoomMessage)=>!!this.store.rooms.recoveryMessage(room.id,member.id,message.id);
     const visible=input.message_ids
       ?input.message_ids.map(reference=>{
-        const resolved=resolveRoomMessageId(this.store,room.id,reference,visibleToMember);
+        const resolved=resolveVisibleRoomMessageId(this.store,room.id,member.id,reference);
         if(resolved.status==='ok')return resolved.message;
         if(resolved.status==='ambiguous')throw ambiguousMessageError('ambiguous_reply',reference,resolved.candidates);
         throw new BridgeError('message_unavailable','消息不属于当前成员已发布的房间历史。');
       })
-      :this.store.rooms.history(room.id,input).filter(visibleToMember);
+      :this.store.rooms.history(room.id,input).filter(message=>this.store.rooms.recoveryMessage(room.id,member.id,message.id));
     const ledger=this.store.rooms;
     return{room_id:room.id,messages:visible.map(message=>({...message,body:this.ports.readBody?.(message)??message.body,
       deliveries:ledger.deliveries(message.id).map(delivery=>{

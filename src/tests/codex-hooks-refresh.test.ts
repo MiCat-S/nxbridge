@@ -65,6 +65,20 @@ function harness(t:TestContext){
   return{...f,trust,hooks,calls,requests,mark,add,replace,settle,sweep,get controller(){return controller;},reload(){controller=create();return controller;},advance(milliseconds:number){now+=milliseconds;},setPump(value:Promise<void>){pump=value;},ready(value:boolean){nativeReady=value;},progress(){nativeProgress++;},setTrust(value:HookTrust){trustValue=value;writeFileSync(path.join(f.home,'config.toml'),value+' '+randomUUID(),'utf8');}};
 }
 
+test('安全点提示只适用于已信任且订阅有效的忙碌后台根会话',async t=>{
+  const f=harness(t);f.mark();f.store.updatePeer(f.x.id,{state:'busy'});
+  const peer=f.store.peer(f.x.id);
+  await f.sweep();
+  const generation=f.controller.idleHintGeneration(peer,()=>true);
+  assert.ok(generation);
+  assert.equal(f.controller.idleHintGeneration(peer,()=>false),undefined);
+  assert.equal(f.controller.idleHintGeneration({...peer,kind:'subagent'},()=>true),undefined);
+  assert.equal(f.controller.idleHintGeneration({...peer,state:'ready'},()=>true),undefined);
+  f.setTrust('required');await f.sweep();
+  assert.equal(f.controller.idleHintGeneration(peer,()=>true),undefined);
+  assert.equal(f.calls.length,0);
+});
+
 test('状态起点来自最早的 Codex 刷新记录，重试和重载保留旧起点',async t=>{
   const f=harness(t);f.ready(false);
   const first=captureCodexHookRefresh(f.home,f.home,randomUUID());
@@ -555,7 +569,11 @@ for(const rollback of [false,true])test('房间主线程的旧子结果唤醒在
   const production=(f.broker as any).codexHooks.hooks;
   Object.assign(f.hooks,{progress:production.progress,workProgress:production.workProgress});
   (f.broker as any).codexHooks=f.controller;
-  const endpoint=f.store.endpoint(f.x.id)!,file=path.join(f.home,'completed-child-wake.jsonl'),turnId='ended-child-wake';
+
+  const identity=await processIdentity(process.pid),endpoint={...f.store.endpoint(f.x.id)!,pid:identity.pid,procStart:identity.startedAt,address:'ws://127.0.0.1:54321'};
+  f.store.saveEndpoint(endpoint);
+  saveManagedRuntime(f.home,{...runtimeFor(f.home,{id:endpoint.runtimeId})!.value,pid:identity.pid,procStart:identity.startedAt,endpoint:endpoint.address,authenticatedLoopback:true});
+  const file=path.join(f.home,'completed-child-wake.jsonl'),turnId='ended-child-wake';
   const at=Date.now()-2000,row=(payload:unknown,offset:number)=>JSON.stringify({timestamp:new Date(at+offset).toISOString(),type:'event_msg',payload})+'\n';
   writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:f.x.sessionId}})+'\n'+row({type:'task_started',turn_id:turnId},0),'utf8');
   f.store.setSetting('codexTranscript:'+f.x.id,{sessionId:f.x.sessionId,file});

@@ -63,7 +63,7 @@ test('旧 Claude worker 的矛盾结果在状态里仍显示失败，原记录�
   atomicJson(file,{version:1,peerId:c.id,sessionId:c.sessionId!,cwd:c.cwd,address:'fixture',phase:'active',hasSession:true,updatedAt:1100,health} satisfies ClaudeChildRecord);
   const status=broker.status({host:'codex',sessionId:'x',callId:'status'}) as {partner:{health:ClaudeChildRecord['health']}};
   assert.deepEqual(status.partner.health,{...health,completion:'failed',error:'Claude 未提供具体失败原因'});
-  assert.match(formatStatus(status),/这一轮执行失败：Claude 未提供具体失败原因/);
+  assert.match(formatStatus(status),/这一轮失败了，原因不明。/);
   assert.deepEqual(readJson<ClaudeChildRecord>(file).health,health);
 });
 

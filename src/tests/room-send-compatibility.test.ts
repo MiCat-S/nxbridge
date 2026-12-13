@@ -243,6 +243,23 @@ test('旧配对 Claude 直接用原生消息头上的地址答复，明确关联
   assert.deepEqual(f.store.expectedReplyFacts(pair.id,f.c.id),[]);
 });
 
+test('旧配对带正文引用无需回复的消息时，重试不重复发送，也不改写原投递证据',async t=>{
+  const f=setup(t),pair=f.store.pair(f.c.id,f.x.id);
+  f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,roomCapability:undefined});
+  t.mock.method(f.broker,'pump',async()=>{});
+  const notice=f.store.accept(pair,f.x,'仅供参考','notice');
+  f.store.transition(notice.id,'contextObserved','原生上下文确认');
+  const before=f.store.rooms.deliveryFor(notice.id,f.c.id)!;
+  const ack={actor:f.actor(f.c,'ack'),message:'收到',resolves:[notice.id]};
+  await assert.rejects(f.broker.dispatch('send',{...ack,message:''}),{code:'invalid_reply'});
+  const send=async()=>await f.broker.dispatch('send',ack) as {message_id:string;resolutions?:unknown[]};
+  const sent=await send();
+  assert.equal(f.store.message(sent.message_id).body,ack.message);
+  assert.equal(sent.resolutions,undefined);
+  assert.equal((await send()).message_id,sent.message_id);
+  assert.deepEqual(f.store.rooms.delivery(before),before);
+});
+
 test('旧配对可在有正文且已明确送达请求人的结案中答复请求',async t=>{
   const f=setup(t),pair=f.store.pair(f.c.id,f.x.id);
   t.mock.method(f.broker,'pump',async()=>{});

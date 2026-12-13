@@ -22,6 +22,7 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {BridgeError,DeliveryError} from '../shared/errors.js';
 import {assertClaudeResumeOptions,claudeResumeFlagStep,CLAUDE_RESUME_FLAG_HOLD} from '../hosts/claude/claude-resume.js';
+import {requireClaudeBypassConsent} from '../hosts/claude/claude-autonomy.js';
 import {recoveryUserStep} from '../broker/recovery/managed-recovery.js';
 import {selectHostLaunch} from '../hosts/host-launch.js';
 import {Broker} from '../broker/coordinator.js';
@@ -276,6 +277,22 @@ test('原生后台在停止提交前被附加时保留进程，脱离后才重�
   attach=false;f.publishNative(endpoint);
   t.mock.timers.tick(Math.max(0,(waiting.retryAt??Date.now())-Date.now()+1));await f.pump();
   assert.equal(stopChecks,2);assert.equal(f.stops.length,1);assert.equal(f.starts.length,1);
+});
+
+test('后台 Claude 重新启动的本地前提不满足时只暂停插件更新，修复后继续原会话',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=backgroundFixture(t),life=lifecycle(f.broker),home=f.broker.home;
+  if(process.platform==='linux')t.mock.method(process as typeof process&{getuid:()=>number},'getuid',()=>1000);
+  let preflights=0;
+  f.adapter.preflightRestart=async()=>{preflights++;requireClaudeBypassConsent(home,home);return f.profile;};
+  await f.giveOutcome('unavailable');await f.pump();await f.pump();
+  assert.equal(preflights,1);assert.equal(f.stops.length,0);assert.equal(f.starts.length,0);
+  assert.equal(f.state()?.hold_code,'claude_bypass_consent_required');
+  assert.equal(life.blocksDeliveryActivation(f.peer.id),false);
+  assert.equal(f.broker.managedRecovery.get(f.peer.id)?.launchPark,undefined);
+  atomicJson(path.join(home,'settings.json'),{skipDangerousModePermissionPrompt:true});
+  life.launchInputsChanged();await f.pump();
+  assert.equal(f.stops.length,1);assert.equal(f.starts.length,1);
 });
 
 test('已知会分叉的自定义 Claude 参数暂停更新，入口改变后自动接续',async t=>{

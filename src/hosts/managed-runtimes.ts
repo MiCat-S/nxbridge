@@ -31,6 +31,9 @@ export interface ManagedRuntime extends LaunchProfileAffinity {
   launchEnvironment?:{path?:string;pathExt?:string};
   sessionVerification?:{sessionId:string;profile:SessionProfile;restartSourceId?:string};
   coldResumeUnconfirmed?:{sessionId:string;pid:number;procStart:string;attempts?:1|2;transportClosed?:boolean;broker?:OwnedIdentity;connectionId?:string};
+
+  subscriptionRepair?:{sessionId:string;pid:number;procStart:string;turnId:string;attempts:number;submittedAt:number;
+    requestId:string;broker:OwnedIdentity;outcome:'pending'|'rejected'|'closed'|'superseded'|'uncertain'};
   childControlChecks?:{pid:number;procStart:string;pending:Record<string,string>};
   threadUnloadDelaySecs?:number;bootId?:string;
 }

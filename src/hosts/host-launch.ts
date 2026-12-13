@@ -127,11 +127,18 @@ export function launchMetadata(launch:HostLaunch){
   return{host:launch.host,method:launch.method,executable:diagnostic.command[0]!,command:diagnostic.command,configHome:launch.configHome,cwd:launch.cwd,profile:launch.profile?profileMetadata(launch.profile):null,notes:launch.notes.map(diagnostic.text),environment:launch.environment,selectionReason:launch.selectionReason===undefined?undefined:diagnostic.text(launch.selectionReason)};
 }
 export function launchStatus(home:string,config:BridgeConfig,cwd=process.cwd()){
-  const state=profileState(home),selections=Object.fromEntries((['codex','claude'] as const).map(host=>{try{return[host,launchMetadata(selectHostLaunch(host,config,{cwd,home},state))];}catch(error){return[host,{error:redactDiagnosticText(error instanceof Error?error.message:String(error))}];}}));
+  let claudeEnv:NodeJS.ProcessEnv|undefined;
+  const state=profileState(home),selections=Object.fromEntries((['codex','claude'] as const).map(host=>{
+    try{
+      const launch=selectHostLaunch(host,config,{cwd,home},state);
+      if(host==='claude')claudeEnv=launch.env;
+      return[host,launchMetadata(launch)];
+    }catch(error){return[host,{error:redactDiagnosticText(error instanceof Error?error.message:String(error))}];}
+  }));
   const background=claudeBackground(home,config),claude=selections.claude;
   const metadata=(profile:LaunchProfile)=>({...profileMetadata(profile),availability:profileAvailability(profile)});
   const observations=latestLaunchObservations(state),stale=[...state.profiles,...observations].some(value=>!profileAvailability(value).available);
-  return{profiles:state.profiles.map(metadata),observations:observations.map(metadata),selections,...(stale?{notice:'失效的旧记录会保留，只是不再选用，不用手动清理。'}:{}),claudeBackground:background??null,...('configHome' in claude?{claudeAutonomy:claudeLaunchPrerequisite(claude.configHome,cwd)}:{})};
+  return{profiles:state.profiles.map(metadata),observations:observations.map(metadata),selections,...(stale?{notice:'失效的旧记录会保留，只是不再选用，不用手动清理。'}:{}),claudeBackground:background??null,...('configHome' in claude?{claudeAutonomy:claudeLaunchPrerequisite(claude.configHome,cwd,claudeEnv)}:{})};
 }
 
 export async function prepareOwnedLaunch(launch:HostLaunch):Promise<HostLaunch>{

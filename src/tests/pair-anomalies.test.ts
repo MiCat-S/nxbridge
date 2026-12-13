@@ -38,6 +38,9 @@ test('逐类异常有故障与正常对照：投递、上下文、Mod、hooks、
     for(const healthy of [undefined,{...health,lastProgressAt:now},{...health,lastProgressAt:now,state:'waitingTool' as const,tools:['cmd']}])assert.equal(pairIssues({...value,health:healthy}).some(issue=>issue.kind==='delivery_'+state),false,state+' 有近期进展或无停滞证据');
     for(const stalled of [health,{...health,state:'waitingTool' as const,tools:['cmd']}])assert.ok(pairIssues({...value,health:stalled}).some(issue=>issue.kind==='delivery_'+state),state+' 长时间无进展');
   }
+  const held={...base,messages:[{...f.store.messages()[0]!,state:'held' as const,updatedAt:now-120001}]};
+  assert.equal(pairIssues({...held,health:{...health,lastProgressAt:now}}).some(issue=>issue.kind==='delivery_held'),false);
+  assert.ok(pairIssues({...held,health:{...health,lastProgressAt:now,progressEvidence:false}}).some(issue=>issue.kind==='delivery_held'));
   const cases:{kind:string;fault:Partial<PairObservation>;normal:Partial<PairObservation>}[]=[
     {kind:'contract_inactive',fault:{replyContractActive:false},normal:{replyContractActive:true}},
     {kind:'context_stuck',fault:{transitioning:true,messages:[{...f.store.messages()[0]!,state:'accepted',updatedAt:now-120001}]},normal:{transitioning:true}},

@@ -600,13 +600,13 @@ export function agyEnrollmentStatusText(members:readonly {name:string;host:strin
 const STATE_ZH:Record<string,string>={ready:'就绪',busy:'工作中',needsHuman:'等待用户',offline:'离线',unknown:'未知',paused:'已暂停',starting:'启动中'};
 const HOST_LABEL:Record<string,string>={claude:'Claude',codex:'Codex',agy:'Gemini'};
 const hostName=(host:unknown)=>typeof host==='string'?HOST_LABEL[host]??host:'成员';
-interface MemberView {partner_profile?:{tier_notice?:{message:string}};member_id?:string;name?:string;label?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;user_window?:string;in_foreground?:boolean;backgroundMode?:string;takeoverCommand?:string;worker?:{phase?:string};launch_failure?:{code?:string;at?:number};launchFailure?:{code?:string;at?:number};mod_reload_restart?:{status_text?:{zh:string}};model?:string;unavailable_recommendations?:readonly string[];claude_context_hold?:{zh:string;en:string};recovery?:MemberRecoveryView;hosting?:MemberHostingView}
+interface MemberView {partner_profile?:{tier_notice?:{message:string}};member_id?:string;name?:string;label?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;user_window?:string;in_foreground?:boolean;backgroundMode?:string;takeoverCommand?:string;worker?:{phase?:string};launch_failure?:Partial<RoomMemberView['launch_failure']>;launchFailure?:{code?:string;at?:number};mod_reload_restart?:{status_text?:{zh:string}};model?:string;unavailable_recommendations?:readonly string[];claude_context_hold?:{zh:string;en:string};recovery?:MemberRecoveryView;hosting?:MemberHostingView}
 interface MemberRecoveryView {state?:string;precondition?:string;error?:string;user_step?:string;next_at?:number;since?:number;recycle?:{status_text?:string}}
-interface MemberHostingView {phase?:string;reason?:string;user_step?:string;since?:number;held_unsent?:number;delivery_hold?:{code?:string;status?:string}}
+interface MemberHostingView {phase?:string;reason?:string;user_step?:string;since?:number;held_unsent?:number;delivery_hold?:{code?:string;status?:string;since?:number}}
 export interface OpenCandidateMember {
   id?:string;member_id?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;
   in_foreground?:boolean;user_window?:string;backgroundMode?:string;takeoverCommand?:string;
-  worker?:{phase?:string};launchFailure?:{code?:string;at?:number};launch_failure?:{code?:string;at?:number};recovery?:{state?:string};
+  worker?:{phase?:string};launchFailure?:{code?:string;at?:number};launch_failure?:MemberView['launch_failure'];recovery?:{state?:string};
 }
 export interface StatusProblem extends StatusVisibility {member_id?:string;owner:'user'|'auto';zh:string;en:string}
 export interface AgyEnrollmentView {state:'waiting_rules';owner:StatusProblem['owner'];status_text:Pick<StatusProblem,'zh'|'en'>;since?:number;plan_id?:string}
@@ -686,6 +686,8 @@ export function memberRecoveryHostingLines(member:{host?:string;owner?:string;re
   }else if(r?.state==='blocked'){
     if(r.recycle?.status_text){
       const text=stripStatusSelfPointer(r.recycle.status_text);if(text)lines.push(text);
+    }else if(r.precondition==='claude_bypass_root_unsupported'){
+      lines.push(launchFailureText(r.precondition)!.zh);
     }else if(recoveryAutoWait(r.precondition,r)){
       lines.push(stripStatusSelfPointer(r.user_step)??`后台 ${hostName(member.host)} 正在等待自动恢复${r.error?`（${inner(r.error)}）`:''}，消息已保留。`);
     }else{
@@ -732,6 +734,9 @@ const fallbackText=(member:MemberView)=>{
 
 
 const LAUNCH_FAILURE_TEXT:Record<string,{en:string;zh:string}>={
+  claude_bypass_root_unsupported:{zh:CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported.zh+'原消息已保留。',
+    en:CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported.en+' Messages are saved. Do not resend.'},
+  launch_owner_unverified:{zh:'启动失败：无法通过启动父链核实原生进程的归属。请检查自定义启动命令是否只启动一个宿主。',en:'Launch failed. The process owner could not be verified. Check that the custom command starts a single host.'},
   launch_probe_unavailable:LAUNCH_VERSION_PROBE_TEXT.unavailable,
   claude_launch_unverified:CLAUDE_LAUNCH_DIAGNOSTICS.identityUnverified,
   claude_start_pending:CLAUDE_LAUNCH_DIAGNOSTICS.pending,
@@ -753,8 +758,29 @@ const LAUNCH_FAILURE_TEXT:Record<string,{en:string;zh:string}>={
     zh:'启动结果不明：还没核验到它的会话；它的工作保留着，nxbridge 不会另建一个；可以运行 nxbridge room resume --room <房间 ID> 让 nxbridge 重新核对；其他窗口不受影响'},
 };
 
-export function launchFailureText(code:string|undefined,roomId?:string,member?:Pick<MemberView,'member_id'|'host'>&{exit?:RecoveryExit}):{en:string;zh:string}|undefined{
+export function pairLaunchFailureText(code:string,command:string,detail?:string){
+  const known=Object.hasOwn(LAUNCH_FAILURE_TEXT,code)?LAUNCH_FAILURE_TEXT[code]:undefined;
+  if(code==='claude_bypass_root_unsupported')return known!;
+  const reason=detail?.trim().replace(/^启动失败[：:]\s*/,'').replace(/[。.]+$/,'');
+  const zh=known?.zh??(reason?'启动失败：'+reason+'。':'启动失败，未能取得具体原因。');
+  const en=known?.en??`Launch failed (${code}).`;
+  return{zh:zh+'消息已保留。处理后请在独立终端运行 '+command+' 重试。',
+    en:en+(reason?' Diagnostic: '+reason+'.':'')+' Messages are saved. After correcting the cause, the user can retry with '+command+'.'};
+}
+
+export function launchFailureText(code:string|undefined,roomId?:string,member?:Pick<MemberView,'member_id'|'host'|'launch_failure'>&{exit?:RecoveryExit}):{en:string;zh:string}|undefined{
   if(!code)return undefined;
+  const facts=member?.launch_failure?.claude;
+  if(code==='claude_bypass_consent_required'){
+    const home=facts?.configHome;
+    return{zh:'后台 Claude 需要先用这套 Claude 配置'+(home?'（'+home+'）':'')+'确认一次无人审批模式。请在终端运行 claude --dangerously-skip-permissions 并确认。原消息已保留。'+(roomId?'确认后会自动继续。':''),
+      en:'The user must run claude --dangerously-skip-permissions in a terminal with the selected Claude configuration'+(home?' ('+home+')':'')+' and accept the prompt. Messages are saved.'+(roomId?' The room will resume automatically.':'')};
+  }
+  if(code==='claude_bypass_disabled'){
+    const source=facts?.policySource,zh=source?{policy:'组织',user:'用户',project:'项目',local:'项目本地'}[source]:'',en=source?{policy:'organization',user:'user',project:'project',local:'local project'}[source]:'';
+    return{zh:'Claude 的'+(zh||'权限')+'设置不允许后台无人审批模式。请核对'+(zh||'用户、项目或组织')+'设置，原消息已保留。',
+      en:'Claude disallows unattended mode. Check '+(en||'user, project or organization')+' settings. Messages are saved.'};
+  }
   if(code==='autonomous_policy_unavailable'){
     const enId=roomId??'<room ID>',zhId=roomId??'<房间 ID>';
     return{

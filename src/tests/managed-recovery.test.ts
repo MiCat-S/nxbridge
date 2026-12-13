@@ -142,6 +142,15 @@ for(const state of ['busy','ready'] as const)test('存活会话的订阅等待�
     f.store.deactivate(peer.id);assert.equal(members.recoveryStatus(peer)?.precondition,before.preconditionCode);
     f.store.saveEndpoint(endpoint);
   }
+  now+=300000;
+  const global=f.broker.status() as any,local=f.broker.status(actor) as any,mod=await(f.broker as any).modRead(actor,'status',receipt,own.epoch);
+  for(const view of [global,global.pairs[0],local]){
+    const rows=view.problems.filter((row:any)=>row.member_id===peer.id&&row.zh.includes('调用工具时收消息'));
+    assert.equal(rows.length,1);assert.equal(rows[0].since,incident.openedAt);
+    assert.match(rows[0].zh,/5 分钟/);
+  }
+  assert.deepEqual(mod.status_bar,local.status_bar);
+  assert.match(mod.status_bar.info,/调用工具时收消息/);
   engine.blocked(incident,Object.assign(new RuntimeRecoveryHold('owned_subscription_waiting','冷恢复未确认'),{recycleEvidence:'cold_exhausted'}));
   assert.equal(members.recoveryStatus(peer)?.precondition,'owned_cold_resume_unconfirmed');
   now+=31000;engine.claim(incident);engine.settled(incident,new BridgeError('timeout','停止结果未知'),true);
@@ -347,7 +356,7 @@ test('恢复步骤直接对用户说当前这一步，只写用到的目录、�
     [['cwd_mismatch'],/改回原来的.*有意迁移.*重新打开会话/],
     [['session_not_found','session_ambiguous','session_invalid','resume_not_found','rollout_not_found'],/找回会话.*历史记录.*另选搭档/],
     [['invalid_config'],/修复.*配置文件/],
-    [['owned_profile_unverified','restart_profile_unverified','restart_profile_changed'],/原来的设置核对不了.*告诉 Claude，由它帮你查原因.*运行 nxbridge unpair --member [0-9a-f-]+ 解除这个配对/],
+    [['owned_profile_unverified','restart_profile_unverified','restart_profile_changed'],/原来的设置核对不了.*消息已保留.*运行 nxbridge unpair --member [0-9a-f-]+ 解除这个配对/],
     [['restart_provider_unavailable','restart_provider_conflict','restart_config_unavailable','restart_config_probe_unavailable'],/改好配置或 Codex 入口后.*自动按原会话恢复.*不打算改的话，运行 nxbridge unpair --member [0-9a-f-]+ 解除这个配对/],
     [['foreground_active','claude_foreground_active'],/回到正在接手这个会话的窗口/],
     [['claude_background_unavailable','claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted','claude_policy_unverified'],/确认后台运行、审批和收信设置/],

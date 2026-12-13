@@ -34,6 +34,7 @@ export interface SessionBinding extends WindowIdentity {
   transitionReason?: ContextChangeReason;
   observedAt: number;
   activatedAt?: number;
+  firstInWindow?: boolean;
   lifecycleBoundaryAt?: number;
   contextStartFloorAt?: number;
   contextEndAt?: number;
@@ -77,7 +78,7 @@ export interface Peer {
   activityAt?: number;
   rootPeerId?: string;
   rootBinding?: {key:string;epoch:string};
-  launchFailure?: {at:number;code?:string;message:string};
+  launchFailure?: {at:number;code?:string;message:string;claude?:{configHome?:string;policySource?:'policy'|'user'|'project'|'local'}};
   enabled?: boolean;
 }
 

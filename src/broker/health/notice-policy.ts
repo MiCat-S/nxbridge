@@ -31,6 +31,21 @@ export function noticeCanWake(notice:WakeNotice,_recipient:string):boolean{
 
 export const noticeSignal=(notice:RuntimeNotice)=>({id:notice.id,source:notice.source,tier:noticeTier(notice),wake:noticeTier(notice)===4,...(notice.readyOnly?{readyOnly:true}:{}),...(notice.source==='broker_outage'?{kind:notice.kind,epoch:notice.epoch,since:notice.since,claimedBy:notice.claimedBy}:{})});
 
+function coveredByAdmission(notice:RuntimeNotice,last?:KindCredit):boolean{
+  const fact=notice.factKey;
+  if(fact===undefined||last?.factKey===undefined)return false;
+  if(last.factKey===fact)return true;
+
+  if(!/^(?:room:health|provider_health):[^:]+:(delivery_\w+|context_stuck|reply_socket_conflict)$/.test(notice.kind??''))return false;
+
+  try{
+    const previous=JSON.parse(last.factKey),current=JSON.parse(fact);
+    if(!Array.isArray(previous)||!Array.isArray(current))return false;
+    const prior=new Set(previous);
+    return current.every(id=>prior.has(id));
+  }catch{return false;}
+}
+
 
 export class HealthNoticePolicy {
   private foregroundEdge?: (recipient:string)=>string;
@@ -84,7 +99,7 @@ export class HealthNoticePolicy {
     const tier=noticeTier(notice),wake=this.canWake(recipient,notice);
     return {tier:notice.source==='pair_anomaly'&&tier===4&&!wake?3:tier,wake};
   }
-  sameFact(recipient:string,notice:RuntimeNotice):boolean{return notice.factKey!==undefined&&this.state(recipient)?.kinds[notice.kind??notice.source??'runtime']?.factKey===notice.factKey;}
+  sameFact(recipient:string,notice:RuntimeNotice):boolean{return notice.factKey!==undefined&&coveredByAdmission(notice,this.state(recipient)?.kinds[notice.kind??notice.source??'runtime']);}
   eligible(recipient:string,notice:RuntimeNotice,now=Date.now()):boolean{
     return this.eligibleWithState(recipient,notice,now,this.state(recipient));
   }
@@ -98,7 +113,7 @@ export class HealthNoticePolicy {
     const retry=notice.retryBeforeSubmit===true;
     if(retry&&this.retryHold(recipient,notice))return false;
     const last=state?.kinds[notice.kind??notice.source??'runtime'];
-    if(!retry&&notice.factKey!==undefined&&last?.factKey===notice.factKey)return false;
+    if(!retry&&coveredByAdmission(notice,last))return false;
     if(notice.source==='takeover_permission_change'||notice.source==='takeover_permission_result')return true;
 
     if(notice.kind==='explicit_recovery'||notice.source==='managed_recovery'&&notice.factKey

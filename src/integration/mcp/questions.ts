@@ -4,7 +4,7 @@ import { z } from 'zod';
 import {QUESTION_POLL_HOLD_MS} from '../../shared/question-poll-budget.js';
 import {displayTimestamp} from '../../shared/time.js';
 import { Store } from '../../storage/store.js';
-import { memberEnabled } from '../../broker/member-control.js';
+import { memberEnabled,requireMemberEnabled } from '../../broker/member-control.js';
 import {BridgeError} from '../../shared/errors.js';
 import {QUESTION_ROUTING_INSTRUCTIONS} from '../instructions.js';
 import {partnerOf,type Actor,type BridgeConfig,type ContextRotation,type Host,type Pair,type Peer} from '../../types.js';
@@ -47,6 +47,9 @@ export interface PartnerQuestion {
   formLease?:string;
   formTurnId?:string;
   terminalReason?:string;
+  claimedForm?:{requestId:string;id:string;expiresAt:number};
+  resultOwed?:true;
+  lateUserAnswer?:{answers:Record<string,{answers:string[]}>;host:Host;annotations?:Record<string,unknown>};
   userOnly?:true;
   taskMessageId?:string;
   userOrigin?:UserWindowOrigin;
@@ -62,6 +65,7 @@ export interface QuestionUserPort {
   presentation(question:PartnerQuestion,origin:UserWindowOrigin,localTool?:boolean):QuestionPresentation;
   present(input:NativeUserInput,settle?:(decision:NativeUserDecision)=>void):Promise<NativeUserDecision|undefined>;
   notify(question:PartnerQuestion,result:Record<string,unknown>,recipient?:string):void;
+  cancelPendingResult?(question:PartnerQuestion):void;
 }
 type QuestionInput={questions:unknown;turn_id?:string;tool_use_id?:string;task_message_id?:string;task_user?:TaskUserProvenance};
 type QuestionRoute=Pair|{room:Room;respondentId:string};
@@ -69,6 +73,12 @@ const active=(q:PartnerQuestion)=>q.status==='pending'||q.status==='awaiting_use
 export function codexView(q:PartnerQuestion){return q.items.map(({id,header,question,isOther,options,multiSelect})=>({id,header,question,isOther,...(q.format==='claude'?{multiSelect}:{}),...(options?{options}:{})}));}
 export function claudeView(q:PartnerQuestion){return q.items.map(({header,question,options,multiSelect})=>({question,header,options:options??[],multiSelect}));}
 export function questionResult(q:PartnerQuestion):Record<string,unknown>{
+  if(q.lateUserAnswer){
+    const message=`The user answered request ${q.id} after the form expired. Use their answer if still relevant. Don't repeat the question. Obtain fresh approval through the usual channel for permissions, charges or destructive actions.`;
+    return{request_id:q.id,status:q.status,applied:false,recorded:true,late_user_answer:q.lateUserAnswer,
+      ...(q.format==='claude'?{questions:Object.fromEntries(q.items.map(item=>[item.id,item.question]))}:{}),
+      message,model_text:message,expires_at:new Date(q.expiresAt).toISOString()};
+  }
   const answers=q.answers&&(q.format!=='claude'?q.answers:Object.fromEntries(q.items.map(item=>[item.question,q.answers![item.id]!.answers.join(', ')])));
 
 
@@ -106,6 +116,8 @@ export class Questions {
       return questionResult(previous);
     }
     this.sweep();
+    requireMemberEnabled(this.store,sender);
+    if(to!==sender.id)requireMemberEnabled(this.store,this.store.peer(to));
     if(pair.paused)throw new BridgeError('paused','配对已暂停。');
     if(!destination&&!userOnly&&this.store.questions(true).some(q=>q.pairId===pair.id&&!q.userAudience&&!q.userOnly&&
       q.status==='pending'&&q.from===to&&q.to===sender.id))
@@ -256,6 +268,8 @@ export class Questions {
       if(!isDeepStrictEqual(replay.input,input))throw new BridgeError('idempotency_conflict','同一次提交不能改变答案。');
       return replay.receipt as Record<string,unknown>;
     }
+    if(input.action==='accept'&&this.valid(q)&&(q.status==='timed_out'||q.status==='awaiting_user'&&q.expiresAt<=Date.now()))
+      return this.recordLate(q,peer.host,this.nativeAnswers(q,peer.host,input.content??{}),input.annotations,false,key,input);
     if(q.status!=='awaiting_user'||!q.inlineExpiresAt||q.inlineExpiresAt<=Date.now()||!this.valid(q))
       throw new BridgeError('obsolete_form','原生提问表单已经结束。');
     if(input.action!=='accept'){
@@ -274,7 +288,13 @@ export class Questions {
     if(q.originEpoch&&this.store.bindings.current(q.from)?.epoch!==q.originEpoch||q.respondentEpoch&&this.store.bindings.current(q.to)?.epoch!==q.respondentEpoch)throw new BridgeError('question_expired','问题所属对话已经改变，旧表单不能提交。');
     const key=JSON.stringify([actor.sessionId,actor.binding?.epoch??null,actor.callId]),cached=q.submissions?.[key];
     if(cached){const {questions:echo,...previous}=cached.input as Record<string,unknown>;if(!isDeepStrictEqual(previous,input))throw new BridgeError('idempotency_conflict','同一次回答不能改变内容。');return input.action!=='answer'?{...questionResult(q),...(q.formLease&&q.status==='awaiting_user'?cached.receipt as object:{}),replayed:true}:cached.receipt;}
-    if(!active(q))throw new BridgeError('question_expired','问题已经结束，不能提交迟到答案。');
+    const late=user&&input.action==='answer'&&(q.status==='timed_out'||q.status==='awaiting_user'&&q.expiresAt<=Date.now());
+    if(!late&&(!active(q)||q.expiresAt<=Date.now()))throw new BridgeError('question_expired','问题已经结束，不能提交迟到答案。');
+    if(!user){
+      requireMemberEnabled(this.store,peer);
+
+      if(input.action!=='answer')requireMemberEnabled(this.store,this.store.peer(q.from));
+    }
     if(!this.valid(q))throw new BridgeError('question_expired','问题所属房间已经更换或暂停。');
     if(q.userAudience&&(!q.userOrigin||q.userAudience!=='forward'||!this.userPort?.current(q,q.userOrigin)))
       throw new BridgeError('obsolete_form','原定转交问题的用户窗口已经改变。');
@@ -304,10 +324,10 @@ export class Questions {
       return this.store.transaction(()=>{q.status='awaiting_user';q.formLease=randomUUID();q.formTurnId=actor.turnId;const receipt={request_id:q.id,status:q.status,form_lease:q.formLease,questions:claudeView(q)};q.submissions={...q.submissions,[key]:{input,receipt}};this.store.saveQuestion(q);this.changed(q.id);return receipt;});
     }
     if(!input.answers)throw new BridgeError('invalid_answer','作答需要完整 answers。');
-    if(user&&(peer.host!=='claude'||q.status!=='awaiting_user'))throw new BridgeError('invalid_source','用户答案必须来自正在进行的受控 Claude 原生升级。');
+    if(user&&(peer.host!=='claude'||q.status!=='awaiting_user'&&!late))throw new BridgeError('invalid_source','用户答案必须来自受控 Claude 原生升级。');
     if(!user&&q.status==='awaiting_user')throw new BridgeError('awaiting_user','正在等待受控原生提问，不接受模型代答。');
     if(!user&&Object.keys(input.answers).length!==q.items.length)throw new BridgeError('incomplete_answer','答案必须完整覆盖当前问题，不能包含其他题目。');
-    q.answers=Object.fromEntries(q.items.map(item=>{
+    const answersById=Object.fromEntries(q.items.map(item=>{
       const key=peer.host!=='claude'?item.id:item.question;
       if(!Object.hasOwn(input.answers!,key))throw new BridgeError('incomplete_answer','答案必须完整覆盖当前问题。');
       const value=input.answers![key];
@@ -315,6 +335,8 @@ export class Questions {
       if(!item.isOther&&answers.some(answer=>!item.options?.some(option=>option.label===answer)))throw new BridgeError('invalid_choice','该问题只接受给定选项。');
       return[item.id,{answers}];
     }));
+    if(late)return this.recordLate(q,peer.host,answersById,input.annotations,true,key,input);
+    q.answers=answersById;
     q.source={kind:user?'user_via_claude':'partner',host:peer.host};q.rationale=input.rationale;q.annotations=input.annotations;
     return this.finish(q,'answered',key,input);
   }
@@ -358,6 +380,8 @@ export class Questions {
   }
   private saveUserRoute(q:PartnerQuestion,routing:NonNullable<PartnerQuestion['userRouting']>):Record<string,unknown>{
     return this.store.transaction(()=>{
+      if(routing.reason!=='native_form_interrupted'||!routing.origin||!q.userRouting?.origin||
+        !sameUserOrigin(q.userRouting.origin,routing.origin))delete q.claimedForm;
       q.userRouting=routing;
       q.status=routing.plainTextRelay?'pending':routing.state==='routed'?'awaiting_user':'needs_user';q.formLease=undefined;q.formTurnId=undefined;
       this.store.saveQuestion(q);this.expireNotice(q,'问题已交由用户决定，不再请模型代答');
@@ -389,19 +413,54 @@ export class Questions {
     return{message:[intro,...q.items.map(item=>item.question)].filter(Boolean).join('\n'),question_intro:intro||undefined,
       requested_schema:{type:'object' as const,properties,required:q.items.map(item=>item.id),additionalProperties:false}};
   }
-  private acceptNative(q:PartnerQuestion,host:Host,content:Readonly<Record<string,unknown>>,annotations?:Record<string,unknown>,key?:string,input?:unknown,notify=true){
+  private nativeAnswers(q:PartnerQuestion,host:Host,content:Readonly<Record<string,unknown>>){
 
-    q.answers=Object.fromEntries(q.items.map(item=>{
+    return Object.fromEntries(q.items.map(item=>{
       if(!Object.hasOwn(content,item.id))throw new BridgeError('incomplete_answer','答案必须完整覆盖当前问题。');
       const value=content[item.id],answers=item.multiSelect&&!(host==='claude'&&item.isOther)?z.array(text).min(1).parse(value):[text.parse(value)];
       if(!item.isOther&&answers.some(answer=>!item.options?.some(option=>option.label===answer)))
         throw new BridgeError('invalid_choice','该问题只接受给定选项。');
       return[item.id,{answers}];
     }));
+  }
+  private acceptNative(q:PartnerQuestion,host:Host,content:Readonly<Record<string,unknown>>,annotations?:Record<string,unknown>,key?:string,input?:unknown,notify=true){
+    q.answers=this.nativeAnswers(q,host,content);
     q.rationale=undefined;
     q.annotations=host==='claude'?annotations:undefined;
     q.source={kind:'user_via_native',host};
     return this.finish(q,'answered',key,input,notify);
+  }
+
+  recoverFormAnswer(peer:Peer,actor:Actor,id:string,lease:string,content:Record<string,unknown>,annotations?:Record<string,unknown>){
+    const q=this.store.questionByForm(id),form=q?.claimedForm,origin=q?.userRouting?.origin;
+    const interrupted=q?.status==='needs_user'&&q.userRouting?.reason==='native_form_interrupted';
+    if(!q||!origin||!form||form.id!==lease||
+      actor.via||actor.sessionId!==origin.sessionId||actor.binding?.epoch!==origin.bindingEpoch||peer.id!==origin.peerId||
+      !this.valid(q)||!this.userPort?.current(q,origin)||
+      q.status!=='awaiting_user'&&!interrupted&&q.status!=='timed_out'&&!q.lateUserAnswer)return;
+    if(!q.lateUserAnswer&&q.expiresAt>Date.now()&&q.status!=='timed_out'){
+      if(!interrupted&&form.expiresAt>Date.now())return;
+      this.acceptNative(q,peer.host,content,annotations);
+      return {applied:true};
+    }
+    this.recordLate(q,peer.host,this.nativeAnswers(q,peer.host,content),annotations,true);
+    return {applied:false,recorded:true};
+  }
+  private recordLate(q:PartnerQuestion,host:Host,answers:NonNullable<PartnerQuestion['answers']>,annotations:Record<string,unknown>|undefined,
+    notify:boolean,key?:string,input?:unknown){
+    const evidence={host,answers,...(host==='claude'&&annotations?{annotations}:{})};
+    if(q.lateUserAnswer){
+      if(!isDeepStrictEqual(q.lateUserAnswer,evidence))throw new BridgeError('idempotency_conflict','同一份用户意见不能重复修改。');
+      return questionResult(q);
+    }
+    return this.store.transaction(()=>{
+      q.lateUserAnswer=evidence;
+      const status=active(q)?(q.expiresAt<=Date.now()?'timed_out':'expired'):q.status;
+      const receipt=this.finish(q,status,key,input,false);
+      this.userPort?.cancelPendingResult?.(q);
+      if(notify)this.userPort?.notify(q,receipt);
+      return receipt;
+    });
   }
   private openUserForm(id:string,lease:string,origin:UserWindowOrigin):void{
     const q=this.store.question(id),port=this.userPort;
@@ -423,7 +482,13 @@ export class Questions {
       }
       this.acceptNative(current,host,decision.content,decision.annotations);
     };
-    const questionPresentation={requestId:lease,...(q.userRouting.toolOnly?{toolOnly:true as const}:{})};
+    const questionPresentation={requestId:lease,...(q.userRouting.toolOnly?{toolOnly:true as const}:{}),
+      leaseChanged:(form?:{id:string;expiresAt:number})=>{
+        const current=this.store.question(id);
+        if(current.userRouting?.lease!==lease||!active(current))throw new BridgeError('obsolete_form','原生问题表单已经失效。');
+        current.claimedForm=form?{requestId:lease,...form}:undefined;
+        this.store.saveQuestion(current);
+      }};
     void Promise.resolve().then(()=>port.present({origin,request,expiresAt:q.expiresAt,signal:abort.signal,questionPresentation},settle)).catch(()=>undefined).then(decision=>{
       const current=this.store.question(id);
       if(this.userForms.get(id)!==entry||current.userRouting?.lease!==lease||!active(current))return;
@@ -461,7 +526,7 @@ export class Questions {
       if(notifyOrigin&&q.userOnly)this.userPort?.notify(q,receipt);
       else if(notifyOrigin&&respondent!==q.from&&room&&this.store.questionMemberships(q.id)?.current)
         this.publish(room,respondent,q.from,body(),'question-result:'+q.id,q.messageId||undefined);
-      else if(notifyOrigin&&respondent!==q.from&&(q.format==='codex'||q.userAudience==='forward')&&pair?.id===q.pairId&&
+      else if(notifyOrigin&&respondent!==q.from&&(q.format==='codex'||q.userAudience==='forward'||q.resultOwed)&&pair?.id===q.pairId&&
         (q.messageId||q.userAudience==='forward'&&q.userOrigin&&this.userPort?.current(q,q.userOrigin)))
         this.store.accept(pair,this.store.peer(respondent),body(),'question-result:'+q.id,q.messageId||undefined);
       if(notifyOrigin&&q.userAudience==='forward'&&q.to!==q.from&&this.valid(q)&&q.userOrigin&&this.userPort?.current(q,q.userOrigin))
@@ -604,16 +669,24 @@ export class Questions {
 
     for(const q of this.store.expiredQuestionRoutes())this.store.faults.sync('question_route:'+q.id,()=>this.store.transaction(()=>{if(this.enabled(q))this.finish(q,'timed_out',undefined,undefined,false);}));
   }
-  async wait(peer:Peer,id:string,handoff=false,stopOnUserRouting=false):Promise<Record<string,unknown>>{
+  async wait(peer:Peer,id:string,handoff=false,stopOnUserRouting=false,suspendOnDisable=true):Promise<Record<string,unknown>>{
     if(this.waitingPaused)throw handoffRetry();
-    const q=this.get(peer,id);if(!active(q)||stopOnUserRouting&&q.userRouting?.state==='routed')return this.view(peer,id);
+    const q=this.get(peer,id);
+    const result=(current:PartnerQuestion)=>{
+      const view={...questionResult(current),questions:current.items,from:current.from,to:current.to,format:current.format};
+      if(!active(current)||this.enabled(current))return view;
+      if(peer.id===current.from&&current.format==='claude'&&!this.room(current)&&!current.resultOwed){
+        current.resultOwed=true;this.store.saveQuestion(current);
+      }
+      return {...view,wait_suspended:'member_disabled',
+        next_step:`A member is disabled. Request ${id} is saved with its original deadline. Continue independent work. Don't repeat the question.`};
+    };
+    if(!active(q)||suspendOnDisable&&!this.enabled(q)||stopOnUserRouting&&q.userRouting?.state==='routed')return result(q);
     await new Promise<void>((resolve,reject)=>{
       const waiter={handoff,finish:(error?:BridgeError)=>{clearTimeout(timer);listeners.delete(waiter);if(!listeners.size)this.waiters.delete(id);if(error)reject(error);else resolve();}};
-
-      const remaining=q.expiresAt-Date.now();
-      const timer=setTimeout(waiter.finish,remaining>0?Math.min(QUESTION_POLL_HOLD_MS,remaining):QUESTION_POLL_HOLD_MS);
+      const timer=setTimeout(waiter.finish,this.enabled(q)?Math.min(QUESTION_POLL_HOLD_MS,q.expiresAt-Date.now()):QUESTION_POLL_HOLD_MS);
       const listeners=this.waiters.get(id)??new Set();listeners.add(waiter);this.waiters.set(id,listeners);
-    });return this.view(peer,id);
+    });return result(this.get(peer,id));
   }
   private changed(id:string):void{this.store.afterCommit('question_changed',()=>{for(const waiter of [...(this.waiters.get(id)??[])])waiter.finish();});}
 }

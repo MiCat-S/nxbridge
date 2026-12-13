@@ -24,7 +24,7 @@ import {currentMemberEndpoint,observedMemberFacts} from './member-facts.js';
 import {RoomReplyDuties} from './reply-duties.js';
 import {receivedRoomMessage} from './presentation.js';
 import {agyTaskContext} from './agy-context.js';
-import {resolveRoomMessageId} from './message-ids.js';
+import {resolveVisibleRoomMessageId} from './message-ids.js';
 import type {RoomContext} from './coordinator.js';
 import type {CodexFunctionOutput} from '../../hosts/host-contract.js';
 import type {RoomInjectionOutput} from '../../hosts/codex/codex-direct.js';
@@ -308,11 +308,14 @@ export class RoomServices {
     if(!value||typeof value!=='object')return value;
     const peer=this.store.resolve(actor);if(!peer)return value;
     const result=value as {messages?:{message_id?:string;id?:string}[]};
-    const roomId=this.store.cooperationFor(peer.id)?.id;
+    const room=this.store.cooperationFor(peer.id);
     const messages=(result.messages??[]).flatMap(row=>{
       const ref=row.message_id??row.id??'';
-      let message=this.store.rooms.message(ref);
-      if(!message&&roomId&&ref){const resolved=resolveRoomMessageId(this.store,roomId,ref);if(resolved.status==='ok')message=resolved.message;}
+      if(room?.kind==='room'){
+        const resolved=resolveVisibleRoomMessageId(this.store,room.id,room.membershipId,ref);
+        return resolved.status==='ok'?[resolved.message]:[];
+      }
+      const message=this.store.rooms.message(ref);
       return message?[message]:[];
     });
     if(!messages.some(message=>message.attachments.length)&&!selectedRefs?.length)return value;

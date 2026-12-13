@@ -74,6 +74,8 @@ export class SessionBindings {
       ...(identity.host==='claude'?{contextStartFloorAt}:{}),
       ...(recovery?{contextFirstStartedAt:recovery.startedAt,contextRecoveryStartedAt:recovery.startedAt,contextEndAt:recovery.endedAt,lifecycleBoundaryAt:recovery.startedAt}:{}) };
     const previous = this.current(peerId);
+
+    if(!this.get(binding.key))binding.firstInWindow=true;
     if (previous && previous.key !== binding.key) this.save({ ...previous, active: false });
     this.save(binding);
     statement(this.db,'INSERT INTO session_lineage(peer_id,host,config_home,session_id,epoch,reason,observed_at) VALUES(?,?,?,?,?,?,?)').run(peerId, identity.host, normalizedHome(identity.configHome), sessionId, binding.epoch, reason, binding.observedAt);
@@ -92,7 +94,7 @@ export class SessionBindings {
     if(binding.host==='claude'&&binding.sessionId===sessionId&&binding.contextFirstStartedAt!==undefined)return true;
     if(binding.activatedAt===undefined||startedAt>=binding.activatedAt)return true;
 
-    return binding.sessionId===sessionId&&!this.priorSession(binding);
+    return binding.sessionId===sessionId&&(binding.firstInWindow===true||!this.priorSession(binding));
   }
   lineage(peerId: string): {sessionId:string;epoch:string;reason:string;observedAt:number}[] {
     return statement(this.db,'SELECT session_id,epoch,reason,observed_at FROM session_lineage WHERE peer_id=? ORDER BY observed_at,rowid').all(peerId).map(r => ({sessionId:r.session_id as string,epoch:r.epoch as string,reason:r.reason as string,observedAt:Number(r.observed_at)}));
