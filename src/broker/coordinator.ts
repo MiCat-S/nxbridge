@@ -6031,6 +6031,9 @@ export class Broker {
       if(inRoom||instructions?.needsCodexSampling(peer)&&current()){
 
 
+        if(inRoom)this.turnEndEvidence.startedFromHook(peer,endpoint,boundary.turnId);
+
+
         if(inRoom&&codexMessageReadTool(input.tool_name,input.tool_namespace))for(const receipt of codexToolOutputReceipts(input.tool_response))
           this.roomServices?.runtime.observed(peer,{...receipt,turnId:boundary.turnId,itemId:boundary.toolUseId},
             {sessionId,epoch:endpoint.epoch,currentTask:true});

@@ -741,8 +741,10 @@ for(const [label,bound,hasSupervisor] of [['相同启动绑定',true,true],['仅
     }
     await adapter.release(peer);
     assert.equal(existsSync(sentinel),hasSupervisor);assert.equal(nativeOwnership(f.home,f.peer.id),undefined);
-    assert.ok(!ownedProcesses(f.home).records.some(record=>record.id===f.processProof.id));
+    assert.ok(!ownedProcesses(f.home).records.some(record=>record.proof.launchId===f.proof.id));
+
     await assertExited(f);
+    assert.ok(!ownedProcesses(f.home).records.some(record=>record.id===f.processProof.id));
   });
 
 test('原生管理器登记不完整时，普通释放保留待核验的原预约',async t=>{

@@ -107,14 +107,20 @@ export async function ownedGroupState(identity:OwnedIdentity,deadline?:number):P
 }
 
 
-export async function stopOwnedGroup(identity:OwnedIdentity,timeout=5000,beforeSignal?:()=>void):Promise<void>{
-  const deadline=Date.now()+timeout,drain=ownedDrainWait(deadline);
-  await stopOwnedProcess(identity,{deadline,beforeSignal});
+export async function waitForOwnedGroupExit(identity:OwnedIdentity,drain=ownedDrainWait(Date.now()+5000)):Promise<boolean>{
 
   let probeDeadline=drain.current();
   while(probeDeadline!==undefined){
-    if(await ownedGroupState(identity,probeDeadline)==='dead')return;
+    if(await ownedGroupState(identity,probeDeadline)==='dead')return true;
     probeDeadline=await drain.next();
   }
+  return false;
+}
+
+
+export async function stopOwnedGroup(identity:OwnedIdentity,timeout=5000,beforeSignal?:()=>void):Promise<void>{
+  const deadline=Date.now()+timeout,drain=ownedDrainWait(deadline);
+  await stopOwnedProcess(identity,{deadline,beforeSignal});
+  if(await waitForOwnedGroupExit(identity,drain))return;
   throw new BridgeError('process_identity_unknown','监督进程已退出，但组内仍可能有未确认的后代；数字组号不能授权停止，保留记录。');
 }

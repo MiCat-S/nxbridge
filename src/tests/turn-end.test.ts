@@ -374,6 +374,19 @@ test('Codex 无动作证明要求连续原生工具流；重连、未知条目�
   assert.equal(tracker.get(peer,{...endpoint,epoch:'other'}),undefined);assert.notEqual(turnNativeScope(peer,endpoint),turnNativeScope(peer,{...endpoint,address:'other'}));
 });
 
+test('先到的 Codex 原生回调保留同轮任务，迟到的开始通知不补造完整工具流',t=>{
+  const f=setup(t),tracker=new TurnEndEvidence(),peer=f.bg(),endpoint=f.store.endpoint(peer.id)!;
+  tracker.startedFromHook(peer,endpoint,'current');
+  tracker.observedMessage(peer,endpoint,'current','task');
+  tracker.observe(peer,endpoint,{method:'turn/started',params:{turnId:'current'}});
+  assert.deepEqual(tracker.currentTaskMessages(peer,endpoint,'current'),['task']);
+  assert.equal(tracker.get(peer,endpoint)?.covered,false);
+  assert.deepEqual(tracker.currentTaskMessages(peer,{...endpoint,epoch:'other'},'current'),[]);
+  tracker.observe(peer,endpoint,{method:'turn/completed',params:{turnId:'current'}});
+  tracker.startedFromHook(peer,endpoint,'current');
+  assert.deepEqual(tracker.currentTaskMessages(peer,endpoint,'current'),[]);
+});
+
 test('Codex 自己的输入和 queue 来源均不补额度，真人新轮次补额后只裁剪安全的旧来源编号',async t=>{
   const f=setup(t);f.store.updatePeer(f.c.id,{owner:'nxbridge'});f.store.updatePeer(f.x.id,{owner:'user'});
   const foreground=f.bg(),endpoint=f.store.endpoint(f.x.id)!;

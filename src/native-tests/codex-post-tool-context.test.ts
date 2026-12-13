@@ -46,6 +46,8 @@ test('原生 Codex 采样房间原文与普通取件后，向当前任务交办�
   await ensureHome(home);
   const brokerCalls:{method:string;params:any;result?:any;error?:unknown}[]=[];
   let laggingRollout:string;
+  const delayedEvents:RpcMessage[]=[];
+  let delayNotifications=false;
   let failedAskRollout:unknown,observeRollout:(()=>unknown)|undefined;
   const server=await listenBroker(home,async(method,params,socket)=>{
     const context={connected:()=>!socket.destroyed};
@@ -190,7 +192,11 @@ process.stdin.once('end',()=>void server.close());
   await rpc.request('config/batchWrite',{edits:[{keyPath:'hooks.state',value:Object.fromEntries(listed.map((hook:any)=>[hook.key,{enabled:true,trusted_hash:hook.currentHash}])),
     mergeStrategy:'replace'}],filePath:configFile,reloadUserConfig:true},{mutation:true});
   const trusted=(await rpc.request('hooks/list',{cwds:[root]})).data.flatMap((entry:any)=>entry.hooks??[]);
-  rpc.on('notification',event=>{events.push(event);codex.emit('native',{address,message:event});});
+  rpc.on('notification',event=>{
+    events.push(event);
+    if(delayNotifications)delayedEvents.push(event);
+    else codex.emit('native',{address,message:event});
+  });
   const {thread}=await rpc.request('thread/start',{cwd:root,approvalPolicy:'never',sandbox:'read-only',config:{bypass_hook_trust:true}});
   observeRollout=()=>{
     try{
@@ -260,7 +266,11 @@ process.stdin.once('end',()=>void server.close());
   }
   laggingRollout=path.join(root,path.basename(thread.path));
   copyFileSync(thread.path,laggingRollout);
+
+  delayNotifications=true;
   const receiveTurn=await runTurn('读取本轮新的房间任务');
+  delayNotifications=false;
+  for(const event of delayedEvents)codex.emit('native',{address,message:event});
   const snapshot=await readCodexTurnEvidence(laggingRollout,thread.id);
   assert.equal(snapshot.status,'supported');
   assert.notEqual(snapshot.openTurnId,receiveTurn);

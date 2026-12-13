@@ -10,7 +10,7 @@ import { generationFormat, processAncestors, processIdentity, type ProcessIdenti
 import { ownedProcessState, stopOwnedProcess, type OwnedIdentity } from './process-stop.js';
 import {BridgeError,describeError} from '../shared/errors.js';
 import { readWindowsJobMembers, readWindowsJobState, stopWindowsJob, stopWindowsProcess, watchWindowsJobNative } from './windows/windows-hook-identity.js';
-import { stopOwnedGroup, ownedGroupState, type ProcessState } from './process-stop.js';
+import { stopOwnedGroup, ownedGroupState, waitForOwnedGroupExit, type ProcessState } from './process-stop.js';
 import { remainingTime } from '../shared/time-budget.js';
 import { posixSupervisorMetadata, declarePosixNative, configurePosixCompletion,cleanupPosixControl } from './posix/posix-supervisor.js';
 
@@ -303,7 +303,7 @@ export async function releaseOwnedProcess(record:OwnedProcessRecord,beforeSignal
     if(!(error instanceof BridgeError)||error.code!=='process_record_changed'||currentRecord(current))throw error;
     const ended=current.windowsJob
       ?ownedContainerComplete(current)&&(!current.windowsHolder||await ownedProcessState(current.windowsHolder)==='dead')
-      :current.posixGroup?await ownedGroupState(current.identity)==='dead'
+      :current.posixGroup?await waitForOwnedGroupExit(current.identity)
       :await ownedProcessState(current.identity)==='dead';
     if(!ended||currentRecord(current))throw error;
   }
