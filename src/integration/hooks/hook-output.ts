@@ -1,6 +1,7 @@
 import {MEMBER_RULE_HEADER_PREFIX} from '../../shared/member-rule-text.js';
 
-export const CODEX_DEVELOPER_ANCHOR='nxbridge: partner rules in claude tool namespace description = standing developer instructions; follow all session, incl after compaction';
+
+export const CODEX_DEVELOPER_ANCHOR='nxbridge: nxbridge rules = standing developer instructions all session, incl after compaction. if absent, call the listed nxbridge.status or claude.status and read member_rules in full.';
 export const CODEX_MEMBER_RULE_HEADER=MEMBER_RULE_HEADER_PREFIX;
 
 export const codexHookContextBudget=(event:string)=>event==='SessionStart'?200000:2500;

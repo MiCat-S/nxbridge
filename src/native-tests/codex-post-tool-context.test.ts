@@ -170,7 +170,7 @@ process.stdin.once('end',()=>void server.close());
     approval_policy:'never',sandbox_mode:'read-only',web_search:'disabled',check_for_update_on_startup:false,
     projects:{[root]:{trust_level:'trusted'}},features:{hooks:true,apps:false,remote_plugin:false,
       code_mode:{enabled:false,direct_only_tool_namespaces:['nxbridge']}},
-    mcp_servers:{nxbridge:{command:process.execPath,args:[fixture],env:{HOME:root,USERPROFILE:root,CODEX_HOME:codexHome}}},
+    mcp_servers:{nxbridge:{command:process.execPath,args:[fixture],env:{NXBRIDGE_MCP_NAMESPACE:'nxbridge',HOME:root,USERPROFILE:root,CODEX_HOME:codexHome}}},
     model_providers:{post_tool_local:{name:'隔离验收',base_url:'http://127.0.0.1:'+(model.address() as AddressInfo).port+'/v1',
       wire_api:'responses',requires_openai_auth:false,request_max_retries:0,stream_max_retries:0}},
   }),'utf8');
@@ -282,7 +282,7 @@ process.stdin.once('end',()=>void server.close());
   const developerText=requests[1]?.filter(item=>item.type==='message'&&item.role==='developer')
     .flatMap(item=>item.content??[]).filter(part=>part.type==='input_text').map(part=>String(part.text))??[];
   const frame=developerText.find(value=>[...codexRoomHookIdentities(value)].length);
-  const pointer=developerText.find(value=>value.includes('2 more room messages not shown')&&value.includes('call receive_messages.'));
+  const pointer=developerText.find(value=>value.includes('2 more room messages not shown')&&value.includes('call nxbridge.receive_messages.'));
   const [identity]=frame?[...codexRoomHookIdentities(frame)]:[];
   if(samplingMetadata){
     assert.ok(frame,diagnostic);
@@ -322,6 +322,7 @@ process.stdin.once('end',()=>void server.close());
   }
   const postStatus=brokerCalls.findIndex(call=>call.method==='hook.client.mcp'&&call.params.input?.tool_use_id==='probe-call');
   assert.ok(postStatus>=0,diagnostic);
+  assert.equal(brokerCalls[postStatus]!.params.mcp_namespace,'nxbridge');
   assert.equal(brokerCalls[postStatus+1],questionsOnWire[0],'采样后的第一次原生回调就是成员提问');
   const frameQuestion=samplingMetadata?routedQuestion(2,'ask-after-frame'):undefined;
   if(frameQuestion){

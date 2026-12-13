@@ -6183,13 +6183,13 @@ export class Broker {
         if(!release.current()||!current()||!currentTurn())return{continue:false};
 
         if(!roomWake&&completionNotice&&!this.turnEnds.consumeQueued(peer,completionNotice,nativeTurnId))return{continue:false};
-        if(!allowed())return{continue:false};
+        const discard=()=>{this.store.event('wake.discarded',{peerId:peer.id,sessionId:id});return{continue:false};};
+        if(!allowed())return discard();
         if(roomWake){
           const inbox=this.roomServices?.runtime.acceptsWake(peer);
           if(!roomWork(inbox))return{continue:false};
           if(inbox)wakeContexts.push(roomWakeNotice(endpoint));
         }else if(!completionNotice&&!this.store.pendingCount(peer.id)){
-          const discard=()=>{this.store.event('wake.discarded',{peerId:peer.id,sessionId:id});return{continue:false};};
           const pair=this.store.pairFor(peer.id);
           if(!pair)return discard();
           const scope=this.runtimeHealth.noticeScope(pair,peer),offered=await this.runtimeHealth.prepareNotices(actor,undefined,false);

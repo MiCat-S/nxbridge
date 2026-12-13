@@ -12,11 +12,12 @@ import { parse } from 'smol-toml';
 import { temporaryDirectory } from '../tests/support/temporary.js';
 import { startNativeTestHost, releaseNativeTestLaunches } from '../tests/support/native-launch.js';
 import { setupPublish as setup, uninstallPublish as uninstall } from './publish-fixture.js';
+import {CODEX_DEVELOPER_ANCHOR} from '../integration/hooks/hook-output.js';
 import {CODEX_MCP_INSTRUCTIONS} from '../integration/instructions.js';
 import {composeMemberRules,MEMBER_RULES_REVISION} from '../integration/member-rules.js';
 import {MEMBER_RULE_HEADER_PREFIX,memberRulesHeader} from '../shared/member-rule-text.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import {WAKE_NOTICE} from '../types.js';
+import {wakeNotice} from '../types.js';
 import {delay} from '../shared/time.js';
 import {privateDirectory,isElevated} from '../process/permissions.js';
 import {selectHostLaunch} from '../hosts/host-launch.js';
@@ -128,7 +129,7 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
       const raw=await readModelBody(req);
       if(!req.url?.includes('/responses')){res.writeHead(200,{'Content-Type':'application/json'});res.end('{"data":[]}');return;}
       const body=JSON.parse(raw.toString());modelRequests.push(body);const n=modelRequests.length;
-      const lastWake=body.input?.findLastIndex((item:any)=>item.type==='message'&&item.role==='user'&&JSON.stringify(item).includes(WAKE_NOTICE))??-1,lastPickup=body.input?.findLastIndex((item:any)=>item.type==='function_call_output'&&String(item.call_id).startsWith('native-pickup-'))??-1;
+      const lastWake=body.input?.findLastIndex((item:any)=>item.type==='message'&&item.role==='user'&&JSON.stringify(item).includes(wakeNotice({mcpNamespace:'nxbridge'})))??-1,lastPickup=body.input?.findLastIndex((item:any)=>item.type==='function_call_output'&&String(item.call_id).startsWith('native-pickup-'))??-1;
       const pickup=pickupNext||lastWake>lastPickup;pickupNext=false;
       const item=askNext?{type:'function_call',id:'fc_ask',call_id:'native-ask',name:'ask',namespace:'nxbridge',arguments:JSON.stringify({questions:[{id:'format',header:'格式',question:'输出格式？',options:[{label:'摘要',description:'结论'},{label:'全文',description:'详细'}]}]})}:pickup?{type:'function_call',id:'fc_pickup_'+n,call_id:'native-pickup-'+n,name:'receive_messages',namespace:'nxbridge',arguments:'{}'}:!sentOutgoing?{type:'function_call',id:'fc_nxbridge',call_id:'native-call',name:'send_message',namespace:'nxbridge',arguments:JSON.stringify({message:outgoing})}:{type:'message',id:'msg_'+n,role:'assistant',status:'completed',content:[{type:'output_text',text:'协议检查完成'}]};
       if(item.type==='function_call'&&item.name==='send_message')sentOutgoing=true;
@@ -285,7 +286,7 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
           hookRuns:hookResults.filter(row=>row.threadId===threadId).map(row=>({event:row.run?.eventName,status:row.run?.status,entries:row.run?.entries?.map((entry:any)=>entry.kind)})),
           events:Array.isArray(events)?events.slice(-20).map((row:any)=>row.type):undefined,
           input:items.map(item=>({type:item.type,role:item.role,rules:countRules(JSON.stringify(item))})),
-          anchor:serialized.includes('nxbridge: partner rules in claude tool namespace description'),logs}));
+          anchor:serialized.includes(CODEX_DEVELOPER_ANCHOR),logs}));
       }
       assert.equal(currentCount,1,text);
       assert.ok(currentFull,text+'的模型请求缺少当前规则全文');

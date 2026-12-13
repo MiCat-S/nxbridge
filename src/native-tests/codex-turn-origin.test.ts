@@ -24,7 +24,7 @@ import {resolveCli} from '../process/host-command.js';
 import {processIdentity} from '../process/process.js';
 import {privateDirectory} from '../process/permissions.js';
 import {spawnContainedCommand} from '../process/contained-command.js';
-import {HEALTH_WAKE_NOTICE,WAKE_NOTICE,type Endpoint,type Peer} from '../types.js';
+import {HEALTH_WAKE_NOTICE,wakeNotice,type Endpoint,type Peer} from '../types.js';
 import {NativeTerminal} from './terminal-fixture.js';
 import {codexComposerReady,startTerminal,type Terminal} from './portable-terminal-fixture.js';
 import {readModelBody} from './model-http-fixture.js';
@@ -209,7 +209,8 @@ test('真实 Codex MCP 用户问题按本轮来源和宿主表单能力处理',{
   phase='member';
   await brokerCall('send',{actor:{host:'claude',sessionId:peer.sessionId,callId:'member-task'},message:'由成员交办的提问'},{home});
   const beforeMember=await status(),endpoint=beforeMember.endpoints.find((value:Endpoint)=>value.peerId===user.id&&value.active);
-  await queueCodexWake(home,f.config,user,endpoint,{clientUserMessageId:randomUUID(),message:WAKE_NOTICE,beforeSubmit:()=>{}});
+  assert.equal(endpoint?.mcpNamespace,'nxbridge');
+  await queueCodexWake(home,f.config,user,endpoint,{clientUserMessageId:randomUUID(),message:wakeNotice(endpoint),beforeSubmit:()=>{}});
   let member:any;
   await f.wait(async()=>{member=(await status()).questions.find((q:any)=>q.from===user.id&&q.id!==typed.id);return !!member;},'成员轮次未保存问题回执');
   assert.equal(member.status,'needs_user');assert.equal(member.userRouting.reason,'user_turn_unverified');assert.equal(member.formLease,undefined);

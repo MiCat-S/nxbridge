@@ -10,7 +10,7 @@ import { temporaryDirectory } from '../tests/support/temporary.js';
 import { setupPublish } from './publish-fixture.js';
 import { brokerCall } from '../ipc/ipc.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import {WAKE_NOTICE} from '../types.js';
+import {WAKE_NOTICE,wakeNotice} from '../types.js';
 import { readCodexHistory } from '../hosts/codex/codex-history.js';
 import {selectHostLaunch} from '../hosts/host-launch.js';
 import {delay} from '../shared/time.js';
@@ -98,6 +98,8 @@ test('官方专用 Codex HTTP：空闲成对注入、忙碌真实取件、中断
   const afterMessage=(await status()).messages.find((message:any)=>message.id===afterFailure.message_id);assert.equal(afterMessage.attempts,1);assert.ok(requests.some(body=>JSON.stringify(body.input).includes('HTTP_PRIVATE_BODY_NEW_AFTER_429')),'失败后的新来信必须自动进入真实模型上下文');
   assert.ok(evidence.receipts.some(receipt=>receipt.messageId===during.message_id&&!receipt.callId.startsWith('nxbridge-')),'忙碌时通过原生真实 MCP 调用取件');
   assert.equal([...completed.values()].filter(turn=>turn.status==='failed').length,1,JSON.stringify([...completed.values()].filter(turn=>turn.status==='failed')));
-  assert.ok(!requests.some(body=>(body.input??[]).some((item:any)=>item.type==='message'&&item.role==='user'&&JSON.stringify(item).includes(WAKE_NOTICE))));
+  for(const notice of [WAKE_NOTICE,wakeNotice({mcpNamespace:'nxbridge'})]){
+    assert.ok(!requests.some(body=>(body.input??[]).some((item:any)=>item.type==='message'&&item.role==='user'&&JSON.stringify(item).includes(notice))));
+  }
   assert.deepEqual(protocolErrors,[],'HTTP 协议断言不得被请求回调吞掉');
 });
