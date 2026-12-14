@@ -4,7 +4,8 @@ import {connectAppServer,type CodexThread,type CodexContextReceipt,type CodexInj
 import { readCodexHistory,type HistoryEvidence } from './codex-history.js';
 import {codexThreadIdle} from './codex-thread-state.js';
 import { readCodexThread } from './codex-evidence.js';
-import { codexPickupInjection, codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
+import { injectCodexPickup, codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
+import type {CodexFunctionOutput,CodexInjectionGuard} from '../host-contract.js';
 import { closeHostedWindow } from '../../broker/recovery/session-hosting.js';
 import { codexIsManagedDaemon, generationFormat, liveProcess, probeProcesses, processIdentity } from '../../process/process.js';
 import { normalizedHome } from '../../integration/hooks/session-bindings.js';
@@ -167,10 +168,10 @@ export class CodexDaemons {
     if(target.thread.status?.type!=='idle'||this.wakeScope(peer,endpoint)!==scope){this.clearWakeCheck(peer.id,scope);throw new DeliveryError('daemon_wake_unavailable','原生线程不再空闲或唤醒授权已改变，继续等待原生取件。');}
     return target.connection.rpc;
   }
-  async inject(peer:Peer,endpoint:Endpoint,callId:string,output:import('../host-contract.js').CodexFunctionOutput,authorize?:()=>void):Promise<void>{
+  async inject(peer:Peer,endpoint:Endpoint,callId:string,output:CodexFunctionOutput,authorize?:CodexInjectionGuard):Promise<void>{
     await submitCodexMutation('thread/inject_items',async options=>{
       const rpc=await this.mutationTarget(peer,endpoint);
-      await rpc.request('thread/inject_items',codexPickupInjection(peer,endpoint,callId,output),authorize?{...options,beforeSend:authorize}:options);
+      await injectCodexPickup(rpc,peer,endpoint,callId,output,options,authorize);
     });
   }
   async continueInjected(peer:Peer,endpoint:Endpoint,cause:'partner'|'notice'|'queue'|'children'='partner',authorize?:()=>void):Promise<string>{
@@ -191,8 +192,7 @@ export class CodexDaemons {
     if(this.wakeScope(peer,endpoint)!==scope)throw new DeliveryError('daemon_wake_unavailable','共享 daemon 唤醒授权或当前上下文已改变。');
     const result=await submitCodexMutation('turn/start',options=>rpc.request('turn/start',{threadId:peer.sessionId,input:[{type:'text',text:typeof message==='function'?message():message}],...origin},options));
     this.clearWakeCheck(peer.id,scope);
-    if(typeof result?.turn?.id!=='string'||!result.turn.id)throw new DeliveryError('wake_result_unknown','原生唤醒没有返回可核验的轮次。',true);
-    return result.turn.id;
+    return codexStartedTurn(result,true);
   }
   private threadKey(domain:Pick<DaemonDomain,'configHome'|'pid'|'procStart'>,id:string):string{return JSON.stringify([normalizedHome(domain.configHome),domain.pid,domain.procStart,id]);}
   private async endDead(configHome:string,current?:DaemonDomain):Promise<void>{

@@ -9,6 +9,33 @@ import {restartPauseStatus} from '../hosts/codex/codex-hook-text.js';
 import { providerCause } from '../shared/provider-cause.js';
 import { MOD_REVISION } from '../mod-revision.js';
 
+test('Mod 稳定心跳只在投影成功后推进，空闲时免写锁，落盘期限和通知结算仍加锁',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const {store,broker,c,x}=fixture(t),endpoint=store.endpoint(c.id)!;
+  const binding=store.bindings.activate({host:'claude',configHome:broker.home,pid:endpoint.pid!,procStart:endpoint.procStart!},c.id,'c','test');
+  store.saveEndpoint({...endpoint,bindingEpoch:binding.epoch,modRevision:MOD_REVISION});
+  store.pair(c.id,x.id);
+  const actor={host:'claude',sessionId:'c',binding:{key:binding.key,epoch:binding.epoch},callId:'pulse'};
+  const receipt={sessionId:'c',native:{pid:endpoint.pid,procStart:endpoint.procStart},revision:MOD_REVISION};
+  const read=(operation='status')=>(broker as any).modRead(actor,operation,receipt,endpoint.epoch);
+  const db=(store as unknown as {db:DatabaseSync}).db,changes=()=>db.prepare('SELECT total_changes() AS n').get()!.n;
+  const stamp=()=>store.setting<{modSeenAt:number}>('integration:'+c.id)!.modSeenAt;
+  await read();
+  const first=stamp(),prior=changes(),exec=t.mock.method(db,'exec');
+  const locks=()=>exec.mock.calls.filter(call=>/^BEGIN IMMEDIATE/i.test(call.arguments[0])).length;
+  t.mock.timers.tick(5000);await read();
+  const seen=Date.now();
+  assert.equal(broker.pairAnomalies.evidence(c,false).modSeenAt,seen);
+  assert.equal(stamp(),first);assert.equal(locks(),0);assert.equal(changes(),prior);
+  t.mock.timers.tick(5000);
+  const failed=t.mock.method(broker.pairAnomalies,'modStale',()=>{throw Error('投影中断');});
+  await assert.rejects(read(),/投影中断/);failed.mock.restore();
+  assert.equal(broker.pairAnomalies.evidence(c,false).modSeenAt,seen);
+  t.mock.timers.tick(20000);await read();
+  assert.equal(stamp(),Date.now());assert.equal(locks(),1);
+  await read('monitor');assert.equal(locks(),2);
+});
+
 test('用户提交旧式配对草稿后，后续配对检查失败仍返回原消息回执',async t=>{
   const {store,broker,c}=fixture(t);
   const actor={host:'claude' as const,sessionId:'c',callId:'selection-draft'};

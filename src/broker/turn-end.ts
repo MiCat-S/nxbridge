@@ -4,6 +4,7 @@ import type {Store} from '../storage/store.js';
 import {catchUpCodexTurnEvidence,readCodexTurnEvidence} from '../hosts/codex/codex-turn-evidence.js';
 import type {CodexTurnCause,CodexTurnOrigin} from '../hosts/codex/codex-turn-origin.js';
 import {CompletionWakeBudget,type CompletionWakeStatus} from './health/completion-wake-budget.js';
+import {RoomCompletionBudget} from './rooms/completion-budget.js';
 import type {DeliveryHealth} from './health/delivery.js';
 import {noticeScope,type RuntimeNotice} from './health/contracts.js';
 import {noticeForegroundKey} from './health/notice-policy.js';
@@ -44,12 +45,14 @@ const requestIdPattern=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 
 export class TurnEndCoordinator {
   readonly budget:CompletionWakeBudget;
+  readonly roomBudget:RoomCompletionBudget;
   private scans=new Map<string,{work:Promise<boolean>;background:boolean}>();
   private startupChecks=new Map<string,{since:number;nextCheck:number;work?:Promise<void>}>();
   private startupWork=new Set<Promise<void>>();
   private startupCurrent=()=>false;
   constructor(private store:Store,private notices:DeliveryHealth,private options:Options,limit:()=>number){
     this.budget=new CompletionWakeBudget(store,limit);
+    this.roomBudget=new RoomCompletionBudget(store,limit,(peer,turnId)=>options.stats(peer,turnId,true));
     this.notices.bindForegroundEdge(id=>this.foregroundEdge(this.store.peer(id)));
     if(!store.setting('turnEndUpgrade:1'))store.transaction(()=>{
       for(const pair of store.pairs())for(const id of pairMemberIds(pair))notices.cancelSource(pair.id,id,'codex_final');
@@ -193,6 +196,9 @@ export class TurnEndCoordinator {
     return false;
   }
   human(peer:Peer,id:string,at=Date.now()):void {
+    if(this.store.cooperationFor(peer.id)?.kind==='room'){
+      this.roomBudget.recordHuman(peer,id,at);return;
+    }
     const members=this.members(peer);if(members?.foreground.id!==peer.id)return;
     const live=[members.foreground,members.background].flatMap(member=>{
       const value=this.store.setting<Intervention>(segmentKey(member.id)),endpoint=this.store.endpoint(member.id);
@@ -200,7 +206,10 @@ export class TurnEndCoordinator {
     });
     this.budget.human(peer.id,{id:peer.sessionId+':'+id,at},live);
   }
-  sent(peer:Peer):void {
+  sent(peer:Peer,turnId?:string):void {
+    if(this.store.cooperationFor(peer.id)?.kind==='room'){
+      this.roomBudget.sent(peer,turnId);return;
+    }
     const endpoint=this.store.endpoint(peer.id),segment=this.store.setting<Intervention>(segmentKey(peer.id));
     if(endpoint&&segment?.sessionId===peer.sessionId&&segment.scope===turnNativeScope(peer,endpoint)&&!segment.sent){segment.sent=true;this.store.setSetting(segmentKey(peer.id),segment);}
   }
@@ -235,6 +244,7 @@ export class TurnEndCoordinator {
   complete(peer:Peer,input:{turnId:string;completedAt:number;stats?:TurnEndStats;lastWorkAt?:number;interventions?:{id:string;inert:boolean}[]}):boolean {
     return this.store.transaction(()=>{
       this.foregroundState(peer,input.turnId,false,input.completedAt);
+      this.roomBudget.settle(peer,input.turnId,input.stats,input.interventions);
       this.settle(peer,input.turnId,input.stats,input.interventions);
       const role=this.role(peer);if(!role||role.background.id!==peer.id)return false;
       const old=this.fact(peer),scope=turnNativeScope(peer,role.source);
@@ -424,9 +434,12 @@ export class TurnEndCoordinator {
     const origins=this.store.setting<Origins>(originsKey(peer.id)),own=origins?.sessionId===peer.sessionId?origins:undefined;
     const prefix=own?.namespace?ownInputPrefix(own.namespace):undefined,legacyIds=new Set(own?.ids);
     const ownInput=(id:string|null)=>id!==null&&(legacyIds.has(id)||prefix&&id.startsWith(prefix)&&requestIdPattern.test(id.slice(prefix.length)));
-    for(const turn of evidence.turns)if(turn.trigger==='user'&&turn.userInputs.length&&
-      !turn.userInputs.some(ownInput))this.human(peer,turn.turnId,turn.startedAt);
-    const humanAt=this.budget.humanInputAt(peer.id);
+    const room=this.store.cooperationFor(current.id);
+    const watermark=()=>room?.kind==='room'?this.roomBudget.humanInputAt(room.id):this.budget.humanInputAt(peer.id);
+    const previous=watermark();
+    for(const turn of evidence.turns)if((previous===undefined||turn.startedAt>previous)&&turn.trigger==='user'&&turn.userInputs.length&&
+      !turn.userInputs.some(ownInput))this.human(current,turn.turnId,turn.startedAt);
+    const humanAt=watermark();
     if(own?.ids.length&&humanAt!==undefined){
 
 

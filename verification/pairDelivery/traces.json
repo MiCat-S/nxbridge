@@ -1,0 +1,1840 @@
+{
+  "specHash": "ce44c17026bb5a6af4ec3da9bfbd939a207fbab8e496c966c8295873e4d7e13e",
+  "runs": {
+    "ambiguous": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "ambiguous",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "inTurn",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "absent",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ],
+    "archive": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "wrongAttempt",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "runtimeQueued",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "runtimeQueued",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "responded",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "ambiguous",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "responded",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ],
+    "archivedQueue": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "runtimeQueued",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "disableSender",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "runtimeQueued",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": true,
+          "waiting": false
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "runtimeQueued",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": true,
+          "waiting": false
+        }
+      },
+      {
+        "event": "retireQueue",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "runtimeQueued",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": true,
+          "waiting": false
+        }
+      },
+      {
+        "event": "enableSender",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "runtimeQueued",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "retireQueue",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "retain",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ],
+    "archivedRead": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "absent",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ],
+    "disabled": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "wrongEpoch",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ],
+    "dropped": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "inTurn",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": true
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": true
+        }
+      },
+      {
+        "event": "incomplete",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": true
+        }
+      },
+      {
+        "event": "wrongTurn",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": true
+        }
+      },
+      {
+        "event": "absent",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ],
+    "frozenArchive": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": true,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": true,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": true,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attempt": 1,
+          "due": true,
+          "past": true,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 1,
+          "due": true,
+          "past": true,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "due": true,
+          "past": true,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "retain",
+        "state": {
+          "attempt": 1,
+          "due": true,
+          "past": true,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "disableSender",
+        "state": {
+          "attempt": 1,
+          "due": true,
+          "past": true,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "archived",
+          "senderOff": true,
+          "waiting": false
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "attempt": 1,
+          "due": true,
+          "past": true,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": true,
+          "waiting": false
+        }
+      },
+      {
+        "event": "lateUnsent",
+        "state": {
+          "attempt": 1,
+          "due": true,
+          "past": true,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": true,
+          "waiting": false
+        }
+      },
+      {
+        "event": "enableSender",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": true,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "retain",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": true,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": true,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": true,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ],
+    "frozenRestore": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "retain",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": true,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ],
+    "frozenRetirement": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "ambiguous",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "disableSender",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": true,
+          "waiting": false
+        }
+      },
+      {
+        "event": "retirementProof",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": true,
+          "waiting": false
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": true,
+          "scope": "active",
+          "senderOff": true,
+          "waiting": false
+        }
+      },
+      {
+        "event": "enableSender",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": true,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "retirementProof",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": true,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "retirementProof",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": true,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ],
+    "promoted": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "ambiguous",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "promoted",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "promoted",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "otherRecipient",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "promoted",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "promoted",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "held",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "held",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "refused",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "refused",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "ambiguous",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "refused",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 2,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ],
+    "retireQueue": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "runtimeQueued",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "retireQueue",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ],
+    "retiredClose": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": true,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": true,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "runtimeQueued",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "runtimeQueued",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "retain",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "runtimeQueued",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "runtimeQueued",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "retireQueue",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "retirementProof",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": true,
+          "phase": "unknown",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ],
+    "senderRead": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "due": false,
+          "past": false,
+          "phase": "accepted",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "disableSender",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": true,
+          "waiting": false
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "sending",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": true,
+          "waiting": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": true,
+          "waiting": false
+        }
+      },
+      {
+        "event": "enableSender",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "archived",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "due": false,
+          "past": false,
+          "phase": "contextObserved",
+          "recipientOff": false,
+          "scope": "active",
+          "senderOff": false,
+          "waiting": false
+        }
+      }
+    ]
+  }
+}

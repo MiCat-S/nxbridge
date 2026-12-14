@@ -90,7 +90,11 @@ export async function deliverClaudeInbox(peer:Peer,endpoint:Endpoint,message:Del
       void (async()=>{
 
           if(settled)return;
-        if(message.beforeSubmit&&!await message.beforeSubmit(deadline)){cancelled=true;finish();return;}
+
+        if(message.beforeSubmit){
+          const allowed=message.beforeSubmit(deadline);
+          if(!(typeof allowed==='boolean'?allowed:await allowed)){cancelled=true;finish();return;}
+        }
         if(settled)return;
         if(performance.now()>=deadline){finish(new DeliveryError('inbox_timeout','Claude inbox 提交前等待超时。'));return;}
 

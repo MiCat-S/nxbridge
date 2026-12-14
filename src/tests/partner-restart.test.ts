@@ -176,7 +176,7 @@ for(const partner of [false,true])for(const change of ['retry','late-unknown','r
   const stranded=f.store.accept(pair,f.c,'原未知来信',change);f.store.claim(stranded.id);f.store.transition(stranded.id,'unknown');let stopped=0;
   (f.codex as any).restart=async(_peer:Peer,_endpoint:Endpoint,guard:()=>void,options:any)=>{
     await options.verifyDelivery({id:'x',path:history,turns:[]});guard();
-    if(change==='retry'){f.store.transition(stranded.id,'accepted');f.store.claim(stranded.id);f.store.transition(stranded.id,'unknown');}
+    if(change==='retry'){await f.broker.dispatch('retry',{message_id:stranded.id});f.store.claim(stranded.id);f.store.transition(stranded.id,'unknown');}
     if(change==='late-unknown'){const late=f.store.accept(pair,f.c,'核验后才出现的未知来信','late');f.store.claim(late.id);f.store.transition(late.id,'unknown');}
     if(change==='runtimeQueued')f.store.transition(stranded.id,'runtimeQueued');
     if(change==='reservation')f.store.setSetting('codexWake:'+f.x.id,{scope:'new',anchor:stranded.id,attempts:1,at:Date.now()});

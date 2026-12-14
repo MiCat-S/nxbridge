@@ -31,7 +31,8 @@ function setup(t:TestContext){
   const create=()=>{
     const runtime=new RoomRuntime(store,claude,ports);
     const rules=new RoomInstructions(store,composer,()=> 'gemini');
-    const foreground=new AgyForegroundDelivery(store,rules,runtime,{...ports,wakeWork:work=>roomWakeWork(store,work)});
+    const foreground=new AgyForegroundDelivery(store,rules,runtime,{...ports,wakeWork:work=>roomWakeWork(store,work),
+      syncTip:current=>broker.communicationTips.syncTip(current,30)});
     const hook=(event:AgyForegroundContext['input']['event'],fields:Partial<AgyForegroundContext['input']>={},connected?:()=>boolean)=>
       foreground.hookEvent({peer,endpoint,actor,transcriptRoot,input:{event,conversation_id:sessionId,hook_pid:process.pid,
         started_at:Date.now(),cwd,transcript_path:transcriptPath,...fields}},connected);
@@ -50,8 +51,19 @@ function setup(t:TestContext){
     return()=>store.rooms.deliveryFor(message.id,peer.id)!;
   };
   const rejected=()=>store.events().filter(event=>event.type==='agy.receipt.rejected').map(event=>event.data);
-  return{peer,actor,append,join,send,create,store,rejected,ports,transcriptPath,transcriptRoot,sessionId,...create()};
+  return{peer,actor,append,join,send,create,store,broker,c,rejected,ports,transcriptPath,transcriptRoot,sessionId,...create()};
 }
+
+test('Gemini 主窗口的协作提醒只附在工作中的新步骤，不单独要求续跑',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=setup(t);f.join();await f.pre(0);
+  f.store.updatePeer(f.peer.id,{effort:'low'});
+  f.store.updatePeer(f.c.id,{state:'ready'});f.broker.communicationTips.cooperation.observe(f.peer);
+  for(let i=0;i<15;i++){t.mock.timers.tick(60000);f.broker.communicationTips.cooperation.observe(f.peer);}
+  assert.match((await f.pre(1)).inject_text!,/no contact 15m/);
+  assert.deepEqual(await f.pre(1),{});
+  assert.deepEqual(await f.stop(),{});
+});
 
 test('AGY 组房前和恢复首步都能注入规则，工具回显、截断正文或旧确认号均不能证明采用',async t=>{
   const f=setup(t);

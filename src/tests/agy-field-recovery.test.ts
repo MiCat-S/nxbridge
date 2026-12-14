@@ -19,6 +19,19 @@ import {registration} from './support/registration.js';
 import {FakeAdapter} from './support/fake-adapter.js';
 import {fixture,restartFixture,until} from './support/agy-field.js';
 
+test('Gemini 打开期间登记了另一个端点，迟到的回执不能停用它或领取来信',async t=>{
+  const f=fixture(t,'controlled'),message=f.send();
+  f.runtime.poll();
+  await until(()=>f.messages().some(row=>row.method==='session/new'));
+  f.store.saveEndpoint({peerId:f.target.id,mode:'agy-acp',address:'agy:successor',runtimeId:'successor',
+    epoch:'successor',pid:process.pid,procStart:'后继进程',active:true,seenAt:Date.now()});
+  await f.wires[0]!.notify('_answer',{});
+  await until(()=>f.runtime.handoffReady());
+  assert.equal(f.store.endpoint(f.target.id)?.epoch,'successor');
+  assert.equal(f.store.rooms.deliveryFor(message.id,f.target.id)?.state,'accepted');
+  assert.equal(f.messages().some(row=>row.method==='session/prompt'),false);
+});
+
 test('房间真实故障提醒可唤醒空闲 AGY，原生表单和权限请求无法借此获得用户来源',async t=>{
   const f=fixture(t),first=await f.start();
   assert.equal(f.store.rooms.deliveryFor(first.id,f.target.id)?.state,'contextObserved');

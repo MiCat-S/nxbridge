@@ -59,7 +59,8 @@ import type {CooperationMembership} from '../../shared/room-model.js';
 import { assertSessionProfileAvailable, materializeCodexResumeSettings, resumeSession, readSessionProfile, settleSessionProfile, waitForSessionProfile, sessionFile, planCodexResume, planTakenOverCodexResume, verifyCodexResumeAck, verifyResumedSession, verifyRestartProfileCurrent, readAppliedSessionSettings, persistedServiceTier, withPersistedCodexPermission, type SessionProfile, type SessionPolicy } from './codex-session-profile.js';
 import {verifyCodexResumeIdentity,verifyCodexResumePrerequisites} from './codex-resume-prerequisites.js';
 import { CodexOwnedRoutes, exitedOwnedCodexRoute, ownedCodexLease, type OwnedCodexRoute } from './codex-owned-routes.js';
-import { CodexNativeRpc, codexPickupInjection, codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
+import { CodexNativeRpc, injectCodexPickup, codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
+import type {CodexFunctionOutput,CodexInjectionGuard} from '../host-contract.js';
 import { codexParent, codexRuntimeEndpoint, codexSubagent, codexUserWindow } from './codex-lineage.js';
 import { codexThreadState } from './codex-thread-state.js';
 import { queueCodexWake } from './queue-wake.js';
@@ -121,7 +122,7 @@ function imageConfig(config:any, providerId:string) {
       extended:!!(provider.http_headers||provider.env_http_headers||provider.query_params)}}:{}};
 }
 
-export interface CodexContextReceipt extends CodexToolReceipt {turnId:string;itemId:string}
+export interface CodexContextReceipt extends CodexToolReceipt {turnId:string;itemId:string;callId?:string}
 export interface CodexInjectionReadOptions {cursor?:HistoryCursor;tail?:boolean;since?:number;turnIds?:readonly string[];newDelivery?:boolean}
 
 export function codexContextReceipts(item:any,turnId:unknown):CodexContextReceipt[]{
@@ -134,7 +135,9 @@ export function codexContextReceipts(item:any,turnId:unknown):CodexContextReceip
     if(!Array.isArray(content))return[];
     receipts=codexToolOutputReceipts(content);
   }else return[];
-  return [...new Map(receipts.map(receipt=>[codexReceiptKey(receipt),receipt])).values()].map(receipt=>({...receipt,turnId,itemId:item.id}));
+  const callId=item.callId??item.call_id;
+  return [...new Map(receipts.map(receipt=>[codexReceiptKey(receipt),receipt])).values()].map(receipt=>({...receipt,turnId,itemId:item.id,
+    ...(typeof callId==='string'&&callId.startsWith('nxbridge-')?{callId}:{})}));
 }
 
 
@@ -1335,21 +1338,26 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       throw error;
     }finally{this.coldControls.delete(beforeResume);this.verifyingControls.delete(rpc);}
   }
-  async wake(peer:Peer,endpoint:Endpoint,signal?:AbortSignal,beforeSubmit?:()=>Promise<boolean>,message:string|(()=>string)=wakeNotice(endpoint),started?:(turnId:string)=>void):Promise<void>{
+  async wake(peer:Peer,endpoint:Endpoint,signal?:AbortSignal,beforeSubmit?:()=>Promise<boolean>,message:string|(()=>string)=wakeNotice(endpoint),started?:(turnId:string)=>void):Promise<string|undefined>{
     let submitted=false;
-    await deliveryStep(()=>this.threadOperation(peer,endpoint,async()=>{
+    return deliveryStep(()=>this.threadOperation(peer,endpoint,async()=>{
       if(signal?.aborted)return;
       let rpc:RpcClient;
       try{rpc=await this.attachThread(peer,endpoint);}catch(error){if(error instanceof RuntimeRecoveryHold||error instanceof BridgeError&&error.code.startsWith('codex_identity_'))throw error;throw new DeliveryError('attach_failed',describeError(error));}
       const cause=typeof message==='function'||message===HEALTH_WAKE_NOTICE?'notice':'partner';
       const origin=await this.turnOrigin?.(peer,cause);
       if(signal?.aborted||beforeSubmit&&!await beforeSubmit()||signal?.aborted)return;
-      this.requireMember(peer.id);this.ownedRoutes.require({peer,endpoint},rpc);
-      const result=await rpc.request<any>('turn/start',{threadId:peer.sessionId,input:[{type:'text',text:typeof message==='function'?message():message}],...origin},{mutation:true,writeAhead:()=>{submitted=true;}});
-      if(typeof result?.turn?.id==='string'){this.emit('turnOriginObserved',peer.id,result.turn.id,cause);started?.(result.turn.id);}
+      const result=await submitCodexMutation('turn/start',options=>{
+        this.requireMember(peer.id);this.ownedRoutes.require({peer,endpoint},rpc);
+        return rpc.request('turn/start',{threadId:peer.sessionId,input:[{type:'text',text:typeof message==='function'?message():message}],...origin},
+          {...options,writeAhead:()=>{options.writeAhead?.();submitted=true;}});
+      });
+      const turnId=codexStartedTurn(result,true);
+      this.emit('turnOriginObserved',peer.id,turnId,cause);started?.(turnId);
       if(peer.owner!=='nxbridge'&&!this.attached.has(endpoint.address+'|'+peer.sessionId)){
         try{await this.attachThread(peer,endpoint);}catch(error){this.emit('diagnostic','唤醒已提交，后续线程订阅需要重连；正文仍等待正常取件。');}
       }
+      return turnId;
     }),signal,()=>submitted);
   }
   private async completionNative(endpoint:Endpoint):Promise<void>{
@@ -1386,8 +1394,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       let result:any;
       let submitted=false;
       result=await submitCodexMutation('turn/start',options=>deliveryStep(()=>rpc.request('turn/start',{threadId:peer.sessionId,input:[{type:'text',text:message()}],...origin},{...options,writeAhead:()=>{options.writeAhead?.();submitted=true;}}),signal,()=>submitted));
-      if(typeof result?.turn?.id!=='string'||!result.turn.id)throw new DeliveryError('wake_result_unknown','原生唤醒缺少轮次回执，结果未知。',true);
-      return result.turn.id;
+      return codexStartedTurn(result,true);
     });
   }
   async queueWake(peer:Peer,endpoint:Endpoint,beforeSpawn:()=>void|Promise<void>,onSpawn:()=>void,message=HEALTH_WAKE_NOTICE,completionNotice?:()=>string):Promise<void>{
@@ -1462,11 +1469,11 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       }}:{}),
       providerId:provider,config:imageConfig(result.config,provider),runtimeId:endpoint.runtimeId};
   }
-  async inject(peer:Peer,endpoint:Endpoint,callId:string,output:import('../host-contract.js').CodexFunctionOutput,authorize?:()=>void):Promise<void>{
+  async inject(peer:Peer,endpoint:Endpoint,callId:string,output:CodexFunctionOutput,authorize?:CodexInjectionGuard):Promise<void>{
     return this.threadOperation(peer,endpoint,()=>submitCodexMutation('thread/inject_items',async options=>{
       const rpc=await this.attachThread(peer,endpoint);
       this.requireMember(peer.id);this.ownedRoutes.require({peer,endpoint},rpc);
-      await rpc.request('thread/inject_items',codexPickupInjection(peer,endpoint,callId,output),authorize?{...options,beforeSend:authorize}:options);
+      await injectCodexPickup(rpc,peer,endpoint,callId,output,options,authorize);
     }));
   }
   async continueInjected(peer:Peer,endpoint:Endpoint,cause:CodexTurnCause='partner',authorize?:()=>void):Promise<string>{

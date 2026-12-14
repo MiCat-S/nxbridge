@@ -6,6 +6,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import test,{type TestContext} from 'node:test';
 import {crc32,deflateSync} from 'node:zlib';
+import {ColorType,encode} from '@jimp/pngjs';
 import {Broker,type Adapters} from '../broker/coordinator.js';
 import type {RoomServices} from '../broker/rooms/services.js';
 import type {AgyActiveDelivery} from '../broker/rooms/agy-runtime.js';
@@ -446,8 +447,8 @@ function pixel():Buffer{
     chunk('IDAT',deflateSync(Buffer.from([0,80,160,240]))),chunk('IEND',Buffer.alloc(0))]);
 }
 
-async function snapshot(f:ReturnType<typeof setup>,peer:Peer,turn='user-image'){
-  const data=pixel(),epoch=f.store.bindings.current(peer.id)?.epoch??f.store.endpoint(peer.id)!.epoch;
+async function snapshot(f:ReturnType<typeof setup>,peer:Peer,turn='user-image',data=pixel()){
+  const epoch=f.store.bindings.current(peer.id)?.epoch??f.store.endpoint(peer.id)!.epoch;
   const [asset]=await new ImageSnapshots(f.home,f.store.media).capture({variant:'host_prepared',origin:{originPeerId:peer.id,
     sourceSessionId:peer.sessionId!,sourceEpoch:epoch,sourceTurnId:turn},
     images:[{sourceImageId:'#1',label:'采集截图',mediaType:'image/png',data}]});
@@ -905,6 +906,64 @@ test('多人房间历史重读和取件携带已授权图片，重读只结清�
   assert.equal(f.store.rooms.deliveryFor(other.id,f.c.id)?.state,'sending');
 });
 
+test('Claude Mod 取图含真实上下文、最长轮次号、缩进和换行，4 MiB 满额再多一字节不能交付原图',async t=>{
+  const f=setup(t),room=f.store.rooms.create([f.c.id,f.x.id,f.y.id]);
+  const width=1024,height=760,data=Buffer.from(encode({width,height,data:Buffer.alloc(width*height*4,255)},
+    {colorType:ColorType.COLOR_ALPHA,deflateLevel:0}));
+  const image=await snapshot(f,f.x,'full-mod',data),endpoint=f.store.endpoint(f.c.id)!;
+  const pid=endpoint.pid!,procStart=endpoint.procStart!,sessionId=f.c.sessionId!;
+  const binding=f.actor(f.c,'fixture').binding,turnFloor=Number.MAX_SAFE_INTEGER;
+  assert.ok(binding);
+  const execution:ModExecution={home:f.home,configHome:f.home,
+    identity:{pid,record:{sessionId,cwd:f.home,procStart},native:{pid,parentPid:1,name:'claude',startedAt:procStart}},
+    request:async<T>(method:string,params:unknown)=>method==='register'?{binding,turnFloor} as T:f.broker.dispatch(method,params) as Promise<T>};
+  const read=async(index:number,padding:number)=>{
+    const note=f.accept(room,f.x,f.c,'envelope-'+index,'图"\\\n'+'x'.repeat(padding),[{ref:image.ref}]);
+    const response=await mod({operation:'read-messages',sessionId,inbox:endpoint.address,binding,turnId:'mod-turn',
+      message_ids:[note.id],image_refs:[image.ref]},execution) as {value:unknown;context:unknown;turnFloor:number};
+    assert.deepEqual(response.context,{sessionId,binding});
+    assert.equal(response.turnFloor,turnFloor);
+    const {wire}=blocks(response.value,'result');
+    return{size:Buffer.byteLength(JSON.stringify(response,null,2)+'\n'),
+      original:wire.some(block=>block.type==='image'&&block.source?.data===image.base64)};
+  };
+  const cap=4*1024*1024,padding=cap-(await read(1,0)).size;
+  assert.ok(padding>0&&padding<256*1024);
+  assert.deepEqual(await read(2,padding),{size:cap,original:true});
+  const over=await read(3,padding+1);
+  assert.ok(over.size<=cap&&!over.original);
+});
+
+test('取图时断连只保留原文与引用，三种宿主均不登记图片暴露或结清原文',async t=>{
+  const f=setup(t,true),generation='fixture-generation';
+  const agy=f.store.register(registration('agy','agy-image',{state:'busy',endpoint:{
+    mode:'agy-acp',address:'agy:'+generation,epoch:generation,runtimeId:generation,pid:process.pid,procStart:'test',
+  }}));
+  const room=f.store.rooms.create([f.c.id,f.x.id,f.y.id,agy.id]),image=await snapshot(f,f.x);
+  const services=(f.broker as unknown as {roomServices:RoomServices}).roomServices;
+  const route={roomId:room.id,membershipId:f.store.rooms.membership(room.id,agy.id)!.id,generation,sessionId:agy.sessionId};
+  (services as unknown as {agyOpen:Map<string,unknown>}).agyOpen.set(agy.id,{route,capabilities:{images:true}});
+  t.mock.method(services,'agyProfile',()=>({model:'gemini-4-neon'}));
+  const agyExposure=t.mock.method(services.agy,'exposeImage',()=>{});
+  for(const peer of [f.c,f.y,agy]){
+    const note=f.accept(room,f.x,peer,'disconnect-'+peer.host,'仍可重读的原文',[{ref:image.ref}]);
+    const actor={...f.actor(peer,'read'),turnId:'disconnect-turn'},endpoint=f.store.endpoint(peer.id)!;
+    const result_format=peer.host==='claude'?'claude-mod':'mcp';
+    const read=(connected:boolean)=>f.broker.dispatch('messages.read',{actor,message_ids:[note.id],result_format},{connected:()=>connected});
+    const exposed=()=>peer.host==='agy'?agyExposure.mock.callCount()>0:services.images.hasExposure(peer,endpoint,actor.turnId);
+    const lost=await read(false) as {image_delivery:unknown;messages:{body:string}[]};
+    assert.deepEqual(lost.image_delivery,{status:'reference_only',image_refs:[image.ref]});
+    assert.equal(lost.messages[0]!.body,note.body);
+    assert.doesNotMatch(JSON.stringify(lost),/snapshots|base64/);
+    assert.equal(exposed(),false);
+    assert.equal(f.store.rooms.deliveryFor(note.id,peer.id)?.state,'accepted');
+    const {wire}=blocks(await read(true),peer.host==='claude'?'result':'mcp_content');
+    assert.ok(wire.some(block=>block.type==='image'));
+    assert.equal(exposed(),true);
+    assert.equal(f.store.rooms.deliveryFor(note.id,peer.id)?.state,'contextObserved');
+  }
+});
+
 test('旧双人配对原文在 Codex MCP 历史和取件中使用原生图片块',async t=>{
   const f=setup(t),pair=f.store.pair(f.c.id,f.x.id),image=await snapshot(f,f.c);
   const note=f.store.accept(pair,f.c,'配对图片','pair-image',undefined,undefined,'explicit',false,[{ref:image.ref}]);
@@ -925,6 +984,43 @@ test('旧双人配对原文在 Codex MCP 历史和取件中使用原生图片块
   assert.ok(archived.wire.some(block=>block.type==='image'&&block.data===image.base64));
 });
 
+test('同一 Codex 根窗口与本机连接经投影 hook 核验后可原样取约 5 MiB 的截图，新连接仍使用预览',async t=>{
+  const f=setup(t),pair=f.store.pair(f.c.id,f.x.id),connection={};
+  t.mock.method(f.broker,'pump',async()=>{});
+  const endpoint={...f.store.endpoint(f.x.id)!,configHome:f.home,mcpNamespace:'nxbridge' as const};
+  f.store.saveEndpoint(endpoint);
+  t.mock.method((f.broker as any).hookIdentityChecks,'verify',async()=>({pid:process.pid,procStart:'test',appServer:true}));
+  const input={session_id:'x',turn_id:'earlier',tool_use_id:'native',tool_name:'exec_command',hook_event_name:'PostToolUse'};
+  const observe=(capable:boolean)=>f.broker.dispatch('hook.client.mcp',{input,thread_id:'x',hook_pid:process.pid,started_at:Date.now(),
+    elapsed_ms:0,config_home:f.home,cwd:f.home,mcp_namespace:'nxbridge',...(capable?{image_hook_projection:1}:{})},{connection});
+  const width=2048,height=640,data=Buffer.from(encode({width,height,data:Buffer.alloc(width*height*4,255)},
+    {colorType:ColorType.COLOR_ALPHA,deflateLevel:0}));
+  assert.ok(data.length>5*1024*1024);
+  const image=await snapshot(f,f.c,'large',data);
+  const note=f.store.accept(pair,f.c,'大图','large-image',undefined,undefined,'explicit',false,[{ref:image.ref}]);
+  const actor={...f.actor(f.x,'read-image'),turnId:'new-turn'};
+  const read=async(connection:object)=>{
+    const result=await f.broker.dispatch('messages.read',{actor,message_ids:[note.id],result_format:'mcp'},{connection});
+    assert.ok(result&&typeof result==='object'&&'mcp_hint'in result);
+    assert.deepEqual(result.mcp_hint,{},'已读结算后不应把本条消息作为待读提示');
+    const {wire}=blocks(result,'mcp_content');
+    return wire.some(block=>block.type==='image'&&block.data===image.base64)?'original':
+      wire.some(block=>block.type==='text'&&block.text.includes('preview '))?'preview':'missing';
+  };
+  await observe(false);
+  assert.equal(await read(connection),'preview');
+  await observe(true);
+  assert.equal(await read(connection),'original');
+  assert.equal(await read({}),'preview');
+  const next=f.store.accept(pair,f.c,'再次取图','large-next',undefined,undefined,'explicit',false,[{ref:image.ref}]);
+  const pickup=blocks(await f.broker.dispatch('receive',{...actor,callId:'pickup',result_format:'mcp'},{connection}),'mcp_content');
+  assert.equal(pickup.packet.messages[0].message_id,next.id);
+  assert.ok(pickup.wire.some(block=>block.type==='image'&&block.data===image.base64));
+  f.store.deactivate(f.x.id,endpoint.epoch);
+  f.store.saveEndpoint({...endpoint,epoch:'next'});
+  assert.equal(await read(connection),'preview');
+});
+
 test('图片渲染超过内联文本上限时，房间取件仍返回已领取的完整原文和引用',async t=>{
   const f=setup(t),room=f.store.rooms.create([f.c.id,f.x.id,f.y.id]),image=await snapshot(f,f.x);
 
@@ -936,6 +1032,19 @@ test('图片渲染超过内联文本上限时，房间取件仍返回已领取�
   assert.equal(packet.messages[0].message,original);
   assert.deepEqual(packet.messages[0].image_refs,[image.ref]);
   assert.equal(f.store.rooms.deliveryFor(note.id,f.c.id)?.state,'sending');
+});
+
+test('Codex 直注的正文转义后超过图片预算，保留首块的原生回执和原图引用',async t=>{
+  const f=setup(t),pair=f.store.pair(f.c.id,f.x.id),image=await snapshot(f,f.c);
+  const body='\\'.repeat(150*1024);
+  const note=f.store.accept(pair,f.c,body,'long-direct',undefined,undefined,'explicit',false,[{ref:image.ref}]);
+  const text=JSON.stringify({messages:[{message_id:note.id,message:body}]});
+  const services=(f.broker as unknown as {roomServices:RoomServices}).roomServices;
+  const result=await services.renderCodex(f.x,f.store.endpoint(f.x.id)!,text,[f.store.rooms.message(note.id)!]);
+  assert.ok(Array.isArray(result.wire));
+  assert.deepEqual(result.wire[0],{type:'input_text',text});
+  assert.ok(result.wire[1]?.text.includes(image.ref));
+  assert.equal(result.imageScope,undefined);
 });
 
 test('Claude 终止回执只暂停实际收过图片的线路，历史与原文仍可读取',async t=>{
@@ -1036,7 +1145,7 @@ test('房间待读投影跨宿主无锁存、点名与 op 优先且有界不领�
 });
 
 test('旁观副本未确认不向发件人推送重发或改派提醒，点名、显式与隐式广播及 op 转达仍保留提醒',t=>{
-  const f=setup(t),agy=f.store.placeholder('agy',f.c.cwd),room=f.store.rooms.create([f.c.id,f.x.id,agy.id]);
+  const f=setup(t,true),agy=f.store.placeholder('agy',f.c.cwd),room=f.store.rooms.create([f.c.id,f.x.id,agy.id]);
   const broker=f.broker as unknown as {
     roomServices:{agy:{ports:{deliveryHeld:(message:ReturnType<typeof f.store.rooms.message>,delivery:NonNullable<ReturnType<typeof f.store.rooms.deliveryFor>>,code:string)=>void}}};
     memberLifecycle:{hooks:{creationDeliveryHeld:(delivery:NonNullable<ReturnType<typeof f.store.rooms.deliveryFor>>)=>void}};
@@ -1076,5 +1185,20 @@ test('旁观副本未确认不向发件人推送重发或改派提醒，点名�
   for(const item of [direct,explicitAll,implicitBroadcast,op]){
     assert.equal(noticeState('agy',item),'pending');
     assert.equal(noticeState('creation-delivery',item),'pending');
+  }
+  for(const [name,peer] of [['recipient',agy],['sender',f.c]] as const){
+    const item=accept('late-'+name,[{peerId:agy.id,replyRequired:false}]);
+    const late=()=>{
+      broker.roomServices.agy.ports.deliveryHeld(item.message,item.delivery,'agy_midturn_unconfirmed');
+      broker.memberLifecycle.hooks.creationDeliveryHeld(item.delivery);
+      assert.equal(noticeState('agy',item),undefined);
+      assert.equal(noticeState('creation-delivery',item),undefined);
+    };
+    f.store.updatePeer(peer.id,{enabled:false});
+    late();
+    f.store.updatePeer(peer.id,{enabled:true});
+    f.store.rooms.leave(room.id,peer.id);
+    f.store.rooms.join(room.id,peer.id);
+    late();
   }
 });

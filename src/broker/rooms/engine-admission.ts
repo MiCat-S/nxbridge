@@ -6,6 +6,7 @@ import type {RoomInstructions} from './instructions.js';
 import {currentMemberEndpoint} from './member-facts.js';
 import {sessionFile} from '../../hosts/codex/codex-session-profile.js';
 import {readCodexHistory} from '../../hosts/codex/codex-history.js';
+import {matchesPairCall} from '../../hosts/codex/pair-call.js';
 
 
 export class RoomEngineAdmission {
@@ -20,6 +21,8 @@ export class RoomEngineAdmission {
       const members=this.store.rooms.members(room.id).map(member=>this.store.peer(member.peerId));
 
       if(members.length!==2||!members.every(peer=>peer.enabled!==false&&currentMemberEndpoint(this.store,peer)?.roomCapability===1&&this.settled(peer)))continue;
+
+      if(this.store.rooms.promotionHold(room.id))continue;
       try{
         const current=this.store.rooms.adoptPair(room.id,room.revision);
         this.store.event('room.engine.adopted',{roomId:room.id,rulesRevision:this.instructions.revision});
@@ -46,10 +49,13 @@ export class RoomEngineAdmission {
         if(!file)return;
         const history=await readCodexHistory(file,origin.sessionId,{since:Math.min(...rows.map(row=>row.createdAt))});
         if(history.status!=='supported'||!enabled(copy.peerId))return;
-        const ids=new Set(rows.map(row=>row.copy.messageId));
-        for(const receipt of history.receipts)if(!receipt.roomReceipt&&ids.has(receipt.messageId))
+        const ids=new Map(rows.map(row=>[row.copy.messageId,row.copy]));
+        for(const receipt of history.receipts){
+          const expected=ids.get(receipt.messageId);
+          if(!expected||!matchesPairCall(receipt,expected.attempts))continue;
           this.store.rooms.observeLegacyCodexDelivery(copy.peerId,origin.sessionId,receipt.messageId,
-            '旧 Codex 会话的持久历史确认投递，turn='+receipt.turnId+'，item='+receipt.itemId);
+            '旧 Codex 会话的持久历史确认投递，turn='+receipt.turnId+'，item='+receipt.itemId,expected);
+        }
       })().finally(()=>this.reads.delete(key));
       this.reads.set(key,work);return work;
     }));

@@ -49,7 +49,12 @@ export class FakeAdapter extends EventEmitter{
   userSubscriptions():{peer:Peer;endpoint:Endpoint}[]{return[];}
   async releaseIdle(_peer:Peer,_endpoint:Endpoint,_guard:()=>boolean,_closing=false):Promise<'retained'|'released'|'unloaded'|'idle'>{return'retained';}
   async ensureEndpoint(_cwd?:string,_peerId?:string,_requesterSession?:string,_sessionId?:string,_configHome?:string,beforeLaunch?:()=>void|Promise<void>){await beforeLaunch?.();this.ensured++;return'new-endpoint';}
-  async wake(peer:Peer,_endpoint?:Endpoint,_signal?:AbortSignal,beforeSubmit?:()=>Promise<boolean|void>){if(this.fail)throw this.fail;if(beforeSubmit&&await beforeSubmit()===false)return;this.woken.push(peer);}
+  async wake(peer:Peer,_endpoint?:Endpoint,_signal?:AbortSignal,beforeSubmit?:()=>Promise<boolean|void>):Promise<string|void>{
+    if(this.fail)throw this.fail;
+    if(beforeSubmit&&await beforeSubmit()===false)return;
+    this.woken.push(peer);
+    if(peer.host==='codex')return 'wake-turn-'+this.woken.length;
+  }
   async discover(sessionId:string):Promise<RegisterInput|undefined>{const input=registration('claude',sessionId,{state:'ready'});return{...input,endpoint:{...input.endpoint,nativePermission:{mode:'bypassPermissions',permission:'bypass',observedAt:Date.now()},nativeInbound:{policy:'accept',source:'flag',observedAt:Date.now()}}};}
   async deliver(_p:Peer,_e:unknown,m:Message & {beforeSubmit?:()=>Promise<boolean>}):Promise<DeliveryResult>{if(this.fail)throw this.fail;if(m.beforeSubmit&&!await m.beforeSubmit())return{state:'expired',evidence:'通知条件已失效'};this.delivered.push(m);return{state:'runtimeQueued',evidence:'模拟宿主接受'};}
   async create(peer:Peer,requesterOrGuard?:string|(()=>void|Promise<void>),guardOrPermission?:PermissionClass|(()=>void|Promise<void>),permissionOrCreate?:PermissionClass|(()=>void|Promise<void>),beforeCreate?:()=>void|Promise<void>):Promise<any>{

@@ -619,7 +619,9 @@ for(const state of ['sending','runtimeQueued','held','unknown'] as const)test(`�
   const original=f.store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:f.c.id,callId:'native-pending',
     body:'旧原生投递',addressees:[{peerId:f.x.id,replyRequired:false}]}).message;
   const copy=f.store.rooms.deliveryFor(original.id,f.x.id)!;
-  f.store.rooms.transition(copy,state);
+  assert.ok(f.store.claimPair(original.id,0,f.store.endpoint(f.x.id)));
+  if(state!=='sending')assert.ok(f.store.rooms.transition(copy,state));
+  assert.equal(f.store.rooms.delivery(copy)?.state,state);
   const admission=new RoomEngineAdmission(f.store,f.rules,()=>true);
   assert.deepEqual(admission.poll(),[]);
   assert.equal(f.store.pairFor(f.x.id)?.id,room.id);

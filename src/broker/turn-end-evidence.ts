@@ -36,7 +36,12 @@ export class TurnEndEvidence {
     }
     if(!value||value.scope!==turnNativeScope(peer,endpoint)||turnId&&value.turnId!==turnId||value.completed)return;
     if(method==='error'){value.covered=false;return;}
-    if(method==='turn/completed'){value.completed=true;return;}
+    if(method==='turn/completed'){
+      value.completed=true;
+
+      if(turnId!==value.turnId||p.turn?.status!=='completed')value.covered=false;
+      return;
+    }
     if(method!=='item/started'&&method!=='item/completed')return;
     const item=p.item,type=item?.type;
     if(plain.has(type))return;

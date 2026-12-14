@@ -1,8 +1,9 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {BridgeError} from '../shared/errors.js';
+import {TOPIC_RELEASE_TIMING} from '../shared/room-model.js';
 import type {RoomDeliveryKey,RoomTopic,RoomTopicPlan,RoomTopicRelease} from '../shared/room-model.js';
 import {statement} from './sql-statements.js';
-import {openRoomReply} from './room-reply-facts.js';
+import {openRoomReply,unsettledRoomReply} from './room-reply-facts.js';
 
 type Row=Record<string,unknown>;
 const topicFrom=(r:Row):RoomTopic=>({id:r.id as string,roomId:r.room_id as string,createdAt:r.created_at as number,
@@ -11,7 +12,7 @@ type Transaction=<T>(fn:()=>T)=>T;
 const changed=()=>new BridgeError('topic_changed','话题已发生变化，请按最新状态继续。');
 
 export class RoomTopics {
-  constructor(private db:DatabaseSync,private transaction:Transaction){}
+  constructor(private db:DatabaseSync,private transaction:Transaction,private onRelease?:(peerId:string)=>void){}
 
   topic(id:string):RoomTopic|undefined{
     const row=statement(this.db,'SELECT * FROM work_topics WHERE id=?').get(id);
@@ -58,7 +59,21 @@ export class RoomTopics {
   }
 
 
-  apply(roomId:string,plan:RoomTopicPlan,now:number):void{
+  repliesChanged(scope:{roomId:string}|{messageIds:readonly string[]}):void{
+    const room='roomId'in scope;
+    if(!room&&!scope.messageIds.length)return;
+    const filter=room?'room_id=?':'id IN (SELECT topic_id FROM room_messages WHERE id IN (SELECT value FROM json_each(?)))';
+    const {quietMs}=TOPIC_RELEASE_TIMING;
+    statement(this.db,`UPDATE work_topics SET next_release_at=last_activity_at+?,revision=revision+1
+      WHERE ${filter} AND closed_at IS NULL AND next_release_at IS NOT NULL AND next_release_at>last_activity_at+?
+        AND NOT EXISTS (SELECT 1 FROM room_messages m JOIN message_recipients d ON d.message_id=m.id
+          JOIN room_members recipient ON recipient.id=d.membership_id AND recipient.left_at IS NULL
+          WHERE m.topic_id=work_topics.id AND ${openRoomReply})`)
+      .run(quietMs,room?scope.roomId:JSON.stringify(scope.messageIds),quietMs);
+  }
+
+
+  apply(roomId:string,plan:RoomTopicPlan,now:number,directClosure?:string):void{
     const current=this.topic(plan.id);
     if(current){
       if(current.roomId!==roomId||current.revision!==plan.expectedRevision||current.closedAt!==null&&!plan.reopen)throw changed();
@@ -68,6 +83,20 @@ export class RoomTopics {
       if(plan.expectedRevision!==undefined)throw changed();
       statement(this.db,`INSERT INTO work_topics(id,room_id,created_at,last_activity_at,closed_at,next_release_at)
         VALUES(?,?,?,?,?,?)`).run(plan.id,roomId,now,now,plan.close?now:null,plan.nextReleaseAt??null);
+    }
+    if(plan.close){
+
+      statement(this.db,`INSERT INTO settings(key,value,updated_at)
+        SELECT 'roomReply:'||m.id,'{"closure":1}',? FROM room_messages m
+        WHERE m.id IN (SELECT id FROM room_messages WHERE topic_id=?
+          UNION SELECT in_reply_to FROM room_messages WHERE topic_id=? AND intent='close' AND in_reply_to IS NOT NULL
+          UNION SELECT ?)
+        AND (m.topic_id IS NOT NULL OR m.id=? OR EXISTS (SELECT 1 FROM room_messages c WHERE c.topic_id=? AND c.intent='close'
+          AND c.in_reply_to=m.id AND c.sender_membership_id=m.sender_membership_id))
+        AND EXISTS(SELECT 1 FROM message_recipients d WHERE d.message_id=m.id AND ${unsettledRoomReply})
+        ON CONFLICT(key) DO UPDATE SET updated_at=excluded.updated_at,
+          value=json_set(settings.value,'$.closure',coalesce(json_extract(settings.value,'$.closure'),0)+1)`)
+        .run(now,plan.id,plan.id,directClosure??null,directClosure??null,plan.id);
     }
     for(const membershipId of plan.participantMembershipIds??[])this.addParticipant(plan.id,roomId,membershipId,now);
   }
@@ -107,12 +136,13 @@ export class RoomTopics {
     const change=statement(this.db,`UPDATE message_recipients SET eligibility='ready'
       WHERE membership_id=? AND eligibility='deferred' AND state='accepted' AND attempts=0 AND message_id IN
          (SELECT id FROM room_messages WHERE topic_id=? AND accepted_order<=?)
-      RETURNING message_id`);
+      RETURNING message_id,peer_id`);
     const mark=statement(this.db,`INSERT INTO topic_release_watermarks(topic_id,room_id,membership_id,through_order)
       VALUES(?,?,?,?) ON CONFLICT(topic_id,membership_id) DO UPDATE SET through_order=max(through_order,excluded.through_order)`);
     return members.flatMap(membershipId=>{
       const rows=change.all(membershipId,topic.id,throughOrder);
       mark.run(topic.id,topic.roomId,membershipId,throughOrder);
+      if(rows.length)this.onRelease?.(String(rows[0]!.peer_id));
       return rows.map(row=>({messageId:row.message_id as string,membershipId}));
     });
   }

@@ -17,7 +17,7 @@ import {pinAgyTranscriptRoot,refreshPinnedTranscriptRoot} from './hook-bundle.js
 import {activeModelInput, capabilitiesOf, configOptionsOf, contextUsage, decisionResult, knownSessionProfileOptions, modelProgress, offersCompact, permissionOptions, profileOptions, profileOptionsShape, sessionProfileOptions, stopReasonOf, toolActivity,
   type AgyContextUsage, type AgyOption} from './protocol.js';
 import {AGY_CONTEXT_TARGET, agyContextAllowsCompaction, agyContextPreferences} from './context-policy.js';
-import {AgyRuntimeRecords, decodeTranscriptRoot, encodeTranscriptRoot, sameAgyHolder, scopeKey, type AgyRuntimeRecord} from './runtime-record.js';
+import {AgyRuntimeRecords, closedAgyRoute, decodeTranscriptRoot, encodeTranscriptRoot, sameAgyHolder, scopeKey, type AgyRuntimeRecord} from './runtime-record.js';
 import {AgyRpcError, openAgyStdio, rpcObject, type AgyInbound, type AgyRpcCall, type AgyStdio} from './stdio.js';
 import {pinAgyAcpHost} from './acp-host.js';
 import {assertAgyPluginEnabled} from './plugin.js';
@@ -248,8 +248,9 @@ export class AgyAdapter implements AgyHostOps {
     if(phase==='closed')this.reportClosed(runtime.record);
   }
 
-  private reportClosed({scope,generation,sessionId}:AgyRuntimeRecord):void{
-    if(sessionId)this.report(()=>this.events.generationClosed?.({...scope,generation,sessionId}));
+  private reportClosed(record:AgyRuntimeRecord):void{
+    const route=closedAgyRoute(record);
+    if(route)this.report(()=>this.events.generationClosed?.(route));
   }
 
   private retire(runtime: Runtime): void {
@@ -391,6 +392,16 @@ export class AgyAdapter implements AgyHostOps {
     const localCurrent=()=>local?this.records.current(local):!this.records.get(scope);
     if(!localCurrent()||historical&&!this.records.current(historical))
       throw hold('agy_previous_unresolved', '退出核验期间 AGY 原生进程已改变，未打开同一会话。');
+    if(previous?.sessionId){
+
+      if(previous.phase!=='closed'){
+        previous.phase='closed';
+        this.records.set(previous);
+      }
+      await this.events.generationClosed?.(closedAgyRoute(previous)!);
+      input.authorize?.();
+      input.signal?.throwIfAborted();
+    }
     if(empty?.recreated&&(!input.recreate||empty.phase!=='retrying'))
       throw hold('agy_recreation_used',AGY_RECREATION_USED.zh);
     if(input.recreate&&(!local||previousId||!(local.phase==='closed'&&matchesOpening(local,input.recreate)||
@@ -596,8 +607,11 @@ export class AgyAdapter implements AgyHostOps {
       }
       if(runtime.promptSent)runtime.promptActivity=true;
       if(update?.sessionUpdate==='available_commands_update')runtime.compactOffered=offersCompact(update);
-      if(update?.sessionUpdate==='usage_update'&&runtime.promptSent&&runtime.attempt?.origin)
+      if(update?.sessionUpdate==='usage_update'&&runtime.promptSent&&runtime.attempt?.origin){
         runtime.turnUsage=contextUsage(update);
+        const route=this.route(runtime),usage=runtime.turnUsage;
+        if(route&&usage&&!runtime.replaying)this.report(()=>this.events.contextUsage?.(route,usage.used));
+      }
       if (update?.sessionUpdate === 'config_option_update'){
         runtime.profileOptionsKnown=knownSessionProfileOptions(update);
         const options=profileOptions(configOptionsOf(update));
@@ -1002,8 +1016,9 @@ export class AgyAdapter implements AgyHostOps {
       if(record.phase!=='closed'&&(!record.process?.startedAt||await ownedProcessState(record.process)!=='dead'))return false;
       authorize();
       if(!this.records.current(held))return false;
-      this.records.set({...held,phase:'closed',emptyRetryUsed:undefined,recoveryUsed:undefined,extraRecoveryUsed:undefined});
-      this.reportClosed(held);
+      const closed={...held,phase:'closed' as const,emptyRetryUsed:undefined,recoveryUsed:undefined,extraRecoveryUsed:undefined};
+      this.records.set(closed);
+      this.reportClosed(closed);
       return true;
     }finally{
       if(runtime){this.setState(runtime,'offline');this.retire(runtime);}

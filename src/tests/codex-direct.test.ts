@@ -22,6 +22,38 @@ test('429 失败后的 systemError 仍可注入新消息并续跑；回执和正
   await run();await run();assert.equal(f.store.message(message.id).state,'contextObserved');assert.equal(f.store.message(message.id).attempts,1);assert.equal(f.codex.injected.length,1);assert.equal(f.codex.woken.length,1);
 });
 
+test('配对图片在等待注入时失去接收许可，未写入的原文仍可用引用送达一次',async t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id)!;
+  const message=f.store.accept(pair,f.c,'仍需送达','image-revoked');
+  const adapter=new CodexAdapter(DEFAULT_CONFIG,temporary(t));t.after(()=>adapter.close());
+  let authorized=true;
+  const rpc=new RpcClient(({id,params})=>{
+    const item=params.items[1];
+    assert.equal(item.type,'function_call_output');
+    assert.deepEqual(item.output,[{type:'input_text',text:body},{type:'input_text',text:'img:original'}]);
+    void f.codex.inject(f.x,endpoint,item.call_id,item.output[0].text).then(()=>rpc.receive({id,result:{}}));
+  },()=>{});
+  t.after(()=>rpc.close());
+  t.mock.method(adapter as any,'attachThread',async()=>{authorized=false;return rpc;});
+  const direct=new CodexDirectDelivery(f.store,{
+    injectionState:f.codex.injectionState.bind(f.codex),
+    continueInjected:f.codex.continueInjected.bind(f.codex),
+    inject:adapter.inject.bind(adapter),
+  });
+  const body=JSON.stringify({messages:[{message_id:message.id,message:message.body}]});
+  let exposed:readonly string[]|undefined;
+  await direct.deliver(f.x,endpoint,[message],async()=>({
+    noticeIds:[],imageScope:'for-previous-model',
+    referencesIfRevoked:()=>authorized?undefined:[{type:'input_text',text:body},{type:'input_text',text:'img:original'}],
+    wire:[{type:'input_text',text:body},{type:'input_text',text:'private/file'},{type:'input_image',image_url:'data:image/png;base64,AQ=='}],
+  }),()=>true,receipt=>f.store.transition(receipt.messageId,'contextObserved'),undefined,(_turn,scopes)=>{exposed=scopes;});
+  assert.deepEqual(exposed,[]);
+  assert.equal(f.store.message(message.id).attempts,1);
+  assert.equal(f.store.message(message.id).state,'contextObserved');
+  assert.equal(f.codex.injected.length,1);
+  assert.equal(f.codex.continuations.length,1);
+});
+
 test('完成通知注入前明确失败才释放预约，成功回执后绑定唯一续跑轮次',async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id)!,notice={...f.store.accept(pair,f.c,'完成状态事实','notice-fixture'),notice:true};
   const delivery=new CodexDirectDelivery(f.store,f.codex),notSubmitted:string[]=[],observed:string[]=[],continued:string[]=[];
@@ -105,7 +137,7 @@ test('新来信遇到忙碌状态跳过概要和历史，空闲与提交后核�
   assert.deepEqual([summary,history],[3,3]);
 });
 
-test('注入等待轮次已经翻页时，只有完整持久历史和该轮结束证据才释放原编号',async t=>{
+for(const legacy of [false,true])test('等待轮次翻页后只有本次成功提交、完整持久历史和该轮结束证据才释放原编号，旧预约='+legacy,async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),home=temporary(t),file=path.join(home,'waiting.jsonl'),endpoint=f.store.endpoint(f.x.id)!;
   const adapter=new CodexAdapter(DEFAULT_CONFIG,home);t.after(()=>adapter.close());
   writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:f.x.sessionId}})+'\n','utf8');
@@ -119,8 +151,10 @@ test('注入等待轮次已经翻页时，只有完整持久历史和该轮结�
   adapter.connect=async()=>rpc;
   const {history}=await adapter.injectionState(f.x,endpoint);
   assert.ok(history.cursor);
-  const message=f.store.accept(pair,f.c,'原编号','waiting');f.store.claim(message.id);f.store.transition(message.id,'unknown');
-  const attempt={id:message.id,callId:'nxbridge-'+message.id,waitingTurn:'waiting-turn',at:Date.now()-4000,historyCursor:history.cursor};
+  const message=f.store.accept(pair,f.c,'原编号','waiting'),expected=f.store.claimPair(message.id);assert.ok(expected);f.store.transition(message.id,'unknown');
+  const waitingRoute=JSON.stringify([endpoint.address,endpoint.bindingEpoch,endpoint.runtimeId,endpoint.pid,endpoint.procStart]);
+  const attempt={id:message.id,callId:'nxbridge-'+message.id,waitingTurn:'waiting-turn',at:Date.now()-4000,historyCursor:history.cursor,
+    ...(!legacy?{expected,waitingRoute}:{})};
   const setting='codexDirect:'+f.x.id,reservation={scope:JSON.stringify([pair.id,JSON.stringify([f.x.sessionId,endpoint.epoch])]),attempts:[attempt]};
   f.store.setSetting(setting,reservation);
   const direct=new CodexDirectDelivery(f.store,adapter),run=()=>direct.deliver(f.x,endpoint,[],async()=>undefined,()=>true,()=>{});
@@ -130,8 +164,8 @@ test('注入等待轮次已经翻页时，只有完整持久历史和该轮结�
   found=true;f.store.setSetting(setting,reservation);
   await run();
   assert.equal(listed,2);
-  assert.equal(f.store.message(message.id).state,'accepted');
-  assert.equal(direct.status(f.x.id)?.attempts.length,0);
+  assert.equal(f.store.message(message.id).state,legacy?'unknown':'accepted');
+  assert.equal(direct.status(f.x.id)?.attempts.length,legacy?1:0);
 });
 
 test('协调器在取件后冷启动，按实际持久调用对补证旧 unknown，不重投也不误结算无回执消息',async t=>{
@@ -293,7 +327,17 @@ test('超时续跑在同一空闲轮次下限次重试；未知注入核验有�
   await f.broker.dispatch('health.monitor',{actor:{host:'claude',sessionId:f.c.sessionId!,callId:'monitor'}});
   assert.ok((f.broker.status() as any).capabilities.integrationIssues.some((issue:any)=>issue.code==='continuation_failed'));
   const next=f.store.accept(pair,f.c,'结果不明时保留','park');f.codex.inject=async()=>{throw new DeliveryError('timeout','注入结果未知',true);};
-  await run();for(let i=0;i<6;i++){t.mock.timers.tick(30000);await run();}
+  await run();
+  const read=f.codex.injectionState.bind(f.codex);
+  f.codex.injectionState=async(...args)=>{
+    const value=await read(...args);
+    return{...value,history:{...value.history,complete:false,scanning:true as const,bytesRead:1024}};
+  };
+  for(let i=0;i<4;i++){t.mock.timers.tick(30000);await run();}
+  assert.equal(delivery.status(f.x.id)?.attempts[0]?.checks??0,0);
+  assert.equal(delivery.status(f.x.id)?.attempts[0]?.id,next.id);
+  f.codex.injectionState=read;
+  for(let i=0;i<3;i++){t.mock.timers.tick(30000);await run();}
   assert.equal(f.store.message(next.id).state,'unknown');assert.deepEqual(delivery.status(f.x.id)?.parked,[next.id]);assert.equal(delivery.status(f.x.id)?.attempts.length,0);
 });
 

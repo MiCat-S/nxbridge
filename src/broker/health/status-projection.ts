@@ -14,6 +14,7 @@ import {launchFailureText,memberOpenCommand,memberRecoveryHostingLines,recoveryA
   AGY_PROFILE_UNKNOWN,STATUS_EN,providerPauseStatusText,statusBarMore,stripStatusSelfPointer,type AgyEnrollmentView,type OpenCandidateMember,type StatusBarLines,type StatusProblem} from '../../integration/room-copy.js';
 import type {AgyRoomStatus} from '../rooms/agy-runtime.js';
 import type {DeliveryWait} from '../delivery/delivery-guidance.js';
+import {automaticWait} from '../delivery/delivery-onset.js';
 import type {IncidentStatus} from './runtime-incidents.js';
 import type {TurnHealth} from './turn-health.js';
 import {applyStatusVisibility,QUIET_MS,statusProblemModelText,StatusQuietClock,visibleStatusProblems,type AutomaticStatusTiming} from '../../shared/status-visibility.js';
@@ -176,8 +177,8 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     const wait=member.delivery_wait;
     if(wait&&wait.state!=='paused'){
       const user=wait.state==='needs_human';
-      const handling=wait.state==='waiting_native_interaction'||wait.state==='context_changing'&&wait.reason!=='native_context_changed';
-      add(user?'user':'auto',user?10:160,STATUS_PROJECTION_TEXT.delivery(wait),id,handling?{since:wait.since}:undefined);
+      add(user?'user':'auto',user?10:160,STATUS_PROJECTION_TEXT.delivery(wait),id,
+        automaticWait(wait)?{since:wait.since,quietWithoutSince:true}:undefined);
     }else if(input.waitingContext===id){
       add('user',35,{zh:'新对话还没开始，请在所选窗口发一条消息，之后会自动投递。',en:'Waiting for the first user prompt in the selected window.'},id);
     }else if(member.host==='claude'&&member.state==='needsHuman'){
@@ -264,7 +265,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
         handling?{since:hosting.since}:undefined);
       if(!copy&&hosting.held_unsent&&hosting.delivery_hold?.status&&!wait&&!automaticRecovery&&!pause)
         add('auto',160,{zh:'消息暂缓：'+hosting.delivery_hold.status,en:'Delivery held: '+hosting.delivery_hold.code},id,
-          {since:hosting.delivery_hold.since});
+          {since:hosting.delivery_hold.since,quietWithoutSince:true});
     }
     if((member.pause_reason??member.pauseReason)==='restart_incomplete'&&member.state==='paused'&&
         !input.integrationIssues?.some(issue=>issue.peerId===id&&issue.code==='hooks_refresh_pending')){

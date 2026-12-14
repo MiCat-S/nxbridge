@@ -14,6 +14,7 @@ import {ownedPartnerRestoreState} from '../pairing/pair-restore.js';
 import {hasProfile,type PartnerProfiles} from '../profiles/partner-profile.js';
 import {resolveProfileDefaults} from '../profiles/frozen-profile.js';
 import {agyExecutable} from './agy-runtime.js';
+import {closeAgyForeground,recordClosedAgyGeneration} from './agy-closure.js';
 import {agyOpeningStatus,hasAgyReceipt,recreation,restoreAgyReceipt} from './agy-receipt.js';
 import {hostEnabled} from '../../config/host-enabled.js';
 import {detachedFormationLaunch,finishDetachedFormationLaunch,formationActivation,nextFormationRetry,recordFormationFailure,reserveFormationActivation,scopedDetachedFormationLaunches,type FormationActivation}
@@ -176,9 +177,20 @@ export class RoomFormationHosts {
     if(record.kind==='attach'){authorizeRoomDaemonWake(store,record.peer);return;}
     if(record.kind==='restore'&&record.peer.host==='agy'&&record.peer.owner==='user'){
 
-      const binding=store.bindings.current(record.peer.id);
-      if(binding)store.bindings.save({...binding,active:false});
-      store.deactivate(record.peer.id);
+      const proof=record.ownership,holder=proof&&this.records.get(proof),binding=store.bindings.current(record.peer.id);
+      const changed=()=>new BridgeError('formation_changed','原 Gemini 窗口已经改变，请重新核对成员。');
+      if(!proof||proof.memberId!==record.peer.id||proof.sessionId!==record.peer.sessionId||
+        holder?.ownerMode!=='foreground'||holder.generation!==proof.generation||holder.sessionId!==proof.sessionId||!holder.process||
+        binding&&(binding.pid!==holder.process.pid||binding.procStart!==holder.process.startedAt||
+          holder.bindingEpoch&&binding.epoch!==holder.bindingEpoch))throw changed();
+      const endpoint=store.endpoint(record.peer.id);
+      if(endpoint&&endpoint.epoch!==proof.generation){
+
+        if(!binding||binding.epoch!==holder.bindingEpoch||endpoint.mode!=='agy-foreground'||
+          endpoint.bindingEpoch!==binding.epoch||endpoint.pid!==binding.pid||endpoint.procStart!==binding.procStart)throw changed();
+        closeAgyForeground(store,proof.membershipId,endpoint,binding.sessionId);
+      }
+      recordClosedAgyGeneration(store,{...proof,ownerMode:'foreground',process:holder.process,bindingEpoch:holder.bindingEpoch??binding?.epoch});
       store.updatePeer(record.peer.id,{owner:'nxbridge',state:'offline'});
     }
     reserveFormationActivation(store,record);

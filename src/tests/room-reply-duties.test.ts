@@ -68,6 +68,21 @@ test('迟到回执只补发同一完成轮次的欠答提醒，等待方解除�
   paused.mock.restore();assert.equal(visible().length,1);
 });
 
+test('升级前完成的轮次尚待补证，该成员作为等待者转忙再转闲仍保留旧凭据',t=>{
+  const f=setup(t),{store,x,c,services}=f;
+  const earlier=f.send(c,x,'old',false),copy=store.rooms.deliveryFor(earlier.id,x.id)!;
+  store.rooms.transition(copy,'unknown');
+  store.setSetting('roomReplyCompletion:'+x.id,{membershipId:copy.membershipId,sessionId:x.sessionId,turnId:'old-end'});
+  store.updatePeer(x.id,{state:'ready'});
+  f.send(x,c,'new');services.replyDuties.ended(c,'new-end');
+  assert.ok(store.setting('roomReplyIdle:'+x.id));
+  store.updatePeer(x.id,{state:'busy'});store.updatePeer(x.id,{state:'ready'});
+  assert.equal(store.setting('roomReplyIdle:'+x.id),undefined);
+  store.rooms.transition(copy,'contextObserved');
+  services.replyDuties.observed(x,'old-end',[earlier.id]);
+  assert.equal(f.recorded(c).length,1);assert.equal(f.recorded(c)[0]?.roomCompletionTurn,undefined);
+});
+
 test('旧轮完成事实不覆盖后来才领取的任务，历史到期一并清理',t=>{
   const f=setup(t),first=f.send(f.c,f.x,'first',false);
   f.store.rooms.transition(f.store.rooms.deliveryFor(first.id,f.x.id)!,'unknown');
@@ -78,6 +93,41 @@ test('旧轮完成事实不覆盖后来才领取的任务，历史到期一并�
   assert.equal(f.store.settingKeys('roomReplyTurn').length,1);
   f.store.maintain({historyMaxAgeMs:1000},Date.now()+2000);
   assert.deepEqual(f.store.settingKeys('roomReplyTurn'),[]);
+});
+
+test('同一结束轮次只能认领原有任务，闭题重开后须由新一轮结束触发',t=>{
+  const f=setup(t),{store,services,c,x,room}=f;
+  const end=(turn:string)=>services.replyDuties.ended(x,turn);
+  end('empty');
+  const original=f.send(c,x,'work',true,'topic');
+  end('empty');assert.deepEqual(f.notices(c),[]);
+  end('T1');const id=f.notices(c)[0]!.id;
+  assert.equal(f.recorded(c)[0]?.wake,false);
+  const change=(close:boolean)=>store.transaction(()=>{
+    const topic=store.rooms.topics.topic(original.topicId!)!;
+    store.rooms.topics.apply(room.id,{id:topic.id,expectedRevision:topic.revision,close,reopen:!close},Date.now());
+  });
+  change(true);end('T2');change(false);end('T1');end('T2');
+  const remaining=()=>f.broker['roomNotices'](c).filter(n=>n.kind==='room:reply_owed');
+  assert.deepEqual(remaining(),[]);
+  end('T3');assert.notEqual(remaining()[0]!.id,id);assert.equal(remaining().length,1);
+});
+
+test('闭题前的迟到回执和用户正在观看的完成轮次都不能在重开后补发',t=>{
+  const f=setup(t),{store,services,c,x,room}=f;
+  const original=f.send(c,x,'work',false,'topic'),copy=store.rooms.deliveryFor(original.id,x.id)!;
+  store.rooms.transition(copy,'unknown');services.replyDuties.ended(x,'T1');
+  for(const close of [true,false])store.transaction(()=>{
+    const topic=store.rooms.topics.topic(original.topicId!)!;
+    store.rooms.topics.apply(room.id,{id:topic.id,expectedRevision:topic.revision,close,reopen:!close},Date.now());
+  });
+  store.rooms.transition(copy,'contextObserved');services.replyDuties.observed(x,'T1',[original.id]);
+  assert.deepEqual(f.recorded(c),[]);
+  const ep=store.endpoint(c.id)!;
+  store.saveEndpoint({...ep,nativeSession:{interactive:true}});
+  f.send(x,c,'watched');
+  services.replyDuties.ended(c,'watched');assert.deepEqual(f.recorded(x),[]);
+  store.saveEndpoint(ep);services.replyDuties.ended(c,'watched');assert.deepEqual(f.recorded(x),[]);
 });
 
 test('未证明进入上下文、未要求回复、已拒收的原文都不制造欠答提醒',t=>{
@@ -194,6 +244,7 @@ test('Claude 房间欠答提醒服从当前窗口原生准入并保留其他通�
     }
   };
   await sendPending();
+  assert.equal(f.broker.turnEnds.roomBudget.status(f.room.id).used,permission==='bypass'?1:0);
   if(permission==='bypass'){
     assert.equal(wires.length,1);
     assert.match(wires[0]!,/from-name="nxbridge runtime" from-mode="bypass"/);

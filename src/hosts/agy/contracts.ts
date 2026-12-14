@@ -15,6 +15,13 @@ export interface AgyRoute extends AgyMemberScope {
   sessionId: string;
 }
 
+
+export interface AgyClosedRoute extends AgyRoute {
+  ownerMode?: 'acp' | 'foreground';
+  process?: OwnedIdentity;
+  bindingEpoch?: string;
+}
+
 export interface AgyOpeningHolder extends AgyMemberScope {
   generation:string;
   process:OwnedIdentity;
@@ -156,7 +163,8 @@ export interface AgyNativeReplyInput {
 }
 
 export interface AgyRuntimeEvents {
-  generationClosed?(route:AgyRoute):void;
+  contextUsage?(route:AgyRoute,tokens:number):void;
+  generationClosed?(route:AgyClosedRoute):void;
   toolActivity?(route:AgyRoute):void;
   stateChanged?(route: AgyRoute, state: AgyReadyState): void;
   profileObserved?(route:AgyRoute,profile:ModelProfile):void;

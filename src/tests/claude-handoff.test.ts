@@ -14,7 +14,7 @@ import { temporary } from './support/temporary.js';
 import { Takeovers } from '../broker/recovery/takeover.js';
 import { processIdentity, type ProcessIdentity } from '../process/process.js';
 import { WindowRecovery } from '../broker/recovery/window-recovery.js';
-import { fixture } from './support/broker-fixture.js';
+import { fixture,lifecycle } from './support/broker-fixture.js';
 
 test('接管原生后代登记复用原租约，外国代次和配置目录不能借同会话接管',async t=>{
   const store=new Store(':memory:');t.after(()=>store.close());
@@ -118,11 +118,16 @@ test('托管接管拒绝忙碌轮并保留消息，陈旧 SessionEnd 不归还�
   assert.equal(store.currentPair()?.claude,c.id);assert.equal(store.peer(c.id).sessionId,'child');
 });
 
-test('停止提交后协调器重启，等原代次确认交接才结清未发给启动器的租约',async t=>{
+for(const replay of [false,true])test('停止提交后协调器重启，等原代次确认交接才结清未发给启动器的租约：'+(replay?'补交退出证据':'无原生代次'),async t=>{
   const home=temporary(t);await ensureHome(home);
   const store=new Store(':memory:'),c=store.register(registration('claude','child')),x=store.register(registration('codex','sender'));
-  store.pair(c.id,x.id);const peer=store.updatePeer(c.id,{owner:'nxbridge'});
-  const record:ClaudeChildRecord={version:1,peerId:c.id,sessionId:'child',cwd:c.cwd,address:ipcAddress(home),phase:'active',hasSession:true,updatedAt:Date.now()};
+  const pair=store.pair(c.id,x.id),peer=store.updatePeer(c.id,{owner:'nxbridge'});
+  const native={pid:2147483647,startedAt:'1',parentPid:1,name:'原后台'};
+  const endpoint={...store.endpoint(c.id)!,pid:native.pid,procStart:native.startedAt};
+  store.saveEndpoint(endpoint);
+  const copy=store.rooms.deliveryFor(store.accept(pair,x,'交接前的消息','交接前').id,c.id)!;
+  assert.ok(store.rooms.claim(copy,endpoint.epoch));store.transition(copy.messageId,'unknown');
+  const record:ClaudeChildRecord={version:1,peerId:c.id,sessionId:'child',cwd:c.cwd,address:ipcAddress(home),phase:'active',hasSession:true,native:replay?native:undefined,updatedAt:Date.now()};
   const file=claudeChildFile(home,c.id);atomicJson(file,record);
   const lease=new Takeovers(store).beginClaude(peer,'stop',undefined,claudeChildGeneration(record));
   const broker=new Broker(store,DEFAULT_CONFIG,{codex:new FakeAdapter(),claude:new FakeAdapter()} as unknown as Adapters,home);
@@ -132,7 +137,71 @@ test('停止提交后协调器重启，等原代次确认交接才结清未发�
   assert.deepEqual(await check(),{returned:false});
   assert.equal(claudeChild(home,c.id)?.phase,'active');
   atomicJson(file,{...record,phase:'handoff',handoffId:'stop'});
+  if(replay){
+    store.deactivate(c.id);
+    const fail=t.mock.method(store.rooms,'recordClosedGeneration',()=>{throw Error('模拟文件提交后数据库写入失败');});
+    await assert.rejects(check(),/模拟文件提交后数据库写入失败/);
+    assert.equal(claudeChild(home,c.id)?.phase,'stopped');
+    assert.equal(store.pairPendingCount(pair.id),1);
+    fail.mock.restore();
+  }
   assert.deepEqual(await check(),{returned:true});
+  assert.equal(store.pairPendingCount(pair.id),replay?0:1);
+  assert.equal(store.message(copy.messageId).state,'unknown');
   assert.equal(claudeChild(home,c.id)?.phase,'stopped');
   assert.equal(store.peer(c.id).state,'offline');
+});
+
+test('前台归还前原端点已停用，确认原代次退出只结算原窗口的未知消息',async t=>{
+  const {store,c,x,broker}=fixture(t),pair=store.pair(c.id,x.id),peer=store.updatePeer(c.id,{owner:'nxbridge'});
+  await ensureHome(broker.home);
+  const original=store.endpoint(c.id)!,binding=store.bindings.current(c.id)!;
+  const foreground={pid:2147483647,startedAt:'1'},handoffId='已交接的窗口';
+  store.saveEndpoint({...original,pid:foreground.pid,procStart:foreground.startedAt});
+  store.bindings.save({...binding,pid:foreground.pid,procStart:foreground.startedAt});
+  const takeovers=new Takeovers(store),lease=takeovers.begin(peer,undefined,handoffId);
+  takeovers.claim(peer.id,lease.id,{pid:foreground.pid,procStart:foreground.startedAt});
+  atomicJson(claudeChildFile(broker.home,c.id),{version:1,peerId:c.id,sessionId:c.sessionId!,cwd:c.cwd,
+    address:'child',phase:'stopped',hasSession:true,updatedAt:Date.now(),foreground,handoffId} satisfies ClaudeChildRecord);
+  const message=store.accept(pair,x,'接管前已提交','前台归还');
+  assert.ok(store.claim(message.id));store.transition(message.id,'unknown');
+  store.deactivate(c.id,original.epoch);
+  const next=store.bindings.activate({host:'claude',configHome:broker.home,pid:process.pid,procStart:'新窗口'},c.id,c.sessionId!,'新窗口');
+  store.saveEndpoint({...original,epoch:'新端点',bindingEpoch:next.epoch,pid:next.pid,procStart:next.procStart});
+  assert.equal(store.pairPendingCount(pair.id),1);
+  assert.equal(await lifecycle(broker).returnTakeover(c.id,lease.id),true);
+  assert.equal(store.endpoint(c.id)?.epoch,'新端点');
+  assert.equal(store.bindings.current(c.id)?.epoch,next.epoch);
+  assert.equal(store.pairPendingCount(pair.id),0);
+  assert.equal(store.message(message.id).state,'unknown');
+});
+
+test('只关接管窗口不能结清后台，确认后台退出时保留共用绑定的另一端点',async t=>{
+  const {store,c,x,broker}=fixture(t),pair=store.pair(c.id,x.id),peer=store.updatePeer(c.id,{owner:'nxbridge'});
+  const original=store.endpoint(c.id)!,binding=store.bindings.current(c.id)!;
+  const takeovers=(broker as unknown as {takeovers:Takeovers}).takeovers;
+  const claim=(epoch:string)=>{
+    const message=store.accept(pair,x,'接管期间的消息',epoch),copy=store.rooms.deliveryFor(message.id,c.id)!;
+    assert.ok(store.rooms.claim(copy,epoch));store.transition(copy.messageId,'unknown');return message.id;
+  };
+  const first=claim(original.epoch),shared=claim(binding.epoch);
+  let server:'alive'|'dead'='alive';
+  t.mock.method(takeovers as any,'alive',()=>false);
+  t.mock.method(takeovers as any,'probe',async()=>['dead',server]);
+  const open=()=>{
+    const lease=takeovers.begin(peer,original);
+    takeovers.claim(c.id,lease.id,{pid:20,procStart:'接管窗口'});return lease;
+  };
+  assert.equal(await lifecycle(broker).returnTakeover(c.id,open().id),true);
+  assert.equal(store.pairPendingCount(pair.id),2);
+  const lease=open();
+  store.deactivate(c.id,original.epoch);
+  store.saveEndpoint({...original,epoch:'共享绑定的端点'});
+  server='dead';
+  assert.equal(await lifecycle(broker).returnTakeover(c.id,lease.id),true);
+  assert.equal(store.endpoint(c.id)?.epoch,'共享绑定的端点');
+  assert.equal(store.bindings.current(c.id)?.epoch,binding.epoch);
+  assert.equal(store.pairPendingCount(pair.id),1);
+  assert.equal(store.oldestOutgoing(x.id,Date.now())?.id,shared);
+  assert.equal(store.message(first).state,'unknown');
 });

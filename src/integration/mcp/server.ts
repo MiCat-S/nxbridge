@@ -31,7 +31,7 @@ import { CODEX_HOOK_TOOL, McpHook } from '../hooks/mcp-hook.js';
 import {claudeRootTool} from '../../hosts/claude/mcp-authority.js';
 import {agyMcpLaunch, requireAgyForegroundIdentity, requireAgyMcpIdentity} from './agy-session.js';
 import {agyPluginActive,type AgyProcessReader} from '../../hosts/agy/foreground-process.js';
-import {IMAGE_LIMITS} from '../../media/contracts.js';
+import {IMAGE_LIMITS,IMAGE_MCP_HINT_BYTES} from '../../media/contracts.js';
 import {supportsMcpForm,NATIVE_REQUEST_TOOL, nativeRequestInput, resolveInlineQuestion, resolveNativeRequest} from './native-request.js';
 import {elicitRoomFormation,formationChooseInput,formationChooseProperties,formationNeeded,prepareMcpFormation} from './room-formation.js';
 import {AGY_TOOL_DESCRIPTIONS,AGY_FIELD_DESCRIPTIONS,READ_FIELD_DESCRIPTIONS,ROOM_FIELD_DESCRIPTIONS,AGY_UNKNOWN_TOOL_MESSAGE} from '../room-copy.js';
@@ -375,7 +375,9 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
       }else{
         const metadata=request.params._meta?.['x-codex-turn-metadata'] as {turn_id?:unknown}|undefined;
         let hintSucceeded=true;
-        const raw=await brokerCall<Record<string,unknown>>('messages.pending-hint',{...actor,hint_deadline:Date.now()+450,...(typeof metadata?.turn_id==='string'?{turnId:metadata.turn_id}:{})},{timeout:500}).catch(error=>{hintSucceeded=false;process.stderr.write('nxbridge pending hint: '+String(error)+'\n');return{};});
+
+        const included=host==='codex'&&value&&typeof value==='object'&&'mcp_content'in value&&'mcp_hint'in value?value.mcp_hint:undefined;
+        const raw=included??await brokerCall<Record<string,unknown>>('messages.pending-hint',{...actor,hint_deadline:Date.now()+450,...(typeof metadata?.turn_id==='string'?{turnId:metadata.turn_id}:{})},{timeout:500}).catch(error=>{hintSucceeded=false;process.stderr.write('nxbridge pending hint: '+String(error)+'\n');return{};});
         if(raw&&typeof raw==='object'){
           if('unread_pending' in raw&&raw.unread_pending)hint.unread_pending=pendingGate.apply(pendingScope,raw.unread_pending);
           else if(hintSucceeded&&!('pending_inbound' in raw&&raw.pending_inbound))pendingGate.reset();
@@ -386,7 +388,11 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
       }
       if(['read_messages','receive_messages'].includes(toolName)&&value&&typeof value==='object'&&'mcp_content' in value){
         const content=[...(value.mcp_content as CallToolResult['content'])];
-        if(Object.keys(hint).length)content.push({type:'text' as const,text:JSON.stringify(hint)});
+        if(Object.keys(hint).length){
+          const block={type:'text' as const,text:JSON.stringify(hint)};
+
+          if(Buffer.byteLength(JSON.stringify(block))+1<=IMAGE_MCP_HINT_BYTES)content.push(block);
+        }
         return{content};
       }
       if(Object.keys(hint).length&&value&&typeof value==='object')value={...value,...hint};

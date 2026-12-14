@@ -22,7 +22,7 @@ test('配对旧代次不再计入活跃摘要，重启保护和迟到回执仍�
   assert.deepEqual(store.deliveryIssueFacts(pair.id,x.id),[]);
   assert.equal(store.deliveryCounts(pair.id,c.id).unknown,1);
   assert.equal(store.uncertain()[0]?.id,message.id);
-  store.transition(message.id,'accepted');
+  store.retryPair(message.id);
   assert.ok(store.rooms.claim(copy,'old'));
   store.transition(message.id,'unknown');
   assert.equal(store.pairPendingCount(pair.id),1);

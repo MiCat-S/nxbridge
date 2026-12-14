@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import {BridgeError} from '../../shared/errors.js';
 import type {ImageAsset, RoomAttachment} from '../../shared/room-model.js';
 import type {Store} from '../../storage/store.js';
@@ -11,6 +12,7 @@ import {imageAdmissionRejection,type ImageAdmissionRejection} from '../../shared
 import {ImageSnapshots} from '../../media/snapshots.js';
 import {imagePauseKey,imageRejections,imageInputRejected,type ImageReceiverPauses} from './image-pauses.js';
 import {ImageProbes, type Receiver} from './image-probes.js';
+import {currentMemberEndpoint} from './member-facts.js';
 import type {RoomContext} from './coordinator.js';
 export {roomImageSelection} from '../delivery/image-references.js';
 
@@ -30,7 +32,7 @@ export interface RoomImagePorts {
   userOptIn?(providerScope: string, model: string): UserImageOptIn | undefined;
 }
 
-export interface RoomImageRender extends ImageRenderResult {scopeRevision?: string}
+export interface RoomImageRender extends ImageRenderResult {scopeRevision?: string; imageCurrent?: () => boolean}
 
 const unavailable = () => new BridgeError('image_ref_unavailable', '图片引用不可用或不属于当前提示和已授权的信件。');
 const missingSource = () => new BridgeError('image_source_unavailable', '当前原生用户提示没有可核验的图片批次。');
@@ -38,6 +40,9 @@ const staleMembership = () => new BridgeError('room_membership_changed', '房间
 const countLimit = () => new BridgeError('image_count_limit', '一条信件中的图片数量超过上限。');
 const exposureKey = (peer: Peer) => 'roomImageExposure:' + peer.id;
 const routeIdentity = (endpoint: Endpoint) => JSON.stringify([endpoint.epoch,endpoint.bindingEpoch,endpoint.runtimeId]);
+const hookIdentity = (peer:Peer, endpoint:Endpoint) => JSON.stringify([peer.sessionId,endpoint.epoch,endpoint.bindingEpoch,
+  endpoint.runtimeId,endpoint.mode,endpoint.address,endpoint.configHome,endpoint.mcpNamespace,
+  endpoint.native?.pid,endpoint.native?.procStart,endpoint.pid,endpoint.procStart]);
 type ImageExposure = {sessionId:string;route:string;turnId:string;scopes:string[]};
 
 
@@ -45,6 +50,7 @@ export class RoomImages {
   private readonly snapshots: ImageSnapshots;
   private readonly inbox: ImageCaptureInbox;
   private collecting?: Promise<number>;
+  private readonly codexHooks = new WeakMap<object, Map<string,string>>();
   readonly probes: ImageProbes;
 
   constructor(home: string, private readonly store: Store, private readonly ports: RoomImagePorts = {}) {
@@ -265,8 +271,21 @@ export class RoomImages {
       && item.epoch===endpoint.epoch&&item.address===endpoint.address&&item.bindingEpoch===endpoint.bindingEpoch&&item.runtimeId===endpoint.runtimeId);
   }
 
-  private async receiver(peer: Peer, endpoint: Endpoint | undefined, format: ImageWireFormat): Promise<Receiver | undefined> {
-    if (!peer.sessionId || !endpoint?.active || endpoint.peerId !== peer.id) return;
+
+  private renderEndpoint(peer: Peer, endpoint: Endpoint):Endpoint | undefined{
+    const current = this.store.getPeer(peer.id);
+    if (!current || current.sessionId !== peer.sessionId || current.enabled === false || current.model !== peer.model) return;
+    const active = currentMemberEndpoint(this.store,current);
+    if (active && active.epoch === endpoint.epoch && active.mode === endpoint.mode &&
+        active.address === endpoint.address && active.bindingEpoch === endpoint.bindingEpoch && active.runtimeId === endpoint.runtimeId &&
+        active.pid === endpoint.pid && active.procStart === endpoint.procStart && active.modRevision === endpoint.modRevision &&
+        active.native?.pid === endpoint.native?.pid && active.native?.procStart === endpoint.native?.procStart &&
+        active.configHome === endpoint.configHome && active.modelObservation?.sessionId === endpoint.modelObservation?.sessionId &&
+        active.modelObservation?.model === endpoint.modelObservation?.model && isDeepStrictEqual(active.imageReceiver, endpoint.imageReceiver))
+      return active;
+  }
+
+  private async receiver(peer: Peer, endpoint: Endpoint, format: ImageWireFormat): Promise<Receiver | undefined> {
     let evidence: Receiver | undefined;
     try { evidence = await this.ports.receiverEvidence?.(peer, endpoint, format); }
     catch (error) {
@@ -275,13 +294,11 @@ export class RoomImages {
         'native_work_unverified','runtime_record_invalid','runtime_ambiguous','-32601','-32602','-32603'].includes(error.code)) throw error;
       return;
     }
-    if(!this.currentReceiver(peer,endpoint))return;
     return evidence?.nativeSessionId === peer.sessionId && evidence.renderer === format ? evidence : undefined;
   }
 
 
-  private async grant(peer: Peer, endpoint: Endpoint | undefined, format: ImageWireFormat, startProbe = false) {
-    const evidence = await this.receiver(peer, endpoint, format);
+  private grant(peer: Peer, evidence: Receiver | undefined, startProbe = false) {
     if (!evidence) return imageReadGrant(undefined);
     const {provider, model} = evidence;
     const blocked = imageInputRejected(this.rejected(peer), evidence);
@@ -291,17 +308,54 @@ export class RoomImages {
     return imageReadGrant(evidence, {verifiedVision: {providerScope: provider.scope, model}});
   }
 
-  async render(peer: Peer, endpoint: Endpoint | undefined, format: ImageWireFormat, text: string, assets: readonly ImageAsset[],
-    envelope?: ImageRenderInput['envelope']): Promise<RoomImageRender> {
-    const grant = assets.length ? await this.grant(peer, endpoint, format, assets.some(canInlineImage)) : imageReadGrant(undefined);
-    const result = await renderImages({format, text, assets, grant, envelope}, this.snapshots);
-    if (grant.mode === 'reference') return result;
 
-    const current = await this.grant(peer, endpoint, format);
-    if (current.mode !== 'pixels' || current.scopeRevision !== grant.scopeRevision) {
-      return renderImages({format, text, assets, grant: imageReadGrant(undefined), envelope}, this.snapshots);
-    }
-    return result.renderedRefs.length ? {...result, scopeRevision: grant.scopeRevision} : result;
+  observeCodexHook(connection: object, peer: Peer, endpoint: Endpoint): void {
+    let scopes = this.codexHooks.get(connection);
+    if (!scopes) this.codexHooks.set(connection,scopes = new Map());
+    scopes.set(peer.id,hookIdentity(peer,endpoint));
+    if (scopes.size > 64) scopes.delete(scopes.keys().next().value!);
+  }
+
+  async render(peer: Peer, endpoint: Endpoint | undefined, format: ImageWireFormat, text: string, assets: readonly ImageAsset[],
+    envelope?: ImageRenderInput['envelope'], connection?: object): Promise<RoomImageRender> {
+    const verifiedHook = (active: Endpoint | undefined) => !!connection && !!active &&
+      this.codexHooks.get(connection)?.get(peer.id) === hookIdentity(peer,active);
+    const codexImageHook = format === 'mcp' && peer.host === 'codex' && verifiedHook(endpoint);
+    const input = {format, receiver: peer.host, codexImageHook, text, assets, envelope, previewDeadline: performance.now()+IMAGE_LIMITS.previewMs};
+    const references = () => renderImages({...input, grant: imageReadGrant(undefined)}, this.snapshots);
+    if (!assets.length || !peer.sessionId || !endpoint?.active || endpoint.peerId !== peer.id ||
+        Buffer.byteLength(text) > IMAGE_LIMITS.textBytes) return references();
+    const membership = this.store.cooperationFor(peer.id);
+
+    const current = () => this.store.membershipMatches(peer.id, membership) ? this.renderEndpoint(peer, endpoint) : undefined;
+    const first = this.renderEndpoint(peer,endpoint);
+    if (!first) return references();
+
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<undefined>(resolve => {
+      timer = setTimeout(() => {resolve(undefined); controller.abort();}, IMAGE_LIMITS.renderMs);
+    });
+    try {
+      const evidence = await Promise.race([this.receiver(peer, first, format), timeout]);
+      if (!evidence || !current()) return references();
+      const grant = this.grant(peer, evidence, assets.some(canInlineImage));
+      if (grant.mode === 'reference') return references();
+      const result = await Promise.race([renderImages({...input, grant, signal:controller.signal}, this.snapshots), timeout]);
+      if (!result) return references();
+      const live = current();
+      if (!live) return references();
+      const observed = await Promise.race([this.receiver(peer, live, format), timeout]);
+      if (!observed) return references();
+      const imageCurrent = () => {
+        const active = current();
+        if (!active || codexImageHook && !verifiedHook(active)) return false;
+        const checked = this.grant(peer, observed);
+        return checked.mode === 'pixels' && checked.scopeRevision === grant.scopeRevision;
+      };
+      if (!imageCurrent()) return references();
+      return {...result, imageCurrent, ...(result.renderedRefs.length ? {scopeRevision: grant.scopeRevision} : {})};
+    } finally {clearTimeout(timer);}
   }
 
   collectExpired(now = Date.now()): Promise<number> {

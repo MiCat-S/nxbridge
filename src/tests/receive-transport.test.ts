@@ -44,6 +44,17 @@ for(const target of ['claude','codex'] as Host[])for(const [label,body] of [
   assert.deepEqual((await rpc.request<ReceiveResult>('receive',{...actor,callId:'empty'})).messages,[]);
 });
 
+test('缺少配置目录的内嵌取件不能沿用同一 PID 上另一进程代次的 Claude 租约',t=>{
+  const {store,broker,c,x}=fixture(t),pair=store.pair(c.id,x.id);
+  store.deactivate(c.id);
+  store.register(registration('claude',c.sessionId!,{endpoint:{mode:'embedded',address:'',epoch:'other',pid:process.pid,procStart:'later'}}));
+  const message=store.accept(pair,x,'原窗口来信','other-process');
+  assert.equal(store.endpoint(c.id)?.bindingEpoch,undefined);
+  const result=broker.receive({host:'claude',sessionId:c.sessionId!,callId:'other'}) as ReceiveResult;
+  assert.deepEqual(result.messages,[]);
+  assert.equal(store.message(message.id).attempts,0);
+});
+
 test('短消息仍每批最多二十条，取件缓存不会吞掉后来到达的消息',t=>{
   const {store,broker,c,x}=fixture(t),pair=store.pair(c.id,x.id);
   const ids=Array.from({length:21},(_,index)=>store.accept(pair,c,'消息 '+index,'small-'+index).id),actor={host:'codex' as const,sessionId:'x',callId:'first'};

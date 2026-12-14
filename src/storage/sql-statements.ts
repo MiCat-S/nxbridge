@@ -12,6 +12,8 @@ interface Observation {
 const statements=new WeakMap<DatabaseSync,{cache:Map<string,StatementSync>;transaction:boolean;observation?:Observation;retained?:Observation;tracked?:boolean}>();
 
 const MAX_STATEMENTS=256;
+
+const MAX_RETAINED_ROWS=8192;
 function connectionState(db:DatabaseSync){
   let state=statements.get(db);
   if(!state){state={cache:new Map(),transaction:false};statements.set(db,state);}
@@ -69,7 +71,13 @@ export function withSqliteObservation<T>(db:DatabaseSync,work:()=>T):T{
   try{return work();}
   finally{
     state.observation=undefined;
-    if(retain&&scope.rows.size<=4096)state.retained=scope;
+    if(retain){
+      if(scope.rows.size>MAX_RETAINED_ROWS){
+        const keys=scope.rows.keys();
+        while(scope.rows.size>MAX_RETAINED_ROWS)scope.rows.delete(keys.next().value!);
+      }
+      state.retained=scope;
+    }
   }
 }
 

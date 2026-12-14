@@ -59,7 +59,7 @@ export function modelRequestLog(row:LogRow,turnId:string,pid:number):ModelReques
 
 
 export class CodexModelRequests {
-  private cache=new Map<string,{at:number;value?:ModelRequestStatus}>();
+  private cache=new Map<string,{at:number;value?:ModelRequestStatus;completedAt?:number}>();
   private connections?:Map<string,DatabaseSync>;
 
   batch<T>(work:()=>T):T{
@@ -71,10 +71,11 @@ export class CodexModelRequests {
       for(const db of connections.values())db.close();
     }
   }
-  read(home:string,sessionId:string,turnId:string,pid:number):ModelRequestStatus|undefined{
+  read(home:string,sessionId:string,turnId:string,pid:number,completedAt?:number):ModelRequestStatus|undefined{
     const key=JSON.stringify([home,sessionId,turnId,pid]),cached=this.cache.get(key),now=Date.now();
-    if(cached&&now-cached.at<5000)return cached.value;
-    let db:DatabaseSync|undefined,value:ModelRequestStatus|undefined;
+
+    if(cached&&(cached.completedAt===undefined?now-cached.at<5000:completedAt===cached.completedAt))return cached.value;
+    let db:DatabaseSync|undefined,value:ModelRequestStatus|undefined,settled:number|undefined;
     try{
       const {DatabaseSync}=createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
       db=this.connections?.get(home)??new DatabaseSync(path.join(home,'logs_2.sqlite'),{readOnly:true,timeout:50});
@@ -88,8 +89,10 @@ export class CodexModelRequests {
         if(row.feedback_log_body==null)continue;
         value=modelRequestLog(row as unknown as LogRow,turnId,pid);if(value)break;
       }
+
+      if(completedAt!==undefined&&now-completedAt>=5000)settled=completedAt;
     }catch{}finally{if(!this.connections)db?.close();}
-    this.cache.delete(key);this.cache.set(key,{at:now,value});while(this.cache.size>64)this.cache.delete(this.cache.keys().next().value!);
+    this.cache.delete(key);this.cache.set(key,{at:now,value,completedAt:settled});while(this.cache.size>64)this.cache.delete(this.cache.keys().next().value!);
     return value;
   }
 }

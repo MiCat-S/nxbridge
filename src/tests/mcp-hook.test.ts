@@ -6,6 +6,45 @@ import { McpHook } from '../integration/hooks/mcp-hook.js';
 import { codexHookContext } from '../hosts/codex/codex-hook-context.js';
 import { temporary } from './support/temporary.js';
 import { DeliveryError } from '../shared/errors.js';
+import {codexToolOutputReceipts} from '../hosts/codex/codex-history.js';
+
+test('取图 hook 仅扣自家图片数据，保留有序文字、身份和房间回执，完整 IPC 未超限才提交',async t=>{
+  const calls:any[]=[],hook=new McpHook({connect:async()=>{},request:async(_method:string,input:unknown)=>{
+    calls.push(input);return{output:{}};
+  }} as any);
+  t.after(()=>hook.close());
+  const event={session_id:'root',hook_event_name:'PostToolUse',turn_id:'turn',tool_use_id:'call',tool_name:'mcp__nxbridge__read_messages'};
+  const packet={messages:[{message_id:'message'}],room_receipt:{id:'token',anchor:'message'}};
+  const data=Buffer.alloc(5*1024*1024).toString('base64');
+  const response=(data:string,extra={})=>({content:[{type:'text',text:JSON.stringify(packet)},
+    {type:'image',mimeType:'image/png',data,...extra},{type:'text',text:JSON.stringify({notices:[{notice_id:'notice'}]})}]});
+  const run=(input:unknown,threadId='root')=>hook.run(input,{threadId},1,new Map());
+  for(const tool_name of ['mcp__nxbridge__read_messages','claude.receive_messages']){
+    await run({...event,tool_name,tool_response:response(data)});
+    const sent=calls.at(-1);
+    assert.equal(sent.image_hook_projection,1);
+    assert.deepEqual(sent.input,{...event,tool_name,tool_response:response('')});
+    assert.deepEqual(codexToolOutputReceipts(sent.input.tool_response),[
+      {messageId:'message',roomReceipt:packet.room_receipt},{messageId:'notice'}]);
+  }
+  const request={...event,tool_response:response(data)};
+  const padding=8*1024*1024-Buffer.byteLength(JSON.stringify({...request,pad:''}));
+  const exact={...request,pad:'x'.repeat(padding)};
+  await run(exact);
+  const reject={code:'input_too_large'};
+  await assert.rejects(run({...exact,pad:exact.pad+'x'}),reject);
+  await assert.rejects(run({...request,tool_name:'mcp__foreign__read_messages'}),reject);
+  await assert.rejects(run({...request,tool_namespace:'foreign'}),reject);
+  await assert.rejects(run(request,'child'),reject);
+  await assert.rejects(run({...event,tool_response:response('A'.repeat(8*1024*1024))}),reject);
+  await assert.rejects(run({...event,tool_response:response(data,{annotation:'字'.repeat(700000)})}),reject);
+
+  const room=2*1024*1024-Buffer.byteLength(JSON.stringify({...event,tool_response:response(''),other:''}));
+  await assert.rejects(run({...request,other:'x'.repeat(room)}),reject);
+  assert.equal(calls.length,3);
+  await run(event);
+  assert.deepEqual(calls.at(-1).input,event);
+});
 
 test('协调器启动时只重试明确未提交的 hook，成功后按原回执确认',async t=>{
   let submissions=0;

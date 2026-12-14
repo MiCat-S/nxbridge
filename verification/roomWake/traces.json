@@ -1,0 +1,4887 @@
+{
+  "specHash": "dd5b25c85e8437545a293abda91b11cada53994534d88a607851d39386cbed0b",
+  "runs": {
+    "age": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 1
+          }
+        }
+      },
+      {
+        "event": "age29",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 29,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 1
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 29,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 1
+          }
+        }
+      },
+      {
+        "event": "age30",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 30,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 1
+          }
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 30,
+            "batch": true,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 1
+          }
+        }
+      },
+      {
+        "event": "knownUnsent",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 30,
+            "batch": false,
+            "covered": 0,
+            "gate": "blocked",
+            "held": false,
+            "n": 1
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 30,
+            "batch": false,
+            "covered": 0,
+            "gate": "blocked",
+            "held": false,
+            "n": 1
+          }
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 30,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 1
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "busy",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 1
+          }
+        }
+      },
+      {
+        "event": "age30",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 30,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 1
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "partial",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "age30",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "drain",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "six",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 6
+          }
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "ended",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "closed": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "foreground",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "closed",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "closed",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "open",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "open",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "staleEnd",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "open",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "newEnd",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "pending",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "closed",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "open",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "pickup",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "open",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "newEnd",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "pending",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "ended",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "ended",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "continuation": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "bodyArrives",
+        "state": {
+          "c": {
+            "body": "ready",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "injectBody",
+        "state": {
+          "c": {
+            "body": "injected",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "tailArrives",
+        "state": {
+          "c": {
+            "body": "injected",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "continueBody",
+        "state": {
+          "c": {
+            "body": "continued",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "cancelBody",
+        "state": {
+          "c": {
+            "body": "injected",
+            "early": "absent",
+            "firstToken": false,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "continueBody",
+        "state": {
+          "c": {
+            "body": "continued",
+            "early": "absent",
+            "firstToken": false,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "cancelFirst",
+        "state": {
+          "c": {
+            "body": "continued",
+            "early": "absent",
+            "firstToken": false,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "unknownBody",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": false,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "cancelBody",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": false,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": false,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "continueBody",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": false,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyTail",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": false,
+            "tail": "covered"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "count": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "six",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 6
+          }
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": true,
+            "n": 6
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": true,
+            "n": 6
+          }
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "busy",
+            "held": true,
+            "n": 6
+          }
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "busy",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "busy",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "legacyLimitZero",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": true,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "duplicateClaim",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": true,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": true,
+            "covered": 0,
+            "gate": "busy",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": true,
+            "covered": 0,
+            "gate": "busy",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": true,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "six",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": false,
+            "n": 6
+          }
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": true,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "partial",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 1
+          }
+        }
+      },
+      {
+        "event": "age30",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 30,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 1
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "drain",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "coveredSource": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "earlyArrives",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "ready",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyEarly",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "reserved",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "tailArrives",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyEarly",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "injectEarly",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "claimed",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "continueEarly",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "claimed",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyTail",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "claimed",
+            "firstToken": true,
+            "tail": "covered"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "continueEarly",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "claimed",
+            "firstToken": true,
+            "tail": "covered"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "expiry": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "bodyArrives",
+        "state": {
+          "c": {
+            "body": "ready",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "tailArrives",
+        "state": {
+          "c": {
+            "body": "ready",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "prefix",
+        "state": {
+          "c": {
+            "body": "offered",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "expiredBody",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyTail",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "covered"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "firstOnly": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "six",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 6
+          }
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "firstOnly",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 6
+          }
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 6
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 6
+          }
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 1,
+            "gate": "ready",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "wrongTurn",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "pending",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "pending",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "append",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "appending",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "pickup",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "appending",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "pending",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "pickup",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "appending",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "submitted",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "sent",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "noticeTurn",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "sent",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "sent",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "sent",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "ended",
+            "notice": "sent",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "missingSource": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "bodyArrives",
+        "state": {
+          "c": {
+            "body": "ready",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "injectBody",
+        "state": {
+          "c": {
+            "body": "injected",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "tailArrives",
+        "state": {
+          "c": {
+            "body": "injected",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "staleContinuation",
+        "state": {
+          "c": {
+            "body": "injected",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyTail",
+        "state": {
+          "c": {
+            "body": "injected",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "covered"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "continueBody",
+        "state": {
+          "c": {
+            "body": "continued",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "covered"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "overlap": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "earlyArrives",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "ready",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyEarly",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "reserved",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "bodyArrives",
+        "state": {
+          "c": {
+            "body": "ready",
+            "early": "reserved",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "prefix",
+        "state": {
+          "c": {
+            "body": "offered",
+            "early": "reserved",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "cancelEarly",
+        "state": {
+          "c": {
+            "body": "offered",
+            "early": "ready",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyEarly",
+        "state": {
+          "c": {
+            "body": "offered",
+            "early": "reserved",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "cancelFirst",
+        "state": {
+          "c": {
+            "body": "ready",
+            "early": "reserved",
+            "firstToken": false,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "prefix",
+        "state": {
+          "c": {
+            "body": "offered",
+            "early": "reserved",
+            "firstToken": false,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "cancelFirst",
+        "state": {
+          "c": {
+            "body": "offered",
+            "early": "reserved",
+            "firstToken": false,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "observedBody",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "reserved",
+            "firstToken": false,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyEarly",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "reserved",
+            "firstToken": false,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "prefix": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "earlyArrives",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "ready",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyEarly",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "reserved",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "bodyArrives",
+        "state": {
+          "c": {
+            "body": "ready",
+            "early": "reserved",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "tailArrives",
+        "state": {
+          "c": {
+            "body": "ready",
+            "early": "reserved",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "prefix",
+        "state": {
+          "c": {
+            "body": "offered",
+            "early": "reserved",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "unknownBody",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "reserved",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyEarly",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "prefix",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyTail",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "covered"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "readOne": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "six",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 6
+          }
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": false,
+            "n": 1
+          }
+        }
+      },
+      {
+        "event": "readOne",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 7
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 7,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "refusal": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "bodyArrives",
+        "state": {
+          "c": {
+            "body": "ready",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "tailArrives",
+        "state": {
+          "c": {
+            "body": "ready",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "prefix",
+        "state": {
+          "c": {
+            "body": "offered",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "refusedBody",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyTail",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "covered"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "restartContinuation": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "bodyArrives",
+        "state": {
+          "c": {
+            "body": "ready",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "injectBody",
+        "state": {
+          "c": {
+            "body": "injected",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "continueBody",
+        "state": {
+          "c": {
+            "body": "continued",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "cancelBody",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "tailArrives",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "continueBody",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyTail",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "covered"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "restartPrefix": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "earlyArrives",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "ready",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyEarly",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "reserved",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "bodyArrives",
+        "state": {
+          "c": {
+            "body": "ready",
+            "early": "reserved",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "prefix",
+        "state": {
+          "c": {
+            "body": "offered",
+            "early": "reserved",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "cancelEarly",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "cancelBody",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyEarly",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "prefix",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "tailArrives",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "ready"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "notifyTail",
+        "state": {
+          "c": {
+            "body": "settled",
+            "early": "covered",
+            "firstToken": true,
+            "tail": "covered"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ],
+    "retry": [
+      {
+        "event": "init",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "none",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "replaceAttempt",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "staleAttempt",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "open",
+            "notice": "none",
+            "observed": false
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "open",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "open",
+            "notice": "none",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "newEnd",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "pending",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "append",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "appending",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "sent",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "lateResult",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "sent",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "closed",
+            "notice": "sent",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "stale",
+            "link": "open",
+            "notice": "sent",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      },
+      {
+        "event": "newEnd",
+        "state": {
+          "c": {
+            "body": "absent",
+            "early": "absent",
+            "firstToken": true,
+            "tail": "absent"
+          },
+          "d": {
+            "endProof": "valid",
+            "link": "open",
+            "notice": "sent",
+            "observed": true
+          },
+          "i": {
+            "age": 0,
+            "batch": false,
+            "covered": 0,
+            "gate": "ready",
+            "held": false,
+            "n": 0
+          }
+        }
+      }
+    ]
+  }
+}

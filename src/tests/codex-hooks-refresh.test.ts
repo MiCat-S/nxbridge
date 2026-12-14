@@ -8,7 +8,7 @@ import {mkdirSync,writeFileSync,appendFileSync,readFileSync,existsSync,symlinkSy
 import {CodexHooks} from '../broker/lifecycle/codex-hooks.js';
 import {RoomFormation} from '../broker/rooms/formation.js';
 import {CodexHookTrust,type HookTrust} from '../hosts/codex/codex-hook-trust.js';
-import {captureCodexHookRefresh,publishCodexHookRefresh,codexHookRefreshRecords} from '../hosts/codex/codex-hook-refresh.js';
+import {captureCodexHookRefresh,publishCodexHookRefresh,codexHookRefreshRecords,CodexHookRefreshReader,completeCodexHookRefresh} from '../hosts/codex/codex-hook-refresh.js';
 import {CodexUserHookGenerations} from '../hosts/codex/codex-user-hook-generations.js';
 import {managedMarker} from '../install/installation.js';
 import {commitCache,recoverSetup} from '../install/setup-journal.js';
@@ -1025,6 +1025,25 @@ test('同会话核验解除本次刷新占用并保留原有暂停，设置未�
     assert.equal(f.store.peer(peer.id).state,pausedBefore?'paused':'ready');
     if(pausedBefore){assert.equal(f.store.peer(peer.id).pauseReason,'interrupted');f.store.updatePeer(peer.id,{state:'ready'});assert.equal(f.controller.deliveryHold(peer.id),undefined);}
   }
+});
+
+test('刷新记录复用仅限未变的文件，替换、损坏、修复及删除立即可见',t=>{
+  const f=harness(t),reader=new CodexHookRefreshReader(),errors:string[]=[];
+  const read=()=>reader.records(f.home,file=>errors.push(file));
+  f.mark();
+  const {file,value}=read()[0]!;
+  assert.deepEqual(read()[0]?.value,value);
+  const changed={...value,configHome:value.configHome+'2'};
+  atomicJson(file,changed);
+  assert.deepEqual(read()[0]?.value,changed);
+  writeFileSync(file,'{}','utf8');
+  assert.deepEqual(read(),[]);assert.deepEqual(errors,[file]);
+  atomicJson(file,value);
+  const repaired=read()[0]!;
+  assert.deepEqual(repaired.value,value);
+  f.mark();assert.equal(read().length,2);
+  completeCodexHookRefresh(repaired);
+  assert.equal(read().length,1);assert.notEqual(read()[0]?.file,file);
 });
 
 test('损坏的安装标记不抛出整个巡检或删除诊断文件，其他协调器功能继续可用',async t=>{

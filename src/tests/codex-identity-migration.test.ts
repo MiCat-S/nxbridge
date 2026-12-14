@@ -182,6 +182,37 @@ for(const state of ['runtimeQueued','unknown','sending','held','partial','wrong-
   }
 });
 
+for(const afterStop of [false,true])test('身份迁移核验后的重试不得继承旧停机证明，原运行时已停止='+afterStop,async t=>{
+  const f=fixture(t),{store,broker,x,c,codex}=f,home=broker.home,pair=store.pair(c.id,x.id),endpoint=store.endpoint(x.id)!;
+  store.updatePeer(x.id,{owner:'nxbridge'});
+  saveManagedRuntime(home,{id:randomUUID(),peerId:x.id,owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,
+    pid:process.pid,procStart:(await processIdentity(process.pid)).startedAt,createdAt:Date.now()});
+  const history=path.join(home,'history.jsonl'),message=store.accept(pair,c,'核验后重试','replace');
+  writeFileSync(history,JSON.stringify({type:'session_meta',payload:{id:'x'}})+'\n','utf8');
+  store.claim(message.id);store.transition(message.id,'unknown');
+  store.accept(pair,c,'触发托管连接核验','trigger');
+  let verified=false,stopped=false;
+  codex.attachFailure=new BridgeError('codex_identity_conflict','旧身份');
+  codex.connect=async()=>{throw codex.attachFailure;};
+  (codex as any).restart=async(peer:Peer,old:Endpoint,guard:()=>void,options:any)=>{
+    await options.verifyDelivery({id:'x',path:history,turns:[]});
+    guard();verified=true;
+    if(afterStop)stopped=true;
+    await broker.dispatch('retry',{message_id:message.id});
+    assert.ok(store.claim(message.id));
+    store.transition(message.id,'runtimeQueued','新领取独立进入原生队列');
+    if(!afterStop){guard();stopped=true;}
+    store.adopt(peer.id,registration('codex','x',{state:'ready',endpoint:{...old,address:'unix://migrated',epoch:'migrated'}}));
+    return{oldPid:1,pid:2,resumed:{}};
+  };
+  await broker.pump();
+  assert.ok(verified);assert.equal(stopped,afterStop);
+  const current=store.rooms.deliveryFor(message.id,x.id)!;
+  assert.equal(current.attempts,2);
+  assert.equal(current.state,'runtimeQueued');
+  assert.equal(store.setting('roomLegacyDelivery:'+message.id),undefined);
+});
+
 for(const polluted of [false,true])for(const legacy of [false,true])test('托管原生调用在 broker 重启后恢复同代次路由，不把后台误建为前台'+(polluted?'（已有错误 embedded 记录）':'')+(legacy?'（旧 MCP 无类型）':''),async t=>{
   const f=fixture(t),home=f.broker.home,pair=f.store.pair(f.c.id,f.x.id),identity=await processIdentity(process.pid),endpoint={...f.store.endpoint(f.x.id)!,procStart:identity.startedAt};
   f.store.saveEndpoint(endpoint);f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'offline',launchFailure:{at:Date.now(),message:'旧错误归属'}});f.store.deactivate(f.x.id);

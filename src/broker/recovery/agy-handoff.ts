@@ -2,7 +2,8 @@ import path from 'node:path';
 import {agyContextPreferences} from '../../hosts/agy/context-policy.js';
 import {agyLaunch} from '../../hosts/agy/launch.js';
 import {assertAgyPluginEnabled} from '../../hosts/agy/plugin.js';
-import {AgyRuntimeRecords,decodeTranscriptRoot,sameAgyHolder} from '../../hosts/agy/runtime-record.js';
+import {AgyRuntimeRecords,closedAgyRoute,decodeTranscriptRoot,sameAgyHolder} from '../../hosts/agy/runtime-record.js';
+import {recordClosedAgyGeneration} from '../rooms/agy-closure.js';
 import type {AgyHostOps,AgyWindow} from '../../hosts/agy/contracts.js';
 import type {AgyRoomRuntime} from '../rooms/agy-runtime.js';
 import type {Store} from '../../storage/store.js';
@@ -38,10 +39,11 @@ export async function openAgyWindow(peer:Peer,controller:Takeover['controller'],
   const configHome=decodeTranscriptRoot(record.transcriptRoot)?.realRoot??path.dirname(agyContextPreferences(process.env).settingsFile);
   const guard=(lease?:Takeover)=>{
     authorize();
-    const current=store.peer(peer.id);
+    const current=store.peer(peer.id),holder=records.get(scope);
     if(current.owner!=='nxbridge'||current.sessionId!==peer.sessionId||!store.membershipMatches(peer.id,membership)||
-      takeovers.get(peer.id)?.id!==lease?.id||!sameAgyHolder(record,records.get(scope))||launch.launchKey!==agyLaunch(config).launchKey)
+      takeovers.get(peer.id)?.id!==lease?.id||!sameAgyHolder(record,holder)||launch.launchKey!==agyLaunch(config).launchKey)
       throw new BridgeError('session_changed','Gemini 的会话、启动配置或房间已改变，未打开另一窗口。');
+    return holder;
   };
 
   let group:number|undefined;
@@ -59,11 +61,12 @@ export async function openAgyWindow(peer:Peer,controller:Takeover['controller'],
     await runtime.closeForTakeover({...scope,generation:record.generation,sessionId:peer.sessionId},interrupt,()=>guard(lease));
     if(await adapter.previousProcessState(scope)!=='dead')
       throw new BridgeError('agy_previous_unresolved','尚未确认 Gemini 的上一个进程退出，未打开另一个窗口。');
-    guard(lease);
-    const closed=records.get(scope)!;
-    records.set({...closed,phase:'closed'});
+    const closed={...guard(lease),phase:'closed' as const};
+    records.set(closed);
     store.transaction(()=>{
-      store.deactivate(peer.id);
+      recordClosedAgyGeneration(store,closedAgyRoute(closed)!);
+      if(store.activeEndpoints(peer.id).length||store.bindings.current(peer.id))
+        throw new BridgeError('session_changed','Gemini 已登记另一持有者，未打开新窗口。');
       if(peer.state!=='paused')store.updatePeer(peer.id,{state:'offline'});
       takeovers.readyAgy(lease);
     });

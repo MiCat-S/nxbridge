@@ -28,6 +28,47 @@ test('批量诊断隔离每个会话，其他进程和非请求日志也占用�
     });
   }finally{db.close();}
 });
+test('空闲巡检不查原生日志，状态保留已结束请求，运行和失败仍读取诊断',t=>{
+  const {store,broker,c,x}=fixture(t),endpoint={...store.endpoint(x.id)!,configHome:broker.home};
+  store.saveEndpoint(endpoint);store.pair(c.id,x.id);
+  const runtime=(broker as any).runtimeHealth,tracker=(broker as any).health as TurnHealthTracker;
+  const log=t.mock.method(CodexModelRequests.prototype,'read',()=>modelRequestLog(row(200),'turn',42));
+  const observe=(method:string,status?:string)=>tracker.observe(endpoint.address,{method,params:{threadId:x.sessionId,turnId:'turn',turn:{id:'turn',status}}});
+  observe('turn/started');observe('turn/completed','completed');
+  assert.equal(runtime.peerHealth(x).state,'ready');assert.equal(log.mock.callCount(),0);
+  const status=broker.status({host:'claude',sessionId:c.sessionId!,callId:'status'}) as any;
+  assert.equal(status.partner.health.modelRequest.statusCode,200);
+  assert.equal(status.partner.health.modelRequest.blocking,false);
+  log.mock.resetCalls();
+  tracker.forget(endpoint.address);observe('turn/started');runtime.peerHealth(x);
+  observe('turn/completed','failed');runtime.peerHealth(x);
+  assert.equal(log.mock.callCount(),2);
+});
+
+test('结束后留出日志写入时间，缺库不固化，稳定结果隔离轮次和进程',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const home=temporary(t),logs=new CodexModelRequests();
+  const read=(completedAt?:number,pid=42,turn='turn')=>logs.read(home,'session',turn,pid,completedAt)?.statusCode;
+  assert.equal(read(900000),undefined);
+  const db=new DatabaseSync(path.join(home,'logs_2.sqlite'));
+  try{
+    db.exec('CREATE TABLE logs(id INTEGER PRIMARY KEY,thread_id TEXT,target TEXT,ts INTEGER,ts_nanos INTEGER,process_uuid TEXT,feedback_log_body TEXT)');
+    const add=(code:number,turn='turn',pid=42)=>{
+      const r=row(code,turn,pid);
+      db.prepare('INSERT INTO logs(thread_id,target,ts,ts_nanos,process_uuid,feedback_log_body) VALUES(?,?,?,?,?,?)')
+        .run('session',r.target,r.ts,r.ts_nanos,r.process_uuid,r.feedback_log_body);
+    };
+    add(503);t.mock.timers.tick(5000);assert.equal(read(900000),503);
+    const ended=Date.now();assert.equal(read(ended),503);
+    add(200);t.mock.timers.tick(5000);assert.equal(read(ended),200);
+    const prepare=t.mock.method(DatabaseSync.prototype,'prepare');
+    t.mock.timers.tick(60000);assert.equal(read(ended),200);assert.equal(prepare.mock.callCount(),0);
+    add(429,'next');add(403,'turn',43);
+    assert.equal(read(ended,42,'next'),429);assert.equal(read(ended,43),403);
+    add(502);assert.equal(read(),502);
+  }finally{db.close();}
+});
+
 test('HTTP 诊断仅认模型请求的同进程同轮次，输出不含地址、请求头或正文',()=>{
   const value=modelRequestLog(row(),'turn',42)!;
   assert.deepEqual(value,{state:'retrying',kind:'http',statusCode:503,at:1000125,source:'native-log'});

@@ -1037,10 +1037,15 @@ export function roomContextNotice(name:string,change:'cleared'|'branched'|'chang
 }
 
 export const roomImagesLine=(refs:readonly string[])=>`[nxbridge images: ${refs.map(ref=>'img:'+ref).join(', ')}; originals via read_messages; forward w/ these refs]`;
+export const roomImagesRevokedLine=(refs:readonly string[])=>`[Image access ended before delivery. Images omitted. Keep refs ${refs.map(ref=>'img:'+ref).join(', ')}. Wait for access before fetching.]`;
 
 export const AGY_UNKNOWN_TOOL_MESSAGE='not a room tool; Gemini uses room tools only';
 
 export const IMAGE_COPY={notInlined:'images not inlined; re-read by ref via read_messages:',notCleared:'receiver not yet cleared for images; refs kept:',defaultLabel:'image'} as const;
+
+export function imagePreviewLabel(original:{id:string;label:string;width:number;height:number},preview:{width:number;height:number},file:string):string{
+  return `${original.label} (img:${original.id}) — preview ${preview.width}×${preview.height}, original ${original.width}×${original.height}. Fine text may be lost. Original file ${file}`;
+}
 
 export const HOOK_DENY_REASONS={
   subagent:'subagent: report to parent; root session calls nxbridge tools',

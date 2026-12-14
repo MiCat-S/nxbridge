@@ -9,6 +9,9 @@ export interface DeliveryWait {
   open_command?:string;
   resume_command?:string;
   since?:number;
+  native_status?:string;
+  active_flags?:string[];
+  turn_id?:string;
   native_request?:{turn_id:string;item_id?:string;method:string};
 }
 

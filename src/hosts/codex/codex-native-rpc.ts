@@ -3,12 +3,23 @@ import { BridgeError, DeliveryError, RuntimeRecoveryHold, describeError } from '
 import { preSubmitError } from '../../storage/storage-errors.js';
 import { loadedCodexThreads } from './codex-runtime-work.js';
 import { codexNamespace, type Endpoint, type Peer } from '../../types.js';
-import type { CodexFunctionOutput } from '../host-contract.js';
+import type { CodexFunctionOutput, CodexInjectionGuard } from '../host-contract.js';
 
 
 export function codexPickupInjection(peer:Peer,endpoint:Endpoint,callId:string,output:CodexFunctionOutput){
   const tool={call_id:callId,name:'receive_messages',namespace:codexNamespace(endpoint)};
   return {threadId:peer.sessionId,items:[{type:'function_call',...tool,arguments:'{}'},{type:'function_call_output',...tool,output}]};
+}
+
+export async function injectCodexPickup(rpc:RpcClient,peer:Peer,endpoint:Endpoint,callId:string,output:CodexFunctionOutput,
+  options:RpcRequestOptions,authorize?:CodexInjectionGuard):Promise<void>{
+  const packet=codexPickupInjection(peer,endpoint,callId,output);
+
+  const beforeSend=()=>{
+    const replacement=authorize?.();
+    if(replacement!==undefined)packet.items=codexPickupInjection(peer,endpoint,callId,replacement).items;
+  };
+  await rpc.request('thread/inject_items',packet,{...options,beforeSend});
 }
 
 interface Waiting {nextAt:number;checking:boolean;wedged:boolean;pending:Set<{onWaitSuperseded?:()=>void}>}
@@ -26,9 +37,12 @@ export async function submitCodexMutation<T>(operation:string,submit:(options:Rp
   }
 }
 
-export function codexStartedTurn(result:{turn?:{id?:unknown}}|undefined):string{
+export function codexStartedTurn(result:{turn?:{id?:unknown}}|undefined,wake=false):string{
   const id=result?.turn?.id;
-  if(typeof id!=='string'||!id)throw new DeliveryError('turn_result_unknown','原生续跑没有返回可核验的轮次。',true);
+  if(typeof id!=='string'||!id){
+    if(wake)throw new DeliveryError('wake_result_unknown','原生唤醒没有返回可核验的轮次。',true);
+    throw new DeliveryError('turn_result_unknown','原生续跑没有返回可核验的轮次。',true);
+  }
   return id;
 }
 

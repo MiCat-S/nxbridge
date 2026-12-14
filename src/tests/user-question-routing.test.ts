@@ -1090,6 +1090,8 @@ test('旧问题的已批准转交可以继续，旧客户端读取现有回执',
   const held=await f.broker.dispatch('question.answer',{actor:f.actor(f.g,'escalate-held'),
     input:{request_id:made.request_id,action:'needs_user',rationale:'用户决定。'}}) as any;
   assert.equal(held.status,'needs_user');assert.equal(held.user_routing.state,'held');
+  f.store.maintain({maxQuestions:0,maxMessages:0});
+  assert.equal(f.store.question(made.request_id).status,'needs_user');
   f.store.saveEndpoint({...endpoint,nativeSession:{interactive:true}});
   f.broker.questions.sweep();
   const routed=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'held-peer:user'),request_id:made.request_id,questions}) as any;

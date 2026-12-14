@@ -8,7 +8,7 @@ import type {CooperationMembership} from '../../shared/room-model.js';
 import {sameDirectory} from '../../shared/files.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
 import {managedRuntimeNativeState,managedRuntimes,type ManagedRuntime} from '../../hosts/managed-runtimes.js';
-import {codexHookRefreshRecords,completeCodexHookRefresh,codexHookInstallPending,type CodexHookRefreshRecord} from '../../hosts/codex/codex-hook-refresh.js';
+import {CodexHookRefreshReader,completeCodexHookRefresh,codexHookInstallPending,type CodexHookRefreshRecord} from '../../hosts/codex/codex-hook-refresh.js';
 import {hookRefreshIssueMessage} from '../../hosts/codex/codex-hook-text.js';
 import {codexRuntimeEndpoint,codexRuntimeRoute,type CodexRuntimeRoute} from '../../hosts/codex/codex-lineage.js';
 import {codexOpenRestartEligible} from '../../hosts/codex/codex-open.js';
@@ -60,6 +60,7 @@ const validAttempt=(value:unknown):value is Attempt=>{
 
 
 export class CodexHooks {
+  private refreshReader=new CodexHookRefreshReader();
   private refreshByRuntime=new Map<string,CodexHookRefreshRecord[]>();
   private exitedGenerations=new Set<string>();
   private checkOfflineMarks=true;
@@ -180,7 +181,7 @@ export class CodexHooks {
       const states=group.map(window=>trust.current(configHome,window.cwd));
       const state=states.some(state=>state==='required')?'required' as const:states.every(state=>state==='trusted')?'trusted' as const:'unknown' as const;
       const userWindows=group.map(window=>{
-        const peer=this.store.getPeer(window.peerId),evidence=peer?.sessionId===window.sessionId?this.hooks.evidence(peer):undefined;
+        const peer=this.store.getPeer(window.peerId),evidence=peer?.sessionId===window.sessionId?this.hooks.evidence(peer,false):undefined;
         const endpoint=evidence?.hookRuntime?this.store.endpoints(window.peerId).find(value=>{
           const native=value.daemon?value:value.native??value;
           return native.pid===window.pid&&native.procStart===window.procStart&&codexRuntimeEndpoint(value,evidence.hookRuntime!,'route');
@@ -258,7 +259,7 @@ export class CodexHooks {
     this.exitedGenerations=exited;
   }
   private reloadRecords():ManagedRuntime[]{
-    const errors:string[]=[],records=codexHookRefreshRecords(this.home,file=>errors.push(file));
+    const errors:string[]=[],records=this.refreshReader.records(this.home,file=>errors.push(file));
     const runtimes=this.attempts.size||records.length?managedRuntimes(this.home).map(record=>record.value):[];
     let changed=false;
     for(const [key,attempt] of this.attempts){
@@ -463,12 +464,17 @@ export class CodexHooks {
     const peers=ids?[...new Set(ids)].flatMap(id=>{const peer=this.store.getPeer(id);return peer?[peer]:[];}):this.store.peers();
     const owned=peers.filter(peer=>peer.host==='codex'&&peer.owner==='nxbridge');
     if(!owned.length)return[];
-    const outdated=this.serviceOutdated(),upgrade=outdated?this.hooks.pendingUpgrade?.():undefined;
+    let outdated:boolean|undefined,upgrade:{createdAt:number}|undefined;
     return owned.flatMap(peer=>{
       const endpoint=this.hooks.endpoint(peer),attempt=[...this.attempts.values()].find(value=>value.peerId===peer.id&&value.sessionId===peer.sessionId&&value.held)??(endpoint?this.attempts.get(JSON.stringify(codexRuntimeRoute(endpoint))):undefined),configHome=attempt?.configHome??endpoint?.configHome??this.config.codexHome;
       const scope=this.store.cooperationFor(peer.id);
       if(!attempt?.held&&!scope)return[];
-      if(!configHome||!attempt?.held&&(!endpoint||!this.stale(peer,endpoint,configHome)))return[];
+      if(!configHome||!attempt?.held&&(!endpoint||!this.stale(peer,endpoint,configHome,this.hooks.evidence(peer,false))))return[];
+
+      if(outdated===undefined){
+        outdated=this.serviceOutdated();
+        if(outdated)upgrade=this.hooks.pendingUpgrade?.();
+      }
       const restartIncomplete=peer.pauseReason==='restart_incomplete',exhausted=!restartIncomplete&&!attempt?.held&&this.maintenanceExhausted(attempt);
       const automatic=this.hooks.autoRefresh(),route=automaticRoute(endpoint),state:HookRefreshState=restartIncomplete||exhausted?'held':attempt?.held?(this.activeRuntime===attempt.source.runtimeId?(attempt.phase==='committing'?'waiting_idle':'restarting'):'held'):!automatic?'bootstrap_required':outdated?'service_outdated':route&&attempt?.blocked?'blocked':'waiting_idle';
       const base={scope:'runtime' as const,code:'hooks_refresh_pending',peerId:peer.id,owner:'nxbridge' as const,config_home:configHome};
@@ -565,7 +571,7 @@ export class CodexHooks {
     const runtimes=this.reloadRecords();
     if(this.checkOfflineMarks)await this.checkOfflineGenerations(runtimes);
     await this.resolveInterruptedPrechecks();
-    const candidates=this.userCandidates(),before=JSON.stringify(this.users.windows()),signature=JSON.stringify(candidates);
+    const candidates=this.store.withObservation(()=>this.userCandidates()),before=JSON.stringify(this.users.windows()),signature=JSON.stringify(candidates);
     const userErrors:unknown[]=[];let userRefreshed=false;
 
     if(!this.userRefresh||this.userRefresh.candidates!==signature||this.now()-this.userRefresh.at>=30_000){
@@ -574,7 +580,7 @@ export class CodexHooks {
       catch(error){userErrors.push(error);}
     }
     if(this.hooks.paused())return;
-    const targets=this.targets(),checks=new Map<string,{configHome:string;cwd:string}>();
+    const targets=this.store.withObservation(()=>this.targets()),checks=new Map<string,{configHome:string;cwd:string}>();
 
     const installed=new Map<string,boolean>();
     for(const {configHome,peer} of targets){

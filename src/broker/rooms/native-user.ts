@@ -213,6 +213,11 @@ export class NativeRoomUser implements AgyNativeUserPort {
       .map(entry=>this.requestStatus(entry,now));
   }
 
+  hasPending(peerId:string):boolean{
+    for(const entry of this.pending.values())if(entry.origin.peerId===peerId)return true;
+    return false;
+  }
+
   status(peerId:string){
     const now=Date.now();
     return[...this.pending.values()].filter(entry=>entry.origin.peerId===peerId&&this.active(entry,now))

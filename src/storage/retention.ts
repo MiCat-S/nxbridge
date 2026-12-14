@@ -4,12 +4,44 @@ import type { Endpoint, Peer, RetentionConfig } from '../types.js';
 import { liveProcess } from '../process/process.js';
 import { statement } from './sql-statements.js';
 import {openRoomReply} from './room-reply-facts.js';
+import {visibleDelivery} from './room-past-delivery.js';
 import { forgetPeerRecovery } from '../broker/recovery/peer-recovery-state.js';
 import { familyRange, implicitPartnerMayHaveStarted, implicitPartnerReferences, pruneSettings, replacementMayHaveStarted, replacementReferences, submittedFormationPeers } from './settings.js';
 
-
-const terminal="('runtimeQueued','contextObserved','responded','refused','expired')";
+const terminal="('contextObserved','responded','refused','expired')";
 const referenceRange=familyRange('ref'),receiveRange=familyRange('receive');
+
+
+
+
+function retainPendingCopies(db:DatabaseSync,cutoff:number):void{
+  db.exec(                          embeddedSource("sql", `CREATE TEMP TABLE IF NOT EXISTS pending_copies(
+    message_id TEXT,membership_id TEXT,state TEXT,PRIMARY KEY(message_id,membership_id)) WITHOUT ROWID;
+    DELETE FROM pending_copies`));
+  statement(db,                          embeddedSource("sql", `INSERT INTO pending_copies
+    SELECT d.message_id,d.membership_id,d.state FROM message_recipients d
+    JOIN room_members member ON member.id=d.membership_id
+    WHERE d.state NOT IN ${terminal} AND (
+      d.state IN ('held','runtimeQueued') OR
+      (member.left_at IS NULL AND d.eligibility<>'cancelled') OR
+      (member.left_at IS NOT NULL AND max(member.left_at,d.updated_at)>=?) OR
+      (d.state='unknown' AND d.eligibility='ready' AND d.attempts>0 AND EXISTS (
+        SELECT 1 FROM settings a
+        JOIN room_messages m ON m.id=d.message_id
+        JOIN peers recipient ON recipient.id=d.peer_id AND recipient.host='claude'
+        WHERE a.key='claudeApproval:'||d.message_id
+          AND CASE WHEN json_valid(a.value) THEN CASE WHEN json_valid(a.value->>'scope') THEN
+            json_type(a.value,'$.receivedAt')='integer' AND a.value->>'receivedAt'>=d.updated_at
+            AND json_type(a.value,'$.noticeIds')='array' AND json_type(a.value,'$.scope')='text'
+            AND json_array_length(a.value->>'scope')=7
+            AND json_extract(a.value->>'scope','$[0]')=d.room_id
+            AND json_extract(a.value->>'scope','$[1]')=m.sender_id
+            AND json_extract(a.value->>'scope','$[4]')=d.peer_id
+            AND json_extract(a.value->>'scope','$[5]')=COALESCE((SELECT session_id FROM session_lineage
+              WHERE peer_id=d.peer_id AND epoch=d.delivery_epoch),recipient.session_id)
+            AND json_extract(a.value->>'scope','$[6]')=d.delivery_epoch END END
+      )))`)).run(cutoff);
+}
 
 
 
@@ -22,7 +54,7 @@ function retainRoomBatches(db:DatabaseSync):void{
     SELECT anchor,batch FROM batches b WHERE EXISTS (
       SELECT 1 FROM json_each(b.batch,'$.claims') c CROSS JOIN message_recipients d
         ON d.message_id=json_extract(c.value,'$.id') AND d.membership_id=b.member
-      JOIN room_members m ON m.id=d.membership_id AND m.left_at IS NULL
+      JOIN pending_copies p ON p.message_id=d.message_id AND p.membership_id=d.membership_id
       WHERE c.type='object' AND d.eligibility='ready' AND d.state IN ('sending','runtimeQueued','held','unknown')
         AND d.attempts=json_extract(c.value,'$.claim.attempts') AND d.delivery_epoch=json_extract(c.value,'$.claim.epoch')
     ) OR (json_array_length(b.batch,'$.notices')>0 AND EXISTS (
@@ -31,6 +63,7 @@ function retainRoomBatches(db:DatabaseSync):void{
       WHERE m.id=b.member AND m.left_at IS NULL AND n.type='object' AND json_extract(n.value,'$.admitted')=1
         AND json_extract(n.value,'$.state')='unknown'
         AND json_extract(n.value,'$.id') IN (SELECT value FROM json_each(b.batch,'$.notices'))
+        AND NOT EXISTS (SELECT 1 FROM json_each(b.batch,'$.observedNotices') seen WHERE seen.value=json_extract(n.value,'$.id'))
     ))
   ) INSERT OR IGNORE INTO retained_messages SELECT anchor FROM pending
     UNION ALL SELECT json_extract(c.value,'$.id') FROM pending p,json_each(p.batch,'$.claims') c
@@ -41,38 +74,48 @@ export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,p
   const cutoff=now-policy.historyMaxAgeMs;
   const messageTable=rooms?'room_messages':'messages',roomTable=rooms?'rooms':'pairs',roomColumn=rooms?'room_id':'pair_id';
   const disabled="SELECT id FROM peers WHERE CASE WHEN json_valid(data) THEN json_extract(data,'$.enabled')=0 END";
-  const protectedDeliveries=rooms?`SELECT m.id FROM room_messages m WHERE EXISTS(
-    SELECT 1 FROM message_recipients d WHERE d.message_id=m.id AND d.eligibility<>'cancelled' AND d.state NOT IN ${terminal})
+  const protectedDeliveries=rooms?`SELECT message_id FROM pending_copies WHERE state<>'runtimeQueued'
     UNION SELECT m.id FROM room_messages m JOIN rooms r ON r.id=m.room_id AND r.archived=0
       JOIN message_recipients d ON d.message_id=m.id AND d.updated_at>=?
       JOIN room_members recipient ON recipient.id=d.membership_id AND recipient.left_at IS NULL
-      JOIN settings policy ON policy.key='roomReply:'||m.id AND CASE WHEN json_valid(policy.value) THEN json_extract(policy.value,'$.policy') IS NOT NULL END
       WHERE ${openRoomReply}
-    UNION SELECT id FROM room_messages WHERE sender_id IN (${disabled})
-    UNION SELECT message_id FROM message_recipients WHERE peer_id IN (${disabled})`
-    :`SELECT id FROM messages WHERE state NOT IN ${terminal}
+    UNION SELECT m.id FROM room_messages m JOIN room_members sender ON sender.id=m.sender_membership_id
+      WHERE sender.left_at IS NULL AND m.sender_id IN (${disabled})
+    UNION SELECT d.message_id FROM message_recipients d JOIN room_members recipient ON recipient.id=d.membership_id
+      WHERE recipient.left_at IS NULL AND d.peer_id IN (${disabled})`
+    :`SELECT id FROM messages WHERE state NOT IN ${terminal} AND state<>'runtimeQueued'
       UNION SELECT id FROM messages WHERE sender IN (${disabled}) OR recipient IN (${disabled})`;
+  const queued=rooms?"SELECT message_id FROM pending_copies WHERE state='runtimeQueued'":"SELECT id FROM messages WHERE state='runtimeQueued'";
   const terminalMessages=rooms?`SELECT m.id,COALESCE(MAX(d.updated_at),m.created_at) AS updated_at FROM room_messages m
     LEFT JOIN message_recipients d ON d.message_id=m.id
-    GROUP BY m.accepted_order HAVING MAX(CASE WHEN d.eligibility<>'cancelled' AND d.state NOT IN ${terminal} THEN 1 ELSE 0 END)=0
+    WHERE NOT EXISTS (SELECT 1 FROM pending_copies p WHERE p.message_id=m.id)
+    GROUP BY m.accepted_order
     ORDER BY updated_at DESC,m.accepted_order DESC LIMIT ?`
     :`SELECT id,updated_at FROM messages WHERE state IN ${terminal} ORDER BY updated_at DESC,rowid DESC LIMIT ?`;
   const referencedPeers=rooms?`SELECT peer_id AS id FROM room_members UNION SELECT origin_peer_id FROM image_assets`
     :'SELECT claude AS id FROM pairs UNION SELECT codex FROM pairs UNION SELECT sender FROM messages UNION SELECT recipient FROM messages';
   const activePeers=rooms?`SELECT m.peer_id FROM room_members m JOIN rooms r ON r.id=m.room_id WHERE m.left_at IS NULL AND r.archived=0`
     :'SELECT claude FROM pairs WHERE archived=0 UNION SELECT codex FROM pairs WHERE archived=0';
-  statement(db,                          embeddedSource("sql", `DELETE FROM questions WHERE status NOT IN ('pending','awaiting_user') AND
-    (expires_at<? OR id NOT IN (SELECT id FROM questions WHERE status NOT IN ('pending','awaiting_user') ORDER BY expires_at DESC,rowid DESC LIMIT ?))`)).run(cutoff,policy.maxQuestions);
+
+  const finishedQuestion="status NOT IN ('pending','awaiting_user','needs_user')";
+  statement(db,`DELETE FROM questions WHERE ${finishedQuestion} AND
+    (expires_at<? OR id NOT IN (SELECT id FROM questions WHERE ${finishedQuestion} ORDER BY expires_at DESC,rowid DESC LIMIT ?))`).run(cutoff,policy.maxQuestions);
 
 
   db.exec(                          embeddedSource("sql", `CREATE TEMP TABLE IF NOT EXISTS protected_messages(id TEXT PRIMARY KEY); DELETE FROM protected_messages;
     CREATE TEMP TABLE IF NOT EXISTS retained_messages(id TEXT PRIMARY KEY); DELETE FROM retained_messages`));
+  if(rooms)retainPendingCopies(db,cutoff);
   statement(db,                          embeddedSource("sql", `WITH RECURSIVE protected(id) AS (
     ${protectedDeliveries}
     UNION SELECT CASE WHEN json_valid(data) THEN json_extract(data,'$.messageId') END FROM questions
     UNION SELECT m.in_reply_to FROM ${messageTable} m JOIN protected p ON m.id=p.id WHERE m.in_reply_to IS NOT NULL
   ) INSERT INTO protected_messages SELECT id FROM protected WHERE id IS NOT NULL`)).run(...(rooms?[cutoff]:[]));
-  statement(db,                          embeddedSource("sql", `INSERT INTO retained_messages SELECT id FROM protected_messages
+
+  statement(db,                          embeddedSource("sql", `WITH RECURSIVE queued(id) AS (
+    ${queued}
+    UNION SELECT m.in_reply_to FROM ${messageTable} m JOIN queued q ON m.id=q.id WHERE m.in_reply_to IS NOT NULL
+  ) INSERT INTO retained_messages SELECT id FROM protected_messages
+    UNION SELECT id FROM queued
     UNION SELECT id FROM (${terminalMessages}) WHERE updated_at>=?`)).run(policy.maxMessages,cutoff);
   if(rooms)retainRoomBatches(db);
 
@@ -141,9 +184,24 @@ export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,p
     statement(db,'DELETE FROM endpoints WHERE peer_id=?').run(peer.id);
     statement(db,'DELETE FROM peers WHERE id=?').run(peer.id);
   }
+
+  const outstanding=new Map<string,Set<string>>();
   for(const ep of endpoints){
-    if(dead.has(ep.peerId)||ep.seenAt>=idleCutoff)continue;
-    if(ep!==last.get(ep.peerId)&&(!ep.active||(ep.pid&&!live(ep.pid))))statement(db,'DELETE FROM endpoints WHERE peer_id=? AND epoch=?').run(ep.peerId,ep.epoch);
+    if(dead.has(ep.peerId)||ep.seenAt>=idleCutoff||ep===last.get(ep.peerId)||ep.active&&(!ep.pid||live(ep.pid)))continue;
+    const native=ep.native??ep;
+    if(rooms&&native.pid&&native.procStart){
+      let epochs=outstanding.get(ep.peerId);
+      if(!epochs){
+        const pending=statement(db,`SELECT DISTINCT d.delivery_epoch FROM message_recipients d
+          JOIN room_members member ON member.id=d.membership_id AND member.left_at IS NULL
+          WHERE d.peer_id=? AND d.state IN ('sending','unknown') AND d.eligibility='ready'
+          AND d.delivery_epoch IS NOT NULL AND ${visibleDelivery}`).all(ep.peerId);
+        epochs=new Set(pending.map(row=>row.delivery_epoch as string));
+        outstanding.set(ep.peerId,epochs);
+      }
+      if(epochs.has(ep.epoch)||ep.bindingEpoch&&epochs.has(ep.bindingEpoch))continue;
+    }
+    statement(db,'DELETE FROM endpoints WHERE peer_id=? AND epoch=?').run(ep.peerId,ep.epoch);
   }
   const foregroundEnds=new Set<string>(),nativeGenerations=new Set<string>(),endpointAddresses=new Set<string>();
   for(const ep of endpoints){
@@ -160,7 +218,13 @@ export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,p
   db.exec(                          embeddedSource("sql", `UPDATE events SET data=json_remove(data,'$.health.fingerprint') WHERE seq IN
     (SELECT seq FROM events WHERE type='health.alert' AND CASE WHEN json_valid(data) THEN json_type(data,'$.health.fingerprint') IS NOT NULL END ORDER BY seq LIMIT 8)`));
   statement(db,                          embeddedSource("sql", `DELETE FROM context_notices WHERE CASE WHEN json_valid(data) THEN json_extract(data,'$.at')<? END OR id NOT IN (SELECT id FROM context_notices ORDER BY rowid DESC LIMIT ?)`)).run(cutoff,policy.maxEvents);
+
+  const origins=rooms?`SELECT l.rowid FROM pending_copies p JOIN message_recipients d USING(message_id,membership_id)
+    JOIN session_lineage l ON l.peer_id=d.peer_id AND l.epoch=d.delivery_epoch WHERE p.state<>'accepted'`:
+    `SELECT l.rowid FROM messages d JOIN session_lineage l ON l.peer_id=d.recipient AND l.epoch=d.delivery_epoch
+      WHERE d.state NOT IN ${terminal} AND d.state<>'accepted'`;
   statement(db,                          embeddedSource("sql", `DELETE FROM session_lineage WHERE peer_id NOT IN (${activePeers})
+    AND rowid NOT IN (${origins})
     AND NOT EXISTS (SELECT 1 FROM window_bindings WHERE active=1 AND peer_id=session_lineage.peer_id
       AND session_lineage.epoch=CASE WHEN json_valid(data) THEN json_extract(data,'$.epoch') END)
     AND (observed_at<? OR rowid NOT IN (SELECT rowid FROM session_lineage ORDER BY observed_at DESC,rowid DESC LIMIT ?))`)).run(cutoff,policy.maxReferences);

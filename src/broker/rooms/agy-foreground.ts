@@ -21,6 +21,7 @@ import {hookBudget,hookDeadline,remainingTime} from '../../shared/time-budget.js
 import type {Store} from '../../storage/store.js';
 import type {Actor,BridgeConfig,Endpoint,Peer,RegisterInput,WindowIdentity} from '../../types.js';
 import {currentMemberEndpoint} from './member-facts.js';
+import {closeAgyForeground,recordClosedAgyGeneration} from './agy-closure.js';
 
 const text=z.string().min(1),index=z.number().int().nonnegative(),pid=z.number().int().positive();
 const session=z.string().regex(/^[a-zA-Z0-9_-]+$/);
@@ -84,13 +85,23 @@ export class AgyForegroundBindings {
       .filter(row=>row.peerId===current.id&&row.sessionId===input.sessionId).sort((a,b)=>b.observedAt-a.observedAt)[0];
     const old=holder();
     if(old?.active&&old.key===key)return this.store.register(input);
+    const membership=this.store.cooperationFor(current.id);
     if(!old||!sameDirectory(current.cwd,input.cwd)||!sameDirectory(old.configHome,window.configHome)||bound?.active||
       (await this.probe([{...old,generationFormat}]))[0]!=='dead')throw held();
     const latest=this.store.peer(current.id);
     if(latest.owner!=='user'||latest.sessionId!==input.sessionId||holder()?.epoch!==old.epoch||
-      this.store.bindings.get(key)?.active||this.takeovers.get(current.id))throw held();
+      !this.store.membershipMatches(current.id,membership)||this.store.bindings.get(key)?.active||this.takeovers.get(current.id))throw held();
     requireMemberEnabled(this.store,latest);
-    return this.store.adopt(current.id,input);
+    return this.store.transaction(()=>{
+      const endpoints=this.store.endpoints(current.id);
+      for(const endpoint of endpoints){
+        if(endpoint.mode==='agy-foreground'&&endpoint.bindingEpoch===old.epoch&&
+          endpoint.pid===old.pid&&endpoint.procStart===old.procStart)
+          closeAgyForeground(this.store,membership?.membershipId,endpoint,old.sessionId);
+        else if(endpoint.active)throw held();
+      }
+      return this.store.adopt(current.id,input);
+    });
   }
 
   record(peer:Peer,root?:AgyTranscriptRoot):void{
@@ -99,7 +110,8 @@ export class AgyForegroundBindings {
     if(membership?.kind!=='room'||!membership.membershipId)return;
     const endpoint=currentMemberEndpoint(this.store,peer);
     if(endpoint?.mode==='agy-foreground')new AgyRuntimeRecords(this.home).foreground({
-      memberId:peer.id,roomId:membership.id,membershipId:membership.membershipId},peer,endpoint,root);
+      memberId:peer.id,roomId:membership.id,membershipId:membership.membershipId},peer,endpoint,root,
+      route=>recordClosedAgyGeneration(this.store,route));
   }
 
   takeoverPickup(peer:Peer,endpoint:Endpoint):boolean{

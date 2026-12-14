@@ -30,6 +30,8 @@ import {codexRuntimeEndpoint,codexRuntimeRoute,type CodexRuntimeRoute} from '../
 import type {ProviderPauseRuntime} from '../health/provider-pause-runtime.js';
 import {terminalIssue} from '../health/notice-policy.js';
 
+type IntegrationInput={nativeCause?:NativeHookCause;nativeHook?:{event:string;durationMs:number};turn?:true;turnFailed?:true;turnId?:string;hook?:true;hookSeen?:true;sessionStart?:true;nativeInput?:true;hookError?:string;hookRuntime?:CodexRuntimeRoute|null;hookTrustIssue?:HookTrustIssue|null;modVersion?:string;modRevision?:string;mod?:true;mcp?:true;wakeQueueError?:string|null;pickup?:IntegrationEvidence['pickup']|null;subagentHold?:IntegrationEvidence['subagentHold']|null};
+
 export interface IntegrationEvidence {
   nativeHookRuntime?:CodexRuntimeRoute;
   nativeHookFailure?:{cause:NativeHookCause;count:number;firstAt:number;lastAt:number};
@@ -350,7 +352,22 @@ export class PairAnomalies {
       cause:failure.cause==='approval_required'?(evidence.hookTrustIssue??failure.cause):failure.cause,
       runtimeId:runtime?.runtimeId,epoch:runtime?.epoch}}:{})};
   }
-  integration(peer:Peer,input:{nativeCause?:NativeHookCause;nativeHook?:{event:string;durationMs:number};turn?:true;turnFailed?:true;turnId?:string;hook?:true;hookSeen?:true;sessionStart?:true;nativeInput?:true;hookError?:string;hookRuntime?:CodexRuntimeRoute|null;hookTrustIssue?:HookTrustIssue|null;modVersion?:string;modRevision?:string;mod?:true;mcp?:true;wakeQueueError?:string|null;pickup?:IntegrationEvidence['pickup']|null;subagentHold?:IntegrationEvidence['subagentHold']|null}):void{
+
+  pendingModPulse(peer:Peer,modVersion:string|undefined,modRevision:string|undefined):(()=>void)|undefined{
+    const {pulse,value,adopt}=this.integrationChange(peer,{mod:true,modVersion,modRevision});
+    if(!pulse||value.modStale||adopt&&!this.store.setting('replyContract:'+peer.id))return;
+    return pulse;
+  }
+  integration(peer:Peer,input:IntegrationInput):void{
+    const {pulse,value,adopt}=this.integrationChange(peer,input);
+    if(pulse)this.store.afterCommit('mod_heartbeat',pulse);
+    else{
+      this.store.setSetting('integration:'+peer.id,value);
+      if(this.modPulses.has(peer.id))this.store.afterCommit('mod_heartbeat',()=>this.modPulses.delete(peer.id));
+    }
+    if(adopt)this.store.adoptReplyContract(peer.id,'mod');
+  }
+  private integrationChange(peer:Peer,input:IntegrationInput){
     const key='integration:'+peer.id,stored=this.store.setting<IntegrationEvidence>(key),base=stored?.modSeenAt;
     const value=this.normalizeEvidence(peer,stored,this.scope(peer));
     const heartbeat=input.mod&&base!==undefined&&value.modSeenAt!==undefined&&
@@ -413,19 +430,18 @@ export class PairAnomalies {
       value.modSeenAt=now;
     }
     if(input.mcp)value.mcpInteractionAt=Date.now();
+    let pulse:(()=>void)|undefined;
     if(heartbeat&&base!==undefined&&now>=base&&now-base<30000&&priorStale===value.modStale&&
       priorSource===value.modObservation?.source&&value.modVersion===prior?.value.version&&value.modRevision===prior?.value.revision){
-      const pulse={scope:value.scope,base,seenAt:now,currentAt:value.currentModAt,version:value.modVersion,revision:value.modRevision};
-      this.store.afterCommit('mod_heartbeat',()=>{
-        this.modPulses.set(peer.id,pulse);
+      const update={scope:value.scope,base,seenAt:now,currentAt:value.currentModAt,version:value.modVersion,revision:value.modRevision};
+      pulse=()=>{
+        this.modPulses.set(peer.id,update);
         if(this.modPulses.size>256)this.modPulses.delete(this.modPulses.keys().next().value!);
-      });
-    }else{
-      this.store.setSetting(key,value);
-      if(this.modPulses.has(peer.id))this.store.afterCommit('mod_heartbeat',()=>this.modPulses.delete(peer.id));
+      };
     }
     const mod=/^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(input.modVersion??'');
-    if(peer.host==='claude'&&mod&&(Number(mod[1])>0||Number(mod[2])>1||Number(mod[2])===1&&Number(mod[3])>=1))this.store.adoptReplyContract(peer.id,'mod');
+    const adopt=peer.host==='claude'&&!!mod&&(Number(mod[1])>0||Number(mod[2])>1||Number(mod[2])===1&&Number(mod[3])>=1);
+    return{value,pulse,adopt};
   }
   observe(pair:Pair,peer:Peer,observed?:TurnHealth,syncReminder?:SyncReminder,site?:string,queuedBehindTurn?:()=>boolean):void{
     const {pause,health}=this.providerFacts(peer,observed);

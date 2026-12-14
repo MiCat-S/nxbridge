@@ -120,7 +120,12 @@ test('子线程核验期间出现新的未知投递时保留根唤醒预约',asy
 
 test('同一广播的退役事实按成员代次隔离，恢复事实只列有界编号且不含正文',async t=>{
   const f=setup(t),first=f.claim('retained-first');f.store.rooms.transition(first.copy(),'unknown');
-  const copy=first.copy();f.store.recordLegacyCodexRetirement(f.store.peer(f.x.id),f.store.endpoint(f.x.id)!,new Map([[copy.messageId,copy]]));
+  const copy=first.copy(),original=f.store.peer(f.x.id);
+  f.store.updatePeer(f.x.id,{enabled:false});
+  f.store.recordLegacyCodexRetirement(original,f.store.endpoint(f.x.id)!,new Map([[copy.messageId,copy]]));
+  assert.equal(f.store.rooms.isRetiredUnknown(copy,original.sessionId!),false);
+  f.store.updatePeer(f.x.id,{enabled:true});
+  f.store.recordLegacyCodexRetirement(original,f.store.endpoint(f.x.id)!,new Map([[copy.messageId,copy]]));
   const other=f.store.rooms.deliveryFor(first.message.id,f.third.id)!;
   assert.ok(f.store.rooms.claim(other,'third',0));
   f.store.rooms.transition(other,'unknown');

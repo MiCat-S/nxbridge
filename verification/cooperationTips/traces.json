@@ -1,0 +1,815 @@
+{
+  "specHash": "9d959f0d1fff222eb14ab4468230e796c442c8b4d554062da6a4b593886ee982",
+  "runs": {
+    "shorter": [
+      {
+        "event": "init",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "usage600",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "usage400",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 5,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 10,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 15,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "max",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 15,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "membership",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 5,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 10,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 15,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "low",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 0,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "usage600",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 0,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 5,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 10,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 15,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "max",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "compact",
+        "state": {
+          "baseline": true,
+          "count": 1,
+          "gap": 0,
+          "measured": false,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "usageBelow",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "usage400",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 0,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 400
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 5,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 400
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 10,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 400
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 15,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 400
+        }
+      },
+      {
+        "event": "max",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 400
+        }
+      }
+    ],
+    "silence": [
+      {
+        "event": "init",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 5,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 5,
+          "measured": true,
+          "pending": false,
+          "running": false,
+          "seen": 0
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 5,
+          "measured": true,
+          "pending": false,
+          "running": false,
+          "seen": 0
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 5,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 10,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 15,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "medium",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 15,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "low",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": false,
+          "seen": 0
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": false,
+          "seen": 0
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 5,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "received",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 5,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 5,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 10,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 15,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 1,
+          "gap": 20,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "medium",
+        "state": {
+          "baseline": false,
+          "count": 2,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "sent",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      }
+    ],
+    "usage": [
+      {
+        "event": "init",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "usage400",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 400
+        }
+      },
+      {
+        "event": "usage600",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 5,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 10,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "max",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 10,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 15,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "max",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "usage850",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 850
+        }
+      },
+      {
+        "event": "membership",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 850
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 5,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 850
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 10,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 850
+        }
+      },
+      {
+        "event": "work5",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 15,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 850
+        }
+      },
+      {
+        "event": "high",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 15,
+          "measured": false,
+          "pending": true,
+          "running": true,
+          "seen": 850
+        }
+      },
+      {
+        "event": "usage850",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 15,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 850
+        }
+      },
+      {
+        "event": "high",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 850
+        }
+      },
+      {
+        "event": "compact",
+        "state": {
+          "baseline": true,
+          "count": 0,
+          "gap": 0,
+          "measured": false,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      },
+      {
+        "event": "usage400",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 400
+        }
+      },
+      {
+        "event": "duplicateCompact",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 400
+        }
+      },
+      {
+        "event": "usage600",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": true,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "sent",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 600
+        }
+      },
+      {
+        "event": "session",
+        "state": {
+          "baseline": false,
+          "count": 0,
+          "gap": 0,
+          "measured": true,
+          "pending": false,
+          "running": true,
+          "seen": 0
+        }
+      }
+    ]
+  }
+}

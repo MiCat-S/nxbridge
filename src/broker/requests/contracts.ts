@@ -30,7 +30,8 @@ export const profileSchema=z.object({model:z.string().min(1).nullable().optional
 export const processSchema=z.object({pid:z.number().int().positive(),procStart:text});
 
 export const hookClientSchema=z.object({hook_pid:z.number().int().positive(),config_home:text,cwd:text,started_at:z.number().finite(),elapsed_ms:z.number().finite().nonnegative(),input:z.record(z.string(),z.unknown())});
-export const mcpHookClientSchema=hookClientSchema.extend({thread_id:text,room_capability:z.literal(1).optional().catch(undefined),mcp_namespace:z.enum(['nxbridge','claude']).optional(),mcp_form:z.boolean().optional()});
+export const mcpHookClientSchema=hookClientSchema.extend({thread_id:text,room_capability:z.literal(1).optional().catch(undefined),
+  image_hook_projection:z.literal(1).optional().catch(undefined),mcp_namespace:z.enum(['nxbridge','claude']).optional(),mcp_form:z.boolean().optional()});
 export const claudeHookClientSchema=hookClientSchema.extend({messaging_socket:text.optional(),owned_launch:z.object({peerId:z.string().uuid(),launchId:z.string().uuid()}).optional()});
 export const claudeSessionEndSchema=hookClientSchema.pick({hook_pid:true,config_home:true,started_at:true}).extend({
   session_id:text,reason:z.string().max(64).optional(),binding:actorSchema.shape.binding,boundary_started_at:z.number().finite().optional(),

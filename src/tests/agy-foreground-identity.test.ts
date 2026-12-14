@@ -327,6 +327,17 @@ async function typedFixture(t:TestContext,version='1.5.29'){
   return{user,ask,hook,broker,ports,session,foreground,store,start,a};
 }
 
+test('Gemini 房间只接受当次明确输入补额，同一步重放、续轮和启动事件不补额',async t=>{
+  const {broker,store,start,hook,user,a}=await typedFixture(t),budget=broker.turnEnds.roomBudget;
+  const room=store.cooperationFor(start.peer.id)!.id,first=budget.humanInputAt(room);
+  assert.ok(first);
+  await hook(1);await hook(2,1);
+  await broker.dispatch('agy.foreground.hook',a.event('SessionStart'));
+  assert.equal(budget.humanInputAt(room),first);
+  await user(3,'新的任务');
+  assert.ok(budget.humanInputAt(room)!>first);
+});
+
 test('Gemini 组队经主窗口排队、用户输入核验和真实租约提交，重复调用不重新展示',async t=>{
   const {user,hook,broker,ports,foreground,store,start,a}=await typedFixture(t);
   const formation=new RoomFormation(store,{

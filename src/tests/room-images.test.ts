@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import {appendFile, readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import {crc32, deflateSync} from 'node:zlib';
 import {imageReferencesIn, roomImageSelection} from '../broker/delivery/image-references.js';
-import {agyImageEvidence, claudeImageEvidence, codexImageEvidence} from '../broker/rooms/image-evidence.js';
+import {agyImageEvidence, claudeImageEvidence, codexImageEvidence, observedClaudeImageEvidence} from '../broker/rooms/image-evidence.js';
 import {RoomImages} from '../broker/rooms/images.js';
 import {readCodexPromptImages} from '../hosts/codex/codex-prompt-images.js';
 import {ImageCaptureInbox} from '../media/capture-inbox.js';
-import {IMAGE_LIMITS, type ImageCatalog, type ImageMime} from '../media/contracts.js';
+import {IMAGE_LEGACY_MCP_LIMIT, IMAGE_LIMITS, type ImageCatalog, type ImageMime} from '../media/contracts.js';
 import {inspectCapturedImage} from '../media/image-decoder.js';
 import {imageReadGrant, isImageAdmissionRejection, type ImageReceiverEvidence} from '../media/read-grant.js';
 import {renderImages} from '../media/render.js';
@@ -89,12 +90,16 @@ test('自定义线路首次只交付引用，确认后方能发图，拒绝同�
   await assert.rejects(fail('member_disabled').render(peer,endpoint,'claude-mod','正文',[asset]),{code:'member_disabled'});
   await media.render(peer,endpoint,'claude-mod','正文',[]);
   await media.render(peer,endpoint,'claude-mod','正文',[{...asset,mimeType:'image/gif'}]);
+  await media.render(peer,endpoint,'claude-mod','正文',[{...asset,byteLength:IMAGE_LIMITS.inlineBytes+1}]);
+  await assert.rejects(media.render(peer,endpoint,'claude-mod','x'.repeat(IMAGE_LIMITS.textBytes+1),[asset]),{code:'image_text_limit'});
   assert.equal(calls,0);
   assert.deepEqual((await media.render(peer,endpoint,'claude-mod','正文',[asset])).remainingRefs,[asset.id]);
   await new Promise(resolve=>setImmediate(resolve));
   const granted=await make().render(peer,endpoint,'claude-mod','正文',[asset]);
   assert.deepEqual(granted.renderedRefs,[asset.id]);
+  assert.equal(granted.imageCurrent?.(),true);
   assert.ok(media.recordNativeRejection(peer,granted.scopeRevision!,{status:415}));
+  assert.equal(granted.imageCurrent?.(),false);
   evidence.routeGeneration='new-generation';
   assert.deepEqual((await make().render(peer,endpoint,'claude-mod','正文',[asset])).remainingRefs,[asset.id]);
   assert.equal(calls,1);
@@ -151,11 +156,11 @@ test('未知能力和 WebP/GIF 只暴露引用，其他格式使用各宿主的�
   const large = await renderImages({format:'mcp',text:'大图',assets:[huge],grant:renderGrant},snapshots);
   assert.match(JSON.stringify(large.wire),/fixture\/private\/image-file/);
   assert.deepEqual(file,[huge.id]);
-  const actualEnvelope = (wire: unknown) => ({wire,metadata:'x'.repeat(IMAGE_LIMITS.inlineBytes-200)});
+  const actualEnvelope = (wire: unknown) => ({wire,metadata:'x'.repeat(IMAGE_LEGACY_MCP_LIMIT.payload_bytes-200)});
   const bounded = await renderImages({format:'mcp',text:'只保留元数据',assets:[{...attachments[0]!,byteLength:1024}],grant:renderGrant,
     envelope:actualEnvelope},snapshots);
   assert.deepEqual(bounded.remainingRefs,['image-0']);
-  assert.ok(Buffer.byteLength(JSON.stringify(actualEnvelope(bounded.wire)))<=IMAGE_LIMITS.inlineBytes);
+  assert.ok(Buffer.byteLength(JSON.stringify(actualEnvelope(bounded.wire)))<=IMAGE_LEGACY_MCP_LIMIT.payload_bytes);
   t.diagnostic('四种原生结果形态与实际序列化包络校验通过。');
 });
 
@@ -462,6 +467,64 @@ test('Codex 首次发信可在尚未配对时准备图片，配对和原轮次�
   assert.throws(()=>media.attachments({room,member,peer},actor,selection.refs,prepared),{code:'room_membership_changed'});
 });
 
+test('两次图片能力观测共用取件时间，复核迟到时只交付正文和引用',async t=>{
+  const home=temporary(t),store=new Store(':memory:');
+  t.after(()=>store.close());
+  const input=registration('claude','receiver');
+  input.endpoint.imageReceiver={model:'claude-sonnet-4-6',provider_mode:'anthropic',base_url:null};
+  const peer=store.register(input),endpoint=store.endpoint(peer.id)!;
+  const large:ImageAsset={...origin,id:randomUUID(),sourceImageId:'1',label:'原图',byteLength:IMAGE_LIMITS.inlineBytes+1,
+    mimeType:'image/png',width:2048,height:2048,variant:'original',createdAt:0,expiresAt:1};
+  t.mock.timers.enable({apis:['setTimeout']});
+  let enter!:()=>void,resume!:()=>void;
+  const entered=new Promise<void>(done=>enter=done),release=new Promise<void>(done=>resume=done);
+  let first=true;
+  const media=new RoomImages(home,store,{receiverEvidence:async(receiver,active,format)=>{
+    if(first){first=false;t.mock.timers.tick(5000);}
+    else{enter();await release;}
+    return active&&observedClaudeImageEvidence(receiver,active,format);
+  }});
+  const pending=media.render(peer,endpoint,'claude-mod','原文',[large]);
+  await entered;
+  t.mock.timers.tick(IMAGE_LIMITS.renderMs-5000);
+  const result=await pending;
+  resume();
+  assert.deepEqual(result.wire[0],{type:'text',text:'原文'});
+  assert.deepEqual(result.remainingRefs,[large.id]);
+  assert.equal(result.imageCurrent,undefined);
+  assert.doesNotMatch(JSON.stringify(result.wire),/snapshots|base64/);
+});
+
+test('同一端点重新登记模型或重入房间，撤销已准备的图片和原图位置',async t=>{
+  const home=temporary(t),store=new Store(':memory:');
+  t.after(()=>store.close());
+  const input=registration('claude','receiver');
+  input.endpoint.imageReceiver={model:'claude-sonnet-4-6',provider_mode:'anthropic',base_url:null};
+  const peer=store.register(input),endpoint=store.endpoint(peer.id)!;
+  const room=store.rooms.create([peer.id,store.register(registration('codex','a')).id,store.register(registration('codex','b')).id]);
+  const [small]=await new ImageSnapshots(home,store.media).capture({origin:{...origin,originPeerId:peer.id},
+    variant:'original',images:[{sourceImageId:'1',label:'图',mediaType:'image/png',data:png()}]});
+  assert.ok(small);
+  const large={...small,id:randomUUID(),byteLength:IMAGE_LIMITS.inlineBytes+1};
+  for(const invalidate of [
+    ()=>{store.rooms.leave(room.id,peer.id);store.rooms.join(room.id,peer.id);},
+    ()=>store.saveEndpoint({...endpoint,imageReceiver:{...input.endpoint.imageReceiver!,model:'claude-opus-4-6'}}),
+  ]){
+    let calls=0;
+    const media=new RoomImages(home,store,{receiverEvidence:(receiver,active,format)=>{
+      const observed=active&&observedClaudeImageEvidence(receiver,active,format);
+      if(++calls===2)invalidate();
+      return observed;
+    }});
+    const result=await media.render(peer,endpoint,'claude-mod','原文',[small,large]);
+    assert.equal(calls,2);
+    assert.deepEqual(result.renderedRefs,[]);
+    assert.deepEqual(result.remainingRefs,[small.id,large.id]);
+    assert.doesNotMatch(JSON.stringify(result.wire),/snapshots|base64/);
+    assert.equal(result.imageCurrent,undefined);
+  }
+});
+
 test('实际模型线路和渲染代次改变时停发像素；仅图片拒绝写入持续暂停状态', async t => {
   const home = temporary(t), store = new Store(':memory:');
   t.after(() => store.close());
@@ -492,12 +555,14 @@ test('实际模型线路和渲染代次改变时停发像素；仅图片拒绝�
   const admitted = await media.render(peer,endpoint,'claude-mod','正文',assets,wire => ({result:wire}));
   assert.deepEqual(admitted.renderedRefs,[id]);
   assert.ok(admitted.scopeRevision);
+  assert.equal(admitted.imageCurrent?.(),true);
   assert.equal(media.recordRejection(peer,admitted.scopeRevision,400,'invalid tool arguments'),false);
   assert.equal(media.rejectExposed(peer,endpoint,'native-turn',{status:415}),false);
   media.exposed(peer,endpoint,'native-turn',[admitted.scopeRevision]);
   const resumed = make();
   assert.equal(resumed.rejectExposed(peer,endpoint,'other-turn',{status:415}),false);
   assert.equal(resumed.rejectExposed(peer,endpoint,'native-turn',{status:415}),true);
+  assert.equal(admitted.imageCurrent?.(),false);
   assert.equal(resumed.rejectExposed(peer,endpoint,'native-turn',{status:415}),true);
   assert.equal(resumed.status(peer).rejected_scopes.length,1);
   assert.deepEqual((await resumed.render(peer,endpoint,'claude-mod','正文',assets)).remainingRefs,[id]);

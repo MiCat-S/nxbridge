@@ -826,8 +826,13 @@ test('原托管会话在前台接续后，确认退出才归还后台，保留�
   f.store.saveEndpoint({...input.endpoint,peerId:peer.id,active:true,epoch:'user',seenAt:Date.now()});recordManagedAdoption(f.store,peer,input,original);
   let state:'alive'|'dead'='alive';const takeovers=(f.broker as any).takeovers as Takeovers;
   t.mock.method(takeovers as any,'probe',async()=>[state,state]);t.mock.method(takeovers as any,'alive',()=>false);const lease=takeovers.get(peer.id)!;
+  assert.equal(lease.endpoint?.epoch,'user');assert.equal(lease.adopted?.endpoint?.epoch,original.epoch);
+  const submitted=f.store.accept(pair,f.c,'只由前台接续','前台消息'),copy=f.store.rooms.deliveryFor(submitted.id,peer.id)!;
+  assert.ok(f.store.rooms.claim(copy,'user'));f.store.transition(copy.messageId,'unknown');
+  assert.equal(f.store.pairPendingCount(pair.id),2);
   assert.equal(await lifecycle(f.broker).returnTakeover(peer.id,lease.id),false);assert.equal(f.store.peer(peer.id).owner,'user');state='dead';
   assert.equal(await lifecycle(f.broker).returnTakeover(peer.id,lease.id),true);assert.equal(f.store.peer(peer.id).owner,'nxbridge');assert.equal(f.store.peer(peer.id).sessionId,peer.sessionId);assert.equal(f.store.pairFor(peer.id)!.id,pair.id);assert.equal(f.store.message(pending.id).state,'accepted');assert.equal(f.store.peer(peer.id).state,'offline');
+  assert.equal(f.store.pairPendingCount(pair.id),1);assert.equal(f.store.message(copy.messageId).state,'unknown');
 });
 
 test('远程接管支持 resume --last 和选择器；活窗口的周期检查不启动代次助手',async t=>{

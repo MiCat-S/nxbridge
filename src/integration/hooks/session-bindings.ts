@@ -34,7 +34,7 @@ export function registrationWindow(input: RegisterInput): WindowIdentity | undef
 }
 
 export class SessionBindings {
-  constructor(private db: DatabaseSync,private rooms=false) {}
+  constructor(private db: DatabaseSync,private rooms=false,private onCodexChange?:(peerId:string)=>void) {}
 
   get(key: string): SessionBinding | undefined {
     const r = observedRows(this.db,'window:'+key,()=>statement(this.db,'SELECT data FROM window_bindings WHERE key=?').get(key));
@@ -71,6 +71,7 @@ export class SessionBindings {
   }); }
   save(binding: SessionBinding): void {
     statement(this.db,'INSERT INTO window_bindings(key,peer_id,active,data) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET peer_id=excluded.peer_id,active=excluded.active,data=excluded.data').run(binding.key, binding.peerId, Number(binding.active), JSON.stringify(binding));
+    if(binding.host==='codex')this.onCodexChange?.(binding.peerId);
   }
   activate(identity: WindowIdentity, peerId: string, sessionId: string, reason: string, contextStartFloorAt=0,
     recovery?:{startedAt:number;endedAt?:number},codexRegistrationAt?:number): SessionBinding {

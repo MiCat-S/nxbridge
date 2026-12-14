@@ -116,6 +116,8 @@ export interface RoomDelivery extends RoomDeliveryKey {
   updatedAt:number;
 }
 
+
+export const TOPIC_RELEASE_TIMING={quietMs:15000,awaitingReplyMs:90000,maxHeldMs:300000} as const;
 export interface RoomTopic {
   id:string;
   roomId:string;

@@ -177,7 +177,7 @@ async function serveOwnedBroker(home:string,writer:BrokerOwner,origin:ServiceOri
       try{return{stopping:true,notes:await stopping,...(nativeRetirementNotes?.length?{nativeRetirementNotes}:{})};}
       finally{setTimeout(()=>void close().catch(reportClose),20);}
     }
-    const result=await broker.dispatch(method,params,{connected:()=>!socket.destroyed&&socket.writable});
+    const result=await broker.dispatch(method,params,{connected:()=>!socket.destroyed&&socket.writable,connection:socket});
     return method==='ping'?{...result as object,handoff:{protocol:CUSTODY_PROTOCOL,...custodyResult,...(!fullyStarted?{pending:true}:{})}}:result;
   },writer),startupToken,true);if(!listening)return false;server=listening;}
   catch(error){

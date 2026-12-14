@@ -459,7 +459,15 @@ test('配对内的旧版原生停止回执只读结算并按原配置启动一�
   await tick();assert.equal(observed,4);assert.equal(f.starts.length,0);
   assert.deepEqual(store.endpoints(peer.id).find(ep=>ep.epoch===successor.epoch),successor);
   store.deactivate(peer.id,successor.epoch);interleave=undefined;
+  const copy=store.rooms.deliveryFor(store.accept(store.pairFor(peer.id)!,f.x,'先断线的后台','原生回执').id,peer.id)!;
+  assert.ok(store.rooms.claim(copy,original.bindingEpoch!));
+  store.transition(copy.messageId,'unknown');
+  store.deactivate(peer.id,original.epoch);
+  assert.equal(store.pairPendingCount(f.group.id),1);
   await tick();assert.equal(observed,5);assert.equal(f.starts.length,1);
+  assert.equal(store.bindings.current(peer.id),undefined);
+  assert.equal(store.pairPendingCount(f.group.id),0);
+  assert.equal(store.message(copy.messageId).state,'unknown');
   assert.equal(f.starts[0]?.peer.sessionId,peer.sessionId);assert.equal(f.starts[0]?.affinity?.configHome,broker.home);
   assert.equal(store.endpoint(peer.id),undefined);assert.equal(nativeOwnership(broker.home,peer.id),undefined);
 });

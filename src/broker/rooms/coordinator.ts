@@ -4,7 +4,7 @@ import type {
   Room,RoomAcceptance,RoomAddressee,RoomAttachment,RoomDelivery,RoomDeliveryKey,RoomIntent,RoomMember,RoomMemberFacts,RoomMemberView,RoomMessage,RoomTopicPlan
 } from '../../shared/room-model.js';
 import type {Store} from '../../storage/store.js';
-import {IMAGE_LIMITS} from '../../media/contracts.js';
+import {IMAGE_CODEX_MCP_LIMIT,IMAGE_LEGACY_MCP_LIMIT,IMAGE_LIMITS,IMAGE_ROUTE_LIMITS} from '../../media/contracts.js';
 import {hostLabel,type Actor,type Host,type Peer} from '../../types.js';
 import {requireMemberEnabled} from '../member-control.js';
 import {roomImageSelection,type PreparedRoomImages} from './images.js';
@@ -189,7 +189,9 @@ export class RoomCoordinator {
   constructor(private store:Store,private ports:RoomCoordinatorPorts){}
 
   get capabilities(){return{room:true,...(this.ports.formation?{formation:1 as const,formation_queue:true as const}:{}),images:!!this.ports.imageAttachments,...(this.ports.imageAttachments?{imageLimits:{
-    per_image_bytes:IMAGE_LIMITS.originalBytes,total_bytes:IMAGE_LIMITS.aggregateBytes,count:IMAGE_LIMITS.count}}:{})};}
+    per_image_bytes:IMAGE_LIMITS.originalBytes,total_bytes:IMAGE_LIMITS.aggregateBytes,count:IMAGE_LIMITS.count,
+    inline_raw_bytes:IMAGE_LIMITS.inlineBytes,inline_by_host:IMAGE_ROUTE_LIMITS,
+    codex_mcp:IMAGE_CODEX_MCP_LIMIT,codex_mcp_legacy:IMAGE_LEGACY_MCP_LIMIT}}:{})};}
 
   context(actor:Actor,peer=this.store.resolve(actor),allowChild=false):RoomContext{
     if(!peer)throw new BridgeError('unregistered','当前会话尚未登记。');

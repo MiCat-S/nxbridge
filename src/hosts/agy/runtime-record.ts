@@ -1,12 +1,12 @@
 import {createHash} from 'node:crypto';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,statSync} from 'node:fs';
 import path from 'node:path';
 import {atomicJson, readJson, sameDirectory} from '../../shared/files.js';
 import type {Endpoint,Peer} from '../../types.js';
 import {pinAgyTranscriptRoot} from './hook-bundle.js';
 import {BridgeError} from '../../shared/errors.js';
 import type {OwnedIdentity} from '../../process/process-stop.js';
-import type {AgyMemberScope,AgyTranscriptRoot} from './contracts.js';
+import type {AgyClosedRoute,AgyMemberScope,AgyTranscriptRoot} from './contracts.js';
 
 
 type RuntimePhase = 'starting' | 'retrying' | 'opening' | 'ready' | 'active' | 'held' | 'closed';
@@ -47,6 +47,8 @@ export interface AgyRuntimeRecord {
   ownerMode?: 'acp' | 'foreground';
   scope: AgyMemberScope;
   generation: string;
+
+  bindingEpoch?: string;
   cwd: string;
   executable: string;
   command?:readonly string[];
@@ -66,8 +68,14 @@ export interface AgyRuntimeRecord {
 
 export const scopeKey = (scope: AgyMemberScope): string => JSON.stringify([scope.roomId, scope.memberId, scope.membershipId]);
 
+export function closedAgyRoute(record:AgyRuntimeRecord):AgyClosedRoute|undefined{
+  const {scope,phase,sessionId,generation,ownerMode,process,bindingEpoch}=record;
+  if(phase==='closed'&&sessionId)return{...scope,sessionId,generation,ownerMode,process,bindingEpoch};
+}
+
 export function sameAgyHolder(record:AgyRuntimeRecord,current:AgyRuntimeRecord|undefined):current is AgyRuntimeRecord{
   return !!current&&current.generation===record.generation&&current.ownerMode===record.ownerMode&&
+    current.bindingEpoch===record.bindingEpoch&&
     current.cwd===record.cwd&&current.transcriptRoot?.realRoot===record.transcriptRoot?.realRoot&&
     current.sessionId===record.sessionId&&current.process?.pid===record.process?.pid&&
     current.process?.startedAt===record.process?.startedAt&&current.process?.generationFormat===record.process?.generationFormat;
@@ -84,6 +92,12 @@ export class AgyRuntimeRecords {
     return path.join(this.dir, createHash('sha256').update(scopeKey(scope)).digest('hex') + '.json');
   }
 
+
+  stamp(scope:AgyMemberScope):string|undefined{
+    const info=statSync(this.file(scope),{bigint:true,throwIfNoEntry:false});
+    if(info)return [info.dev,info.ino,info.size,info.mtimeNs,info.ctimeNs].join(':');
+  }
+
   get(scope: AgyMemberScope): AgyRuntimeRecord | undefined {
     let record: AgyRuntimeRecord;
     try { record = readJson<AgyRuntimeRecord>(this.file(scope)); }
@@ -94,6 +108,7 @@ export class AgyRuntimeRecords {
     if (!record || record.version !== 1 || !record.scope || scopeKey(record.scope) !== scopeKey(scope) ||
       typeof record.generation!=='string'||!record.generation||typeof record.cwd!=='string'||typeof record.executable!=='string'||
       record.sessionId!==undefined&&(typeof record.sessionId!=='string'||!record.sessionId)||
+      record.bindingEpoch!==undefined&&(record.ownerMode!=='foreground'||typeof record.bindingEpoch!=='string'||!record.bindingEpoch)||
       record.emptyRetryUsed!==undefined&&record.emptyRetryUsed!==true||
       record.recreated!==undefined&&record.recreated!==true||
       record.ownerMode!==undefined&&record.ownerMode!=='acp'&&record.ownerMode!=='foreground'||
@@ -111,7 +126,8 @@ export class AgyRuntimeRecords {
   }
 
 
-  foreground(scope:AgyMemberScope,peer:Peer,endpoint:Endpoint,transcriptRoot?:AgyTranscriptRoot):AgyRuntimeRecord{
+  foreground(scope:AgyMemberScope,peer:Peer,endpoint:Endpoint,transcriptRoot?:AgyTranscriptRoot,
+    replay?:(route:AgyClosedRoute)=>void):AgyRuntimeRecord{
     if(peer.host!=='agy'||peer.id!==scope.memberId||!peer.sessionId||endpoint.peerId!==peer.id||
       endpoint.mode!=='agy-foreground'||!endpoint.pid||!endpoint.procStart||!endpoint.epoch||!endpoint.configHome)
       throw new BridgeError('agy_record_unverified','无法核验 Gemini 前台窗口与房间成员的归属。');
@@ -126,11 +142,13 @@ export class AgyRuntimeRecords {
     const record:AgyRuntimeRecord={
       ...(previous?.sessionId===peer.sessionId?previous:undefined),
       version:1,ownerMode:'foreground',scope,generation:endpoint.epoch,cwd:peer.cwd,executable:previous?.executable??'',
-      phase:'active',sessionId:peer.sessionId,transcriptRoot:encodeTranscriptRoot(root),
+      phase:'active',sessionId:peer.sessionId,bindingEpoch:endpoint.bindingEpoch,transcriptRoot:encodeTranscriptRoot(root),
       process:{pid:endpoint.pid,startedAt:endpoint.procStart,generationFormat:endpoint.generationFormat},
     };
     if(previous?.phase==='active'&&sameAgyHolder(record,previous)&&
       previous.transcriptRoot?.dev===record.transcriptRoot?.dev&&previous.transcriptRoot?.ino===record.transcriptRoot?.ino)return previous;
+    const closed=previous&&closedAgyRoute(previous);
+    if(closed)replay?.(closed);
     this.set(record);
     return record;
   }

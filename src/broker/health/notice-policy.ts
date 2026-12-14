@@ -27,6 +27,8 @@ export function terminalWake(notice:WakeNotice):boolean{
     terminalIssue(notice.kind?.split(':').at(-1)??'');
 }
 export function noticeCanWake(notice:WakeNotice,_recipient:string):boolean{
+
+  if(notice.kind==='room:reply_owed')return false;
   if(notice.tier!==undefined)return notice.tier===4;
   if(notice.source==='claude_auto_mode')return notice.wake===true&&notice.kind?.startsWith('claude_auto_mode:')===true&&!!notice.factKey;
   if(notice.source==='broker_outage')return notice.kind==='broker_outage'&&notice.phase!=='recovery'&&notice.wake===true&&!!notice.epoch;

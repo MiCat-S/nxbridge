@@ -1,0 +1,1429 @@
+{
+  "specHash": "ea9e1f87e2802f93658a47a4376ab9a63201a093ef601b687ed633602902625f",
+  "runs": {
+    "aligned": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "aligned",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": false,
+          "phase": "open",
+          "raw": 3,
+          "seen": 1,
+          "sent": 3
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": false,
+          "phase": "sent",
+          "raw": 3,
+          "seen": 1,
+          "sent": 3
+        }
+      }
+    ],
+    "changed": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": false,
+          "phase": "open",
+          "raw": 1,
+          "seen": 1,
+          "sent": 1
+        }
+      },
+      {
+        "event": "over",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": true,
+          "phase": "open",
+          "raw": 1,
+          "seen": 2,
+          "sent": 1
+        }
+      },
+      {
+        "event": "changed",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "refs",
+          "raw": 0,
+          "seen": 2,
+          "sent": 0
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "refs",
+          "raw": 0,
+          "seen": 3,
+          "sent": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "sent",
+          "raw": 0,
+          "seen": 3,
+          "sent": 0
+        }
+      }
+    ],
+    "codexFallback": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "limitFailed",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": true,
+          "phase": "open",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": true,
+          "phase": "sent",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      }
+    ],
+    "codexPreview": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "limitPreview",
+        "state": {
+          "count": 1,
+          "encoded": 1368,
+          "path": true,
+          "phase": "open",
+          "raw": 6291456,
+          "seen": 1,
+          "sent": 1024
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 1,
+          "encoded": 1368,
+          "path": true,
+          "phase": "sent",
+          "raw": 6291456,
+          "seen": 1,
+          "sent": 1024
+        }
+      }
+    ],
+    "codexRevoked": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "screen",
+        "state": {
+          "count": 1,
+          "encoded": 6990508,
+          "path": false,
+          "phase": "open",
+          "raw": 5242880,
+          "seen": 1,
+          "sent": 5242880
+        }
+      },
+      {
+        "event": "changed",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "refs",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "sent",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      }
+    ],
+    "count": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": false,
+          "phase": "open",
+          "raw": 1,
+          "seen": 1,
+          "sent": 1
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 2,
+          "encoded": 8,
+          "path": false,
+          "phase": "open",
+          "raw": 2,
+          "seen": 2,
+          "sent": 2
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 3,
+          "encoded": 12,
+          "path": false,
+          "phase": "open",
+          "raw": 3,
+          "seen": 3,
+          "sent": 3
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 4,
+          "encoded": 16,
+          "path": false,
+          "phase": "open",
+          "raw": 4,
+          "seen": 4,
+          "sent": 4
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 5,
+          "encoded": 20,
+          "path": false,
+          "phase": "open",
+          "raw": 5,
+          "seen": 5,
+          "sent": 5
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 6,
+          "encoded": 24,
+          "path": false,
+          "phase": "open",
+          "raw": 6,
+          "seen": 6,
+          "sent": 6
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 7,
+          "encoded": 28,
+          "path": false,
+          "phase": "open",
+          "raw": 7,
+          "seen": 7,
+          "sent": 7
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 8,
+          "encoded": 32,
+          "path": false,
+          "phase": "open",
+          "raw": 8,
+          "seen": 8,
+          "sent": 8
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 8,
+          "encoded": 32,
+          "path": false,
+          "phase": "open",
+          "raw": 8,
+          "seen": 9,
+          "sent": 8
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 8,
+          "encoded": 32,
+          "path": false,
+          "phase": "sent",
+          "raw": 8,
+          "seen": 9,
+          "sent": 8
+        }
+      }
+    ],
+    "direct": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "direct",
+        "state": {
+          "count": 1,
+          "encoded": 8213848,
+          "path": false,
+          "phase": "open",
+          "raw": 6160384,
+          "seen": 1,
+          "sent": 6160384
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 1,
+          "encoded": 8213848,
+          "path": false,
+          "phase": "sent",
+          "raw": 6160384,
+          "seen": 1,
+          "sent": 6160384
+        }
+      }
+    ],
+    "exact": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "exact",
+        "state": {
+          "count": 1,
+          "encoded": 22369624,
+          "path": false,
+          "phase": "open",
+          "raw": 16777216,
+          "seen": 1,
+          "sent": 16777216
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 1,
+          "encoded": 22369624,
+          "path": false,
+          "phase": "open",
+          "raw": 16777216,
+          "seen": 2,
+          "sent": 16777216
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 1,
+          "encoded": 22369624,
+          "path": false,
+          "phase": "sent",
+          "raw": 16777216,
+          "seen": 2,
+          "sent": 16777216
+        }
+      },
+      {
+        "event": "changed",
+        "state": {
+          "count": 1,
+          "encoded": 22369624,
+          "path": false,
+          "phase": "sent",
+          "raw": 16777216,
+          "seen": 2,
+          "sent": 16777216
+        }
+      }
+    ],
+    "half": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "half",
+        "state": {
+          "count": 1,
+          "encoded": 11184812,
+          "path": false,
+          "phase": "open",
+          "raw": 8388608,
+          "seen": 1,
+          "sent": 8388608
+        }
+      },
+      {
+        "event": "half",
+        "state": {
+          "count": 2,
+          "encoded": 22369624,
+          "path": false,
+          "phase": "open",
+          "raw": 16777216,
+          "seen": 2,
+          "sent": 16777216
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 2,
+          "encoded": 22369624,
+          "path": false,
+          "phase": "open",
+          "raw": 16777216,
+          "seen": 3,
+          "sent": 16777216
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 2,
+          "encoded": 22369624,
+          "path": false,
+          "phase": "sent",
+          "raw": 16777216,
+          "seen": 3,
+          "sent": 16777216
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "otherFormat",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      },
+      {
+        "event": "otherFormat",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 2,
+          "sent": 0
+        }
+      },
+      {
+        "event": "otherFormat",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 3,
+          "sent": 0
+        }
+      },
+      {
+        "event": "otherFormat",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 4,
+          "sent": 0
+        }
+      },
+      {
+        "event": "otherFormat",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 5,
+          "sent": 0
+        }
+      },
+      {
+        "event": "otherFormat",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 6,
+          "sent": 0
+        }
+      },
+      {
+        "event": "otherFormat",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 7,
+          "sent": 0
+        }
+      },
+      {
+        "event": "otherFormat",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 8,
+          "sent": 0
+        }
+      },
+      {
+        "event": "otherFormat",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 9,
+          "sent": 0
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": false,
+          "phase": "open",
+          "raw": 1,
+          "seen": 9,
+          "sent": 1
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": false,
+          "phase": "sent",
+          "raw": 1,
+          "seen": 9,
+          "sent": 1
+        }
+      }
+    ],
+    "line": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "line",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": true,
+          "phase": "open",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": true,
+          "phase": "sent",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      }
+    ],
+    "mixed": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "over",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": true,
+          "phase": "open",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": true,
+          "phase": "open",
+          "raw": 0,
+          "seen": 2,
+          "sent": 0
+        }
+      },
+      {
+        "event": "otherFormat",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": true,
+          "phase": "open",
+          "raw": 0,
+          "seen": 3,
+          "sent": 0
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": true,
+          "phase": "open",
+          "raw": 1,
+          "seen": 4,
+          "sent": 1
+        }
+      },
+      {
+        "event": "otherMember",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": true,
+          "phase": "open",
+          "raw": 1,
+          "seen": 4,
+          "sent": 1
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": true,
+          "phase": "sent",
+          "raw": 1,
+          "seen": 4,
+          "sent": 1
+        }
+      }
+    ],
+    "mod": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "mod",
+        "state": {
+          "count": 1,
+          "encoded": 2796204,
+          "path": false,
+          "phase": "open",
+          "raw": 2097152,
+          "seen": 1,
+          "sent": 2097152
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 1,
+          "encoded": 2796204,
+          "path": false,
+          "phase": "sent",
+          "raw": 2097152,
+          "seen": 1,
+          "sent": 2097152
+        }
+      }
+    ],
+    "narrow": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "narrow",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": true,
+          "phase": "open",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": true,
+          "phase": "open",
+          "raw": 1,
+          "seen": 2,
+          "sent": 1
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": true,
+          "phase": "sent",
+          "raw": 1,
+          "seen": 2,
+          "sent": 1
+        }
+      }
+    ],
+    "padding": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": false,
+          "phase": "open",
+          "raw": 1,
+          "seen": 1,
+          "sent": 1
+        }
+      },
+      {
+        "event": "short",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": false,
+          "phase": "open",
+          "raw": 1,
+          "seen": 2,
+          "sent": 1
+        }
+      },
+      {
+        "event": "fit",
+        "state": {
+          "count": 2,
+          "encoded": 8,
+          "path": false,
+          "phase": "open",
+          "raw": 2,
+          "seen": 3,
+          "sent": 2
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 2,
+          "encoded": 8,
+          "path": false,
+          "phase": "sent",
+          "raw": 2,
+          "seen": 3,
+          "sent": 2
+        }
+      }
+    ],
+    "partial": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": false,
+          "phase": "open",
+          "raw": 1,
+          "seen": 1,
+          "sent": 1
+        }
+      },
+      {
+        "event": "exact",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": false,
+          "phase": "open",
+          "raw": 1,
+          "seen": 2,
+          "sent": 1
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 2,
+          "encoded": 8,
+          "path": false,
+          "phase": "open",
+          "raw": 2,
+          "seen": 3,
+          "sent": 2
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 2,
+          "encoded": 8,
+          "path": false,
+          "phase": "sent",
+          "raw": 2,
+          "seen": 3,
+          "sent": 2
+        }
+      }
+    ],
+    "pickup": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "pickup",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": true,
+          "phase": "open",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      },
+      {
+        "event": "screen",
+        "state": {
+          "count": 1,
+          "encoded": 6990508,
+          "path": true,
+          "phase": "open",
+          "raw": 5242880,
+          "seen": 2,
+          "sent": 5242880
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 1,
+          "encoded": 6990508,
+          "path": true,
+          "phase": "sent",
+          "raw": 5242880,
+          "seen": 2,
+          "sent": 5242880
+        }
+      }
+    ],
+    "preview": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "count": 1,
+          "encoded": 1368,
+          "path": true,
+          "phase": "open",
+          "raw": 8388608,
+          "seen": 1,
+          "sent": 1024
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "count": 2,
+          "encoded": 2736,
+          "path": true,
+          "phase": "open",
+          "raw": 16777216,
+          "seen": 2,
+          "sent": 2048
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 2,
+          "encoded": 2736,
+          "path": true,
+          "phase": "open",
+          "raw": 16777216,
+          "seen": 3,
+          "sent": 2048
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 2,
+          "encoded": 2736,
+          "path": true,
+          "phase": "sent",
+          "raw": 16777216,
+          "seen": 3,
+          "sent": 2048
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "exact",
+        "state": {
+          "count": 1,
+          "encoded": 22369624,
+          "path": false,
+          "phase": "open",
+          "raw": 16777216,
+          "seen": 1,
+          "sent": 16777216
+        }
+      },
+      {
+        "event": "rejected",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "refs",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "sent",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      }
+    ],
+    "skip": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "otherFormat",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 1,
+          "encoded": 4,
+          "path": false,
+          "phase": "open",
+          "raw": 1,
+          "seen": 2,
+          "sent": 1
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 2,
+          "encoded": 8,
+          "path": false,
+          "phase": "open",
+          "raw": 2,
+          "seen": 3,
+          "sent": 2
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 3,
+          "encoded": 12,
+          "path": false,
+          "phase": "open",
+          "raw": 3,
+          "seen": 4,
+          "sent": 3
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 4,
+          "encoded": 16,
+          "path": false,
+          "phase": "open",
+          "raw": 4,
+          "seen": 5,
+          "sent": 4
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 5,
+          "encoded": 20,
+          "path": false,
+          "phase": "open",
+          "raw": 5,
+          "seen": 6,
+          "sent": 5
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 6,
+          "encoded": 24,
+          "path": false,
+          "phase": "open",
+          "raw": 6,
+          "seen": 7,
+          "sent": 6
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 7,
+          "encoded": 28,
+          "path": false,
+          "phase": "open",
+          "raw": 7,
+          "seen": 8,
+          "sent": 7
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 8,
+          "encoded": 32,
+          "path": false,
+          "phase": "open",
+          "raw": 8,
+          "seen": 9,
+          "sent": 8
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 8,
+          "encoded": 32,
+          "path": false,
+          "phase": "sent",
+          "raw": 8,
+          "seen": 9,
+          "sent": 8
+        }
+      }
+    ],
+    "unknown": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "refs",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "over",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "refs",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      },
+      {
+        "event": "one",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "refs",
+          "raw": 0,
+          "seen": 2,
+          "sent": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "sent",
+          "raw": 0,
+          "seen": 2,
+          "sent": 0
+        }
+      }
+    ],
+    "withdrawn": [
+      {
+        "event": "init",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "open",
+          "raw": 0,
+          "seen": 0,
+          "sent": 0
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "count": 1,
+          "encoded": 1368,
+          "path": true,
+          "phase": "open",
+          "raw": 8388608,
+          "seen": 1,
+          "sent": 1024
+        }
+      },
+      {
+        "event": "rejected",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "refs",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "count": 0,
+          "encoded": 0,
+          "path": false,
+          "phase": "sent",
+          "raw": 0,
+          "seen": 1,
+          "sent": 0
+        }
+      }
+    ]
+  }
+}

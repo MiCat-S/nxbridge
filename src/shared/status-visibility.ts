@@ -1,13 +1,13 @@
 
 export const QUIET_MS=5*60*1000;
 export interface StatusVisibility {quiet?:boolean;since?:number}
-export interface AutomaticStatusTiming {since?:number;until?:number;hasTimeText?:boolean;clockKey?:string}
+export interface AutomaticStatusTiming {since?:number;until?:number;hasTimeText?:boolean;clockKey?:string;quietWithoutSince?:boolean}
 
 const timestamp=(value:number|undefined):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<Number.MAX_SAFE_INTEGER;
 
 
 export function applyStatusVisibility<T extends StatusVisibility&{zh:string;en:string}>(problem:T,timing:AutomaticStatusTiming,now:number):T&StatusVisibility{
-  if(!timestamp(timing.since))return problem;
+  if(!timestamp(timing.since))return timing.quietWithoutSince?{...problem,quiet:true}:problem;
   const since=timing.since,elapsed=Math.max(0,now-since),hasEnd=timestamp(timing.until);
   const quiet=elapsed<QUIET_MS&&!(hasEnd&&timing.until!-now>=QUIET_MS);
   const result={...problem,quiet,since};

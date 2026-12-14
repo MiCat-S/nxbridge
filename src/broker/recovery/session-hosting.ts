@@ -17,8 +17,11 @@ import { knownNativeProcesses, type KnownNativeProcess } from '../../process/nat
 import { ownedProcesses } from '../../process/owned-processes.js';
 import { parkLaunchFailure, type LaunchPark } from '../../hosts/launch-park.js';
 import type {CodexDeliveryHold} from '../delivery/codex-delivery-gate.js';
+import {deliverySince} from '../delivery/delivery-onset.js';
+import type {DeliveryCounts} from '../health/contracts.js';
 import type {Takeover} from './takeover.js';
-import {AgyRuntimeRecords,sameAgyHolder} from '../../hosts/agy/runtime-record.js';
+import {AgyRuntimeRecords,closedAgyRoute,sameAgyHolder} from '../../hosts/agy/runtime-record.js';
+import {recordClosedAgyGeneration} from '../rooms/agy-closure.js';
 import type {AgyHostOps} from '../../hosts/agy/contracts.js';
 
 export interface HostingRecord {
@@ -71,7 +74,7 @@ export function hostingHold(store:Store,peer:Peer):'session_conflict'|'hosting_t
   if(peer.owner==='user'&&(!store.endpoint(peer.id)||peer.state==='offline'))return'hosting_window_closed';
 }
 export function hostingGate(store:Store,peer:Peer):boolean{return !!hostingHold(store,peer);}
-export function hostingStatus(store:Store,peer:Peer,deliveryHold?:CodexDeliveryHold|null){
+export function hostingStatus(store:Store,peer:Peer,deliveryHold?:CodexDeliveryHold|null,incoming?:DeliveryCounts){
   const pair=store.cooperationFor(peer.id);
   if(peer.host!=='codex'&&peer.host!=='agy'||!peer.sessionId||!pair)return undefined;
   const value=hostingRecord(store,peer),endpoint=store.endpoint(peer.id),binding=store.bindings.current(peer.id),lease=store.setting<{foreground?:{pid:number;procStart:string}}>('takeover:'+peer.id);
@@ -81,10 +84,11 @@ export function hostingStatus(store:Store,peer:Peer,deliveryHold?:CodexDeliveryH
   const verifying=verificationPending(peer,value),verificationError=verifying?value?.verificationError:undefined;
   const steadyPhase=peer.owner==='user'&&(!endpoint||peer.state==='offline')?'window_closed':peer.owner==='nxbridge'&&preference==='bg'&&!binding&&!lease?'background':'foreground';
   const phase=conflict||verificationError||peer.owner==='nxbridge'&&value?.reason==='bootstrap_policy_unsupported'||value?.reason&&['adopting','releasing'].includes(value.phase??'')?'blocked':value?.phase??(verifying?'verifying':steadyPhase);
-  const counts=store.incomingDeliveryCounts(peer.id);
-  const held=!!hold;
+  const counts=incoming??store.incomingDeliveryCounts(peer.id,'ready');
+  const held=hold?counts.accepted:0;
+  const since=deliveryHold&&held?deliverySince(store,peer,pair,endpoint,{hold:deliveryHold}):undefined;
   const wake=endpoint?.mode==='agy-acp'||endpoint?.mode==='app-server'&&!endpoint.daemon||endpoint?.mode==='embedded'&&!!endpoint.bridge;
-  return{preference,phase,...(value?.phaseSince!==undefined?{since:value.phaseSince}:{}),verifying:verifying&&!verificationError,name:peer.name,pair_id:pair.id,member_id:peer.id,session_id:peer.sessionId,config_home:value?.configHome??endpoint?.configHome??store.endpoints(peer.id).find(ep=>ep.configHome)?.configHome,cwd:peer.cwd,wake_capable:wake,...(holder?{holder:{mode:endpoint?.daemon?'daemon':endpoint?.mode??'foreground',pid:holder.pid,generation:holder.procStart}}:{}),held_unsent:held?counts.accepted:0,uncertain:counts.unknown+counts.sending+counts.runtimeQueued,...(deliveryHold?{delivery_hold:{...deliveryHold,...(counts.accepted?{since:store.oldestAcceptedAt(peer.id,pair)}:{})}}:{}),...(value?.policy?{policy:value.policy}:{}),...(value?.historyRecovery?{history_recovery:value.historyRecovery}:{}),...(conflict?{reason:'session_conflict'}:verificationError?{reason:verificationError.code,user_step:verificationError.message}:value?.reason?{reason:value.reason}:{}),...(!verificationError&&value?.userStep?{user_step:value.userStep}:{})};
+  return{preference,phase,...(value?.phaseSince!==undefined?{since:value.phaseSince}:{}),verifying:verifying&&!verificationError,name:peer.name,pair_id:pair.id,member_id:peer.id,session_id:peer.sessionId,config_home:value?.configHome??endpoint?.configHome??store.endpoints(peer.id).find(ep=>ep.configHome)?.configHome,cwd:peer.cwd,wake_capable:wake,...(holder?{holder:{mode:endpoint?.daemon?'daemon':endpoint?.mode??'foreground',pid:holder.pid,generation:holder.procStart}}:{}),held_unsent:held,uncertain:counts.unknown+counts.sending+counts.runtimeQueued,...(deliveryHold?{delivery_hold:{...deliveryHold,...(since!==undefined?{since}:{})}}:{}),...(value?.policy?{policy:value.policy}:{}),...(value?.historyRecovery?{history_recovery:value.historyRecovery}:{}),...(conflict?{reason:'session_conflict'}:verificationError?{reason:verificationError.code,user_step:verificationError.message}:value?.reason?{reason:value.reason}:{}),...(!verificationError&&value?.userStep?{user_step:value.userStep}:{})};
 }
 export function closeHostedWindow(store:Store,peer:Peer,epoch?:string):void{
   const record=hostingRecord(store,peer);store.deactivate(peer.id,epoch);
@@ -293,10 +297,10 @@ export class SessionTransfers {
     const state=lease?'alive':await this.ops.agy.previousProcessState(scope);
     const current=this.store.peer(peer.id);
     this.ops.enabled(current);
-    const binding=this.store.bindings.current(peer.id);
+    const binding=this.store.bindings.current(peer.id),holder=records.get(scope);
     if(cancelled()||current.owner!==peer.owner||current.sessionId!==peer.sessionId||!this.store.membershipMatches(peer.id,pair)||
       binding&&(binding.pid!==record.process.pid||binding.procStart!==record.process.startedAt||binding.sessionId!==peer.sessionId)||
-      this.store.setting<Takeover>('takeover:'+peer.id)?.id!==lease?.id||!sameAgyHolder(record,records.get(scope)))
+      this.store.setting<Takeover>('takeover:'+peer.id)?.id!==lease?.id||!sameAgyHolder(record,holder))
       throw new BridgeError('session_changed','托管核验期间 Gemini 的会话或持有者已改变。');
     if(state!=='dead'){
       const reason=state==='alive'?'holder_active':'holder_unknown';
@@ -304,9 +308,12 @@ export class SessionTransfers {
         writeHosting(this.store,peer,{background:true,released:false,phase:undefined,reason,verified:false},record.transcriptRoot?.realRoot);
       return{status:state==='alive'?'paired':'held',hosting:this.view(peer)};
     }
+    const closed={...holder,phase:'closed' as const};
+    records.set(closed);
     this.store.transaction(()=>{
-      if(binding)this.store.bindings.save({...binding,active:false});
-      this.store.deactivate(peer.id);
+      recordClosedAgyGeneration(this.store,closedAgyRoute(closed)!);
+      if(this.store.activeEndpoints(peer.id).length||this.store.bindings.current(peer.id))
+        throw new BridgeError('session_changed','Gemini 已登记另一持有者，未改为后台托管。');
       this.store.updatePeer(peer.id,{owner:'nxbridge',state:'offline'});
       writeHosting(this.store,peer,{background:true,released:false,phase:undefined,reason:undefined,verified:true},record.transcriptRoot?.realRoot);
       this.store.event('hosting.adopted',{peerId:peer.id,pairId:pair.id,sessionId:peer.sessionId});

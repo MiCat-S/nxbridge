@@ -1,4 +1,6 @@
 import {daemonDelivery,nativeDeliveryWait} from '../delivery/delivery-guidance.js';
+import {deliverySince} from '../delivery/delivery-onset.js';
+import {codexThreadState} from '../../hosts/codex/codex-thread-state.js';
 import {stageDiagnosis} from '../../shared/stage-diagnosis.js';
 import {displayTimestamp} from '../../shared/time.js';
 import {permissionGuidance} from '../../integration/mcp/permission-guidance.js';
@@ -7,7 +9,7 @@ import {daemonContextChanged} from '../../hosts/codex/daemon-wake.js';
 import {codexResumeCommand} from '../../hosts/codex/codex-hook-text.js';
 import {readMcpCleanup,refreshMcpCleanup} from './mcp-cleanup.js';
 import {Store} from '../../storage/store.js';
-import type {Room} from '../../shared/room-model.js';
+import type {CooperationMembership,Room} from '../../shared/room-model.js';
 import {brokerRecoveryNotice} from '../broker-outage.js';
 import {BridgeError,DeliveryError,describeError} from '../../shared/errors.js';
 import {pairMemberIds,partnerOf,type Actor,type BridgeConfig,type Endpoint,type Peer,type Pair} from '../../types.js';
@@ -25,7 +27,7 @@ import {claudeChild,claudeChildFile,type ClaudeChildRecord} from '../../hosts/cl
 import {normalizeClaudeTurnHealth} from '../../hosts/claude/claude-stream.js';
 import {probeProcesses} from '../../process/process.js';
 import {DeliveryHealth,STALE_DELIVERY_AGE_MS,staleDeliveryText} from './delivery.js';
-import {noticeScope,roomNoticeScope,unsettledCount,type RuntimeAvailability,type RuntimeNotice} from './contracts.js';
+import {noticeScope,roomNoticeScope,unsettledCount,type DeliveryCounts,type RuntimeAvailability,type RuntimeNotice} from './contracts.js';
 import {readCodexThread} from '../../hosts/codex/codex-evidence.js';
 import {readCodexPendingTools,type CodexPendingTools} from '../../hosts/codex/codex-pending-tools.js';
 import {QUIET_MS} from '../../shared/status-visibility.js';
@@ -53,7 +55,7 @@ import type {ProviderPauseRuntime} from './provider-pause-runtime.js';
 interface HealthEnvironment {readonly store:Store;readonly config:BridgeConfig;readonly adapters:Adapters;readonly home:string;readonly resources?:ResourceHealth;}
 interface HealthServices {readonly incidents:RuntimeIncidents;readonly deliveryHealth:DeliveryHealth;readonly communicationTips:CommunicationTips;readonly pairAnomalies:PairAnomalies;readonly idleNotices:IdleNotices;readonly foregroundHealth:ForegroundHealth;readonly managedRecovery:ManagedRecovery;readonly health:TurnHealthTracker;readonly codexDirect:CodexDirectDelivery;readonly daemons:CodexDaemons;readonly questions:Questions;readonly turnEnds:TurnEndCoordinator;}
 interface HealthHooks {
- hostingStatus(peer:Peer):ReturnType<typeof hostingStatus>;
+ hostingStatus(peer:Peer,incoming?:DeliveryCounts):ReturnType<typeof hostingStatus>;
  publicRecoveryIncident(peer:Peer,incident:ManagedIncident):ManagedIncident;
  stopped():boolean;
  startupPending?(id:string):boolean;
@@ -141,20 +143,39 @@ export class BrokerHealthCoordinator {
     return notes;
   }
 
+
+  deliveryRoute(peer:Peer,member:CooperationMembership|undefined,endpoint:Endpoint|undefined,count:number,health?:TurnHealth):ReturnType<typeof daemonDelivery>{
+    if(peer.host!=='codex')return{};
+    const {store}=this.environment;
+    const daemon=endpoint?.daemon?daemonDelivery(peer,endpoint,count,store.bindings.current(peer.id)?.transitioning,
+      this.services.daemons.canWake(peer,endpoint),member?.paused,daemonContextChanged(store,peer,endpoint)):{};
+    const native=nativeDeliveryWait(peer,endpoint,count,health);
+    if(native.delivery_wait)return{...daemon,...native};
+    if(!count||!member||!endpoint||member.paused||peer.state==='paused'||daemon.delivery_wait?.state==='context_changing')return daemon;
+    const wait=this.services.codexDirect.currentWait(peer,endpoint,member);
+    if(!wait)return daemon;
+    const human=codexThreadState({status:{type:wait.native_status,activeFlags:wait.active_flags}})==='needsHuman';
+    return{...daemon,delivery_wait:{state:human?'needs_human':'waiting_native_interaction',reason:'native_thread_state',
+      host:'codex',member_id:peer.id,session_id:peer.sessionId,name:peer.name,pending:count,...wait}};
+  }
+
   deliveryGuidance(peer:Peer,pending?:number,evidence?:{health?:TurnHealth}){
     const {store}=this.environment;
-      const endpoint=store.endpoint(peer.id),pair=store.pairFor(peer.id);
-      const count=pending??(pair?.paused?store.deliveryCounts(pair.id,partnerOf(pair,peer.id)).accepted:store.pendingCount(peer.id));
-      const hosting=this.hooks.hostingStatus(peer);
-      const pauseDetail=peer.state==='paused'&&peer.pauseReason==='restart_incomplete'&&hosting?.phase==='blocked'?hostingRecord(store,peer)?.verificationError?.pauseDetail:undefined;
-      const auto=claudeAutoStatus(store,peer);
-      const failure=this.hooks.ownedClaudeLaunchFailure(peer);
-      const direct=peer.host==='codex'&&count>0?this.services.codexDirect.status(peer.id):undefined,wait=direct?.scope===JSON.stringify([pair?.id,JSON.stringify([peer.sessionId,endpoint?.epoch])])?direct.wait:undefined;
-      const result={owner:peer.owner,...(peer.state==='paused'&&peer.pauseReason?{pause_reason:peer.pauseReason}:{}),...(pauseDetail?{pause_detail:pauseDetail}:{}),...daemonDelivery(peer,endpoint,count,store.bindings.current(peer.id)?.transitioning,this.services.daemons.canWake(peer,endpoint),pair?.paused,daemonContextChanged(store,peer,endpoint)),...(wait?{delivery_wait:{state:'waiting_native_interaction' as const,reason:'native_thread_state' as const,host:'codex' as const,member_id:peer.id,session_id:peer.sessionId,name:peer.name,pending:count,...wait}}:{}),...nativeDeliveryWait(peer,endpoint,count,evidence?evidence.health:this.peerHealth(peer)),...(hosting?{hosting}:{}),...(auto?{claude_auto_mode:auto}:{}),...(failure?{launchFailure:failure,launch_precondition:failure}:{})};
-      const scope=result.delivery_wait&&store.cooperationFor(peer.id);
-      if(scope&&result.delivery_wait)result.delivery_wait={...result.delivery_wait,since:store.deliveryDependencySince(scope.id,peer.id)};
-      return result;
+    const member=peer.host==='codex'?store.cooperationFor(peer.id):undefined,endpoint=store.endpoint(peer.id);
+    const incoming=member?store.incomingDeliveryCounts(peer.id,'ready'):undefined;
+    const hosting=this.hooks.hostingStatus(peer,incoming);
+    const pauseDetail=peer.state==='paused'&&peer.pauseReason==='restart_incomplete'&&hosting?.phase==='blocked'?hostingRecord(store,peer)?.verificationError?.pauseDetail:undefined;
+    const auto=claudeAutoStatus(store,peer);
+    const failure=this.hooks.ownedClaudeLaunchFailure(peer);
+    const route=this.deliveryRoute(peer,member,endpoint,pending??incoming?.accepted??0,evidence?evidence.health:this.peerHealth(peer));
+    if(member&&route.delivery_wait){
+      const since=deliverySince(store,peer,member,endpoint,{wait:route.delivery_wait});
+      if(since!==undefined)route.delivery_wait.since=since;
     }
+    return{owner:peer.owner,...(peer.state==='paused'&&peer.pauseReason?{pause_reason:peer.pauseReason}:{}),
+      ...(pauseDetail?{pause_detail:pauseDetail}:{}),...route,...(hosting?{hosting}:{}),
+      ...(auto?{claude_auto_mode:auto}:{}),...(failure?{launchFailure:failure,launch_precondition:failure}:{})};
+  }
 
   probeRuntime(peer:Peer,fresh=false):Promise<RuntimeAvailability>{
       this.hooks.requireEnabled(peer);
@@ -475,16 +496,16 @@ export class BrokerHealthCoordinator {
     if(record&&stat.ino)this.offlineChildren.set(peer.id,{stat,record});
     return record;
   }
-  peerHealth(peer:Peer):TurnHealth|undefined{
+  peerHealth(peer:Peer,includeCompletedRequest=false):TurnHealth|undefined{
       if(!this.hooks.enabled(peer.id))return;
       const child=peer.host==='claude'?this.childHealthRecord(peer):undefined;
       if(child){const health=this.claudeHealth(peer,child);if(health)return health;}
       const endpoint=this.environment.store.endpoint(peer.id);
       const health=endpoint?.mode==='app-server'&&peer.sessionId?this.services.health.get(endpoint.address,peer.sessionId):this.services.foregroundHealth.get(peer);
-      return this.modelRequestHealth(peer,endpoint,health);
+      return this.modelRequestHealth(peer,endpoint,health,includeCompletedRequest);
     }
 
-  modelRequestHealth(peer:Peer,endpoint:Endpoint|undefined,health:TurnHealth|undefined):TurnHealth|undefined{
+  modelRequestHealth(peer:Peer,endpoint:Endpoint|undefined,health:TurnHealth|undefined,includeCompletedRequest=false):TurnHealth|undefined{
       const pending=this.pendingToolEvidence.get(peer.id);
       if(health&&peer.host==='codex'&&this.shouldCheckTools(health)){
         if(pending?.scope===this.pendingToolScope(peer,endpoint,health)){
@@ -497,8 +518,10 @@ export class BrokerHealthCoordinator {
             ...(tools.length?{toolWait:{since,...(sleepUntil===undefined?{}:{sleepUntil})}}:{})};
         }else if(health.state==='silent')health={...health,progressEvidence:false};
       }
-      if(!health||peer.host!=='codex'||!peer.sessionId||!endpoint?.configHome||!endpoint.pid)return health;
-      const result=withModelRequest(health,this.modelRequests.read(endpoint.configHome,peer.sessionId,health.turnId,endpoint.pid));
+
+      if(!health||health.state==='ready'&&!includeCompletedRequest||peer.host!=='codex'||!peer.sessionId||!endpoint?.configHome||!endpoint.pid)return health;
+      const result=withModelRequest(health,this.modelRequests.read(endpoint.configHome,peer.sessionId,health.turnId,endpoint.pid,
+        health.state==='ready'?health.lastEventAt:undefined));
       if(result.modelRequest?.blocking&&result.modelRequest.state==='retrying'){
         const issues=this.environment.store.cooperationFor(peer.id)?.kind==='room'?this.groupIssues(peer):this.services.pairAnomalies.issues(peer.id);
         const since=issues.find(issue=>issue.kind==='provider_retry'&&issue.factKey===health.turnId)?.firstSeenAt;

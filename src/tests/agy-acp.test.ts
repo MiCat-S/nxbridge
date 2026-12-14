@@ -7,6 +7,7 @@ import {appendFileSync,existsSync,mkdirSync,readFileSync,realpathSync,rmdirSync,
 import path from 'node:path';
 import test, {type TestContext} from 'node:test';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
+import {AgyRuntimeRecords} from '../hosts/agy/runtime-record.js';
 import type {AgyNativeRequest, AgyOpenInput, AgyPromptInput, AgyPromptReceipt, AgyRoute, AgyRuntimeEvents} from '../hosts/agy/contracts.js';
 import {AgyStdio,openAgyStdio} from '../hosts/agy/stdio.js';
 import {AGY_HOOK_ENTRY_ENV,AGY_HOOK_NODE_ENV,AGY_HOOK_TOKEN_ENV,createAgyLaunchHookBundle,createTranscriptCursor,findVerifiedAgyMidturnBatches,pinAgyTranscriptRoot,prependWindowsSystem32,removeAgyLaunchHookBundle,resolveSafeAgyTranscriptPath,scanAgyTranscriptBatches} from '../hosts/agy/hook-bundle.js';
@@ -26,7 +27,9 @@ import {DeliveryHealth,STALE_DELIVERY_AGE_MS} from '../broker/health/delivery.js
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
 import {SILENCE_MS} from '../broker/health/turn-health.js';
 import {AgyRoomRuntime,type AgyRoomPorts} from '../broker/rooms/agy-runtime.js';
-import {RoomRuntime,claimRoomBatch,saveRoomBatch} from '../broker/rooms/runtime.js';
+import {RoomRuntime,claimRoomBatch,saveRoomBatch,type BatchReceipt} from '../broker/rooms/runtime.js';
+import {RoomWakeAdmission} from '../broker/rooms/wake-admission.js';
+import {roomWakeWork} from '../broker/rooms/wake-policy.js';
 import {RoomServices} from '../broker/rooms/services.js';
 import {IMAGE_LIMITS} from '../media/contracts.js';
 import {AGY_PROMPT_BATCH_CUTOFF_KEY} from '../storage/settings.js';
@@ -250,6 +253,8 @@ createInterface({input:process.stdin}).on('close',cleanupAll).on('line', line =>
           send(update('agent_message_chunk',chunk));
           batch({id:promptId,result:{stopReason:'end_turn'}},update('agent_message_chunk',chunk));
           break;
+        case 'empty_complete': send({id:promptId,result:{stopReason:'end_turn'}});break;
+        case 'truncated': finish('max_tokens');break;
         case 'disconnect': process.exit(0);
       }
       reply({});
@@ -428,11 +433,14 @@ function isolatedAgyEnv(home:string,override?:string):NodeJS.ProcessEnv{
 
 test('AGY 在本轮新鲜用量达到阈值且原生命令仍可用时只请求一次压缩',async t=>{
   const f=fixture(t,['compact-idle']),adapter=f.adapter();
+  const usage:number[]=[];
+  adapter.bindRoomEvents({contextUsage:(_route,tokens)=>usage.push(tokens)});
   const {route}=await adapter.openOwned({...f.input,env:isolatedAgyEnv(f.input.cwd)});
   assert.equal(await adapter.compactIdle(route,()=>true),undefined);
   await adapter.sendOwned(route,prompt([]));
   assert.deepEqual(await adapter.compactIdle(route,()=>true),{state:'observed',stopReason:'end_turn',producedOutput:false});
   assert.equal(adapter.contextRecoveryNeeded(route),true);
+  assert.deepEqual(usage,[500000],'仅有普通工作提示提供当前上下文用量');
   assert.equal(await adapter.compactIdle(route,()=>true),undefined);
   assert.deepEqual(f.messages().filter(value=>value.method==='session/prompt').map(value=>value.params.prompt),[
     [{type:'text',text:'测试内容'}],[{type:'text',text:'/compact'}],
@@ -526,7 +534,10 @@ function roomFixture(t:TestContext,modes:string[],options:Partial<AgyRoomPorts>=
   };
   const send=(sender:Peer,roomId:string,callId:string,intent:RoomMessage['intent']='message',extra:{inReplyTo?:string}={})=>{
     const room=store.rooms.room(roomId)!;
-    const accepted=store.rooms.accept({roomId,senderId:sender.id,callId,expectedRevision:room.revision,body:'测试原文 '+callId,intent,addressees:[],...(extra.inReplyTo?{inReplyTo:extra.inReplyTo}:{})});
+
+    const addressees=intent==='message'?store.rooms.members(roomId).filter(m=>store.peer(m.peerId).host==='agy')
+      .map(({peerId})=>({peerId,replyRequired:false})):[];
+    const accepted=store.rooms.accept({roomId,senderId:sender.id,callId,expectedRevision:room.revision,body:'测试原文 '+callId,intent,addressees,...(extra.inReplyTo?{inReplyTo:extra.inReplyTo}:{})});
     runtime.rememberOrigin(accepted.message,{host:sender.host,sessionId:sender.sessionId!,memberId:sender.id,callId});
     return accepted.message;
   };
@@ -1044,6 +1055,27 @@ test('协调器结算回执失败不抹去原生已结束的证明',async t=>{
   await a.closeOwned(route);
 });
 
+test('Gemini 关闭回调失败时，恢复先重放持久存根，提交前不启动新进程',async t=>{
+  const closed:string[]=[];
+  let blocked=true;
+  const f=fixture(t,['normal'],{generationClosed:route=>{
+    closed.push(route.generation);
+    if(blocked)throw Error('隔离关闭提交失败');
+  }});
+  const first=f.adapter(),{route}=await first.openOwned(f.input),records=new AgyRuntimeRecords(first.home);
+  await first.closeOwned(route);
+  const second=f.adapter(),resume=()=>second.openOwned({...f.input,intent:'resume',expectedSessionId:route.sessionId});
+  await assert.rejects(resume(),/隔离关闭提交失败/);
+  assert.equal(f.wires.length,1);
+  assert.equal(records.get(route)?.generation,route.generation);
+  assert.equal(records.get(route)?.phase,'closed');
+  blocked=false;
+  const next=await resume();
+  assert.notEqual(next.route.generation,route.generation);
+  assert.deepEqual(closed,[route.generation,route.generation,route.generation]);
+  await second.closeOwned(next.route);
+});
+
 test('原生接线只有在工具完结后才能获准恢复，拒绝授权不会消耗机会',async t=>{
   const closed:string[]=[];
   const f=fixture(t,['invalid-stop-active'],{generationClosed:route=>closed.push(route.generation)}),a=f.adapter(),{route}=await a.openOwned(f.input);
@@ -1350,21 +1382,133 @@ test('AGY 房间提醒只随已获准的 ACP 工作提示进入上下文，按�
   assert.equal(store.rooms.deliveryFor(old.id,codex.id)?.attempts,1);
 });
 
-test('AGY 原生轮次结束后仍欠回复，通知原发件人一次且保留已核验原文',async t=>{
+test('AGY 渲染截断时只登记实发旁观件，静默前缀不会阻塞后到的有效积压',async t=>{
+  const f:ReturnType<typeof roomFixture>=roomFixture(t,['normal'],{
+    wakeWork:work=>roomWakeWork(f.store,work),
+    registered:(open,peer)=>f.store.saveEndpoint({peerId:peer.id,mode:'agy-acp',address:open.route.generation,
+      epoch:open.route.generation,runtimeId:open.route.generation,pid:null,procStart:null,seenAt:Date.now(),active:true}),
+    render:async(_open,batch)=>({content:[{type:'text',text:batch[0]!.message.body}],count:1,selected:batch.slice(0,1)}),
+  });
+  const p=f.pair('passive-prefix'),g=f.promote(p),{store,runtime}=f;
+  const delivery=(message:RoomMessage)=>store.rooms.deliveryFor(message.id,g.peerId)!;
+  const open=f.send(p.x,p.pair.id,'open');
+  runtime.poll();await until(()=>delivery(open).state==='contextObserved'&&runtime.handoffReady());
+  const send=(callId:string,quiet=false)=>store.rooms.accept({roomId:g.roomId,
+    expectedRevision:store.rooms.room(g.roomId)!.revision,senderId:p.x.id,callId,body:callId,
+    ...(quiet?{intent:'progress' as const}:{}),addressees:[{peerId:quiet?g.peerId:p.c.id,replyRequired:false}]}).message;
+  const quiet=send('silent',true),batch=Array.from({length:7},(_,i)=>send('passive-'+i));
+  runtime.poll();await until(()=>delivery(batch[0]!).state==='contextObserved'&&runtime.handoffReady());
+  assert.equal(delivery(quiet).attempts,0);
+  const coverage=store.setting<{pending:number[];batch:number[]}>('roomPassiveWake:'+g.peerId)!;
+  assert.deepEqual([...coverage.pending,...coverage.batch],[batch[0]!.order]);
+  assert.ok(batch.slice(1).every(message=>delivery(message).attempts===0));
+  send('next');
+  runtime.poll();await until(()=>delivery(batch[1]!).state==='contextObserved'&&runtime.handoffReady());
+  assert.equal(f.count('session/prompt'),3);
+
+  let rejected=false;
+  t.mock.method(f.adapter,'sendOwned',async(_route:AgyRoute,input:AgyPromptInput)=>{
+    assert.ok(await input.beforeSubmit());
+    await input.receipt({state:'submitted'});
+    const result={state:'not_processed' as const,code:'agy_rpc_-32602'};
+    await input.receipt(result);rejected=true;return result;
+  });
+  send('retry');
+  runtime.poll();await until(()=>rejected&&runtime.handoffReady());
+  assert.equal(delivery(batch[2]!).state,'accepted');
+  assert.equal(store.setting('roomPassiveWake:'+g.peerId),undefined);
+});
+
+test('AGY 等待者只在同一次空闲中用共享额度提交一次完成提醒，旁听积压单独计量',async t=>{
   const f=fixture(t,['normal']),store=new Store(':memory:'),agy=f.adapter();
+  const broker=new Broker(store,{...DEFAULT_CONFIG,agyRooms:true,agyBinary:process.execPath,implicit:'never'},
+    {agy,claude:new FakeAdapter(),codex:new FakeAdapter()} as unknown as Adapters,f.input.cwd);
+  f.beforeCleanup(async()=>{try{await broker.stop();}finally{store.close();}});
+  broker.installRoomSupport();
+  const services=(broker as unknown as {roomServices:RoomServices}).roomServices;
+  const x=store.register(registration('codex','worker',{cwd:f.input.cwd})),c=store.register(registration('claude','other',{cwd:f.input.cwd}));
+  const g=store.placeholder('agy',f.input.cwd),room=store.rooms.create([x.id,c.id,g.id]);
+  const send=(senderId:string,peerId:string,callId:string,replyRequired=false)=>store.rooms.accept({
+    roomId:room.id,expectedRevision:room.revision,senderId,callId,body:callId,addressees:[{peerId,replyRequired}]}).message;
+  const initial=send(x.id,g.id,'open');
+  const idle=()=>store.peer(g.id).state==='ready'&&services.agy.handoffReady();
+  services.agy.poll();await until(()=>store.rooms.deliveryFor(initial.id,g.id)?.state==='contextObserved'&&idle());
+  const request=send(g.id,x.id,'answer',true);
+  store.rooms.transition(store.rooms.deliveryFor(request.id,x.id)!,'contextObserved');
+  services.replyDuties.ended(x,'completed');services.agy.poll();
+  await until(()=>f.count('session/prompt')===2&&idle());
+  assert.match(JSON.stringify(f.messages().filter(frame=>frame.method==='session/prompt')[1]),/reply still owed/);
+  assert.equal(broker.turnEnds.roomBudget.status(room.id).used,1);
+  services.replyDuties.ended(x,'completed');services.agy.poll();
+  for(let i=0;i<7;i++)send(x.id,c.id,'passive-'+i);
+  services.agy.poll();await until(()=>f.count('session/prompt')===3&&idle());
+  assert.equal(broker.turnEnds.roomBudget.status(room.id).used,1);
+  assert.ok(store.setting('roomPassiveWake:'+g.id));
+});
+
+function agyReplyFixture(t:TestContext,mode='passive-progress'){
+  const f=fixture(t,[mode]),store=new Store(':memory:'),agy=f.adapter();
   const broker=new Broker(store,{...DEFAULT_CONFIG,agyRooms:true,agyBinary:process.execPath,implicit:'never'},
     {agy,claude:new FakeAdapter(),codex:new FakeAdapter()} as unknown as Adapters,f.input.cwd);
   f.beforeCleanup(async()=>{try{await broker.stop();}finally{store.close();}});
   broker.installRoomSupport();
   const sender=store.register(registration('codex','waiting',{cwd:f.input.cwd})),target=store.placeholder('agy',f.input.cwd);
   const room=store.rooms.create([sender.id,target.id]);
-  const original=store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:sender.id,callId:'owed-native',
-    body:'请给出结论',addressees:[{peerId:target.id,replyRequired:true}]}).message;
+  const services=(broker as unknown as {roomServices:RoomServices}).roomServices;
+  const send=(callId:string)=>store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:sender.id,callId,
+    body:callId,addressees:[{peerId:target.id,replyRequired:true}]}).message;
+  const notices=()=>store.setting<{notices:RuntimeNotice[]}>(deliveryHealthKey(room.id,sender.id))?.notices.filter(n=>n.kind==='room:reply_owed')??[];
+  return{f,store,broker,services,sender,target,room,send,notices};
+}
+
+test('AGY 原生轮次结束后仍欠回复，通知原发件人一次且保留已核验原文',async t=>{
+  const {f,store,broker,target,send,notices}=agyReplyFixture(t,'normal');
+  const original=send('请给出结论');
   await broker.pump();
   await until(()=>store.rooms.deliveryFor(original.id,target.id)?.state==='contextObserved');
-  const notices=()=>store.setting<{notices:RuntimeNotice[]}>(deliveryHealthKey(room.id,sender.id))?.notices.filter(notice=>notice.kind==='room:reply_owed')??[];
   assert.equal(notices().length,1);assert.match(notices()[0]!.message,new RegExp(original.id));
   await broker.pump();assert.equal(notices().length,1);assert.equal(f.count('session/prompt'),1);
+});
+
+test('AGY 主提示和轮中两个取件回执共用一次完成唤醒，迟到证明精确归属原轮次',async t=>{
+  const {f,store,broker,services,sender,target,room,send,notices}=agyReplyFixture(t);
+  const first=send('首件');
+  services.agy.poll();await until(()=>f.count('session/prompt')===1);
+  const peer=store.peer(target.id),sessionId=peer.sessionId!;
+  const pickup=(step:number)=>services.runtime.received({host:'agy',memberId:peer.id,sessionId,callId:'trajectory:'+step},peer);
+  const second=send('轮中'),early=pickup(4),third=send('迟到'),late=pickup(6);
+  assert.ok('room_receipt'in early&&early.room_receipt&&'room_receipt'in late&&late.room_receipt);
+  const logs=path.join(f.input.cwd,'.gemini','antigravity-cli','brain',sessionId,'.system_generated','logs');
+  mkdirSync(logs,{recursive:true});
+  const evidence=(step_index:number,packet:typeof early)=>appendFileSync(path.join(logs,'transcript.jsonl'),
+    JSON.stringify({step_index,type:'GENERIC',source:'MODEL',status:'DONE',content:JSON.stringify(packet)})+'\n');
+  evidence(4,early);
+  await f.wires[0]!.request('_fixture/progress',{phase:'complete'}).response;
+  await until(()=>services.agy.handoffReady());
+  assert.deepEqual([first,second,third].map(m=>store.rooms.deliveryFor(m.id,target.id)?.state),['contextObserved','contextObserved','unknown']);
+  const [initial,midturn]=notices();
+  assert.ok(initial?.roomCompletionTurn);assert.equal(midturn?.roomCompletionTurn,initial.roomCompletionTurn);
+  const admission=new RoomWakeAdmission(store,broker.turnEnds.roomBudget);
+  const grant=admission.reserve(sender,[initial.id]);assert.ok(grant);grant.sent?.();
+  evidence(5,late);
+  await services.runtime.reconcile(peer);assert.equal(notices().length,2);
+  evidence(6,late);
+  await services.runtime.reconcile(peer);
+  assert.equal(notices().length,3);assert.equal(notices()[2]?.roomCompletionTurn,initial.roomCompletionTurn);
+  assert.equal(admission.reserve(sender,[midturn!.id,notices()[2]!.id]),undefined);
+  assert.equal(broker.turnEnds.roomBudget.status(room.id).used,1);
+});
+
+test('AGY 空轮次与达到令牌上限的终态不触发历史欠答通知',async t=>{
+  const {f,store,services,target,send}=agyReplyFixture(t);
+  const old=send('历史待答');
+  store.rooms.transition(store.rooms.deliveryFor(old.id,target.id)!,'contextObserved');
+  for(const [index,phase] of ['empty_complete','truncated'].entries()){
+    send(phase);services.agy.poll();await until(()=>f.count('session/prompt')===index+1);
+    await f.wires[0]!.request('_fixture/progress',{phase}).response;
+    await until(()=>services.agy.handoffReady());
+    assert.deepEqual(store.settingKeys('roomReplyTurn'),[]);
+  }
 });
 
 test('AGY 的家族节可能已随取消轮次写入，切回原家族后下一封实际来信显式覆盖',async t=>{
@@ -1419,9 +1563,13 @@ test('AGY 压缩和原文独立，下一封工作提示补回全文、CURRENT �
   };
   const first=await work('首次原文不可重发');
   await until(()=>f.count('session/prompt')===2&&store.setting<{state:string}>('agyRoomStatus:'+member.id)?.state==='ready');
+  const clock=()=>store.setting<{baselinePending?:boolean;usage?:{tokens:number}}>('cooperation:'+member.id);
+  await until(()=>clock()?.baselinePending===true);
   const current=path.join(path.dirname(f.input.cwd),'AGY-CURRENT.md'),sessionId=store.peer(member.id).sessionId!;
   await broker.dispatch('checkpoint',{actor:{host:'agy',memberId:member.id,sessionId,callId:'checkpoint'},input:{action:'set',path:current}});
   await work('压缩后的新任务');
+  assert.equal(clock()?.usage?.tokens,15000);
+  assert.equal(clock()?.baselinePending,undefined);
   await work('已恢复的后续任务');
   const prompts=f.messages().filter(value=>value.method==='session/prompt').map(value=>value.params.prompt);
   assert.equal(prompts.length,4);
@@ -1885,13 +2033,17 @@ test('H5 --add-dir 专用 PreInvocation 钩子目录、条件 System32 置顶与
   assert.equal(f.store.rooms.deliveryFor(dupCandidate.id,agy.peerId)?.state,'accepted');
   f.store.rooms.transition(f.store.rooms.deliveryFor(dupCandidate.id,agy.peerId)!,'contextObserved');
 
-  const savedBatch=f.store.setting<Record<string,{id:string;epoch:string;sessionId:string;transport:string;agyStep:number;claims:{id:string;claim:{attempts:number;epoch:string}}[]}>>('roomBatch:'+mid1.id);
+  const prompt=f.store.setting<Record<string,BatchReceipt>>('roomBatch:'+first.id)?.[agy.id];
+  assert.equal(prompt?.agyKind,'prompt');
+  assert.ok(prompt.id&&prompt.id!==batchId);
+  const savedBatch=f.store.setting<Record<string,BatchReceipt>>('roomBatch:'+mid1.id);
   assert.deepEqual(savedBatch?.[agy.id],{
     id:batchId,
     epoch:openedRoute!.generation,
     sessionId,
     transport:'agy',
     agyStep:3,
+    agyPromptId:prompt.id,
     claims:[{id:mid1.id,claim:{attempts:1,epoch:openedRoute!.generation}}],
   });
 
@@ -2764,6 +2916,25 @@ test('容器监督进程托管 AGY（contained=true）时，钩子深度按 owne
   await until(()=>f.store.rooms.deliveryFor(first.id,agy.peerId)?.state==='contextObserved'&&f.runtime.handoffReady());
 });
 
+test('AGY 渲染期间唯一主动原件已被读走，旁观副本不得借此启动或进入故障退避',async t=>{
+  const entered=pendingValue<true>(),release=pendingValue<true>();
+  const f=roomFixture(t,['normal'],{render:async(_open,batch)=>{
+    entered.resolve(true);await release.promise;
+    return{content:batch.map(item=>({type:'text',text:item.message.body})),count:batch.length};
+  }}),p=f.pair('render-lost'),agy=f.promote(p);
+  const work=f.send(p.x,p.pair.id,'任务');
+  const passive=f.store.rooms.accept({roomId:p.pair.id,expectedRevision:f.store.rooms.room(p.pair.id)!.revision,
+    senderId:p.x.id,callId:'旁观',body:'旁观',addressees:[{peerId:p.c.id,replyRequired:false}]}).message;
+  f.runtime.poll();await entered.promise;
+  f.store.rooms.transition(f.store.rooms.deliveryFor(work.id,agy.peerId)!,'contextObserved');
+  release.resolve(true);await until(()=>f.runtime.handoffReady());
+  assert.equal(f.count('session/prompt'),0);assert.equal(f.runtime.status(p.pair.id)?.code,undefined);
+  assert.equal(f.store.rooms.deliveryFor(passive.id,agy.peerId)?.attempts,0);
+  const next=f.send(p.x,p.pair.id,'新任务');f.runtime.poll();
+  await until(()=>f.store.rooms.deliveryFor(next.id,agy.peerId)?.state==='contextObserved');
+  assert.equal(f.store.rooms.deliveryFor(passive.id,agy.peerId)?.state,'contextObserved');
+});
+
 test('异步渲染期间开始排空不会产生投递失败或退避，解除后原任务立即可领',async t=>{
   const entered=pendingValue<true>(),release=pendingValue<true>();let calls=0;
   const f=roomFixture(t,['normal'],{render:async(_open,batch)=>{
@@ -2778,6 +2949,22 @@ test('异步渲染期间开始排空不会产生投递失败或退避，解除�
   assert.equal(f.runtime.status(pair.pair.id)?.nextAt,undefined);
   assert.equal(f.store.rooms.deliveryFor(work.id,agy.peerId)?.attempts,0);
   f.runtime.drain(false);f.runtime.poll();
+  await until(()=>f.store.rooms.deliveryFor(work.id,agy.peerId)?.state==='contextObserved');
+  assert.equal(f.count('session/prompt'),1);
+});
+
+test('AGY 在提交前撤销图片授权，下一次渲染以引用交付且不产生退避',async t=>{
+  let guarded=false;
+  const f=roomFixture(t,['normal'],{render:async(_open,batch)=>({
+    content:batch.map(item=>({type:'text' as const,text:item.message.body})),count:batch.length,
+    ...(!guarded?{imageScope:'first-model',imageCurrent:()=>{guarded=true;return false;}}:{}),
+  })}),pair=f.pair('image-revoked'),agy=f.promote(pair),work=f.send(pair.x,pair.pair.id,'work');
+  f.runtime.poll();
+  await until(()=>guarded&&f.runtime.handoffReady());
+  assert.equal(f.count('session/prompt'),0);
+  assert.equal(f.runtime.status(pair.pair.id)?.nextAt,undefined);
+  assert.equal(f.store.rooms.deliveryFor(work.id,agy.peerId)?.attempts,0);
+  f.runtime.poll();
   await until(()=>f.store.rooms.deliveryFor(work.id,agy.peerId)?.state==='contextObserved');
   assert.equal(f.count('session/prompt'),1);
 });
@@ -3044,6 +3231,7 @@ for(const provider of [false,true])test(provider?'配额拒绝后同一连接按
   assert.ok(status.nextAt!>=began+(provider?120000:5000));
   assert.match(status.status_text!.en,/auto-retry/);
   assert.equal(f.store.rooms.deliveryFor(first.id,agy.peerId)?.state,provider?'unknown':'accepted');
+  assert.equal(!!f.store.setting('roomBatch:'+first.id),provider,'明确未处理时撤销本次令牌，未知时保留历史补证');
   assert.equal(f.held.length,provider?1:0);
   const work=provider?f.send(p.c,p.pair.id,'new work'):first;
   f.runtime.poll();
@@ -3191,7 +3379,7 @@ for(const clean of [true,false]){
     const agy=first.store.rooms.membership(room.id,gemini.id)!;
     assert.equal(first.store.rooms.members(room.id).length,4);
     const send=(store:Store,callId:string)=>store.rooms.accept({roomId:room.id,senderId:a.id,callId,
-      expectedRevision:store.rooms.room(room.id)!.revision,body:'保留原文 '+callId,addressees:[]}).message;
+      expectedRevision:store.rooms.room(room.id)!.revision,body:'保留原文 '+callId,addressees:[{peerId:gemini.id,replyRequired:false}]}).message;
     const original=send(first.store,'one');
     first.runtime.poll();
     await until(()=>first.store.rooms.deliveryFor(original.id,agy.peerId)?.state===(clean?'contextObserved':'unknown'));
@@ -3514,10 +3702,12 @@ test('共享 RoomRuntime 对账可跨轮次、离线与重启收敛迟到落盘�
     wakeWork:w=>w,wake:()=>{},render:async(_open,originals)=>({content:originals.map(o=>({type:'text',text:o.message.body})),count:originals.length}),
   });
   t.after(()=>restartedAgy.stop());
+  const recovered:{turnId?:string;receiptIds?:readonly string[]}[]=[];
   const restartedRoomRuntime=new RoomRuntime(f.store,{deliver:async()=>{throw new Error('unused');}},{
     allowed:()=>true,recover:async()=>{},body:m=>m.body,codexDirectCapable:()=>false,
     codexTransport:()=>{throw new Error('unused');},wakeCodex:async()=>false,wake:()=>{},
     agyTranscript:(peer,membershipId)=>restartedAgy.transcriptSource(peer,membershipId),
+    contextObserved:(_peer,turnId,_taskIds,receiptIds)=>recovered.push({turnId,receiptIds}),
     agyDeliveryObserved:(roomId,message,delivery)=>observedNotices.push({roomId,messageId:message.id,attempts:delivery.attempts}),
   });
   t.after(()=>restartedRoomRuntime.stop());
@@ -3528,6 +3718,7 @@ test('共享 RoomRuntime 对账可跨轮次、离线与重启收敛迟到落盘�
   })+'\n');
   assert.equal(await restartedRoomRuntime.reconcile(agyPeer),true);
   assert.equal(f.store.rooms.deliveryFor(mid.id,agy.peerId)?.state,'contextObserved','重启离线后仍能按持久 transcriptRoot 与 BatchReceipt 收敛迟到轮中副本');
+  assert.deepEqual(recovered,[{turnId:JSON.parse(latestPromptPacket!).prompt_batch,receiptIds:[mid.id]}],'补证沿用原生提示的完成轮次');
   assert.ok(observedNotices.some(n=>n.messageId===mid.id),'收敛后触发 agyDeliveryObserved 以便取消待发未确认告警');
   assert.equal(restartedAgy.activeTaskProvenance(agy.peerId),undefined,'历史对账只结算副本，不得伪造或刷新 activeTaskProvenance');
   assert.equal(f.store.rooms.deliveryFor(crossPrompt.id,agy.peerId)?.state,'unknown','SYSTEM_MESSAGE 不得证明 prompt 批次');
@@ -3757,7 +3948,8 @@ test('review 3f396212 回归：部分 CAS 失败副本在同次 settle 转 unkno
 
 test('W2b 必选信封回归：post-cutoff 贴近上限首条保留完整正文与 prompt_batch + roomBatch，传输 unknown 后按精确批次正向收敛',async t=>{
   const f=brokerFixture(t);
-  const agy=f.store.updatePeer(f.store.register(registration('agy','g-near',{cwd:f.c.cwd,name:'Gemini'})).id,{owner:'nxbridge'});
+
+  const agy=f.store.updatePeer(f.store.placeholder('agy',f.c.cwd,'Gemini').id,{sessionId:'g-near'});
   const room=f.store.rooms.create([f.c.id,agy.id],{kind:'room'});
   const agyMember=f.store.rooms.membership(room.id,agy.id)!;
   const cutoff=Date.now()-60_000;

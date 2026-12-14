@@ -1,0 +1,997 @@
+{
+  "specHash": "272270ac1dc4576ba0f6a4e66d9d798428ec394a7a63c58538029f79044a8b94",
+  "runs": {
+    "active": [
+      {
+        "event": "init",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "newRoute",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "open"
+        }
+      },
+      {
+        "event": "laterProof",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "inactive",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": true,
+          "sending": false,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": true,
+          "sending": false,
+          "successor": "proved"
+        }
+      }
+    ],
+    "changing": [
+      {
+        "event": "init",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "newRoute",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "open"
+        }
+      },
+      {
+        "event": "laterProof",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "pendingContext",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "changing"
+        }
+      },
+      {
+        "event": "inactive",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "changing"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "changing"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "changing"
+        }
+      }
+    ],
+    "filePatrol": [
+      {
+        "event": "init",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "fileClosed",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "closed",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "closed",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "active": false,
+          "age": 1,
+          "file": "closed",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "active": false,
+          "age": 1,
+          "file": "closed",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "active": false,
+          "age": 1,
+          "file": "closed",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "active": false,
+          "age": 2,
+          "file": "closed",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "active": false,
+          "age": 2,
+          "file": "closed",
+          "marked": true,
+          "sending": false,
+          "successor": "none"
+        }
+      }
+    ],
+    "interrupted": [
+      {
+        "event": "init",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "fileClosed",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "closed",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "closed",
+          "marked": true,
+          "sending": false,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "replaced",
+          "marked": true,
+          "sending": false,
+          "successor": "open"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "replaced",
+          "marked": true,
+          "sending": false,
+          "successor": "open"
+        }
+      }
+    ],
+    "invalidated": [
+      {
+        "event": "init",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "newRoute",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "open"
+        }
+      },
+      {
+        "event": "laterProof",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "invalidate",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "invalid"
+        }
+      },
+      {
+        "event": "inactive",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "invalid"
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "invalid"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "invalid"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "invalid"
+        }
+      }
+    ],
+    "order": [
+      {
+        "event": "init",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "newRoute",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "open"
+        }
+      },
+      {
+        "event": "inactive",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "open"
+        }
+      },
+      {
+        "event": "earlierProof",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "open"
+        }
+      },
+      {
+        "event": "wrongMembership",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "open"
+        }
+      },
+      {
+        "event": "laterProof",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": true,
+          "sending": false,
+          "successor": "proved"
+        }
+      }
+    ],
+    "replaced": [
+      {
+        "event": "init",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "fileClosed",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "closed",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "replaced",
+          "marked": true,
+          "sending": true,
+          "successor": "open"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "replaced",
+          "marked": true,
+          "sending": false,
+          "successor": "open"
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "replaced",
+          "marked": true,
+          "sending": false,
+          "successor": "open"
+        }
+      }
+    ],
+    "restored": [
+      {
+        "event": "init",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "newRoute",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "open"
+        }
+      },
+      {
+        "event": "laterProof",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "invalidate",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "invalid"
+        }
+      },
+      {
+        "event": "inactive",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "invalid"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "invalid"
+        }
+      },
+      {
+        "event": "newRoute",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "open"
+        }
+      },
+      {
+        "event": "laterProof",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": true,
+          "sending": false,
+          "successor": "proved"
+        }
+      }
+    ],
+    "rollback": [
+      {
+        "event": "init",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "active": false,
+          "age": 1,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "active": false,
+          "age": 1,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "active": false,
+          "age": 2,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "active": false,
+          "age": 2,
+          "file": "open",
+          "marked": true,
+          "sending": false,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "active": false,
+          "age": 2,
+          "file": "open",
+          "marked": true,
+          "sending": false,
+          "successor": "none"
+        }
+      }
+    ],
+    "stopped": [
+      {
+        "event": "init",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "wrongProcess",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "wrongLease",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "inactive",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "active": false,
+          "age": 1,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "active": false,
+          "age": 1,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "active": false,
+          "age": 1,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "active": false,
+          "age": 2,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "active": false,
+          "age": 2,
+          "file": "open",
+          "marked": true,
+          "sending": false,
+          "successor": "none"
+        }
+      }
+    ],
+    "successorPatrol": [
+      {
+        "event": "init",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "newRoute",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "open"
+        }
+      },
+      {
+        "event": "laterProof",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "inactive",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "active": false,
+          "age": 1,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "active": false,
+          "age": 1,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "active": false,
+          "age": 2,
+          "file": "open",
+          "marked": true,
+          "sending": true,
+          "successor": "proved"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "active": false,
+          "age": 2,
+          "file": "open",
+          "marked": true,
+          "sending": false,
+          "successor": "proved"
+        }
+      }
+    ],
+    "unconfirmed": [
+      {
+        "event": "init",
+        "state": {
+          "active": true,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "inactive",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": true,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": false,
+          "sending": false,
+          "successor": "none"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "active": false,
+          "age": 0,
+          "file": "open",
+          "marked": true,
+          "sending": false,
+          "successor": "none"
+        }
+      }
+    ]
+  }
+}

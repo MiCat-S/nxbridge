@@ -76,6 +76,27 @@ test('同步观察在零写入事务中复用行，直接 SQL、保存点回滚�
   });
 });
 
+test('大名单跨观察保留近期设置，超限只淘汰旧行，修改和回滚仍立即可见',t=>{
+  const {store,db}=setup(t);
+  const select=t.mock.method(statement(db,'SELECT value FROM settings WHERE key=?'),'get');
+  const recent='entry:8192';
+  store.setSetting(recent,'原值');
+  store.withObservation(()=>{for(let i=0;i<=8192;i++)store.setting('entry:'+i);});
+  select.mock.resetCalls();
+  store.withObservation(()=>{
+    assert.equal(store.setting(recent),'原值');
+    assert.equal(store.setting('entry:1'),undefined);
+    assert.equal(select.mock.callCount(),0);
+    assert.equal(store.setting('entry:0'),undefined);
+    assert.equal(select.mock.callCount(),1);
+  });
+  assert.throws(()=>store.transaction(()=>{
+    store.setSetting(recent,'临时值');assert.equal(store.setting(recent),'临时值');
+    throw Error('回滚');
+  }),/回滚/);
+  assert.equal(store.withObservation(()=>store.setting(recent)),'原值');
+});
+
 test('批次反查覆盖已结算锚点后的未知副本，回滚、晚到和重复回执都保留整批凭据',t=>{
   const {store,c,x,pair,db}=setup(t),membershipId=store.rooms.membership(pair.id,x.id)!.id;
   const target={membershipId,transport:'codex' as const,sessionId:x.sessionId!,epoch:'current'};

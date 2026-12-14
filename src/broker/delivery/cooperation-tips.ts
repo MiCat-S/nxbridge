@@ -3,6 +3,8 @@ import {DEFAULT_CONFIG} from '../../config/defaults.js';
 import {partnerOf,type BridgeConfig,type Message,type Peer} from '../../types.js';
 import { cooperationTipText } from './cooperation-tip-text.js';
 import {refreshHealth} from '../health/refresh.js';
+import {currentMemberEndpoint} from '../rooms/member-facts.js';
+import type {RoomDelivery,RoomMessage} from '../../shared/room-model.js';
 
 export interface SyncReminder {firedAt:number;dueAt:number}
 export interface ContextUsage {tokens:number;at:number;id?:string}
@@ -34,12 +36,23 @@ export class CooperationTips {
   constructor(private store:Store,private options:Options={}){}
   private config():BridgeConfig{return this.options.config?.()??DEFAULT_CONFIG;}
   private scope(peer:Peer):string|undefined{
-    const binding=this.store.bindings.current(peer.id),pair=this.store.pairFor(peer.id);
+    const binding=this.store.bindings.current(peer.id),member=this.store.cooperationFor(peer.id);
     if(!root(peer)||binding&&(binding.transitioning||binding.sessionId!==peer.sessionId))return;
-    return JSON.stringify([peer.sessionId,binding?.epoch??null,pair?.id??null]);
+    return JSON.stringify([peer.sessionId,binding?.epoch??null,member?.id??null,...(member?.kind==='room'?[member.membershipId]:[])]);
   }
   private eligible(peer:Peer):boolean{
     if(!this.config().syncTipMinutes||peer.state!=='busy'||this.options.blocked?.(peer)||this.store.endpoint(peer.id)?.pendingContext)return false;
+    const member=this.store.cooperationFor(peer.id);
+    if(member?.kind==='room'){
+      if(member.paused||!currentMemberEndpoint(this.store,peer))return false;
+      const occupied=this.store.rooms.pendingQuestionMemberships(member.id);
+      if(!member.membershipId||occupied.has(member.membershipId))return false;
+      return this.store.rooms.members(member.id).some(({id,peerId})=>{
+        if(peerId===peer.id||occupied.has(id))return false;
+        const other=this.store.peer(peerId);
+        return root(other)&&other.state==='ready'&&!!currentMemberEndpoint(this.store,other)&&!this.options.blocked?.(other);
+      });
+    }
     const pair=this.store.pairFor(peer.id);
     if(!pair)return this.config().implicit!=='never'&&!this.store.setting('cooperationUnpaired:'+peer.id)&&!this.store.hasPairHistory(peer.id)&&!this.store.setting('pairLoss:'+peer.id)&&!this.store.setting('hosting:'+peer.id);
     const other=this.store.peer(partnerOf(pair,peer.id));
@@ -98,10 +111,39 @@ export class CooperationTips {
       }
     });
   }
-  changed(peer:Peer):void{
+  changed(peer:Peer,affected?:Set<string>):void{
 
-    this.observe(peer);const pair=this.store.pairFor(peer.id);
+    this.observe(peer);
+    const member=this.store.cooperationFor(peer.id);
+    if(member?.kind==='room'){
+      if(affected?.has(member.id))return;
+      affected?.add(member.id);
+      for(const id of this.store.cooperationMembers(member.id)){
+        if(id===peer.id)continue;
+        const other=this.store.peer(id);
+        if(other.state==='busy')this.observe(other);
+      }
+      return;
+    }
+    const pair=this.store.pairFor(peer.id);
     if(pair)this.observe(this.store.peer(partnerOf(pair,peer.id)));
+  }
+
+  roomContact(event:RoomMessage|RoomDelivery):void{
+    const incoming='peerId' in event;
+    if(incoming&&(!event.addressed||event.state!=='contextObserved'||event.eligibility!=='ready'))return;
+    const id=incoming?event.peerId:event.senderId,member=this.store.cooperationFor(id);
+    if(member?.kind!=='room'||member.id!==event.roomId||member.membershipId!==(incoming?event.membershipId:event.senderMembershipId))return;
+    const peer=this.store.peer(id);
+    if(incoming&&event.epoch&&event.epoch!==currentMemberEndpoint(this.store,peer)?.epoch&&event.epoch!==this.store.bindings.current(id)?.epoch)return;
+    this.withClock(peer,(_current,state,save)=>{
+      this.contacted(state,incoming?undefined:event.createdAt);
+      save();
+    });
+  }
+  private contacted(state:Clock,sentAt?:number):void{
+    state.contact=state.work;
+    if(sentAt!==undefined){state.count=0;delete state.firstTip;delete state.firstTipWork;state.sentAt=sentAt;delete state.pendingBand;}
   }
   contact(peer:Peer,message:Message,incoming:boolean):void{
     this.withClock(peer,(_current,state,save)=>{
@@ -112,8 +154,7 @@ export class CooperationTips {
       if(previous[direction]===state.scope)return;
 
       if(!incoming&&message.createdAt<(state.sentAt??0))return;
-      state.contact=state.work;
-      if(!incoming){state.count=0;delete state.firstTip;delete state.firstTipWork;state.sentAt=message.createdAt;delete state.pendingBand;}
+      this.contacted(state,incoming?undefined:message.createdAt);
       save(()=>this.store.setSetting(receiptKey,{...previous,[direction]:state.scope}));
     });
   }
@@ -148,22 +189,23 @@ export class CooperationTips {
   }
   tip(peer:Peer,minutes:number):string|undefined{
     return this.withClock(peer,(current,state,save)=>{
-      const interval=cooperationInterval(minutes,current.effort),elapsed=state.work-state.contact,cooldown=minutes*30000;
       if(!minutes||!state.running)return;
+      const room=this.store.cooperationFor(peer.id)?.kind==='room',floor=room?15*60000:0;
+      const interval=Math.max(floor,cooperationInterval(minutes,current.effort)),elapsed=state.work-state.contact,cooldown=Math.max(floor,minutes*30000);
       const sinceTip=state.tip===undefined?Infinity:state.work-state.tip;
       const silence=elapsed>=interval&&sinceTip>=interval&&state.count<3;
       const band=state.pendingBand,context=band!==undefined&&state.usage&&state.usage.tokens>=band&&(this.config().contextTipTokens??DEFAULT_CONFIG.contextTipTokens).includes(band)?{tokens:state.usage.tokens,threshold:band}:undefined;
       if((!silence&&!context)||elapsed<cooldown||sinceTip<cooldown)return;
-      const pair=this.store.pairFor(peer.id),other=pair?this.store.peer(partnerOf(pair,peer.id)):undefined;
+      const pair=room?undefined:this.store.pairFor(peer.id),other=pair?this.store.peer(partnerOf(pair,peer.id)):undefined,unpaired=!room&&!pair;
       const owed=pair?this.store.seenSinceLastSendFacts(pair.id,peer.id,this.store.bindings.current(peer.id)?.activatedAt??pair.createdAt).map(m=>m.id):[];
-      const idle=this.options.idle?.(current);
+      const idle=pair?this.options.idle?.(current):undefined;
       if(silence){state.count++;if(state.firstTip===undefined){state.firstTip=Date.now();state.firstTipWork=state.work;}}
       state.tip=state.work;if(context)delete state.pendingBand;
       save(()=>{
         if(idle)this.options.consumeIdle?.(current,idle.id);
-        this.store.event('communication.syncTip',{peerId:peer.id,minutes:interval/60000,effort:current.effort??'unknown',ordinal:silence?state.count:undefined,contextBand:context?.threshold,unpaired:!pair,coalescedIdle:idle?.id});
+        this.store.event('communication.syncTip',{peerId:peer.id,minutes:interval/60000,effort:current.effort??'unknown',ordinal:silence?state.count:undefined,contextBand:context?.threshold,unpaired,coalescedIdle:idle?.id});
       });
-      return cooperationTipText({unpaired:!pair,elapsedMinutes:Math.floor(elapsed/60000),intervalMinutes:interval/60000,effort:current.effort,
+      return cooperationTipText({unpaired,elapsedMinutes:Math.floor(elapsed/60000),intervalMinutes:interval/60000,effort:current.effort,
         ...(other?{partnerIdleMinutes:Math.floor((Date.now()-(other.stateSince??Date.now()))/60000)}:{}),
         ...(silence?{silence:{ordinal:state.count as 1|2|3}}:{}),...(context?{context}:{}),...(owed.length?{owedMessageIds:owed}:{}),...(idle?{idleMessageIds:idle.messageIds}:{})});
     });
@@ -171,7 +213,8 @@ export class CooperationTips {
   reminder(peer:Peer,minutes:number):SyncReminder|undefined{
     return this.withClock(peer,(current,state)=>{
       if(!minutes||!state.running||state.firstTip===undefined||state.firstTipWork===undefined)return;
-      const remaining=Math.max(state.firstTipWork,state.contact)+cooperationInterval(minutes,current.effort)-state.work;
+      const floor=this.store.cooperationFor(peer.id)?.kind==='room'?15*60000:0;
+      const remaining=Math.max(state.firstTipWork,state.contact)+Math.max(floor,cooperationInterval(minutes,current.effort))-state.work;
       return{firedAt:state.firstTip,dueAt:Date.now()+Math.max(0,remaining)};
     });
   }
