@@ -13,6 +13,28 @@ const cx={host:'codex' as const,sessionId:'x',callId:'ref'},cc={host:'claude' as
 const code=(expected:string)=>(error:unknown)=>error instanceof BridgeError&&error.code===expected;
 const wrap=(key:string,body:string)=>`[nxref ${key}]\n${body}\n[/nxref]`;
 
+for(const roomed of [false,true])test(`重启后按宿主和原生会话找回子代理答案，成员变化不影响引用（已组队=${roomed}）`,t=>{
+  const {store,broker,c,x}=fixture(t);
+  if(roomed)store.rooms.create([c.id,x.id]);
+  const refs=broker.references;
+  refs.capture(c,'child','原答案');
+  store.setSetting('ref:agent:'+c.id+':legacy','升级前的答案');
+  const input=registration('claude','c');
+  input.endpoint={...input.endpoint,configHome:store.endpoint(c.id)!.configHome,procStart:'second',epoch:'second'};
+  const resumed=roomed?store.adopt(c.id,input):store.register(input);
+  assert.equal(resumed.id===c.id,roomed);
+  assert.equal(refs.expand(resumed,'nxref:agent:legacy'),wrap('agent:legacy','升级前的答案'));
+  assert.equal(refs.expand(resumed,'nxref:agent:child'),wrap('agent:child','原答案'));
+  assert.deepEqual(store.referenceCandidates(resumed.id),[{kind:'agent',id:'child',text:'原答案'}]);
+  const other=store.register(registration('codex','c'));
+  assert.throws(()=>refs.expand(other,'nxref:agent:child'),code('ref_missing'));
+  const switched=store.register({...input,sessionId:'new',contextStart:true});
+  assert.equal(switched.id,resumed.id);
+  for(const id of ['legacy','child'])assert.throws(()=>refs.expand(switched,'nxref:agent:'+id),code('ref_missing'));
+  refs.capture(switched,'child','新对话的答案');
+  assert.equal(refs.expand(c,'nxref:agent:child'),wrap('agent:child','原答案'));
+});
+
 test('代码中的引号不闭合外部引号；长标点串后接字符仍可线性处理',{timeout:3000},t=>{
   const {broker,x}=fixture(t);broker.references.capture(x,'child','结果');
   const quoted='"example `"` with nxref:agent:child"';

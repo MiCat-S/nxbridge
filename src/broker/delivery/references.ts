@@ -2,6 +2,7 @@ import {BridgeError} from '../../shared/errors.js';
 import {pairMemberIds,type Message,type Peer} from '../../types.js';
 import type {RoomMessage} from '../../shared/room-model.js';
 import type { Store } from '../../storage/store.js';
+import {agentReferenceFamily} from '../../storage/settings.js';
 import {resolvePairMessageId,resolveVisibleRoomMessageId} from '../rooms/message-ids.js';
 import {ambiguousMessageError} from '../../shared/message-ids.js';
 import {markdownInline,markdownProse,trimTrailingPunctuation} from './markdown-spans.js';
@@ -32,7 +33,7 @@ export class References {
   constructor(private store:Store){}
   capture(peer:Peer,id:string,text:string):void{
     if(!agentId.test(id)||!text.trim())throw new BridgeError('agent_incomplete','子代理最终答案不可用。');
-    this.check(text);this.store.setSetting(`ref:agent:${peer.id}:${id}`,text);
+    this.check(text);this.store.setSetting(agentReferenceFamily(peer)+':'+id,text);
   }
   message(message:Message):string{
     return this.roomMessage(message);
@@ -71,7 +72,12 @@ export class References {
   }
   private referenced(peer:Peer,kind:Reference['kind'],id:string):string{
     if(kind==='agent'){
-      const text=this.store.setting<string>(`ref:agent:${peer.id}:${id}`);if(text!==undefined)return text;
+      const text=this.store.setting<string>(agentReferenceFamily(peer)+':'+id);if(text!==undefined)return text;
+      // Older captures only identify a peer. A window that switched conversations has no unambiguous owner.
+      for(const previous of this.store.peersForSession(peer.host,peer.sessionId!).reverse()){
+        const legacy=this.store.setting<string>(`ref:agent:${previous.id}:${id}`);
+        if(legacy!==undefined&&this.store.bindings.lineage(previous.id).every(entry=>entry.sessionId===peer.sessionId))return legacy;
+      }
     }else{
       const room=this.store.cooperationFor(peer.id);
       if(room?.kind==='room'){

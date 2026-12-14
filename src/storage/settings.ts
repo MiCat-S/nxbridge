@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import type {Peer} from '../types.js';
 import { statement } from './sql-statements.js';
 
 export const STORAGE_SCHEMA_MARKER='schema:storage-20261205';
@@ -49,6 +50,7 @@ const ownedPrefixes=[
 const isTombstone=(key:string)=>nullIsAbsent.has(key)||ownedPrefixes.some(prefix=>key.startsWith(prefix));
 
 export const familyRange=(family:string):[string,string]=>[family+':',family+';'];
+export const agentReferenceFamily=(peer:Peer)=>'ref:agent:'+JSON.stringify([peer.host,peer.sessionId]);
 
 export interface ImplicitPartnerReservation {peerId:string;sessionId:string|null;callId?:string;creationPending?:boolean;creationRuntimeId?:string}
 const implicitPartnerFamily='implicitPartner';
