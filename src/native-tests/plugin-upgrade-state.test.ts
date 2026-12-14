@@ -1,4 +1,5 @@
 import { overrideEnvironment } from '../tests/support/environment.js';
+import {CLAUDE_LAUNCH_DIAGNOSTICS} from '../shared/claude-launch-text.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -24,7 +25,7 @@ import { cacheSnapshot, publishEnvironment, seedHistoricalHostConfig } from './p
 const execute=promisify(execFile),previousPublish=process.env.NXBRIDGE_TEST_PREVIOUS_PUBLISH;
 const delivery=process.env.NXBRIDGE_TEST_CACHE_UPGRADE_PUBLISH??path.join(PACKAGE_ROOT,'publish');
 const pluginId='nxbridge@nxbridge-local',manifestPath=path.join('.codex-plugin','plugin.json');
-const autonomousNext=process.platform==='linux'&&process.getuid?.()===0?['Claude 原生禁止 root/sudo 使用无人审批模式。请以普通 Linux 用户运行 nxbridge；原草稿已保留。']:[];
+const autonomousNext=process.platform==='linux'&&process.geteuid?.()===0&&process.env.IS_SANDBOX!==undefined&&process.env.IS_SANDBOX!=='1'?[CLAUDE_LAUNCH_DIAGNOSTICS.rootEnvironment.zh]:[];
 async function assertNoReloadSteps(result:{next:string[];notice:string;brokerUpdateFailure?:{code?:string;phase?:string}},needsTrust:boolean){
   const {next,notice,brokerUpdateFailure}=result,diagnostic=JSON.stringify({next,notice,code:brokerUpdateFailure?.code});
   let index=0;

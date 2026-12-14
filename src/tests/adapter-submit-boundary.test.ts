@@ -9,6 +9,7 @@ import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { temporary } from './support/temporary.js';
 import { beginNativeLaunch, nativeOwnership, forgetNativeOwnership, saveNativeOwnership } from '../process/owned-native.js';
 import { registration } from './support/registration.js';
+import {overrideEnvironment} from './support/environment.js';
 
 for(const disable of [undefined,'connect','thread/start','thread/name/set'])test('新 Codex 后台只在真实原生变更前执行守卫，关闭状态不会穿过异步边界：'+disable,async t=>{
   const home=temporary(t),adapter=new CodexAdapter(DEFAULT_CONFIG,home),store=new Store(':memory:'),peer=store.placeholder('codex',home),calls:string[]=[];
@@ -23,7 +24,7 @@ for(const disable of [undefined,'connect','thread/start','thread/name/set'])test
   }else{assert.equal((await create).sessionId,'created');assert.deepEqual(calls,['endpoint','guard','thread/start','guard','thread/name/set','guard','thread/settings/update']);}
 });
 
-test('新 Claude 后台直接进入带守卫的创建流程，不预查全部原生会话',{skip:process.platform==='linux'&&process.getuid?.()===0},async t=>{
+test('新 Claude 后台直接进入带守卫的创建流程，不预查全部原生会话',async t=>{
   const home=temporary(t),store=new Store(':memory:'),peer=store.placeholder('claude',home),adapter=new ClaudeAdapter({...DEFAULT_CONFIG,claudeBinary:process.execPath,claudeHome:home},home);
   t.after(()=>{adapter.close();store.close();});
   writeFileSync(path.join(home,'.claude.json'),JSON.stringify({bypassPermissionsModeAccepted:true}),'utf8');
@@ -44,15 +45,21 @@ for(const source of ['首次转后台','已停止的作业','原生归属','重�
   const home=temporary(t),configHome=path.join(home,'claude'),projects=path.join(configHome,'projects'),program=path.join(home,'claude.cjs'),argumentsFile=path.join(home,'arguments.json');
   const sessionId='00000000-0000-4000-8000-000000000001';
   mkdirSync(projects,{recursive:true});writeFileSync(path.join(projects,sessionId+'.jsonl'),'','utf8');
-  writeFileSync(program,`const args=process.argv.slice(2);if(args[0]==='--version')console.log('2.1.332 (Claude Code)');else if(args.at(-1)==='--nxbridge-capability-probe'){console.error("error: unknown option '--nxbridge-capability-probe'");process.exitCode=1;}else{require('node:fs').writeFileSync(${JSON.stringify(argumentsFile)},JSON.stringify(args));process.exitCode=1;}`,'utf8');
+  writeFileSync(program,`const args=process.argv.slice(2);if(args[0]==='--version')console.log('2.1.332 (Claude Code)');else if(args.at(-1)==='--nxbridge-capability-probe'){console.error("error: unknown option '--nxbridge-capability-probe'");process.exitCode=1;}else{require('node:fs').writeFileSync(${JSON.stringify(argumentsFile)},JSON.stringify({args,sandbox:process.env.IS_SANDBOX}));process.exitCode=1;}`,'utf8');
   const store=new Store(':memory:'),peer={...store.placeholder('claude',home),sessionId},adapter=new ClaudeAdapter({...DEFAULT_CONFIG,claudeHome:configHome,claudeBinary:program},home);
   t.after(()=>{adapter.close();store.close();});
   if(source==='已停止的作业')adapter.list=async()=>[{kind:'background',state:'stopped',id:'00000000',sessionId}];
   if(source==='原生归属')saveNativeOwnership({...await beginNativeLaunch(home,peer,configHome),phase:'bound',handle:'00000000'});
   if(source==='重启预检')await adapter.preflightRestart(peer,{...registration('claude',sessionId).endpoint,peerId:peer.id,configHome,active:true,seenAt:Date.now()});
   const affinity=source==='协调器启动记录'?{configHome,nativeLaunchId:'original-launch'}:undefined;
-  await assert.rejects(adapter.wake(peer,undefined,undefined,undefined,affinity));
-  const args=JSON.parse(readFileSync(argumentsFile,'utf8')) as string[];
+  t.after(overrideEnvironment({IS_SANDBOX:'0'}));delete process.env.IS_SANDBOX;
+  const mode=source==='原生归属'?'bypassPermissions':source==='已停止的作业'?'auto':source==='首次转后台'?'plan':undefined;
+  const endpoint={...registration('claude',sessionId).endpoint,peerId:peer.id,configHome,active:false,seenAt:Date.now(),
+    nativePermission:{mode,permission:'bypass' as const,observedAt:Date.now()},
+    ...(source==='重启预检'?{nativeDecision:{bash:'allow' as const,observedAt:Date.now()}}:{})};
+  await assert.rejects(adapter.wake({...peer,permission:'bypass'},endpoint,undefined,undefined,{...affinity,ownedAutonomous:source==='协调器启动记录'}));
+  const {args,sandbox}=JSON.parse(readFileSync(argumentsFile,'utf8')) as {args:string[];sandbox?:string};
+  assert.equal(sandbox,process.platform==='linux'&&process.geteuid?.()===0&&mode!=='plan'?'1':undefined);
   if(source!=='首次转后台'){
     assert.deepEqual(args,['--resume',sessionId,'--bg']);
     return;

@@ -18,7 +18,7 @@ test('真实宿主连续三轮 dry-run：相同必需预检、版本与目录理
     writeFileSync(path.join(codex,'config.toml'),config,'utf8');writeFileSync(path.join(claude,'settings.json'),settings,'utf8');
     const hosts={codex:resolveCli('codex',process.env.NXBRIDGE_TEST_CODEX_BINARY),claude:resolveCli('claude')};
     const directories=(process.env.PATH??'').split(path.delimiter).filter(directory=>!['nxbridge','nxbridge.cmd','nxbridge.ps1','nxbridge.cjs','nxbridge.exe'].some(name=>{const file=path.join(directory,name);return existsSync(file)&&!ownsFile(file,home);}));
-    const env={...process.env,NXBRIDGE_HOME:home,CODEX_HOME:codex,CLAUDE_CONFIG_DIR:claude,PATH:[bin,...directories].join(path.delimiter)};
+    const env={...process.env,HOME:temp.directory,USERPROFILE:temp.directory,NXBRIDGE_HOME:home,CODEX_HOME:codex,CLAUDE_CONFIG_DIR:claude,PATH:[bin,...directories].join(path.delimiter)};
     const args=['setup','--dry-run','--bin-dir',bin,'--codex-home',codex,'--claude-home',claude,...(['codex','claude'] as const).flatMap(host=>['--'+host+'-command',hosts[host].command,...hosts[host].prefix.flatMap(arg=>['--'+host+'-command-arg',arg])])];
     for(let attempt=0;attempt<3;attempt++){
 

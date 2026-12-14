@@ -12,7 +12,69 @@ interface ScheduledBroker {
   pumping?:Promise<void>;
   runtimeHealth:BrokerHealthCoordinator;
   wakeScheduledDelivery(id:string):void;
+  pumpOnce(targets?:ReadonlySet<string>):Promise<void>;
+  observeCodexHistory(peer:{id:string}):Promise<void>;
 }
+
+test('持续可投递的一分钟内只有十二次全量巡检，其余只请求收件人',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:100000});
+  t.mock.method(performance,'now',()=>Date.now());
+  const f=fixture(t),broker=f.broker as unknown as ScheduledBroker,members=lifecycle(f.broker);
+  f.store.accept(f.store.pair(f.c.id,f.x.id),f.x,'持续可投递','continuous');
+  for(let i=0;i<24;i++){
+    const c=f.store.register(registration('claude','idle-c-'+i)),x=f.store.register(registration('codex','idle-x-'+i));
+    f.store.pair(c.id,x.id);
+  }
+  const pump=t.mock.method(f.broker,'pump',async()=>{}),exits=t.mock.method(members,'observeManagedExits',async()=>{});
+  t.mock.method(f.broker,'reconcile',async()=>true);
+  broker.scheduling=true;broker.armSchedulers();
+  for(let i=1;i<60;i++){t.mock.timers.tick(1000);await settle();}
+  assert.equal(exits.mock.callCount(),12);
+  assert.deepEqual(pump.mock.calls.map(call=>call.arguments[0]),Array.from({length:60},(_,i)=>i%5?new Set([f.c.id]):undefined));
+});
+
+test('慢泵期间合并目标，后续定向请求不能缩小已经预约的全量巡检',async t=>{
+  const f=fixture(t),broker=f.broker as unknown as ScheduledBroker;
+  const scopes:(ReadonlySet<string>|undefined)[]=[];
+  t.mock.method(broker,'pumpOnce',async(targets?:ReadonlySet<string>)=>{
+    scopes.push(targets);
+    if(scopes.length===2){void f.broker.pump();void f.broker.pump(new Set([f.c.id]));}
+  });
+  const initial=f.broker.pump(new Set([f.c.id]));
+  void f.broker.pump(new Set([f.x.id]));void f.broker.pump(new Set([f.c.id]));
+  await initial;
+  assert.deepEqual(scopes,[new Set([f.c.id]),new Set([f.x.id,f.c.id]),undefined]);
+});
+
+test('冷历史不阻塞其他配对，等待期间暂停的配对不投递，定向唤醒不重放未知结果',async t=>{
+  const f=fixture(t),broker=f.broker as unknown as ScheduledBroker;
+  const c=f.store.register(registration('claude','slow-c',{state:'ready'})),x=f.store.register(registration('codex','slow-x',{state:'ready'}));
+  const slow=f.store.pair(c.id,x.id),fast=f.store.pair(f.c.id,f.x.id);
+  const blocked=f.store.accept(slow,x,'等待核验','slow'),healthy=f.store.accept(fast,f.x,'健康目标','fast');
+  let release!:()=>void,started!:()=>void;
+  const gate=new Promise<void>(resolve=>release=resolve),entered=new Promise<void>(resolve=>started=resolve);
+  const history=t.mock.method(broker,'observeCodexHistory',async(peer:{id:string})=>{
+    if(peer.id===x.id){started();await gate;}
+  });
+  const pumping=f.broker.pump(new Set([c.id,f.c.id]));
+  try{
+    await entered;await settle();
+    assert.equal(f.store.message(healthy.id).state,'runtimeQueued');
+    assert.equal(f.store.message(blocked.id).attempts,0);
+    f.store.setPaused(true,slow.id);
+  }finally{release();await pumping;}
+  assert.equal(f.store.message(blocked.id).attempts,0);
+  const uncertain=f.store.accept(fast,f.x,'原生提交结果不明','uncertain');
+  assert.ok(f.store.claim(uncertain.id));
+  f.store.transition(uncertain.id,'unknown');
+  const next=f.store.accept(fast,f.x,'下一条','next');
+  history.mock.resetCalls();
+  await f.broker.pump(new Set([f.c.id]));
+  assert.deepEqual(history.mock.calls.map(call=>call.arguments[0].id),[f.x.id]);
+  assert.equal(f.store.message(uncertain.id).state,'unknown');
+  assert.equal(f.store.message(uncertain.id).attempts,1);
+  assert.equal(f.store.message(next.id).state,'runtimeQueued');
+});
 
 test('离线待投递只驱动目标恢复，正常目标仍在下一次一秒检查推进',async t=>{
   t.mock.timers.enable({apis:['Date','setTimeout'],now:100000});

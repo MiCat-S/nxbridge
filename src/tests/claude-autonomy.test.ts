@@ -1,4 +1,4 @@
-import test, { beforeEach } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -6,14 +6,13 @@ import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { temporary } from './support/temporary.js';
 import {fixture, lifecycle} from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
-import { claudeBypassConsent, claudeLaunchPrerequisite, requireClaudeBypassConsent } from '../hosts/claude/claude-autonomy.js';
+import { claudeAutonomousEnvironment, claudeBypassConsent, claudeLaunchPrerequisite, requireClaudeBypassConsent } from '../hosts/claude/claude-autonomy.js';
 import { ClaudeAdapter } from '../hosts/claude/adapter.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import { nativeOwnership } from '../process/owned-native.js';
+import { nativeOwnership,saveNativeOwnership } from '../process/owned-native.js';
 import { claudeObservedPermission } from '../hosts/claude/claude-inbound.js';
 import {BridgeError} from '../shared/errors.js';
-
-beforeEach(t=>{if(process.platform==='linux'&&'mock'in t)t.mock.method(process as typeof process&{getuid:()=>number},'getuid',()=>1000);});
+import {overrideEnvironment} from './support/environment.js';
 
 test('只读取所选 home 的用户声明；项目、本地和非布尔值不能伪装确认',t=>{
   const home=temporary(t),settings=path.join(home,'settings.json'),local=path.join(home,'settings.local.json');
@@ -40,6 +39,7 @@ test('已完成声明也不能越过项目禁用；首条任务前仍检查实�
   await assert.rejects(verify(),{code:'claude_bypass_disabled'});
   store.saveEndpoint({...endpoint,nativePermission:{mode:'bypassPermissions',permission:'bypass',observedAt:Date.now()},nativeInbound:{policy:'hold',source:'policy',observedAt:Date.now()}});
   await assert.rejects(verify(),{code:'claude_inbound_restricted'});assert.equal(store.messages().length,0);
+  assert.deepEqual(lifecycle(broker).ownedClaudeLaunchFailure(store.peer(c.id))?.claude,{inbound:{source:'policy',policy:'hold'}});
   store.saveEndpoint({...store.endpoint(c.id)!,nativeInbound:{policy:'accept',source:'flag',observedAt:Date.now()}});await verify();
   assert.equal(store.setting<any>('ownedClaudePolicy:'+c.id).verified,true);
   store.saveEndpoint({...endpoint,nativePermission:{mode:'default',permission:'prompting',observedAt:Date.now()}});await verify();
@@ -86,6 +86,38 @@ test('启动核验失败后重新登记为就绪，投递循环仍不能交付�
   store.updatePeer(c.id,{sessionId:'user-rotated'});await lifecycle(broker).verifyOwnedClaudeLaunch(c.id,false);assert.equal(store.setting('ownedClaudePolicy:'+c.id),undefined,'用户切换后的会话不再套用原后台的启动默认值');
 });
 
+test('重启后只以匹配的原生归属补全未落盘的会话，仍须核验权限',async t=>{
+  const {broker,store,c}=fixture(t),key='ownedClaudePolicy:'+c.id;
+  store.updatePeer(c.id,{owner:'nxbridge'});
+  store.setSetting(key,{reservation:'creating',sessionId:null,inboundAccept:true});
+  const ep=store.endpoint(c.id)!,verify=()=>lifecycle(broker).verifyOwnedClaudeLaunch(c.id,false);
+  const bind=(sessionId:string)=>saveNativeOwnership({version:1,id:randomUUID(),home:broker.home,peerId:c.id,configHome:broker.home,
+    phase:'bound',createdAt:Date.now(),sessionId,handle:'owned-test',native:{pid:ep.pid!,startedAt:ep.procStart!}});
+  bind('another-session');
+  await assert.rejects(verify(),{code:'claude_start_pending'});
+  bind(c.sessionId!);
+  store.saveEndpoint({...ep,nativePermission:undefined,nativeDecision:undefined});
+  await assert.rejects(verify(),{code:'claude_policy_unverified'});
+  store.saveEndpoint({...ep,nativePermission:{mode:'bypassPermissions',permission:'bypass',observedAt:Date.now()},nativeInbound:{policy:'accept',observedAt:Date.now()}});
+  await verify();
+  assert.equal(lifecycle(broker).ownedClaudeLaunchReady(store.peer(c.id)),true);
+});
+
+test('同一会话新的启动预约不接收旧核验的成功或失败',async t=>{
+  const {broker,store,c}=fixture(t),key='ownedClaudePolicy:'+c.id;
+  store.updatePeer(c.id,{owner:'nxbridge'});
+  const expected={sessionId:c.sessionId,inboundAccept:true,reservation:'old'};
+  store.setSetting(key,expected);
+  const ep=store.endpoint(c.id)!;
+  store.saveEndpoint({...ep,nativePermission:undefined,nativeDecision:undefined});
+  const pending=lifecycle(broker).verifyOwnedClaudeLaunch(c.id);
+  const replacement={...expected,reservation:'new'};
+  store.setSetting(key,replacement);
+  store.saveEndpoint({...ep,nativePermission:{mode:'bypassPermissions',permission:'bypass',observedAt:Date.now()},nativeInbound:{policy:'accept',observedAt:Date.now()}});
+  await assert.rejects(pending,{code:'session_changed'});
+  assert.deepEqual(store.setting(key),replacement);
+});
+
 test('未知入站设置继续等待原生观测，不误报为组织限制',async t=>{
   const {broker,store,c}=fixture(t);store.updatePeer(c.id,{owner:'nxbridge'});store.setSetting('ownedClaudePolicy:'+c.id,{sessionId:c.sessionId,inboundAccept:true});
   const endpoint={...store.endpoint(c.id)!,nativePermission:{mode:'bypassPermissions',permission:'bypass' as const,observedAt:Date.now()},nativeInbound:{policy:'unknown' as const,observedAt:Date.now()}};
@@ -93,8 +125,30 @@ test('未知入站设置继续等待原生观测，不误报为组织限制',asy
   store.saveEndpoint({...endpoint,nativeInbound:{policy:'accept',observedAt:Date.now()}});await waiting;assert.equal(store.setting<any>('ownedClaudePolicy:'+c.id).verified,true);
 });
 
-test('Linux root 明确报告原生启动限制，不要求无效确认或回退人工模式',{skip:process.platform!=='linux'},t=>{
-  t.mock.method(process as typeof process&{getuid:()=>number},'getuid',()=>0);assert.equal(claudeLaunchPrerequisite(temporary(t),'/project').code,'claude_bypass_root_unsupported');
+test('Linux 只为 root 全自动后台补齐环境，保留显式选择、原生同意和策略许可',{skip:process.platform!=='linux'},t=>{
+  const uid=t.mock.method(process as typeof process&{geteuid:()=>number},'geteuid',()=>1000);
+  const home=temporary(t),settings=path.join(home,'settings.json'),code='claude_bypass_root_env';
+  t.after(overrideEnvironment({IS_SANDBOX:'0'}));delete process.env.IS_SANDBOX;
+  const check=(env:NodeJS.ProcessEnv)=>claudeLaunchPrerequisite(home,home,env).code;
+  const original={PATH:'test'};
+  assert.deepEqual(claudeAutonomousEnvironment(original),original);
+  uid.mock.mockImplementation(()=>0);
+  assert.deepEqual(claudeAutonomousEnvironment(original),{PATH:'test',IS_SANDBOX:'1'});
+  assert.equal('IS_SANDBOX' in original,false);
+  assert.equal(process.env.IS_SANDBOX,undefined);
+  assert.equal(check({}),'claude_bypass_consent_required');
+  for(const value of ['0','','true']){
+    process.env.IS_SANDBOX=value;
+    assert.equal(claudeAutonomousEnvironment({IS_SANDBOX:'1'}).IS_SANDBOX,value);
+    assert.equal(check({}),code);
+  }
+  delete process.env.IS_SANDBOX;
+  assert.equal(check({IS_SANDBOX:'true'}),code);
+  assert.equal(check({IS_SANDBOX:'1'}),'claude_bypass_consent_required');
+  writeFileSync(settings,JSON.stringify({skipDangerousModePermissionPrompt:true}),'utf8');
+  assert.equal(check({}),undefined);
+  writeFileSync(settings,JSON.stringify({skipDangerousModePermissionPrompt:true,permissions:{disableBypassPermissionsMode:'disable'}}),'utf8');
+  assert.equal(check({IS_SANDBOX:'1'}),'claude_bypass_disabled');
 });
 
 test('投递最终边界遇到用户切换会话时保留原消息，恢复进程也必须重新核验',async t=>{

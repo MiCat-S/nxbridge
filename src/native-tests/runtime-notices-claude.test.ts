@@ -279,7 +279,7 @@ test('官方 Claude：被动事实不启动空闲轮次、正常下一轮可见�
   mark('broker 已恢复，等待一次插件监测');const restartedAt=Date.now();await waitUntil(async()=>(await monitorsSince(restartedAt)).some(e=>e.health!==undefined),30000);await delay(500);
   assert.equal(main().length,offlineBaseline,'重启事实不得启动模型');
   assert.equal((await controlsSince(['monitor-enqueue','monitor-prepare'],brokerKilledAt)).length,0,'重启事实只在查询时可见（第 2 档），不推送');
-  assert.ok((setting(incidentKey)?.notices??[]).some((n:any)=>n.kind==='bridge_restart'&&n.state==='pending'&&n.message.includes('bridge restarted')),'重启事实保留为查询时可见的第 2 档');
+  assert.equal((setting(incidentKey)?.notices??[]).some((n:any)=>n.kind==='bridge_restart'),false,'重启清点不产生通知');
   const launchFile=path.join(home,'run','launch-broker.json'),launch=existsSync(launchFile)?JSON.parse(readFileSync(launchFile,'utf8')):undefined;
   t.diagnostic(JSON.stringify({brokerRestart:{noticeAfterReleaseMs:Date.now()-restartReleasedAt,launchAfterReleaseMs:launch?.spawnedAt?launch.spawnedAt-restartReleasedAt:null,clockTicks:(await observedEvents()).filter(e=>e.event==='clock-tick'&&e.at>=restartReleasedAt).map(e=>({clock:e.clock,afterReleaseMs:e.at-restartReleasedAt}))}}));
   const status=await brokerCall('status'),outgoing=status.messages.filter((m:any)=>m.from===sourceId);assert.ok(outgoing.length);assert.ok(outgoing.every((m:any)=>m.state==='accepted'&&m.attempts===0));

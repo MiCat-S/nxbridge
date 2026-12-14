@@ -102,7 +102,7 @@ export async function readCodexRecycleScope(rpc:RpcClient,rootId:string,options:
 
 interface ThreadWork { active?:string; recent?:number; unknown?:string }
 interface TurnSummary {id?:string;status?:string}
-async function latestTurn(rpc:RpcClient,id:string):Promise<TurnSummary|null|undefined>{
+export async function latestTurn(rpc:RpcClient,id:string):Promise<TurnSummary|null|undefined>{
   try{
     const {data}=await timeCodexRestart('native_turn_summary',()=>rpc.request('thread/turns/list',{threadId:id,limit:1,sortDirection:'desc',itemsView:'summary'},{timeout:3000}));
     return Array.isArray(data)?data[0]??null:undefined;

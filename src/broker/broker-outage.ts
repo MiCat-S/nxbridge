@@ -1,6 +1,8 @@
 import {embeddedSource} from "../shared/embedded-source.js";
 import { createRequire } from 'node:module';
 import {displayTimestamp} from '../shared/time.js';
+import {probeBrokerOwner} from '../ipc/broker-owner.js';
+import {startupReservationNoticeObserver} from './broker-startup.js';
 import { existsSync,statSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -8,6 +10,15 @@ import type { DatabaseSync } from 'node:sqlite';
 import { probeProcesses } from '../process/process.js';
 import type { Host } from '../types.js';
 import type {RuntimeNotice} from './health/contracts.js';
+
+function outageAction(home:string):string{
+  try{
+    if(startupReservationNoticeObserver(home)())return 'Startup or update reserved. Messages are kept. No action now.';
+    const lock=probeBrokerOwner(home);
+    if(lock.state!=='held')return 'No active coordinator lock. Run nxbridge bootstrap once (proof-first restart). If it fails, tell the user its one-line result.';
+    return 'Coordinator lock still held'+(lock.owner?' (recorded PID '+lock.owner.pid+')':'')+'. nxbridge will recheck. Do not start a second coordinator.';
+  }catch{return 'Coordinator ownership could not be verified. nxbridge will recheck. Do not start a second coordinator.';}
+}
 
 export const BROKER_OUTAGE_DELAY_MS=120000;
 export const BROKER_OUTAGE_STABLE_MS=120000;
@@ -24,7 +35,13 @@ const file=(home:string)=>path.join(home,'run','broker-outage.db');
 const same=(a:OutageClaimant|undefined,b:OutageClaimant)=>!!a&&a.host===b.host&&a.peerId===b.peerId&&a.sessionId===b.sessionId&&a.pid===b.pid&&a.procStart===b.procStart;
 const scope=(value:OutageClaimant)=>JSON.stringify([value.host,value.peerId,value.sessionId,value.pid,value.procStart]);
 const failures=new Map<string,string>();
-const closedLedgers=new Map<string,string>();
+const recoveryLifetimeMs=300000;
+const closedLedgers=new Map<string,{version:string;closedAt:number;hasRecovery:boolean}>();
+const hasRecovery=(value:Outage)=>!value.recoveryAdmitted&&(!!value.claim||Object.values(value.passive??{}).some(Boolean));
+function closedLedger(home:string,now:number){
+  const cached=closedLedgers.get(home);
+  if(cached&&cached.closedAt<=now+clockSkewMs&&!failures.has(home)&&cached.version===ledgerVersion(home))return cached;
+}
 function ledgerVersion(home:string):string|undefined{
 
   try{const stat=statSync(file(home),{bigint:true});return [stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':');}
@@ -86,7 +103,15 @@ function transaction<T>(home:string,work:(value:Outage|undefined)=>{value?:Outag
     const before=row?String(row.data):undefined,{value,result}=work(original);
     const after=value?JSON.stringify(value):undefined;
     if(after&&after!==before){db.prepare(                          embeddedSource("sql", `INSERT OR REPLACE INTO outage VALUES(1,?)`)).run(after);db.exec(                          embeddedSource("sql", `COMMIT`));}
-    else db.exec(                          embeddedSource("sql", `ROLLBACK`));
+    else{
+
+      if(value?.closedAt!==undefined){
+        const version=ledgerVersion(home);
+        if(version)closedLedgers.set(home,{version,closedAt:value.closedAt,hasRecovery:hasRecovery(value)});
+      }
+      db.exec(                          embeddedSource("sql", `ROLLBACK`));
+    }
+    if(after!==before)closedLedgers.delete(home);
     failures.delete(home);return result;
   }catch(error){
     const issue=ledgerIssue(home,error),detail=outageLedgerDiagnosticText(issue);
@@ -123,13 +148,8 @@ function reachable(value:Outage,now:number,healthy=true):void{
 }
 
 export function observeBrokerReachable(home:string,now=Date.now(),healthy=true):void{
-  if(!existsSync(file(home)))return;
-  const before=ledgerVersion(home);
-  if(before&&closedLedgers.get(home)===before&&!failures.has(home))return;
-  const closed=transaction(home,value=>{if(value)reachable(value,now,healthy);return{value,result:value?.closedAt!==undefined};});
-
-  if(closed&&before&&ledgerVersion(home)===before)closedLedgers.set(home,before);
-  else closedLedgers.delete(home);
+  if(closedLedger(home,now)||!existsSync(file(home)))return;
+  transaction(home,value=>{if(value)reachable(value,now,healthy);return{value,result:undefined};});
 }
 function release(value:Outage,now:number,exclude=true):void{
   if(!value.claim)return;
@@ -173,7 +193,7 @@ export async function brokerOutageNotice(home:string,actor:OutageClaimant,option
     }else if(value.claim)value.qualified=true;
     const claimant=same(value.claim,actor),wake=claimant&&value.claim!.state!=='admitted'&&(options.admit!==false||value.claim!.state==='reserved');
     if(claimant&&!wake||!claimant&&value.passive?.[scope(actor)])return{value,result:undefined};
-    const message=wake?'nxbridge coordinator unreachable since '+displayTimestamp(value.since)+'. You own this outage recovery task. Run nxbridge doctor once (diagnosis only); if it confirms the coordinator is offline, run nxbridge bootstrap once (proof-first recovery). Still down or crashing: read the broker log tail, report the cause and exact next step to the user. Do not edit the database, kill processes, replay messages, or retry in a loop.':
+    const message=wake?'nxbridge coordinator unreachable since '+displayTimestamp(value.since)+'. You own this outage recovery task. '+outageAction(home)+' Do not edit the database, kill processes, replay messages, or retry in a loop.':
       'nxbridge coordinator unreachable since '+displayTimestamp(value.since)+'. Outage recovery '+(value.claim?'assigned to '+value.claim.host+' session '+value.claim.sessionId:cooldown?'automatic wake cooling down':'awaits an eligible root window')+'. This window has no additional recovery task.';
     const notice:RuntimeNotice={id,epoch:value.epoch,since:value.since,...(value.claim?{claimedBy:value.claim}:{}),incidentId:value.epoch,message,state:'pending',source:'broker_outage',kind:'broker_outage',wake};
     if(options.admit!==false){if(wake){value.claim!.state='admitted';value.lastWakeAt=now;}else (value.passive??={})[scope(actor)]=true;}
@@ -182,12 +202,12 @@ export async function brokerOutageNotice(home:string,actor:OutageClaimant,option
 }
 
 export function brokerRecoveryNotice(home:string,actor:OutageClaimant,options:{admit?:boolean;noticeId?:string;now?:number;healthy?:boolean}={}):RuntimeNotice|undefined{
-  if(!existsSync(file(home)))return;
-  const now=options.now??Date.now();
+  const now=options.now??Date.now(),closed=closedLedger(home,now);
+  if(closed?(!closed.hasRecovery||now-closed.closedAt>recoveryLifetimeMs):!existsSync(file(home)))return;
   return transaction(home,current=>{
     if(!current)return{result:undefined};reachable(current,now,options.healthy);
     const id='broker-recovered:'+current.epoch;
-    if(current.closedAt===undefined||!current.claim&&!Object.values(current.passive??{}).some(Boolean)||current.recoveryAdmitted||current.recovery?.[scope(actor)]||now-current.closedAt>300000||options.noticeId&&options.noticeId!==id)return{value:current,result:undefined};
+    if(current.closedAt===undefined||!hasRecovery(current)||current.recovery?.[scope(actor)]||now-current.closedAt>recoveryLifetimeMs||options.noticeId&&options.noticeId!==id)return{value:current,result:undefined};
     const notice:RuntimeNotice={id,epoch:current.epoch,since:current.since,message:'nxbridge coordinator is stably reachable again; outage '+current.epoch+' closed.',state:'pending',source:'broker_outage',kind:'broker_outage',phase:'recovery',wake:false};
     if(options.admit!==false)(current.recovery??={})[scope(actor)]=true;
     return{value:current,result:notice};

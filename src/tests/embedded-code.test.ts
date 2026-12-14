@@ -38,7 +38,12 @@ function statements(text:string):string[]{
       for(;end<text.length;end++)if(text[end]===closing){if(text[end+1]===closing){end++;continue;}break;}
       assert.ok(end<text.length);i=end;continue;
     }
-    if(ch===';'){rows.push(text.slice(from,i));from=i+1;}
+    if(ch===';'){
+      const sql=text.slice(from,i);
+
+      if(/^\s*CREATE\s+(?:TEMP(?:ORARY)?\s+)?TRIGGER\b/i.test(sql)&&!/\bEND\s*$/i.test(sql))continue;
+      rows.push(sql);from=i+1;
+    }
   }
   rows.push(text.slice(from));return rows.map(value=>value.trim()).filter(Boolean);
 }
@@ -118,6 +123,7 @@ test('SQL 压缩保留每条语句的 SQLite 字节码和数据库结构',async(
   const variants=sqlVariants(rows);
   const schemaStatements=rows.flatMap(row=>variants.get(row)!.flatMap(({before})=>before.map(sql=>({row,sql}))));
   const roomMigration='storage/schema-rooms.ts',legacyMigration='storage/schema.ts';
+  const repairIndex=(sql:string)=>/^CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\b/i.test(sql);
   const createTable=/^CREATE(?:\s+TEMP(?:ORARY)?)?\s+TABLE\s+IF\s+NOT\s+EXISTS\b/i;
   const schemaChange=/^(?:CREATE|DROP|ALTER)\b/i;
   const normalize=(ops:Record<string,unknown>[])=>ops.map(op=>({...op,p4:typeof op.p4==='string'&&/^CREATE\b/i.test(op.p4)?compactCode('sql',op.p4):op.p4}));
@@ -132,7 +138,9 @@ test('SQL 压缩保留每条语句的 SQLite 字节码和数据库结构',async(
     const unavailable:Error[]=[];
     let verified=false;
     const addingLease=before.some(sql=>/^ALTER\s+TABLE\s+reservation\s+ADD\s+COLUMN\s+expires_at\b/i.test(sql));
-    for(const initialize of migration?[initializeSchema]:[initializeSchema,initializeRoomSchema]){
+
+    const roomRepair=row.file===roomMigration&&before.every(repairIndex);
+    for(const initialize of roomRepair?[initializeRoomSchema]:migration?[initializeSchema]:[initializeSchema,initializeRoomSchema]){
       const left=new DatabaseSync(':memory:'),right=new DatabaseSync(':memory:');
       try{
         for(const db of [left,right]){
@@ -140,10 +148,10 @@ test('SQL 压缩保留每条语句的 SQLite 字节码和数据库结构',async(
           db.exec('CREATE TABLE reservation(slot INTEGER PRIMARY KEY,pid,generation,token'+(addingLease?'':',expires_at INTEGER NOT NULL DEFAULT 0')+')');
 
           for(const step of schemaStatements)if(step.row.file===row.file&&step.row!==row&&createTable.test(step.sql))db.exec(step.sql);
-          if(row.file===roomMigration){
+          if(row.file===roomMigration&&!roomRepair){
             db.exec('PRAGMA foreign_keys=OFF');
 
-            for(const step of schemaStatements)if(step.row.file===row.file&&step.row.line<row.line&&/^CREATE\b/i.test(step.sql))db.exec(step.sql);
+            for(const step of schemaStatements)if(step.row.file===row.file&&step.row.line<row.line&&/^CREATE\b/i.test(step.sql)&&!repairIndex(step.sql))db.exec(step.sql);
           }
         }
 

@@ -122,7 +122,7 @@ export function codexRecycleWorkKind(work:CodexRecycleWork):'active_turn'|'unkno
 }
 const busy=(work:CodexRecycleWork)=>codexRecycleWorkKind(work)!=='idle';
 const uniqueSorted=(values:string[])=>[...new Set(values)].sort();
-const stalledAfter=15*60*1000;
+export const codexStalledAfter=15*60*1000;
 const observationGapAttempts=6,observationGapMs=5*60*1000;
 const recycleEvidenceHeldCode='codex_recycle_evidence_unverified';
 function withProgress(evidence:Available,previous:Basis|undefined,now:number):Available {
@@ -133,7 +133,7 @@ function withProgress(evidence:Available,previous:Basis|undefined,now:number):Av
   const event=work.lastProgressAt!==undefined&&work.lastProgressAt<=now?work.lastProgressAt:undefined;
   const lastProgressAt=event===undefined?prior?.lastProgressAt:Math.max(event,prior?.lastProgressAt??0);
   const advanced=event!==undefined&&(prior?.lastProgressAt===undefined||event>prior.lastProgressAt);
-  const progress=lastProgressAt===undefined?'unknown':now-lastProgressAt>=stalledAfter||prior?.progress==='stalled'&&!advanced?'stalled':'progressing';
+  const progress=lastProgressAt===undefined?'unknown':now-lastProgressAt>=codexStalledAfter||prior?.progress==='stalled'&&!advanced?'stalled':'progressing';
   return {...evidence,work:{...work,lastProgressAt,progress}};
 }
 function decisionFacts(evidence:Available,progressGate:boolean):string {

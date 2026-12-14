@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { codexInitializeResult, registration } from './support/registration.js';
 import { fixture } from './support/broker-fixture.js';
 import { temporary } from './support/temporary.js';
-import { diagnose, diagnoseCodexCapabilities, diagnoseCurrent, probeDoctorBroker } from '../app/commands/doctor.js';
+import { diagnose, diagnoseCodexCapabilities, diagnoseCurrent, probeDoctorBroker, recentBrokerEvents } from '../app/commands/doctor.js';
 import { listenBroker } from '../ipc/ipc.js';
 import {ensureHome} from '../ipc/home.js';
 import { agentCommand } from '../app/commands/agent-command.js';
@@ -79,9 +79,23 @@ test('只读诊断仅向本配对配置查询原生 hooks，不写信任、不�
 test('可自行处理的异常给出准确 Bash 命令与边界；信任和用户窗口不指向自动重启',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),base:PairObservation={pair,peer:{...f.x,owner:'nxbridge'},endpoint:f.store.endpoint(f.x.id),now:2000000,messages:[],transitioning:false,questionPending:false,integration:{scope:'test',since:1000000,turnsWithoutHook:0},version:VERSION,home:path.resolve("/AI's home")};
   const diagnostic=agentCommand(['doctor','--current'],base.home);assert.match(diagnostic,/AI'"'"'s home/);assert.match(diagnostic,/'doctor' '--current'$/);
-  for(const integration of [{hookError:'failed'},{turnsWithoutHook:2},{wakeQueueError:'unreadable'}])assert.ok(pairIssues({...base,integration:{...base.integration,...integration}}).some(issue=>issue.message.includes(diagnostic)));
+  for(const integration of [{hookError:'sensitive'},{turnsWithoutHook:2},{wakeQueueError:'sensitive'}]){
+    const issues=pairIssues({...base,integration:{...base.integration,...integration}});
+    assert.ok(issues.some(issue=>/pickup/i.test(issue.message)));
+    for(const issue of issues)assert.doesNotMatch(issue.message,/doctor|sensitive/);
+  }
   const managed=pairIssues({...base,replyContractActive:false}).find(issue=>issue.kind==='contract_inactive')!;assert.match(managed.message,/'restart' 'codex' '--current'/);assert.doesNotMatch(managed.message,/--partner/);assert.match(managed.message,/no polling/);
   const user=pairIssues({...base,peer:{...f.x,owner:'user'},replyContractActive:false}).find(issue=>issue.kind==='contract_inactive')!;assert.doesNotMatch(user.message,/'restart' 'codex'|--partner/);assert.match(user.message,/tell user/);
+});
+
+test('本地诊断只保留日志尾部已知事件的结构化事实',t=>{
+  const home=temporary(t);mkdirSync(path.join(home,'run'));
+  writeFileSync(path.join(home,'run','broker.log'),[
+    '{"type":"rpc.error"}','x'.repeat(20000),'{"type":"unknown"}',
+    '{"type":"pump.failed","error":"sensitive","count":3,"at":"private"}',
+    '{"type":"broker.seal","rolledBack":true,"waiting":["sensitive"]}','{',
+  ].join('\n'));
+  assert.deepEqual(recentBrokerEvents(home),[{type:'pump.failed',count:3},{type:'broker.seal',rolledBack:true}]);
 });
 
 test('Phase 3: doctor --current 覆盖多 Codex 房间且不运行旧协调器扫描，verdict 诚实标注未能检查与插件缓存滞后',async t=>{
@@ -163,8 +177,16 @@ test('Phase 3: doctor --current 覆盖多 Codex 房间且不运行旧协调器�
   const repairAppliedText=formatRepairOutput({preview:false,repaired:true,broker:{state:'serving',serving:{pid:123}},verdict:buildRepairVerdict({preview:false,repaired:true,broker:{state:'serving',serving:{pid:123}}})});
   assert.doesNotMatch(repairAppliedText,/--apply --json/,'mutating repair 结果不得提示重跑 --apply --json');
 
-  const repairMember=buildRepairVerdict({peer_id:'m-1',preview:true,runtimes:[{id:'r1',pid:111,retained:true,exit_recorded:false},{id:'r2',pid:222,retained:false,exit_recorded:false}]});
+  const memberPreview={peer_id:'m-1',preview:true,confirmed_exits:['r2'],runtimes:[{id:'r1',pid:111,retained:true,exit_recorded:false},
+    {id:'r2',pid:222,retained:false,exit_recorded:false,native_state:'dead'},{id:'r3',native_state:'alive'},{id:'r4',native_state:'unknown'}]};
+  const repairMember=buildRepairVerdict(memberPreview);
   assert.equal(repairMember.next_command,'nxbridge repair --member m-1 --apply');
+  assert.match(repairMember.summary_zh,/1 个还在运行、1 个状态还确认不了/);
+  assert.equal(buildRepairVerdict({...memberPreview,confirmed_exits:[]}).next_command,undefined);
+  const diagnostic=buildDoctorVerdict({bridge:{capabilities:{runtime_duplicates:[{member_id:'m-1'}]},runtimePreviews:[memberPreview]},
+    broker:{state:'unreachable',lock:{state:'held'},ownerRecovery:{pid:42,verified:true}}});
+  assert.ok(diagnostic.issues.some(issue=>issue.command===repairMember.next_command));
+  assert.ok(diagnostic.issues.some(issue=>issue.command==='nxbridge repair --apply'));
 
   const setupFail=formatSetupOutput({runtime:{buildId:'0.1.2-x'},brokerUpdateFailure:{message:'普通终端重试'},next:['在普通 PowerShell 运行 nxbridge update'],notes:['同步说明']},'update');
   assert.match(setupFail,/协调器尚未切换：普通终端重试/);
@@ -339,22 +361,32 @@ test('Phase 3 实路径：verdict 在脱敏后构建、doctor 有界探测仅在
   assert.ok(legacyCalls[0].deadline<=beforeProbe+5500&&legacyCalls[0].deadline>=beforeProbe+4000);
 
 
+  writeFileSync(path.join(home,'config.json'),JSON.stringify({enabledHosts:{agy:false},agyBinary:path.join(home,'missing-agy'),codexHome:path.join(home,'codex'),claudeHome:path.join(home,'claude')}),'utf8');
   const secret='test-bearer-token-not-a-real-secret-0123456789';
   const report:any=await diagnose(home,{observe:async()=>{throw new Error(`Authorization: Bearer ${secret}`);}});
   assert.ok(report.verdict&&typeof report.verdict.summary_zh==='string');
   assert.ok(report.broker&&typeof report.broker.error==='string');
+  const order=Object.keys(report);
+  assert.ok(order.indexOf('claudeBackground')<order.indexOf('broker')&&order.indexOf('broker')<order.indexOf('geminiHost'));
   assert.ok(report.verdict.unchecked.some((u:any)=>u.section==='broker'));
   assert.doesNotMatch(JSON.stringify(report),new RegExp(secret),'敏感凭据不得泄漏到 doctor JSON 或 verdict');
 
 
-  const server=await listenBroker(home,async method=>{
+  const previews:unknown[]=[];
+  const server=await listenBroker(home,async(method,params)=>{
     if(method==='ping')return{runtime:{buildId:'b1'},degraded:[]};
+    if(method==='status')return{peers:[],messages:[],capabilities:{runtime_duplicates:[{member_id:'duplicate'}]}};
+    if(method==='runtime.repair'){
+      previews.push(params);
+      return{peer_id:'duplicate',preview:true,confirmed_exits:[],runtimes:[{id:'alive',native_state:'alive'}]};
+    }
     if(method==='shutdown')return{stopped:true};
     return{status:{paired:true,pair_id:'p1'}};
   });
   t.after(()=>server.close());
   const cur:any=await diagnoseCurrent({native:{host:'claude',pid:1,procStart:'g'}},home);
   assert.equal('broker' in cur,false,'--current 不得探测 broker/legacy');
+  assert.deepEqual(previews,[]);
   assert.ok(cur.verdict);
 
 
@@ -387,6 +419,8 @@ test('Phase 3 实路径：verdict 在脱敏后构建、doctor 有界探测仅在
   assert.match(doctorTty,/nxbridge 诊断结果：/);
   const doctorPipe=JSON.parse(await runCapture('doctor',[],false));
   assert.ok(doctorPipe.verdict&&doctorPipe.broker,'非 TTY doctor 必须输出含 verdict 与 broker 的合法 JSON');
+  assert.deepEqual(previews,[{peer_id:'duplicate',apply:false},{peer_id:'duplicate',apply:false}]);
+  assert.ok(doctorPipe.verdict.issues.some((row:any)=>row.code==='runtime_duplicates'&&!row.command&&row.zh.includes('还在运行')&&!row.zh.includes('0 个')));
 
 
   const {uninstall}=await import('../install/setup.js');

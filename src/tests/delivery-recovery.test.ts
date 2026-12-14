@@ -6,6 +6,21 @@ import {emptyDeliveryCounts} from '../broker/health/contracts.js';
 
 const unknown=()=>({state:'unknown' as const,reasons:['receipt unverified'],checked_at:Date.now()});
 
+test('反复故障只保留当前投递提醒、未决回执和独立来源',t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),health=f.broker.deliveryHealth;
+  const key='turnHealthDelivery:'+pair.id+':'+f.c.id;
+  const held={kind:'runtime',incidentId:'old',message:'等待回执',id:'late',admitted:true,state:'unknown'};
+  const other={...held,id:'separate',state:'submitted',source:'managed_recovery'};
+  f.store.setSetting(key,{id:'old',active:false,reasons:[],checkedAt:0,notices:[held,other]});
+  for(let i=0;i<40;i++){
+    health.observe(pair,f.c,f.x,emptyDeliveryCounts(),unknown(),true,undefined,true);
+    health.observe(pair,f.c,f.x,emptyDeliveryCounts(),{state:'reachable',reasons:[],checked_at:Date.now()});
+  }
+  const {notices}=f.store.setting<{notices:unknown[]}>(key)!;
+  assert.equal(notices.length,3);assert.deepEqual(notices.slice(0,2),[held,other]);
+  assert.equal(health.outcome(pair.id,f.c.id,held.id,'submitted').length,1);
+});
+
 test('无消息和回复依赖时只观察可达性；新依赖仍按自己的时钟升级，结清后撤回',t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),health=f.broker.deliveryHealth;
   health.observe(pair,f.c,f.x,emptyDeliveryCounts(),unknown(),true);t.mock.timers.tick(600001);

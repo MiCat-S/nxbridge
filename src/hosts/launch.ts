@@ -1,3 +1,4 @@
+import {embeddedSource} from "../shared/embedded-source.js";
 import { brokerCall } from '../ipc/ipc.js';
 import {bridgeHome} from '../shared/local-paths.js';
 import {loadConfig} from '../config/load.js';
@@ -13,11 +14,20 @@ import type { TargetSelector } from '../broker/pairing/admin-target.js';
 import { processIdentity, liveProcess } from '../process/process.js';
 import { externalTerminalOrigin } from './user-origin.js';
 import { randomUUID } from 'node:crypto';
-import type { ChildProcess } from 'node:child_process';
+import {spawn,type ChildProcess} from 'node:child_process';
+import {once} from 'node:events';
+import {containerCompletionFile,prepareProcessRegistry} from '../process/owned-processes.js';
+import {assignGatedWindowsJob} from '../process/windows/windows-hook-identity.js';
 import { claudeProfileArgs, claudeProfileSettings } from '../broker/profiles/profile-arguments.js';
 import {restartCodexClient} from './codex/codex-restart-client.js';
 import type {CodexOpenRestart} from './codex/codex-open.js';
 import type {CodexRuntimeRoute} from './codex/codex-lineage.js';
+import path from 'node:path';
+import {agyLaunch} from './agy/launch.js';
+import {agyContextPreferences} from './agy/context-policy.js';
+import {prependWindowsSystem32} from './agy/hook-bundle.js';
+import {foregroundEnvironment} from '../process/environment.js';
+import type {AgyWindow} from './agy/contracts.js';
 
 interface LaunchSelection { mode:'native'|'remote';endpoint?:string;tokenEnv?:string }
 const commands=new Set(['agents','exec','e','review','app-server','remote-control','app','mcp','plugin','login','logout','features','queue','completion','sandbox','debug','apply','a','cloud','update','doctor','archive','delete','unarchive','migrate-rollouts','migrate-nfs-db','exec-server','help']);
@@ -101,7 +111,7 @@ export async function preparePartnerOpen(host:Host,options:TargetSelector&{inter
     const waiting=host==='claude'&&process.stderr.isTTY?setTimeout(()=>process.stderr.write('正在打开后台 Claude（最多约 1 分半）…\n'),3000):undefined;
     try{
 
-      return await brokerCall<any>('open',{...selector,host,interrupt:options.interrupt??false,request_id,terminal_origin:origin,controller,
+      return await brokerCall<any>('open',{...selector,host,interrupt:options.interrupt??false,request_id,terminal_origin:origin,controller,...(host==='agy'?{agy_gate:true}:{}),
         ...(refused?{hook_restart_refused:refused}:{})},{home,timeout:host==='claude'?90000:40000});
     }finally{clearTimeout(waiting);}
   };
@@ -125,9 +135,53 @@ export async function preparePartnerOpen(host:Host,options:TargetSelector&{inter
   return result;
 }
 
+
+export async function gatedAgyWindow(command:string,args:string[],cwd:string,env:NodeJS.ProcessEnv,home:string,leaseId:string,
+  claim:(identity:{pid:number;procStart:string},job?:Awaited<ReturnType<typeof assignGatedWindowsJob>>)=>Promise<void>):Promise<number>{
+  const windows=process.platform==='win32';
+  const waitForCommand=                                 embeddedSource("javascript", `
+    const {spawn}=require('node:child_process');
+    process.once('message',({command,args,env})=>{
+      const child=spawn(command,args,{env,stdio:'inherit'});
+      child.once('exit',code=>{process.exitCode=code??1;});
+    });
+  `);
+  const waitForExec=                         embeddedSource("sh", `IFS= read -r start <&3 && [ "$start" = go ] && exec "$@" 3<&-`);
+  const child=windows?spawn(process.execPath,['-e',waitForCommand],{cwd,env:{SystemRoot:process.env.SystemRoot},stdio:['inherit','inherit','inherit','ipc']}):
+    spawn('/bin/sh',['-c',waitForExec,'nxbridge',command,...args],{cwd,env,stdio:['inherit','inherit','inherit','pipe']});
+  const pipe=child.stdio[3];
+  pipe?.on('error',()=>{});
+  await once(child,'spawn');
+  const exit=new Promise<number>(resolve=>child.once('exit',code=>resolve(code??1)));
+  try{
+    const identity=await processIdentity(child.pid!);
+    let job;
+    if(windows){
+      await prepareProcessRegistry(home);
+      job=await assignGatedWindowsJob(identity,containerCompletionFile(home,leaseId),'passive');
+    }
+    await claim({pid:identity.pid,procStart:identity.startedAt},job);
+    if(windows)await new Promise<void>((resolve,reject)=>child.send({command,args,env},error=>error?reject(error):resolve()));
+    else await new Promise<void>((resolve,reject)=>(pipe as NodeJS.WritableStream).write('go\n',error=>error?reject(error):resolve()));
+  }finally{
+    if(child.connected)child.disconnect();
+    pipe?.destroy();
+  }
+  return exit;
+}
+
+export async function launchAgyWindow(window:AgyWindow):Promise<number>{
+  return launchPartnerWindow('agy',window);
+}
+
 export async function openPartner(host:Host,options:TargetSelector&{interrupt?:boolean}={},codexArgs?:string[]):Promise<number>{
   const controller=await processIdentity(process.pid);
-  const {peer,endpoint,handle,mode,handoffId,leaseId,notice,resume,modelProfile}=await preparePartnerOpen(host,options,{pid:controller.pid,procStart:controller.startedAt});
+  const window=await preparePartnerOpen(host,options,{pid:controller.pid,procStart:controller.startedAt});
+  return launchPartnerWindow(host,window,codexArgs);
+}
+
+async function launchPartnerWindow(host:Host,window:Awaited<ReturnType<typeof preparePartnerOpen>>,codexArgs?:string[]):Promise<number>{
+  const {peer,endpoint,handle,mode,handoffId,leaseId,notice,resume,modelProfile}=window;
   if(!peer.sessionId)throw new BridgeError('partner_starting','搭档尚未就绪。');
   let spawned=false;
   const claim=async(child:ChildProcess)=>{
@@ -136,6 +190,19 @@ export async function openPartner(host:Host,options:TargetSelector&{interrupt?:b
     await brokerCall('open.claim',{peer_id:peer.id,session_id:peer.sessionId,handoff_id:handoffId,lease_id:leaseId,foreground:{pid:identity.pid,procStart:identity.startedAt}},{mutation:true});
   };
   try{
+  if(host==='agy'){
+    const launch=agyLaunch(loadConfig()),{env}=foregroundEnvironment(process.env);
+    const configHome=path.dirname(agyContextPreferences(env).settingsFile);
+    if(!leaseId||launch.launchKey!==window.launchKey||!sameDirectory(window.configHome,configHome))
+      throw new BridgeError('session_changed','终端的 Gemini 程序或会话目录与原后台不一致，未打开其他会话。');
+    if(!window.gated||!/^([a-f0-9]{8}-)([a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(leaseId))
+      throw new BridgeError('update_required','Gemini 接管需要新版协调器，请更新后重试。');
+    return await gatedAgyWindow(launch.executable,[...launch.prefix,'--conversation',peer.sessionId],peer.cwd,
+      prependWindowsSystem32(env),bridgeHome(),leaseId,async(foreground,windows_job)=>{
+        await brokerCall('open.claim',{peer_id:peer.id,session_id:peer.sessionId,lease_id:leaseId,foreground,windows_job},{mutation:true});
+        spawned=true;
+      });
+  }
   if(mode==='child'){
     if(notice)process.stderr.write(notice+'\n');
     const profile=modelProfile??{},settings=claudeProfileSettings(profile);

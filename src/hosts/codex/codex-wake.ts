@@ -1,4 +1,5 @@
 import type { Store } from '../../storage/store.js';
+import type {CodexTurnEvidence} from './codex-turn-evidence.js';
 import type {Endpoint,Peer} from '../../types.js';
 import type {CooperationMembership} from '../../shared/room-model.js';
 import {describeError} from '../../shared/errors.js';
@@ -7,6 +8,7 @@ import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 export const CODEX_WAKE_RETRY_MS=30000,CODEX_WAKE_MAX_ATTEMPTS=3;
 export interface WakeBudget {scope:string;anchor:string;attempts:number;at:number;exhausted?:boolean}
 interface WakeReservation extends WakeBudget {error?:string;turnId?:string;completed?:true;after?:number;through?:number}
+export const wakeReservationKey=(wake:WakeReservation)=>JSON.stringify([wake.scope,wake.anchor,wake.at,wake.turnId]);
 interface RoomWakeReservations {scope:string;items:WakeReservation[]}
 interface WakeSlot {read():WakeReservation|undefined;save(value:WakeReservation|undefined):void}
 interface WakeSubmission {scope:string;completed:Set<string>}
@@ -117,13 +119,27 @@ export class CodexWakeSignals {
     if(!value||this.active.has(peerId))return false;
     this.clear(peerId);this.store.event('wake.released',{peerId,attempts:value.attempts,turnId:value.turnId});return true;
   }
+
+  supersede(peerId:string,expected:WakeReservation,start:NonNullable<CodexTurnEvidence['latestStart']>,settled:()=>boolean):boolean{
+    if(this.active.has(peerId)||start.at<=expected.at||start.at>this.now()||start.turnId===expected.turnId)return false;
+
+    if(!expected.turnId&&(start.previousAt===undefined||start.previousAt<=expected.at))return false;
+    const current=this.pending(peerId);
+    if(!current||wakeReservationKey(current)!==wakeReservationKey(expected)||current.attempts!==expected.attempts||!settled())return false;
+    this.store.transaction(()=>{
+      this.store.setSetting('codexWake:'+peerId,{...current,completed:true});
+      this.store.event('wake.superseded',{peerId,turnId:current.turnId,laterTurnId:start.turnId});
+    });
+    return true;
+  }
   restartCandidate(peerId:string,scope:string):WakeReservation|undefined{
     const value=this.pending(peerId);
-    if(!this.active.has(peerId)&&value?.scope===scope&&value.attempts===1&&!value.turnId&&value.error===undefined&&!value.exhausted)return value;
+    if(!this.active.has(peerId)&&value?.scope===scope&&value.attempts===1&&value.error===undefined&&!value.exhausted)return value;
   }
-  settleQuiesced(peerId:string,expected:WakeReservation):boolean{
+  settleQuiesced(peerId:string,expected:WakeReservation,terminalTurnId?:string):boolean{
+    if(expected.turnId&&expected.turnId!==terminalTurnId)return false;
     const current=this.restartCandidate(peerId,expected.scope);
-    if(!current||current.anchor!==expected.anchor||current.at!==expected.at||current.turnId!==expected.turnId)return false;
+    if(!current||wakeReservationKey(current)!==wakeReservationKey(expected))return false;
     this.clear(peerId);this.store.event('wake.quiesced',{peerId,attempts:current.attempts,turnId:current.turnId});return true;
   }
   async signal(peerId:string,scope:string,target:string|WakeBudget,submit:(accepted:(turnId:string)=>void)=>Promise<void|false>,pickupAfter?:number):Promise<void>{

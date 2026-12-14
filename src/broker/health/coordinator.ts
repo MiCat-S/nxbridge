@@ -1,4 +1,5 @@
 import {daemonDelivery,nativeDeliveryWait} from '../delivery/delivery-guidance.js';
+import {stageDiagnosis} from '../../shared/stage-diagnosis.js';
 import {displayTimestamp} from '../../shared/time.js';
 import {permissionGuidance} from '../../integration/mcp/permission-guidance.js';
 import {observeCodexPermission,codexProfileEvidence} from '../../hosts/codex/codex-permission.js';
@@ -6,6 +7,7 @@ import {daemonContextChanged} from '../../hosts/codex/daemon-wake.js';
 import {codexResumeCommand} from '../../hosts/codex/codex-hook-text.js';
 import {readMcpCleanup,refreshMcpCleanup} from './mcp-cleanup.js';
 import {Store} from '../../storage/store.js';
+import type {Room} from '../../shared/room-model.js';
 import {brokerRecoveryNotice} from '../broker-outage.js';
 import {BridgeError,DeliveryError,describeError} from '../../shared/errors.js';
 import {pairMemberIds,partnerOf,type Actor,type BridgeConfig,type Endpoint,type Peer,type Pair} from '../../types.js';
@@ -18,7 +20,8 @@ import {TurnHealthTracker,RECENT_PROGRESS_MS,SILENCE_MS,type DeliveryTurnEvidenc
 import {ForegroundHealth} from './foreground-health.js';
 import {CodexModelRequests,providerBlocked,withModelRequest} from '../../hosts/codex/codex-model-request.js';
 import type {DeliveryMessage} from '../../hosts/host-contract.js';
-import {claudeChild,type ClaudeChildRecord} from '../../hosts/claude/claude-child.js';
+import {statSync,type BigIntStats} from 'node:fs';
+import {claudeChild,claudeChildFile,type ClaudeChildRecord} from '../../hosts/claude/claude-child.js';
 import {normalizeClaudeTurnHealth} from '../../hosts/claude/claude-stream.js';
 import {probeProcesses} from '../../process/process.js';
 import {DeliveryHealth,STALE_DELIVERY_AGE_MS,staleDeliveryText} from './delivery.js';
@@ -79,6 +82,7 @@ interface RuntimeProbeFailure {scope:string;retryAt:number}
 export class BrokerHealthCoordinator {
   private noticeAbort=new AbortController();
   private modelRequests=new CodexModelRequests();
+  private offlineChildren=new Map<string,{stat:BigIntStats;record:ClaudeChildRecord}>();
   private deliveryHealthCheckedAt=0;
   private unqueuedHealthCheckedAt=0;
   private runtimeProbes=new Map<string,{key:string;at:number;work:Promise<RuntimeAvailability>}>();
@@ -97,7 +101,7 @@ export class BrokerHealthCoordinator {
   private runtimeEndpoint(id:string):Endpoint|undefined{return this.environment.store.endpoint(id)??this.environment.store.endpoints(id).at(-1);}
   get pending():boolean{return this.healthRequests.size>0;}
   prune(peers:ReadonlyMap<string,unknown>):void{
-    for(const records of [this.runtimeProbes,this.failedRuntimeProbes,this.turnHealthProbes,this.pendingToolEvidence])
+    for(const records of [this.runtimeProbes,this.failedRuntimeProbes,this.turnHealthProbes,this.pendingToolEvidence,this.offlineChildren])
       for(const id of records.keys())if(!peers.has(id))records.delete(id);
   }
   get abortSignal():AbortSignal{return this.noticeAbort.signal;}
@@ -111,14 +115,23 @@ export class BrokerHealthCoordinator {
       const projected=this.hooks.publicRecoveryIncident(peer,recovery);
 
       const step=projected===recovery?recoveryUserStep(store,peer,recovery):projected.notice?.user_step;
-      return{...value,userText:`后台 ${value.code==='claude_inbox_missing'?'Claude':'Codex'} 接收消息的连接文件不见了，自动恢复没有成功（运行 nxbridge status 查看）`,
-        action:{owner:'user' as const,text:step??'运行 nxbridge status 查看原因。'}};
+      const waiting=!step||projected.state==='unknown'||projected.preconditionCode==='claude_inbox_idle_unverified';
+      return{...value,userText:`后台 ${value.code==='claude_inbox_missing'?'Claude':'Codex'} 接收消息的连接文件不见了，自动恢复没有成功`+
+          (waiting?'。'+(step??'消息已保留，等待原会话重新连接。'):''),
+        action:{owner:waiting?'runtime' as const:'user' as const,text:step??'等待原会话重新连接，不重放结果不明的发送。'}};
     }
     return value;
   });}
 
   incidentNotes(ids:string[],viewerId?:string){
-    const notes:{incidentId?:string;text:string}[]=this.incidentViews(ids).filter(value=>value.state!=='recovering').map(value=>({incidentId:value.id,text:value.code==='claude_inbox_missing'?missingClaudeInboxModelText(this.environment.store.peer(value.peerId),value.peerId===viewerId):value.code==='codex_socket_target_missing'?missingCodexSocketModelText(this.environment.store.peer(value.peerId),value.peerId===viewerId):`Delivery unconfirmed since ${new Date(value.since).toISOString().slice(11,16)} UTC (${value.attempts} attempts, ${value.code}); messages kept, ${value.state==='blocked'?'same request held; inspect status action':'auto-retrying'}; do not resend.`})).slice(0,3);
+    const notes:{incidentId?:string;text:string}[]=this.incidentViews(ids).filter(value=>value.state!=='recovering'&&value.code!=='reply_socket_conflict'&&value.code!=='delivery_unsettled').slice(0,3).map(value=>{
+      if(value.code==='claude_inbox_missing'||value.code==='codex_socket_target_missing'){
+        const describe=value.code==='claude_inbox_missing'?missingClaudeInboxModelText:missingCodexSocketModelText;
+        return{incidentId:value.id,text:describe(this.environment.store.peer(value.peerId),value.peerId===viewerId)};
+      }
+      const retry=value.retryAt?' Next eligible attempt '+displayTimestamp(value.retryAt)+'.':'';
+      return{incidentId:value.id,text:`Delivery unconfirmed since ${displayTimestamp(value.since)} (${value.attempts} attempts). ${value.message}${retry} Messages kept. Do not resend.`};
+    });
     for(const id of ids){
       if(notes.length===3)break;
       const pair=this.environment.store.pairFor(id);
@@ -230,7 +243,7 @@ export class BrokerHealthCoordinator {
   private queuedBehindTurn(peer:Peer,now:number):boolean{
     if(!['busy','ready'].includes(peer.state))return false;
     const {store}=this.environment,endpoint=currentMemberEndpoint(store,peer);
-    return !!endpoint&&!!this.recentRecipientDeliveryTurn(peer,endpoint,now);
+    return !!endpoint&&(endpoint.mode==='agy-foreground'||!!this.recentRecipientDeliveryTurn(peer,endpoint,now));
   }
 
   recentRecipientDeliveryTurn(peer:Peer,endpoint:Endpoint,now=Date.now()):DeliveryTurnEvidence|undefined{
@@ -279,15 +292,18 @@ export class BrokerHealthCoordinator {
 
   refreshNoticeConditions(pair:Pair,site:string):void{
     const {store}=this.environment;
-      if(!this.hooks.enabled(pair.claude)||!this.hooks.enabled(pair.codex))return;
+      if(!this.hooks.enabled(pair.claude)||!this.hooks.enabled(pair.codex)){
+        for(const id of pairMemberIds(pair))this.groupNotices.clear(pair.id,store.peer(id));
+        return;
+      }
       this.services.turnEnds.refresh(pair);
-      const stages=[...new Set(store.faults.status().filter(value=>value.degraded).map(value=>value.stage.split(':')[0]!))].sort(),key='brokerDegraded:'+pair.id;
+      const stages=store.faults.status().filter(value=>value.degraded),key='brokerDegraded:'+pair.id;
       let degraded=store.setting<{id:string}>(key);
       if(stages.length){if(!degraded){degraded={id:randomUUID()};store.setSetting(key,degraded);}}
       else if(degraded){for(const id of pairMemberIds(pair))this.services.deliveryHealth.cancel(pair.id,id,degraded.id);store.setSetting(key,null);degraded=undefined;}
       for(const id of pairMemberIds(pair)){
         const peer=store.peer(id);
-        if(degraded)this.services.deliveryHealth.enqueue(pair.id,id,{id:degraded.id,source:'broker_degraded',kind:'broker_degraded',wake:false,state:'pending',scope:this.noticeScope(pair,peer),message:'nxbridge coordinator is reachable but degraded in '+stages.join(', ')+'. Run nxbridge doctor once to inspect the failed stage and broker log; report the cause and next step. Do not replay messages or retry in a loop.'});
+        if(degraded)this.services.deliveryHealth.enqueue(pair.id,id,{id:degraded.id,source:'broker_degraded',kind:'broker_degraded',wake:false,state:'pending',scope:this.noticeScope(pair,peer),message:stageDiagnosis(stages).en+' No action needed. Do not replay messages.'});
         if(peer.host==='codex'){this.hooks.refreshHookTrust(peer);this.checkMcpCleanup(peer);}
         const health=this.peerHealth(peer);
       if(peer.host==='claude')this.hooks.providerPauses?.observeClaude(peer,store.endpoint(peer.id),health);
@@ -295,36 +311,59 @@ export class BrokerHealthCoordinator {
         const failure=this.hooks.ownedClaudeLaunchFailure(peer);
       const pause=this.hooks.providerPauses?.effective(peer);
       this.groupNotices.refresh({id:pair.id,kind:'pair',subject:peer,issues:[],pause,
+        incident:peer.host==='claude'?this.services.incidents.current(peer,this.runtimeEndpoint(id)):undefined,
+        recovery:this.services.managedRecovery.get(id),membershipId:store.cooperationFor(id)?.membershipId,
         peers:()=>pairMemberIds(pair).map(id=>store.peer(id)).map(peer=>({peer,scope:this.noticeScope(pair,peer)}))});
       this.services.pairAnomalies.observe(pair,failure?{...peer,launchFailure:failure}:peer,health,
-        this.services.communicationTips.syncReminder(peer,this.environment.config.syncTipMinutes),site);
+        this.services.communicationTips.syncReminder(peer,this.environment.config.syncTipMinutes),site,()=>this.queuedBehindTurn(peer,Date.now()));
         this.services.idleNotices.observe(pair,peer,this.environment.config.idleNoticeMinutes);
       }
     }
 
   withModelLogs<T>(work:()=>T):T{return this.modelRequests.batch(work);}
   refreshRoomNotices():void{
-    const {store}=this.environment;
-    for(const room of store.rooms.activeGroups()){
-      if(room.paused)continue;
-      const members=store.rooms.members(room.id).filter(member=>this.hooks.enabled(member.peerId));
+    for(const room of this.environment.store.rooms.activeGroups())if(!room.paused)this.refreshGroup(room);
+  }
+
+  recheckRoomHealthNotices(roomId:string,recipient:Peer,subjects:ReadonlySet<string>):void{
+    const room=this.environment.store.rooms.room(roomId);
+    if(room?.kind==='room'&&!room.archived&&!room.paused)this.refreshGroup(room,{recipient,subjects});
+  }
+  private refreshGroup(room:Room,recheck?:{recipient:Peer;subjects:ReadonlySet<string>}):void{
+      const {store}=this.environment;
+      const members=store.rooms.members(room.id).filter(member=>{
+        if(this.hooks.enabled(member.peerId))return true;
+        if(!recheck)this.groupNotices.clear(room.id,store.peer(member.peerId));
+        return false;
+      });
+      if(recheck)for(const subject of recheck.subjects){
+        if(members.some(member=>member.peerId===subject)&&!this.hooks.startupPending?.(subject))continue;
+        const obsolete=(notice:RuntimeNotice)=>notice.kind?.startsWith('room:health:'+subject+':')===true;
+        this.services.deliveryHealth.resolveRetainedWhere(room.id,recheck.recipient.id,obsolete);
+        this.services.deliveryHealth.cancelWhere(room.id,recheck.recipient.id,obsolete);
+      }
       const recipients=members.map(member=>{
         const peer=store.peer(member.peerId);
         return {peer,scope:roomNoticeScope(room.id,member.id,peer,store.endpoint(peer.id)?.epoch,store.bindings.current(peer.id)?.epoch)};
       });
       for(const member of members){
+        if(recheck&&!recheck.subjects.has(member.peerId))continue;
         const peer=store.peer(member.peerId);
         if(this.hooks.startupPending?.(peer.id))continue;
-        if(peer.host==='codex'){this.hooks.refreshHookTrust(peer);this.checkMcpCleanup(peer);}
+        if(!recheck&&peer.host==='codex'){this.hooks.refreshHookTrust(peer);this.checkMcpCleanup(peer);}
         const endpoint=store.endpoint(peer.id),health=peer.host==='agy'?this.hooks.agyHealth?.(peer):this.peerHealth(peer);
-        if(peer.host==='claude')this.hooks.providerPauses?.observeClaude(peer,endpoint,health);
+        if(!recheck&&peer.host==='claude')this.hooks.providerPauses?.observeClaude(peer,endpoint,health);
         const failure=this.hooks.ownedClaudeLaunchFailure(peer),subject=failure?{...peer,launchFailure:failure}:peer;
         const pause=this.hooks.providerPauses?.effective(peer);
-        const issues=this.services.pairAnomalies.roomIssues(room,subject,health,this.hooks.roomPickup?.(peer));
-        this.groupNotices.refresh({id:room.id,kind:'room',subject,membershipId:member.id,issues,health,
+        const messages=store.deliveryIssueFacts(room.id,peer.id);
+        const issues=this.services.pairAnomalies.roomIssues(room,subject,health,this.hooks.roomPickup?.(peer),messages,()=>this.queuedBehindTurn(peer,Date.now()));
+        const delivery=peer.host==='claude'?store.setting<{code:string;epoch:string;membershipId:string;message:string;nextAt:number;messageIds:string[]}>('roomDeliveryStatus:'+peer.id):undefined;
+        this.groupNotices.refresh({id:room.id,kind:'room',subject,membershipId:member.id,issues,health,messages,
+          recovery:this.services.managedRecovery.get(peer.id),
+          incident:delivery?.code==='reply_socket_conflict'&&delivery.membershipId===member.id&&delivery.epoch===endpoint?.epoch?
+            {code:delivery.code,message:delivery.message,retryAt:delivery.nextAt,affectedMessageIds:delivery.messageIds,state:'blocked'}:undefined,
           peers:()=>recipients,pause});
       }
-    }
   }
 
   private noticeBlocked(pair:Pair,recipient:Peer):boolean{
@@ -422,9 +461,22 @@ export class BrokerHealthCoordinator {
       return{inbound:store.deliveryAdmissionCounts(pair.id,partnerOf(pair,peer.id)),outbound:store.deliveryAdmissionCounts(pair.id,peer.id),approval_required:permission?.state==='class_mismatch'};
     }
 
+
+  private childHealthRecord(peer:Peer):ClaudeChildRecord|undefined{
+    const {home}=this.environment;
+    if(peer.state!=='offline')return claudeChild(home,peer.id);
+    const stat=statSync(claudeChildFile(home,peer.id),{bigint:true,throwIfNoEntry:false});
+    if(!stat){this.offlineChildren.delete(peer.id);return;}
+    const cached=this.offlineChildren.get(peer.id);
+    if(cached&&cached.stat.dev===stat.dev&&cached.stat.ino===stat.ino&&cached.stat.size===stat.size&&
+      cached.stat.mtimeNs===stat.mtimeNs&&cached.stat.ctimeNs===stat.ctimeNs)return cached.record;
+    const record=claudeChild(home,peer.id);
+    if(record&&stat.ino)this.offlineChildren.set(peer.id,{stat,record});
+    return record;
+  }
   peerHealth(peer:Peer):TurnHealth|undefined{
       if(!this.hooks.enabled(peer.id))return;
-      const child=peer.host==='claude'?claudeChild(this.environment.home,peer.id):undefined;
+      const child=peer.host==='claude'?this.childHealthRecord(peer):undefined;
       if(child){const health=this.claudeHealth(peer,child);if(health)return health;}
       const endpoint=this.environment.store.endpoint(peer.id);
       const health=endpoint?.mode==='app-server'&&peer.sessionId?this.services.health.get(endpoint.address,peer.sessionId):this.services.foregroundHealth.get(peer);
@@ -438,7 +490,13 @@ export class BrokerHealthCoordinator {
         health=current?{...health,tools:[...pending.tools],state:pending.tools.length?'waitingTool':'silent',progressEvidence:health.progressEvidence!==false&&pending.complete}:{...health,progressEvidence:false};
       }
       if(!health||peer.host!=='codex'||!peer.sessionId||!endpoint?.configHome||!endpoint.pid)return health;
-      return withModelRequest(health,this.modelRequests.read(endpoint.configHome,peer.sessionId,health.turnId,endpoint.pid));
+      const result=withModelRequest(health,this.modelRequests.read(endpoint.configHome,peer.sessionId,health.turnId,endpoint.pid));
+      if(result.modelRequest?.blocking&&result.modelRequest.state==='retrying'){
+        const issues=this.environment.store.cooperationFor(peer.id)?.kind==='room'?this.groupIssues(peer):this.services.pairAnomalies.issues(peer.id);
+        const since=issues.find(issue=>issue.kind==='provider_retry'&&issue.factKey===health.turnId)?.firstSeenAt;
+        if(since!==undefined)return {...result,modelRequest:{...result.modelRequest,since}};
+      }
+      return result;
     }
 
   private pendingToolScope(peer:Peer,endpoint:Endpoint|undefined,health:TurnHealth):string{
@@ -579,15 +637,40 @@ export class BrokerHealthCoordinator {
       if(monitor)await Promise.allSettled(store.activeGroupMembers().map(id=>this.hooks.pumpStage('stale_delivery:'+id,()=>{
         if(!this.hooks.stopped()&&!this.hooks.startupPending?.(id))this.reconcileStaleDelivery(store.peer(id));
       })));
+
+
+      let ready:{observe:()=>boolean;resolve:(current:boolean)=>void;reject:(error:unknown)=>void}[]=[];
+      const record=(observe:()=>boolean)=>new Promise<boolean>((resolve,reject)=>{
+        ready.push({observe,resolve,reject});
+        if(ready.length!==1)return;
+        queueMicrotask(()=>{
+          const batch=ready;ready=[];
+          try{
+            const apply=()=>batch.map(item=>{
+              try{return item.observe();}catch(error){item.reject(error);return false;}
+            });
+            const results=batch.length===1?apply():store.transaction(apply);
+            batch.forEach((item,i)=>item.resolve(results[i]!));
+          }catch(error){for(const item of batch)item.reject(error);}
+        });
+      });
       await Promise.allSettled(store.pairs().filter(pair=>!pair.paused).flatMap(pair=>[pair.codex,pair.claude].map(id=>({pair,id}))).map(({pair,id})=>this.hooks.pumpStage('delivery_health:'+id,async()=>{
         const sender=store.peer(id),partner=store.peer(partnerOf(pair,id)),counts=store.deliveryCounts(pair.id,id);
         if(this.hooks.startupPending?.(id))return;
         if(monitor)this.reconcileStaleDelivery(sender);
         if(!this.hooks.enabled(id)||!this.hooks.enabled(partner.id))return;
         if(!monitor&&!unsettledCount(counts)&&!this.services.deliveryHealth.active(pair.id,id)&&!this.services.deliveryHealth.hasPending(pair.id,id))return;
-        const availability=await this.deliveryAvailability(sender,partner);
-        if(this.hooks.stopped()||store.pairFor(id)?.id!==pair.id||store.pairFor(id)?.paused)return;
-        this.services.deliveryHealth.observe(pair,sender,partner,counts,availability,monitor,this.noticeScope(pair,store.peer(id)));
+        const scope=this.noticeScope(pair,sender),availability=await this.deliveryAvailability(sender,partner);
+        const current=()=>{
+          if(this.hooks.stopped())return false;
+          const active=store.pairFor(id);
+          return active?.id===pair.id&&!active.paused&&scope===this.noticeScope(active,store.peer(id));
+        };
+        if(!await record(()=>{
+          if(!current())return false;
+          this.services.deliveryHealth.observe(pair,sender,partner,store.deliveryCounts(pair.id,id),availability,monitor,scope);
+          return true;
+        })||!current())return;
         const endpoint=store.endpoint(sender.id);
 
         if(!endpoint||sender.host==='claude'&&endpoint.questionSupport||['paused','needsHuman','offline'].includes(sender.state))return;
@@ -684,7 +767,7 @@ export class BrokerHealthCoordinator {
       if(previous&&!previous.recovered&&previous.turnId===health.turnId){
         if(tier<3)this.services.deliveryHealth.cancel(pair.id,recipient.id,previous.id);
         else if(!previous.alertAdmitted&&!this.services.deliveryHealth.get(pair.id,recipient.id,previous.id))previous=undefined;
-        else this.services.deliveryHealth.updatePending(pair.id,recipient.id,previous.id,'Partner work still has no verified progress; continue independent work and inspect nxbridge status before changing the held task.',scope,undefined,{tier,wake:false});
+        else this.services.deliveryHealth.updatePending(pair.id,recipient.id,previous.id,'Partner work still has no verified progress; work stays queued. No intervention while progress is unverified.',scope,undefined,{tier,wake:false});
       }
 
       if(baselineOnly||health.progressEvidence===false||!['silent','networkRetrying'].includes(health.state)||previous?.pairId===pair.id&&previous.turnId===health.turnId&&!previous.recovered)return;
@@ -692,7 +775,7 @@ export class BrokerHealthCoordinator {
       if(previous?.recoveryId)this.services.deliveryHealth.cancel(pair.id,recipient.id,previous.recoveryId);
       const incident:Incident={id:randomUUID(),pairId:pair.id,peerId:peer.id,turnId:health.turnId,lastProgressAt:health.lastProgressAt,scope,endpointEpoch:endpoint.epoch};
       store.setSetting(incidentKey,incident);store.event('health.alert',{...incident,health:{state:health.state,lastEventAt:health.lastEventAt,...(health.retry?{retry:health.retry}:{}),...(health.error?{error:health.error}: {})}});
-        const message=`nxbridge runtime monitor (not partner reply or user msg): codex ${health.state}, turn ${health.turnId}, last progress ${displayTimestamp(health.lastProgressAt)}. ${health.retry?'native retry: '+health.retry.message:'no observed progress 10+ min, cause unknown, not proof of deadlock'}. work + msg ledger kept. dont resend tasks or kill processes. details: nxbridge status/doctor${health.retry?'; keep native retry; interrupt/restart cannot repair a provider outage':'; explicit recovery (user, outside codex): nxbridge recover codex --turn '+health.turnId}`;
+        const message=`nxbridge runtime monitor (not partner reply or user msg): codex ${health.state}, turn ${health.turnId}, last progress ${displayTimestamp(health.lastProgressAt)}. ${health.retry?'native retry: '+health.retry.message:'no observed progress 10+ min, cause unknown, not proof of deadlock'}. work + msg ledger kept. dont resend tasks or kill processes. tools in progress: ${health.tools.length}${health.retry?'; keep native retry; interrupt/restart cannot repair a provider outage':'; explicit recovery (user, outside codex): nxbridge recover codex --turn '+health.turnId}`;
       this.services.deliveryHealth.enqueue(pair.id,recipient.id,{id:incident.id,message,tier,wake:false,state:'pending',source:'turn_health',kind:'turn_health:'+peer.id,phase:'alert',scope});
     }
 }

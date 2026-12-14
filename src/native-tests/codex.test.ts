@@ -104,7 +104,7 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
   let brokerPid:number|undefined,serverPid:number|undefined,managedPid:number|undefined;
   let client:Awaited<ReturnType<typeof connectAppServer>>|undefined,receiver:net.Server|undefined,model:http.Server|undefined;
   mkdirSync(codexhome,{recursive:true});mkdirSync(claudehome,{recursive:true});
-  const config={...DEFAULT_CONFIG,codexHome:codexhome,claudeHome:claudehome,
+  const config={...DEFAULT_CONFIG,codexHome:codexhome,claudeHome:claudehome,enabledHosts:{agy:false},
     ...(process.env.NXBRIDGE_TEST_CODEX_BINARY?{codexBinary:process.env.NXBRIDGE_TEST_CODEX_BINARY}:{}),
     ...(process.env.NXBRIDGE_TEST_CLAUDE_BINARY?{claudeBinary:process.env.NXBRIDGE_TEST_CLAUDE_BINARY}:{})};
   mkdirSync(nxhome,{recursive:true});writeFileSync(path.join(nxhome,'config.json'),JSON.stringify(config),'utf8');
@@ -218,7 +218,7 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
   const waitIdle=async()=>{const idleDeadline=Date.now()+10000;while((await client!.request('thread/read',{threadId:thread.id,includeTurns:false})).thread.status.type!=='idle'){assert.ok(Date.now()<idleDeadline,'原生线程未空闲');await delay(50);}};
   await waitIdle();
 
-  assert.match(JSON.stringify(recovered.capabilities.notes),/bridge restarted/);
+  assert.doesNotMatch(JSON.stringify(recovered.capabilities.notes),/bridge restarted/);
   const pickupBaseline=modelRequests.length;pickupNext=true;
   await client.request('turn/start',{threadId:thread.id,input:[{type:'text',text:'正常继续并取件，核对桥接恢复后的现有事实'}]});
   await waitFor(()=>modelRequests.slice(pickupBaseline).some(r=>r.input?.some((item:any)=>item.type==='function_call_output'&&String(item.call_id).startsWith('native-pickup-'))),15000);

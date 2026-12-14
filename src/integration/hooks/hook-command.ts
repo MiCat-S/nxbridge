@@ -1,12 +1,12 @@
-import {BridgeError,describeError} from '../../shared/errors.js';
+import {BridgeError,describeError,referenceDeny} from '../../shared/errors.js';
 import {isEmbeddedWake,type Host} from '../../types.js';
-import { modelError, referenceDeny } from '../mcp/model-error.js';
 import {CLAUDE_END_FAILURE,codexSessionAnchor,hookControlPrompt,hookTimeoutMessage} from './hook-output.js';
 import {hookBudget,hookStartedAt} from '../../shared/time-budget.js';
 
-function hookErrorResult(rawHost:string|undefined,input:any,error:unknown):unknown{
+const needsReferenceDeny=(input:any)=>input?.hook_event_name==='PreToolUse'&&typeof input?.tool_input?.message==='string'&&input.tool_input.message.includes('nxref:');
+function hookErrorResult(rawHost:string|undefined,input:any,error:unknown,reason='hook result unconfirmed'):unknown{
   const control=input?.hook_event_name==='UserPromptSubmit'&&!input.agent_id&&!input.agent_transcript_path&&hookControlPrompt(input.prompt);
-  const result=control?{decision:'block',reason:'nxbridge 命令结果尚未确认：'+describeError(error)}:input?.hook_event_name==='UserPromptSubmit'&&isEmbeddedWake(input.prompt)?{continue:false}:input?.hook_event_name==='PreToolUse'&&typeof input?.tool_input?.message==='string'&&input.tool_input.message.includes('nxref:')?{hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:referenceDeny(modelError(error).message)}}:{};
+  const result=control?{decision:'block',reason:'nxbridge 命令结果尚未确认：'+describeError(error)}:input?.hook_event_name==='UserPromptSubmit'&&isEmbeddedWake(input.prompt)?{continue:false}:needsReferenceDeny(input)?{hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:referenceDeny(reason)}}:{};
   return rawHost==='codex'?codexSessionAnchor(input,result):result;
 }
 
@@ -59,7 +59,12 @@ export async function hookCommand(args:string[],execute:(host:Host,input:any,pro
       process.stderr.write(CLAUDE_END_FAILURE+'\n');process.exitCode=1;
     }else{
       process.stderr.write('nxbridge hook：'+describeError(error)+'\n');
-      if(!writing)await write(JSON.stringify(hookErrorResult(rawHost,input,error),null,2)+'\n');
+
+      let reason:string|undefined;
+      if(!writing&&needsReferenceDeny(input)){
+        try{reason=(await import('./hook-control.js')).modelError(error).message;}catch{}
+      }
+      if(!writing)await write(JSON.stringify(hookErrorResult(rawHost,input,error,reason),null,2)+'\n');
     }
   }finally{clearTimeout(guard);if(!expired)clearTimeout(flushGuard);}
 }

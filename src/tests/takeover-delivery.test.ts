@@ -165,7 +165,10 @@ test('未取得订阅的真实原因同时显示在托管状态和发送方既�
   const issue=f.broker.pairAnomalies.issues(f.x.id).find(row=>row.kind==='delivery_accepted')!;
   assert.ok(issue);assert.ok(issue.message.includes(codexDeliveryHoldText('takeover_unverified').model));
   assert.ok(issue.message.includes('takeover_unverified'));
-  assert.ok(formatGlobalStatus(f.broker.status()).includes('消息暂缓：'+status.delivery_hold.status));
+  const visible=()=>formatGlobalStatus(f.broker.status()).includes('消息暂缓：'+status.delivery_hold.status);
+  assert.equal(visible(),false,'自动重连期间不打扰用户');
+  t.mock.timers.tick(180000);
+  assert.equal(visible(),true,'等待满五分钟后显示实际暂缓原因');
   await f.wake();assert.equal(f.codex.woken.length,0,'有唤醒通道不代表本次已取得订阅许可');
   f.confirm();assert.equal(f.hosting().wake_capable,true);assert.equal(f.hosting().delivery_hold,undefined);
 });

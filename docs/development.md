@@ -18,7 +18,7 @@
 | `src/storage/` | 账本、事务、日志与数据保留 |
 | `src/shared/` | 多处共用、不依赖具体功能的小工具 |
 | `src/tests/`、`src/native-tests/` | 普通测试与使用实际官方 CLI 的原生测试；共用夹具在 `src/tests/support/` |
-| `plugins/claude/`、`plugins/codex/` | Claude、Codex 插件源文件（Gemini 成员由 `src/hosts/agy/` 经 ACP 驱动，按次生成临时 hook 目录，暂无独立插件）。三端成员的协作规则统一维护在 `src/integration/member-rules.ts`；模型特点与命令速查经 `skills/partner/` 交付 |
+| `plugins/claude/`、`plugins/codex/`、`plugins/agy/` | Claude、Codex 与 Antigravity CLI（`agy`）插件源文件（`plugins/agy/` 为前台 `agy` 窗口提供 MCP 与 hooks；未装插件时，后台 Gemini 仍由 `src/hosts/agy/` 经 ACP 驱动并按次生成临时 hook 目录）。三端成员的协作规则统一维护在 `src/integration/member-rules.ts`；模型特点与命令速查经 Claude、Codex 插件的 `skills/partner/` 交付 |
 | `tools/` | 构建、打包、版本同步、依赖方向检查、测试运行与诊断脚本 |
 | `docs/` | 使用说明、行为说明、本开发说明、命令速查（`cli-ops.md`）和模型特点（`collaboration.md`，供 AI 读取） |
 | `publish/` | 构建生成的发行版，不进仓库；由 GitHub Actions 构建，打版本标签时附到 Releases |
@@ -74,9 +74,9 @@ Codex 插件包里的文件一旦有字节变化，用户就要在 Codex 里用 
 需要 **Node.js 24 或更新的版本**（需内置 `node:sqlite`），以及已安装的官方 CLI：
 
 - **Claude Code** 和 **Codex CLI**（安装阶段预检并安装插件）；
-- **Antigravity CLI（`agy`）**（可选；本机装好 `agy`、配置里未关闭时，组房间自动包含 Gemini 成员；未登录时它停在需要登录的状态，登录后自动继续）。
+- **Antigravity CLI（`agy`）**（可选；本机装好 `agy` 且配置未关闭时，`setup` 会校验并安装 `agy` 插件，组房间自动包含 Gemini 成员；可从交互式 `agy` 前台窗口加入或由协调器在后台运行，未登录时后台停在需要登录的状态，登录后自动继续）。
 
-已测试的版本是 Codex 0.164.0、0.166.0 和 Claude Code 2.1.308、2.1.316、2.1.317、2.1.332、2.1.337（版本号带 `-dev` 的构建按未测试处理）。Codex 这两个版本在提权 Windows 上用实际官方程序完成了协议测试；成员规则的原生送达在 Windows 上用 Claude Code 2.1.337、在 WSL 上用 2.1.332 验证过，2.1.308、2.1.316、2.1.317 只测过通信；Codex 0.166 的共用后台服务（daemon）模式在 WSL ext4 上用实际 daemon 验收。Antigravity CLI（`agy`）有使用实际 `agy` 程序的原生测试，覆盖 ACP 握手、会话创建与恢复、消息往返、`/compact` 和轮中 hook 回执；未登录或模型服务不可用时相应用例跳过。Codex 各版本的兼容情况见 [behavior.md](behavior.md) 的“Codex 版本兼容”。
+已测试的版本是 Codex 0.164.0、0.166.0 和 Claude Code 2.1.308、2.1.316、2.1.317、2.1.332、2.1.337（版本号带 `-dev` 的构建按未测试处理）。Codex 这两个版本在提权 Windows 上用实际官方程序完成了协议测试；成员规则的原生送达在 Windows 上用 Claude Code 2.1.337、在 WSL 上用 2.1.332 验证过，2.1.308、2.1.316、2.1.317 只测过通信；Codex 0.166 的共用后台服务（daemon）模式在 WSL ext4 上用实际 daemon 验收。Antigravity CLI（`agy`）有使用实际 `agy` 程序的原生测试，覆盖插件校验、ACP 握手、会话创建与恢复、消息往返、`/compact` 和轮中 hook 回执；未登录或模型服务不可用时相应用例跳过，已登录 `agy` 前台窗口的空闲主动唤醒和原生 MCP 表单尚未在真实账号上验收。Codex 各版本的兼容情况见 [behavior.md](behavior.md) 的“Codex 版本兼容”。
 
 ### 构建与安装
 
@@ -91,7 +91,7 @@ nxbridge codex
 
 ### `setup` 做什么、不做什么
 
-`setup` 在 nxbridge 私有目录准备 Claude、Codex 插件，通过各自的官方插件命令安装，并通过 Codex 官方配置接口合并限定在 `nxbridge` 命名空间下的工具设置（更新旧版时自动移除 nxbridge 之前登记的 `claude` 命名空间）。Gemini 不需要安装插件，由协调器按需在后台经 ACP 启动 `agy`。
+`setup` 在 nxbridge 私有目录准备 Claude、Codex 插件，通过各自的官方插件命令安装，并通过 Codex 官方配置接口合并限定在 `nxbridge` 命名空间下的工具设置（更新旧版时自动移除 nxbridge 之前登记的 `claude` 命名空间）。本机装有 `agy` 且配置未关闭（`hosts.agy.enabled` 不为 `false`）时，还会用 `agy plugin validate --strict` 预检并用 `agy plugin install` 同步 Gemini 插件，保留用户原有的启用/停用状态（`agy` 缺少插件命令时不阻塞 Claude 和 Codex 安装，后台仍按需经 ACP 启动）。
 
 - 它不会修改模型、审批、沙箱或 hooks 信任，也不安装系统服务或修改 shell profile。
 - 已有同名 MCP 配置会明确报冲突，不会被覆盖。
@@ -125,7 +125,7 @@ nxbridge setup --prepare-only
 
 `setup` 可以重复执行：已安装时它就是更新和修复，`update` 是同一命令的别名。每次执行会：
 
-- 重新生成插件文件，同步 Claude、Codex 已安装的插件。Claude 走官方更新命令；Codex 没有官方更新命令，改为同步 nxbridge 自有的插件缓存，启用状态和 hooks 信任保持不变。
+- 重新生成插件文件，同步 Claude、Codex（以及本机已安装且启用的 `agy`）的插件。Claude 和 `agy` 走官方命令；Codex 没有官方更新命令，改为同步 nxbridge 自有的插件缓存，启用状态和 hooks 信任保持不变。
 - 平滑重启 broker，现有会话和 App Server 不受影响。
 - 最后用中文列出已打开窗口还需要的操作。
 
@@ -156,13 +156,13 @@ nxbridge setup --prepare-only
 
 ### 安装或更新后的重新加载
 
-安装后，Claude 原窗口用 `/reload-plugins` 加载；Codex 新会话或冷恢复使用新工具；Gemini 由协调器下次启动时直接使用新运行时。
+安装后，Claude 原窗口用 `/reload-plugins` 加载；Codex 和已打开的前台 `agy` 窗口需新开或重开会话以加载新工具；后台 Gemini 由协调器下次启动时直接使用新运行时。
 
 更新后，已打开的窗口要重新加载才会用上新版本：
 
 - **Claude：** 窗口执行 `/reload-plugins`；如果在用 `bridge` MCP 备用入口，再到 `/mcp` 里重新连接。
 - **Codex：** 信任 hooks 后，nxbridge 后台的 Codex 会在空闲时自动按原会话重启（Windows 上独立后台还没启动时，先在普通 PowerShell 运行一次 `nxbridge bootstrap`），或在 Codex 之外的终端执行 `nxbridge restart codex`；你自己开的 Codex 窗口，按提示退出后用原会话 ID 恢复。
-- **Gemini：** 后台 Gemini（`agy`）由协调器直接持有；更新交接时会等待当前轮次完成后关闭旧进程，之后由新协调器在下次唤醒时按原会话恢复并直接使用新版本运行文件，无需手动重新加载。
+- **Gemini：** 后台 Gemini（`agy`）由协调器直接持有；更新交接时会等待当前轮次完成后关闭旧进程，之后由新协调器在下次唤醒时按原会话恢复并直接使用新版本运行文件，无需手动重新加载。你自己打开的前台 `agy` 窗口，退出后按原会话重新打开（`agy --conversation <会话 ID>`）即可加载更新后的插件。
 
 前提条件：
 

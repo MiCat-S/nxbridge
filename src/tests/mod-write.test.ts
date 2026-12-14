@@ -151,6 +151,18 @@ test('Mod 写入通道失败一次后，下一次状态读取带凭据重新申�
 
   assert.equal((await native.read(sdk,'status')).paired,true);assert.deepEqual(operations().slice(3),['status+credential']);
   assert.deepEqual(await native.call(sdk,'state',{context,state:'ready'}),{saved:true});assert.equal(writes,2);assert.equal(processes.length,4);
+  const send={context,callId:'fast-send',message:'已组队发送'};
+  assert.deepEqual(await native.call(sdk,'send',send),{saved:true});
+  assert.equal(writes,3);assert.equal(processes.length,4);
+  assert.deepEqual(await native.call(sdk,'send',{...send,via:'child'}),{saved:'process'});
+
+  let attempts=0;
+  sdk.http.fetch=async(_url,options)=>{
+    assert.equal(JSON.parse(String(options.body)).phase,'prepare');attempts++;
+    return{status:404,text:''};
+  };
+  assert.deepEqual(await native.call(sdk,'send',{...send,callId:'legacy'}),{saved:'process'});
+  assert.equal(attempts,1);assert.deepEqual(operations().slice(4),['send','send']);assert.equal(writes,3);
 });
 
 test('Mod 打开读取通道的进程调用失败后稍后重试，后台明确不给凭据或有截止时间的调用不重试',async t=>{

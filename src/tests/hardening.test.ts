@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync, readFileSync, unlinkSync } from 'node:fs';
 import { Store } from '../storage/store.js';
 import { FaultBoundary } from '../broker/fault-boundary.js';
+import {formatGlobalStatus} from '../integration/mcp/presentation.js';
+import {AgyAdapter} from '../hosts/agy/adapter.js';
 import { managedRegistration } from '../hosts/managed-registration.js';
 import { pairLossView } from '../broker/pairing/pair-restore.js';
 import {DeliveryHealth} from '../broker/health/delivery.js';
@@ -37,7 +39,21 @@ test('单组配对的成员不可解析时，全局状态 RPC 仍可读取并保
   (store as any).db.prepare('UPDATE peers SET data=? WHERE id=?').run('{broken',c.id);
   const result=await broker.dispatch('status',{}) as any;
   assert.equal(result.pair.id,pair.id);assert.ok(result.peers.some((peer:any)=>peer.id===x.id));
+  assert.match(formatGlobalStatus(result),/成员记录不完整/);
   assert.equal(store.pairFor(c.id)?.id,pair.id);
+});
+
+test('房间成员损坏时全局状态展示其余成员的稳定编号，不推断别名',async t=>{
+  const {store,broker,c,x}=fixture(t);
+  Object.assign(broker.adapters,{agy:new AgyAdapter(broker.home,{},async()=>{throw Error('不启动原生宿主');})});
+  broker.installRoomSupport();
+  const room=store.rooms.create([c.id,x.id]);
+  (store as any).db.prepare('UPDATE peers SET data=? WHERE id=?').run('{broken',x.id);
+  const result=await broker.dispatch('status',{}) as any;
+  assert.equal(result.rooms[0].members[0].address,c.id);
+  assert.ok(result.degraded.some((row:any)=>row.stage==='record:peer:'+x.id));
+  assert.ok(formatGlobalStatus(result).includes(c.id));
+  assert.equal(store.rooms.members(room.id).length,2);
 });
 
 test('单个原生归属文件无法解析时其他记录继续，状态保留未知诊断，卸载不丢证据',async t=>{
@@ -141,7 +157,8 @@ test('持续降级在运行时通知和状态中可见，不额外唤醒或重�
   for(let i=0;i<3;i++)store.faults.failed('isolated_record',Error('变化的错误 '+i));
   (broker as any).runtimeHealth.refreshNoticeConditions(pair);
   const notice=new DeliveryHealth(store).peek(pair.id,c.id).find(value=>value.source==='broker_degraded');
-  assert.equal(notice?.wake,false);assert.match(notice!.message,/doctor once/);
+  assert.equal(notice?.wake,false);assert.match(notice!.message,/internal processing failing since .*3 times.*retries/);
+  assert.doesNotMatch(notice!.message,/doctor|变化的错误/);
   assert.ok((broker.status() as any).capabilities.degraded.some((value:any)=>value.stage==='isolated_record'));
 });
 

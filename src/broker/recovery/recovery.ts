@@ -9,7 +9,7 @@ import {displayTimestamp} from '../../shared/time.js';
 import type {CooperationMembership,RoomMemberView} from '../../shared/room-model.js';
 import type {Peer} from '../../types.js';
 import {References} from '../delivery/references.js';
-import {resolveRoomMessageId,shortRoomMessageId} from '../rooms/message-ids.js';
+import {resolveVisibleRoomMessageId,shortRoomMessageId} from '../rooms/message-ids.js';
 import {minimalDisambiguatingPrefixes} from '../../shared/message-ids.js';
 import {roomAlias} from '../rooms/presentation.js';
 
@@ -133,7 +133,7 @@ export class Recovery {
 
       const rawIds=options.messageIds?.toReversed()??[...outstanding,...recent];
       const ids=[...new Set(rawIds.flatMap(raw=>{
-        const resolved=resolveRoomMessageId(this.store,roomId,raw,message=>!!rooms.recoveryMessage(roomId,memberId,message.id));
+        const resolved=resolveVisibleRoomMessageId(this.store,roomId,memberId,raw);
         return resolved.status==='ok'?[resolved.message.id]:[];
       }))].slice(0,13);
       const references=new References(this.store);

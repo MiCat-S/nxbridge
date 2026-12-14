@@ -142,6 +142,15 @@ for(const state of ['busy','ready'] as const)test('存活会话的订阅等待�
     f.store.deactivate(peer.id);assert.equal(members.recoveryStatus(peer)?.precondition,before.preconditionCode);
     f.store.saveEndpoint(endpoint);
   }
+  now+=300000;
+  const global=f.broker.status() as any,local=f.broker.status(actor) as any,mod=await(f.broker as any).modRead(actor,'status',receipt,own.epoch);
+  for(const view of [global,global.pairs[0],local]){
+    const rows=view.problems.filter((row:any)=>row.member_id===peer.id&&row.zh.includes('调用工具时收消息'));
+    assert.equal(rows.length,1);assert.equal(rows[0].since,incident.openedAt);
+    assert.match(rows[0].zh,/5 分钟/);
+  }
+  assert.deepEqual(mod.status_bar,local.status_bar);
+  assert.match(mod.status_bar.info,/调用工具时收消息/);
   engine.blocked(incident,Object.assign(new RuntimeRecoveryHold('owned_subscription_waiting','冷恢复未确认'),{recycleEvidence:'cold_exhausted'}));
   assert.equal(members.recoveryStatus(peer)?.precondition,'owned_cold_resume_unconfirmed');
   now+=31000;engine.claim(incident);engine.settled(incident,new BridgeError('timeout','停止结果未知'),true);
@@ -345,12 +354,16 @@ test('恢复步骤直接对用户说当前这一步，只写用到的目录、�
     [['launch_image_ambiguous'],/等 Claude 桌面端更新完成.*config set/],
     [['profile_version_unsupported','dedicated_mode_unsupported'],/更新到支持这个会话的版本.*重新打开会话/],
     [['cwd_mismatch'],/改回原来的.*有意迁移.*重新打开会话/],
-    [['session_not_found','session_ambiguous','session_invalid','resume_not_found','rollout_not_found'],/找回会话.*历史记录.*另选搭档/],
+    [['session_not_found','session_ambiguous','session_invalid','resume_not_found','rollout_not_found'],/找回会话.*历史记录.*换一个新成员/],
     [['invalid_config'],/修复.*配置文件/],
-    [['owned_profile_unverified','restart_profile_unverified','restart_profile_changed'],/原来的设置核对不了.*告诉 Claude，由它帮你查原因.*运行 nxbridge unpair --member [0-9a-f-]+ 解除这个配对/],
+    [['owned_profile_unverified','restart_profile_unverified','restart_profile_changed'],/原来的设置核对不了.*消息已保留.*运行 nxbridge unpair --member [0-9a-f-]+ 解除这个配对/],
     [['restart_provider_unavailable','restart_provider_conflict','restart_config_unavailable','restart_config_probe_unavailable'],/改好配置或 Codex 入口后.*自动按原会话恢复.*不打算改的话，运行 nxbridge unpair --member [0-9a-f-]+ 解除这个配对/],
     [['foreground_active','claude_foreground_active'],/回到正在接手这个会话的窗口/],
-    [['claude_background_unavailable','claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted','claude_policy_unverified'],/确认后台运行、审批和收信设置/],
+    [['claude_background_unavailable'],/启动命令无法控制后台.*正常打开/],
+    [['claude_bypass_consent_required'],/确认无人审批模式.*claude --dangerously-skip-permissions/],
+    [['claude_bypass_disabled'],/disableBypassPermissionsMode.*管理员/],
+    [['claude_inbound_restricted'],/crossSessionInbound.*管理员/],
+    [['claude_policy_unverified'],/已创建.*等待自动核验/],
   ];
   for(const host of ['claude','codex'] as const){
     const peer={...(host==='claude'?f.c:f.x),cwd:`Q:/原工程/${host} workspace`},
@@ -413,7 +426,12 @@ test('未知启动结果覆盖陈旧前置失败，非阻塞状态清除用户�
   assert.equal(recoveryUserStep(f.store,f.x,incident),'Claude 会先试着运行一次；不行的话，在独立终端（PowerShell）里运行 nxbridge bootstrap');
   assert.equal(recoveryUserStep(f.store,f.c,incident),'在独立终端（PowerShell）里运行 nxbridge bootstrap');
   incident.state='unknown';
-  const unknown=recoveryUserStep(f.store,f.x,incident)!;assert.match(unknown,/nxbridge status 核对上次启动结果.*不要再次启动或恢复会话/);assert.doesNotMatch(unknown,/bootstrap/);
+  const unknown=recoveryUserStep(f.store,f.x,incident)!;assert.match(unknown,/正在核对上次启动结果.*不要再次启动或恢复会话/);
+  const model=recoveryUserStep(f.store,f.x,incident,false)!;
+  assert.match(model,/Launch outcome unverified.*Do not start or resume/);
+  assert.doesNotMatch(unknown+model,/bootstrap|nxbridge status/);
+  incident.state='blocked';incident.preconditionCode='codex_recycle_partner_unreachable';
+  assert.equal(recoveryUserStep(f.store,f.x,incident),undefined,'缺少回收证据不能让用户用普通轮次恢复预览代替');
   for(const state of ['pending','recovering','ready','closed'] as const){incident.state=state;assert.equal(recoveryUserStep(f.store,f.x,incident),undefined);}
   incident.state='exhausted';assert.match(recoveryUserStep(f.store,f.x,incident)!,/独立终端运行 nxbridge open codex --member/);
   incident.state='blocked';incident.preconditionCode='launch_profile_missing';incident.configHome='';delete incident.proof.executable;
@@ -668,7 +686,7 @@ test('未登记前台代次时，CLI 确认窗口结束仍可归还；旧租约�
 test('CLI 在登记前退出：未知观察退避，发现原生窗口后保留，证明缺席才归还',async t=>{
   const f=fixture(t);f.store.pair(f.c.id,f.x.id);const peer=f.store.updatePeer(f.x.id,{owner:'nxbridge'});
   let observations=0,matches:({pid:number;procStart:string}|undefined)[]|undefined,session:'alive'|'dead'='alive';
-  const leases=new Takeovers(f.store,async()=>['alive'],async()=>{observations++;return matches;},async()=>session),lease=leases.begin(peer,f.store.endpoint(peer.id),undefined,{pid:2147483647,procStart:'dead-controller'});
+  const leases=new Takeovers(f.store,async rows=>rows.map(row=>row.procStart==='dead-controller'?'dead':'alive'),async()=>{observations++;return matches;},async()=>session),lease=leases.begin(peer,f.store.endpoint(peer.id),undefined,{pid:process.pid,procStart:'dead-controller'});
   lease.startedAt-=10000;f.store.setSetting('takeover:'+peer.id,lease);
   assert.equal(await leases.returned(peer.id,lease.id),false);assert.equal(observations,1);
   assert.equal(await leases.returned(peer.id,lease.id),false);assert.equal(observations,1);
@@ -732,7 +750,7 @@ test('仅发给 Claude 的 bootstrap 阻塞可被动取件，状态更新清除�
     assert.equal(current().tier,undefined);assert.equal(f.broker.deliveryHealth.get(pair.id,f.c.id,incident.noticeId)!.tier,1);
     assert.equal(current().recovery!.ai_action,undefined);assert.equal(f.broker.deliveryHealth.peek(pair.id,f.c.id).length,0);
     if(state==='pending'||state==='ready')assert.equal(Object.hasOwn(current().recovery!,'user_step'),false);
-    if(state==='unknown')assert.match(current().recovery!.user_step!,/nxbridge status/);
+    if(state==='unknown')assert.match(current().recovery!.user_step!,/正在核对上次启动结果.*不要再次启动或恢复会话 x/);
     assert.deepEqual(current().recovery!.interrupted,interrupted);assert.equal(current().recovery!.happened,happened);
   }
   incident.state='blocked';publish('仍待独立启动');notice=f.broker.deliveryHealth.peek(pair.id,f.c.id)[0]!;

@@ -2,7 +2,7 @@ import {BridgeError} from '../../shared/errors.js';
 import {pairMemberIds,type Message,type Peer} from '../../types.js';
 import type {RoomMessage} from '../../shared/room-model.js';
 import type { Store } from '../../storage/store.js';
-import {resolvePairMessageId,resolveRoomMessageId} from '../rooms/message-ids.js';
+import {resolvePairMessageId,resolveVisibleRoomMessageId} from '../rooms/message-ids.js';
 import {ambiguousMessageError} from '../../shared/message-ids.js';
 import {markdownInline,markdownProse,trimTrailingPunctuation} from './markdown-spans.js';
 
@@ -75,7 +75,7 @@ export class References {
     }else{
       const room=this.store.cooperationFor(peer.id);
       if(room?.kind==='room'){
-        const resolved=resolveRoomMessageId(this.store,room.id,id);
+        const resolved=resolveVisibleRoomMessageId(this.store,room.id,room.membershipId,id);
         if(resolved.status==='ok')return this.roomMessage(resolved.message);
         if(resolved.status==='ambiguous')throw ambiguousMessageError('ambiguous_ref',id,resolved.candidates);
         throw new BridgeError('ref_missing','nxref 不属于当前房间。');

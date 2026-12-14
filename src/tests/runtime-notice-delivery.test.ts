@@ -111,7 +111,7 @@ test('broker 完全离线时 Mod 原生 inbox 仍能唤醒一次，消费时领�
   assert.deepEqual(await queueRuntimeNotice(home,c.sessionId!,identity,lease,address,signal.id,revision),{queued:true});
   assert.ok('drop' in await queueRuntimeNotice(home,c.sessionId!,identity,lease,address,signal.id,revision));assert.equal(payloads.length,1);
   const prepared=await collectRuntimeNotices(home,'claude',c.sessionId!,identity,undefined,undefined,revision,{noticeId:signal.id,binding:lease});
-  assert.equal(prepared[0]?.id,signal.id);assert.match(prepared[0]!.message,/doctor once.*bootstrap once/);assert.equal(brokerOutageState(home)?.claim?.state,'admitted');
+  assert.equal(prepared[0]?.id,signal.id);assert.match(prepared[0]!.message,/No active coordinator lock.*bootstrap once/);assert.equal(brokerOutageState(home)?.claim?.state,'admitted');
   assert.equal((await collectRuntimeNotices(home,'claude',c.sessionId!,identity,undefined,undefined,revision,{noticeId:signal.id,binding:lease})).some(notice=>notice.source==='broker_outage'),false);
 });
 

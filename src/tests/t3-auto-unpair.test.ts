@@ -313,6 +313,12 @@ test('房间忙碌、停用、暂停、消息尚未投递或等待答复时保�
   await stays();
   store.updatePeer(partner.id, {state: 'paused'});
   await stays();
+  store.updatePeer(partner.id, {state: 'ready'});
+  store.updatePeer(source.id, {state: 'paused', pauseReason: 'interrupted'});
+  store.updatePeer(source.id, {state: 'offline'});
+  assert.equal(store.peer(source.id).state, 'offline');
+  await stays();
+  store.updatePeer(source.id, {state: 'ready'});
   store.updatePeer(partner.id, {state: 'ready', enabled: false});
   await stays();
   store.updatePeer(partner.id, {enabled: true});
@@ -416,6 +422,27 @@ test('房间问题等用户下一轮作答时保留成员，问题取消后才�
   assert.equal(store.cooperationFor(source.id)?.id, room.id);
   broker.questions.cancel(partner, question.id);
   for (const copy of store.rooms.pendingGroup()) store.rooms.transition(copy, 'contextObserved');
+  poll.advance();
+  await broker.t3AutoUnpair.sweep();
+  assert.deepEqual(poll.calls(), ['t3-room']);
+  assert.equal(store.rooms.room(room.id)?.archived, true);
+});
+
+test('用户窗口里还有待确认的表单，或后台 Claude 正在更换时保留成员，失败记录不挡住处理', async t => {
+  const {broker, store, source, partner, room} = t3RoomFixture(t, 'codex');
+  const poll = monitor(t, broker, async () => 'settled');
+  // The fixture enables rooms without installing room services; stand in only the open-form view for this sweep.
+  const host = broker as unknown as {roomServices?: {nativeUser: {snapshot: (id: string) => unknown[]}}};
+  host.roomServices = {nativeUser: {snapshot: id => id === source.id ? [{id: 'confirm-form'}] : []}};
+  try { await broker.t3AutoUnpair.sweep(); } finally { host.roomServices = undefined; }
+  assert.deepEqual(poll.calls(), []);
+  for (const phase of ['confirm', 'approved', 'submitted', 'checking', 'waiting']) {
+    store.setSetting('claudeReplacement:' + partner.id, {id: 'replacement', phase, at: Date.now(), old: partner.id, room: room.id});
+    poll.advance();
+    await broker.t3AutoUnpair.sweep();
+    assert.deepEqual(poll.calls(), [], phase);
+  }
+  store.setSetting('claudeReplacement:' + partner.id, {id: 'replacement', phase: 'failed', at: Date.now(), old: partner.id, room: room.id});
   poll.advance();
   await broker.t3AutoUnpair.sweep();
   assert.deepEqual(poll.calls(), ['t3-room']);

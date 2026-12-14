@@ -8,9 +8,9 @@
 
 - **取长补短：** 成员按各自擅长的方向自动分工，较大的任务先商量好再并行，重要的改动互相审查，不用你指定谁来做。
 - **一次组好房间：** 第一次发信时，本机装好并启用的宿主都会成为成员。同一项目里有你开着的窗口或能接回的后台会话时，在一个选择框里问你用哪个，从不替你预选；没有就在后台新建。不想让某个宿主参加，在配置里把 `hosts.<宿主>.enabled` 设为 `false`。
-- **后台成员可以无人值守：** nxbridge 在后台启动的 Claude 和 Codex 默认全自动运行，崩溃或退出后按原会话自动恢复；Gemini 由 nxbridge 在后台按需运行 `agy`，有消息就被叫醒（目前 `agy` 只能作为后台成员参加，不能接管你手动打开的 `agy` 窗口，前台支持正在开发中）。
+- **后台成员可以无人值守：** nxbridge 在后台启动的 Claude 和 Codex 默认全自动运行，崩溃或退出后按原会话自动恢复；Gemini 可由你打开交互式 `agy` 窗口参与房间，或由 nxbridge 在后台按需运行 `agy` 并在有消息时唤醒（前台 `agy` 窗口空闲时还不能被主动唤醒，会在它下一步操作或你下次输入时收到消息；需要你选择时，在窗口里回复选项编号）。
 - **消息可靠：** 每条消息都有送达状态，送没送到会如实告诉发信方；结果不明的消息不会自动重发。
-- **不动你的模型和权限设置：** Claude 和 Codex 通过官方的插件、hooks 和 MCP 接入，Gemini 由 nxbridge 在后台运行 `agy`；安装只添加 nxbridge 自己的插件和工具设置；不改 CLI 本身，不改你的模型、审批和沙箱设置，不装系统服务。
+- **不动你的模型和权限设置：** 三种 CLI 均通过各自的官方插件、hooks 和 MCP 接入（未装 `agy` 插件时后台仍经 ACP 运行）；安装只添加 nxbridge 自己的插件和工具设置；不改 CLI 本身，不改你的模型、审批和沙箱设置，不装系统服务。
 
 ## 三方怎么分工、互相制衡
 
@@ -36,7 +36,7 @@
 | Node.js 24 或更新的版本 | 需要内置的 `node:sqlite`，运行 `node -v` 确认 |
 | Claude Code | 已登录（安装预检必需） |
 | Codex CLI | 已登录，至少 0.164.0（安装预检必需） |
-| Antigravity CLI（`agy`） | 可选；本机装好 `agy`、配置里未关闭时，组房间自动包含 Gemini 成员；运行一次 `agy acp --login` 登录（或按 agy 说明配好 API key、Google Cloud 凭据），未登录时它停在需要登录的状态，登录后自动继续 |
+| Antigravity CLI（`agy`） | 可选；本机装好 `agy` 且配置未关闭时，`setup` 会校验并安装 `agy` 插件，组房间自动包含 Gemini 成员；运行一次 `agy acp --login` 登录（或按 agy 说明配好 API key、Google Cloud 凭据），未登录时后台停在需要登录的状态，登录后自动继续 |
 
 Claude Code 2.1.332 或更新的版本可核验协作规则已送到；版本更早或读不出版本号时，组房间、加成员和收发消息都照常进行，安装、更新、`nxbridge doctor` 和 `nxbridge status --json` 会标明规则尚未确认送到。
 
@@ -52,20 +52,20 @@ Claude Code 2.1.332 或更新的版本可核验协作规则已送到；版本更
    node nxbridge.mjs setup             # 正式安装
    ```
 
-   安装会把运行文件复制到 `~/.nxbridge`，用 Claude Code 和 Codex 官方的插件命令装上插件（Gemini 无需插件，由协调器直接调用 `agy`），并放一个 `nxbridge` 命令到你 PATH 里的用户目录。装好后，解压出的文件夹就可以删掉了。
+   安装会把运行文件复制到 `~/.nxbridge`，用 Claude Code、Codex 以及（如本机装有 `agy` 且未关闭）Antigravity CLI 官方的插件命令装上插件，并放一个 `nxbridge` 命令到你 PATH 里的用户目录。装好后，解压出的文件夹就可以删掉了。
 
 3. 让插件生效并完成登录：
    - **Claude Code：** 在已打开的窗口里执行 `/reload-plugins`，或新开一个窗口。
    - **Codex：** 新开一个会话，在 `/hooks` 里信任 nxbridge 的 hooks。
-   - **Antigravity CLI（用 Gemini 时）：** 确认 `agy` 已登录（如 `agy acp --login`）。
+   - **Antigravity CLI（用 Gemini 时）：** 确认 `agy` 已登录（如 `agy acp --login`）；已有前台 `agy` 窗口需重开以加载插件。
 4. 想让后台启动的 Claude 全自动运行，需要你本人先在任意终端运行一次 `claude --dangerously-skip-permissions` 并接受提示（只需一次）。
 5. 检查：运行 `nxbridge doctor`。
 
 ## 使用
 
-在项目目录里打开 Claude Code 或 Codex，像平常一样交代任务就行，一般不用说该谁来做。想指定时直接说，比如“这次让 Codex 审查一下”“问问 Gemini”。
+在项目目录里打开 Claude Code、Codex 或交互式 Antigravity CLI（`agy`），像平常一样交代任务就行，一般不用说该谁来做。想指定时直接说，比如“这次让 Codex 审查一下”“问问 Gemini”。
 
-第一次发信时组房间：没有可选的现有会话时，其他成员直接在后台启动；有的话在一个选择框里由你选。想看后台的 Codex 或 Claude 在做什么，运行 `nxbridge open codex` 或 `nxbridge open claude`。已在房间里时，在 Claude 输入 `/nxbridge room`（或 `/nxbridge pair`）、在 Codex 输入 `nxbridge room`（或 `nxbridge pair`），可以查看成员、加入缺少的成员。
+第一次发信时组房间：没有可选的现有会话时，其他成员直接在后台启动；有的话在一个选择框里由你选（在 `agy` 窗口里按提示直接回复选项编号）。想看后台成员在做什么，运行 `nxbridge open codex`、`nxbridge open claude` 或 `nxbridge open agy`（`agy` 也可写 `gemini`）。已在房间里时，在 Claude 输入 `/nxbridge room`（或 `/nxbridge pair`）、在 Codex 输入 `nxbridge room`（或 `nxbridge pair`），可以查看成员、加入缺少的成员。
 
 常用命令：
 
@@ -73,7 +73,8 @@ Claude Code 2.1.332 或更新的版本可核验协作规则已送到；版本更
 |---|---|
 | `nxbridge status` | 查看房间和各成员的状态 |
 | `nxbridge doctor` | 检查安装和运行状态 |
-| `nxbridge open codex` / `open claude` | 打开后台的 Codex 或 Claude，看它在做什么 |
+| `nxbridge open codex` / `open claude` / `open agy` | 打开后台的 Codex、Claude 或 Gemini，看它在做什么（`agy` 也可写 `gemini`） |
+| `nxbridge adopt` / `release codex\|agy` | 在用户窗口与后台托管之间长期移交 Codex 或 Gemini 会话 |
 | `nxbridge partner-profile <codex\|claude\|agy>` | 查看或修改后台成员的模型、推理强度（Codex 另有服务档位） |
 | `nxbridge on` / `off <claude\|codex\|agy>` | 暂时关闭或重新打开某个成员的 nxbridge |
 | `nxbridge room form` / `grow --member <成员 ID>` | 在独立终端里组房间或加成员 |

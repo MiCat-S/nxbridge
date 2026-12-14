@@ -1,4 +1,5 @@
 import type {Server} from '@modelcontextprotocol/sdk/server/index.js';
+import {supportsMcpForm} from './native-request.js';
 import type {RequestOptions} from '@modelcontextprotocol/sdk/shared/protocol.js';
 import {ElicitRequestFormParamsSchema} from '@modelcontextprotocol/sdk/types.js';
 import {z} from 'zod';
@@ -44,15 +45,15 @@ export async function prepareMcpFormation(input:z.infer<typeof formationChooseIn
 }
 
 export async function elicitRoomFormation(server:Pick<Server,'getClientCapabilities'|'elicitInput'>,initial:FormationOutcome,
-  rpc:FormationRpc,options:Pick<RequestOptions,'signal'|'relatedRequestId'>,memberId:string|undefined,fromSend=false){
+  rpc:FormationRpc,options:Pick<RequestOptions,'signal'|'relatedRequestId'>,memberId:string|undefined,fromSend=false,agyForeground=false){
   if(initial.status==='formation_current')return initial;
   const pendingDraft=initial.pending_draft===true;
   const pendingPlan=initial.pending_plan===true||pendingDraft||
     formationNeeded(initial)&&initial.reason_code==='formation_pending';
   const earlier=fromSend&&pendingPlan;
   const draftPrompt=pendingPlan?priorFormationPrompt(pendingDraft,fromSend):'';
-  const formCapability=server.getClientCapabilities()?.elicitation;
-  const display:FormationDisplay|undefined=formCapability&&(formCapability.form||!Object.keys(formCapability).length)?async(plan,expiresAt,retryNotice)=>{
+
+  const display:FormationDisplay|undefined=!agyForeground&&supportsMcpForm(server)?async(plan,expiresAt,retryNotice)=>{
     const timeout=expiresAt-Date.now();
     if(timeout<=0||options.signal?.aborted)return{action:'dismiss'};
     const questions=formationQuestions(plan);
@@ -78,27 +79,57 @@ export async function elicitRoomFormation(server:Pick<Server,'getClientCapabilit
       return result.action==='accept'&&result.content?{action:'accept',content:result.content}:{action:'dismiss'};
     }catch{return{action:'dismiss'};}
   }:undefined;
-  const {plan,receipt,reason}=await confirmFormation(formationNeeded(initial)?initial.plan:initial,rpc,'mcp',
-    options.signal?.aborted?undefined:display,!fromSend&&pendingPlan);
+  const manage=!fromSend&&pendingPlan;
+  let {plan,receipt,reason}=await confirmFormation(formationNeeded(initial)?initial.plan:initial,rpc,'mcp',
+    options.signal?.aborted?undefined:display,manage);
+  const terminal=memberId?`nxbridge room form --member ${memberId} --plan ${plan.plan_id}`:'nxbridge room form --member <member_id>';
+  const skipped=earlier?' Your latest message was neither sent nor queued.':'';
+  const prior={...(pendingPlan?{pending_plan:true}:{}),...(pendingDraft?{pending_draft:true}:{}),
+    ...(earlier?{new_message_sent:false,new_message_queued:false}:{})};
+  let typed:'typed_pending'|'unavailable'|undefined;
+  if(agyForeground&&!options.signal?.aborted&&(reason==='unavailable'&&plan.slots.some(slot=>slot.mode==='choose')||
+      manage&&(plan.status==='queued'||plan.status==='blocked'))){
+    const {plan_id,version}=plan;
+    try{
+      const reply=await rpc<{status:string}>('agy.foreground.formation',{plan_id,version});
+      if(reply.status==='typed_pending')typed=reply.status;
+    }catch{
+
+      const latest=await rpc<RoomFormationPlan>('room.formation.get',{plan_id}).catch(()=>undefined);
+      if(latest){plan=latest;receipt=latest.receipt;}
+      if(latest&&latest.version!==version)reason='changed';
+      else if(!options.signal?.aborted&&(!latest||['pending','queued','blocked'].includes(latest.status)))
+        typed='unavailable';
+    }
+  }
+
+  const {slots:_slots,...summary}=plan;
+  const visible=agyForeground?summary:plan;
+  const draftState=(pendingDraft?' The earlier draft stays pending.':'')+(earlier?skipped:fromSend?' The draft has not been sent.':'');
+  if(typed){
+    const message=typed==='typed_pending'?
+      'The user can answer the numbered choices in this Gemini window. End this turn and wait for their input. Never select or submit answers yourself.':
+      `This window could not open the room choices. The user can review the same plan in an independent terminal with \`${terminal}\`.`;
+    return{status:plan.status==='pending'?'formation_required':plan.status,plan:visible,...prior,reason:typed,
+      message:[formationStateText(plan,'en'),message].filter(Boolean).join(' ')+draftState};
+  }
   if(receipt)return earlier?{status:pendingDraft?'formation_previous_draft':'formation_previous_plan',receipt,
     new_message_sent:false,new_message_queued:false,
     message:formationReceiptModel(receipt,pendingDraft)+' Your latest message was neither sent nor queued. Send it again if still needed.'}:
     {...receipt,message:formationReceiptModel(receipt,pendingDraft)};
-  const skipped=earlier?' Your latest message was neither sent nor queued.':'';
   const state=formationStateText(plan,'en');
-  if(state&&plan.status!=='pending')return{status:plan.status,plan,message:state+skipped,...(earlier?{new_message_sent:false,new_message_queued:false}:{})};
-  if(plan.status==='cancelled')return{status:'formation_cancelled',plan,message:'The user declined room formation.'+
+  if(state&&plan.status!=='pending')return{status:plan.status,plan:visible,message:state+skipped,...(earlier?{new_message_sent:false,new_message_queued:false}:{})};
+  if(plan.status==='cancelled')return{status:'formation_cancelled',plan:visible,message:'The user declined room formation.'+
     (earlier&&pendingDraft?' The earlier draft was cancelled.':fromSend&&!earlier?' The draft was not sent.':'')+skipped};
-  if(plan.status==='expired')return{status:'formation_expired',plan,message:'The room plan expired. A fresh send creates a new plan.'+skipped};
-  const terminal=memberId?`nxbridge room form --member ${memberId} --plan ${plan.plan_id}`:'nxbridge room form --member <member_id>';
-  const message=reason==='unavailable'?`This window cannot show the native form. The user can confirm the same plan in an independent terminal with \`${terminal}\`.`:
+  if(plan.status==='expired')return{status:'formation_expired',plan:visible,message:'The room plan expired. A fresh send creates a new plan.'+skipped};
+  const message=reason==='unavailable'&&agyForeground?'The room plan remains pending.':
+    reason==='unavailable'?`This window cannot show the native form. The user can confirm the same plan in an independent terminal with \`${terminal}\`.`:
     reason==='blocked'?plan.slots.find(slot=>slot.mode==='unavailable'&&slot.status_text)?.status_text?.en??state??`Room formation is pending. ${formationHoldText(plan.reason_code??plan.slots.find(slot=>slot.reason_code)?.reason_code,'en')}.`:
     reason==='candidate_not_ready'?errors.formation_candidate_not_ready:
     reason==='held'?'A native form is already open for this plan.':
     reason==='changed'?'The plan changed while the form was open. Use choose_partner with this plan ID to review the current choices.':
     reason==='dismissed'?'The form closed without a decision. Use choose_partner with this plan ID to reopen it.':
     'Room formation is pending.';
-  return{status:'formation_required',plan,...(reason?{reason}:{}),...(pendingPlan?{pending_plan:true}:{}),...(pendingDraft?{pending_draft:true}:{}),
-    message:message+(pendingDraft?' The earlier draft stays pending.':'')+
-      (earlier?skipped:fromSend?' The draft has not been sent.':'')};
+  return{status:'formation_required',plan:visible,...(reason?{reason}:{}),...prior,
+    message:message+draftState};
 }

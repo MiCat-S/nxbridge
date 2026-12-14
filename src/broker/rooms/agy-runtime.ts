@@ -1,4 +1,5 @@
 import {roomMemberName} from './presentation.js';
+import {selectAgyBatch} from './agy-midturn.js';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -54,6 +55,7 @@ export interface AgyHookEventInput {
   started_at:number;
 }
 export interface AgyRoomPorts {
+  pluginRevision?():string|undefined;
   profileSource?(peer:Peer):AgyTurnFailure['profileSource'];
   modelObserved?(peer:Peer,model:string|undefined):void;
   modelSelectionProtected?(peer:Peer):boolean;
@@ -80,7 +82,7 @@ export interface AgyRoomPorts {
   nativeUser?:AgyNativeUserPort;
   mcpServers?(scope:AgyMemberScope,token:string):readonly AgyStdioMcpServer[];
   deliveryHeld?(message:RoomMessage,delivery:RoomDelivery,code:string,recoveryPossible?:true,failure?:AgyTurnFailure):void;
-  recoveryBlocked?(senderId:string,route:AgyRoute,code:AgyRecoveryBlock):void;
+  recoveryBlocked?(senderId:string,route:AgyRoute,code:AgyRecoveryBlock,retryId?:string):void;
 }
 
 interface StoredAgyRoomStatus {
@@ -97,6 +99,8 @@ interface StoredAgyRoomStatus {
   membershipId:string;
 }
 export interface AgyRoomStatus extends Omit<StoredAgyRoomStatus,'since'> {
+  toolActivity?:Live['counters']&{generation:string};
+  retryIncidentId?:string;
   since?:number;
   providerPause?:ProviderPause;
   rearmPending?:true;
@@ -129,6 +133,8 @@ export interface AgyActiveDelivery {
   readonly midturnObserved:readonly AgyActiveDeliveryCopy[];
 }
 interface MidturnBatch {
+  readonly kind?:'pickup';
+  readonly notices?:readonly string[];
   readonly token:RoomReceiptToken;
   readonly messageIds:readonly string[];
   readonly claims:readonly AgyActiveDeliveryCopy[];
@@ -137,7 +143,11 @@ interface MidturnBatch {
   observed:boolean;
 }
 const MAX_HOOK_INVOCATION_STEP=64;
+const pickupSteps=(unsettled:readonly MidturnBatch[])=>new Map(unsettled.flatMap(batch=>
+  batch.kind==='pickup'?[[batch.token.id,{step:batch.expectedStepIndex,messages:batch.messageIds,notices:batch.notices}] as const]:[]));
 interface Live {
+  counters:{listed:number;verified:number;rejected:number;acpUpdates:number};
+  pluginRevision?:string;
   opened:AgyOpenResult;
   token:string;
   hookToken?:string;
@@ -182,7 +192,6 @@ const codeOf=(error:unknown)=>error instanceof BridgeError?error.code:'agy_unava
 const permanentHold=new Set(['agy_previous_unresolved','agy_open_conflict','agy_session_unverified',
   'agy_protocol_version','agy_resume_unsupported']);
 const sameRoute=(a:AgyRoute,b:AgyRoute)=>scopeKey(a)===scopeKey(b)&&a.generation===b.generation&&a.sessionId===b.sessionId;
-const MAX_BATCH=16;
 
 export const agyExecutable=(config:BridgeConfig):string=>agyLaunch(config).executable;
 
@@ -194,6 +203,8 @@ export class AgyRoomRuntime {
   private readonly live=new Map<string,Live>();
   private readonly jobs=new Map<string,Promise<void>>();
   private readonly openings=new Map<string,AbortController>();
+  private readonly openingCounters=new Map<string,Live['counters']>();
+  private nextPluginCheck=0;
   private readonly closes=new Map<string,Promise<boolean>>();
   private readonly userRequests:AgyUserRequests;
   private stopping=false;
@@ -211,6 +222,10 @@ export class AgyRoomRuntime {
       route=>!!this.current(route),route=>!!this.current(route,true),(...args)=>this.answerNative(...args),
       (route,code)=>{const current=this.current(route);if(current)this.setStatus(current,'waiting_user',{code});});
     this.events={
+      toolActivity:route=>{
+        const entry=this.live.get(route.roomId);
+        if(entry&&sameRoute(route,entry.opened.route))entry.counters.acpUpdates++;
+      },
       stateChanged:(route,state)=>this.nativeState(route,state),
       profileObserved:(route,profile)=>{
         const current=this.current(route);
@@ -280,6 +295,23 @@ export class AgyRoomRuntime {
   }
 
 
+  pickup(peer:Peer,token:RoomReceiptToken,step:number,claims:readonly {id:string;claim:{attempts:number;epoch:string|null}}[],notices:readonly string[]=[]):void{
+    const prompt=this.submittedPrompt(peer.id);
+    if(this.draining||!prompt||prompt.route.sessionId!==peer.sessionId||claims.some(item=>item.claim.epoch!==prompt.route.generation))throw gate();
+    const {route,active}=prompt;
+    const copies=claims.map(({id,claim})=>{
+      const topicId=this.store.rooms.message(id)?.topicId;
+      return{messageId:id,attempts:claim.attempts,epoch:route.generation,...(topicId?{topicId}:{})};
+    });
+    this.store.afterCommit('agy_pickup',()=>{
+      const messageIds=copies.map(item=>item.messageId);
+      active.midturnBatches.set(token.id,{kind:'pickup',token,messageIds,notices,claims:copies,expectedStepIndex:step,settled:false,observed:false});
+      active.pendingMidturnMessageIds.push(...messageIds);
+      this.userRequests.sweep();
+    });
+  }
+
+
   activeDelivery(peerId:string):AgyActiveDelivery|undefined{
     const current=this.submittedPrompt(peerId,true);
     if(!current)return;
@@ -308,6 +340,14 @@ export class AgyRoomRuntime {
   }
   handoffReady():boolean{
     return !this.jobs.size&&!this.closes.size&&[...this.live.values()].every(entry=>entry.opened.state==='ready'||entry.opened.state==='offline');
+  }
+
+
+  routeUsage(route:AgyRoute):'pending'|'live'|undefined{
+    const entry=this.live.get(route.roomId);
+    if(entry&&!sameRoute(entry.opened.route,route))return;
+    if(this.jobs.has(route.roomId)||this.closes.has(route.roomId))return 'pending';
+    if(entry)return entry.active?'pending':'live';
   }
 
   drain(paused:boolean):void{this.draining=paused;if(!paused)this.ports.wake();}
@@ -393,9 +433,19 @@ export class AgyRoomRuntime {
     return{live,route,current,osStartMs};
   }
 
+  mcpListed(token:string):void{
+    const counters=this.openingCounters.get(token)??this.findLive('mcp',token)?.counters;
+    if(counters)counters.listed++;
+  }
+
 
   async mcpIdentity(token:string,bridgePid:number,bridgeProcStart:string){
-    const {live,route,current}=await this.verifyOwnedChild('mcp',token,bridgePid,bridgeProcStart,false);
+    const {live,route,current}=await this.verifyOwnedChild('mcp',token,bridgePid,bridgeProcStart,false).catch(error=>{
+      const counters=this.openingCounters.get(token)??this.findLive('mcp',token)?.counters;
+      if(counters)counters.rejected++;
+      throw error;
+    });
+    live.counters.verified++;
     return{peer:current.peer,actor:{host:'agy',memberId:current.peer.id,sessionId:route.sessionId,callId:randomUUID()} satisfies Actor,
       route,capabilities:live.opened.capabilities};
   }
@@ -468,18 +518,19 @@ export class AgyRoomRuntime {
     const unsettled=[...active.midturnBatches.values()].filter(batch=>!batch.settled);
     if(!unsettled.length)return;
 
+    live.transcriptCursor.pickupSteps=pickupSteps(unsettled);
     const scanned=scanAgyTranscriptBatches(candidate,route.sessionId,live.transcriptCursor,transcriptRoot);
-    const target=this.batchTarget(route,'midturn');
     const verified=unsettled.flatMap(batch=>{
       const hit=scanned.get(batch.token.id);
-      if(!hit||(hit.kind??'midturn')!=='midturn'||hit.stepIndex<batch.expectedStepIndex)return[];
+      const target=this.batchTarget(route,batch.kind??'midturn');
+      if(!hit||(hit.kind??'midturn')!==target.agyKind||hit.stepIndex<batch.expectedStepIndex)return[];
       if(!readVerifiedRoomBatch(this.store,target,batch.token,{orderedIds:hit.shortIds}))return[];
-      return[{batch,hit}];
+      return[{batch,hit,target}];
     });
     if(!verified.length)return;
     const committed:MidturnBatch[]=[];
     this.store.transaction(()=>{
-      for(const {batch,hit} of verified){
+      for(const {batch,hit,target} of verified){
         if(observeRoomBatch(this.store,target,batch.token,hit.shortIds,'AGY PreInvocation transcript step '+hit.stepIndex)){
           committed.push(batch);
         }
@@ -576,7 +627,7 @@ export class AgyRoomRuntime {
     if(!member)return{};
     const pending=this.pending(member);
     if(!this.ports.wakeWork(pending).length)return{};
-    let batch=this.selectPendingBatch(pending);
+    let batch=selectAgyBatch(this.store,pending);
     if(!batch.length)return{};
     const batchId=randomUUID();
     let rendered=this.ports.renderMidturn(live.opened,batch,batchId);
@@ -601,7 +652,7 @@ export class AgyRoomRuntime {
     let claimedCopies:AgyActiveDeliveryCopy[];
     try{
 
-      const claimed=claimRoomBatch(this.store,this.batchTarget(route,'midturn'),selected.map(original=>original.delivery),token);
+      const claimed=claimRoomBatch(this.store,{...this.batchTarget(route,'midturn'),agyStep:initialActive.minStepIndex},selected.map(original=>original.delivery),token);
       const topics=new Map(selected.map(original=>[original.message.id,original.message.topicId]));
       claimedCopies=claimed.map(item=>{
         const topicId=topics.get(item.id);
@@ -625,36 +676,24 @@ export class AgyRoomRuntime {
     return{inject_text:rendered.text};
   }
 
-  private selectPendingBatch(pending:readonly RoomPendingActivity[]):AgyRoomOriginal[]{
-
-    const ordered=pending.slice(MAX_BATCH).some(original=>original.message.intent==='operator')
-      ?pending.filter(original=>original.message.intent==='operator').slice(0,MAX_BATCH)
-      :pending.slice(0,MAX_BATCH);
-    const items:AgyRoomOriginal[]=[];
-    for(const original of ordered){
-      const message=this.store.rooms.message(original.message.id);
-      if(message)items.push({message,delivery:original.delivery});
-    }
-    return items;
-  }
-
   private async settleUnverifiedMidturn(live:Live,active:NonNullable<Live['active']>,route:AgyRoute):Promise<void>{
     const unsettled=[...active.midturnBatches.values()].filter(batch=>!batch.settled);
     if(!unsettled.length)return;
 
     const transcriptRoot=live.opened.transcriptRoot;
     const candidate=this.transcriptCandidate(active,route,transcriptRoot);
+    live.transcriptCursor.pickupSteps=pickupSteps(unsettled);
     const scanned=candidate
       ?await scanAgyTranscriptBatchesAsync(candidate,route.sessionId,live.transcriptCursor,transcriptRoot)
       :undefined;
-    const target=this.batchTarget(route,'midturn');
     const outcomes=unsettled.map(batch=>{
+      const target=this.batchTarget(route,batch.kind??'midturn');
       const hit=scanned?.get(batch.token.id);
-      const verified=!!hit&&(hit.kind??'midturn')==='midturn'&&hit.stepIndex>=batch.expectedStepIndex&&!!readVerifiedRoomBatch(this.store,target,batch.token,{orderedIds:hit.shortIds});
-      return{batch,hit,verified};
+      const verified=!!hit&&(hit.kind??'midturn')===target.agyKind&&hit.stepIndex>=batch.expectedStepIndex&&!!readVerifiedRoomBatch(this.store,target,batch.token,{orderedIds:hit.shortIds});
+      return{batch,hit,verified,target};
     });
     this.store.transaction(()=>{
-      for(const {batch,hit,verified} of outcomes){
+      for(const {batch,hit,verified,target} of outcomes){
         if(verified&&hit){
           if(observeRoomBatch(this.store,target,batch.token,hit.shortIds,'AGY PreInvocation transcript verified at turn end')){
             batch.observed=true;
@@ -690,16 +729,41 @@ export class AgyRoomRuntime {
     for(const {batch} of outcomes)batch.settled=true;
   }
 
+  private retryIncident(route:AgyRoute):string|undefined{
+    const entry=this.live.get(route.roomId),member=this.current(route);
+    if(!member||!entry||this.draining||entry.active||entry.compacting||entry.resetting||entry.pendingLaunchRecycle||
+      this.closes.has(route.roomId)||!this.adapter.canRetryHeld?.(route))return;
+    const status=this.store.setting<StoredAgyRoomStatus>(statusKey(member.peer.id));
+    if(status?.membershipId!==route.membershipId||status.code!=='agy_recovery_already_used'||status.rearmRequest||
+      this.pauses.member(route.memberId)||this.store.restartUnsettled(route.memberId)||
+      this.store.questions(true).some(q=>q.from===route.memberId||q.to===route.memberId))return;
+    return route.generation;
+  }
+
+  retryHeld(roomId:string,incidentId:string,callerId:string,reason:string):void{
+    const route=this.live.get(roomId)?.opened.route;
+    if(!route||this.jobs.has(roomId)||this.retryIncident(route)!==incidentId)throw new BridgeError('incident_changed','Gemini 的恢复条件已改变。');
+    this.store.event('agy.recovery.requested',{memberId:route.memberId,incidentId,callerId,reason});
+
+    const job=this.run({roomId,memberId:route.memberId,membershipId:route.membershipId},false,true,incidentId).catch(error=>{
+      const fresh=this.find(route);
+      if(fresh&&this.enabled(fresh))this.failed(fresh,codeOf(error),'offline',undefined,undefined,'open');
+    }).finally(()=>this.jobs.delete(roomId));
+    this.jobs.set(roomId,job);
+  }
+
   status(roomId:string,viewer?:Peer):AgyRoomStatus|undefined{
     const member=this.store.rooms.members(roomId).find(entry=>this.store.getPeer(entry.peerId)?.host==='agy');
-    if(!member)return;
+    if(!member||this.store.getPeer(member.peerId)?.owner!=='nxbridge'||this.store.setting('takeover:'+member.peerId))return;
     const scope={roomId,memberId:member.peerId,membershipId:member.id};
     const status=this.store.setting<StoredAgyRoomStatus>(statusKey(member.peerId));
     const pause=this.pauses.member(member.peerId);
     const matching=status?.membershipId===scope.membershipId?status:undefined;
     const current:AgyRoomStatus=matching?this.statusWithPause(matching,pause):
       {state:hostEnabled(this.config,'agy')?'offline':'disabled',memberId:scope.memberId,membershipId:scope.membershipId};
-    const route=this.live.get(roomId)?.opened.route;
+    const entry=this.live.get(roomId),route=entry?.opened.route;
+    if(entry&&route&&scopeKey(route)===scopeKey(scope))current.toolActivity={generation:route.generation,...entry.counters};
+    if(route&&current.code==='agy_recovery_already_used'&&!this.jobs.has(roomId))current.retryIncidentId=this.retryIncident(route);
     const progress=route&&scopeKey(route)===scopeKey(scope)&&this.current(route,true)
       ?this.adapter.turnProgress(route):undefined;
     const rearmPending=current.rearmRequest?.sessionId&&current.rearmRequest.sessionId===this.store.peer(member.peerId).sessionId?true:undefined;
@@ -845,22 +909,58 @@ export class AgyRoomRuntime {
 
   private requireWork(scope:AgyMemberScope):Member{
     const member=this.find(scope);
-    if(this.draining||!member||member.room.paused||!this.enabled(member))throw gate();
+    if(this.draining||!member||member.room.paused||!this.enabled(member)||this.store.setting('takeover:'+scope.memberId))throw gate();
     return member;
   }
 
   private current(route:AgyRoute,allowPaused=false):Member|undefined{
     const live=this.live.get(route.roomId),member=this.find(route);
-    if(live&&sameRoute(live.opened.route,route)&&member&&this.enabled(member)&&(allowPaused||!member.room.paused)&&member.peer.sessionId===route.sessionId)return member;
+    if(live&&sameRoute(live.opened.route,route)&&member&&this.enabled(member)&&(allowPaused||!member.room.paused)&&member.peer.sessionId===route.sessionId&&
+      !this.store.setting('takeover:'+route.memberId))return member;
+  }
+
+
+  async closeForTakeover(route:AgyRoute,interrupt:boolean,guard:()=>void):Promise<void>{
+    const {roomId}=route,entry=this.live.get(roomId),job=this.jobs.get(roomId);
+    if(this.draining||this.stopping||this.openings.has(roomId)||this.closes.has(roomId)||entry?.resetting||
+      entry&&!sameRoute(entry.opened.route,route)||!entry&&job)throw gate();
+    if(!entry)return;
+    const busy=job||entry.active||entry.compacting||entry.opened.state!=='ready'||!this.reconnectReady(entry);
+    if(busy&&!interrupt)throw new BridgeError('native_work_pending','Gemini 仍有任务在运行。要中断并切到前台，请使用 nxbridge open agy --interrupt。');
+    const close=async()=>{
+      guard();
+      if(interrupt&&this.adapter.promptInProgress?.(route)){
+        await this.adapter.cancelOwned(route);
+        guard();
+      }
+      await this.adapter.closeOwned(route,{handoff:true});
+      if(this.live.get(roomId)===entry){
+        this.live.delete(roomId);
+        this.cleanupHookBundle(entry);
+      }
+      await job;
+      return true;
+    };
+    const closing=Promise.resolve().then(close);
+    this.closes.set(roomId,closing);
+    try{await closing;}finally{this.closes.delete(roomId);}
   }
 
 
   poll():void{
     if(this.stopping)return;
     this.userRequests.sweep();
+    let revision:string|undefined;
+    if(this.live.size&&this.ports.pluginRevision&&performance.now()>=this.nextPluginCheck){
+      this.nextPluginCheck=performance.now()+5000;
+      revision=this.ports.pluginRevision();
+    }
     for(const [roomId,entry] of this.live){
       const member=this.find(entry.opened.route);
       if(!member||!this.enabled(member))this.close(roomId,entry);
+      else if(revision!==undefined&&entry.pluginRevision!==revision&&entry.opened.state==='ready'&&
+        !entry.active&&!entry.compacting&&!entry.resetting&&!this.jobs.has(roomId)&&this.reconnectReady(entry))
+        entry.pendingLaunchRecycle=true;
     }
     if(this.draining)return;
     for(const room of this.store.rooms.activeGroups()){
@@ -868,7 +968,7 @@ export class AgyRoomRuntime {
         const peer=this.store.getPeer(candidate.peerId);
         return peer?.host==='agy'&&peer.owner==='nxbridge';
       });
-      if(!member)continue;
+      if(!member||this.store.setting('takeover:'+member.peerId))continue;
       const scope={roomId:room.id,memberId:member.peerId,membershipId:member.id},current=this.find(scope)!;
       if(!this.enabled(current)){this.setStatus(current,'disabled',{code:hostEnabled(this.config,'agy')?'member_disabled':'host_disabled'});continue;}
       if(room.paused||this.jobs.has(room.id)||this.closes.has(room.id))continue;
@@ -1016,7 +1116,7 @@ export class AgyRoomRuntime {
     }catch{outcome('unknown');}
   }
 
-  private async run(scope:AgyMemberScope,configureOnly=false,reconnectOnly=false):Promise<void>{
+  private async run(scope:AgyMemberScope,configureOnly=false,reconnectOnly=false,extraIncident?:string):Promise<void>{
     let member=this.requireWork(scope),entry=this.live.get(scope.roomId);
     const expectedSession=reconnectOnly?member.peer.sessionId:undefined;
     const activation=formationActivation(this.store,scope.memberId),source=activation?.ownership;
@@ -1039,9 +1139,10 @@ export class AgyRoomRuntime {
       const held=entry,route=held.opened.route;
       const recovery=this.adapter.recoverHeld(route,()=>{
         const current=this.current(route);
+        if(extraIncident&&this.retryIncident(route)!==extraIncident)throw gate();
         if(!current||!reconnectOnly&&!this.ports.wakeWork(this.pending(current)).length)throw gate();
         this.setStatus(current,'held',{code:'agy_recovery_resetting',failures:this.status(scope.roomId)?.failures});
-      });
+      },!!extraIncident);
       held.resetting=recovery;
       try{
         if(!await recovery||this.closes.has(scope.roomId))return;
@@ -1072,6 +1173,8 @@ export class AgyRoomRuntime {
       if(!activation&&!configureOnly&&!reconnectOnly&&!this.ports.wakeWork(this.pending(member)).length)return;
       authorize();
       const token=randomUUID(),abort=new AbortController();
+      const counters={listed:0,verified:0,rejected:0,acpUpdates:0};
+      const pluginRevision=this.ports.pluginRevision?.();
       let hookToken:string|undefined;
       let hookBundle:AgyLaunchHookBundle|undefined;
       const sessionId=this.adapter.ownedSession(scope)??source?.sessionId;
@@ -1079,6 +1182,7 @@ export class AgyRoomRuntime {
         throw new BridgeError('agy_previous_unresolved','未能核实这个成员的原 Gemini 会话，请从组队入口核对原成员。');
       this.setStatus(member,'starting',{failures:this.status(member.room.id)?.failures});
       this.openings.set(scope.roomId,abort);
+      this.openingCounters.set(token,counters);
       let opened:AgyOpenResult;
       let launch:ReturnType<typeof agyLaunch>;
       try{
@@ -1108,8 +1212,8 @@ export class AgyRoomRuntime {
           }else this.failed(current,code,'offline',undefined,failure);
         }
         return;
-      }finally{this.openings.delete(scope.roomId);}
-      entry={opened,token,hookToken,hookBundle,transcriptCursor:createTranscriptCursor(),reportedHookFaults:new Set(),launchKey:launch.launchKey};
+      }finally{this.openings.delete(scope.roomId);this.openingCounters.delete(token);}
+      entry={opened,token,counters,pluginRevision,hookToken,hookBundle,transcriptCursor:createTranscriptCursor(),reportedHookFaults:new Set(),launchKey:launch.launchKey};
       this.live.set(scope.roomId,entry);
       try{
         this.store.transaction(()=>{
@@ -1140,7 +1244,7 @@ export class AgyRoomRuntime {
     if(!this.ports.wakeWork(pending).length)return;
 
     const preRenderOperatorIds=new Set(pending.filter(original=>original.message.intent==='operator').map(original=>original.message.id));
-    let batch=this.selectPendingBatch(pending);
+    let batch=selectAgyBatch(this.store,pending);
     if(!batch.length)return;
     const route=entry.opened.route;
     const promptBatchId=randomUUID();
@@ -1286,7 +1390,8 @@ export class AgyRoomRuntime {
         const {senderId,senderMembershipId}=original.message,sender=this.store.getPeer(senderId);
         return sender&&memberEnabled(this.store,sender)&&this.store.rooms.membership(route.roomId,senderId)?.id===senderMembershipId;
       });
-      if(pending)this.ports.recoveryBlocked?.(pending.message.senderId,route,code);
+      if(pending)this.ports.recoveryBlocked?.(pending.message.senderId,route,code,
+        code==='agy_recovery_already_used'?this.retryIncident(route):undefined);
       return{code,notified:notified||!!pending};
     });
     if(block)entry.recoveryBlock=block;

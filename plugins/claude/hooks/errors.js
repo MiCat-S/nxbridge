@@ -10,6 +10,18 @@ export function bindContextError(error,context){
 export function modelMessage(error){
   const context=refusalOrigins.get(error);
   if(context)modelRefusals.add(context);
+
+  if(error?.code==='stale_context'&&error.user_text&&error.model_message)return error.model_message;
+  if(error?.code==='stale_context'&&error.recoverable&&error.model_message)return error.model_message;
+  const changed=error?.code==='selection_expired'?'the choice form expired':error?.code==='topic_changed'?'the topic changed':
+    ['session_changed','context_changed','stale_context'].includes(error?.code)?'your session changed':
+    ['room_changed','room_route_changed','room_membership_changed','room_claim_changed'].includes(error?.code)?'the room members changed':undefined;
+  if(changed){
+    const safe=error.uncertain===false&&(error.operation==='registration_race'||error.operation==='room.pickup'&&error.phase==='enqueue'||error.operation==='send.preflight');
+    const check=error.code==='selection_expired'?'your draft':error.code==='topic_changed'?'the topic':error.code.startsWith('room_')?'the room members':'your session';
+    return 'context_changed: '+(safe?'nothing was done. '+changed+' meanwhile. Re-read it and redo the call if still needed.':
+      changed+' meanwhile. This call may have partly applied. Check '+check+' before redoing it.');
+  }
   if(error?.model_message)return error.model_message;
   const code=typeof error?.code==='string'&&/^[a-zA-Z0-9_.-]{1,64}$/.test(error.code)&&error.code!=='tool_error'?error.code:'';
 
@@ -30,6 +42,7 @@ export function processError(stderr, fallback) {
   const error=Object.assign(new Error(detail?.message || stderr || fallback), { code: detail?.code, model_message: detail?.model_message, uncertain: detail ? detail.uncertain === true : true, ...(typeof detail?.phase === 'string' ? { phase: detail.phase } : {}), ...(typeof detail?.user_text === 'string' ? { user_text: detail.user_text } : {}), ...(typeof detail?.host === 'string' ? { host: detail.host } : {}) });
 
   if(error.code==='stale_context')error.user_text=userMessage(error);
+  if(typeof detail?.operation==='string')error.operation=detail.operation;
   if(error.code==='stale_context'&&detail?.recoverable===true){
     error.recoverable=true;
 

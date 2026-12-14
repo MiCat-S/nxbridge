@@ -86,7 +86,7 @@ test('Codex 记录还没结束的后台终端任务挡住重启：只说记录�
   const now=Date.UTC(2026,11,4,2,30);
   const work={kind:'child_terminal',thread_id:'t1',child_peer:'c1',child_name:'实验子代理',process_id:'opaque-proc-1',command_name:'unshare',first_observed_at:now-6*3600_000-5*60_000,verdict:'unverified' as const};
   const human=hookRefreshMessage('blocked','',true,undefined,undefined,work,now);
-  assert.match(human,/要等子代理「实验子代理」的后台终端任务 unshare 结束才能自动重启：Codex 记录它还没结束（nxbridge 已经等了 6 小时）.*核实不了.*不会去结束它.*投递不受影响/);
+  assert.match(human,/要等子代理「实验子代理」的后台终端任务 unshare 结束才能自动重启：Codex 记录它还没结束（nxbridge 已经等了 6 小时）.*核实不了.*不会去结束它.*新消息仍会送达，可能稍晚/);
   assert.doesNotMatch(human,/opaque-proc-1|运行 |进程/);
   const ai=hookRefreshMessage('blocked','',false,undefined,undefined,work,now);
   assert.match(ai,/waits for child 实验子代理 bg terminal unshare to end: codex says not exited, OS liveness unverified, blocking 6h; nxbridge never ends it/);
@@ -101,14 +101,14 @@ test('Codex 记录还没结束的后台终端任务挡住重启：只说记录�
   assert.match(formatStatus({paired:true,self:{id:'me',name:'Claude',host:'claude',state:'ready'},partner:{id:'bg',name:'后台搭档',host:'codex',state:'ready'},pending:0,questions:[],integrationIssues:[{...refresh('blocked'),work_blocker:{thread_id:'t1'}}]}),/没法确认这个后台 Codex 能安全重启/);
 });
 
-test('被进程挡住时写出进程号和程序名，一直不退出才需要手动命令；独立后台没启动时先 bootstrap',()=>{
+test('被进程挡住时只写进程号，一直不退出才需要手动命令；独立后台没启动时先 bootstrap',()=>{
   const base={paired:true,self:{id:'me',name:'Claude',host:'claude',state:'ready'},partner:{id:'bg',name:'后台搭档',host:'codex',state:'ready'},pending:0,questions:[]};
   const blocked=formatStatus({...base,integrationIssues:[{...refresh('blocked'),blocker:{pid:4242,image:'C:\\Program Files\\nodejs\\node.exe'}}]});
-  assert.match(blocked,/要等进程 4242（node\.exe）退出才能自动重启，退出后 nxbridge 会自己重试.*nxbridge restart codex --member bg/);
-  assert.match(hookRefreshMessage('blocked','cmd',false,{pid:9,image:'/usr/bin/git'}),/waits for PID 9 \(git\) to exit.*run cmd outside codex when idle \(that process may be stopped too\)/);
+  assert.match(blocked,/要等进程 4242 退出才能自动重启，退出后 nxbridge 会自己重试.*nxbridge restart codex --member bg/);
+  assert.match(hookRefreshMessage('blocked','cmd',false,{pid:9,image:'codex-code-mode-host (deleted)'}),/waits for PID 9 to exit.*run cmd outside codex when idle \(that process may be stopped too\)/);
   assert.match(blocked,/可以停掉的进程.*（这个进程可能会被一并结束）/);
 
-  assert.match(hookRefreshMessage('blocked','cmd',true),/没法确认这个后台 Codex 能安全重启.*投递不受影响.*运行 cmd/);assert.doesNotMatch(hookRefreshMessage('blocked','cmd',true),/等.*进程.*退出/);
+  assert.match(hookRefreshMessage('blocked','cmd',true),/没法确认这个后台 Codex 能安全重启.*新消息仍会送达，可能稍晚.*运行 cmd/);assert.doesNotMatch(hookRefreshMessage('blocked','cmd',true),/等.*进程.*退出/);
   assert.match(hookRefreshMessage('blocked','cmd'),/not attempted: could not verify it is idle\/safe/);
 
   const reasoned=hookRefreshMessage('blocked','',true,undefined,'消息 m1 仍为 unknown');
@@ -220,4 +220,10 @@ test('用户旧窗口记录读不了：只说列不出窗口，不说后台自�
   assert.match(busy,/被占用了较长时间.*占用解除后会自动恢复/);assert.doesNotMatch(busy,/读不了|损坏/);
   for(const reason of ['user_records_quarantined','user_records_busy'] as const){assert.equal(hookRefreshUnavailableReason(reason),reason);assert.doesNotMatch(hookRefreshUnavailableMessage(reason,'/f'),/\p{Script=Han}/u);}
   assert.equal(hookRefreshUnavailableReason('other'),'records_invalid');
+});
+test('等待旧投递确认时说明自动切换与延迟，不透传嵌套错误',()=>{
+  const issue={state:'blocked' as const,error_code:'delivery_unsettled',error:'底层诊断（更多信息）'};
+  assert.match(hookRefreshIssueMessage(issue,true),/确认后会自动切换，新消息仍会送达，可能稍晚/);
+  assert.doesNotMatch(hookRefreshIssueMessage(issue,true),/底层诊断/);
+  assert.match(hookRefreshIssueMessage(issue),/New messages are still delivered, possibly later/);
 });

@@ -2,18 +2,22 @@ import {CUSTODY_LIMIT_MS} from '../../broker/custody-protocol.js';
 import {delay} from '../../shared/time.js';
 import {brokerCall} from '../../ipc/ipc.js';
 
-type Result={status:string;expires_at?:string;user_routed?:boolean};
+type Result={status:string;expires_at?:string;user_routed?:boolean;wait_suspended?:string;request_id?:string};
 const transient=new Set(['handoff_retry','starting','stopping','ENOENT','ECONNREFUSED','ECONNRESET','EPIPE','disconnected','broker_timeout','timeout']);
 
 
 export async function waitForQuestion<T extends Result>(poll:(connectionDeadline?:number)=>Promise<T>,stopOnUserRouting=false):Promise<T>{
-  let expiresAt=Infinity,retryUntil:number|undefined,retryLimit:number|undefined;
+  let expiresAt=Infinity,confirmExpiry=false,retryUntil:number|undefined,retryLimit:number|undefined;
   for(;;){
     try{
 
       const started=performance.now();
       const value=await poll(retryUntil);
-      if(value.status!=='pending'&&value.status!=='awaiting_user'||stopOnUserRouting&&value.user_routed===true)return value;
+      if(value.wait_suspended||value.status!=='pending'&&value.status!=='awaiting_user'||stopOnUserRouting&&value.user_routed===true)return value;
+
+      if(confirmExpiry)return{...value,wait_suspended:'deadline',
+        next_step:`The wait ended for request ${value.request_id??''}. Continue independent work. Don't repeat the question.`};
+      confirmExpiry=started>=expiresAt;
       if(value.expires_at){
         const expiry=Date.parse(value.expires_at);
         if(Number.isFinite(expiry))expiresAt=Math.min(expiresAt,performance.now()+expiry-Date.now());
@@ -34,5 +38,5 @@ export async function waitForQuestion<T extends Result>(poll:(connectionDeadline
 }
 
 export function waitForPartnerQuestion<T extends Result>(params:object,home?:string,stopOnUserRouting=false):Promise<T>{
-  return waitForQuestion(connectionDeadline=>brokerCall<T>('question.wait',{...params,handoff:1},{home,start:false,connectionDeadline}),stopOnUserRouting);
+  return waitForQuestion(connectionDeadline=>brokerCall<T>('question.wait',{...params,handoff:1,suspend_on_disable:true},{home,start:false,connectionDeadline}),stopOnUserRouting);
 }

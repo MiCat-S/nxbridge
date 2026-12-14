@@ -94,7 +94,7 @@ export async function inspectAgyHost(config:BridgeConfig,home:string,cwd:string,
     if(!executable||launch.prefix.length||launch.customLaunch&&realpathSync(launch.executable)!==executable)
       return {state:'unverified',reason:'custom_command',executable:launch.executable};
     const {stdout,stderr}=await execute(executable,['--version'],{
-      cwd,home,env:prependWindowsSystem32(process.env),timeout:5000,maxBuffer:16*1024,
+      role:'version',cwd,home,env:prependWindowsSystem32(process.env),timeout:5000,maxBuffer:16*1024,
     });
     const version=redactDiagnosticText((stdout.trim()||stderr.trim()).split(/\r?\n/,1)[0]??'').slice(0,160);
     if(version)return {state:'available',version,executable};
@@ -109,6 +109,7 @@ export async function readAgyUsage(config:BridgeConfig,home:string,cwd:string):P
   if(Object.entries(env).some(([key,value])=>value&&
     /^(?:GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_VERTEXAI|GOOGLE_CLOUD_PROJECT|GOOGLE_CLOUD_LOCATION|GOOGLE_APPLICATION_CREDENTIALS|(?:GEMINI|GOOGLE|AGY).*BASE_URL)$/i.test(key)))return;
   const {stdout}=await executeContainedCommand(launch.executable,['usage','--json'],{
+    role:'agy-usage',
     cwd,home,env:prependWindowsSystem32(env),timeout:15000,maxBuffer:256*1024});
   return JSON.parse(stdout);
 }

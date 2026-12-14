@@ -33,6 +33,8 @@ import {processIdentity} from '../process/process.js';
 import {codexRuntimeRoute} from '../hosts/codex/codex-lineage.js';
 import type {CodexHooks} from '../broker/lifecycle/codex-hooks.js';
 import {randomUUID} from 'node:crypto';
+import {acquireHostControl} from '../hosts/host-control.js';
+import type {CodexHookTrust} from '../hosts/codex/codex-hook-trust.js';
 
 class HandoffAdapter extends FakeAdapter{
   pending=false;
@@ -129,6 +131,21 @@ function holdNativeProbe(f:ReturnType<typeof fixture>,entered:ReturnType<typeof 
     return value;
   };
 }
+
+test('交接取消正在控制队列等待的只读信任检查，不需要原租约先释放',async t=>{
+  const f=fixture(t),unlock=await acquireHostControl(process.execPath);
+  const broker=f.broker as unknown as {hookTrust:CodexHookTrust;hookChecks:Map<string,Promise<void>>};
+  f.broker.config.codexBinary=process.execPath;
+  const check=broker.hookTrust.check(f.home,f.home).then(value=>{assert.equal(value,'unknown');});
+  broker.hookChecks.set(f.x.id,check);
+  void check.finally(()=>broker.hookChecks.delete(f.x.id));
+  try{
+    await delay(20);
+    assert.equal(broker.hookChecks.size,1);
+    const parked=await f.broker.sealForHandoff({updateId:'cancel-probe',signal:AbortSignal.timeout(3000),commit:()=>{}});
+    parked.close();await check;assert.equal(broker.hookChecks.size,0);
+  }finally{unlock();}
+});
 
 test('房间先排空时工具仍可结算；取消交接恢复派工，再次交接才封存',async t=>{
   const f=fixture(t),abort=new AbortController();
@@ -368,7 +385,19 @@ test('旧等待中的问题延后交接，已签发的本地回执仍可完成�
   const handoff=f.broker.sealForHandoff(options).then(value=>{finished=true;return value;});
   const ack=f.broker.dispatch('hook.client.ack',{receipt:id});await entered.wait;
   await delay(30);assert.equal(finished,false);
+  const now=performance.now.bind(performance),lines:string[]=[];
+  t.mock.method(performance,'now',()=>now()+3100);
+  const output=process.stderr.write.bind(process.stderr);
+  t.mock.method(process.stderr,'write',(chunk:string|Uint8Array)=>{
+    if(String(chunk).includes('"broker.seal"')){lines.push(String(chunk));return true;}
+    return output(chunk);
+  });
   callback.open();await ack;(await handoff).close();
+  const trace=JSON.parse(lines[0]!);
+  assert.ok(trace.phases.drain>=3000);assert.ok(trace.waiting.includes('receipts'));assert.equal(trace.rolledBack,false);
+  assert.equal(trace.counts.peakReceipts,1);assert.ok(trace.counts.workChecks>1);
+  for(const phase of ['prepare_routes','park','close_rooms','seal_store','close_hosts'])assert.ok(trace.phases[phase]>=0);
+  assert.ok(!lines[0]!.includes(id));
   const read=new Store(f.file);try{assert.equal(read.setting('receipt'),'settled');}finally{read.close();}
 });
 

@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { Store } from '../../storage/store.js';
 import {BridgeError,DeliveryError,describeError} from '../../shared/errors.js';
-import {type BridgeConfig,type ModelProfile,type Peer} from '../../types.js';
+import {hostLabel,type BridgeConfig,type ModelProfile,type Peer} from '../../types.js';
+import type {AgyAdapter} from '../../hosts/agy/adapter.js';
 import { captureFrozenProfile, freezesProfile, profileFields, resolveProfileDefaults, type ProfileField, type ProfileSources } from './frozen-profile.js';
 import { TAKEOVER_PERMISSION_TOOL_TEXT } from '../recovery/takeover-permission-copy.js';
 import { effectiveServiceTier, sameServiceTier, serviceTierNotice } from '../../hosts/codex/codex-service-tier.js';
@@ -9,20 +10,24 @@ import { hostControlResult } from '../../shared/host-control-error.js';
 import type { EffectiveModelProfile,RecommendedProfileField } from '../../hosts/host-contract.js';
 import {takeoverMembershipMatches,type Takeover} from '../recovery/takeover.js';
 import {runtimeProfile} from './runtime-profile.js';
+import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 
 export const modelProfileSchema=z.object({model:z.string().trim().min(1).optional(),effort:z.union([z.string().trim().min(1),z.number().finite().nonnegative()]).optional()});
 export const modelProfileEffortJson={type:['string','number'],minimum:0};
 export const codexProfileSchema=modelProfileSchema.extend({serviceTier:z.string().min(1).optional()});
-export const partnerProfileAction=z.enum(['get','set','reset','keep','restore']).default('get');
-export const PARTNER_PROFILE_TOOL={name:'partner_profile',description:'view/change model + effort of a background member (target_member_id when several; nxbridge-owned bg only; user windows refused). set: model and/or effort, any value host accepts (no list; strengths/cost: partner skill). never interrupts: busy -> pending, applied at idle. result = effective (host-reported) + requested + status + delivery_held. host rejects -> member keeps current profile; pending or mismatched settings never block delivery. model switch resets its prompt cache -> switch only for real reason. claude native bg: live change unsupported -> set profile when creating a new bg member (Claude child effort is passed to its native host). reset: drop member choice, live profile kept. global defaults: config propose (user confirms). '+TAKEOVER_PERMISSION_TOOL_TEXT,inputSchema:{type:'object' as const,properties:{target_member_id:{type:'string'},action:{type:'string',enum:partnerProfileAction.unwrap().options},change_id:{type:'string'},model:{type:'string'},effort:modelProfileEffortJson},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}};
+export const partnerProfileAction=z.enum(['get','set','reset','keep','restore','replace']).default('get');
+export const PARTNER_PROFILE_TOOL={name:'partner_profile',description:'view/change model + effort of a background member (target_member_id when several; nxbridge-owned bg only; user windows refused). set: model and/or effort, any value host accepts (no list; strengths/cost: partner skill). never interrupts: busy -> pending, applied at idle. result = effective (host-reported) + requested + status + delivery_held. host rejects -> member keeps current profile; pending or mismatched settings never block delivery. model switch resets its prompt cache -> switch only for real reason. claude native bg: live change unsupported -> set profile when creating a new bg member (Claude child effort is passed to its native host). replace: only when the user explicitly asks to change a default background Claude\'s model and/or effort. Starts a NEW session with no prior context; the old one retires once the new is ready. User confirms in a native form. reset: drop member choice, live profile kept. global defaults: config propose (user confirms). '+TAKEOVER_PERMISSION_TOOL_TEXT,inputSchema:{type:'object' as const,properties:{target_member_id:{type:'string'},action:{type:'string',enum:partnerProfileAction.unwrap().options},change_id:{type:'string'},model:{type:'string'},effort:modelProfileEffortJson},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}};
 export interface PartnerProfileIntent {
   requested:ModelProfile;source:'defaults'|'explicit';status:'pending'|'applied'|'failed'|'unknown';
   at:number;sessionId?:string;capture?:boolean;captureEffort?:false;explicitFields?:ProfileField[];sources?:ProfileSources;context?:string;failedAt?:number;blocked?:boolean;resolved?:ModelProfile;error?:{code:string;message:string};warnings?:string[];
   unavailableRecommendations?:RecommendedProfileField[];
+  inheritedEffort?:boolean;
+  catalogMiss?:boolean;
   observedModel?:{model:string;sessionId:string;source?:ProfileSources['model']};
   effectiveAtRequest?:ProfileObservation;
 }
-const key=(peer:Peer)=>'partnerProfile:'+peer.id;
+const family='partnerProfile';
+const key=(peer:Peer)=>family+':'+peer.id;
 type ProfileObservation={model?:string|null;effort?:string|number|null;serviceTier?:string|null};
 export const profileMatches=(wanted:ModelProfile,actual:ProfileObservation)=>profileFields.every(field=>wanted[field]===undefined||(field==='serviceTier'?sameServiceTier(wanted.serviceTier,actual.serviceTier):wanted[field]===actual[field]));
 
@@ -31,6 +36,34 @@ const verificationProfile=(peer:Peer,wanted:ModelProfile)=>peer.host==='codex'?{
 const retainsVerification=(peer:Peer,intent:PartnerProfileIntent)=>peer.host==='codex'&&intent.requested.serviceTier!==undefined&&intent.context!==undefined;
 export const hasProfile=(profile:ModelProfile)=>profileFields.some(field=>profile[field]!==undefined);
 const rejected=(code:string)=>['-32600','-32601','-32602','profile_change_unsupported','claude_control_rejected'].includes(code);
+type ProfileChoices=ReturnType<AgyAdapter['profileChoices']>;
+const missingOption=(intent:PartnerProfileIntent)=>intent.error?.code==='agy_profile_unsupported'&&
+  (intent.catalogMiss||intent.error.message==='AGY 当前会话未提供所请求的模型设置。');
+function failureText(peer:Peer,intent:PartnerProfileIntent,effective:ProfileObservation,choices:ProfileChoices){
+  const describe=(value:ProfileObservation,labels:string[])=>profileFields.flatMap((field,index)=>{
+    if(value[field]==null)return [];
+    const text=redactDiagnosticText(String(value[field])).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,' ').slice(0,120);
+    return [labels[index]?labels[index]+' '+text:text];
+  });
+  const zh=['','推理强度','服务档位'],en=['model','effort','tier'];
+  const code=intent.error?.code??'',host=hostLabel(peer.host);
+  const [why,reason]=missingOption(intent)?
+    choices?.issue==='ambiguous'?['有几个选项都对得上','Multiple options match']:
+    choices?.issue==='conflict'?['模型名称里的推理强度与单独指定的强度不一致','Conflicting effort settings']:
+    ['这个会话里没有对应的选项','No matching option in this session']:
+    code==='agy_profile_unapplied'?['实际设置与请求不符','The host reported a different setting']:
+    code==='agy_profile_unsupported'||rejected(code)?[host+' 拒绝了这个设置','The host rejected these settings']:[];
+  const wanted=describe(intent.requested,zh).join('，'),current=describe(effective,zh).join('，');
+  const options=choices?[choices.model.length?choices.model.join(' / '):'',choices.effort.length?choices.effort.join(' / '):'']:[];
+  const available=(labels:string[])=>options.flatMap((list,i)=>list?[labels[i]+' '+list]:[]);
+  return {
+    zh:(why?`没能换成 ${wanted}，${why}。`:`没能确认是否已换成 ${wanted}。`)+
+      (current?`现在显示的是 ${current}`:'当前设置还不清楚')+'，消息照常收发。'+
+      (options.some(Boolean)?'可选'+available(['模型','推理强度']).join('，')+'。':''),
+    en:`Requested ${describe(intent.requested,en).join(', ')}. Host reports ${describe(effective,en).join(', ')||'unknown'}. ${reason??'The host did not confirm the change'}. Delivery continues. `+
+      (options.some(Boolean)?'Available options include '+available(en).join(', ')+'.':'Check available settings before changing.'),
+  };
+}
 const verificationMessage=(peer:Peer)=>`后台成员实际用的模型或推理强度和所选的不一致，消息继续投递。运行 nxbridge status 核对，或用 nxbridge partner-profile ${peer.host} --reset 清除这个成员的单独选择。`;
 export function profileChangeFailure(error:unknown,submitted:boolean,accepted=false):DeliveryError{
   const failure=error as {code?:unknown;phase?:string;uncertain?:boolean},code=String(failure.code??'profile_change_failed');
@@ -41,7 +74,8 @@ export function profileChangeFailure(error:unknown,submitted:boolean,accepted=fa
 
 
 export class PartnerProfiles {
-  constructor(private store:Store,private home:string,private config:BridgeConfig){}
+  constructor(private store:Store,private home:string,private config:BridgeConfig,
+    private choices?:(peer:Peer,intent:PartnerProfileIntent)=>ProfileChoices){}
   intent(peer:Peer):PartnerProfileIntent|undefined{
     const saved=this.store.setting<PartnerProfileIntent>(key(peer))??undefined;
     if(saved?.status==='failed'&&peer.host==='agy'&&saved.error?.code==='agy_profile_unverified'){
@@ -50,7 +84,13 @@ export class PartnerProfiles {
     }
     return saved;
   }
-  warnings():string[]{return this.store.peers().flatMap(peer=>(this.intent(peer)?.warnings??[]).map(warning=>`${peer.id}：${warning}`));}
+  warnings():string[]{
+    return this.store.settingKeys(family).flatMap(name=>{
+      const peer=this.store.getPeer(name.slice(family.length+1));
+      const warnings=peer&&this.intent(peer)?.warnings;
+      return peer&&warnings?.length&&!this.store.departedBackground(peer)?warnings.map(warning=>`${peer.id}：${warning}`):[];
+    });
+  }
   requested(peer:Peer):ModelProfile{return this.intent(peer)?.requested??{};}
 
   effectiveModelSource(peer:Peer):ProfileSources['model']{
@@ -110,7 +150,33 @@ export class PartnerProfiles {
     const observedModel=peer.model&&peer.sessionId?{model:peer.model,sessionId:peer.sessionId,source:this.effectiveModelSource(peer)}:old?.observedModel;
     const retained=peer.sessionId&&peer.host==='codex'&&!reset&&changed.length===1&&changed[0]==='serviceTier'&&old?.context!==undefined&&!this.needsVerification(peer,old)
       ? {context:old.context,...(old.resolved?{resolved:{...old.resolved,...profile}}:{})}:{};
-    this.store.setSetting(key(peer),{requested,sources,explicitFields,source:reset?'defaults':'explicit',status:hasProfile(requested)?'pending':'applied',at:Math.max(Date.now(),(old?.at??0)+1),effectiveAtRequest:Object.fromEntries(profileFields.filter(field=>peer[field]!==undefined).map(field=>[field,peer[field]])),...(observedModel?{observedModel}:{}),...(peer.sessionId?{sessionId:peer.sessionId}:{}),...(!peer.sessionId&&freezesProfile(this.config,peer.host)&&!explicitFields.includes('model')?{capture:true,...(explicitFields.includes('effort')?{captureEffort:false as const}:{})}:{}),...retained} satisfies PartnerProfileIntent);
+    const inheritedEffort=peer.host==='agy'&&profile.model!==undefined&&profile.effort===undefined&&requested.effort!==undefined;
+    this.store.setSetting(key(peer),{requested,sources,explicitFields,...(inheritedEffort?{inheritedEffort:true}:{}),source:reset?'defaults':'explicit',status:hasProfile(requested)?'pending':'applied',at:Math.max(Date.now(),(old?.at??0)+1),effectiveAtRequest:Object.fromEntries(profileFields.filter(field=>peer[field]!==undefined).map(field=>[field,peer[field]])),...(observedModel?{observedModel}:{}),...(peer.sessionId?{sessionId:peer.sessionId}:{}),...(!peer.sessionId&&freezesProfile(this.config,peer.host)&&!explicitFields.includes('model')?{capture:true,...(explicitFields.includes('effort')?{captureEffort:false as const}:{})}:{}),...retained} satisfies PartnerProfileIntent);
+  }
+
+  awaitingCatalog(intent:PartnerProfileIntent):boolean{
+    if(intent.status!=='failed'&&intent.status!=='unknown')return false;
+    return intent.catalogMiss??(intent.status==='failed'&&intent.blocked===false&&missingOption(intent));
+  }
+  prepareAgy(peer:Peer,intent:PartnerProfileIntent,plan:{combined?:ModelProfile;available:boolean}|undefined):boolean{
+    if(intent.status!=='pending'){
+      if(!plan)return false;
+      if(!plan.available){
+        if(!intent.catalogMiss||intent.status==='unknown')this.failed(peer,Object.assign(
+          new DeliveryError('agy_profile_unsupported','AGY 当前会话未提供所请求的模型设置。'),{catalogMiss:true}));
+        return false;
+      }
+
+      intent.status='unknown';intent.catalogMiss=false;intent.error=undefined;intent.failedAt=undefined;
+    }else if(!plan?.combined)return true;
+    if(plan?.combined){
+      intent.requested=plan.combined;
+      const source=intent.sources?.model??(intent.source==='explicit'?'explicit':'config');
+      intent.sources={model:source,effort:source};
+      if(source==='explicit')intent.explicitFields=['model','effort'];
+      delete intent.inheritedEffort;
+    }
+    this.store.setSetting(key(peer),intent);return true;
   }
   syncConfiguration():void{
     for(const peer of this.store.peers()){const intent=this.intent(peer);if(intent?.capture&&!freezesProfile(this.config,peer.host))this.store.setSetting(key(peer),{...intent,capture:false});}
@@ -202,7 +268,8 @@ export class PartnerProfiles {
       this.store.setSetting(key(peer),{...intent,status:'applied',context:this.context(peer),blocked:false,error:undefined,failedAt:undefined,
         warnings:[...new Set([...(intent.warnings??[]),verificationMessage(peer)])]});return;
     }
-    const failure=error as {uncertain?:boolean;phase?:string};
+    const failure=error as {uncertain?:boolean;phase?:string;catalogMiss?:boolean};
+    if(intent&&peer.host==='agy')intent.catalogMiss=failure.catalogMiss===true;
     if(intent?.requested.model&&failure.uncertain===true&&failure.phase!=='prepare')this.store.observeRuntimeModel(peer,null);
 
     if(intent&&peer.host==='agy'&&(code==='agy_profile_unverified'||failure.uncertain===true)){
@@ -240,7 +307,10 @@ export class PartnerProfiles {
     const unavailable=intent?.unavailableRecommendations;
     const effective=Object.fromEntries(fields.map(field=>[field,peer[field]]));
     if(peer.host==='codex'&&peer.serviceTier!==undefined)effective.serviceTier=effectiveServiceTier(peer.serviceTier);
+    const failure=intent?.status==='failed'&&!legacyMismatch?
+      failureText(peer,intent,effective,peer.host==='agy'?this.choices?.(peer,intent):undefined):undefined;
     return{effective,sources:{...sources,...intent?.sources,...Object.fromEntries(unavailable?.map(field=>[field,'host'])??[])},
+      ...(failure?{failure_text:failure,failed_at:intent!.failedAt??intent!.at}:{}),
       ...(unavailable?.length?{unavailable_recommendations:unavailable}:{}),delivery_held:false,verification_pending:this.verificationPending(peer),...(notice?{tier_notice:notice}:{}),...(intent?{requested:intent.requested,status:legacyMismatch?'applied' as const:intent.status,source:intent.source,at:intent.at,...(intent.error&&!legacyMismatch?{error:intent.error}:{}),...(legacyMismatch?{warnings:[...new Set([...(intent.warnings??[]),verificationMessage(peer)])]}:intent.warnings?.length?{warnings:intent.warnings}:{})}:{status:'host' as const})};
   }
 }

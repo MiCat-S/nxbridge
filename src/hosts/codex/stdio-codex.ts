@@ -34,19 +34,20 @@ class ControlRpcClient extends RpcClient {
 }
 
 
-export async function configClient(config:BridgeConfig,home?:string,launch?:HostLaunch):Promise<RpcClient>{
+export async function configClient(config:BridgeConfig,home?:string,launch?:HostLaunch,signal?:AbortSignal,role:'hook-trust'|'codex-config'='codex-config'):Promise<RpcClient>{
   const selectedHome=home??bridgeHome();
-  return backendCodexClient(()=>openConfigTransport(config,selectedHome,launch));
+  return backendCodexClient(()=>openConfigTransport(config,selectedHome,role,launch,signal));
 }
 
-async function openConfigTransport(config:BridgeConfig,home:string,selectedLaunch?:HostLaunch):Promise<RpcClient>{
+async function openConfigTransport(config:BridgeConfig,home:string,role:'hook-trust'|'codex-config',selectedLaunch?:HostLaunch,signal?:AbortSignal):Promise<RpcClient>{
   const launch=selectedLaunch??selectHostLaunch('codex',config,{home});
-  const args=[...launch.executable.prefix,'--no-daemon','app-server','--listen','stdio://'],release=await acquireHostControl(launch.executable.command);
+  const args=[...launch.executable.prefix,'--no-daemon','app-server','--listen','stdio://'];
+  const release=await acquireHostControl(launch.executable.command,signal?performance.now()+15000:undefined,signal);
   let diagnostic:ReturnType<typeof commandDiagnostics>|undefined;
   const diagnosticText=(text:string)=>(diagnostic??=commandDiagnostics(args,launch.env)).text(text);
   const failure=(error:unknown)=>hostControlFailure('codex',args,error,launch.env);
   let child:ChildProcess;
-  try{child=await spawnContainedCommand(launch.executable.command,args,{home,cwd:launch.cwd,env:launch.env,stdio:['pipe','pipe','pipe']});}catch(error){release();throw failure({code:'host_ownership_unknown',detail:String(error)});}
+  try{child=await spawnContainedCommand(launch.executable.command,args,{role,home,cwd:launch.cwd,env:launch.env,stdio:['pipe','pipe','pipe']});}catch(error){release();throw failure({code:'host_ownership_unknown',detail:String(error)});}
   const stderr=diagnosticTail(),stdout=diagnosticTail(),output=()=>({stderr:stderr.value(),stdout:stdout.value()});
   let closing:Promise<void>|undefined;
   const finish=():Promise<void>=>{
@@ -62,11 +63,16 @@ async function openConfigTransport(config:BridgeConfig,home:string,selectedLaunc
 
   child.stdin!.on('error',()=>{});
   const rpc=new ControlRpcClient(message=>child.stdin!.write(JSON.stringify(message)+'\n'),finish,diagnosticText);
+
+  const cancel=()=>{void rpc.close();};
+  signal?.addEventListener('abort',cancel,{once:true});
+  child.once('close',()=>signal?.removeEventListener('abort',cancel));
   const lines=createInterface({input:child.stdout!});
   rpc.on('diagnostic',message=>process.stderr.write(diagnosticText(message)+'\n'));
   lines.on('line',line=>{stdout.append(line+'\n');rpc.receiveText(line);});
   child.stderr?.setEncoding('utf8').on('data',chunk=>stderr.append(chunk));
   child.on('error',error=>rpc.disconnected(failure({...error,...output()}).message));
   child.on('close',(code,signal)=>{release();({code,signal}=containedCommandExit(child,code,signal));const cause=containedCommandFailure(child);rpc.disconnected(failure({code:(cause as NodeJS.ErrnoException|undefined)?.code??code,signal,...output(),detail:cause?.message}).message);lines.close();});
+  if(signal?.aborted){await rpc.close();signal.throwIfAborted();}
   if(rpc.closed)throw failure({code:child.exitCode,signal:child.signalCode,...output()});return rpc;
 }

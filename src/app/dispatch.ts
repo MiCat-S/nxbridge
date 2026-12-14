@@ -1,5 +1,4 @@
 import {BridgeError} from '../shared/errors.js';
-import {HOST_METADATA} from '../shared/host-metadata.js';
 import {VERSION} from '../version.js';
 import type {Host} from '../types.js';
 import type {WrapperShell} from '../hosts/shell.js';
@@ -18,10 +17,9 @@ function parseCliHost(value:unknown,options:{allowAgy?:boolean;usage:string}):Ho
   if(options.allowAgy&&(raw==='agy'||raw==='gemini'))return 'agy';
   throw new BridgeError('invalid_arguments',options.usage);
 }
-function parseOpenHost(value:unknown):Host{
-  const host=parseCliHost(value,{allowAgy:true,usage:'用法：nxbridge open claude|codex [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID>] [--interrupt（仅 claude）]'});
-  if(HOST_METADATA[host].backgroundOnly)
-    throw new BridgeError('open_unsupported',`${HOST_METADATA[host].label} 只在后台运行，没有可切到前台的窗口。查看它的状态和进度：nxbridge status`);
+export function parseOpenHost(value:unknown,interrupt=false):Host{
+  const host=parseCliHost(value,{allowAgy:true,usage:'用法：nxbridge open claude|codex|agy [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID>] [--interrupt（仅 claude 和 agy）]'});
+  if(interrupt&&host==='codex')throw new BridgeError('invalid_arguments','只有 open claude 和 open agy 支持 --interrupt。');
   return host;
 }
 
@@ -147,8 +145,7 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       const {openPartner}=await import('../hosts/launch.js');
       const {openTarget}=await import('./commands/open-command.js');
       const interrupt=args.includes('--interrupt');
-      if(interrupt&&args[0]!=='claude')throw new BridgeError('invalid_arguments','只有 open claude 支持 --interrupt。');
-      const openHost=parseOpenHost(args[0]);
+      const openHost=parseOpenHost(args[0],interrupt);
       const target=await openTarget(openHost,args.slice(1).filter(arg=>arg!=='--interrupt'),interrupt);
       if(target)process.exitCode=await openPartner(openHost,{...target,interrupt});
       break;

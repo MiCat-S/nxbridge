@@ -17,7 +17,7 @@ import type { CodexRecycle, CodexRecycleWork } from '../broker/recovery/codex-re
 import { registration } from './support/registration.js';
 import { temporary } from './support/temporary.js';
 
-function recycleFixture(t:TestContext,initialWork:CodexRecycleWork,loadedUnleased=false,roomMode=false){
+function recycleFixture(t:TestContext,initialWork:CodexRecycleWork,loadedUnleased:boolean|'busy_unleased'=false,roomMode=false){
   const home=temporary(t),store=new Store(':memory:');
   const rollout=path.join(home,'rollout.jsonl');
   t.after(()=>store.close());
@@ -76,7 +76,7 @@ function recycleFixture(t:TestContext,initialWork:CodexRecycleWork,loadedUnlease
     incident:target=>recovery.observe(target,agy?store.cooperationFor(target.id)!:pair,endpoint),noExternalHolder:async()=>{checkingHolders?.();},
     fold:(_target,receipt)=>{store.transition(receipt.messageId,'contextObserved');}});
   let control=makeControl();
-  const hold=loadedUnleased?Object.assign(new RuntimeRecoveryHold('owned_subscription_waiting','等待原生订阅'),{recycleEvidence:'loaded_unleased'}):
+  const hold=loadedUnleased?Object.assign(new RuntimeRecoveryHold('owned_subscription_waiting','等待原生订阅'),{recycleEvidence:loadedUnleased===true?'loaded_unleased':loadedUnleased}):
     new RuntimeRecoveryHold('native_thread_wedged','原生工作不可用');
   assert.equal(control.noteHold(peer,hold),true);
   return {store,peer,sender,agy,pair,old,fresh,get recovery(){return recovery;},delivery,get control(){return control;},effects,rollout,finalized,
@@ -419,7 +419,7 @@ for(const mode of ['progressing','stalled','unknown','without_turn'] as const)te
 
 for(const outcome of ['unadmitted','submitted','unknown','rejected'] as const)test('消息积压再次出现时沿用同一提醒，只有准入前已取消的提醒恢复首次投递：'+outcome,async t=>{
   let now=Date.now();t.mock.method(Date,'now',()=>now);
-  const f=recycleFixture(t,{activeTurnIds:['active'],progress:'progressing',lastProgressAt:now,roles:[],unresolved:[]},true);
+  const f=recycleFixture(t,{activeTurnIds:['active'],progress:'stalled',lastProgressAt:now-20*60000,roles:[],unresolved:[]},true);
   const held=f.store.accept(f.pair,f.sender,'先前等待的来信','first-held');await f.advanceStable();
   const initial=f.recovery.get(f.peer.id)?.recycle;assert.ok(initial?.phase==='awaiting_partner');
   const {revision,noticeId,since}=initial.basis.decision;
@@ -691,6 +691,30 @@ test('确认空闲时自动恢复只告知；确认轮次中断时即使没有�
   assert.equal(wake.wake,true);
   assert.deepEqual(wake.affectedMessageIds,[]);
   assert.match(wake.message,/running turn was cut/);
+});
+
+test('订阅丢失时有积压但工作持续推进，跳过回收并撤销旧提醒',async t=>{
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
+  const work:CodexRecycleWork={activeTurnIds:['turn'],progress:'unknown',lastProgressAt:now,roles:[],unresolved:[]};
+  const f=recycleFixture(t,work,'busy_unleased');
+  f.reopenControl(true);
+  f.store.accept(f.pair,f.sender,'等待自动接回','held');
+  await f.advanceStable();
+  assert.equal(f.recovery.get(f.peer.id),undefined);
+  now+=14*60000;await f.advanceStable();
+  assert.equal(f.notices('decision').length,0);
+  now+=61000;await f.advanceStable();
+  const incident=f.recovery.get(f.peer.id)!;
+  assert.ok(incident.recycle?.phase==='awaiting_partner');
+  assert.equal(f.notices('decision').length,1);
+  f.setWork({...work,lastProgressAt:now});
+  const acceptance={incidentId:incident.id,evidenceRevision:incident.recycle.basis.decision.revision,reason:'过时的回收意见'};
+  let resumed=false;
+  await f.control.advance(f.peer,acceptance,()=>{resumed=true;});
+  assert.match(f.control.acceptanceText(f.peer,incident,acceptance,resumed)!,/progress/);
+  assert.equal(f.notices('decision').length,0);
+  assert.equal(f.recovery.get(f.peer.id)?.recycle,undefined);
+  assert.equal(f.effects.stops,0);
 });
 
 test('普通重连时只有活动轮次和安全待投递消息同时存在才提供回收选项',async t=>{

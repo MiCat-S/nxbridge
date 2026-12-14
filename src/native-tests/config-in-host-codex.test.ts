@@ -1,5 +1,6 @@
 import { overrideEnvironment } from '../tests/support/environment.js';
 import test from 'node:test';
+import {DatabaseSync} from 'node:sqlite';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
@@ -127,7 +128,10 @@ test(registrationDelay?'官方 Codex MCP 注册延迟：真实配置和发信不
   await start(thread.id,{input:[{type:'text',text:confirmation}]});assert.equal(bodies.length,before,'确认应由原生 hook 消费，不调用模型');assert.equal(loadBridgeConfig(home).implicit,'on-demand');
   await start(thread.id,{input:[{type:'text',text:confirmation}]});assert.equal(loadBridgeConfig(home).implicit,'on-demand');assert.equal(bodies.length,before);
 
-  const store=new Store(path.join(home,'nxbridge.db'));try{const peer=store.find('codex',thread.id)!;store.updatePeer(peer.id,{owner:'nxbridge'});}finally{store.close();}
+
+  const store=new Store(new DatabaseSync(path.join(home,'nxbridge.db'),{timeout:300}),false);
+  try{store.transaction(()=>{const peer=store.find('codex',thread.id)!;store.updatePeer(peer.id,{owner:'nxbridge'});});}
+  finally{store.close();}
   const next:any=await brokerCall('config.model',{actor:{host:'codex',sessionId:thread.id,callId:'owned-config'},input:{action:'set',key:'collaboration.subagent_send',value:'deny'}});
   await start(thread.id,{input:[{type:'text',text:next.review}]});const nextConfirmation=/nxbridge config confirm [a-f0-9]{16}/.exec(feedback.at(-1)!)![0];
   await start(thread.id,{input:[{type:'text',text:nextConfirmation}]});assert.equal(loadBridgeConfig(home).subagentSend,'deny');assert.equal(bodies.length,before);

@@ -8,7 +8,7 @@ import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 
 export interface ModelRequestStatus {
   state:'retrying'|'failed'|'succeeded';kind:'http'|'auth'|'quota'|'network'|'timeout'|'request';
-  statusCode?:number;at:number;source:'native-log'|'app-server';attempt?:number;blocking?:boolean;
+  statusCode?:number;at:number;source:'native-log'|'app-server';attempt?:number;blocking?:boolean;since?:number;
   imageRejection?:ImageAdmissionRejection;
 }
 

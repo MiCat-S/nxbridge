@@ -38,6 +38,9 @@ test('逐类异常有故障与正常对照：投递、上下文、Mod、hooks、
     for(const healthy of [undefined,{...health,lastProgressAt:now},{...health,lastProgressAt:now,state:'waitingTool' as const,tools:['cmd']}])assert.equal(pairIssues({...value,health:healthy}).some(issue=>issue.kind==='delivery_'+state),false,state+' 有近期进展或无停滞证据');
     for(const stalled of [health,{...health,state:'waitingTool' as const,tools:['cmd']}])assert.ok(pairIssues({...value,health:stalled}).some(issue=>issue.kind==='delivery_'+state),state+' 长时间无进展');
   }
+  const held={...base,messages:[{...f.store.messages()[0]!,state:'held' as const,updatedAt:now-120001}]};
+  assert.equal(pairIssues({...held,health:{...health,lastProgressAt:now}}).some(issue=>issue.kind==='delivery_held'),false);
+  assert.ok(pairIssues({...held,health:{...health,lastProgressAt:now,progressEvidence:false}}).some(issue=>issue.kind==='delivery_held'));
   const cases:{kind:string;fault:Partial<PairObservation>;normal:Partial<PairObservation>}[]=[
     {kind:'contract_inactive',fault:{replyContractActive:false},normal:{replyContractActive:true}},
     {kind:'context_stuck',fault:{transitioning:true,messages:[{...f.store.messages()[0]!,state:'accepted',updatedAt:now-120001}]},normal:{transitioning:true}},
@@ -87,9 +90,11 @@ test('原生完成里的保护器 Warning 仍记为超时，正常成功才清�
   const f=fixture(t),address=f.store.endpoint(f.x.id)!.address;
   const emit=(status:string,entries:any[])=>f.codex.emit('native',{address,message:{method:'hook/completed',params:{threadId:f.x.sessionId,run:{source:'plugin',sourcePath:'nxbridge/hooks',status,eventName:'interrupt',durationMs:2700,entries}}}});
   emit('completed',[{kind:'warning',text:'nxbridge hook timed out after 3s; result unconfirmed'}]);
+  assert.equal(f.broker.pairAnomalies.hookTimings(f.x)?.failure?.cause,'guard_timeout');
   assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTimeouts?.count,1);assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTimeouts?.limitSeconds,3);
   emit('failed',[{kind:'error',text:'nxbridge hook timed out after 3s'}]);assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTimeouts?.count,2);
   emit('completed',[{kind:'warning',text:'普通系统提示'}]);assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTimeouts,undefined);
+  assert.equal(f.broker.pairAnomalies.hookTimings(f.x)?.failure,undefined);
   const timing=(f.broker.status() as any).capabilities.hookTimings[0];assert.equal(timing.source,'codex hook/completed');assert.deepEqual(timing.events[0].samplesMs,[2700,2700,2700]);
   for(let index=0;index<50;index++)emit('completed',[]);assert.equal(f.broker.pairAnomalies.evidence(f.x).nativeHookDurations?.length,40);
 });

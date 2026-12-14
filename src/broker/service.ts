@@ -26,6 +26,7 @@ import {acquireBrokerOwner,brokerEndpointIdentity,sameBrokerEndpoint,removeBroke
 import {delay} from '../shared/time.js';
 import {shutdownResponsiveBroker} from './broker-shutdown.js';
 import {probeProcesses,processIdentity} from '../process/process.js';
+import {withWindowsIdentitySession} from '../process/windows/windows-identity-session.js';
 
 export async function runService(home=bridgeHome()):Promise<void>{
   if(!installationEnabled(home))return;
@@ -55,7 +56,7 @@ export async function runService(home=bridgeHome()):Promise<void>{
     ownership=ownedProcesses(home).records.find(record=>record.role==='broker'&&record.identity.pid===owner!.record.pid&&record.identity.startedAt===owner!.record.startedAt)??await registerCurrentProcess(home,'broker');
     while(!halted&&installationEnabled(home)){
       requireBrokerUpgradeComplete(home);
-      const displaced=await serveOwnedBroker(home,owner,origin,runtime,ownership,startupToken);
+      const displaced=await withWindowsIdentitySession(home,()=>serveOwnedBroker(home,owner!,origin,runtime!,ownership!,startupToken));
       if(!displaced||halted)break;
 
       let lastShutdown=0;

@@ -81,6 +81,30 @@ test('原生续跑在轮次来源准备失败时明确未提交，成功包缺�
   assert.equal(sends,1);
 });
 
+test('新来信遇到忙碌状态跳过概要和历史，空闲与提交后核验仍读取完整证据',async t=>{
+  const f=fixture(t),home=temporary(t),file=path.join(home,'busy.jsonl'),endpoint=f.store.endpoint(f.x.id)!;
+  const adapter=new CodexAdapter(DEFAULT_CONFIG,home);t.after(()=>adapter.close());
+  writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:f.x.sessionId}})+'\n','utf8');
+  let type='active',summary=0,history=0;
+  adapter.on('historyCompatibility',()=>history++);
+  const rpc=new RpcClient(({id,method})=>queueMicrotask(()=>{
+    if(method==='thread/turns/list')summary++;
+    rpc.receive({id,result:method==='thread/read'?{thread:{id:f.x.sessionId,path:file,status:{type}}}:{data:[{id:'tail',status:'completed'}]}});
+  }),()=>{});t.after(()=>rpc.close());
+  adapter.connect=async()=>rpc;
+  const pair=f.store.pair(f.c.id,f.x.id),message=f.store.accept(pair,f.c,'本轮尚未结束','busy');
+  const delivery=new CodexDirectDelivery(f.store,adapter);
+  await delivery.deliver(f.x,endpoint,[message],async()=>assert.fail(),()=>true,()=>{});
+  assert.equal(f.store.message(message.id).attempts,0);
+  assert.deepEqual([summary,history],[0,0]);
+  const [busy,settling]=await Promise.all([adapter.injectionState(f.x,endpoint,{newDelivery:true}),adapter.injectionState(f.x,endpoint)]);
+  assert.equal(busy.history.cursor,undefined);
+  assert.ok(settling.history.cursor);
+  assert.deepEqual([summary,history],[1,1]);
+  for(type of ['idle','systemError'])assert.ok((await adapter.injectionState(f.x,endpoint,{newDelivery:true})).history.cursor);
+  assert.deepEqual([summary,history],[3,3]);
+});
+
 test('注入等待轮次已经翻页时，只有完整持久历史和该轮结束证据才释放原编号',async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),home=temporary(t),file=path.join(home,'waiting.jsonl'),endpoint=f.store.endpoint(f.x.id)!;
   const adapter=new CodexAdapter(DEFAULT_CONFIG,home);t.after(()=>adapter.close());

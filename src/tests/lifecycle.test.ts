@@ -146,10 +146,10 @@ test('真实新用户提示解除本窗口暂停，但不解除配对暂停及�
   const context_key=`${process.pid}:test:x`;
   await broker.dispatch('hook',{session_id:'x',hook_event_name:'SessionStart',context_key});
   await broker.dispatch('hook',{session_id:'x',hook_event_name:'Interrupt',context_key});
-  for(const extra of [{context_key:'foreign'},{context_key,agent_id:'child'}]){
+  for(const extra of [{context_key:'foreign',prompt:'继续'},{context_key,agent_id:'child',prompt:'继续'},{context_key},{context_key,prompt:'  '}]){
     await broker.dispatch('hook',{session_id:'x',hook_event_name:'UserPromptSubmit',...extra});assert.equal(store.peer(x.id).state,'paused');
   }
-  await broker.dispatch('hook',{session_id:'x',hook_event_name:'UserPromptSubmit',context_key});
+  await broker.dispatch('hook',{session_id:'x',hook_event_name:'UserPromptSubmit',context_key,prompt:'继续'});
   assert.equal(store.peer(x.id).state,'busy');assert.equal(store.currentPair()?.paused,true);
   store.updatePeer(c.id,{state:'paused'});
   await broker.dispatch('peer.state',{actor:{host:'claude',sessionId:'c',callId:'late'},state:'busy'});assert.equal(store.peer(c.id).state,'paused');

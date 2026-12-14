@@ -46,6 +46,6 @@ export const HOST_METADATA={
     label:'Gemini',
     binaryKey:'agyBinary',homeKey:'agyHome',commandKey:'agyCommand',
     homeVariable:null,homeDirectory:'.gemini/antigravity-cli',
-    backgroundOnly:true,
+    backgroundOnly:false,
   },
 } as const satisfies HostMetadata;

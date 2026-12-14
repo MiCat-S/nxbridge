@@ -92,7 +92,7 @@ test('交接核验等待原线程补完普通输出，不误丢原配置，也�
   const changed=await verifyRestartProfileCurrent(original,{exact:true});assert.equal(changed.settings.model,'changed-model');
   await verifyCodexResumeAck(original,ack,{cwd:directory});
   appendFileSync(file,update(id,{...saved,approval_policy:'never'}),'utf8');
-  await assert.rejects(verifyRestartProfileCurrent(original,{exact:true}),{code:'restart_profile_changed'});
+  await assert.rejects(verifyRestartProfileCurrent(original,{exact:true}),{code:'restart_profile_changed',changedFields:['approvalPolicy']});
 });
 
 test('持久设置读取不等待错误身份或坏档案，半条历史仍受五秒预算约束',async t=>{
@@ -456,6 +456,8 @@ test('实时快照的 null 投影不覆盖同次落盘档位；已加载的中�
     return{thread:{id:sessionId,path:file},...settings,serviceTier:null,activePermissionProfile:{id:'nxbridge_fixture'}};
   }} as unknown as RpcClient;
   const original=await snapshotLiveSession(rpc,sessionId,file);assert.equal(original.live!.serviceTier,null);assert.equal(original.appliedServiceTier!.value,'opaque-tier-a');
+  const persistedView=await readSessionProfile(file,sessionId);
+  assert.ok(Object.isFrozen(persistedView));assert.equal(persistedView.live,undefined);assert.equal(persistedView.livePermissionConfig,undefined);
   requireExactRestartProfile(original);
   calls.length=0;await resumeSession(rpc,sessionId,{profile:original,cwd:home});assert.equal(calls[0]?.params.serviceTier,'opaque-tier-a');
   calls.length=0;const restored=await verifyResumedSession(rpc,sessionId,original);assert.equal(restored.profile.settings.serviceTier,'opaque-tier-a');

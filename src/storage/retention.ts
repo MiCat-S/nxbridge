@@ -11,6 +11,32 @@ import { familyRange, implicitPartnerMayHaveStarted, implicitPartnerReferences, 
 const terminal="('runtimeQueued','contextObserved','responded','refused','expired')";
 const referenceRange=familyRange('ref'),receiveRange=familyRange('receive');
 
+
+
+function retainRoomBatches(db:DatabaseSync):void{
+  statement(db,                          embeddedSource("sql", `WITH batches AS (
+    SELECT substr(records.key,11) AS anchor,b.key AS member,b.value AS batch
+    FROM settings records CROSS JOIN json_each(CASE WHEN json_valid(records.value) THEN records.value END) b
+    WHERE records.key>=? AND records.key<? AND b.type='object'
+  ), pending AS MATERIALIZED (
+    SELECT anchor,batch FROM batches b WHERE EXISTS (
+      SELECT 1 FROM json_each(b.batch,'$.claims') c CROSS JOIN message_recipients d
+        ON d.message_id=json_extract(c.value,'$.id') AND d.membership_id=b.member
+      JOIN room_members m ON m.id=d.membership_id AND m.left_at IS NULL
+      WHERE c.type='object' AND d.eligibility='ready' AND d.state IN ('sending','runtimeQueued','held','unknown')
+        AND d.attempts=json_extract(c.value,'$.claim.attempts') AND d.delivery_epoch=json_extract(c.value,'$.claim.epoch')
+    ) OR (json_array_length(b.batch,'$.notices')>0 AND EXISTS (
+      SELECT 1 FROM room_members m JOIN settings s ON s.key='turnHealthDelivery:'||m.room_id||':'||m.peer_id,
+        json_each(CASE WHEN json_valid(s.value) THEN s.value END,'$.notices') n
+      WHERE m.id=b.member AND m.left_at IS NULL AND n.type='object' AND json_extract(n.value,'$.admitted')=1
+        AND json_extract(n.value,'$.state')='unknown'
+        AND json_extract(n.value,'$.id') IN (SELECT value FROM json_each(b.batch,'$.notices'))
+    ))
+  ) INSERT OR IGNORE INTO retained_messages SELECT anchor FROM pending
+    UNION ALL SELECT json_extract(c.value,'$.id') FROM pending p,json_each(p.batch,'$.claims') c
+      WHERE c.type='object' AND json_type(c.value,'$.id')='text'`)).run(...familyRange('roomBatch'));
+}
+
 export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,peers:Peer[],endpoints:Endpoint[],retiringPeers:string[]|undefined,rooms=false):void{
   const cutoff=now-policy.historyMaxAgeMs;
   const messageTable=rooms?'room_messages':'messages',roomTable=rooms?'rooms':'pairs',roomColumn=rooms?'room_id':'pair_id';
@@ -48,6 +74,7 @@ export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,p
   ) INSERT INTO protected_messages SELECT id FROM protected WHERE id IS NOT NULL`)).run(...(rooms?[cutoff]:[]));
   statement(db,                          embeddedSource("sql", `INSERT INTO retained_messages SELECT id FROM protected_messages
     UNION SELECT id FROM (${terminalMessages}) WHERE updated_at>=?`)).run(policy.maxMessages,cutoff);
+  if(rooms)retainRoomBatches(db);
 
   db.exec(                          embeddedSource("sql", `UPDATE ${messageTable} SET original_reply_to=COALESCE(original_reply_to,in_reply_to),in_reply_to=NULL
     WHERE id IN (SELECT id FROM retained_messages) AND in_reply_to IS NOT NULL AND in_reply_to NOT IN (SELECT id FROM retained_messages);
@@ -93,6 +120,8 @@ export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,p
   if(retiringPeers){
     for(const id of retiringPeers)referenced.add(id);
     for(const id of submittedFormationPeers(db))referenced.add(id);
+    for(const row of statement(db,"SELECT key FROM settings WHERE key GLOB 'claudeReplacementStage:*' OR key GLOB 'claudeReplacementRetire:*'").all())
+      referenced.add(String(row.key).split(':')[1]!);
     for(const {sourceId,reservation} of implicitPartnerReferences(db))if(implicitPartnerMayHaveStarted(reservation)){
       referenced.add(sourceId);referenced.add(reservation.peerId);
     }

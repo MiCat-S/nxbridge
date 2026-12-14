@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test,{type TestContext} from 'node:test';
-import {setImmediate} from 'node:timers/promises';
+import {setImmediate,setTimeout as delay} from 'node:timers/promises';
 import {writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {codexRoomHookIdentities} from '../shared/codex-room-hook-frame.js';
@@ -12,6 +12,7 @@ import type {Actor,Peer} from '../types.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 import {MOD_REVISION} from '../mod-revision.js';
+import {ManagedRecovery} from '../broker/recovery/managed-recovery.js';
 
 const choices=[{label:'甲',description:'第一种'},{label:'乙',description:'第二种'}];
 const questions=[{id:'choice',header:'选择',question:'用户选择哪一种？',isOther:true,options:choices}];
@@ -56,6 +57,48 @@ function setup(t:TestContext,userHost:'claude'|'codex'='claude',includeAgy=true)
   };
   return{...f,g,user,room,peers,actor,services,task,ports};
 }
+
+for(const answer of ['yes','no','stale','retry','expired'])test('停止卡住的 Claude 只接受原窗口当前确认一次：'+answer,async t=>{
+  const f=setup(t,'codex'),engine=new ManagedRecovery(f.store);
+  const peer=f.store.updatePeer(f.c.id,{state:'offline'}),incident=engine.observe(peer,f.store.cooperationFor(peer.id)!,f.store.endpoint(peer.id));
+  f.store.deactivate(peer.id);
+  engine.blocked(incident,Object.assign(Error('等待同一预约'),{code:'claude_native_recovery_waiting'}));
+  let stops=0,checks=0;
+  Object.assign(f.claude,{restartStopOffer:()=>({minutes:3,evidence_revision:'current'}),
+    stopStalledReservation:async(_peer:Peer,id:string,revision:string,commit:()=>void)=>{
+      if((answer==='retry'||answer==='expired')&&++checks===1){
+        if(answer==='expired'){
+          const later=Date.now()+300001;
+          t.mock.method(Date,'now',()=>later);
+        }
+        throw Object.assign(Error('清单暂时不可读'),{code:'claude_native_retirement_waiting'});
+      }
+      assert.equal(id,incident.id);assert.equal(revision,'current');commit();stops++;
+    }});
+  const actor=f.actor(f.user,'stop'),target_member_id=peer.id;
+  const preview=await f.broker.dispatch('partner.recover',{actor,target_member_id}) as any;
+  assert.equal(preview.recovery.confirmed_stop.evidence_revision,'current');
+  const request={actor,target_member_id,action:'confirm_stop',incident_id:incident.id,evidence_revision:'current'};
+  await assert.rejects(f.broker.dispatch('partner.recover',{...request,evidence_revision:'old'}),{code:'incident_changed'});
+  const {confirmed_stop:{request_id}}=await f.broker.dispatch('partner.recover',request) as any;
+  assert.ok(request_id);assert.equal(stops,0);
+  await assert.rejects(f.broker.dispatch('native-user.claim',{actor:f.actor(f.g,'other'),request_id}));
+  const {lease,message}=await f.broker.dispatch('native-user.claim',{actor,request_id}) as any;
+  assert.match(message,/3 分钟/);
+  if(answer==='stale')f.store.updatePeer(peer.id,{owner:'user'});
+  const response={actor,request_id,lease,action:'accept',content:{choice:answer==='no'?'no':'yes'}};
+  await f.broker.dispatch('native-user.answer',response);
+  await assert.rejects(f.broker.dispatch('native-user.answer',response),{code:'native_request_expired'});
+  await setImmediate();
+  if(answer==='retry')for(let i=0;i<50&&!stops;i++)await delay(20);
+  assert.equal(stops,answer==='yes'||answer==='retry'?1:0);
+  if(answer!=='stale'){
+    const repeated=await f.broker.dispatch('partner.recover',request) as any;
+    assert.equal(repeated.confirmed_stop.status,answer==='no'?'declined':answer==='expired'?'expired':'submitted');
+    if(answer==='expired')assert.match(repeated.confirmed_stop.message,/expired.*Keep waiting/);
+    assert.equal(f.services.nativeUser.status(f.user.id).length,0);
+  }
+});
 
 test('只有需要回复的当前任务才能成为默认提问对象，旁观通知不能覆盖交接人',async t=>{
   const f=setup(t),taskId=f.task(f.user,f.x);
@@ -309,9 +352,16 @@ test('显式前台提问只在本人原生轮次发放一次租约，旧轮次�
   assert.equal(fallback.status,'cancelled');assert.match(fallback.model_text,/ask the user in plain text/);
   assert.doesNotMatch(fallback.model_text,/resumes|reload|answer arrives/);
   assert.ok(!f.store.questions(true).some(q=>q.id===unavailable.request_id));
+  const delayed=await f.broker.dispatch('question.user',{...input,actor:{...actor,callId:'inline-delayed'}}) as any;
   const held=await f.broker.dispatch('question.user',{...input,actor:{...actor,callId:'member-woke',turnId:'unproven'}}) as any;
   assert.equal(held.reason,'user_turn_unverified');
   assert.equal(held.inline_form,undefined);
+  t.mock.method(Date,'now',()=>delayed.inline_form.expires_at+1);
+  const late=await f.broker.dispatch('question.user.submit',{...answer,request_id:delayed.request_id,lease:delayed.inline_form.lease}) as any;
+  assert.equal(late.status,'timed_out');assert.equal(late.applied,false);
+  assert.deepEqual(late.late_user_answer.answers,{choice:{answers:['甲']}});
+  assert.equal(f.broker.deliveryHealth.get(f.room.id,f.user.id,'question-late:'+delayed.request_id),undefined);
+  assert.ok(!f.broker.deliveryHealth.peek(f.room.id,f.user.id).some(n=>n.id==='question-result:'+delayed.request_id));
 });
 
 test('多位成员可分别转交用户问题，同时继续独立的工程问答',async t=>{
@@ -564,7 +614,7 @@ test('旧格式能力挂起反复重试也只使用已保存的原窗口',async 
   f.broker.questions.sweep();await waitFor(()=>f.services.nativeUser.status(f.c.id).length===1);
 });
 
-test('协调器接续后只在原窗口的新输入边界恢复同一个未答转交',async t=>{
+for(const delivered of [false,true])test('协调器接续后只在原窗口恢复未答转交或采纳仍有效的回答：'+delivered,async t=>{
   const f=setup(t),origin=observedUserOrigin(f.store,f.c.id,f.room.id)!;
   const request=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'before-restart'),version:1,questions}) as any;
   await f.broker.dispatch('question.answer',{actor:f.actor(f.c,'forward-before-restart'),input:{
@@ -576,11 +626,18 @@ test('协调器接续后只在原窗口的新输入边界恢复同一个未答�
   f.broker.questions.recoverAfterStart();
   const held=f.store.question(request.request_id);
   assert.equal(held.status,'needs_user');assert.equal(held.expiresAt,Date.parse(request.expires_at));
-  await assert.rejects(f.broker.dispatch('native-user.answer',{actor,request_id:old.request_id,lease:claim.lease,action:'accept',
-    content:{choice:'乙'}}),{code:'native_request_expired'});
+  const submit=()=>f.broker.dispatch('native-user.answer',{actor,request_id:old.request_id,lease:claim.lease,action:'accept',content:{choice:'乙'}});
+  if(delivered){
+    assert.deepEqual(await submit(),{applied:true});
+    assert.equal(f.store.question(request.request_id).answers?.choice?.answers[0],'乙');
+    f.broker.questions.freshUserBoundary(origin,Date.now()+1);
+    assert.equal(f.services.nativeUser.status(f.c.id).length,0);
+    return;
+  }
   f.broker.questions.freshUserBoundary(origin,Date.now()+1);
   await waitFor(()=>f.services.nativeUser.status(f.c.id).length===1);
   assert.notEqual(f.services.nativeUser.status(f.c.id)[0]!.request_id,old.request_id);
+  await assert.rejects(submit(),{code:'native_request_expired'});
   assert.equal(f.store.question(request.request_id).expiresAt,held.expiresAt);
 });
 
@@ -792,7 +849,181 @@ test('旧配对的文字转交在取消后不能从底层通知取件或重新�
   assert.equal(f.broker.deliveryHealth.prepare(pair.id,f.x.id,id,notice.scope),undefined);
 });
 
-test('用户问题到期后旧租约不能提交答案，后续询问另存原始快照',async t=>{
+test('升级不提醒旧版过期题，原窗口只收到最近一批未解决问题的返回提示',async t=>{
+  const f=setup(t),origin=observedUserOrigin(f.store,f.user.id,f.room.id)!;
+  const input={actor:f.actor(f.x,'pre-upgrade'),version:1,questions};
+  const first=await f.broker.dispatch('question.user',input) as any;
+  const old=f.store.question(first.request_id);
+  const now=old.expiresAt+1;
+  t.mock.method(Date,'now',()=>now);
+  f.store.saveQuestion({...old,status:'timed_out',terminalReason:'user_routing_timed_out'});
+  f.broker.questions.userReturned(origin,now);
+  assert.deepEqual(f.broker.questions.expiredStatus(f.room.id,f.x.id),{});
+  assert.equal(f.store.question(old.id).returnedAt,undefined);
+  await assert.rejects(f.broker.dispatch('question.user',{...input,version:2,replaces_request_id:old.id}),{code:'question_not_expired'});
+  for(let i=0;i<20;i++){
+    const made=await f.broker.dispatch('question.user',{...input,actor:f.actor(f.x,'after-'+i)}) as any;
+    f.store.saveQuestion({...f.store.question(made.request_id),expiresAt:now-1});
+  }
+  f.broker.questions.userReturned(origin,now);
+  assert.equal(f.broker.questions.expiredStatus(f.room.id,f.x.id).expired_user_questions?.length,16);
+  assert.equal(f.store.timedOutUserQuestions(f.room.id,origin.peerId).length,0);
+  assert.equal(f.store.questions().filter(q=>q.returnedAt).length,16);
+});
+
+test('用户回来后仅提示一次，只有原提问方能确认重提，第二次超时只显示状态',async t=>{
+  const f=setup(t),origin=observedUserOrigin(f.store,f.user.id,f.room.id)!;
+  const first=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'original'),version:1,questions}) as any;
+  const old=f.store.question(first.request_id);
+  let now=old.expiresAt+10;
+  t.mock.method(Date,'now',()=>now);
+  const replace=(extra:object={})=>f.broker.dispatch('question.user',{actor:f.actor(f.x,'confirm'),version:2,
+    replaces_request_id:old.id,questions:[{...questions[0],question:'现在需要哪一种？'}],...extra}) as Promise<any>;
+  f.broker.questions.userReturned({...origin,sessionId:'other'},now);
+  f.broker.questions.userReturned(origin,old.expiresAt-1);
+  await assert.rejects(replace(),{code:'user_return_unverified'});
+  const notice='question-return:'+old.id;
+  assert.equal(f.broker.deliveryHealth.get(f.room.id,f.x.id,notice),undefined);
+  f.broker.questions.freshUserBoundary(origin,now);
+  assert.equal(f.broker.deliveryHealth.get(f.room.id,f.user.id,notice)?.wake,false);
+  assert.ok(f.broker.deliveryHealth.get(f.room.id,f.x.id,notice)?.wake);
+  f.broker.questions.recoverAfterStart();
+  f.broker.questions.freshUserBoundary(origin,now+1);
+  assert.equal(f.store.question(old.id).returnedAt,now);
+  assert.equal(f.store.questions().length,1);
+  const modelStatus=(peer:Peer)=>f.broker.dispatch('status',{actor:f.actor(peer,'status'),model_view:true}) as Promise<any>;
+  assert.equal((await modelStatus(f.x)).expired_user_questions[0].request_id,old.id);
+  assert.equal((await modelStatus(f.user)).expired_user_questions,undefined);
+  await assert.rejects(replace({actor:f.actor(f.user,'wrong')}),{code:'not_question_origin'});
+  await assert.rejects(replace({version:1}),{code:'invalid_question'});
+  const next=await replace();
+  assert.equal(next.replaces_request_id,old.id);
+  assert.equal(f.store.question(next.request_id).items[0]!.question,'现在需要哪一种？');
+  assert.equal((await replace()).request_id,next.request_id);
+  await assert.rejects(replace({questions}),{code:'idempotency_conflict'});
+  await assert.rejects(replace({withdraw:true,questions:undefined}),{code:'question_not_expired'});
+  assert.equal(f.store.questions().length,2);
+  assert.equal(f.broker.deliveryHealth.get(f.room.id,f.x.id,notice),undefined);
+  assert.equal(next.user_routing.tool_only,true);
+  assert.equal(f.services.nativeUser.status(f.user.id).length,0);
+  f.broker.questions.freshUserBoundary(origin,++now);
+  await waitFor(()=>f.services.nativeUser.status(f.user.id).length===1);
+  const request_id=f.services.nativeUser.status(f.user.id)[0]!.request_id;
+  const form=await f.broker.dispatch('native-user.claim',{actor:f.actor(f.user,'form'),request_id}) as any;
+  assert.match(form.question_intro,/问过你/);
+  now=f.store.question(next.request_id).expiresAt+10;
+  f.broker.questions.userReturned(origin,now);
+  assert.equal(f.store.question(next.request_id).returnedAt,undefined);
+  await assert.rejects(replace({replaces_request_id:next.request_id}),{code:'question_already_replaced'});
+  assert.match((await replace()).message,/No more re-offers/);
+  assert.equal(f.broker.questions.expiredStatus(f.room.id,f.user.id).expired_question_notices?.length,1);
+  assert.equal((await replace({questions:undefined,withdraw:true})).withdrawn,true);
+  assert.deepEqual(f.broker.questions.expiredStatus(f.room.id,f.user.id),{});
+});
+
+test('Claude 本窗口重提普通问题交给空闲弹窗队列，不在原工具调用中打开',async t=>{
+  const f=setup(t),origin=observedUserOrigin(f.store,f.c.id,f.room.id)!;
+  const actor=f.actor(f.c,'local'),now=Date.now();
+  f.store.setSetting('questionHumanTurn:'+f.c.id,{origin,turnId:actor.turnId,at:now});
+  const input={actor,version:1,form_supported:true,questions:[{header:'选择',question:'选择哪一种？',
+    options:[{label:'甲'},{label:'乙'}],multiSelect:false}]};
+  const first=await f.broker.dispatch('question.user',input) as any;
+  const old=f.store.question(first.request_id);
+  t.mock.method(Date,'now',()=>old.expiresAt+10);
+  f.broker.questions.freshUserBoundary(origin,Date.now());
+  const back={...actor,turnId:'back',callId:'local-repeat'};
+  f.store.setSetting('questionHumanTurn:'+f.c.id,{origin,turnId:back.turnId,at:Date.now()});
+  const next=await f.broker.dispatch('question.user',{...input,actor:back,version:2,replaces_request_id:old.id}) as any;
+  assert.equal(next.inline_form,undefined);
+  assert.equal(f.store.question(next.request_id).messageId,'');
+  await waitFor(()=>f.services.nativeUser.status(f.c.id).length===1);
+  const pending=f.services.nativeUser.status(f.c.id)[0]!;
+  assert.ok(!pending.tool_only);
+  const form=await f.broker.dispatch('native-user.claim',{actor:back,request_id:pending.request_id}) as any;
+  assert.match(form.question_intro,/问过你/);
+});
+
+test('原窗口回答其他表单才提醒过期题，撤回后不会因下一次输入再次提醒',async t=>{
+  const f=setup(t),origin=observedUserOrigin(f.store,f.user.id,f.room.id)!;
+  const initial=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'first'),version:1,questions}) as any;
+  const old=f.store.question(initial.request_id);
+  t.mock.method(Date,'now',()=>old.expiresAt+100);
+  const actor=f.actor(f.user,'new-form');
+  const current=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'second'),version:1,questions}) as any;
+  await f.broker.dispatch('question.answer',{actor,input:{request_id:current.request_id,action:'needs_user'}});
+  await waitFor(()=>f.services.nativeUser.status(f.user.id).length===1);
+  const request_id=f.services.nativeUser.status(f.user.id)[0]!.request_id;
+  const form=await f.broker.dispatch('native-user.claim',{actor,request_id}) as any;
+  assert.equal(f.store.question(old.id).returnedAt,undefined);
+  await f.broker.dispatch('native-user.answer',{actor,request_id,lease:form.lease,action:'accept',content:{choice:'甲'}});
+  assert.equal(f.store.question(old.id).returnedAt,Date.now());
+  const input={actor:f.actor(f.x,'withdraw'),version:2,withdraw:true,replaces_request_id:old.id};
+  assert.equal((await f.broker.dispatch('question.user',input) as any).withdrawn,true);
+  f.broker.questions.userReturned(origin,Date.now()+1);
+  assert.equal(f.broker.deliveryHealth.get(f.room.id,f.x.id,'question-return:'+old.id),undefined);
+  const replay=await f.broker.dispatch('question.user',{...input,withdraw:false,questions}) as any;
+  assert.equal(replay.withdrawn,true);
+  assert.equal(f.store.questions().length,2);
+});
+
+test('Codex 本窗口重提不在当前轮次弹窗，重启后仍需下一次本人输入才能领取原生请求',async t=>{
+  const f=setup(t,'codex'),binding=f.store.bindings.current(f.user.id)!;
+  const context_key=`${binding.pid}:${binding.procStart}:${f.user.sessionId}`;
+  f.store.setSetting('hookContext:'+context_key,f.user.sessionId);
+  const prompt=async(turnId:string)=>{
+    const actor={...f.actor(f.user,'prompt-'+turnId),turnId};
+    await f.broker.dispatch('hook',{actor,session_id:actor.sessionId,hook_event_name:'UserPromptSubmit',
+      turn_id:turnId,context_key,prompt:'用户输入',nxbridge_rule_output_started_at:Date.now()});
+    return actor;
+  };
+  const formInput={form_supported:true,questions:questions.map(item=>({...item,isOther:false}))};
+  const first=await f.broker.dispatch('question.user',{version:1,actor:await prompt('initial'),...formInput}) as any;
+  assert.ok(first.inline_form.lease);
+  const old=f.store.question(first.request_id);
+  let now=old.expiresAt+10;
+  t.mock.method(Date,'now',()=>now);
+  f.store.updatePeer(f.user.id,{state:'ready'});
+  const back=await prompt('back');
+  const next=await f.broker.dispatch('question.user',{actor:back,version:2,replaces_request_id:old.id,...formInput}) as any;
+  assert.equal(next.inline_form,undefined);
+  assert.equal(next.user_routing.same_window,true);
+  f.broker.questions.recoverAfterStart();
+  const origin=observedUserOrigin(f.store,f.user.id,f.room.id)!;
+  f.broker.questions.freshUserBoundary({...origin,endpointEpoch:'other'},now+1);
+  assert.equal(f.services.nativeUser.status(f.user.id).length,0);
+  now+=100;
+  f.store.updatePeer(f.user.id,{state:'ready'});
+  const actor=await prompt('next');
+  await waitFor(()=>f.services.nativeUser.status(f.user.id).length===1);
+  const request_id=f.services.nativeUser.status(f.user.id)[0]!.request_id;
+  const form=await f.broker.dispatch('native-user.claim',{actor,request_id}) as any;
+  assert.match(form.message,/问过你/);
+  await f.broker.dispatch('native-user.answer',{actor,request_id,lease:form.lease,action:'accept',content:{choice:'乙'}});
+  assert.equal(f.store.question(next.request_id).status,'answered');
+  assert.deepEqual(f.broker.questions.expiredStatus(f.room.id,f.user.id),{});
+});
+
+test('原生迟到意见终止已重提的未回答问题，不能让旧答案代答新问题',async t=>{
+  const f=setup(t),origin=observedUserOrigin(f.store,f.user.id,f.room.id)!;
+  const actor=f.actor(f.user,'late-answer');
+  const original=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'initial'),version:1,questions}) as any;
+  await f.broker.dispatch('question.answer',{actor,input:{request_id:original.request_id,action:'needs_user'}});
+  await waitFor(()=>f.services.nativeUser.status(f.user.id).length===1);
+  const request_id=f.services.nativeUser.status(f.user.id)[0]!.request_id;
+  const form=await f.broker.dispatch('native-user.claim',{actor,request_id}) as any;
+  const old=f.store.question(original.request_id);
+  t.mock.method(Date,'now',()=>old.expiresAt+1);
+  f.broker.questions.userReturned(origin,Date.now());
+  const replace=()=>f.broker.dispatch('question.user',{actor:f.actor(f.x,'replacement'),version:2,replaces_request_id:old.id,questions}) as Promise<any>;
+  const next=await replace();
+  await f.broker.dispatch('native-user.answer',{actor,request_id,lease:form.lease,action:'accept',content:{choice:'甲'}});
+  assert.equal(f.store.question(next.request_id).status,'cancelled');
+  assert.equal(f.store.question(next.request_id).answers,undefined);
+  assert.deepEqual((await replace()).late_user_answer.answers.choice.answers,['甲']);
+  assert.equal(f.store.questions().length,2);
+});
+
+test('问题到期后仅保留原窗口最后一份租约的用户意见，不变更终态或重复通知',async t=>{
   const f=setup(t),made=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'deadline'),version:1,questions}) as any;
   await f.broker.dispatch('question.answer',{actor:f.actor(f.c,'deadline-forward'),input:{request_id:made.request_id,action:'needs_user',rationale:'请用户决定。'}});
   await waitFor(()=>f.services.nativeUser.status(f.user.id).length===1);
@@ -802,10 +1033,54 @@ test('用户问题到期后旧租约不能提交答案，后续询问另存原�
   f.broker.questions.sweep();assert.equal(f.store.question(saved.id).status,'timed_out');
   const expired=await f.broker.dispatch('question.get',{actor:f.actor(f.x,'expired'),request_id:saved.id}) as any;
   assert.equal(expired.reason,'user_routing_timed_out');assert.match(expired.message,/^no user answer in time/);
-  await assert.rejects(f.broker.dispatch('native-user.answer',{actor,request_id:id,lease:form.lease,action:'accept',content:{choice:'甲'}}),{code:'native_request_expired'});
+  const answer={actor,request_id:id,lease:form.lease,action:'accept',content:{choice:'甲'}};
+  for(const changed of [{actor:f.actor(f.x,'other')},{lease:'00000000-0000-4000-8000-000000000000'}])
+    await assert.rejects(f.broker.dispatch('native-user.answer',{...answer,...changed}),{code:'native_request_expired'});
+  for(let i=0;i<2;i++)assert.deepEqual(await f.broker.dispatch('native-user.answer',answer),{applied:false,recorded:true});
+  await assert.rejects(f.broker.dispatch('native-user.answer',{...answer,content:{choice:'乙'}}),{code:'idempotency_conflict'});
+  const late=f.store.question(saved.id);
+  assert.equal(late.status,'timed_out');assert.equal(late.answers,undefined);
+  const notice=f.broker.deliveryHealth.get(f.room.id,f.x.id,'question-late:'+saved.id)!;
+  assert.deepEqual(JSON.parse(notice.message).late_user_answer.answers.choice.answers,['甲']);
+  assert.equal(f.services.nativeUser.status(f.user.id).length,0);
   const next=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'deadline:user'),version:1,questions}) as any;
   assert.notEqual(next.request_id,saved.id);assert.equal(next.status,'pending');
   assert.deepEqual(f.store.question(next.request_id).original,saved.original);
+});
+
+test('用户表单释放后旧租约不能补交意见，只有新租约能在表单过期后留下原话',async t=>{
+  const f=setup(t),made=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'ask-form'),version:1,questions}) as any;
+  await f.broker.dispatch('question.answer',{actor:f.actor(f.c,'relay-form'),input:{request_id:made.request_id,action:'needs_user'}});
+  await waitFor(()=>f.services.nativeUser.status(f.user.id).length===1);
+  const request_id=f.services.nativeUser.status(f.user.id)[0]!.request_id,actor=f.actor(f.user,'answer-form');
+  const old=await f.broker.dispatch('native-user.claim',{actor,request_id}) as any;
+  await f.broker.dispatch('native-user.release',{actor,request_id,lease:old.lease});
+  const fresh=await f.broker.dispatch('native-user.claim',{actor,request_id}) as any;
+  assert.ok(fresh.expires_at<Date.parse(made.expires_at));
+  t.mock.method(Date,'now',()=>fresh.expires_at+1);
+  const submit=(lease:string)=>f.broker.dispatch('native-user.answer',{actor,request_id,lease,action:'accept',content:{choice:'用户补充'}});
+  await assert.rejects(submit(old.lease),{code:'native_request_expired'});
+  assert.deepEqual(await submit(fresh.lease),{applied:true});
+  assert.equal(f.store.question(made.request_id).status,'answered');
+  assert.equal(f.services.nativeUser.status(f.user.id).length,0);
+});
+
+test('提问人禁用期间已打开的用户表单仍结算一次，重新启用后可取回答',async t=>{
+  const f=setup(t),made=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'before-disable'),version:1,questions}) as any;
+  await f.broker.dispatch('question.answer',{actor:f.actor(f.c,'forward'),input:{request_id:made.request_id,action:'needs_user'}});
+  await waitFor(()=>f.services.nativeUser.status(f.user.id).length===1);
+  const request_id=f.services.nativeUser.status(f.user.id)[0]!.request_id,actor=f.actor(f.user,'answer');
+  const form=await f.broker.dispatch('native-user.claim',{actor,request_id}) as any;
+  f.store.updatePeer(f.x.id,{enabled:false});
+  await f.broker.dispatch('native-user.answer',{actor,request_id,lease:form.lease,action:'accept',content:{choice:'乙'}});
+  f.store.updatePeer(f.x.id,{enabled:true});f.broker.questions.sweep();
+  const q=f.store.question(made.request_id);
+  assert.equal(q.status,'answered');assert.deepEqual(q.answers?.choice?.answers,['乙']);
+  const results=f.store.rooms.pendingGroup(f.x.id).filter(copy=>{
+    const message=f.store.rooms.message(copy.messageId)!;
+    return message.callId==='question-result:'+q.id;
+  });
+  assert.equal(results.length,1);
 });
 
 test('旧问题的已批准转交可以继续，旧客户端读取现有回执',async t=>{

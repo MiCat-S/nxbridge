@@ -46,7 +46,7 @@ const vendorResolve={name:'nxbridge-vendor-imports',setup(context){context.onRes
   return{path:vendorImports.get(args.path),external:true};
 });}};
 
-const hookResolve={name:'nxbridge-hook-import',setup(context){context.onResolve({filter:/\/hook-control\.js$/},args=>path.basename(args.importer)==='hook-entry.ts'?{path:'./hook-control.mjs',external:true}:undefined);}};
+const hookResolve={name:'nxbridge-hook-import',setup(context){context.onResolve({filter:/\/hook-control\.js$/},args=>args.kind==='dynamic-import'?{path:'./hook-control.mjs',external:true}:undefined);}};
 
 const evidenceImports={name:'nxbridge-evidence-source',setup(context){context.onResolve({filter:/^\.\.\/dist\/.+\.js$/},args=>({path:path.join(root,'src',args.path.slice('../dist/'.length).replace(/\.js$/,'.ts'))}));}};
 const runtimeOptions={...wrapped,platform:'node',format:'esm',outdir:output,outExtension:{'.js':'.mjs'},define:{__NXBRIDGE_BUNDLED__:'true',__NXBRIDGE_VERSION__:JSON.stringify(metadata.version),__NXBRIDGE_IDENTITY_REVISION__:JSON.stringify(originalIdentityRevision(root)),'process.env.NODE_ENV':'"production"'},banner:{js:"import {createRequire as __nxCreateRequire} from 'node:module';const require=__nxCreateRequire(import.meta.url);"},external,metafile:true};

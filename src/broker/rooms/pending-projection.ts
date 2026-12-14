@@ -38,6 +38,8 @@ const DEFAULT_LIMIT=5;
 
 const AGY_PENDING_HINT='arrive at your next step/turn; read_messages(ids) only if needed now';
 
+const AGY_FOREGROUND_HINT='unread room messages waiting. Call receive_messages.';
+
 const CLAUDE_PENDING_HINT='unread room msgs waiting';
 
 const codexPendingHint=(namespace:NonNullable<Endpoint['mcpNamespace']>)=>`unread room msgs waiting; call ${namespace}.receive_messages`;
@@ -56,7 +58,8 @@ export function roomPendingProjection(store:Store,peer:Peer,now=Date.now(),limit
     ...(original.delivery.replyRequired?{reply_expected:true as const}:{}),
     age_s:Math.max(0,Math.floor((now-original.message.createdAt)/1000)),
   }));
-  const hint=peer.host==='agy'?AGY_PENDING_HINT:peer.host==='claude'?CLAUDE_PENDING_HINT:codexPendingHint(namespace??codexNamespace(currentMemberEndpoint(store,peer)));
+  const hint=peer.host==='agy'?(currentMemberEndpoint(store,peer)?.mode==='agy-foreground'?AGY_FOREGROUND_HINT:AGY_PENDING_HINT):
+    peer.host==='claude'?CLAUDE_PENDING_HINT:codexPendingHint(namespace??codexNamespace(currentMemberEndpoint(store,peer)));
   return{total:page.total,addressed:page.addressed,...(page.operator?{operator:page.operator}:{}),items,hint};
 }
 

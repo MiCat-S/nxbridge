@@ -6,7 +6,10 @@ import {parseCustodyPrepareReason} from '../shared/custody-rejection.js';
 import {HOSTS} from '../shared/host-metadata.js';
 
 export interface RpcMessage { jsonrpc?: string; id?: string | number; method?: string; params?: any; result?: any; error?: {code: number|string;message:string;data?:unknown} }
-export interface RpcRequestOptions { timeout?:number;mutation?:boolean;maxBytes?:number;beforeSend?:()=>void;writeAhead?:()=>void;onResponse?:()=>void;onLateSuccess?:()=>void }
+export interface RpcRequestOptions {
+  timeout?:number;mutation?:boolean;maxBytes?:number;beforeSend?:()=>void;writeAhead?:()=>void;onResponse?:()=>void;
+  onLateSuccess?:(result:unknown)=>void;onLateError?:(error:NonNullable<RpcMessage['error']>)=>void;onWaitSuperseded?:()=>void;
+}
 const circuits=new Map<string,{code:string;message:string;until:number}>();
 const MAX_LATE_REPLIES=64;
 const circuitKey=(endpoint:string,method:string,params:any)=>JSON.stringify([endpoint,method,params?.threadId??'']);
@@ -16,11 +19,12 @@ export function clearRpcFaults(endpoint:string):void{for(const key of circuits.k
 export class RpcClient extends EventEmitter {
   private sequence=0;
   private pending=new Map<string|number,{resolve:(v:any)=>void;reject:(e:unknown)=>void;timer:NodeJS.Timeout;mutation:boolean;method:string;key?:string;maxBytes:number;onResponse?:()=>void}>();
-  private late=new Map<string|number,()=>void>();
+  private late=new Map<string|number,Pick<RpcRequestOptions,'onLateSuccess'|'onLateError'>&{maxBytes:number}>();
   readonly metrics={responses:0,bytes:0,parseMs:0,largestBytes:0,timeouts:0,rejected:0};
   closed=false;
   constructor(private sendWire:(message:RpcMessage)=>void,private closeWire:()=>void,readonly endpoint?:string,private wireGuard?:()=>void) { super(); }
   protected beforeWireSend():void{this.wireGuard?.();}
+  protected get hasPendingRequests():boolean{return this.pending.size>0;}
   receiveText(text:string,measure=true):boolean{
     let message:RpcMessage;const at=performance.now();
     try{message=JSON.parse(text);if(!message||typeof message!=='object'||Array.isArray(message))return false;}catch{return false;}
@@ -33,8 +37,15 @@ export class RpcClient extends EventEmitter {
     if(message.id!==undefined&&!message.method){
       const pending=this.pending.get(message.id);
       if(!pending){
-        const late=this.late.get(message.id);this.late.delete(message.id);
-        if(late&&!message.error)late();
+        const late=this.late.get(message.id);
+        if(!late||measurement&&measurement.bytes>late.maxBytes)return;
+        const {error}=message;
+        if('error' in message){
+          if('result' in message||!error||typeof error.message!=='string'||!(typeof error.code==='string'||Number.isInteger(error.code)))return;
+          this.late.delete(message.id);late.onLateError?.(error);
+        }else if('result' in message){
+          this.late.delete(message.id);late.onLateSuccess?.(message.result);
+        }
         return;
       }
       this.pending.delete(message.id);clearTimeout(pending.timer);
@@ -68,8 +79,8 @@ export class RpcClient extends EventEmitter {
       catch(error){reject(preSubmitError(error,method,'prepare'));return;}
       const timer=setTimeout(()=>{
         this.pending.delete(id);
-        if(options.onLateSuccess){
-          this.late.set(id,options.onLateSuccess);
+        if(options.onLateSuccess||options.onLateError){
+          this.late.set(id,{onLateSuccess:options.onLateSuccess,onLateError:options.onLateError,maxBytes:options.maxBytes??4*1024*1024});
 
           while(this.late.size>MAX_LATE_REPLIES)this.late.delete(this.late.keys().next().value!);
         }

@@ -15,6 +15,14 @@ export interface AgyRoute extends AgyMemberScope {
   sessionId: string;
 }
 
+export interface AgyWindow {
+  gated:true;
+  peer:Peer;
+  leaseId:string;
+  configHome:string;
+  launchKey:string;
+}
+
 export interface AgyCapabilities {
   protocolVersion: 1;
   agentVersion?: string;
@@ -133,6 +141,7 @@ export interface AgyNativeReplyInput {
 }
 
 export interface AgyRuntimeEvents {
+  toolActivity?(route:AgyRoute):void;
   stateChanged?(route: AgyRoute, state: AgyReadyState): void;
   profileObserved?(route:AgyRoute,profile:ModelProfile):void;
   profileOptionsObserved?(route:AgyRoute,shape:Record<string,unknown>):void;
@@ -164,9 +173,10 @@ export interface AgyHostOps {
   contextRecoveryNeeded(route: AgyRoute): true | undefined;
   answerNative(route: AgyRoute, requestKey: string, input: AgyNativeReplyInput): Promise<AgyNativeReplyReceipt>;
   cancelOwned(route: AgyRoute): Promise<void>;
-  closeOwned(route: AgyRoute): Promise<void>;
+  closeOwned(route: AgyRoute,options?:{handoff:true}): Promise<void>;
   heldRecovery(route:AgyRoute):AgyHeldRecovery|undefined;
-  recoverHeld(route:AgyRoute,authorize:()=>void):Promise<boolean>;
+  canRetryHeld?(route:AgyRoute):boolean;
+  recoverHeld(route:AgyRoute,authorize:()=>void,extra?:boolean):Promise<boolean>;
   disconnectOwned(route: AgyRoute): Promise<void>;
 
   reconnectReady?(route:AgyRoute):boolean;

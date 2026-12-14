@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import type {Store} from '../../storage/store.js';
+import {DeliveryError} from '../../shared/errors.js';
 import { connectBroker, installationEnabled } from '../../ipc/ipc.js';
 import {loadConfig} from '../../config/load.js';
 import { probeProcesses } from '../../process/process.js';
@@ -21,11 +23,11 @@ function sameNative(value:Pick<HealthSnapshot,'senderEndpoint'>,native:Native):b
   return recorded?.pid===native.pid&&recorded.procStart===native.procStart;
 }
 
-export async function collectRuntimeNotices(home:string,host:Host,sessionId:string,native:Native,contextKey?:string,modVersion?:string,modRevision?:string,options:{admit?:boolean;noticeId?:string;binding?:{key:string;epoch:string};deadline?:number;readyBoundary?:boolean;onDeferred?:()=>void}={}):Promise<RuntimeNotice[]>{
+export async function collectRuntimeNotices(home:string,host:Host,sessionId:string,native:Native,contextKey?:string,modVersion?:string,modRevision?:string,options:{admit?:boolean;noticeId?:string;binding?:{key:string;epoch:string};deadline?:number;readyBoundary?:boolean;onDeferred?:()=>void;local?:{store:Store;monitor:(params:unknown)=>Promise<unknown>}}={}):Promise<RuntimeNotice[]>{
   const timeout=(limit:number)=>remainingTime(options.deadline,limit);
   if(!installationEnabled(home))return[];
   timeout(300);
-  const value=readMonitorSnapshot(home,host,sessionId,native,contextKey,options.binding);
+  const value=readMonitorSnapshot(home,host,sessionId,native,contextKey,options.binding,options.local?.store);
   if(!value||!sameNative(value,native))return[];
   if(value.sender.enabled===false)return[];
   const claimant={host,peerId:value.sender.id,sessionId,...native};
@@ -33,13 +35,19 @@ export async function collectRuntimeNotices(home:string,host:Host,sessionId:stri
 
   if(options.admit!==false&&options.deadline!==undefined&&options.deadline-performance.now()<4500)return[];
   const requestNotices=async(requesting?:()=>void)=>{
-    const rpc=await connectBroker(home,timeout(500));
+    const rpc=options.local?undefined:await connectBroker(home,timeout(500));
+    let timer:NodeJS.Timeout|undefined;
     try{
       const requestTimeout=timeout(3500);requesting?.();
-      const result=await rpc.request<{notices:RuntimeNotice[];deferred?:boolean}>('health.monitor',{actor:{host,memberId:value.sender.id,sessionId,callId:randomUUID(),...(value.binding?{binding:value.binding}:{})},...(contextKey?{context_key:contextKey}:{}),...(modVersion?{mod_version:modVersion}:{}),...(modRevision?{mod_revision:modRevision}:{}),admit:options.admit!==false,...(options.noticeId?{notice_id:options.noticeId}:{}),...(host==='claude'&&options.readyBoundary?{ready_boundary:true}:{})},{timeout:requestTimeout,mutation:options.admit!==false});
+      const params={actor:{host,memberId:value.sender.id,sessionId,callId:randomUUID(),...(value.binding?{binding:value.binding}:{})},...(contextKey?{context_key:contextKey}:{}),...(modVersion?{mod_version:modVersion}:{}),...(modRevision?{mod_revision:modRevision}:{}),admit:options.admit!==false,...(options.noticeId?{notice_id:options.noticeId}:{}),...(host==='claude'&&options.readyBoundary?{ready_boundary:true}:{})};
+      type Result={notices:RuntimeNotice[];deferred?:boolean};
+      const result=rpc?await rpc.request<Result>('health.monitor',params,{timeout:requestTimeout,mutation:params.admit}):
+        await Promise.race([options.local!.monitor(params) as Promise<Result>,new Promise<never>((_,reject)=>{
+          timer=setTimeout(()=>reject(new DeliveryError('timeout','运行时通知核验超时，领取结果未知。',params.admit)),requestTimeout);
+        })]);
       if(result.deferred)options.onDeferred?.();
       return result.notices;
-    }finally{rpc.close();}
+    }finally{clearTimeout(timer);rpc?.close();}
   };
 
   if('roomId'in value)return options.admit!==false&&!options.binding?[]:requestNotices();
@@ -57,7 +65,7 @@ export async function collectRuntimeNotices(home:string,host:Host,sessionId:stri
     return await requestNotices(()=>{requested=true;});
   }catch(error){
 
-    if(requested&&options.admit!==false&&(error as {uncertain?:boolean}).uncertain===true)throw error;
+    if(options.local||requested&&options.admit!==false&&(error as {uncertain?:boolean}).uncertain===true)throw error;
     const code=(error as {code?:string}).code??'';
     if(!['ENOENT','ECONNREFUSED','ECONNRESET','EPIPE','disconnected','broker_timeout','timeout','ETIMEDOUT'].includes(code))throw error;
     if(['broker_timeout','timeout','ETIMEDOUT'].includes(code)){brokerState='unknown';brokerFailure='broker runtime monitor timed out; delivery unverified';}

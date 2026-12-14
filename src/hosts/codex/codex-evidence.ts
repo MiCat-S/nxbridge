@@ -1,7 +1,7 @@
 import type { RpcClient } from '../../ipc/rpc.js';
 import {BridgeError} from '../../shared/errors.js';
 import type { CodexThread } from './adapter.js';
-import { codexThreadUnmaterialized } from './codex-thread-state.js';
+import { codexThreadIdle, codexThreadUnmaterialized } from './codex-thread-state.js';
 import { timeCodexRestart } from './codex-restart-timing.js';
 
 const capabilities=new WeakMap<RpcClient,Set<string>>();
@@ -64,7 +64,7 @@ export function observeCodexThreadIdentity(rpc:RpcClient,thread:CodexThread):voi
   if(observed.size>256)observed.delete(observed.keys().next().value!);
 }
 
-interface ThreadReadOptions {turnId?:string;turnIds?:readonly string[];timeout?:number;progress?:boolean;deadline?:number;requireSummary?:boolean}
+interface ThreadReadOptions {turnId?:string;turnIds?:readonly string[];timeout?:number;progress?:boolean;deadline?:number;requireSummary?:boolean;newDelivery?:boolean}
 
 
 export function readCodexThread(rpc:RpcClient,threadId:string,options:ThreadReadOptions={}):Promise<CodexThread>{
@@ -74,6 +74,7 @@ export function readCodexThread(rpc:RpcClient,threadId:string,options:ThreadRead
   const read=async()=>{
     const {thread}=await timeCodexRestart('native_thread_read',()=>rpc.request('thread/read',{threadId,includeTurns:false},{timeout:timeout()}));
     if(thread?.id!==threadId)throw new BridgeError('session_changed','原生证据返回了不同的线程。');
+    if(options.newDelivery&&!codexThreadIdle(thread))return thread;
     if(unavailable(rpc,'thread/turns/list',threadId)){
       if(options.requireSummary)throw noSummary();
       return{...thread,turns:[],...(options.progress?{progressEvidence:false}:{})};
@@ -95,7 +96,7 @@ export function readCodexThread(rpc:RpcClient,threadId:string,options:ThreadRead
           turns.push(turn);
         }
         cursor=page.nextCursor;
-        if(!remaining.size||typeof cursor!=='string'||!cursor||cursors.has(cursor))break;
+        if(!remaining.size||!page.data.length||typeof cursor!=='string'||!cursor||cursors.has(cursor))break;
         cursors.add(cursor);
       }
 
@@ -113,7 +114,7 @@ export function readCodexThread(rpc:RpcClient,threadId:string,options:ThreadRead
 
   if(options.deadline!==undefined||options.requireSummary)return read();
   let reads=pending.get(rpc);if(!reads){reads=new Map();pending.set(rpc,reads);}
-  const key=JSON.stringify([threadId,targets,!!options.progress]),active=reads.get(key);if(active)return active;
+  const key=JSON.stringify([threadId,targets,!!options.progress,!!options.newDelivery]),active=reads.get(key);if(active)return active;
   const work=read().finally(()=>reads!.delete(key));reads.set(key,work);return work;
 }
 

@@ -11,6 +11,7 @@ import { temporaryDirectory } from './support/temporary.js';
 import { pairLoss } from '../broker/pairing/pair-loss.js';
 import { normalizedHome } from '../integration/hooks/session-bindings.js';
 import { writeHosting } from '../broker/recovery/session-hosting.js';
+import { registerPendingCodex } from '../broker/pending-windows.js';
 
 for(const archived of [false,true])test(`新窗口跨配置目录在应用内恢复历史：接续原成员及${archived?'断开事实':'原配对'}，不悄悄新建搭档`,async t=>{
   const {store,broker,codex}=fixture(t,{implicit:'on-demand'}),c=store.register(window('claude','original-conversation',10,'slot-003')),x=store.register(window('codex','original-partner',11)),pair=store.pair(c.id,x.id);
@@ -203,6 +204,68 @@ test('同一会话更换进程后，旧草稿不阻塞登记、有效草稿恢�
   const sent=await broker.dispatch('send',{actor:{host:'claude',sessionId:input.sessionId,memberId:registered.id,callId:'new-send',binding:registered.binding},message:'重新登记后发送'}) as {message_id:string};
   assert.equal(store.message(sent.message_id).to,partner.id);
   assert.deepEqual(store.messages().map(message=>message.body),[currentDraft.message,'重新登记后发送']);
+});
+
+for(const pending of ['无','预登记','核验中'])test(`同代次 Codex 并发恢复只接续一次且不回写旧权限，临时窗口：${pending}`,async t=>{
+  const store=new Store(':memory:');t.after(()=>store.close());
+  const session='00000000-0000-7000-8000-000000000013',old=store.register(window('codex',session,10));
+  const partner=store.register(window('claude','partner',11)),pair=store.pair(partner.id,old.id);
+  const input=window('codex',session,20),{configHome,pid,procStart}=input.endpoint;
+  input.boundaryStartedAt=Date.now()-10;input.hookContextKey=pid+':'+procStart+':'+session;
+  const create=()=>registerPendingCodex(store,{window:{host:'codex',pid:pid!,procStart:procStart!,configHome:configHome!},cwd:input.cwd,sessionId:session,bridge:{pid:21,procStart:'bridge'}});
+  let provisional=pending==='预登记'?create():undefined;
+  const probes:Array<()=>void>=[];
+  const recovery=new WindowRecovery(store,()=>new Promise(resolve=>probes.push(()=>resolve(['alive']))),undefined,async()=>'dead');
+  const first=recovery.register(input),second=recovery.register({...input,name:'旧登记',permission:'unknown'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(probes.length,2);
+  if(pending==='核验中')provisional=create();
+  probes[0]!();assert.equal((await first).id,old.id);
+  const binding=store.bindings.current(old.id)!;
+  probes[1]!();assert.equal((await second).id,old.id);
+  assert.equal(store.bindings.current(old.id)?.epoch,binding.epoch);assert.equal(store.peer(old.id).name,input.name);
+  assert.equal((await recovery.register(input)).id,old.id,'同一窗口的较慢回调在接续提交后才开始登记');
+  assert.equal(store.activeEndpoints(old.id).length,1);
+  assert.equal(store.setting('hookContext:'+input.hookContextKey),session);
+  assert.equal(store.events().filter(event=>event.type==='context.rejoined').length,1);
+  assert.equal(store.pairFor(old.id)?.id,pair.id);assert.equal(store.peers().length,2);
+  if(provisional){
+    assert.equal(store.getPeer(provisional.id),undefined);
+    assert.equal(store.setting<any>('pendingCodex:'+binding.key).peerId,old.id);
+  }
+});
+
+for(const change of ['保留','停用','改配'])test('原窗口仍存活，临时成员确认后并发回调核对成员状态：'+change,async t=>{
+  const store=new Store(':memory:');t.after(()=>store.close());
+  const original=store.register(window('codex','shared',10)),partner=store.register(window('claude','partner',11));
+  store.pair(partner.id,original.id);
+  const input=window('codex','shared',20);
+  const temporary=registerPendingCodex(store,{window:{host:'codex',pid:20,procStart:'generation-20',configHome:input.endpoint.configHome!},cwd:input.cwd,bridge:{pid:21,procStart:'bridge'}});
+  let unblock!:()=>void,firstProbe=true;
+  const recovery=new WindowRecovery(store,async()=>{
+    if(firstProbe)firstProbe=false;
+    else await new Promise<void>(resolve=>unblock=resolve);
+    return ['alive'];
+  },undefined,async()=>'alive');
+  const first=recovery.register(input),second=recovery.register(input);
+  assert.equal((await first).id,temporary.id);
+  if(change==='停用')store.updatePeer(temporary.id,{enabled:false});
+  if(change==='改配')store.pair(store.register(window('claude','other',12)).id,temporary.id);
+  unblock();
+  if(change==='保留')assert.equal((await second).id,temporary.id);
+  else await assert.rejects(second,{code:'context_changed'});
+  assert.equal(store.bindings.current(original.id)?.pid,10);
+});
+
+test('恢复核验期间同一窗口切换到其他会话，旧登记不得覆盖',async t=>{
+  const store=new Store(':memory:');t.after(()=>store.close());
+  const original=store.register(window('codex','old-session',10));
+  let release!:()=>void;
+  const recovery=new WindowRecovery(store,()=>new Promise(resolve=>release=()=>resolve(['alive'])));
+  const pending=recovery.register(window('codex','old-session',20));
+  const changed=store.register(window('codex','new-session',20));
+  release();await assert.rejects(pending,{code:'context_changed'});
+  assert.equal(store.bindings.current(original.id)?.pid,10);assert.equal(store.bindings.current(changed.id)?.sessionId,'new-session');
 });
 
 test('异步代次核验期间原配对改变，旧结果不能接管成员',async t=>{

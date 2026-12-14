@@ -27,7 +27,7 @@ export function implicitPartnerWork(store:Store,sourceId:string){
 }
 
 export function implicitPartnerPending():BridgeError{
-  return new BridgeError('session_unverified','旧后台的启动或回收结果仍待核实，原任务已保留。请用 nxbridge status 查看原成员，等待原生登记或确认回收。');
+  return new BridgeError('session_unverified','旧后台的启动或回收结果仍待核实，原任务已保留。等待原生登记或确认回收，未重复启动。');
 }
 
 export function clearImplicitPartner(store:Store,sourceId:string,reservation:ImplicitPartnerReservation):void{

@@ -118,6 +118,8 @@ const launchFailedText = issue => typeof issue?.message === 'string' && issue.me
 
 
 const statusBar = status => status?.status_bar;
+
+const projectedBar = bar => !!bar && typeof bar === 'object' && !Array.isArray(bar);
 const roomProjection = status => status?.room?.kind === 'room' && status.problems !== undefined && Array.isArray(status.lines) ? status : undefined;
 const barText = value => typeof value === 'string' && value ? value : undefined;
 const brokerIntegrationText = issue => typeof issue?.human_message==='string'&&issue.human_message.trim()?issue.human_message:undefined;
@@ -754,14 +756,18 @@ export function register(on) {
   on('tool.call', {tool:'mcp__nxbridge__reload_plugins'}, async ($, e, next) => reloadCall($, e, next, reloadCause));
 
   on('session.compact', async ($, e, next) => {
-    const context=e.agentId?undefined:await captureContext($),before=context&&compactions.get(context);
-    const result=await recoveryCompact($,e,next);
-    if(context&&compactions.get(context)!==before)try{
-      const activeTurn=turns.get('root');
-      if(await compactMemberRules($,context,e.trigger==='auto'&&activeTurn?.context===context?activeTurn.turnId:undefined)&&
-        context===await captureContext($)&&!isOff())await call($,'register',{context});
-    }catch{}
-    return result;
+
+    nativeBoundaries++;
+    try{
+      const context=e.agentId?undefined:await captureContext($),before=context&&compactions.get(context);
+      const result=await recoveryCompact($,e,next);
+      if(context&&compactions.get(context)!==before)try{
+        const activeTurn=turns.get('root');
+        if(await compactMemberRules($,context,e.trigger==='auto'&&activeTurn?.context===context?activeTurn.turnId:undefined)&&
+          context===await captureContext($)&&!isOff())await call($,'register',{context});
+      }catch{}
+      return result;
+    }finally{nativeBoundaries--;}
   });
   on('session.start', async ($, e, next) => {
     interactive=e.isInteractive===true;setPairingInteractive(interactive);
@@ -923,7 +929,8 @@ export function register(on) {
         const legacyAdmission=admissionText(status?.delivery_admission,permission);
         const activeApproval=Number.isInteger(status?.delivery_admission?.inbound?.held)&&status.delivery_admission.inbound.held>0?legacyAdmission:undefined;
         const partnerApproval=state==='needsHuman'&&status.partner?.delivery_wait?.state==='needs_human'?humanWaitText(status.partner.delivery_wait):undefined;
-        const userAction=partnerApproval??activeApproval??nativeRequestsText(nativeUser)??barText(bar?.user)??(!status ? undefined
+        const projected=projectedBar(bar);
+        const userAction=partnerApproval??activeApproval??nativeRequestsText(nativeUser)??barText(bar?.user)??(!status||projected ? undefined
           : !status.paired && status.pair_lost ? lostStatusText(status.pair_lost)
           : status.partner?.enabled === false ? 'Codex 的 nxbridge 已关闭，不会向它投递或拉起它（输入 /nxbridge on codex 打开）'
           : status.paused ? '配对已暂停（运行 nxbridge resume' + (status.self?.id ? ' --member ' + status.self.id : '') + ' 恢复）'
@@ -936,6 +943,7 @@ export function register(on) {
         const actionable=managedContextHold??(!status ? (strikes >= 2 ? '获取不到 nxbridge 状态，后台服务可能停了：持续 2 分钟会自动请一个 AI 处理（也可自己运行 nxbridge bootstrap）' : undefined)
 
           : autoModeText(status.self?.claude_auto_mode) ? autoModeText(status.self.claude_auto_mode)
+          : projected ? undefined
 
 
           : status.partner?.hosting?.delivery_hold?.code !== 'profile_pending_takeover' && profileHeldText(status.partner?.partner_profile) ? profileHeldText(status.partner.partner_profile)

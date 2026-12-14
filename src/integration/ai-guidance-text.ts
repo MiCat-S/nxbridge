@@ -1,32 +1,32 @@
 import {TAKEOVER_PERMISSION_TOOL_TEXT} from '../broker/recovery/takeover-permission-copy.js';
 
 
-const profileWithTier=(defaults:string)=>"view/change model, effort and service_tier of a background member (target_member_id when several; nxbridge-owned bg only; user windows refused; service_tier: codex only). set: any of these fields; omit fields you want to keep. busy -> pending, applied at idle. result includes effective (host-reported), requested, per-field sources, status and delivery_held. host rejects -> member keeps current profile; pending or mismatched settings never block delivery. model switch resets its prompt cache -> switch only for real reason. claude native bg: live change unsupported -> set profile when creating a new bg member (Claude child effort is passed to its native host). reset: drop member choice, keep live profile. "+defaults+TAKEOVER_PERMISSION_TOOL_TEXT;
+const profileWithTier=(defaults:string)=>"view/change model, effort and service_tier of a background member (target_member_id when several; nxbridge-owned bg only; user windows refused; service_tier: codex only). set: any of these fields; omit fields you want to keep. busy -> pending, applied at idle. result includes effective (host-reported), requested, per-field sources, status and delivery_held. host rejects -> member keeps current profile; pending or mismatched settings never block delivery. model switch resets its prompt cache -> switch only for real reason. claude native bg: live change unsupported -> set profile when creating a new bg member (Claude child effort is passed to its native host). replace: only when the user explicitly asks to change a default background Claude's model and/or effort. Starts a NEW session with no prior context; the old one retires once the new is ready. User confirms in a native form. reset: drop member choice, keep live profile. "+defaults+TAKEOVER_PERMISSION_TOOL_TEXT;
 
 
 
 
 export const AI_GUIDANCE_TEXT_TABLE={
 
-  target_required:'several members match; retry with target_member_id (member ids in status)',
+  target_required:'several members match; specify the intended target_member_id; do not guess',
 
-  invalid_target:'target does not match this room or member selection; check member ids in status',
+  invalid_target:'target does not match this room or member selection; do not substitute another member',
 
-  target_mismatch:'target member does not match the selected room, host, or session; check status',
+  target_mismatch:'target member does not match the selected room, host, or session',
 
   profile_change_unsupported:'live model/effort change is unsupported for this background Claude member or effort value (supported live effort in child mode: low/medium/high/xhigh); set the profile when creating a new bg member',
 
-  incident_changed:'recovery incident or room state changed; check status or call recover_partner(action="preview") before acting',
+  incident_changed:'recovery incident or room state changed; discard the old evidence; if recovery is still needed, call recover_partner(action="preview")',
 
-  restart_in_progress:'target member is already restarting or recovering; nothing re-submitted; wait for it to settle and check status',
+  restart_in_progress:'target member is already restarting or recovering; nothing re-submitted; wait for it to settle',
 
   foreground_active:'member is open in a user foreground window; nothing stopped or interrupted; tell user to return to that window',
 
   user_terminal_required:"this operation requires the user's own independent terminal (not an AI shell or tool); give the user the exact command",
 
-  open_unsupported:'this host runs in the background only and has no foreground window to open; check status for its state',
+  open_unsupported:'this host runs in the background only and has no foreground window to open',
 
-  no_member_match:'no matching operable member in this room; check status for current members',
+  no_member_match:'no matching operable member in this room; do not substitute another member',
 
   unpaired:'this window is not in an active room or pair',
 

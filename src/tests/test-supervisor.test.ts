@@ -113,18 +113,25 @@ test('归属先于进程退出被删除时，监督器仍按原代次回收独�
   assert.deepEqual(result.notes,[]);
 });
 
-for(const stopping of [false,true])test('清理器等待原代次退出后再回收：'+(stopping?'协调器已在关闭':'正常关闭'),async t=>{
+for(const state of ['正常关闭','协调器已在关闭','监听已关闭但进程还在收尾'])test('清理器等待原代次退出后再回收：'+state,async t=>{
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge');await ensureHome(home);
   const child=spawn(process.execPath,['-e',"process.stdin.resume();process.stdin.on('end',()=>setTimeout(()=>process.exit(),600));"],{stdio:['pipe','ignore','ignore'],windowsHide:true}),closed=once(child,'close');
   await once(child,'spawn');const proof=await rememberOwnedChild(home,child,'broker');assert.ok(proof);
   const server=await listenBroker(home,async method=>{
     assert.equal(method,'shutdown');forgetOwnedProcess(proof);child.stdin!.end();
-    if(stopping)throw new BridgeError('stopping','协调器正在关闭。');
+    if(state==='协调器已在关闭')throw new BridgeError('stopping','协调器正在关闭。');
     return{stopping:true,notes:[]};
   });
-  t.after(async()=>{await server.close();try{await stopOwnedProcess(proof.identity);await closed;}finally{await temp.cleanup();}});
+  const disconnected=state==='监听已关闭但进程还在收尾';
+  t.after(async()=>{if(!disconnected)await server.close();try{await stopOwnedProcess(proof.identity);await closed;}finally{await temp.cleanup();}});
+  if(disconnected){
+
+    await server.close();child.stdin!.end();
+  }
   const result=await cleanupTestProcesses(temp.directory);
   assert.deepEqual(result.notes,[]);assert.deepEqual(result.diagnostics,[]);
+
+  await closed;
   assert.equal(child.exitCode,0,'必须让原进程正常退出，不能抢先终止');
   assert.ok(result.processes.some(value=>value.pid===proof.identity.pid&&value.procStart===proof.identity.startedAt&&value.after==='dead'));
 });
@@ -174,6 +181,20 @@ test('单夹具不读取并行夹具的损坏归属，全局收尾仍报告并�
   const global=await cleanupTestProcesses();
   for(const file of [...unrelated,local]){assert.ok(read.has(file));assert.ok(global.notes.some(note=>note.includes(file)));assert.ok(existsSync(file),'损坏证据不能在报告前后被删除');}
   assert.deepEqual(global.pids,[],'仅有原生意图记录不能获得进程终止权限');
+});
+
+test('独立进程首次等待超时后核验精确代次，保留角色和等待时长', {skip:process.platform!=='linux'},async t=>{
+  const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge');mkdirSync(home);
+  const child=spawn(process.execPath,['-e',`let count=0;process.on('SIGTERM',()=>{if(++count===2)process.exit(0)});console.log('ready');setInterval(()=>{},1000)`],{stdio:['ignore','pipe','ignore']});
+  const closed=once(child,'close');
+  t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await closed;await temp.cleanup();});
+  await once(child.stdout,'data');
+  const record=await rememberOwnedChild(home,child,'host-control');assert.ok(record);
+  const result=await cleanupTestProcesses(temp.directory);
+  assert.deepEqual(result.notes,[]);
+  assert.ok(result.diagnostics.some(line=>line.includes('host-control '+record.identity.pid+'/')&&line.includes('ms')));
+  assert.ok(result.processes.some(row=>row.pid===record.identity.pid&&row.procStart===record.identity.startedAt&&row.after==='dead'));
+  assert.ok(!ownedProcesses(home).records.some(row=>row.id===record.id));
 });
 
 test('外层监督器回收夹具内单独登记目录的子进程，拒绝目录越界',async t=>{

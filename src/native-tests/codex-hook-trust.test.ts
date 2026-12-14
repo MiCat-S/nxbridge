@@ -8,7 +8,7 @@ import { stringify } from 'smol-toml';
 import { temporary, temporaryDirectory } from '../tests/support/temporary.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { configClient } from '../hosts/codex/stdio-codex.js';
-import { CodexHookTrust, readCodexHookTrust } from '../hosts/codex/codex-hook-trust.js';
+import { CodexHookTrust, hookTrustReader, readCodexHookTrust } from '../hosts/codex/codex-hook-trust.js';
 import { PACKAGE_ROOT } from '../shared/package-location.js';
 import { setupPublish, uninstallPublish } from './publish-fixture.js';
 
@@ -58,6 +58,8 @@ test('原生 hooks 信任检查保留项目链接的上级配置',{timeout:60000
   const config={...DEFAULT_CONFIG,codexHome,...(process.env.NXBRIDGE_TEST_CODEX_BINARY?{codexBinary:process.env.NXBRIDGE_TEST_CODEX_BINARY}:{})};
 
   const physicalTrust=await readCodexHookTrust(config,home,codexHome,project),logicalTrust=await readCodexHookTrust(config,home,codexHome,link);
+  const controller=new AbortController(),batch=hookTrustReader(config,home,()=>controller.signal);
+  assert.deepEqual(await Promise.all([batch(codexHome,project),batch(codexHome,link)]),[physicalTrust,logicalTrust]);
   const results=new Map<string,string>();
   const trust=new CodexHookTrust(async(configHome,cwd)=>{
     const result=await readCodexHookTrust(config,home,configHome,cwd);results.set(cwd,result);return result;

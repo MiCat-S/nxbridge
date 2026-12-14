@@ -3,6 +3,7 @@ import path from 'node:path';
 import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import type {DatabaseSync} from 'node:sqlite';
+import type {Store} from '../../storage/store.js';
 import {BridgeError} from '../../shared/errors.js';
 import {partnerOf,type Actor,type Endpoint,type Host,type Pair,type Peer,type SessionBinding} from '../../types.js';
 import {assertClaudeSession,claudeForegroundWindow} from '../../hosts/claude/claude-session.js';
@@ -10,6 +11,8 @@ import {pairLossKey,type PairLoss} from '../pairing/pair-loss.js';
 import {pairChangeKey,type PairChange} from '../pairing/pair-changes.js';
 import {storageError} from '../../storage/storage-errors.js';
 import { writeSetting } from '../../storage/settings.js';
+import {activePairRow,ledgerVersion,pairRoomDispatchSource} from '../../storage/schema-rooms.js';
+import {ROOM_SCHEMA_VERSION} from '../../shared/room-schema-version.js';
 import { assertSqliteTransaction, requireSqliteTransaction, rollbackSqlite, statement } from '../../storage/sql-statements.js';
 import {expectedReplyRows,deliveryIssueRows} from '../delivery/delivery-facts.js';
 import {type DeliveryCounts,emptyDeliveryCounts,type HealthStorage,noticeScope,roomNoticeScope,type RuntimeNotice} from './contracts.js';
@@ -43,7 +46,7 @@ function snapshotRoute(db:DatabaseSync,id:string,foreground:boolean):Endpoint|un
   return selected[0]??endpoints.at(-1);
 }
 function snapshot(db:DatabaseSync,sender:Peer,sessionId:string,contextKey?:string):HealthSnapshot|undefined{
-  let pairRow=db.prepare(                          embeddedSource("sql", `SELECT * FROM pairs WHERE archived=0 AND (claude=? OR codex=?)`)).get(sender.id,sender.id),loss:PairLoss|undefined;
+  let pairRow=activePairRow(db,sender.id,ledgerVersion(db)===ROOM_SCHEMA_VERSION),loss:PairLoss|undefined;
   const changeRow=db.prepare(                          embeddedSource("sql", `SELECT value FROM settings WHERE key=?`)).get(pairChangeKey(sender.id)),change=changeRow?JSON.parse(changeRow.value as string) as PairChange|null:undefined;
   if(!pairRow){
     const record=db.prepare(                          embeddedSource("sql", `SELECT value FROM settings WHERE key=?`)).get(pairLossKey(sender.id));loss=record?JSON.parse(record.value as string)??undefined:undefined;
@@ -82,9 +85,12 @@ function roomSnapshot(db:DatabaseSync,sender:Peer,room:{roomId:string;membership
 }
 
 function deliverySnapshot(db:DatabaseSync,value:HealthSnapshot):HealthDeliverySnapshot{
-  const counts=emptyDeliveryCounts();
-  for(const r of db.prepare(                          embeddedSource("sql", `SELECT state,count(*) AS count FROM messages WHERE pair_id=? AND sender=? GROUP BY state`)).all(value.pair.id,value.sender.id))if(Object.hasOwn(counts,r.state as string))counts[r.state as keyof DeliveryCounts]=Number(r.count);
-  const dependencyTimes=[...deliveryIssueRows(db,value.pair.id,value.partner.id).filter(row=>['accepted','sending','runtimeQueued','held','unknown'].includes(row.state as string)).map(row=>Number(row.created_at)),...expectedReplyRows(db,value.pair.id,value.partner.id).map(row=>Number(row.updated_at))];
+  const counts=emptyDeliveryCounts(),rooms=ledgerVersion(db)===ROOM_SCHEMA_VERSION;
+  const sql=rooms?'SELECT d.state,count(*) AS count'+pairRoomDispatchSource+
+    " WHERE d.room_id=? AND m.sender_id=? AND d.state IN ('accepted','sending','runtimeQueued','held','unknown') GROUP BY d.state":
+    'SELECT state,count(*) AS count FROM messages WHERE pair_id=? AND sender=? GROUP BY state';
+  for(const r of statement(db,sql).all(value.pair.id,value.sender.id))if(Object.hasOwn(counts,r.state as string))counts[r.state as keyof DeliveryCounts]=Number(r.count);
+  const dependencyTimes=[...deliveryIssueRows(db,value.pair.id,value.partner.id,rooms).filter(row=>['accepted','sending','runtimeQueued','held','unknown'].includes(row.state as string)).map(row=>Number(row.created_at)),...expectedReplyRows(db,value.pair.id,value.partner.id,0,undefined,3,rooms).map(row=>Number(row.updated_at))];
   return{...value,counts,...(dependencyTimes.length?{dependencySince:Math.min(...dependencyTimes)}:{})};
 }
 function openHealthDatabase(home:string,readOnly:boolean):DatabaseSync|undefined{
@@ -113,12 +119,13 @@ export function readHealthSnapshot(home:string,host:Host,sessionId:string,contex
   });
 }
 export function readMonitorSnapshot(home:string,host:Host,sessionId:string,native:{pid:number;procStart:string},
-  contextKey?:string,binding?:Actor['binding']):HealthSnapshot|RoomHealthSnapshot|undefined{
-  return readSnapshot(home,db=>{
+  contextKey?:string,binding?:Actor['binding'],store?:Store):HealthSnapshot|RoomHealthSnapshot|undefined{
+  const read=(db:DatabaseSync)=>{
     const sender=snapshotSender(db,host,sessionId,native);if(!sender)return;
     const room=host==='claude'?roomMembership(db,sender.id):undefined;
     return room?roomSnapshot(db,sender,room,sessionId,native,binding):snapshot(db,sender,sessionId,contextKey);
-  });
+  };
+  return store?store.readSnapshot(read):readSnapshot(home,read);
 }
 function healthStorage(db:DatabaseSync,value?:HealthDeliverySnapshot):HealthStorage{
   return{transaction:fn=>fn(),getPeer:id=>{const row=statement(db,'SELECT data FROM peers WHERE id=?').get(id);return row?JSON.parse(row.data as string) as Peer:undefined;},

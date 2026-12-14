@@ -45,6 +45,9 @@ test('短事件总预算覆盖未关闭 stdin、异步模块加载和悬挂写�
 });
 
 test('总预算保留短事件的在途变更时间，PreToolUse 超时仍拒绝未展开引用',{timeout:15000},async()=>{
+  const failed=await invoke(script("async()=>{throw Object.assign(Error('private'),{code:'claude_policy_unverified'});}"),{hook_event_name:'PreToolUse',tool_input:{message:'nxref:msg:pending'}});
+  assert.match(failed.result.hookSpecificOutput.permissionDecisionReason,/nxref not expanded: Background Claude created/);
+  assert.doesNotMatch(failed.result.hookSpecificOutput.permissionDecisionReason,/private/);
   const mutation=await invoke(script("async()=>{await new Promise(resolve=>setTimeout(resolve,150));process.stderr.write('mutation-complete');return{};}"),{hook_event_name:'SessionEnd'},{age:1800});
   assert.match(mutation.err,/mutation-complete/);assert.ok(mutation.wall>=150);assert.deepEqual(mutation.result,{});
   const denied=await invoke(script('async()=>new Promise(()=>{})'),{hook_event_name:'PreToolUse',tool_input:{message:'任务 nxref:msg:pending'}});
@@ -65,9 +68,19 @@ test('加载或执行失败及总预算超时都不能放行未经核验的唤�
 });
 
 test('总预算到达时等待已经开始的异步输出，长上下文不会被截断',{timeout:5000},async()=>{
-  const delayed=`const write=process.stdout.write.bind(process.stdout);process.stdout.write=(chunk,callback)=>{const elapsed=performance.timeOrigin-Number(process.env.NXBRIDGE_HOOK_STARTED_AT)+performance.now();setTimeout(()=>write(chunk,callback),Math.max(0,2750-elapsed));return true;};`;
-  const value=await invoke(delayed+script("async()=>({hookSpecificOutput:{hookEventName:'Interrupt',additionalContext:'完整上下文'.repeat(40000)}})"),{hook_event_name:'Interrupt'},{age:2300});
-  assert.equal(value.result.hookSpecificOutput.additionalContext,'完整上下文'.repeat(40000));assert.ok(value.wall<1000);
+
+  const delayed=`import {mock} from 'node:test';
+    mock.timers.enable({apis:['setTimeout']});
+    const write=process.stdout.write.bind(process.stdout);
+    process.stdout.write=(chunk,callback)=>{
+      mock.timers.runAll();
+      mock.timers.tick(50);
+      setImmediate(()=>write(chunk,callback));
+      return true;
+    };`;
+  const value=await invoke(delayed+script("async(_host,_input,provided)=>{provided(async()=>process.stderr.write('超时后仍确认回执'));return {hookSpecificOutput:{hookEventName:'Interrupt',additionalContext:'完整上下文'.repeat(40000)}};}"),{hook_event_name:'Interrupt'});
+  assert.equal(value.result.hookSpecificOutput.additionalContext,'完整上下文'.repeat(40000));
+  assert.doesNotMatch(value.err,/超时后仍确认回执/);
 });
 
 test('hook 输出管道断开时返回失败，不确认未送达的回执',{skip:process.platform==='win32'},async()=>{

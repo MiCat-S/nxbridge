@@ -9,7 +9,7 @@ export async function probeClaudeInboxCapability(launch:HostLaunch,socketPath:st
   const {command,prefix}=launch.executable,release=await acquireHostControl(command);
   try{
 
-    await executeContainedCommand(command,[...prefix,socketOption,socketPath,probeOption],{cwd:launch.cwd,env:launch.env,home:launch.env.NXBRIDGE_HOME,timeout:8000,maxBuffer:64*1024});
+    await executeContainedCommand(command,[...prefix,socketOption,socketPath,probeOption],{role:'claude-inbox',cwd:launch.cwd,env:launch.env,home:launch.env.NXBRIDGE_HOME,timeout:8000,maxBuffer:64*1024});
   }catch(error){
     const result=error as {code?:number|string;signal?:string|null;killed?:boolean;stderr?:string};
     if(result.code===1&&!result.signal&&!result.killed){

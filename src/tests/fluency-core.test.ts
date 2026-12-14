@@ -6,6 +6,7 @@ import {DeliveryHealth} from '../broker/health/delivery.js';
 import {emptyDeliveryCounts} from '../broker/health/contracts.js';
 import {DeliveryError} from '../shared/errors.js';
 import { fixture } from './support/broker-fixture.js';
+import {incidentClockView} from '../integration/mcp/model-output.js';
 
 test('同步与异步跳过均保留故障次数，真正完成才解除退避',async()=>{
   let now=1000000;const faults=new FaultBoundary(()=>{},()=>now);
@@ -60,6 +61,26 @@ test('无任务的持续断连只供状态显示，确定性故障及时提醒�
   incident=ledger.failed(f.x,f.store.endpoint(f.x.id),new DeliveryError('timeout','超时'));assert.equal(incident.attempts,2);
   assert.equal(faultCause(new DeliveryError('permission_probe_timeout','查询超时')).causeClass,'transient');
   assert.equal(faultCause(new DeliveryError('trust_required','需信任')).causeClass,'human');
+});
+
+test('投递故障按宿主区分登录、远端凭据和启动配置，不透传原始报错',t=>{
+  const f=fixture(t),ledger=new RuntimeIncidents(f.store);
+  for(const [peer,code,step] of [
+    [f.c,'authentication_failed',/claude auth login/],[f.x,'unauthorized',/codex login/],
+    [f.x,'token_missing',/hosts\.codex\.auth_token_env/],[f.x,'invalid_endpoint',/hosts\.codex\.endpoint/],
+    [f.c,'launch_command_missing',/hosts\.claude\.command/],[f.x,'launch_profile_missing',/hosts\.codex\.binary/],
+    [f.x,'bootstrap_required',/nxbridge bootstrap/],[f.c,'claude_bypass_consent_required',/claude --dangerously-skip-permissions/],
+  ] as const){
+    const incident=ledger.failed(peer,f.store.endpoint(peer.id),new DeliveryError(code,'private diagnostic'));
+    assert.equal(incident.action?.owner,'user',code);assert.match(incident.action!.text,step);
+    const view=incidentClockView(incident);assert.match(view.message,step);
+    assert.doesNotMatch(JSON.stringify(view),/private diagnostic|nxbridge status|按这个原因处理/);
+    assert.equal(incident.retryAt!-incident.lastFailureAt>=900_000,true);
+  }
+  assert.equal(faultCause(new DeliveryError('retirement_authority_changed','代次变化')).causeClass,'unknown');
+  const pending=ledger.failed(f.c,f.store.endpoint(f.c.id),new DeliveryError('claude_policy_unverified','原生证据不足'));
+  assert.equal(pending.state,'observing');assert.equal(pending.action?.owner,'runtime');
+  assert.match(pending.message,/Nothing submitted/);
 });
 
 test('托管恢复开始时撤销尚未准入的旧投递提醒',t=>{

@@ -1,4 +1,4 @@
-import { observedRows, statement } from '../../storage/sql-statements.js';
+import { observedJson, observedRows, statement } from '../../storage/sql-statements.js';
 import path from 'node:path';
 import { realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -39,7 +39,7 @@ export class SessionBindings {
   get(key: string): SessionBinding | undefined {
     const r = observedRows(this.db,'window:'+key,()=>statement(this.db,'SELECT data FROM window_bindings WHERE key=?').get(key));
     if(!r)return;
-    const binding:SessionBinding=JSON.parse(r.data as string);
+    const binding=observedJson<SessionBinding>(this.db,r,r.data as string);
     if(binding.host==='claude'&&binding.contextStartFloorAt===undefined){
       const boundary=binding.lifecycleBoundaryAt;
 
@@ -57,23 +57,30 @@ export class SessionBindings {
     }
     return binding;
   }
+  activePeerIds(host:WindowIdentity['host']):string[]{
+    return statement(this.db,'SELECT b.peer_id FROM window_bindings b JOIN peers p ON p.id=b.peer_id WHERE b.active=1 AND p.host=?')
+      .all(host).map(row=>String(row.peer_id));
+  }
   current(peerId: string): SessionBinding | undefined {
     const r = observedRows(this.db,'binding:'+peerId,()=>statement(this.db,'SELECT data FROM window_bindings WHERE peer_id=? AND active=1').get(peerId));
-    return r ? JSON.parse(r.data as string) : undefined;
+    return r ? observedJson<SessionBinding>(this.db,r,r.data as string) : undefined;
   }
-  all(): SessionBinding[] { return statement(this.db,'SELECT key,data FROM window_bindings').all().flatMap(row=>{
-    try{return[JSON.parse(String(row.data)) as SessionBinding];}
+  all(): SessionBinding[] { return observedRows(this.db,'bindings',()=>statement(this.db,'SELECT key,data FROM window_bindings').all()).flatMap(row=>{
+    try{return[observedJson<SessionBinding>(this.db,row,String(row.data))];}
     catch{return[];}
   }); }
   save(binding: SessionBinding): void {
     statement(this.db,'INSERT INTO window_bindings(key,peer_id,active,data) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET peer_id=excluded.peer_id,active=excluded.active,data=excluded.data').run(binding.key, binding.peerId, Number(binding.active), JSON.stringify(binding));
   }
   activate(identity: WindowIdentity, peerId: string, sessionId: string, reason: string, contextStartFloorAt=0,
-    recovery?:{startedAt:number;endedAt?:number}): SessionBinding {
+    recovery?:{startedAt:number;endedAt?:number},codexRegistrationAt?:number): SessionBinding {
     const now=Date.now(),binding: SessionBinding = { ...identity, key: windowKey(identity), peerId, sessionId, epoch: randomUUID(), active: true, transitioning: false, observedAt:now,activatedAt:now,
       ...(identity.host==='claude'?{contextStartFloorAt}:{}),
+      ...(codexRegistrationAt!==undefined?{codexRegistrationAt}:{}),
       ...(recovery?{contextFirstStartedAt:recovery.startedAt,contextRecoveryStartedAt:recovery.startedAt,contextEndAt:recovery.endedAt,lifecycleBoundaryAt:recovery.startedAt}:{}) };
     const previous = this.current(peerId);
+
+    if(!this.get(binding.key))binding.firstInWindow=true;
     if (previous && previous.key !== binding.key) this.save({ ...previous, active: false });
     this.save(binding);
     statement(this.db,'INSERT INTO session_lineage(peer_id,host,config_home,session_id,epoch,reason,observed_at) VALUES(?,?,?,?,?,?,?)').run(peerId, identity.host, normalizedHome(identity.configHome), sessionId, binding.epoch, reason, binding.observedAt);
@@ -92,7 +99,7 @@ export class SessionBindings {
     if(binding.host==='claude'&&binding.sessionId===sessionId&&binding.contextFirstStartedAt!==undefined)return true;
     if(binding.activatedAt===undefined||startedAt>=binding.activatedAt)return true;
 
-    return binding.sessionId===sessionId&&!this.priorSession(binding);
+    return binding.sessionId===sessionId&&(binding.firstInWindow===true||!this.priorSession(binding));
   }
   lineage(peerId: string): {sessionId:string;epoch:string;reason:string;observedAt:number}[] {
     return statement(this.db,'SELECT session_id,epoch,reason,observed_at FROM session_lineage WHERE peer_id=? ORDER BY observed_at,rowid').all(peerId).map(r => ({sessionId:r.session_id as string,epoch:r.epoch as string,reason:r.reason as string,observedAt:Number(r.observed_at)}));

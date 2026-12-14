@@ -81,6 +81,53 @@ test('多人任选一人作答，明确的批量请求原子提交且未知投�
   assert.throws(()=>send(x,'after-rejoin','旧资格不能继承',{to:c.id,resolves:[two.id]}),{code:'unknown_reply'});
 });
 
+test('混合撤回已由其他成员回答的请求和待答请求时逐项确认，不重复写入或发送',t=>{
+  const {broker,store,c,x}=fixture(t),rooms=broker.enableRooms(),ledger=store.rooms;
+  const g=store.register(registration('agy','withdraw-member')),room=ledger.create([c.id,x.id,g.id]);
+  const send=(callId:string,reply_expected:boolean)=>rooms.send({actor:memberActor(store,c,callId),message:callId,to:[x.id,g.id],reply_expected}).message;
+  const first=send('first',true),pending=send('pending',true),notice=send('notice',false);
+  rooms.send({actor:memberActor(store,x,'answer'),message:'已处理',in_reply_to:first.id});
+  const count=ledger.history(room.id).length;
+  const withdraw=(callId:string,...resolves:string[])=>rooms.resolveOnly({actor:memberActor(store,c,callId),to:g.id,message:'',resolves}).resolutions;
+  assert.throws(()=>withdraw('invalid',pending.id,notice.id),{code:'reply_resolution_unavailable',uncertain:false,operation:'send.preflight'});
+  assert.equal(ledger.replyResolution(ledger.deliveryFor(pending.id,g.id)!),undefined);
+  const receipt=withdraw('batch',first.id,pending.id);
+  const expected=[{message_id:first.id,status:'already_resolved'},{message_id:pending.id,status:'withdrawn'}];
+  assert.deepEqual(receipt,expected.sort((a,b)=>a.message_id.localeCompare(b.message_id)));
+  assert.deepEqual(withdraw('batch',pending.id,first.id),receipt);
+  assert.deepEqual(withdraw('later',pending.id),[{message_id:pending.id,status:'already_resolved'}]);
+  assert.equal(ledger.replyResolution(ledger.deliveryFor(first.id,g.id)!),'satisfied_by_peer');
+  assert.equal(ledger.replyResolution(ledger.deliveryFor(pending.id,g.id)!),'withdrawn');
+  assert.equal(ledger.history(room.id).length,count);
+});
+
+test('带正文的 resolves 可引用已发布的知会，只结清同批的本人任务',t=>{
+  const {broker,store,c,x}=fixture(t),rooms=broker.enableRooms(),ledger=store.rooms;
+  const y=store.register(registration('codex','observer')),room=ledger.create([c.id,x.id,y.id]);
+  const notice=rooms.send({actor:memberActor(store,c,'notice'),message:'同步进展'}).message;
+  const before=ledger.deliveryFor(notice.id,x.id)!;
+  assert.equal(before.addressed,false);
+  const ack={actor:memberActor(store,x,'ack'),message:'收到',resolves:[notice.id.slice(0,8)]};
+  assert.throws(()=>rooms.resolveOnly({...ack,message:''}),{code:'unknown_reply'});
+  const sent=rooms.send(ack);
+  assert.deepEqual(sent.deliveries.filter(copy=>copy.addressed).map(copy=>copy.peerId),[c.id]);
+  assert.equal(sent.resolutions,undefined);
+  assert.equal(rooms.send(ack).message.id,sent.message.id);
+  assert.throws(()=>rooms.send({...ack,resolves:undefined}),{code:'idempotency_conflict'});
+
+  const request=rooms.send({actor:memberActor(store,c,'request'),message:'请核验',to:[x.id,y.id],required_responders:[x.id]}).message;
+  const batch={actor:memberActor(store,x,'batch'),message:'核验通过',to:c.id,resolves:[notice.id,request.id]};
+  assert.throws(()=>rooms.send({...batch,actor:memberActor(store,y,'unauthorized')}),{code:'unknown_reply'});
+  assert.throws(()=>rooms.send({...batch,resolves:[...batch.resolves,'missing-id']}),{code:'unknown_reply'});
+  assert.equal(ledger.deliveryFor(request.id,x.id)?.repliedAt,null);
+  const answer=rooms.send(batch);
+  assert.deepEqual(answer.resolutions,[{message_id:request.id,status:'answered'}]);
+  assert.equal(ledger.deliveryFor(request.id,x.id)?.replyMessageId,answer.message.id);
+  assert.deepEqual(ledger.delivery(before),before);
+  ledger.leave(room.id,c.id);ledger.join(room.id,c.id);
+  assert.throws(()=>rooms.send({...ack,actor:memberActor(store,x,'stale')}),{code:'unknown_reply'});
+});
+
 for(const explicit of [true,false])test('重开真实话题时答复记录和话题状态同一事务提交：'+explicit,t=>{
   const {broker,store,c,x}=fixture(t),rooms=broker.enableRooms(),g=store.register(registration('agy','reopen-observer'));
   const ledger=store.rooms,room=ledger.create([c.id,x.id,g.id]);
@@ -107,6 +154,9 @@ for(const continueFirst of [false,true])test('升级前的私人任务只关闭�
   store.rooms.adoptPair(pair.id,store.rooms.room(pair.id)!.revision);
   const watcher=store.register(registration('codex','new-room-member'));
   store.rooms.join(pair.id,watcher.id);
+  const quote={actor:memberActor(store,watcher,'quote-private'),to:c.id,message:'引用 nxref:msg:'+privateRecord.id};
+  assert.throws(()=>rooms.send(quote),{code:'ref_missing'});
+  assert.deepEqual(store.rooms.history(pair.id),[privateRecord]);
   const close={actor:memberActor(store,x,'close-original'),to:'all',in_reply_to:privateRecord.id,close_topic:true,message:'任务已完成'};
   assert.throws(()=>rooms.send({...close,actor:memberActor(store,watcher,'cannot-close')}),
     {code:'unknown_reply'});
@@ -125,6 +175,7 @@ for(const continueFirst of [false,true])test('升级前的私人任务只关闭�
     topicId=first.message.topicId;heldId=held.message.id;
     assert.equal(held.message.topicId,topicId);
     assert.equal(store.rooms.deliveryFor(heldId,watcher.id)?.eligibility,'deferred');
+    assert.throws(()=>rooms.send({...quote,message:'引用 nxref:msg:'+heldId}),{code:'ref_missing'});
   }
   const done=rooms.send(close);
   assert.equal(done.message.inReplyTo,privateRecord.id);
@@ -139,6 +190,8 @@ for(const continueFirst of [false,true])test('升级前的私人任务只关闭�
   const viewer=memberActor(store,watcher,'view-after-close');
   assert.throws(()=>rooms.read(viewer,{message_ids:[privateRecord.id]}),{code:'message_unavailable'});
   assert.equal(rooms.read(viewer,{message_ids:[done.message.id]}).messages[0]?.body,'任务已完成');
+  const shared=rooms.send({...quote,message:'引用 nxref:msg:'+heldId});
+  assert.match(rooms.read(viewer,{message_ids:[shared.message.id]}).messages[0]!.body,/只发给任务负责人/);
   const control=rooms.send({actor:memberActor(store,c,'control'),to:'op',message:'房间控制消息'});
   assert.throws(()=>rooms.send({...close,actor:memberActor(store,x,'bad-control-close'),in_reply_to:control.message.id}),
     {code:'room_topic_required'});
@@ -281,6 +334,7 @@ test('多人发送区分主题暂缓、欠答、管理广播与明确放出，�
   assert.equal(store.rooms.deliveryFor(start.message.id,y.id)?.replyMessageId,answer.message.id);
   const copy=()=>store.rooms.deliveryFor(answer.message.id,c.id);
   assert.equal(copy()?.eligibility,'deferred');
+  assert.throws(()=>rooms.send({actor:memberActor(store,c,'held'),message:'尚未发布',resolves:[answer.message.id]}),{code:'unknown_reply'});
   assert.equal(rooms.send({actor:actor('x','operator'),message:'用户调整了范围',to:'op'}).message.intent,'operator');
   assert.equal(copy()?.eligibility,'deferred');
   store.updatePeer(x.id,{name:'renamed'});

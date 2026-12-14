@@ -6,6 +6,7 @@ import test,{type TestContext} from 'node:test';
 import {saveRoomBatch} from '../broker/rooms/runtime.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {saveManagedRuntime} from '../hosts/managed-runtimes.js';
+import {codexWakeScope} from '../hosts/codex/codex-wake.js';
 import {managedMarker} from '../install/installation.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
@@ -88,6 +89,33 @@ for(const childProof of [false,true])test('房间根进程只凭同次原生子�
   }else{await assert.rejects(f.broker.dispatch('codex.restart',{peer_id:root.id}),{code:'delivery_unsettled'});assert.equal(stopped,0);}
   assert.deepEqual(packet.copy(),before);assert.equal(f.codex.delivered.length,0);
   assert.equal(positive.copy().state,'contextObserved');
+});
+
+test('子线程核验期间出现新的未知投递时保留根唤醒预约',async t=>{
+  const f=setup(t),root=f.store.peer(f.x.id),endpoint=f.store.endpoint(root.id)!;
+  const child=f.store.register(registration('codex','child',{kind:'subagent',parentId:'x',state:'ready',endpoint:{...endpoint,epoch:'child'}}));
+  t.mock.method(f.codex,'observe',async()=>{});
+  f.store.rooms.join(f.room.id,child.id);
+  const arrive=(id:string)=>{
+    const packet=f.claim(id,child);f.store.rooms.transition(packet.copy(),'unknown');
+    const copy=f.store.rooms.deliveryFor(packet.message.id,root.id)!;
+    assert.ok(f.store.rooms.claim(copy,endpoint.epoch,0));
+    f.store.rooms.transition(f.store.rooms.deliveryFor(packet.message.id,root.id)!,'contextObserved');
+    return packet;
+  };
+  const first=arrive('first');
+  const key='codexWake:'+root.id,wake={scope:codexWakeScope(root,endpoint,f.store.cooperationFor(root.id)!),anchor:'wake',attempts:1,at:1};
+  f.store.setSetting(key,wake);
+  let verified=false;
+  t.mock.method(f.broker as any,'verifyCodexRestartHistory',async()=>{
+    arrive('late');
+    verified=true;return new Set([first.message.id]);
+  });
+  (f.codex as any).restart=async(_peer:Peer,_endpoint:Endpoint,guard:()=>void,options:CodexRestartOptions)=>{
+    await options.verifyDelivery!(f.history('x'),[f.history('child')]);guard();
+  };
+  await assert.rejects(f.broker.dispatch('codex.restart',{peer_id:root.id}),{code:'delivery_unsettled'});
+  assert.ok(verified);assert.deepEqual(f.store.setting(key),wake);
 });
 
 test('同一广播的退役事实按成员代次隔离，恢复事实只列有界编号且不含正文',async t=>{

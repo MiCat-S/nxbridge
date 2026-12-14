@@ -1,3 +1,5 @@
+export const referenceDeny=(reason:string)=>`nxref not expanded: ${reason}; fix ref or inline text`;
+
 export class BridgeError extends Error {
   constructor(public code: string, message: string) { super(message); this.name = 'BridgeError'; }
 }
@@ -7,6 +9,11 @@ export type RepairFields=Partial<Record<typeof repairFields[number],string>>;
 export function continuationRepairFields(error:unknown):RepairFields{
   const detail=(error??{}) as Record<string,unknown>;
   return Object.fromEntries(repairFields.flatMap(key=>typeof detail[key]==='string'?[[key,detail[key]]]:[]));
+}
+
+
+export class RegistrationRace extends BridgeError {
+  readonly operation='registration_race';
 }
 
 export class DeliveryError extends BridgeError {

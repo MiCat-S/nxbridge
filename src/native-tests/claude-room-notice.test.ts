@@ -96,11 +96,14 @@ test('官方 Claude 默认入站：接收房间欠答提醒，删除 shell 目�
   writeFileSync(settingsFile,settings,'utf8');
   await ensureHome(home);
   const db=store=new Store(path.join(home,'nxbridge.db'));
-  const coordinator=broker=new Broker(db,config,{claude:new ClaudeAdapter(config,home),codex:new FakeAdapter(),
+  const makeBroker=()=>new Broker(db,config,{claude:new ClaudeAdapter(config,home),codex:new FakeAdapter(),
     agy:new AgyAdapter(home,{},async()=>{throw Error('隔离夹具不启动 AGY');})} as unknown as Adapters,home);
+  let coordinator=broker=makeBroker();
   coordinator.installRoomSupport();
   const observedStages:string[]=[];
-  listener=await listenBroker(home,(method,raw)=>{
+
+  const dispatch=coordinator['dispatchAdmitted'].bind(coordinator);
+  coordinator['dispatchAdmitted']=(method,raw,...rest)=>{
     if(method==='register'&&(raw as {mod_operation?:string}).mod_operation==='send'){
       const {cwd,permission}=raw as {cwd:string;permission?:string};sendRegistrations.push({cwd,permission});
     }
@@ -108,8 +111,9 @@ test('官方 Claude 默认入站：接收房间欠答提醒，删除 shell 目�
       const {message_id,state}=raw as {message_id:string;state:string};
       if(message_id.startsWith('reply-owed:'))observedStages.push(state);
     }
-    return coordinator.dispatch(method,raw);
-  });
+    return dispatch(method,raw,...rest);
+  };
+  listener=await listenBroker(home,(method,raw)=>coordinator.dispatch(method,raw));
   await setupPublish();
   const installedSettings=readFileSync(settingsFile,'utf8');
   assert.equal(JSON.parse(installedSettings).crossSessionInbound,undefined);
@@ -152,11 +156,40 @@ test('官方 Claude 默认入站：接收房间欠答提醒，删除 shell 目�
   assert.ok(sendRegistrations.every(registration=>sameDirectory(registration.cwd,root)&&registration.permission==='bypass'));
   const request=requests.find(item=>item.includes('reply still owed for '+original.id))!;
   assert.doesNotMatch(request,/COUNTERPART_TASK_MUST_NOT_BE_REPLAYED/);
+  await terminal.wait(()=>!!receiver(),'Claude 尚未回到空闲状态',15000);
+  assert.equal(receiver()!.owner,'user');
+
+  const address='unix://room-notice-counterpart';
+  db.saveEndpoint({...db.endpoint(codex.id)!,mode:'app-server',address});
+  const task=db.rooms.accept({roomId:room.id,senderId:claude.id,expectedRevision:db.rooms.room(room.id)!.revision,
+    callId:'native-room-failed',body:'FAILED_TASK_PRIVATE',addressees:[{peerId:codex.id,replyRequired:true}]}).message;
+  db.rooms.transition(db.rooms.deliveryFor(task.id,codex.id)!,'contextObserved');
+  const failed=()=>{
+    coordinator.health.read(address,{id:codex.sessionId,status:{type:'idle'},turns:[{id:'native-failed',status:'failed',items:[],error:{message:'FAILED_ERROR_PRIVATE'}}]});
+    coordinator['runtimeHealth'].refreshRoomNotices();
+  };
+  failed();
+  const wake='member '+codex.id+' stopped because its turn failed';
+  try{await terminal.wait(()=>requests.some(text=>text.includes(wake))&&!!receiver(),'默认入站没有自动唤醒等待失败结果的窗口',55000);}
+  catch(error){t.diagnostic(JSON.stringify({health:coordinator.health.get(address,codex.sessionId!),
+    codex:db.peer(codex.id).state,group:db.setting('groupHealthFacts:'+codex.id),delivery:db.setting('turnHealthDelivery:'+room.id+':'+claude.id),
+    credit:db.setting('healthNoticeAdmission:'+claude.id),issue:db.setting('roomDeliveryStatus:'+claude.id)}));throw error;}
+  assert.doesNotMatch(requests.find(text=>text.includes(wake))!,/FAILED_(TASK|ERROR)_PRIVATE/);
+  await coordinator.stop(false);
+  coordinator=broker=makeBroker();
+  coordinator.installRoomSupport();
+  await coordinator.start();
+  failed();
+  const resumed=coordinator['roomServices']!.runtime;
+  resumed.poll();
+  await terminal.wait(()=>resumed.handoffReady(),'重启后未完成巡检',10000);
+  assert.equal(requests.filter(text=>text.includes(wake)).length,1);
+  assert.ok(!coordinator.deliveryHealth.peek(room.id,claude.id).some(notice=>notice.wake));
   assert.doesNotMatch(terminal.output,/sender did not attest its permission mode|crossSessionInbound to accept/);
   assert.ok(!observedStages.includes('held'));
   assert.equal(readFileSync(settingsFile,'utf8'),installedSettings);
   assert.deepEqual(errors,[]);
   passed=true;
   t.diagnostic(JSON.stringify({officialVersion,mode:'bypassPermissions',inbound:'default',notice:'contextObserved',observedStages,
-    removedShellDirectory,send:'saved-once',roster:'available',actorCwd:'original-workspace',realModelCalls:0}));
+    removedShellDirectory,send:'saved-once',roster:'available',terminalWake:'once-across-restart',actorCwd:'original-workspace',realModelCalls:0}));
 });

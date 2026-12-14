@@ -17,14 +17,42 @@ import {pinAgyTranscriptRoot,refreshPinnedTranscriptRoot} from './hook-bundle.js
 import {activeModelInput, capabilitiesOf, configOptionsOf, contextUsage, decisionResult, knownSessionProfileOptions, modelProgress, offersCompact, permissionOptions, profileOptions, profileOptionsShape, sessionProfileOptions, stopReasonOf, toolActivity,
   type AgyContextUsage, type AgyOption} from './protocol.js';
 import {AGY_CONTEXT_TARGET, agyContextAllowsCompaction, agyContextPreferences} from './context-policy.js';
-import {AgyRuntimeRecords, decodeTranscriptRoot, encodeTranscriptRoot, scopeKey, type AgyRuntimeRecord} from './runtime-record.js';
+import {AgyRuntimeRecords, decodeTranscriptRoot, encodeTranscriptRoot, sameAgyHolder, scopeKey, type AgyRuntimeRecord} from './runtime-record.js';
 import {AgyRpcError, openAgyStdio, rpcObject, type AgyInbound, type AgyRpcCall, type AgyStdio} from './stdio.js';
 import {pinAgyAcpHost} from './acp-host.js';
+import {assertAgyPluginEnabled} from './plugin.js';
 
 const CONTROL_MS = 30000;
 const COMPACT_MS = 180000;
 const stopCode = (error: unknown): string => error instanceof BridgeError ? error.code : 'agy_unconfirmed';
 const hold = (code: string, message: string) => new DeliveryError(code, message);
+function resolveOption(options:readonly AgyOption[],category:AgyOption['category'],value:string|number){
+  const matches=options.filter(option=>option.category===category),option=matches[0];
+  if(!option)return 'missing' as const;
+  if(matches.length!==1)return 'ambiguous' as const;
+  const id=String(value);
+  if(option.current===id||option.values.some(choice=>choice.id===id))return{option,value:id};
+  const labels=option.values.filter(choice=>choice.name.toLowerCase()===id.toLowerCase());
+  if(labels.length===1)return{option,value:labels[0]!.id};
+  return labels.length?'ambiguous' as const:'missing' as const;
+}
+function locate(options:readonly AgyOption[],category:AgyOption['category'],value:string|number){
+  const match=resolveOption(options,category,value);
+  return typeof match==='string'?undefined:match;
+}
+
+
+function resolveProfile(options:readonly AgyOption[],profile:ModelProfile,inheritedEffort=false){
+  const name=profile.model,parts=name?.match(/^(.+?)\s+\(([^()]+)\)$/);
+  const model=name===undefined?undefined:resolveOption(options,'model',name);
+  const effort=profile.effort===undefined?undefined:resolveOption(options,'thought_level',profile.effort);
+  if(!parts||model!=='missing')return{issue:typeof model==='string'?model:typeof effort==='string'?effort:undefined};
+  const base=resolveOption(options,'model',parts[1]!.trim()),level=resolveOption(options,'thought_level',parts[2]!.trim());
+  if(typeof base==='string')return{issue:base};
+  if(typeof level==='string')return{issue:level};
+  if(!inheritedEffort&&effort&&(typeof effort==='string'||effort.value!==level.value))return{issue:'conflict' as const};
+  return{combined:{model:base.value,effort:level.value}};
+}
 const baseUrlVariables = new Set(['GOOGLE_GEMINI_BASE_URL', 'GOOGLE_VERTEX_BASE_URL']);
 
 function configuredBaseUrl(env: NodeJS.ProcessEnv): string | null | undefined {
@@ -73,7 +101,7 @@ interface Runtime {
   idleProof: boolean;
   backgroundTools: Map<string,'pending'|'in_progress'>;
   completedTools: Set<string>;
-  recoveryPending?:'terminal'|'config_unverified';
+  recoveryPending?:'terminal'|'config_unverified'|'compact';
   compactOffered?: boolean;
   openingCommands?: {sessionId:string; compact:boolean};
   turnUsage?: AgyContextUsage;
@@ -123,7 +151,7 @@ export class AgyAdapter implements AgyHostOps {
 
   async previousProcessState(scope:AgyMemberScope):Promise<'none'|'alive'|'dead'|'unknown'>{
     const record=this.records.get(scope);
-    if(!record||record.phase==='closed')return 'none';
+    if(!record||record.phase==='closed'&&!record.process)return 'none';
     return record.process?ownedProcessState(record.process):'unknown';
   }
 
@@ -132,7 +160,7 @@ export class AgyAdapter implements AgyHostOps {
     return sessionId ? {...scope, generation, sessionId} : undefined;
   }
 
-  private saveRuntime(runtime:Runtime, changes:Partial<Pick<AgyRuntimeRecord,'phase'|'recoveryUsed'|'needsContextRecovery'|'transcriptRoot'>>):void {
+  private saveRuntime(runtime:Runtime, changes:Partial<Pick<AgyRuntimeRecord,'phase'|'recoveryUsed'|'extraRecoveryUsed'|'needsContextRecovery'|'transcriptRoot'>>):void {
     if (this.runtimes.get(scopeKey(runtime.record.scope)) !== runtime) {
       throw hold('agy_stale_route', 'AGY 原生会话路由已失效。');
     }
@@ -142,7 +170,8 @@ export class AgyAdapter implements AgyHostOps {
   }
 
   private phase(runtime: Runtime, phase: AgyRuntimeRecord['phase'], recovery?:'consume'|'rearm'): void {
-    this.saveRuntime(runtime,{phase,recoveryUsed:recovery==='consume'?true:recovery==='rearm'?undefined:runtime.record.recoveryUsed});
+    this.saveRuntime(runtime,{phase,recoveryUsed:recovery==='consume'?true:recovery==='rearm'?undefined:runtime.record.recoveryUsed,
+      ...(recovery==='rearm'?{extraRecoveryUsed:undefined}:{})});
   }
 
   private retire(runtime: Runtime): void {
@@ -253,25 +282,39 @@ export class AgyAdapter implements AgyHostOps {
       : input.intent !== 'create' || expectedSessionId !== undefined) {
       throw hold('agy_session_unverified', '无法核验请求恢复的原 AGY 会话。');
     }
-    if (previous && previous.phase !== 'closed') {
+    if (previous && (previous.phase !== 'closed'||previous.ownerMode==='foreground')) {
       if (!previousId || !previous.process || await ownedProcessState(previous.process) !== 'dead') {
         throw hold('agy_previous_unresolved', '上一次 AGY 会话操作结果未知，保留原有会话归属。');
       }
-      const latest=this.records.get(previous.scope);
-      if(latest?.generation!==previous.generation||latest.sessionId!==previousId||latest.process?.pid!==previous.process.pid||
-        latest.process.startedAt!==previous.process.startedAt){
-        throw hold('agy_previous_unresolved', '退出核验期间 AGY 原生进程已改变，未打开同一会话。');
-      }
     }
 
-    const env={...(launchEnvironment??process.env),...(input.extraEnv??{})};
+    const env:NodeJS.ProcessEnv={...(launchEnvironment??process.env),...(input.extraEnv??{})};
+
+    for(const key of Object.keys(env))
+      if(/^NXBRIDGE_AGY_(GLOBAL_PLUGIN|MCP_TOKEN|MCP_SCOPE|HOOK_TOKEN|ACP_INLINE)$/i.test(key))delete env[key];
+    const inline=input.mcpServers?.some(server=>server.name==='nxbridge');
+    if(inline)env.NXBRIDGE_AGY_ACP_INLINE='1';
+    if(input.expectedNativeImage||input.customLaunch||inline){
+      await assertAgyPluginEnabled({expectedNativeImage:input.expectedNativeImage,customLaunch:!!input.customLaunch},this.home,cwd,false,env);
+      input.authorize?.();
+      input.signal?.throwIfAborted();
+    }
     const contextPreferences=agyContextPreferences(env);
     const launchTranscriptRoot=pinAgyTranscriptRoot(path.dirname(contextPreferences.settingsFile));
+    if(previous?.ownerMode==='foreground'&&!sameDirectory(previous.transcriptRoot!.realRoot,launchTranscriptRoot.realRoot))
+      throw hold('agy_open_conflict','Gemini 前台会话与后台启动目录不一致。');
+    input.authorize?.();
+    input.signal?.throwIfAborted();
+    if(previous){
+      const latest=this.records.get(previous.scope);
+      if(!sameAgyHolder(previous,latest)||latest.phase!==previous.phase)
+        throw hold('agy_previous_unresolved', '退出核验期间 AGY 原生进程已改变，未打开同一会话。');
+    }
     if (this.closed) throw hold('agy_adapter_closed', 'AGY 适配器已关闭。');
     const nativeCwd=previous?.cwd??cwd;
     const launchChanged=!!previous&&JSON.stringify(previous.command??[previous.executable])!==JSON.stringify(command);
-    let record: AgyRuntimeRecord = {version: 1, scope, generation: randomUUID(), cwd:nativeCwd, executable, command, phase: 'starting', sessionId: previousId,
-      recoveryUsed:previous?.recoveryUsed,needsContextRecovery:previous?.needsContextRecovery,
+    let record: AgyRuntimeRecord = {version: 1, ownerMode:'acp', scope, generation: randomUUID(), cwd:nativeCwd, executable, command, phase: 'starting', sessionId: previousId,
+      recoveryUsed:previous?.recoveryUsed,extraRecoveryUsed:previous?.extraRecoveryUsed,needsContextRecovery:previous?.needsContextRecovery,
       transcriptRoot:encodeTranscriptRoot(launchTranscriptRoot)};
     this.records.set(record);
     let wire: AgyStdio | undefined;
@@ -282,7 +325,7 @@ export class AgyAdapter implements AgyHostOps {
     try {
       wire = await this.launch({executable, prefix:input.prefix, cwd:nativeCwd, env, home: this.home, addDirs: input.addDirs, authorize:input.authorize});
       const owned = await processIdentity(wire.child.pid!);
-      record = {...record, process: {pid: owned.pid, startedAt: owned.startedAt}};
+      record = {...record, process: {pid: owned.pid, startedAt: owned.startedAt,generationFormat:owned.generationFormat}};
       this.records.set(record);
       runtime = {record, wire, contextPreferences, transcriptRoot: launchTranscriptRoot, configuredBaseUrl: configuredBaseUrl(env), state: 'held', native: new Map(), options: [], enabled: true, closing: false, configuring: false,
         customLaunch:input.customLaunch,expectedNativeImage:input.expectedNativeImage,
@@ -434,6 +477,10 @@ export class AgyAdapter implements AgyHostOps {
       }
       if (!runtime.replaying) {
         const activity=toolActivity(update);
+        if(activity&&runtime.promptSent){
+          const route=this.route(runtime);
+          if(route)this.report(()=>this.events.toolActivity?.(route));
+        }
         const progress=activity?(this.advanceTool(runtime,activity)?'tool':undefined):modelProgress(update);
         if(runtime.promptSent&&(activity||progress==='response'))runtime.turnProducedOutput=true;
         if(progress&&runtime.promptSent&&runtime.turnProgress)runtime.turnProgress={kind:progress,at:Date.now()};
@@ -617,7 +664,7 @@ export class AgyAdapter implements AgyHostOps {
         runtime.idleProof=true;
         runtime.recoveryPending=undefined;
       }else if(live){
-        if(compact)runtime.recoveryPending='terminal';
+        if(compact)runtime.recoveryPending='compact';
         try { this.phase(runtime, 'held'); }
         catch { this.diagnostic('AGY 未确认轮次无法写入持久记录。'); }
         this.setState(runtime, 'held');
@@ -706,7 +753,7 @@ export class AgyAdapter implements AgyHostOps {
     await Promise.all(writes);
   }
 
-  async closeOwned(route: AgyRoute): Promise<void> {
+  async closeOwned(route: AgyRoute,options?:{handoff:true}): Promise<void> {
     const runtime = this.find(route);
     if (!runtime.capabilities?.closeSession) throw hold('agy_close_unsupported', '当前 AGY 连接未协商原生会话关闭。');
     runtime.closing = true;
@@ -716,7 +763,8 @@ export class AgyAdapter implements AgyHostOps {
       await this.cancelNativeRequests(runtime, route);
       await this.closeSession(runtime,route);
       await runtime.wire.close();
-      this.phase(runtime, 'closed');
+
+      if(!options?.handoff)this.phase(runtime, 'closed');
     } finally {
       await runtime.wire.close();
       this.setState(runtime, 'offline');
@@ -748,11 +796,26 @@ export class AgyAdapter implements AgyHostOps {
     const runtime=this.heldRecoveryRuntime(route);return runtime&&this.recoveryState(runtime);
   }
 
-  async recoverHeld(route:AgyRoute,authorize:()=>void):Promise<boolean>{
-    const runtime=this.heldRecoveryRuntime(route);if(!runtime||this.recoveryState(runtime)!=='available')return false;
+  canRetryHeld(route:AgyRoute):boolean{
+    const runtime=this.heldRecoveryRuntime(route);
+    if(!runtime||runtime.record.ownerMode!=='acp'||runtime.record.extraRecoveryUsed||runtime.recoveryPending!=='terminal'||
+      this.recoveryState(runtime)!=='agy_recovery_already_used'||!this.reconnectReady(route))return false;
+    try{
+      const record=this.records.get(route);
+      return sameAgyHolder(runtime.record,record)&&record.phase==='held'&&!!record.recoveryUsed&&!record.extraRecoveryUsed;
+    }catch(error){
+      if(error instanceof BridgeError&&error.code==='agy_record_unverified')return false;
+      throw error;
+    }
+  }
+
+  async recoverHeld(route:AgyRoute,authorize:()=>void,extra=false):Promise<boolean>{
+    const runtime=this.heldRecoveryRuntime(route);
+    if(!runtime||!(extra?this.canRetryHeld(route):this.recoveryState(runtime)==='available'))return false;
     authorize();
+    if(extra)this.saveRuntime(runtime,{phase:'held',extraRecoveryUsed:true});
+    else this.phase(runtime,'held','consume');
     runtime.recoveryPending=undefined;
-    this.phase(runtime,'held','consume');
     runtime.closing=true;
     try{await this.closeSession(runtime,route);}
     catch(error){
@@ -810,7 +873,7 @@ export class AgyAdapter implements AgyHostOps {
       const latest=this.records.get(scope);
       if(latest?.generation!==record.generation||latest.sessionId!==record.sessionId||
         latest.process?.pid!==record.process?.pid||latest.process?.startedAt!==record.process?.startedAt)return false;
-      this.records.set({...latest,phase:'closed',recoveryUsed:undefined});
+      this.records.set({...latest,phase:'closed',recoveryUsed:undefined,extraRecoveryUsed:undefined});
       return true;
     }finally{
       if(runtime){this.setState(runtime,'offline');this.retire(runtime);}
@@ -832,6 +895,25 @@ export class AgyAdapter implements AgyHostOps {
 
   modelProfile(peer: Peer): ModelProfile {
     return this.readObservedProfile(this.forPeer(peer))??{};
+  }
+
+
+  profilePlan(peer:Peer,endpoint:Endpoint,profile:ModelProfile,inheritedEffort=false,optional:readonly RecommendedProfileField[]=[]){
+    const runtime=this.forPeer(peer,endpoint);
+    if(!runtime?.profileOptionsKnown||runtime.wire.closed||runtime.closing||!runtime.enabled||
+      runtime.attempt||runtime.configuring||runtime.state!=='ready')return;
+    const required={...profile};
+    for(const field of optional)delete required[field];
+    const {combined,issue}=resolveProfile(runtime.options,required,inheritedEffort);
+    return{combined,available:!issue};
+  }
+
+  profileChoices(peer:Peer,endpoint:Endpoint,profile:ModelProfile,inheritedEffort=false){
+    const runtime=this.forPeer(peer,endpoint);
+    if(!runtime?.profileOptionsKnown||runtime.wire.closed||runtime.closing)return;
+    const ids=(category:AgyOption['category'])=>runtime.options.find(option=>option.category===category)?.values
+      .map(choice=>choice.id).filter(id=>/^[\p{L}\p{N}._:/+-]{1,64}$/u.test(id)).slice(0,6)??[];
+    return{model:ids('model'),effort:ids('thought_level'),issue:resolveProfile(runtime.options,profile,inheritedEffort).issue};
   }
 
   roomProfile(peer:Peer,endpoint:Endpoint):(ModelProfile & {inputModalities?:readonly string[]})|undefined {
@@ -869,29 +951,23 @@ export class AgyAdapter implements AgyHostOps {
       throw hold('agy_profile_busy', 'AGY 模型设置需要已核验的空闲会话。');
     }
     if (profile.serviceTier !== undefined) throw hold('agy_profile_unsupported', 'AGY 未协商服务档位设置。');
-    const requested = [['model', 'model', profile.model], ['thought_level', 'effort', profile.effort]] as const;
+    const combined=runtime.profileOptionsKnown?resolveProfile(runtime.options,profile,application.optionalRecommendations?.includes('effort')).combined:undefined;
+    const choice=combined??profile;
+    const requested = [['model', 'model', choice.model], ['thought_level', 'effort', choice.effort]] as const;
     const unavailableRecommendations:RecommendedProfileField[]=[];
-    const locate = (category: AgyOption['category'], value: string | number) => {
-      const option = runtime.options.find(option => option.category === category);
-      if(option?.current===String(value))return{option,value:option.current};
-      const exact = option?.values.find(choice => choice.id === String(value));
-      const byLabel = option?.values.filter(choice => choice.name.toLowerCase() === String(value).toLowerCase()) ?? [];
-      const choice = exact ?? (byLabel.length === 1 ? byLabel[0] : undefined);
-      return option&&choice?{option, value: choice.id}:undefined;
-    };
     runtime.configuring = true;
     let changed = false;
     try {
       const verified: {id:string;value:string}[] = [];
       for (const [category, field, value] of requested) {
         if (value === undefined) continue;
-        const selected = locate(category, value);
+        const selected = locate(runtime.options,category, value);
         if(!selected){
           const option=runtime.options.find(option=>option.category===category);
           if(!runtime.profileOptionsKnown||option?.valuesKnown===false||option&&!option.values.length)
-            throw Object.assign(new DeliveryError('agy_profile_unverified','AGY 的模型选项尚无法识别，继续使用当前会话设置。',true),{phase:'prepare'});
-          if(application.optionalRecommendations?.includes(field)){unavailableRecommendations.push(field);continue;}
-          throw hold('agy_profile_unsupported', 'AGY 当前会话未提供所请求的模型设置。');
+            throw Object.assign(new DeliveryError('agy_profile_unverified','AGY 的模型选项尚无法识别，继续使用当前会话设置。',true),{phase:'prepare',catalogMiss:!changed});
+          if(!combined&&application.optionalRecommendations?.includes(field)){unavailableRecommendations.push(field);continue;}
+          throw Object.assign(hold('agy_profile_unsupported', 'AGY 当前会话未提供所请求的模型设置。'),{catalogMiss:!changed});
         }
         verified.push({id:selected.option.id,value:selected.value});
         if (selected.option.current === selected.value) continue;

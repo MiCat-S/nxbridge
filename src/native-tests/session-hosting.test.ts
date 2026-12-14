@@ -25,7 +25,8 @@ import { closeHostedWindow, hostingStatus, type SessionTransfers } from '../brok
 import { FakeAdapter } from '../tests/support/fake-adapter.js';
 import { registration } from '../tests/support/registration.js';
 import { temporaryDirectory } from '../tests/support/temporary.js';
-import { readSessionProfile, normalizedPermission } from '../hosts/codex/codex-session-profile.js';
+import { readAppliedSessionSettings, normalizedPermission } from '../hosts/codex/codex-session-profile.js';
+import {waitForNativeProfile} from './session-profile-fixture.js';
 import { ownedProcessState } from '../process/process-stop.js';
 
 test('原生托管新建清理、首轮、释放和再托管保持同一会话、配对和权限',{timeout:180000},async t=>{
@@ -49,7 +50,7 @@ test('原生托管新建清理、首轮、释放和再托管保持同一会话�
   await new Promise<void>(resolve=>model.listen(0,'127.0.0.1',resolve));
   const originalConfig=stringify({model:'gpt-5.1-codex',model_reasoning_effort:'low',model_provider:'transfer_test',approval_policy:'on-request',sandbox_mode:'read-only',check_for_update_on_startup:false,web_search:'disabled',analytics:{enabled:false},features:{apps:false,remote_plugin:false,code_mode:false},model_providers:{transfer_test:{name:'隔离托管检查',base_url:'http://127.0.0.1:'+(model.address() as {port:number}).port+'/v1',wire_api:'responses',requires_openai_auth:false}}});
   writeFileSync(path.join(codexhome,'config.toml'),originalConfig,'utf8');
-  const wait=async(predicate:()=>boolean|Promise<boolean>)=>{const end=Date.now()+12000;while(!await predicate()){assert.ok(Date.now()<end,'隔离托管检查等待超时');await delay(50);}};
+  const wait=async(predicate:()=>boolean|Promise<boolean>,description='隔离托管检查等待超时')=>{const end=Date.now()+12000;while(!await predicate()){assert.ok(Date.now()<end,description);await delay(50);}};
   const x=store.placeholder('codex',temp.directory),c=store.register(registration('claude','transfer-claude',{cwd:temp.directory})),pair=store.pair(c.id,x.id);
   const address=await codex.ensureEndpoint(temp.directory,x.id),creating=await codex.connect(address),request=creating.request.bind(creating);
   const abandonedIds=new Set<string>();
@@ -84,23 +85,23 @@ test('原生托管新建清理、首轮、释放和再托管保持同一会话�
   await codex.wake(peer,endpoint,undefined,undefined,'只返回隔离的原会话答案',id=>firstTurn=id);
   assert.ok(firstTurn);await wait(()=>completed.has(firstTurn!)&&requests===1);
   const file=(await rpc.request('thread/read',{threadId:id,includeTurns:false})).thread.path;
-  await wait(async()=>{const profile=await readSessionProfile(file,id);return profile.verified&&profile.settings.approvalPolicy==='never'&&profile.settings.serviceTier==='default';});
-  const initialOffset=(await readSessionProfile(file,id)).settingsOffset??0;
+  const initial=await waitForNativeProfile(file,id,wait,p=>p.settings.approvalPolicy==='never'&&p.settings.serviceTier==='default','初始审批策略和档位尚未落盘');
+  const initialOffset=initial.settingsOffset??0;
   await rpc.request('thread/settings/update',{threadId:id,sandboxPolicy:{type:'workspaceWrite',writableRoots:[temp.directory],networkAccess:false},effort:'low'});
-  await wait(async()=>{
-    const profile=await readSessionProfile(file,id),permission=normalizedPermission(profile.settings.permissionProfile);
-    return (profile.settingsOffset??0)>initialOffset&&permission?.type==='managed'&&permission.network==='restricted'&&permission.file_system?.entries?.some((entry:{access:string})=>entry.access==='write');
-  });
-  const profile=await readSessionProfile(file,id),old=managedRuntimes(home).find(r=>r.value.peerId===x.id)!.value;
+  const profile=await waitForNativeProfile(file,id,wait,p=>{
+    const permission=normalizedPermission(p.settings.permissionProfile);
+    return (p.settingsOffset??0)>initialOffset&&permission?.type==='managed'&&permission.network==='restricted'&&permission.file_system?.entries?.some((entry:{access:string})=>entry.access==='write');
+  },'工作区写权限尚未落盘');
+  const old=managedRuntimes(home).find(r=>r.value.peerId===x.id)!.value;
   const upgraded=new CodexAdapter(config,home);t.after(()=>upgraded.close());
   await assert.rejects(upgraded.attach(store.peer(x.id),endpoint,{verify:true}),{code:'owned_subscription_waiting'});
-  assert.equal((await readSessionProfile(file,id)).settingsOffset,profile.settingsOffset,'升级连接不能改写已加载会话的设置');
+  assert.equal((await readAppliedSessionSettings(file,id)).settingsOffset,profile.settingsOffset,'升级连接不能改写已加载会话的设置');
   assert.equal(await ownedProcessState({pid:old.pid!,startedAt:old.procStart!}),'alive');upgraded.close();
   const message=store.accept(pair,c,'托管切换期间的待发任务','pending-transfer');
   const released=await transfers.release(store.peer(x.id)) as any;
   assert.equal(released.hosting.phase,'awaiting_window');assert.equal(await ownedProcessState({pid:old.pid!,startedAt:old.procStart!}),'dead');
   assert.equal(store.pairFor(x.id)?.id,pair.id);assert.equal(store.message(message.id).state,'accepted');
-  assert.deepEqual(normalizedPermission((await readSessionProfile(file,id)).settings.permissionProfile),normalizedPermission(profile.settings.permissionProfile),'释放应保留实时权限');
+  assert.deepEqual(normalizedPermission((await readAppliedSessionSettings(file,id)).settings.permissionProfile),normalizedPermission(profile.settings.permissionProfile),'释放应保留实时权限');
   const portServer=net.createServer();await new Promise<void>(resolve=>portServer.listen(0,'127.0.0.1',resolve));
   const plainAddress='ws://127.0.0.1:'+(portServer.address() as net.AddressInfo).port;await new Promise<void>(resolve=>portServer.close(()=>resolve()));
   const plainLaunch=randomUUID(),launch=selectHostLaunch('codex',config,{home,cwd:temp.directory}),args=[...launch.executable.prefix,'--no-daemon','app-server','--listen',plainAddress],logfile=path.join(home,'run','plain-app-server.log');
@@ -125,8 +126,7 @@ test('原生托管新建清理、首轮、释放和再托管保持同一会话�
   for(const key of ['sandbox','activePermissionProfile','approvalPolicy','approvalsReviewer','model','modelProvider','reasoningEffort'])assert.deepEqual(foregroundSettings[key],plainSettings[key],'remote 与同配置原生恢复语义应一致：'+key);
   assert.equal(foregroundSettings.sandbox.type,'readOnly','用户原生客户端按相同配置恢复时使用自己的 read-only 默认值');
   await remote.request('thread/settings/update',{threadId:id,effort:'low'});
-  await wait(async()=>normalizedPermission((await readSessionProfile(file,id)).settings.permissionProfile)?.file_system?.entries?.length===1);
-  const foregroundProfile=await readSessionProfile(file,id);
+  const foregroundProfile=await waitForNativeProfile(file,id,wait,p=>normalizedPermission(p.settings.permissionProfile)?.file_system?.entries?.length===1,'前台只读权限尚未落盘');
   await wait(()=>store.peer(x.id).state==='ready'&&!!store.endpoint(x.id));
   assert.equal(store.peers().filter(p=>p.host==='codex'&&p.sessionId===id).length,1);assert.equal(store.peer(x.id).owner,'user');
   assert.equal(hostingStatus(store,store.peer(x.id))?.phase,'foreground');assert.equal(requests,1,'恢复和发现不能向模型发送提示词');
@@ -137,7 +137,7 @@ test('原生托管新建清理、首轮、释放和再托管保持同一会话�
   const adoptedPeer=store.peer(x.id),adoptedEndpoint=store.endpoint(x.id);
   assert.equal(adoptedPeer.owner,'nxbridge');assert.equal(adoptedPeer.sessionId,id);assert.equal(store.pairFor(x.id)?.id,pair.id);assert.equal(requests,1);
   assert.ok(adoptedEndpoint?.runtimeId);assert.notEqual(adoptedEndpoint.runtimeId,old.id);assert.equal(codex.hasSubscription(adoptedPeer,adoptedEndpoint),true);
-  const restored=await readSessionProfile(file,id);
+  const restored=await readAppliedSessionSettings(file,id);
   assert.deepEqual(normalizedPermission(restored.settings.permissionProfile),normalizedPermission(foregroundProfile.settings.permissionProfile));
   assert.equal(restored.settings.model,foregroundProfile.settings.model);assert.equal(restored.settings.reasoningEffort,foregroundProfile.settings.reasoningEffort);
   assert.match(readFileSync(file,'utf8'),/隔离的原会话答案/);assert.equal(readFileSync(path.join(codexhome,'config.toml'),'utf8'),originalConfig);

@@ -28,11 +28,12 @@ export function nativeControlCaller(store:Store,native:NonNullable<Selector['nat
   return store.peer(matches[0]!.peerId);
 }
 
+function ambiguousTarget(peers:Peer[],format?:MemberTargetFormatOptions):BridgeError{
+  const header=format?.ambiguousHeader??(format?.command?'有多个可操作的成员，请运行下面其中一条命令：':'有多个可操作的成员，请指定 target_member_id 或 --member：');
+  return new BridgeError('target_required',`${header}\n${formatCandidates(peers,format?.command)}`);
+}
 function unique(peers:Peer[],format?:MemberTargetFormatOptions):Peer|undefined{
-  if(peers.length>1){
-    const header=format?.ambiguousHeader??(format?.command?'有多个可操作的成员，请运行下面其中一条命令：':'有多个可操作的成员，请指定 target_member_id 或 --member：');
-    throw new BridgeError('target_required',`${header}\n${formatCandidates(peers,format?.command)}`);
-  }
+  if(peers.length>1)throw ambiguousTarget(peers,format);
   return peers[0];
 }
 
@@ -46,9 +47,14 @@ export function roomControlMember(store:Store,caller:Peer,selector:Pick<Selector
     if(selector.target==='self')return peer.id===caller.id;
     return includeSelf||!!selector.target_member_id||peer.id!==caller.id;
   });
-  const target=selector.target_member_id?matches.find(peer=>peer.id===selector.target_member_id):unique(matches,{command,ambiguousHeader});
+
+  const candidates=()=>matches.length?'Eligible target_member_id values: '+matches.map(peer=>peer.host+'='+peer.id).join(', ')+'.':'No eligible target.';
+  if(!selector.target_member_id&&matches.length>1)
+    throw Object.assign(ambiguousTarget(matches,{command,ambiguousHeader}),{model_message:'Several members match. '+candidates()+' Use only the intended member.'});
+  const target=selector.target_member_id?matches.find(peer=>peer.id===selector.target_member_id):matches[0];
   if(target)return target;
-  if(selector.target_member_id||host&&membership)throw new BridgeError('invalid_target','目标与当前房间或成员选择不一致。');
+  if(selector.target_member_id||host&&membership)throw Object.assign(new BridgeError('invalid_target','目标与当前房间或成员选择不一致。'),
+    {model_message:'Target does not match the current room selection. '+candidates()});
   if(membership)throw new BridgeError('no_member_match','当前房间里没有符合条件的可操作成员。');
   throw new BridgeError('unpaired','当前窗口没有可操作的房间成员。');
 }

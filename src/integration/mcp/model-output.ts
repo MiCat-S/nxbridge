@@ -25,7 +25,8 @@ export function modelPeerName(peer:Peer):string{
 export const retryClock=(at:number|undefined)=>at===0?at:displayTimestamp(at);
 const atClockView=<T extends {at?:number|string}>(value:T)=>value.at===undefined?value:{...value,at:displayTimestamp(value.at)};
 
-export const profileClockView=atClockView;
+export const profileClockView=<T extends {at?:number|string;failed_at?:number|string}>(value:T)=>
+  value.failed_at===undefined?atClockView(value):{...atClockView(value),failed_at:displayTimestamp(value.failed_at)};
 export const nativeIssueClockView=atClockView;
 
 export function healthClockView(health:TurnHealth){
@@ -38,7 +39,9 @@ export function healthClockView(health:TurnHealth){
 }
 
 export function incidentClockView(incident:IncidentStatus){
-  return {...incident,since:displayTimestamp(incident.since),lastFailureAt:displayTimestamp(incident.lastFailureAt),
+  const {userText:_userText,action,...facts}=incident;
+  const guided=action?.owner==='user'&&['human','auth','configuration'].includes(incident.causeClass);
+  return {...(guided?{...facts,action:{owner:action.owner,text:incident.message}}:incident),since:displayTimestamp(incident.since),lastFailureAt:displayTimestamp(incident.lastFailureAt),
     ...(incident.retryAt!==undefined?{retryAt:displayTimestamp(incident.retryAt)}:{})};
 }
 
@@ -189,6 +192,7 @@ export function modelStatus(status:any):Record<string,unknown>{
   if(status.room?.kind==='room')return{room:status.room,room_id:status.room_id,roster_revision:status.roster_revision,
     members:status.members?.map(({claude_context_hold,mod_reload_restart,health,recovery,delivery_wait,partner_profile,native_issue,takeoverCommand,...member}:any)=>({
       ...member,
+      ...(member.launch_failure?.next_at!==undefined?{launch_failure:{...member.launch_failure,next_at:retryClock(member.launch_failure.next_at)}}:{}),
       ...(claude_context_hold?{claude_context_hold:{en:claude_context_hold.en}}:{}),
       ...(mod_reload_restart?{mod_reload_restart:{...mod_reload_restart,status_text:mod_reload_restart.status_text?{en:mod_reload_restart.status_text.en}:undefined}}:{}),
       ...(health?{health:health.turnId?healthClockView(health.nativeIssue?.kind==='tool_failed'?{...health,nativeIssue:undefined}:health):health}:{}),
@@ -201,6 +205,7 @@ export function modelStatus(status:any):Record<string,unknown>{
     ...(status.permission_edges?.length?{permission_edges:status.permission_edges}:{}),
     ...(status.room_notice_pending?{room_notice_pending:'Room notices are waiting for pickup via receive_messages.'}:{}),
     ...(status.lines?{lines:status.lines}:{}),...(status.native_requests?.length?{native_requests:status.native_requests}:{}),
+    ...(status.expired_user_questions?.length?{expired_user_questions:status.expired_user_questions}:{}),
     ...(status.outbound?{outbound:{recipients:status.outbound.recipients,recent:status.outbound.recent,
       status_text:{en:status.outbound.status_text.en}}}:{}),
     ...(agy?{agy}:{}),...(agyEnrollment?{agy_enrollment:agyEnrollment}:{}),...formation,
@@ -216,7 +221,7 @@ export function modelStatus(status:any):Record<string,unknown>{
     if(!['claude_inbox_missing','codex_socket_target_missing','reply_socket_conflict'].includes(incident.code))return incident;
     const {userText:_userText,action,...facts}=incident,self=incident.peerId===status.self?.id;
     const host=incident.code==='codex_socket_target_missing'?'Codex':'Claude';
-    const message=incident.state==='recovering'?(self?'Your '+host:host+' partner')+' transport is responding again; observing stability. Uncertain sends are not replayed.':incident.code==='claude_inbox_missing'?missingClaudeInboxModelText(self?status.self:status.partner,self):incident.code==='codex_socket_target_missing'?missingCodexSocketModelText(self?status.self:status.partner,self):'Claude reply listener address is occupied by another file; delivery is blocked before submission. Tell user to inspect the occupied path in nxbridge status; do not resend tasks.';
+    const message=incident.state==='recovering'?(self?'Your '+host:host+' partner')+' transport is responding again; observing stability. Uncertain sends are not replayed.':incident.code==='claude_inbox_missing'?missingClaudeInboxModelText(self?status.self:status.partner,self):incident.code==='codex_socket_target_missing'?missingCodexSocketModelText(self?status.self:status.partner,self):'Claude reply listener address is occupied by another file; delivery is blocked before submission. Do not remove the file or resend tasks.';
     return{...facts,message,...(action?{action:{owner:action.owner,text:message}}:{})};
   })};
   const peer=(p:any,self=false)=>({member_id:p.id,session_id:p.sessionId,enabled:p.enabled!==false,
@@ -242,6 +247,7 @@ export function modelStatus(status:any):Record<string,unknown>{
     status.problems?.find((problem:{code?:string})=>problem.code==='lineage_choice')?.en):undefined;
   const replacement=pairLoss?.replacement;
   return{paired:status.paired,...(status.capabilities?{capabilities:status.capabilities}:{}),...(status.notes?.length?{notes:status.notes}:{}),
+    ...(status.expired_user_questions?.length?{expired_user_questions:status.expired_user_questions}:{}),
     ...formation,
     ...(diagnostics.problems?{problems:diagnostics.problems}:{}),
     ...(retirements.length?{retirements}:{}),

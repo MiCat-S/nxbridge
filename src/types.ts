@@ -34,6 +34,8 @@ export interface SessionBinding extends WindowIdentity {
   transitionReason?: ContextChangeReason;
   observedAt: number;
   activatedAt?: number;
+  firstInWindow?: boolean;
+  codexRegistrationAt?: number;
   lifecycleBoundaryAt?: number;
   contextStartFloorAt?: number;
   contextEndAt?: number;
@@ -77,7 +79,7 @@ export interface Peer {
   activityAt?: number;
   rootPeerId?: string;
   rootBinding?: {key:string;epoch:string};
-  launchFailure?: {at:number;code?:string;message:string};
+  launchFailure?: {at:number;code?:string;message:string;claude?:{configHome?:string;policySource?:'policy'|'user'|'project'|'local';policyFile?:string;inbound?:Pick<NativeInbound,'policy'|'source'>}};
   enabled?: boolean;
   t3ThreadId?: string;
 }
@@ -90,7 +92,7 @@ export interface Endpoint {
   codexPermissionObservation?:FieldObservation<CodexPermissionEvidence>;
   peerId: string;
   epoch: string;
-  mode: 'app-server' | 'embedded' | 'claude-inbox' | 'agy-acp';
+  mode: 'app-server' | 'embedded' | 'claude-inbox' | 'agy-acp' | 'agy-foreground';
   address: string;
   pid: number | null;
   procStart: string | null;

@@ -19,6 +19,8 @@ import type {Host,ModelProfile,Peer,PermissionClass} from '../types.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 import {formationActivationKey} from '../storage/settings.js';
+import {requireClaudeBypassConsent} from '../hosts/claude/claude-autonomy.js';
+import {overrideEnvironment} from './support/environment.js';
 
 function setup(t:TestContext){
   const f=fixture(t,{agyBinary:process.execPath,agyRooms:true,partnerProfiles:{
@@ -26,7 +28,8 @@ function setup(t:TestContext){
   }}),home=f.broker.home,config=f.broker.config;
   const profiles=new PartnerProfiles(f.store,home,config),agy={previousProcessState:async()=> 'dead' as const},
     prepareMember=lifecycle(f.broker).prepareRoomMember.bind(lifecycle(f.broker));
-  const hosts=new RoomFormationHosts({store:f.store,config,home,profiles,agy,prepareMember,activateAgy:()=>{},wake:()=>{}});
+  const hosts=new RoomFormationHosts({store:f.store,config,home,profiles,agy,prepareMember,
+    launchHeld:(peer,activation)=>lifecycle(f.broker).roomLaunchHeld(peer,activation),activateAgy:()=>{},wake:()=>{}});
   const reserve=(host:Host,origin:Peer=host==='claude'?f.x:f.c,requestedProfile?:ModelProfile)=>{
     const peer=f.store.placeholder(host,origin.cwd),room=f.store.rooms.roomFor(origin.id)??f.store.rooms.create([origin.id]);
     const member=f.store.rooms.join(room.id,peer.id,room.revision),actor={
@@ -187,6 +190,28 @@ for(const host of ['claude','codex'] as const)test(`组队提交后无需原草�
   assert.equal(formationActivation(f.store,peer.id),undefined);
 });
 
+test('Linux root 显式关闭时暂停首次创建，撤销覆盖后旧版阻塞成员恢复一次',{skip:process.platform!=='linux'},async t=>{
+  const f=setup(t),{peer}=f.reserve('claude'),life=lifecycle(f.broker);
+  t.after(overrideEnvironment({IS_SANDBOX:'0'}));
+  t.mock.method(process as typeof process&{geteuid:()=>number},'geteuid',()=>0);
+  const code='claude_bypass_root_env',original=f.claude.create.bind(f.claude);
+  const create=t.mock.method(f.claude,'create',async(...args:Parameters<typeof original>)=>{
+    requireClaudeBypassConsent(f.home,peer.cwd);return original(...args);
+  });
+  await assert.rejects(f.prepareMember(peer),{code});
+  const held=formationActivation(f.store,peer.id)!;
+  assert.equal(held.launchPark?.code,code);
+  f.store.setSetting(formationActivationKey(peer.id),{...held,launchPark:undefined,nextAt:Date.now()-1});
+  const poll=async()=>{f.hosts.poll();await f.hosts.drain();};
+  writeFileSync(path.join(f.home,'settings.json'),JSON.stringify({skipDangerousModePermissionPrompt:true}),'utf8');
+  await poll();assert.equal(formationActivation(f.store,peer.id)?.launchPark?.code,code);
+  life.launchInputsChanged();await poll();await assert.rejects(f.prepareMember(peer),{code});
+  assert.equal(create.mock.callCount(),1);assert.equal(f.claude.created.length,0);
+  delete process.env.IS_SANDBOX;await poll();
+  assert.equal(create.mock.callCount(),2);assert.equal(f.claude.created[0]?.id,peer.id);
+  assert.equal(formationActivation(f.store,peer.id),undefined);assert.equal(f.store.peer(peer.id).launchFailure,undefined);
+});
+
 test('创建前可重试，创建请求结果未知时阻止新的原生提交',async t=>{
   const f=setup(t),{peer}=f.reserve('codex');
   let calls=0,submissions=0;
@@ -219,10 +244,31 @@ test('提交后缺少证据，每次到期只核验一次并重新计时',async 
   const first=formationActivation(f.store,peer.id)?.nextAt;
   assert.equal(first,now+30000);
   now+=30000;await pump();assert.equal(verify.mock.callCount(),1);
-  assert.equal(formationActivation(f.store,peer.id)?.nextAt,now+30000);
-  await pump();now+=29999;await pump();assert.equal(verify.mock.callCount(),1);
-  now++;await pump();assert.equal(verify.mock.callCount(),2);
-  assert.equal(formationActivation(f.store,peer.id)?.nextAt,now+30000);
+  for(const delay of [120_000,600_000,600_000]){
+    const entry=formationActivation(f.store,peer.id)!;
+    assert.equal(entry.state,'submitted');
+    assert.equal(entry.nextAt,now+delay);
+    const count=verify.mock.callCount();
+    now+=delay-1;await pump();assert.equal(verify.mock.callCount(),count);
+    now++;await pump();assert.equal(verify.mock.callCount(),count+1);
+  }
+});
+
+test('旧版原生策略拒绝预约只在未创建时退避续接，暂停和未知提交都不放行',async t=>{
+  const f=setup(t),{peer,room}=f.reserve('codex'),key=formationActivationKey(peer.id);
+  const old={...formationActivation(f.store,peer.id)!,nextAt:Number.MAX_SAFE_INTEGER,rejectionCode:'autonomous_policy_unavailable'};
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
+  f.store.setSetting(key,{...old,state:'submitted'});
+  const pump=async()=>{f.hosts.poll();await f.hosts.drain();};
+  await pump();assert.equal(formationActivation(f.store,peer.id)?.nextAt,Number.MAX_SAFE_INTEGER);
+  f.store.setSetting(key,old);
+  await pump();assert.equal(formationActivation(f.store,peer.id)?.nextAt,now+30_000);
+  f.store.rooms.setPaused(room.id,true);
+  now+=30_000;await pump();
+  assert.equal(f.store.rooms.room(room.id)?.paused,true);assert.equal(f.codex.created.length,0);
+  f.store.rooms.setPaused(room.id,false);
+  await pump();assert.equal(f.codex.created.length,1);
+  assert.equal(f.codex.created[0]?.id,peer.id);
 });
 
 test('重启证据必须对应同一本机及原生运行域',()=>{

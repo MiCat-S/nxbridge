@@ -56,7 +56,7 @@ test('只报告当前原生窗口，托管归属、驻留服务和提问能力�
   assert.equal(facts(claude).user_window,'unknown');
 });
 
-test('仅支持后台的托管宿主重连时保留后台事实，不沿用旧连接的模型',t=>{
+test('Gemini 的 ACP 进程重连时保留后台事实，不沿用旧连接的模型',t=>{
   const store=new Store(':memory:');t.after(()=>store.close());
   const registered=store.register(registration('agy','background-room-member'));
   const peer=store.updatePeer(registered.id,{owner:'nxbridge'}),profile=()=>({model:'gemini-4-neon'});

@@ -300,6 +300,46 @@ const retiredHistory=(f:Awaited<ReturnType<typeof fixture>>):RetirementTestRow=>
 const registerSupervisor=(home:string,identity:Awaited<ReturnType<typeof processIdentity>>)=>
   atomicJson(path.join(home,'daemon.status.json'),{supervisorPid:identity.pid,supervisorProcStart:identity.procStartFt??identity.procStart});
 
+test('卡住的原生预约按清单进度撤销旧确认，提交后丢失回执只核对退出',async t=>{
+  const f=await fixture(t),supervisor=await processIdentity(process.pid);
+  registerSupervisor(f.home,supervisor);
+  const peer={...f.peer,owner:'nxbridge' as const,sessionId:f.record.sessionId};
+  saveNativeOwnership({...f.proof,native:{pid:2147483647,startedAt:'已退出'}});
+  saveClaudeBackground(f.home,(f.adapter as any).config,{available:true,checkedAt:Date.now()});
+  const row={...f.agent,pid:undefined,state:'working'};
+  let submissions=0,commits=0;
+  f.adapter.list=async()=>[row];
+  Object.assign(f.adapter,{
+    officialNativeInventory:async()=>({agents:[row],supervisor,launch:{}}),
+    stopOfficialNativeReservation:async(_scope:unknown,_launch:unknown,submit:()=>void)=>{
+      submit();submissions++;
+      assert.equal(nativeOwnership(f.home,peer.id)?.recoveryStop?.incidentId,'incident');
+      throw Error('回执丢失');
+    },
+  });
+  const mature=()=>{
+    (f.adapter as any).nativeRestartWaits.get(peer.id).at-=61000;
+    return f.adapter.restartStopOffer(peer.id)!.evidence_revision;
+  };
+  const stop=(revision:string)=>f.adapter.stopStalledReservation(peer,'incident',revision,()=>{commits++;});
+  await assert.rejects(f.adapter.wake(peer),{code:'claude_start_pending'});
+  const old=mature();
+  row.state='blocked';
+  await assert.rejects(stop(old),{code:'incident_changed'});
+  assert.equal(f.adapter.restartStopOffer(peer.id),undefined);
+  const next=mature();
+  assert.notEqual(old,next);
+  await assert.rejects(stop(next),/回执丢失/);
+  await assert.rejects(stop(next),{code:'incident_changed'});
+  await assert.rejects(f.adapter.wake(peer),{code:'claude_native_recovery_waiting'});
+  const generation=stopGeneration(nativeOwnership(f.home,peer.id)!);
+  Object.assign(f.adapter,{officialNativeInventory:async()=>({agents:[retiredHistory(f)],supervisor,launch:{}})});
+  let settled=false;
+  await f.adapter.release(peer,undefined,{generation,observeStopOnly:true,guard:()=>{},settled:()=>{settled=true;}});
+  assert.equal(settled,true);
+  assert.equal(submissions,1);assert.equal(commits,1);
+});
+
 test('已确认停止的历史条目只在原管理器、唯一预约和全部代次退出时结算',async t=>{
   const f=await fixture(t),late=await fixture(t),supervisor=await processIdentity(process.pid);
   registerSupervisor(f.home,supervisor);

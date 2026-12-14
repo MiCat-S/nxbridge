@@ -55,6 +55,16 @@ async function stopProfileFixture(t:TestContext){
   return{home,peer,endpoint,native,runtimeId,createRpc};
 }
 
+test('缺少唤醒轮次证明时，在读取配置、提交重启和写入快照之前返回',async t=>{
+  const {home,peer,endpoint,createRpc}=await stopProfileFixture(t),{rpc,calls}=createRpc();
+  await assert.rejects(stopCodexRuntime({peer,endpoint,home,connect:async()=>rpc,borrowLostSocket:async()=>rpc,guard:()=>{},
+    wakeTurnId:'missing',refreshHooks:true,beforeCommit:async()=>assert.fail('不应取得投递围栏'),onStopSubmitted:()=>assert.fail('不应停止')}),
+    {code:'wake_turn_unverified'});
+  assert.ok(!calls.some(method=>['config/read','thread/resume','thread/settings/update'].includes(method)));
+  await assert.rejects(stopCodexRuntime({peer,endpoint,home,connect:async()=>rpc,borrowLostSocket:async()=>rpc,guard:()=>{},
+    wakeTurnId:'missing',refreshHooks:true,onStopSubmitted:()=>assert.fail('不应停止')}),{code:'wake_turn_unverified'});
+});
+
 test('真实停止路径用独立读取围栏核验配置，投递证明之后仍核验完整停止围栏',async t=>{
   const {home,peer,endpoint,createRpc}=await stopProfileFixture(t);
   for(const result of ['verified','unverified','new_reservation','cancelled'] as const)await t.test(result,async()=>{
@@ -66,9 +76,10 @@ test('真实停止路径用独立读取围栏核验配置，投递证明之后�
       finals++;if(!verified||reservation)throw new BridgeError('delivery_unsettled','尚无当前投递或预约的核验证据');
       throw boundary;
     };
-    const {rpc,calls}=createRpc(()=>{if(result==='cancelled')cancelled=true;});
+    const {rpc,calls,thread}=createRpc(()=>{if(result==='cancelled')cancelled=true;});
+    thread.turns.unshift({id:'earlier',status:'failed'});
     await assert.rejects(stopCodexRuntime({peer,endpoint,home,connect:async()=>rpc,borrowLostSocket:async()=>rpc,guard,profileReadGuard,
-      verifyDelivery:async()=>{proofs++;assert.equal(calls.filter(method=>method==='thread/resume').length,1);assert.equal(calls.filter(method=>method==='thread/settings/update').length,1);verified=result!=='unverified';reservation=result==='new_reservation';},
+      wakeTurnId:'earlier',verifyDelivery:async current=>{assert.deepEqual(current.turns,thread.turns);proofs++;assert.equal(calls.filter(method=>method==='thread/resume').length,1);assert.equal(calls.filter(method=>method==='thread/settings/update').length,1);verified=result!=='unverified';reservation=result==='new_reservation';},
       onStopSubmitted:()=>assert.fail('夹具不能提交真实停止'),
     }),{code:result==='cancelled'?'session_changed':result==='verified'?'test_stop_boundary':'delivery_unsettled'});
     assert.ok(prepared>0);assert.equal(proofs,result==='cancelled'?0:1);assert.equal(finals,result==='cancelled'?0:1);

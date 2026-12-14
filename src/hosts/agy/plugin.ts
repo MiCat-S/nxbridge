@@ -1,0 +1,72 @@
+import {lstatSync} from 'node:fs';
+import path from 'node:path';
+import {executeContainedCommand} from '../../process/contained-command.js';
+import {BridgeError} from '../../shared/errors.js';
+import {agyContextPreferences} from './context-policy.js';
+import {prependWindowsSystem32} from './hook-bundle.js';
+import type {AgyLaunch} from './launch.js';
+
+export type AgyPluginRun=(args:string[])=>Promise<string>;
+export type AgyPluginState='absent'|'enabled'|'disabled';
+export interface AgyPluginRecord {enabled:boolean;path?:string}
+
+export function agyPluginDirectory(env:NodeJS.ProcessEnv):string{
+  return path.resolve(agyContextPreferences(env).settingsFile,'../../config/plugins/nxbridge');
+}
+
+
+export function agyPluginRevision(env:NodeJS.ProcessEnv):string|undefined{
+  const directory=agyPluginDirectory(env);
+  try{
+    return ['hooks.json','mcp_config.json','bridge.cjs','plugin.json','runtime.json'].map(file=>{
+      const info=lstatSync(path.join(directory,file),{bigint:true,throwIfNoEntry:false});
+      return info?[info.ino,info.size,info.mtimeNs,info.ctimeNs].join(':'):'-';
+    }).join('/');
+  }catch{return;}
+}
+
+export function agyPluginCommand(executable:string,home:string,cwd:string,env=process.env,execute=executeContainedCommand,listTimeout=5000):AgyPluginRun{
+  return async args=>(await execute(executable,['plugin',...args],{
+    role:'agy-plugin',cwd,home,env:prependWindowsSystem32(env),timeout:args[0]==='list'?listTimeout:15000,maxBuffer:1024*1024,
+  })).stdout;
+}
+
+const unverified=()=>new BridgeError('agy_plugin_unverified','无法从 agy plugin list --json 确认 Gemini 的 nxbridge 插件状态。下次尝试启动时会重新检查。');
+
+
+export async function readAgyPlugin(run:AgyPluginRun):Promise<AgyPluginRecord|undefined>{
+  try{
+    const entries:unknown=JSON.parse(await run(['list','--json']));
+    if(Array.isArray(entries)&&entries.every(item=>typeof item?.name==='string')){
+      const own=entries.filter(item=>item.name==='nxbridge');
+      if(!own.length)return;
+      if(own.length===1&&typeof own[0].enabled==='boolean')return own[0];
+    }
+  }catch{                               }
+  throw unverified();
+}
+
+export async function inspectAgyPlugin(executable:string,home:string,cwd:string,env=process.env,execute=executeContainedCommand,listTimeout=5000):Promise<AgyPluginState>{
+  const record=await readAgyPlugin(agyPluginCommand(executable,home,cwd,env,execute,listTimeout));
+  return record?record.enabled?'enabled':'disabled':'absent';
+}
+
+export async function assertAgyPluginEnabled(launch:Pick<AgyLaunch,'expectedNativeImage'|'customLaunch'>,
+  home:string,cwd:string,requireInstalled=false,env=process.env,listTimeout=5000):Promise<void>{
+
+  const executable=launch.expectedNativeImage;
+  if(!executable||launch.customLaunch){
+    const present=lstatSync(agyPluginDirectory(env),{throwIfNoEntry:false});
+    if(!present&&!requireInstalled)return;
+    if(!executable)throw unverified();
+  }
+  let state:AgyPluginState;
+  try{state=await inspectAgyPlugin(executable,home,cwd,env,executeContainedCommand,listTimeout);}
+  catch(error){
+
+    if(!requireInstalled&&!lstatSync(agyPluginDirectory(env),{throwIfNoEntry:false}))return;
+    throw error;
+  }
+  if(state==='disabled')throw new BridgeError('agy_plugin_disabled','Gemini 的 nxbridge 插件已停用。要恢复连接，请在终端运行 agy plugin enable nxbridge。');
+  if(state==='absent'&&requireInstalled)throw new BridgeError('agy_plugin_missing','Gemini 缺少 nxbridge 插件，暂时无法接手窗口。下次更新 nxbridge 时会尝试自动安装，如需立即安装，可在终端运行 nxbridge setup。');
+}

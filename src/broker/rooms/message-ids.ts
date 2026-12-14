@@ -116,6 +116,14 @@ export function resolveRoomMessageId(
 }
 
 
+export function resolveVisibleRoomMessageId(
+  store:Store,roomId:string,membershipId:string|null,reference:string,
+):MessageRefResolution<RoomMessage>{
+  if(!membershipId)return{status:'missing'};
+  return resolveRoomMessageId(store,roomId,reference,message=>!!store.rooms.recoveryMessage(roomId,membershipId,message.id));
+}
+
+
 export function resolvePairMessageId(
   store:Store,pairIds:readonly string[],peerId:string,reference:string,filter?:(message:Message)=>boolean,
 ):MessageRefResolution<Message>{

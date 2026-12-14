@@ -74,18 +74,18 @@ function workBlockerMessage(work:HookRefreshWorkBlocker,human:boolean,now:number
   if(human){
     const owner=work.kind==='child_terminal'?`子代理${work.child_name?`「${work.child_name}」`:''}的`:'自己的';
     const tasks=n>1?`${atLeast?'至少 ':''}${n} 个后台终端任务${command?`（其中一个是${command}）`:''}`:`后台终端任务${command?`${command} `:''}`;
-    return `这个后台 Codex 要等${owner}${tasks}结束才能自动重启：Codex 记录它${n>1?'们':''}还没结束（nxbridge 已经等了${age==='刚开始'?'一会儿':` ${age}`}），但它${n>1?'们':''}是不是真的还在运行核实不了。nxbridge 不会去结束${n>1?'它们':'它'}，结束后会自己重试，投递不受影响。`;
+    return `这个后台 Codex 要等${owner}${tasks}结束才能自动重启：Codex 记录它${n>1?'们':''}还没结束（nxbridge 已经等了${age==='刚开始'?'一会儿':` ${age}`}），但它${n>1?'们':''}是不是真的还在运行核实不了。nxbridge 不会去结束${n>1?'它们':'它'}，结束后会自己重试，新消息仍会送达，可能稍晚。`;
   }
   const owner=work.kind==='child_terminal'?`child${work.child_name?` ${work.child_name}`:''}`:'own';
-  return `auto-restart of this bg codex waits for ${owner} bg terminal${n>1?`s (${atLeast?'>=':''}${n})`:''}${command} to end: codex says not exited, OS liveness unverified, blocking ${age}; nxbridge never ends it; retries itself; delivery unaffected`;
+  return `auto-restart of this bg codex waits for ${owner} bg terminal${n>1?`s (${atLeast?'>=':''}${n})`:''}${command} to end: codex says not exited, OS liveness unverified, blocking ${age}; nxbridge never ends it; retries itself; new messages are still delivered, possibly later`;
 }
 const imageName=(image:string)=>image.split(/[\\/]/).pop()||image;
 const blockerName=(blocker:HookRefreshBlocker,human:boolean)=>human
-  ?`进程 ${blocker.pid}${blocker.image?`（${imageName(blocker.image)}）`:''}`
-  :`PID ${blocker.pid}${blocker.image?` (${imageName(blocker.image)})`:''}`;
+  ?`进程 ${blocker.pid} `
+  :`PID ${blocker.pid}`;
 export function hookRefreshRetryLimitMessage(command:string,human=false):string{
   return human
-    ?'后台 Codex 的自动刷新几次都没成功，已停止自动重试；它仍在运行原来的版本。'+(command?`想现在换到新版本，可以等它空闲时在 Codex 之外的终端运行 ${command}；`:'')+'一直这样的话，告诉 Claude，由它帮你处理。'
+    ?'后台 Codex 的自动刷新几次都没成功，已停止自动重试；它仍在运行原来的版本。'+(command?`想现在换到新版本，可以等它空闲时在 Codex 之外的终端运行 ${command}。`:'')
     :'Automatic refresh failed repeatedly; automatic retries stopped. The original Codex process keeps running on its current version. Find and fix the cause (restart --result, doctor)'+(command?`, then run ${command} outside Codex while the session is idle`:'')+'. Involve the user only for steps only they can do.';
 }
 
@@ -99,11 +99,11 @@ export function hookRefreshMessage(state:HookRefreshState,action:string|Recovery
 
   if(state==='blocked')return blocker
     ?(human
-      ?`这个后台 Codex 要等${blockerName(blocker,true)}退出才能自动重启，退出后 nxbridge 会自己重试，投递不受影响。`+(command?`如果它是一直在跑、可以停掉的进程（比如 MCP 服务），等 Codex 空闲后在 Codex 之外的终端运行 ${command}（这个进程可能会被一并结束）。`:'')
-      :`auto-restart of this bg codex waits for ${blockerName(blocker,false)} to exit, then retries itself; delivery unaffected`+(command?`; tell user: if that process is long-lived and can be stopped (eg MCP server), run ${command} outside codex when idle (that process may be stopped too); don't run it yourself`:''))
+      ?`这个后台 Codex 要等${blockerName(blocker,true)}退出才能自动重启，退出后 nxbridge 会自己重试，新消息仍会送达，可能稍晚。`+(command?`如果它是一直在跑、可以停掉的进程（比如 MCP 服务），等 Codex 空闲后在 Codex 之外的终端运行 ${command}（这个进程可能会被一并结束）。`:'')
+      :`auto-restart of this bg codex waits for ${blockerName(blocker,false)} to exit, then retries itself; new messages are still delivered, possibly later`+(command?`; tell user: if that process is long-lived and can be stopped (eg MCP server), run ${command} outside codex when idle (that process may be stopped too); don't run it yourself`:''))
     :(human
-      ?`没法确认这个后台 Codex 能安全重启（${reason||'空闲状态或运行条件核验不了'}），所以没有自动重启；状态变化后 nxbridge 会再试，投递不受影响。`+(command?`也可以等它空闲后在 Codex 之外的终端运行 ${command}。`:'')
-      :`auto-restart of this bg codex not attempted: could not verify it is idle/safe to restart${reason?` (${reason})`:''}; retries when state changes; delivery unaffected`+(command?`; tell user: to refresh now, run ${command} outside codex when idle; don't run it yourself`:''));
+      ?`没法确认这个后台 Codex 能安全重启（${reason||'空闲状态或运行条件核验不了'}），所以没有自动重启；状态变化后 nxbridge 会再试，新消息仍会送达，可能稍晚。`+(command?`也可以等它空闲后在 Codex 之外的终端运行 ${command}。`:'')
+      :`auto-restart of this bg codex not attempted: could not verify it is idle/safe to restart${reason?` (${reason})`:''}; retries when state changes; new messages are still delivered, possibly later`+(command?`; tell user: to refresh now, run ${command} outside codex when idle; don't run it yourself`:''));
 
   if(state==='held'&&typeof action!=='string')return human
     ?'这个后台 Codex 暂时还不能按原来的设置恢复，已暂停给它投递，消息保留着；nxbridge 不会换别的设置硬接，核实原启动结果或原因修好后会自动恢复。不想等的话，'+exitWaitingStep(action)
@@ -135,10 +135,22 @@ interface HookRefreshIssue {
 }
 
 export function hookRefreshIssueMessage(issue:HookRefreshIssue,human=false):string{
+  if(issue.state==='blocked'&&issue.error_code==='history_read_unverified'&&!issue.work_blocker&&!issue.blocker)return human
+    ?'插件已更新，这个后台 Codex 暂时还在用旧版本：它的会话记录暂时核对不了，要核对清楚才能切换。nxbridge 会自动再查，核对清楚后自动切换。之前的消息不会重发。'
+    :"The plugin was updated, but this background Codex still runs the old version: its session history can't be verified yet, and the switch waits until it can. nxbridge checks again and switches automatically once verified. Earlier messages won't be resent.";
+  if(issue.state==='blocked'&&issue.error_code==='delivery_unsettled'&&!issue.work_blocker&&!issue.blocker)return human
+    ?'插件已更新，这个后台 Codex 暂时还在用旧版本。之前发给它的内容还有没确认收到的，现在重启可能丢失或重复，所以先不切换。确认后会自动切换，新消息仍会送达，可能稍晚。'
+    :'The plugin was updated, but this background Codex still runs the old version. Receipt of some earlier messages is unconfirmed. Restarting now could lose or duplicate them. It switches automatically once confirmed. New messages are still delivered, possibly later.';
+  if(issue.state==='blocked'&&issue.error_code==='wake_turn_unverified')return wakeRefreshMessage(human);
 
   const exit=issue.exit_command&&(issue.exit_scope==='pair'||issue.exit_scope==='room')?{kind:issue.exit_scope,command:issue.exit_command}:undefined;
   return issue.error_code==='hooks_refresh_retry_limit'?hookRefreshRetryLimitMessage(issue.retry_command??'',human):
     hookRefreshMessage(issue.state??'waiting_idle',exit??issue.retry_command??'',human,issue.blocker,issue.error,hookRefreshWorkBlocker(issue.work_blocker));
+}
+
+export function wakeRefreshMessage(human:boolean):string{
+  return human?'后台 Codex 的插件更新暂停了。nxbridge 无法确认它上次被唤醒的那一轮是否已经结束，所以先不重启它。消息都已保存，可能会晚到，请不要重发。':
+    'Plugin refresh needs attention. No confirmation that the wake turn ended. Messages may arrive late. Check the original session for progress and reassign urgent work if needed. Do not resend.';
 }
 
 

@@ -80,6 +80,19 @@ function delayedNative(){
   return{rpc,sent,ready:()=>{ready=true;}};
 }
 
+test('普通读取超时与已封存的接回连接都不能由订阅巡检关闭',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  for(const repair of [false,true]){
+    const {rpc}=delayedNative();
+    const request=rpc.request(repair?'thread/resume':'thread/read',{threadId:'root'},
+      {timeout:10,mutation:repair,...(repair?{onWaitSuperseded:()=>{},onLateSuccess:()=>{}}:{})});
+    const failure=assert.rejects(request,{code:repair?'timeout':'native_thread_unconfirmed'});
+    t.mock.timers.tick(10);await failure;await new Promise<void>(resolve=>setImmediate(resolve));
+    assert.equal(rpc.canCloseRepair('root'),repair);
+    rpc.seal();assert.equal(rpc.canCloseRepair('root'),false);rpc.close();
+  }
+});
+
 for(const kind of ['user','owned_child'] as const)test('真实适配器的布尔许可保留迟到成功证据，不把慢读取永久封锁：'+kind,async t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   const adapter=new CodexAdapter(DEFAULT_CONFIG,temporary(t)),f=delayedNative();
@@ -196,6 +209,21 @@ test('被动迟到回执只保留有限旧请求，丢弃与断线都不能调�
   rpc.receive({id:sent[0]!.id,result:{}});assert.deepEqual(observed,[]);
   rpc.receive({id:sent[64]!.id,result:{}});assert.deepEqual(observed,[64]);
   rpc.close();rpc.receive({id:sent[63]!.id,result:{}});assert.deepEqual(observed,[64]);
+});
+
+test('迟到错误必须有明确、预算内的响应，只结算一次',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const sent:RpcMessage[]=[],observed:unknown[]=[],rpc=new RpcClient(message=>sent.push(message),()=>{});
+  t.after(()=>rpc.close());
+  const failed=assert.rejects(rpc.request('thread/resume',{},{mutation:true,timeout:1,maxBytes:100,
+    onLateError:error=>observed.push(error.code),onLateSuccess:()=>observed.push('success')}),{code:'timeout',uncertain:true});
+  t.mock.timers.tick(1);await failed;
+  const id=sent[0]!.id,error={code:12345,message:'unknown'};
+  rpc.receive({id});rpc.receive({id,error,result:{}});
+  rpc.receive({id,error},{bytes:101,parseMs:1});
+  assert.deepEqual(observed,[]);
+  rpc.receive({id,error});rpc.receive({id,result:{}});
+  assert.deepEqual(observed,[12345]);
 });
 
 test('慢读取的原请求迟到成功仅解除自己的等待，不新增队列探针',async t=>{
@@ -423,7 +451,7 @@ test('等待轮次证据与普通读取独立合并，补页遇循环或预算�
   const {rpc,requests}=mockRpc(({method,params})=>{
     if(method==='thread/read')return {thread:{id:params.threadId}};
     if(params.threadId==='loop')return {data:[{id:params.cursor??'latest',status:'completed'}],nextCursor:'same'};
-    if(params.threadId==='long')return {data:[{id:params.cursor??'latest',status:'completed'}],nextCursor:String(Number(params.cursor??0)+1)};
+    if(params.threadId==='long'||params.threadId==='restart')return {data:[{id:params.cursor??'latest',status:'completed'}],nextCursor:String(Number(params.cursor??0)+1)};
     if(params.cursor==='older')return {data:[{id:'waiting',status:'failed'}]};
     return {data:[{id:'newer',status:'completed'}],nextCursor:'older'};
   });
@@ -431,6 +459,8 @@ test('等待轮次证据与普通读取独立合并，补页遇循环或预算�
   const [recent,older]=await Promise.all([readCodexThread(rpc,'thread'),readCodexThread(rpc,'thread',{turnIds:['waiting']})]);
   assert.deepEqual(recent.turns?.map(turn=>turn.id),['newer']);
   assert.deepEqual(older.turns?.map(turn=>turn.id),['waiting','newer']);
+  const exact=await readCodexThread(rpc,'restart',{turnIds:['6'],requireSummary:true});
+  assert.equal(exact.turns?.length,4);assert.equal(exact.turns?.at(-1)?.id,'latest');
   for(const [threadId,pages] of [['loop',2],['long',4]] as const){
     const observed=await readCodexThread(rpc,threadId,{turnIds:['missing']});
     assert.equal(observed.turns?.some(turn=>turn.id==='missing'),false);

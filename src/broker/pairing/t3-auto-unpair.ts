@@ -50,7 +50,7 @@ export class T3AutoUnpair {
       this.store.pendingQuestionsInRoom(room.id).some(question => question.status !== 'needs_user' ||
         // A held question resumes at the user's next turn; a needs_user result without routing is already final.
         !!question.userRouting && question.expiresAt > this.now())) return false;
-    if (room.kind === 'room') return !room.paused && !members.some(peer => peer.state === 'paused') &&
+    if (room.kind === 'room') return !room.paused && !members.some(peer => peer.state === 'paused' || peer.pauseReason === 'interrupted') &&
       !this.store.rooms.hasUnsettledDeliveries(room.id, completingPeerId) &&
       !members.some(peer => this.store.rooms.replyDuties({owingMemberId: peer.id}).length ||
         this.store.partnerRestartUnsettled(room.id, peer.id));

@@ -21,6 +21,7 @@ import {hook} from '../integration/hooks/hook-control.js';
 import {formatGlobalStatus,formatStatus} from '../integration/mcp/presentation.js';
 import {reloadAction, reloadStatusView, MOD_RELOAD_STABLE_MS} from '../integration/mod/mod-reload.js';
 import {MOD_REVISION} from '../mod-revision.js';
+import {QUIET_MS} from '../shared/status-visibility.js';
 import {temporaryAlias} from './support/temporary.js';
 import {assertRegisteredToolSchemas} from './support/tool-schemas.js';
 import {modQuestionControlSchema} from '../integration/mcp/question-control-protocol.js';
@@ -1333,7 +1334,14 @@ test('Mod 与后台按宿主实际结果处理自动重载：'+scenario,async t=
     return;
   }
   if(scenario==='结果未明'){
-    assert.match(h.statuses.at(-1)!,/尚未确认加载.*自动重试/);
+    assert.doesNotMatch(h.statuses.at(-1)??'',/新版插件/);
+
+    for(let elapsed=0;elapsed<QUIET_MS;elapsed+=15_000){
+      t.mock.timers.tick(15_000);
+      f.broker.pairAnomalies.integration(peer,{mod:true,modRevision:'f'.repeat(16)});
+    }
+    await h.tick();
+    assert.match(h.statuses.at(-1)!,/尚未确认新版插件是否已加载/);
     await finish('第二次空闲');await finish('第三次空闲');await finish('第四次空闲');await h.tick();
     assert.equal(h.commandRuns.length,3,'未知结果只消耗不同的原生空闲边界');
     assert.equal(reloads().filter(kind=>kind==='unknown').length,3);
@@ -1439,6 +1447,31 @@ test('Mod 在识别状态协议的后台等待版本动作，手动登记不会�
   assert.deepEqual(h.calls.filter(c=>c.operation==='reload-attempt').map(c=>c.update.kind),['reserve','executed']);
 });
 
+test('空闲压缩后同一轮可以加载不同版本，同版换预约不能重放，也不为此唤醒模型',async()=>{
+  const h=await harness();await h.run('session.start',{});
+  const offer=(targetRevision:string,attemptId=targetRevision)=>h.response('status',{paired:true,self:{id:'claude'},
+    integrationAction:{kind:'reload_plugins',outcomes:true,attemptId,targetRevision}});
+  h.response('reload-attempt',{recorded:true});
+  offer('first');
+  await h.run('session.compact',{trigger:'manual'},async()=>({messages:[]}));
+  await h.tick();assert.equal(h.commandRuns.length,0,'压缩本身不能证明空闲');
+  await h.run('turn.start',{turnId:'original'});
+  await h.run('classic.Stop',stopEvent('original'));
+  await h.run('turn.complete',{turnId:'original'});
+  assert.equal(h.commandRuns.length,1);
+  offer('first','another-attempt');await h.tick();assert.equal(h.commandRuns.length,1);
+  offer('second');
+  await h.run('session.compact',{trigger:'manual'},async()=>{
+    await h.tick();assert.equal(h.commandRuns.length,1,'压缩进行中不重载');
+    return{messages:[]};
+  });
+  await h.tick();await h.tick();
+  assert.equal(h.commandRuns.length,2);
+  assert.deepEqual(h.calls.filter(c=>c.operation==='reload-attempt'&&c.update.kind==='reserve').map(c=>c.attempt_id),['first','second']);
+  assert.equal(h.calls.filter(c=>c.operation==='turn-completed').length,1);
+  assert.deepEqual(h.prompts,[]);
+});
+
 test('Mod 新版动作到达后，上一版晚归的重载结果不阻止新版重载',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1_000_000});
   const h=await harness();await h.run('session.start',{});
@@ -1500,10 +1533,10 @@ test('Claude 返回原会话后经原生 Stop 和空闲时钟接管，只在下�
   const attempt=()=>h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'只在模型明确重发时入队',tool_use_id:'native-refusal'});
   now+=10;await h.run('turn.start',{turnId:'return-to-a'});
   const refused=await attempt();
-  assert.equal(refused.result.message,'This call did not run. nxbridge reconnects automatically after this turn ends; resend it then if still needed.');
+  assert.equal(refused.result.message,'This call did not run. nxbridge tries to reconnect after a clean turn ends. Resend only after reconnection if still needed.');
   assert.equal(f.store.messageByCall(peer.id,first+':native-refusal'),undefined);
   await h.tick();assert.equal(h.calls.some(call=>call.operation==='context-recovery-check'),false);
-  const userText='nxbridge 正在恢复本窗口的连接。Claude 正常结束一轮且窗口空闲后会自动恢复，消息保留原状态。';
+  const userText='本窗口的连接尚未恢复。Claude 正常结束一轮后，nxbridge 会在确认空闲时尝试重连。消息保留原状态。';
   assert.deepEqual(await h.run('command.run',{command:'nxbridge',args:''}),{text:userText});
   await h.run('classic.Stop',{...stopEvent('return-to-a'),session_id:first});
   now+=10;await h.run('turn.complete',{turnId:'return-to-a'});
@@ -1616,7 +1649,7 @@ test('Claude 核验空闲后以新的本地上下文登记：'+mode,async t=>{
   if(mode==='old-needs-human')await f.broker.dispatch('peer.state',{actor:authority.actor,state:'needsHuman'});
   now=base+400;await h.run('turn.start',{turnId:'native-recovery-turn'});
   await h.tick();assert.equal(h.calls.some(c=>c.operation==='context-recovery-check'),false);
-  assert.equal(h.statuses.at(-1),'nxbridge 正在恢复本窗口的连接。Claude 正常结束一轮且窗口空闲后会自动恢复，消息保留原状态。');
+  assert.equal(h.statuses.at(-1),'本窗口的连接尚未恢复。Claude 正常结束一轮后，nxbridge 会在确认空闲时尝试重连。消息保留原状态。');
   const background_tasks=mode==='nxbridge'?[{id:'shell-job',type:'shell',status:'running',description:'独立任务'}]:
     mode==='background-workflow'?[{id:'workflow',type:'workflow',status:'pending',description:'后台工作流'}]:
     mode==='background-subagent'?[{id:'child',type:'subagent',status:'running',description:'后台子代理'}]:[];
@@ -2576,6 +2609,26 @@ test('本窗口关了 nxbridge 时，提问照旧原生，不经后台转发',as
   h.error('user',{code:'member_disabled',message:'off'});
   let native=0;await h.run('tool.call',{tool:'AskUserQuestion',questions:[],tool_use_id:'off-ask'},async()=>{native++;return{result:{answers:{问题:'用户'}}};});
   assert.equal(native,1);assert.equal(h.calls.some(c=>c.operation==='user'),false);
+});
+
+test('Claude 重提和撤回使用新协议，旧后台拒绝时不重试为普通提问',async()=>{
+  const h=await harness();await h.run('session.start',{});
+  await h.run('turn.start',{turnId:'back'});
+  const ask=(args:object)=>h.run('tool.call',{tool:'mcp__nxbridge__ask_user',replaces_request_id:'old',...args});
+  assert.match((await ask({tool_use_id:'empty',replaces_request_id:undefined})).deny,/Questions required/);
+  assert.match((await ask({tool_use_id:'missing'})).deny,/updated questions/);
+  assert.match((await ask({tool_use_id:'both',withdraw:true,questions:[]})).deny,/Omit questions/);
+  h.response('user',{request_id:'old',status:'timed_out',withdrawn:true});
+  const result=await ask({tool_use_id:'withdraw',withdraw:true});
+  assert.equal(JSON.parse(result.result).withdrawn,true);
+  const input=h.calls.find(c=>c.operation==='user');
+  assert.equal(input.version,2);assert.equal(input.replaces_request_id,'old');
+  assert.equal(input.withdraw,true);assert.equal(input.questions,undefined);
+  h.error('user',{code:'invalid_arguments',message:'旧版后台'});
+  const failure=await ask({tool_use_id:'replace',questions:[{header:'选择',question:'问题',options:[{label:'甲'},{label:'乙'}],multiSelect:false}]});
+  assert.match(failure.deny,/new question instead/);
+  assert.equal(h.calls.filter(c=>c.operation==='user').length,2);
+  assert.deepEqual(h.nativeCalls,[]);
 });
 
 test('Claude 显式用户问题转交后台时立即返回，持有当前原生租约时才弹表单',async()=>{
@@ -4682,6 +4735,18 @@ test('原生状态栏在旧配对显示续接修复，在无配对时只显示�
   assert.equal(await show({paired:false,status_bar:{user:choice}}),choice);
 });
 
+test('后台给配对也带状态栏（含空对象）时只按状态栏显示；本地逐项判断只用于不带状态栏的旧后台',async()=>{
+  const h=await roomHarness();
+  const show=async(status:object)=>{h.response('status',status);await h.tick();await h.flush();return h.statuses.at(-1);};
+  const info='Codex：断线后正在重新接上（已 7 分钟；每 30 秒自动重试）';
+
+  assert.equal(await show(pairedStatus({status_bar:{},paused:true})),undefined);
+  assert.equal(await show(pairedStatus({status_bar:{},partner:{member_id:'codex-id',state:'ready',health:{state:'silent',progressEvidence:false}}})),undefined);
+  assert.equal(await show(pairedStatus({status_bar:{info},partner:{member_id:'codex-id',state:'ready',health:{state:'networkRetrying'}}})),info);
+
+  assert.match((await show(pairedStatus({paused:true})))??'',/配对已暂停/);
+});
+
 test('ListAgents：新后台的房间成员行实时显示（不用两分钟的名册缓存）；旧后台照旧用名册行',async()=>{
   const original={result:{listing:'原生列表'}};
   const h=await roomHarness();h.response('room-status',roomMembers('codex','gemini'));
@@ -5540,6 +5605,10 @@ test('发信失败时后台给了中文原因就显示“未发送：<原因>”
   assert.equal(nativeRequestsText(state),'房间成员 有 1 个请求等你确认，本窗口空闲时会弹出');
 
   const {observeNativeRequests}=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/native-user.js')).href);
+  observeNativeRequests(state,{expired_question_notices:'无效'});
+  assert.equal(nativeRequestsText(state),undefined);
+  observeNativeRequests(state,{expired_question_notices:['问题一已过期。',null,'问题二已过期。']});
+  assert.equal(nativeRequestsText(state),'问题一已过期；问题二已过期');
   const expires_at=new Date(Date.now()+60_000).toISOString(),saved='有问题需要你决定，已保存。在这个窗口里发一句话（比如“继续”），就会弹出完整的问题。';
   const routingText=(user_routing:object)=>{const view=createNativeUser();
     observeNativeRequests(view,{self_member_id:'self',questions:[{user_routing:{member_id:'self',tool_only:true,...user_routing},expires_at}]});return nativeRequestsText(view);};

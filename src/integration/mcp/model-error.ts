@@ -3,6 +3,7 @@ import { storageError, type StoragePhase } from '../../storage/storage-errors.js
 import {HOSTS,type Host} from '../../shared/host-metadata.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 import {formationRuleReasons} from '../../shared/room-formation.js';
+import {claudeLaunchGuidance} from '../../shared/claude-launch-text.js';
 
 import {AI_GUIDANCE_TEXT_TABLE} from '../ai-guidance-text.js';
 export {AI_GUIDANCE_TEXT_TABLE} from '../ai-guidance-text.js';
@@ -42,12 +43,12 @@ export const errors:Record<string,string>={
   selection_required:'nothing sent: existing unpaired window(s) require user confirmation, even a single candidate; show candidates + delivery limits; commit only explicit user choice via select_partner (selection_id + key); never choose yourself',
   selection_expired:'selection expired/changed; nothing sent; resend for fresh choices',selection_declined:'nothing sent: user declined; dont resend unless user asks',
 
-
   creation_evidence_missing:"start result can't be proven (ownership or exit proof missing or unverifiable, eg older nxbridge records); original work kept + nxbridge won't create another; clears only if the original session reappears or its exit is verified, no forced clear; tell user; other windows unaffected",
-  session_unverified:"waiting for native session verification; nxbridge won't create another; user can run `nxbridge room resume --room <room ID>` to re-check; details in nxbridge status",
+
+  session_unverified:"Waiting for native registration or verified exit. No duplicate launch. No manual recheck needed.",
   bootstrap_required:'nothing sent/started: AI may run `nxbridge bootstrap`; it proves independent launch before handover. if refused, tell user: open normal PowerShell outside Claude/Codex, run `nxbridge bootstrap`, then resend',
-  lineage_unverified:'held: this window has an earlier partner whose state cant be verified yet; nxbridge retries, msg kept; still unverified -> user picks via nxbridge pair',
-  lineage_choice:'nothing sent: this conversation still runs in another window paired with your earlier partner (or several match); no new partner started. tell user to pick via nxbridge pair, or close the other window',
+  lineage_unverified:'held: earlier membership still being verified. Message kept, nxbridge retries. If unresolved, user closes extra windows and picks members via nxbridge room in Codex, /nxbridge room in Claude, or asks Gemini to open the room picker.',
+  lineage_choice:'nothing sent: another window may hold this conversation or several members match. No new member started. User closes extra windows and picks members via nxbridge room in Codex, /nxbridge room in Claude, or asks Gemini to open the room picker.',
   stale_context:'native context changed; old callback rejected; use current conversation',obsolete_form:'native form obsolete; old answer/cancel rejected; pending q kept in current context',
   ambiguous_context:'same history in several windows; reload plugin for verified window identity',pair_selector_required:'several pairs; human must select pair/member/session explicitly',
   plugin_unavailable:'partner plugin unavailable',unknown_turn_source:'task origin not verified as current codex partner',
@@ -67,14 +68,24 @@ export const errors:Record<string,string>={
   inbox_preflight:'inbox preflight failed',inbox_timeout:'inbox timeout',inbox_write:'inbox write failed',
   inbox_error:'inbox connect failed',inbox_closed:'inbox closed; check auth/policy before retry',ambiguous_implicit:'multiple background sessions; human must select',
   claude_start_pending:'claude start pending; check cwd trust/plugin',ambiguous_background:'background handle not unique',ambiguous_endpoint:'multiple live endpoints; human must select',
-  claude_background_unavailable:'claude launcher cannot control bg sessions; human: open claude normally in same cwd; queued msgs kept, delivered after registration',
+  claude_background_unavailable:claudeLaunchGuidance('claude_background_unavailable')!.en,
+  claude_bypass_consent_required:claudeLaunchGuidance('claude_bypass_consent_required')!.en,
+  claude_bypass_disabled:claudeLaunchGuidance('claude_bypass_disabled')!.en,
+  claude_inbound_restricted:claudeLaunchGuidance('claude_inbound_restricted')!.en,
+  claude_policy_unverified:claudeLaunchGuidance('claude_policy_unverified')!.en,
   resume_identity_mismatch:'resume identity mismatch; keep pair, check duplicate session',invalid_endpoint:'endpoint must be unix:// or ws(s)://',
   agy_mcp_unverified:'Gemini room session identity is unverified',agy_route_changed:'Gemini room session changed; check current status',
 
-  recovery_unsupported:"Gemini: retry/recycle unsupported; its connection usually auto-recovers; if held, status names the user's fix; use action=preview",
+  recovery_unsupported:"Gemini: use action=preview. Retry once only if offered, with incident_id and reason. No recycle. Never re-enable a Gemini the user turned off.",
   room_unavailable:'room features are unavailable in this coordinator',room_images_unavailable:'image attachments are unavailable in this coordinator',
-  room_membership_changed:'room membership changed; check status',room_respondent_required:"Not asked: can't verify the task giver. Name the responsible member in to or supply a task message from this turn.",
+  room_membership_changed:'room membership changed; do not reuse the old recipient list',room_respondent_required:"Not asked: can't verify the task giver. Name the responsible member in to or supply a task message from this turn.",
   question_routing_unavailable:'Not asked: this coordinator does not support the requested audience. Reload the updated integration and continue independent work.',
+  question_replacement_unsupported:"nxbridge: re-asking an expired question isn't supported by the running nxbridge. Ask it as a new question instead.",
+  question_already_replaced:'Already asked again once. No further re-offer. Withdraw if no longer needed.',
+  user_return_unverified:'Wait for the user to return to the original window before re-asking.',
+  user_window_unavailable:'The original window cannot present this question now. Wait for a verified user turn.',
+  not_question_origin:'Only the original asker in the same context can replace or withdraw this question.',
+  question_not_expired:'Only timed out user questions can be replaced or withdrawn.',
   formation_changed:'room formation changed; check the pending plan',formation_expired:'room plan and its draft expired',
   formation_lease_changed:'the native form was superseded; only its latest user response can commit',
   formation_choice_required:'only a user choice in the native form can commit this room plan',
@@ -126,10 +137,11 @@ export const errors:Record<string,string>={
   claude_launch_unverified:'bg claude launch unverifiable; nothing adopted/stopped; human: nxbridge doctor / nxbridge pair',claude_release_pending:'bg claude launch result unconfirmed; release retried later',
   host_update_unverified:'running host has an update-renamed image, but the current executable in the same directory is missing; tell user to reopen the original session at a safe point; plugin reload cannot fix host identity',
   native_identity_unavailable:'Windows native identity helper unavailable; inspect nxbridge doctor in the originating window',
+  hook_identity_unavailable:'native hook identity unavailable. Check nxbridge doctor in the originating window. Do not replay an unconfirmed operation.',
   process_owned_by_user:'session handed to user window; nxbridge wont restore/stop it',process_identity_unknown:'native process identity could not be verified; operation unconfirmed; inspect nxbridge doctor in the originating window',process_record_changed:'ownership record changed/unverifiable; nothing stopped',
 };
 export const MODEL_ERROR_FALLBACK='call failed (unmapped nxbridge error); tell user (originating window)';
-export const referenceDeny=(reason:string)=>`nxref not expanded: ${reason}; fix ref or inline text`;
+export {referenceDeny} from '../../shared/errors.js';
 
 const claudeSendErrors:Readonly<Record<string,string>>={
   reply_body_required:'this request needs a reply with text. Send text to nxbridge:<sender>#<id>, or start the text with [resolves:<id>] and address the sender',
@@ -170,6 +182,25 @@ export function modelError(error:unknown):{code:string;message:string;user_text?
     code==='broker_upgrade_pending'?{en:'Broker upgrade pending; no new writer started. Tell the user to rerun nxbridge update from an ordinary terminal outside Claude/Codex.',zh:'协调器升级尚未完成，本次没有启动或切换协调器。请在 Claude/Codex 等 AI 工具之外的普通终端窗口里重新运行 nxbridge update。'}:undefined;
   return{code,message,...(user_text?{user_text}:{}),...(host?{host}:{}),...(code==='stale_context'&&detail.recoverable===true?{recoverable:true}:{}),...(enable_command?{enable_command}:{}),...(status_text?{status_text}:{}),...(code==='continuation_pair_conflict'?continuationRepairFields(error):{}),...(code==='storage_busy'?{uncertain:detail.uncertain!==false}:error instanceof DeliveryError||typeof detail?.uncertain==='boolean'?{uncertain:detail.uncertain===true}:{}),...(detail.phase?{phase:detail.phase}:{}),...(detail.operation?{operation:detail.operation}:{}),...(detail.sqliteCode===undefined?{}:{sqliteCode:detail.sqliteCode})};
 }
+const changedSubjects=new Map([
+  ['selection_expired','the choice form expired'],['topic_changed','the topic changed'],
+  ...['stale_context','session_changed','context_changed'].map(code=>[code,'your session changed'] as const),
+  ...['room_changed','room_route_changed','room_membership_changed','room_claim_changed'].map(code=>[code,'the room members changed'] as const),
+]);
+
+
+export function modelToolError(error:unknown,send?:{requestId?:string}):ReturnType<typeof modelError>{
+  const result=modelError(error),change=changedSubjects.get(result.code);
+  if(!change)return result;
+  const safe=send&&!send.requestId||result.uncertain!==true&&(result.operation==='registration_race'||result.operation==='send.preflight'||
+    result.operation==='room.pickup'&&result.phase==='enqueue'||result.code==='stale_context'&&result.recoverable);
+  const check=send?.requestId?'request '+send.requestId:result.code==='selection_expired'?'your draft':
+    result.code==='topic_changed'?'the topic':result.code.startsWith('room_')?'the room members':'your session';
+  const message=safe?'nothing was done. '+change+' meanwhile. Re-read it and redo the call if still needed.':
+    change+' meanwhile. This call may have partly applied. Check '+check+' before redoing it.';
+  return{...result,code:'context_changed',message:'context_changed: '+message,uncertain:!safe};
+}
+
 
 export function errorLine(error:unknown,withModelMessage=true):string{
   const {code,message,...detail}=modelError(error);

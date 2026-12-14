@@ -14,7 +14,7 @@ import { sameDirectory } from '../../shared/files.js';
 import type { DeliveryHealth } from '../health/delivery.js';
 import { memberEnabled } from '../member-control.js';
 import { hostingRecord, writeHosting } from './session-hosting.js';
-import { CodexRecycle, codexRecycleCompleted, codexRecycleFenced, codexRecycleHasRequiredWork, codexRecycleNoticeKey, codexRecycleWorkKind, type CodexRecycleAcceptance, type CodexRecycleEvidence, type CodexRecycleOperation, type CodexRecycleTrigger, type CodexRecycleWork } from './codex-recycle.js';
+import { CodexRecycle, codexRecycleCompleted, codexRecycleFenced, codexRecycleHasRequiredWork, codexRecycleNoticeKey, codexRecycleWorkKind, codexStalledAfter, type CodexRecycleAcceptance, type CodexRecycleEvidence, type CodexRecycleOperation, type CodexRecycleTrigger, type CodexRecycleWork } from './codex-recycle.js';
 import { recoveryUserStep, type ManagedIncident, type ManagedRecovery } from './managed-recovery.js';
 import { RECYCLE_AMBIGUOUS_USER_STEP, recycleAcceptanceLapsedNotice, recycleAcceptanceQueuedResult, recycleAuthorityLostNotice, recycleCleanupBlockedNotice, recycleCleanupUserStep, recycleDoneNotice, recycleHeldNotice, recycleLaunchUnknownNotice, recycleOldUnknownNotice, recycleOldUnknownUserStep, recycleStopFailedNotice, recycleStopFailedPendingNotice, recycleRefusedResult, staleRevisionResult, stuckNotice, stuckStatusText, stuckUserLine, type AuthorityLoss, type OldOutcome, type RecycleStage, type StaleChange, type StuckProgress, type StuckTrigger, type SuspendReason } from '../stuck-session-text.js';
 
@@ -135,7 +135,7 @@ export class CodexRecycleControl {
     const wait=error as {code?:string;recycleEvidence?:string},cold=runtime.coldResumeUnconfirmed;
     const trigger=wait.code==='native_thread_wedged'?'native_thread_wedged':
       wait.recycleEvidence==='cold_exhausted'&&cold?.attempts===2&&cold.transportClosed?'cold_exhausted':
-      wait.recycleEvidence==='loaded_unleased'?'loaded_unleased':undefined;
+      wait.recycleEvidence==='loaded_unleased'||wait.recycleEvidence==='busy_unleased'?'loaded_unleased':undefined;
     if(!trigger)return false;
     const prior=store.setting<Candidate>(marker(peer.id));
     if(prior?.runtimeId===runtime.id&&prior.procStart===runtime.procStart&&prior.pairId===pair.id&&
@@ -167,7 +167,7 @@ export class CodexRecycleControl {
     return store.endpoints(peer.id).filter(value=>value.runtimeId===runtimeId).at(-1);
   }
 
-  async advance(peer:Peer,acceptance?:CodexRecycleAcceptance):Promise<boolean> {
+  async advance(peer:Peer,acceptance?:CodexRecycleAcceptance,onProgress?:()=>void):Promise<boolean> {
     const {store,home,codex,recovery,delivery}=this.services,pair=store.cooperationFor(peer.id);
     peer=store.getPeer(peer.id)??peer;
     this.reconcileAuthority(peer);
@@ -262,6 +262,16 @@ export class CodexRecycleControl {
     };
     const observe=async(kind:CodexRecycleTrigger):Promise<CodexRecycleEvidence>=>{
       const evidence=await timeCodexRestart('recycle_evidence',()=>host.observe(kind,()=>readLedger().held.length>0));
+
+      if((kind==='loaded_unleased'||kind==='loaded_unleased_expired')&&evidence.kind==='available'&&evidence.work.activeTurnIds.length){
+        const {progress,lastProgressAt}=evidence.work,now=Date.now();
+        const observed=lastProgressAt!==undefined&&lastProgressAt<=now;
+        if(observed&&now-lastProgressAt<codexStalledAfter){
+          onProgress?.();
+          return {kind:'natural'};
+        }
+        if(!observed&&progress!=='stalled'&&candidate&&now-candidate.at<codexStalledAfter)return {kind:'natural'};
+      }
       if(evidence.kind==='held'&&sameCandidate&&candidate&&running?.id===candidate.runtimeId&&running.pid===candidate.pid&&running.procStart===candidate.procStart
         &&await host.inspectOld({runtimeId:running.id,endpoint:running.endpoint,pid:candidate.pid,procStart:candidate.procStart,bootId:running.bootId}).catch(()=>'unknown')==='dead')
         return {kind:'natural'};
@@ -473,8 +483,10 @@ export class CodexRecycleControl {
     });
   }
 
-  acceptanceText(peer:Peer,previous:ManagedIncident|undefined,acceptance:CodexRecycleAcceptance):string|undefined {
+  acceptanceText(peer:Peer,previous:ManagedIncident|undefined,acceptance:CodexRecycleAcceptance,progressResumed=false):string|undefined {
     const current=this.services.recovery.get(peer.id),stage=current?.recycle,before=basisOf(previous?.recycle),after=basisOf(stage);
+    if(!stage&&progressResumed)return acceptance.by==='user'?'原轮次最近 15 分钟内有新进展，已取消这次回收，任务继续运行。':
+      'No recycle was performed. The active turn made progress within the last 15 minutes, so the previous decision expired.';
     if(!stage)return 'No recycle was performed. There is no current recycle decision. See recovery status.';
     if(current?.id===acceptance.incidentId&&after?.acceptance?.evidenceRevision===acceptance.evidenceRevision&&(stage.phase==='awaiting_partner'||stage.phase==='observing'||stage.phase==='held'&&stage.code==='codex_recycle_stop_deadline'))
       return recycleAcceptanceQueuedResult({revision:acceptance.evidenceRevision});

@@ -196,7 +196,11 @@ function retainedQuestionResult(e,outcome,error,nativeAnswers,nativeAnnotations)
 async function askUser($, next, e, context, tasks, verifiedUserTurn,outcome) {
   const turnId=sources.current?.turnId;
   try {
-    const receipt=await control($,'user',{version:1,form_supported:true,callId:e.tool_use_id+':user',
+    const replacement=e.tool===askUserTool&&e.replaces_request_id!==undefined;
+    if(e.withdraw&&!replacement)return{deny:'Withdrawal requires replaces_request_id.'};
+    if(e.withdraw&&e.questions!==undefined)return{deny:'Omit questions when withdrawing.'};
+    if(!e.withdraw&&e.questions===undefined)return{deny:replacement?'Give updated questions or withdraw=true.':'Questions required.'};
+    const receipt=await control($,'user',{...(replacement?{version:2,replaces_request_id:e.replaces_request_id,withdraw:e.withdraw}:{version:1}),form_supported:true,callId:e.tool_use_id+':user',
       questions:e.questions,...(tasks?{task_message_ids:tasks}:{}),...(e.tool==='AskUserQuestion'?{local_only:true}:{}),
       turn_id:turnId,tool_use_id:e.tool_use_id,context,invocation:outcome});
     if(await captureContext($)!==context||sources.current?.turnId!==turnId)return{deny:questionFailureText(outcome)};
@@ -231,6 +235,8 @@ async function askUser($, next, e, context, tasks, verifiedUserTurn,outcome) {
     if(outcome?.requestId)return retainedQuestionResult(e,outcome,error);
     if(next.signal.aborted)throw error;
     if(error.code==='stale_context')return{deny:modelMessage(error)};
+    if(e.replaces_request_id&&['invalid_arguments','unknown_method'].includes(error.code))
+      return{deny:"nxbridge: re-asking an expired question isn't supported by the running nxbridge. Ask it as a new question instead."};
     if(e.tool==='AskUserQuestion'&&error.code==='not_paired'&&await captureContext($)===context&&
       sources.current?.turnId===turnId&&verifiedUserTurn?.(context,turnId))return human($,next,()=>next(e),context);
     return{deny:questionFailureText(outcome,error)};
@@ -240,7 +246,9 @@ async function askUser($, next, e, context, tasks, verifiedUserTurn,outcome) {
 export const ASK_USER_SPEC={
   name:'ask_user',isDeferred:false,
   description:"Ask for a decision only the user can make. If the user typed this turn in this window, open the native form now. Else route to the member the user talks to and return status immediately. Keep working and wait for the answer message. Don't poll.",
-  inputSchema:{type:'object',additionalProperties:false,required:['questions'],properties:{
+  inputSchema:{type:'object',additionalProperties:false,properties:{
+    replaces_request_id:{type:'string',minLength:1,description:'After a return notice, replace your expired user question once with updated questions.'},
+    withdraw:{type:'boolean',description:'With replaces_request_id, withdraw the expired request. Omit questions only for withdrawal.'},
     questions:{type:'array',minItems:1,maxItems:4,items:{type:'object',additionalProperties:false,required:['question','header','options','multiSelect'],properties:{
       question:{type:'string',description:'Complete question the user can answer'},header:{type:'string',description:'Short task label'},
       options:{type:'array',minItems:2,maxItems:4,items:{type:'object',additionalProperties:false,required:['label'],properties:{

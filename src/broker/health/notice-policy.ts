@@ -20,7 +20,12 @@ interface CreditSummary {lastAt?:number;kinds:Record<string,KindCredit>}
 interface Admission extends CreditSummary {sequence?:number;baseline?:CreditSummary;claims?:Record<string,CreditSummary>}
 
 
-export type WakeNotice=Pick<RuntimeNotice,'source'|'tier'|'wake'|'kind'|'factKey'|'phase'|'epoch'|'recovery'>;
+export type WakeNotice=Pick<RuntimeNotice,'source'|'tier'|'wake'|'kind'|'factKey'|'phase'|'epoch'|'recovery'|'waitingOnFailure'>;
+export const terminalIssue=(kind:string)=>kind==='turn_failed'||kind==='continuation_failed'||kind==='pickup_exhausted';
+export function terminalWake(notice:WakeNotice):boolean{
+  return notice.source==='pair_anomaly'&&notice.tier===4&&notice.waitingOnFailure===true&&!!notice.factKey&&
+    terminalIssue(notice.kind?.split(':').at(-1)??'');
+}
 export function noticeCanWake(notice:WakeNotice,_recipient:string):boolean{
   if(notice.tier!==undefined)return notice.tier===4;
   if(notice.source==='claude_auto_mode')return notice.wake===true&&notice.kind?.startsWith('claude_auto_mode:')===true&&!!notice.factKey;
@@ -30,6 +35,21 @@ export function noticeCanWake(notice:WakeNotice,_recipient:string):boolean{
 }
 
 export const noticeSignal=(notice:RuntimeNotice)=>({id:notice.id,source:notice.source,tier:noticeTier(notice),wake:noticeTier(notice)===4,...(notice.readyOnly?{readyOnly:true}:{}),...(notice.source==='broker_outage'?{kind:notice.kind,epoch:notice.epoch,since:notice.since,claimedBy:notice.claimedBy}:{})});
+
+function coveredByAdmission(notice:RuntimeNotice,last?:KindCredit):boolean{
+  const fact=notice.factKey;
+  if(fact===undefined||last?.factKey===undefined)return false;
+  if(last.factKey===fact)return true;
+
+  if(!/^(?:room:health|provider_health):[^:]+:(delivery_\w+|context_stuck|reply_socket_conflict)$/.test(notice.kind??''))return false;
+
+  try{
+    const previous=JSON.parse(last.factKey),current=JSON.parse(fact);
+    if(!Array.isArray(previous)||!Array.isArray(current))return false;
+    const prior=new Set(previous);
+    return current.every(id=>prior.has(id));
+  }catch{return false;}
+}
 
 
 export class HealthNoticePolicy {
@@ -77,14 +97,16 @@ export class HealthNoticePolicy {
   canWake(recipient:string,notice:WakeNotice):boolean{
     if(!noticeCanWake(notice,recipient))return false;
     if(notice.source!=='pair_anomaly')return true;
-    return this.storage.getPeer?.(recipient)?.owner==='nxbridge'&&!this.foregroundWindow?.(recipient);
+    const peer=this.storage.getPeer?.(recipient);
+    if(terminalWake(notice)&&peer?.state==='ready')return true;
+    return peer?.owner==='nxbridge'&&!this.foregroundWindow?.(recipient);
   }
 
   presentation(recipient:string,notice:RuntimeNotice):{tier:0|1|2|3|4;wake:boolean}{
     const tier=noticeTier(notice),wake=this.canWake(recipient,notice);
     return {tier:notice.source==='pair_anomaly'&&tier===4&&!wake?3:tier,wake};
   }
-  sameFact(recipient:string,notice:RuntimeNotice):boolean{return notice.factKey!==undefined&&this.state(recipient)?.kinds[notice.kind??notice.source??'runtime']?.factKey===notice.factKey;}
+  sameFact(recipient:string,notice:RuntimeNotice):boolean{return notice.factKey!==undefined&&coveredByAdmission(notice,this.state(recipient)?.kinds[notice.kind??notice.source??'runtime']);}
   eligible(recipient:string,notice:RuntimeNotice,now=Date.now()):boolean{
     return this.eligibleWithState(recipient,notice,now,this.state(recipient));
   }
@@ -98,7 +120,7 @@ export class HealthNoticePolicy {
     const retry=notice.retryBeforeSubmit===true;
     if(retry&&this.retryHold(recipient,notice))return false;
     const last=state?.kinds[notice.kind??notice.source??'runtime'];
-    if(!retry&&notice.factKey!==undefined&&last?.factKey===notice.factKey)return false;
+    if(!retry&&coveredByAdmission(notice,last))return false;
     if(notice.source==='takeover_permission_change'||notice.source==='takeover_permission_result')return true;
 
     if(notice.kind==='explicit_recovery'||notice.source==='managed_recovery'&&notice.factKey

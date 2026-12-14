@@ -1,0 +1,75 @@
+import path from 'node:path';
+import {agyContextPreferences} from '../../hosts/agy/context-policy.js';
+import {agyLaunch} from '../../hosts/agy/launch.js';
+import {assertAgyPluginEnabled} from '../../hosts/agy/plugin.js';
+import {AgyRuntimeRecords,decodeTranscriptRoot,sameAgyHolder} from '../../hosts/agy/runtime-record.js';
+import type {AgyHostOps,AgyWindow} from '../../hosts/agy/contracts.js';
+import type {AgyRoomRuntime} from '../rooms/agy-runtime.js';
+import type {Store} from '../../storage/store.js';
+import type {BridgeConfig,Peer} from '../../types.js';
+import {probeProcesses} from '../../process/process.js';
+import {sameDirectory} from '../../shared/files.js';
+import {BridgeError} from '../../shared/errors.js';
+import {dedicatedGroup,type Takeovers,type Takeover} from './takeover.js';
+
+interface AgyHandoff {
+  store:Store;
+  config:BridgeConfig;
+  home:string;
+  takeovers:Takeovers;
+  runtime:Pick<AgyRoomRuntime,'closeForTakeover'>;
+  adapter:Pick<AgyHostOps,'previousProcessState'>;
+  release?:true;
+  authorize():void;
+}
+
+
+export async function openAgyWindow(peer:Peer,controller:Takeover['controller'],interrupt:boolean,
+  {store,config,home,takeovers,runtime,adapter,authorize,release}:AgyHandoff,checkPlugin=assertAgyPluginEnabled,probe=probeProcesses):Promise<AgyWindow>{
+  const membership=store.cooperationFor(peer.id);
+  if(peer.host!=='agy'||peer.owner!=='nxbridge'||membership?.kind!=='room'||!membership.membershipId||!peer.sessionId)
+    throw new BridgeError('session_missing','只能打开已有原会话的 Gemini 后台成员。');
+  if(!controller||(await probe([controller]))[0]!=='alive')
+    throw new BridgeError('process_identity_unknown','无法核验 Gemini 窗口的启动进程。');
+  const launch=agyLaunch(config),scope={memberId:peer.id,roomId:membership.id,membershipId:membership.membershipId};
+  const records=new AgyRuntimeRecords(home),record=records.get(scope);
+  if(!record?.process||record.sessionId!==peer.sessionId||!sameDirectory(record.cwd,peer.cwd))
+    throw new BridgeError('agy_session_unverified','无法确认 Gemini 后台原会话的归属。');
+  const configHome=decodeTranscriptRoot(record.transcriptRoot)?.realRoot??path.dirname(agyContextPreferences(process.env).settingsFile);
+  const guard=(lease?:Takeover)=>{
+    authorize();
+    const current=store.peer(peer.id);
+    if(current.owner!=='nxbridge'||current.sessionId!==peer.sessionId||!store.membershipMatches(peer.id,membership)||
+      takeovers.get(peer.id)?.id!==lease?.id||!sameAgyHolder(record,records.get(scope))||launch.launchKey!==agyLaunch(config).launchKey)
+      throw new BridgeError('session_changed','Gemini 的会话、启动配置或房间已改变，未打开另一窗口。');
+  };
+
+  let group:number|undefined;
+  if(process.platform!=='win32'&&launch.customLaunch){
+    group=await dedicatedGroup(controller.pid);
+    if(!group){
+      const command=release?'nxbridge release agy':'nxbridge open agy';
+      throw new BridgeError('user_terminal_required',`没有接手：${command} 需要在交互终端里直接运行，不能经由其他脚本转发。后台 Gemini 没有受影响。请在新的终端窗口里直接运行：${command} --member ${peer.id}${interrupt?' --interrupt':''}`);
+    }
+  }
+  await checkPlugin(launch,home,peer.cwd,true);
+  guard();
+  const lease=takeovers.begin(peer,store.endpoint(peer.id),undefined,controller,undefined,undefined,{configHome,release,gated:true,group,...(launch.customLaunch?{wrapper:true}:{})});
+  try{
+    await runtime.closeForTakeover({...scope,generation:record.generation,sessionId:peer.sessionId},interrupt,()=>guard(lease));
+    if(await adapter.previousProcessState(scope)!=='dead')
+      throw new BridgeError('agy_previous_unresolved','尚未确认 Gemini 的上一个进程退出，未打开另一个窗口。');
+    guard(lease);
+    const closed=records.get(scope)!;
+    records.set({...closed,phase:'closed'});
+    store.transaction(()=>{
+      store.deactivate(peer.id);
+      if(peer.state!=='paused')store.updatePeer(peer.id,{state:'offline'});
+      takeovers.readyAgy(lease);
+    });
+    return{peer:store.peer(peer.id),leaseId:lease.id,configHome,launchKey:launch.launchKey,gated:true};
+  }catch(error){
+    await takeovers.returned(peer.id,lease.id,'not_started');
+    throw error;
+  }
+}

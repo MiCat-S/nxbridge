@@ -13,11 +13,14 @@ import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {registration} from './support/registration.js';
 import {temporaryDirectory} from './support/temporary.js';
 import {legacyFormationWait} from './support/legacy-formation.js';
+import {AGY_TYPED_PROOF,answerTypedFormation,openTypedFormation} from '../broker/rooms/agy-typed-formation.js';
 
 function fixture(t:TestContext,initiator:Host='claude'){
   const store=new Store(':memory:');t.after(()=>store.close());
   const register=(host:Host,id:string,owner:Peer['owner']='user')=>{
-    const peer=store.register(registration(host,id));
+    const input=registration(host,id);
+    if(host==='agy'&&owner==='user')input.endpoint={...input.endpoint,mode:'agy-foreground',nativeSession:{interactive:true}};
+    const peer=store.register(input);
     return owner==='user'?peer:store.updatePeer(peer.id,{owner});
   };
   const self=register(initiator,'origin');
@@ -48,6 +51,85 @@ function fixture(t:TestContext,initiator:Host='claude'){
   return{store,self,register,actor,hostPolicies,proof,waiting,unsupported,reservations,uncertain,observed,slots,ports,
     formation:new RoomFormation(store,ports)};
 }
+
+function typedFixture(t:TestContext){
+  const f=fixture(t,'agy'),actor={...f.actor('typed'),formationCapability:2 as const};
+  f.ports.authorizeNative=(_actor,proof)=>assert.equal(proof,AGY_TYPED_PROOF);
+  const open=async(plan:RoomFormationPlan)=>{
+    const prompt=await openTypedFormation(f.formation,actor,plan.plan_id,plan.version);
+    assert.ok(prompt);return prompt;
+  };
+  return{...f,actor,open,answer:answerTypedFormation.bind(null,f.formation,actor)};
+}
+
+test('Gemini 按用户看到的顺序一次收齐所有宿主的编号，只提交原草稿',async t=>{
+  const {register,formation,actor,open,answer,store}=typedFixture(t);
+  register('claude','窗口甲');const codex=register('codex','窗口乙');
+  const plan=await formation.prepare(actor,{draft:{message:'最初的原稿'}});
+  const prompt=await open(plan);
+  assert.equal(prompt.title,'选择要加入房间的会话：');
+  assert.equal(prompt.items.length,2);
+  assert.match(prompt.items[0]!.question,/原草稿/);
+  assert.doesNotMatch(JSON.stringify(prompt.items),/最初的原稿|lease_id|"key"/);
+  for(const choices of [[[0]],[[0],[0,1]],[[0],[2]]])assert.equal(await answer(prompt,choices),'stale');
+  assert.equal(store.rooms.list().length,0);
+  const choices=prompt.items.map(({question})=>[question.includes('Codex')?0:1]);
+  assert.equal(await answer(JSON.parse(JSON.stringify(prompt)),choices),'done');
+  const receipt=formation.inspect(actor,plan.plan_id).receipt!;
+  assert.ok(receipt.members.some(member=>member.member_id===codex.id));
+  assert.ok(receipt.members.some(member=>member.host==='claude'&&member.kind==='new'));
+  assert.deepEqual(store.rooms.history(receipt.room_id).map(message=>message.body),['最初的原稿']);
+});
+
+test('Gemini 选中已离开的候选后重画同一计划，过期编号和旧取消不能影响新租约',async t=>{
+  const {register,formation,actor,open,answer,store}=typedFixture(t);
+  const departed=register('codex','已关闭'),plan=await formation.prepare(actor,{draft:{message:'保留草稿'}});
+  const prompt=await open(plan);
+  store.updatePeer(departed.id,{state:'offline'});
+  const fresh=await answer(prompt,[[0]]);
+  assert.ok(typeof fresh==='object');
+  assert.equal(fresh.plan_id,prompt.plan_id);assert.ok(fresh.version>prompt.version);
+  assert.notEqual(fresh.lease_id,prompt.lease_id);
+  assert.deepEqual(fresh.items[0]!.options.map(option=>option.label),['新建后台 Codex']);
+  assert.equal(await answer(prompt,[[0]]),'stale');
+  assert.equal(await answer(prompt,undefined),'stale');
+  assert.equal(store.rooms.list().length,0);
+  assert.equal(await answer(fresh,undefined),'cancelled');
+  assert.equal(formation.inspect(actor,plan.plan_id).status,'cancelled');
+});
+
+test('Gemini 计划版本已刷新则重新确认，选择所在宿主停用后不得自动提交剩余成员',async t=>{
+  const {register,formation,actor,open,answer,store,hostPolicies}=typedFixture(t);
+  register('codex','待核验');
+  const plan=await formation.prepare(actor),prompt=await open(plan);
+  const latest=await formation.refresh(actor,plan);
+  const fresh=await answer(prompt,[[0]]);
+  assert.ok(typeof fresh==='object');assert.equal(fresh.version,latest.version);
+  assert.notEqual(fresh.lease_id,prompt.lease_id);
+  hostPolicies.find(policy=>policy.host==='codex')!.enabled=false;
+  assert.equal(await answer(fresh,[[0]]),'stale');
+  assert.equal(store.rooms.list().length,0);
+});
+
+test('Gemini 已排队的组队计划可以保留、重新核对成员和取消',async t=>{
+  const {register,formation,actor,open,answer,store}=typedFixture(t);
+  register('codex','候选');
+  const plan=await formation.prepare(actor,{draft:{message:'原草稿'}});
+  legacyFormationWait(t,formation);
+  assert.equal(await answer(await open(plan),[[0]]),'done');
+  const queued=formation.inspect(actor,plan.plan_id);
+  assert.equal(queued.status,'queued');
+  const manage=await open(queued);
+  assert.deepEqual(manage.items[0]!.options.map(option=>option.label),['保留计划','取消计划','重新核对成员']);
+  assert.equal(await answer(manage,[[0]]),'done');
+  assert.equal(formation.inspect(actor,plan.plan_id).status,'queued');
+  const repick=await answer(await open(queued),[[2]]);
+  assert.ok(typeof repick==='object');assert.match(repick.items[0]!.question,/原草稿/);
+  legacyFormationWait(t,formation);
+  assert.equal(await answer(repick,[[1]]),'done');
+  assert.equal(await answer(await open(formation.inspect(actor,plan.plan_id)),[[1]]),'cancelled');
+  assert.equal(store.rooms.list().length,0);
+});
 
 test('组队一次确认所有候选并原子写入完整名单、设置、原草稿和回执',async t=>{
   const f=fixture(t),opened=f.register('codex','existing'),actor=f.actor('first-send');

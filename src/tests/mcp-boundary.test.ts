@@ -41,7 +41,10 @@ async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'code
       return Object.hasOwn(options,'sendResult')?options.sendResult:{status:'queued',persisted:true,message_id:'accepted-message'};
     }
     if(method==='pair.selection.resolve'&&options.selectionError)throw options.selectionError;
-    if(method==='question.user')return options.questionReceipt;
+    if(method==='question.user'){
+      if(options.toolError)throw options.toolError;
+      return options.questionReceipt;
+    }
     if(method==='question.user.submit')return{request_id:params.request_id,status:'answered'};
     if(method==='hook.client.mcp')return{output:{hookSpecificOutput:{hookEventName:'PostToolUse',additionalContext:'隐藏 hook 输出'}},...(options.hookReceipt?{receipt:'receipt-after-send'}:{})};
     return{ok:true};
@@ -91,6 +94,23 @@ test('Codex 显式用户问题通过本连接弹表单，后台回执直接返�
   assert.equal(created.version,1);assert.equal(created.form_supported,true);assert.equal(created.actor.turnId,'native-turn');
   assert.deepEqual(f.calls.find(call=>call.method==='question.user.submit')?.params.content,{choice:'乙'});
   assert.equal(f.calls.some(call=>call.method==='question.create'),false);
+});
+
+test('MCP 仅对有效的用户重提或撤回启用新协议，旧协调器拒绝时不会重发',async t=>{
+  const f=await mcp(t,'root',{questionReceipt:{request_id:'new',status:'pending'}});
+  const ask=(args:Record<string,unknown>)=>f.client.callTool({name:'ask',arguments:args,_meta:roomSendMeta});
+  const target={audience:'user',replaces_request_id:'old'},questions=[{id:'choice',header:'任务',question:'请选择'}];
+  for(const args of [{},target,{...target,questions,withdraw:true},{...target,questions,audience:'peer'},{withdraw:true,audience:'user'}])
+    assert.ok((await ask(args)).isError);
+  assert.equal(f.calls.some(c=>c.method==='question.user'||c.method==='question.peer'),false);
+  await ask({...target,questions});
+  await ask({...target,withdraw:true});
+  const sent=f.calls.filter(c=>c.method==='question.user').map(c=>c.params);
+  assert.deepEqual(sent.map(p=>[p.version,p.replaces_request_id,p.withdraw,!!p.questions]),[[2,'old',undefined,true],[2,'old',true,false]]);
+  const old=await mcp(t,'root',{toolError:new BridgeError('invalid_arguments','不支持重提')});
+  const refused=await old.client.callTool({name:'ask',arguments:{...target,questions},_meta:roomSendMeta});
+  assert.match(JSON.stringify(refused),/new question instead/);
+  assert.equal(old.calls.filter(c=>c.method==='question.user').length,1);
 });
 
 test('真实 MCP 错误只带模型说明，中文界面原因不进入模型结果',async t=>{
@@ -241,6 +261,24 @@ test('Claude MCP 只给短指引，不重复 Mod 的全文或宣称采用规则'
   assert.ok(f.client.getInstructions()!.length<1000);
   assert.ok(f.calls.filter(call=>call.method==='register'||call.method==='mcp.register')
     .every(call=>call.params.endpoint.neutralRulesCapability===undefined));
+});
+
+test('Gemini 内联服务按启动选项报告工具发现，统计不可用也能列出工具',async t=>{
+  const home=temporary(t),scope={roomId:'room',memberId:'member',membershipId:'membership'};
+  const options=agyMcpServer('test-entry',home,scope,'isolated-token',process.execPath,true);
+  const agyLaunch=agyMcpLaunch(Object.fromEntries(options.env.map(({name,value})=>[name,value])));
+  const connection=new BrokerSession(home),rpc=new RpcClient(()=>{},()=>{}),reports:unknown[]=[];
+  t.mock.method(connection,'connect',async()=>rpc);
+  t.mock.method(connection,'request',async(method:string,params:unknown)=>{
+    reports.push({method,params});throw Error('统计不可用');
+  });
+  const [transport,other]=InMemoryTransport.createLinkedPair();
+  const server=await serveMcp('agy',{connection,transport,agyLaunch});
+  const client=new Client({name:'discovery',version:'1'});
+  t.after(async()=>{await client.close();await server.close();rpc.close();});
+  await client.connect(other);
+  assert.equal((await client.listTools()).tools.length,10);
+  assert.deepEqual(reports,[{method:'agy.mcp.listed',params:{token:'isolated-token'}}]);
 });
 
 test('Gemini 先列出房间工具，每次调用按实际进程和原生房间代次核验',async t=>{

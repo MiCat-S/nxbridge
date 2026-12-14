@@ -10,7 +10,11 @@ test('后台启动失败可见且保留未提交消息，普通泵不重复启�
   const actor={host:'claude' as const,sessionId:f.c.sessionId!,callId:'failed-launch'},sent=f.broker.send({actor,message:'不得重放的任务'}),pair=f.store.pairFor(f.c.id)!;
   await f.broker.pump();const failed=f.store.peer(pair.codex);assert.equal(launches,1);assert.ok(failed.launchFailure);assert.equal(failed.state,'offline');
   assert.equal(f.store.message(sent.message_id).state,'accepted');assert.equal(f.codex.delivered.length,0);
-  const status=f.broker.status(actor) as any;assert.match(formatStatus(status),/启动失败.*启动父链.*nxbridge open codex/s);
+  const status=f.broker.status(actor) as any;assert.match(formatStatus(status),/启动失败.*启动父链.*自定义启动命令.*nxbridge open codex/s);
+  assert.doesNotMatch(formatStatus(status),/启动失败：启动失败|。。/);
+  const reason=status.problems.find((p:{en:string})=>p.en.includes('process owner could not be verified'))?.en;
+  assert.match(reason,/custom command starts a single host.*Messages are saved.*nxbridge open codex --member/);
+  assert.doesNotMatch(reason,/启动父链仍有两个独立候选/);
   await f.broker.pump();assert.equal(launches,1);assert.ok(f.broker.pairAnomalies.issues(failed.id).some(issue=>issue.kind==='launch_failed'));
   f.codex.create=create;await f.broker.dispatch('open',{host:'codex',actor});await f.broker.pump();
   assert.equal(f.store.peer(failed.id).launchFailure,undefined);assert.equal(f.store.pairFor(f.c.id)!.id,pair.id);assert.equal(f.codex.woken.length,1);

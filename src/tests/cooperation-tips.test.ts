@@ -193,5 +193,12 @@ test('无变化的空闲、离线和关闭窗口巡检不重复写时钟，恢�
   t.mock.timers.enable({apis:['Date'],now:1000000});const f=working(t);f.store.updatePeer(f.x.id,{state:'ready'});
   const writer=t.mock.method(f.store,'setSetting');
   for(const state of ['ready','offline','ready'] as const){f.store.updatePeer(f.x.id,{state});writer.mock.resetCalls();t.mock.timers.tick(5000);f.coop.observe(f.x);f.tips.syncReminder(f.x,30);assert.equal(writer.mock.callCount(),0);}
-  f.store.updatePeer(f.x.id,{state:'busy'});writer.mock.resetCalls();t.mock.timers.tick(5000);f.coop.observe(f.x);assert.ok(writer.mock.callCount()>0);
+  f.store.updatePeer(f.x.id,{state:'busy'});assert.ok(writer.mock.callCount()>0);
+  writer.mock.resetCalls();
+  for(let i=0;i<6;i++){t.mock.timers.tick(5000);f.coop.observe(f.x);f.tips.syncReminder(f.x,30);}
+  assert.equal(writer.mock.callCount(),1,'连续工作每 30 秒保存一次，同次提醒检查不能重复写入');
+  const state=()=>f.store.setting<{work:number}>('cooperation:'+f.x.id)!;
+  assert.equal(state().work,30000);
+  t.mock.timers.tick(10000);f.coop.observe(f.x);t.mock.timers.tick(120001);f.coop.observe(f.x);
+  assert.equal(state().work,40000,'保留休眠前的工作，不计入休眠时段');
 });

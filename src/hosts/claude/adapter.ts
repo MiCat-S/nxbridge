@@ -1,4 +1,5 @@
 import path from 'node:path';
+import {randomUUID} from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {BridgeError} from '../../shared/errors.js';
 import {type BridgeConfig,type DeliveryResult,type Endpoint,type Peer,type RegisterInput} from '../../types.js';
@@ -25,7 +26,7 @@ import type {ClaudeNativeReservation,ClaudeNativeRetirement} from '../../storage
 import type { NativeOwnership } from '../../process/owned-native.js';
 import { restoreState } from '../../broker/pairing/pair-restore.js';
 import { markOwnedCreationAbsent, ownedClaudeArgs, claudeInboxLaunchArgs } from '../owned-launch-policy.js';
-import { requireClaudeBypassConsent } from './claude-autonomy.js';
+import { claudeAutonomousEnvironment, requireClaudeBypassConsent } from './claude-autonomy.js';
 import type { HostLaunch } from '../host-launch.js';
 import { claudeProfileArgs } from '../../broker/profiles/profile-arguments.js';
 import { profileChangeFailure } from '../../broker/profiles/partner-profile.js';
@@ -58,16 +59,17 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
   private requireMember(peer:Peer):void{if(this.disabledMembers.has(peer.id))throw new BridgeError('member_disabled','此成员的 nxbridge 已关闭，未访问原生宿主。');}
   private replySockets=new ClaudeReplySockets(receipt=>this.emit('receipt',receipt));
   private registrationProbes=new Map<string,{until:number;work:Promise<NativeOwnership|undefined>}>();
-  private nativeRestartWaits=new Map<string,{launchId:string;at:number}>();
+  private nativeRestartWaits=new Map<string,{snapshot:string;at:number;revision:string;eligible:boolean}>();
   private restartLaunches=new Map<string,{sessionId:string;launch:HostLaunch;profile?:ModelProfile}>();
   constructor(private config:BridgeConfig,private home=bridgeHome()){super();}
   probe(peer:Peer,endpoint?:Endpoint):Promise<HostRuntimeProbe>{return probePeerRuntime(peer,endpoint,this.home);}
   private childMode():boolean{return claudeBackgroundMode(claudeBackground(this.home,this.config))==='child';}
 
   private async submitLaunch(peer:Peer,intent:NativeOwnership,launch:HostLaunch,args:string[],beforeLaunch?:()=>void|Promise<void>,
-    {beforeCreate,resumeBackground}:{beforeCreate?:()=>void|Promise<void>;resumeBackground?:boolean}={}):Promise<NativeOwnership>{
+    {beforeCreate,resumeBackground,autonomous}:{beforeCreate?:()=>void|Promise<void>;resumeBackground?:boolean;autonomous?:boolean}={}):Promise<NativeOwnership>{
     let marked=false,submitted=false;
     try{
+      if(autonomous)launch={...launch,env:claudeAutonomousEnvironment(launch.env)};
       launch.env.NXBRIDGE_OWNED_LAUNCH='claude:'+intent.id;launch.env.NXBRIDGE_MANAGED_PEER=peer.id;
       this.requireMember(peer);
 
@@ -104,11 +106,11 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
       if(binding.phase==='bound'&&binding.sessionId){await this.wake({...peer,sessionId:binding.sessionId},undefined,undefined,beforeLaunch);return binding.sessionId;}
       throw new BridgeError('claude_start_pending','上次后台启动结果尚未核验；保留启动记录，未重复创建。请运行 doctor。');
     }
-    requireClaudeBypassConsent(launch.configHome,peer.cwd);
+    requireClaudeBypassConsent(launch.configHome,peer.cwd,launch);
     for(const note of launch.notes)this.emit('diagnostic',note);
     await beforeLaunch?.();binding={...await beginNativeLaunch(this.home,peer,launch.configHome),executable:launch.executable.command,profileId:launch.profile?.id,hostVersion:launch.profile?.version};saveNativeOwnership(binding);
     const profile=this.modelProfile(peer);
-    binding=await this.submitLaunch(peer,binding,launch,['--bg','--name',name,...ownedClaudeArgs(sourcePermission,profile),...claudeProfileArgs(profile)],beforeLaunch,{beforeCreate});
+    binding=await this.submitLaunch(peer,binding,launch,['--bg','--name',name,...ownedClaudeArgs(sourcePermission,profile),...claudeProfileArgs(profile)],beforeLaunch,{beforeCreate,autonomous:true});
     for(let i=0;i<15;i++){
       const agents=await this.list(undefined,launch.configHome);
       const matches=agents.filter(r=>r.id===binding!.handle);
@@ -187,10 +189,20 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     const registration=claudeRegistration({record,pid:agent.pid},record.messagingSocketPath);registration.endpoint.configHome=directory;
     return{...registration,state:agent.status==='waiting'?'needsHuman':agent.status==='busy'?'busy':'ready'};
   }
-  async wake(peer:Peer,endpoint?:Endpoint,_signal?:AbortSignal,beforeLaunch?:(cause?:ClaudeChildLaunchCause,workerLaunchId?:string)=>void|Promise<void>,affinity?:ClaudeChildLaunchAffinity&{nativeLaunchId?:string}):Promise<void>{
+  async wake(peer:Peer,endpoint?:Endpoint,_signal?:AbortSignal,beforeLaunch?:(cause?:ClaudeChildLaunchCause,workerLaunchId?:string)=>void|Promise<void>,affinity?:ClaudeChildLaunchAffinity&{nativeLaunchId?:string;ownedAutonomous?:boolean}):Promise<void>{
     this.requireMember(peer);
     requireClaudeBackground(this.home,this.config);
     const previous=nativeOwnership(this.home,peer.id,{includePreviousBoot:true});
+    if(previous?.recoveryStop){
+      const {id:launchId,handle,sessionId,configHome,bootId,native}=previous;
+      const pending=()=>new BridgeError('claude_native_recovery_waiting','停止结果还没确认，nxbridge 在核对，不会重复操作。');
+      if(!handle||!sessionId||sessionId!==peer.sessionId||!native)throw pending();
+      try{
+        await this.releaseNativeReservation(peer.id,{launchId,handle,sessionId,configHome,bootId,native},{
+          guard:()=>this.requireMember(peer),observeStopOnly:true,
+        });
+      }catch{throw pending();}
+    }
     if(previous?.phase==='unproven')throw new BridgeError('resume_identity_mismatch','还没核实原会话的恢复条件，未重复启动。');
     if(this.childMode()||peer.sessionId&&findClaudeChild(this.home,peer.sessionId,[peer.id])){
       const prepared=this.restartLaunches.get(peer.id),restart=prepared?.sessionId===peer.sessionId?prepared:undefined;
@@ -223,16 +235,13 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     if(binding){
 
       const managed=agents.some(agent=>agent.kind==='background'&&agent.id===binding!.handle&&agent.sessionId===peer.sessionId&&['working','blocked'].includes(agent.state));
-      const controllers=ownedProcesses(this.home).records.filter(value=>value.role==='claude-native'&&!value.releasedToUser&&
-        value.peerId===peer.id&&value.sessionId===peer.sessionId&&value.proof.launchId===binding!.id&&
-        (process.platform!=='linux'||!ownedRecordPredatesBoot(value))&&
-        (value.identity.pid!==binding!.native?.pid||value.identity.startedAt!==binding!.native?.startedAt));
-      const rebuilding=managed||(await Promise.all(controllers.map(value=>ownedProcessState(value.identity)))).some(state=>state!=='dead');
+      const observation=await this.restartObservation(binding,agents);
+      const rebuilding=managed||observation.rebuilding;
       const current=nativeOwnership(this.home,peer.id);
       if(current?.id!==binding.id||current.releasedToUser)throw new BridgeError('process_record_changed','核验退出期间后台归属已改变，未重复恢复。');
       if(rebuilding){
-        let wait=this.nativeRestartWaits.get(peer.id);if(wait?.launchId!==binding.id){wait={launchId:binding.id,at:Date.now()};this.nativeRestartWaits.set(peer.id,wait);}
-        if(Date.now()-wait.at>=60000)throw new BridgeError('claude_native_recovery_waiting','后台 Claude 的原会话超过一分钟没有恢复，配对和消息都已保留；需要先在 Claude 的后台列表里停止这个原会话（claude stop），nxbridge 随后会自动接着运行。');
+        const wait=this.observeRestartWait(peer.id,observation);
+        if(Date.now()-wait.at>=60000)throw new BridgeError('claude_native_recovery_waiting','后台 Claude 的原会话超过一分钟没有恢复，nxbridge 会继续核对，消息已保留。');
         throw new BridgeError('claude_start_pending','原后台管理器或 PTY 正在恢复同一会话，等待它重新发布 Claude 身份，未重复启动。');
       }
     }
@@ -247,7 +256,12 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     const resumeBackground=previous?.sessionId===peer.sessionId||prepared?.sessionId===peer.sessionId||
       !!affinity?.nativeLaunchId||endpoint?.managedSessionId===peer.sessionId||
       agents.some(agent=>agent.kind==='background'&&agent.sessionId===peer.sessionId);
-    intent=await this.submitLaunch(peer,intent,launch,['--resume',peer.sessionId!,'--bg'],beforeLaunch,{resumeBackground});
+
+    const mode=endpoint?.nativePermission?.mode;
+    const decision=endpoint?.nativeDecision;
+    const autonomous=peer.owner==='nxbridge'&&(mode&&mode!=='unknown'?mode==='bypassPermissions'||mode==='auto':
+      decision?decision.bash==='allow'&&decision.rule===undefined:affinity?.ownedAutonomous);
+    intent=await this.submitLaunch(peer,intent,launch,['--resume',peer.sessionId!,'--bg'],beforeLaunch,{resumeBackground,autonomous});
     for(let i=0;i<20;i++){
       const matches=(await this.list(peer.sessionId??undefined,launch.configHome)).filter(a=>a.sessionId===peer.sessionId&&a.id===intent.handle);
       if(matches.length===1&&matches[0].pid&&liveProcess(matches[0].pid)){await bindNativeLaunch(intent,matches[0]);return;}
@@ -328,7 +342,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     const launch=await prepareOwnedLaunch(await selectSessionLaunch('claude',this.config,{home:this.home,cwd:peer.cwd,sessionId:peer.sessionId??undefined,configHome:child?.configHome??binding?.configHome??endpoint.configHome,executable:child?.executable??binding?.executable,profileId:child?.profileId??binding?.profileId}));
     if(!child&&!this.childMode())assertClaudeResumeOptions(launch,binding?.nativeImage);
     if(await restoreState(peer,launch.configHome)==='gone')throw new BridgeError('session_not_found','原配置目录中没有该 Claude 会话，未停止原进程。');
-    if(child?.launchSourcePermission!==undefined||endpoint.nativePermission?.mode==='bypassPermissions')requireClaudeBypassConsent(launch.configHome,peer.cwd);
+    if(child?.launchSourcePermission!==undefined||endpoint.nativePermission?.mode==='bypassPermissions')requireClaudeBypassConsent(launch.configHome,peer.cwd,launch);
 
     if(child)await claudeInboxLaunchArgs(this.home,launch,true);
 
@@ -400,6 +414,74 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     }
     return this.releaseNativeReservation(peer.id,expected,control);
   }
+  private restartRecords(binding:NativeOwnership){
+    return ownedProcesses(this.home).records.filter(value=>value.role==='claude-native'&&value.peerId===binding.peerId&&
+      value.sessionId===binding.sessionId&&value.proof.launchId===binding.id&&
+      (process.platform!=='linux'||!ownedRecordPredatesBoot(value))).sort((a,b)=>a.id.localeCompare(b.id));
+  }
+  private async restartObservation(binding:NativeOwnership,agents:NativeAgent[],supervisor?:ProcessIdentity){
+    const related=agents.filter(agent=>agent.id===binding.handle||agent.sessionId===binding.sessionId);
+    const records=this.restartRecords(binding),controllers=records.filter(record=>!sameGeneration(record.identity,binding.native));
+    const states=await Promise.all(controllers.map(record=>ownedProcessState(record.identity)));
+    const rebuilding=states.some(state=>state!=='dead'),agent=related[0];
+    if(rebuilding||agent?.state==='working'||agent?.state==='blocked')supervisor??=await nativeSupervisorIdentity(binding.configHome).catch(()=>undefined);
+    const eligible=!!(binding.phase==='bound'&&binding.native&&!binding.releasedToUser&&!binding.recoveryStop&&!binding.stopReceipt&&
+      binding.handle&&binding.sessionId&&supervisor&&(!binding.supervisor||sameGeneration(binding.supervisor,supervisor))&&
+      related.length===1&&agent?.id===binding.handle&&agent.sessionId===binding.sessionId&&agent.kind==='background'&&
+      (!agent.pid||agent.pid===binding.native.pid&&!liveProcess(agent.pid))&&
+      (rebuilding||agent.state==='working'||agent.state==='blocked')&&!states.includes('unknown')&&
+      !records.some(record=>record.releasedToUser||sameGeneration(record.identity,supervisor)));
+
+    const snapshot=JSON.stringify([binding,related,records,states,supervisor?.pid,supervisor?.startedAt]);
+    return{snapshot,eligible,rebuilding,records};
+  }
+  private observeRestartWait(id:string,observation:{snapshot:string;eligible:boolean}){
+    const prior=this.nativeRestartWaits.get(id);
+    if(prior?.snapshot===observation.snapshot&&prior.eligible===observation.eligible)return prior;
+    const wait={snapshot:observation.snapshot,eligible:observation.eligible,at:Date.now(),revision:randomUUID()};
+    this.nativeRestartWaits.set(id,wait);
+    return wait;
+  }
+  restartStopOffer(id:string){
+    const wait=this.nativeRestartWaits.get(id);
+    if(wait?.eligible&&Date.now()-wait.at>=60000)return{evidence_revision:wait.revision,minutes:Math.floor((Date.now()-wait.at)/60000)};
+  }
+
+  async stopStalledReservation(peer:Peer,incidentId:string,revision:string,commit:()=>void):Promise<void>{
+    const changed=()=>new BridgeError('incident_changed','原后台的恢复状态已经变化，未执行新的停止操作。');
+    const proof=nativeOwnership(this.home,peer.id);
+    if(peer.owner!=='nxbridge'||!proof?.native||!proof.handle||!proof.sessionId||proof.sessionId!==peer.sessionId||
+      this.restartStopOffer(peer.id)?.evidence_revision!==revision)throw changed();
+    const {id:launchId,sessionId,handle,configHome,bootId,native}=proof;
+    const expected={launchId,sessionId,handle,configHome,bootId,native};
+    const inventory=await this.nativeRetirementInventory(expected);
+    const observation=await this.restartObservation(proof,inventory.agents,inventory.supervisor);
+    if(this.observeRestartWait(peer.id,observation).revision!==revision||await ownedProcessState(native)!=='dead')throw changed();
+    const final=await this.nativeRetirementInventory(expected);
+    if(!sameGeneration(inventory.supervisor,final.supervisor)||
+      JSON.stringify(final.agents.filter(agent=>agent.id===handle||agent.sessionId===sessionId))!==
+      JSON.stringify(inventory.agents.filter(agent=>agent.id===handle||agent.sessionId===sessionId))){
+      this.nativeRestartWaits.delete(peer.id);throw changed();
+    }
+    const {pid,startedAt}=inventory.supervisor;
+    const check=()=>{
+      this.requireMember(peer);
+      const current=this.requiredNativeReservation(peer.id,expected);
+      if(JSON.stringify(current)!==JSON.stringify(proof)||this.restartStopOffer(peer.id)?.evidence_revision!==revision||
+        JSON.stringify(this.restartRecords(proof))!==JSON.stringify(observation.records))throw changed();
+      assertNativeSupervisorRegistration(configHome,inventory.supervisor);
+    };
+    check();
+    await this.stopOfficialNativeReservation(expected,final.launch,()=>{
+      check();
+      commit();
+      saveNativeOwnership({...proof,recoveryStop:{incidentId,target:{...expected,supervisor:{pid,startedAt}}}});
+      this.nativeRestartWaits.delete(peer.id);
+    });
+    const current=this.requiredNativeReservation(peer.id,expected);
+    if(current.recoveryStop?.incidentId!==incidentId||!sameGeneration(current.native,native))throw changed();
+    saveNativeOwnership({...current,stopReceipt:{...expected,supervisor:{pid,startedAt}}});
+  }
   private requiredNativeReservation(peerId:string,expected:ClaudeNativeReservation):NativeOwnership{
     const current=nativeOwnership(this.home,peerId,{includePreviousBoot:true});
     if(claudeChild(this.home,peerId)||!current||current.phase!=='bound'||current.releasedToUser||
@@ -461,7 +543,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
       return inventory.agents.filter(related);
     };
     const historicalStop=(entries:NativeAgent[],binding:NativeOwnership|undefined,supervisor:ProcessIdentity)=>{
-      const [agent]=entries,receipt=binding?.stopReceipt;
+      const [agent]=entries,receipt=binding?.stopReceipt??binding?.recoveryStop?.target;
 
       return entries.length===1&&!!agent&&agent.id===expected.handle&&agent.sessionId===expected.sessionId&&
         agent.kind==='background'&&agent.state==='done'&&!Object.hasOwn(agent,'pid')&&!Object.hasOwn(agent,'status')&&
@@ -485,7 +567,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     if(!stopped){
       const live=entries.filter(agent=>!terminal(agent));
       const agent=live[0]!;
-      if(!binding||binding.stopReceipt!==undefined||control.observeStopOnly||predatesLinuxBoot(binding.bootId)||live.length!==1||
+      if(!binding||binding.stopReceipt!==undefined||binding.recoveryStop||control.observeStopOnly||predatesLinuxBoot(binding.bootId)||live.length!==1||
         agent.id!==expected.handle||
         agent.sessionId!==expected.sessionId||agent.kind!=='background'||!agent.pid)
         throw nativeRetirementPending();

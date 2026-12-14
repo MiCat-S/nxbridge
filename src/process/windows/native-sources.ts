@@ -47,14 +47,14 @@ public static class NxJobHolder {
   if(!GetProcessTimes(handle,out created,out exited,out kernel,out user)){CloseHandle(handle);throw Error();}
   if(created!=generation){CloseHandle(handle);throw new InvalidOperationException("holder process generation changed");}return handle;
  }
-                                                         
- public static string LaunchAttached(string name,uint pid,long generation,string completion) {
+                                          
+ public static string LaunchAttached(string name,uint pid,long generation,string completion,bool passive) {
   string app=System.Reflection.Assembly.GetExecutingAssembly().Location;long own,exited,kernel,user;
   if(!GetProcessTimes(GetCurrentProcess(),out own,out exited,out kernel,out user))throw Error();
   using(var ready=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.ManualReset,name+"-ready"))
   using(var commit=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.ManualReset,name+"-commit")) {
    Startup startup=new Startup();startup.cb=Marshal.SizeOf(typeof(Startup));Info child;
-   string command=NxOwnedCommand.Argument(app)+" job-hold "+NxOwnedCommand.Argument(name)+" "+pid+" "+generation+" "+GetCurrentProcessId()+" "+own+" direct "+NxOwnedCommand.Argument(completion);
+   string command=NxOwnedCommand.Argument(app)+" job-hold "+NxOwnedCommand.Argument(name)+" "+pid+" "+generation+" "+GetCurrentProcessId()+" "+own+(passive?" passive ":" direct ")+NxOwnedCommand.Argument(completion);
    if(!CreateProcessW(app,new StringBuilder(command),IntPtr.Zero,IntPtr.Zero,false,0x08000000,IntPtr.Zero,null,ref startup,out child))throw Error();
    try{
     if(WaitForMultipleObjects(2,new IntPtr[]{ready.SafeWaitHandle.DangerousGetHandle(),child.process},false,10000)!=0)throw new InvalidOperationException("job holder startup unconfirmed");
@@ -151,7 +151,8 @@ public static class NxJobHolder {
     if(handoff)server=Server(name);
     ready.Set();uint state=WaitForMultipleObjects(2,new IntPtr[]{commit.SafeWaitHandle.DangerousGetHandle(),parent},false,0xffffffff);
     if(state>1)throw Error();
-    if(state==1){if(!TerminateJobObject(job,1))throw Error();}
+    if(args[6]=="passive"){                             }
+    else if(state==1){if(!TerminateJobObject(job,1))throw Error();}
     else if(!handoff){IntPtr held=root;watcher=new System.Threading.Thread(()=>{if(WaitForMultipleObjects(2,new IntPtr[]{closing.SafeWaitHandle.DangerousGetHandle(),held},false,0xffffffff)==1)TerminateJobObject(job,1);}){IsBackground=true};watcher.Start();}
     else {
      var channel=server;uint nativePid=0;long nativeGeneration=0;
@@ -240,7 +241,10 @@ public static class NxHookIdentity {
  static string ImageName(string image) {return image.Substring(image.LastIndexOf('\\\\')+1);}
  static string LocalLegacyTicks(long created){return (DateTime.FromFileTime(created).Ticks/10*10).ToString();}
  internal static string Image(IntPtr handle) {
-  int length=32768;StringBuilder image=new StringBuilder(length);
+                                         
+  int length=260;StringBuilder image=new StringBuilder(length);
+  if(QueryFullProcessImageNameW(handle,0,image,ref length))return image.ToString();
+  length=32768;image=new StringBuilder(length);
   if(!QueryFullProcessImageNameW(handle,0,image,ref length)) {
    image.Clear();length=32768;
    if(!QueryFullProcessImageNameW(handle,1,image,ref length))throw new InvalidOperationException("native process image unavailable");
@@ -260,7 +264,7 @@ public static class NxHookIdentity {
   foreach(string host in new string[]{"claude","codex"}){string candidate=HostImage(image,host);if(candidate!=null)return candidate;}
   return image;
  }
- static int Ancestors(string[] args) {
+ static int Ancestors(string[] args,TextWriter output) {
   uint pid;int depth;
   if(args.Length!=3||!UInt32.TryParse(args[1],out pid)||pid==0||!Int32.TryParse(args[2],out depth)||depth<1)throw new ArgumentException("invalid ancestry request");
   List<HeldProcess> rows=new List<HeldProcess>();List<IntPtr> handles=new List<IntPtr>();HashSet<uint> seen=new HashSet<uint>();
@@ -292,10 +296,10 @@ public static class NxHookIdentity {
    }
    List<string> result=new List<string>();
    foreach(HeldProcess row in rows)result.Add("{\\"pid\\":"+row.pid+",\\"parentPid\\":"+row.parent+",\\"name\\":"+Json(ImageName(row.launchImage))+",\\"image\\":"+Json(row.image)+",\\"launchImage\\":"+Json(row.launchImage)+",\\"startedAt\\":"+Json(row.created.ToString())+",\\"procStart\\":"+Json(LocalLegacyTicks(row.created))+",\\"procStartFt\\":"+Json(row.created.ToString())+"}");
-   Console.Write("{\\"ancestors\\":["+String.Join(",",result.ToArray())+"],\\"complete\\":"+(complete?"true":"false")+",\\"reason\\":"+Json(reason)+"}");return 0;
+   output.Write("{\\"ancestors\\":["+String.Join(",",result.ToArray())+"],\\"complete\\":"+(complete?"true":"false")+",\\"reason\\":"+Json(reason)+"}");return 0;
   }finally{foreach(IntPtr handle in handles)CloseHandle(handle);}
  }
- static int Probe(string[] args) {
+ static int Probe(string[] args,TextWriter output) {
   List<string> rows=new List<string>();
   for(int index=1;index<args.Length;index++) {
    uint pid;if(!UInt32.TryParse(args[index],out pid)||pid==0)continue;
@@ -311,7 +315,7 @@ public static class NxHookIdentity {
     rows.Add("{\\"pid\\":"+pid+",\\"generation\\":"+Json(created.ToString())+",\\"ticks\\":"+Json(DateTime.FromFileTimeUtc(created).Ticks.ToString())+",\\"localTicks\\":"+Json(LocalLegacyTicks(created))+"}");
    }finally{CloseHandle(handle);}
   }
-  Console.Write("["+String.Join(",",rows.ToArray())+"]");return 0;
+  output.Write("["+String.Join(",",rows.ToArray())+"]");return 0;
  }
  static int Stop(string[] args) {
   uint pid,timeout;long generation,deadline=0;
@@ -367,7 +371,7 @@ public static class NxHookIdentity {
    }
   }catch{foreach(HeldProcess row in rows)CloseHandle(row.handle);throw;}
  }
- static int Job(string[] args) {
+ static int Job(string[] args,TextWriter output) {
   uint pid;long generation;
   if(args.Length<4||!UInt32.TryParse(args[2],out pid)||!Int64.TryParse(args[3],out generation))throw new ArgumentException("invalid job request");
   bool stop=args[0]=="job-stop",state=args[0]=="job-state";IntPtr job=OpenJobObjectW(stop?12u:4u,false,args[1]);
@@ -378,7 +382,7 @@ public static class NxHookIdentity {
     if(args.Length!=6)throw new ArgumentException("invalid job holder request");
     holder=NxJobHolder.Identity(UInt32.Parse(args[4]),Int64.Parse(args[5]));
     if(holder==IntPtr.Zero||WaitForSingleObject(holder,0)!=258)throw new InvalidOperationException("job_holder_missing");
-    Console.Write(NxJobHolder.Empty(job)?"\\"dead\\"":"\\"alive\\"");return 0;
+    output.Write(NxJobHolder.Empty(job)?"\\"dead\\"":"\\"alive\\"");return 0;
    }
    if(stop){
     uint timeout;
@@ -417,6 +421,66 @@ public static class NxHookIdentity {
  }
  [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr GetStdHandle(int id);
  [DllImport("kernel32.dll",SetLastError=true)] static extern bool WriteFile(IntPtr handle,IntPtr bytes,uint count,out uint written,IntPtr overlapped);
+                                        
+ static void WriteResult(string result) {
+  byte[] bytes=new UTF8Encoding(false).GetBytes(result);
+  if(bytes.Length>16*1024*1024)throw new IOException("native process snapshot too large");
+  IntPtr stdout=GetStdHandle(-11);GCHandle pinned=GCHandle.Alloc(bytes,GCHandleType.Pinned);
+  try{
+   for(int offset=0;offset<bytes.Length;){
+    uint written,count=(uint)Math.Min(bytes.Length-offset,32768);
+    if(!WriteFile(stdout,IntPtr.Add(pinned.AddrOfPinnedObject(),offset),count,out written,IntPtr.Zero)||written==0||written>count)
+     throw new IOException("native process snapshot write incomplete");
+    offset+=(int)written;
+   }
+  }finally{pinned.Free();}
+ }
+ static void WatchOwner() {
+                                                    
+                                    
+  Basic own;int returned;long created,ownerCreated,exited,kernel,user;
+  IntPtr current=GetCurrentProcess();
+  if(NtQueryInformationProcess(current,0,out own,Marshal.SizeOf(typeof(Basic)),out returned)!=0)throw new InvalidOperationException("identity owner unknown");
+  IntPtr parent=OpenProcess(0x101000,false,own.parent.ToUInt32());
+  if(parent==IntPtr.Zero||!GetProcessTimes(parent,out ownerCreated,out exited,out kernel,out user)
+   ||!GetProcessTimes(current,out created,out exited,out kernel,out user)||ownerCreated>created||WaitForSingleObject(parent,0)!=258)
+   throw new InvalidOperationException("identity owner exited");
+  var watch=new System.Threading.Thread(delegate(){WaitForSingleObject(parent,UInt32.MaxValue);TerminateProcess(current,1);});
+  watch.IsBackground=true;watch.Start();
+ }
+ static int Serve() {
+  WatchOwner();
+                                                
+  const int concurrency=4;
+  var slots=new System.Threading.SemaphoreSlim(concurrency);
+  object writer=new object();string line;
+  while((line=Console.ReadLine())!=null){
+   if(line.Length>65536)return 1;
+   string[] parts=line.Split(' ');long id;
+   if(parts.Length<2||!Int64.TryParse(parts[0],out id)||id<=0)return 1;
+   string mode=parts[1];
+                                      
+   if(mode=="job-state"){
+    if(parts.Length!=7)return 1;
+    parts[2]=new UTF8Encoding(false,true).GetString(Convert.FromBase64String(parts[2]));
+   }else if(mode=="ancestors"){if(parts.Length!=4)return 1;}
+   else if(mode!="probe"&&(parts.Length!=3||(mode!="process"&&mode!="codex"&&mode!="claude"&&mode!="codex-hook"&&mode!="claude-hook")))return 1;
+   string[] query=new string[parts.Length-1];Array.Copy(parts,1,query,0,query.Length);
+   slots.Wait();
+   System.Threading.ThreadPool.QueueUserWorkItem(delegate(object unused){
+    try{
+     using(StringWriter result=new StringWriter())using(StringWriter error=new StringWriter()){
+      int code=Execute(query,result,error);
+      string reply="{\\"id\\":"+id+",\\"result\\":"+(code==0?result.ToString():"null")+",\\"error\\":"+(code==0?"null":Json(error.ToString().Trim()))+"}\\n";
+      lock(writer)WriteResult(reply);
+     }
+    }catch{Environment.Exit(1);}
+    finally{slots.Release();}
+   });
+  }
+  for(int index=0;index<concurrency;index++)slots.Wait();
+  return 0;
+ }
  public static int Main(string[] args) {
   if(args.Length>0&&args[0]=="run")return NxOwnedCommand.Run(args);
   Console.InputEncoding=new UTF8Encoding(false);Console.OutputEncoding=new UTF8Encoding(false);
@@ -429,49 +493,28 @@ public static class NxHookIdentity {
     int code;Console.SetOut(result);
     try{code=Execute(new List<string>(args).GetRange(1,args.Length-1).ToArray());}finally{Console.SetOut(originalOutput);}
     if(code!=0)return code;
-                                           
-    try{
-     byte[] bytes=new UTF8Encoding(false).GetBytes(result.ToString()+"\\nNXBRIDGE_READ_COMPLETE\\n");
-     if(bytes.Length>16*1024*1024)throw new IOException("native process snapshot too large");
-     IntPtr stdout=GetStdHandle(-11);GCHandle pinned=GCHandle.Alloc(bytes,GCHandleType.Pinned);
-     try{
-      for(int offset=0;offset<bytes.Length;){
-       uint written,count=(uint)Math.Min(bytes.Length-offset,32768);
-       if(!WriteFile(stdout,IntPtr.Add(pinned.AddrOfPinnedObject(),offset),count,out written,IntPtr.Zero)||written==0||written>count)
-        throw new IOException("native process snapshot write incomplete");
-       offset+=(int)written;
-      }
-     }finally{pinned.Free();}
-    }catch(Exception error){Console.Error.WriteLine(error.Message);return 1;}
+    try{WriteResult(result.ToString()+"\\nNXBRIDGE_READ_COMPLETE\\n");}
+    catch(Exception error){Console.Error.WriteLine(error.Message);return 1;}
     return 0;
    }
   }
   if(args.Length!=1||args[0]!="serve")return Execute(args);
-                                            
-  TextWriter output=Console.Out,errors=Console.Error;string line;
-  while((line=Console.ReadLine())!=null){
-   string[] parts=line.Split(' ');int id;
-   if(parts.Length!=3||!Int32.TryParse(parts[0],out id))return 1;
-   using(StringWriter result=new StringWriter())using(StringWriter error=new StringWriter()){
-    int code;Console.SetOut(result);Console.SetError(error);
-    try{code=Execute(new string[]{parts[1],parts[2]});}finally{Console.SetOut(output);Console.SetError(errors);}
-    output.WriteLine("{\\"id\\":"+id+",\\"result\\":"+(code==0?result.ToString():"null")+",\\"error\\":"+(code==0?"null":Json(error.ToString().Trim()))+"}");output.Flush();
-   }
-  }
-  return 0;
+  try{return Serve();}catch(Exception error){Console.Error.WriteLine(error.Message);return 1;}
  }
- static int Execute(string[] args) {
+ static int Execute(string[] args,TextWriter output=null,TextWriter errors=null) {
+  if(output==null)output=Console.Out;
+  if(errors==null)errors=Console.Error;
   List<IntPtr> handles=new List<IntPtr>();bool exact=false;const string exactProcessMissing="native exact process missing";
   try {
-   if(args.Length>0&&args[0]=="probe")return Probe(args);
+   if(args.Length>0&&args[0]=="probe")return Probe(args,output);
    if(args.Length==4&&args[0]=="directory-acl"){NxDirectorySecurity.Protect(args[1],args[2]=="medium",args[3]=="recursive");return 0;}
    if(args.Length==2&&args[0]=="file-owners")return NxFileOwners.Run(args[1]);
    if(args.Length>0&&args[0]=="stop")return Stop(args);
-   if(args.Length>0&&args[0]=="job-attach")return NxOwnedCommand.Attach(args);
+   if(args.Length>0&&(args[0]=="job-attach"||args[0]=="job-observe"))return NxOwnedCommand.Attach(args);
    if(args.Length>0&&args[0]=="job-hold")return NxJobHolder.Run(args);
    if(args.Length>0&&args[0]=="job-root")return NxJobHolder.Declare(args);
-   if(args.Length>0&&(args[0]=="job-members"||args[0]=="job-stop"||args[0]=="job-state"))return Job(args);
-   if(args.Length>0&&args[0]=="ancestors")return Ancestors(args);
+   if(args.Length>0&&(args[0]=="job-members"||args[0]=="job-stop"||args[0]=="job-state"))return Job(args,output);
+   if(args.Length>0&&args[0]=="ancestors")return Ancestors(args,output);
    if(args.Length==5&&args[0]=="broker-pipe-owner")return NxBrokerPipeOwner.Query(args);
    string host=args.Length==2?args[0]:"codex";bool hook=host=="codex-hook"||host=="claude-hook";if(hook)host=host.Substring(0,host.Length-5);exact=host=="process";if(!exact&&host!="codex"&&host!="claude")throw new ArgumentException("invalid native host");
    uint pid;if((args.Length!=1&&args.Length!=2)||!UInt32.TryParse(args[args.Length-1],out pid)||pid==0)throw new ArgumentException("invalid ancestor pid");
@@ -484,14 +527,14 @@ public static class NxHookIdentity {
     string image=Image(handle),launch=exact?LaunchImage(image):hook&&depth==0?null:HostImage(image,host);
     if(launch!=null) {
      string command=Command(handle);foreach(IntPtr ancestor in handles)if(WaitForSingleObject(ancestor,0)!=258)throw new InvalidOperationException("native ancestor exited during query");
-     Console.Write("{\\"pid\\":"+pid+",\\"parentPid\\":"+info.parent.ToUInt64()+",\\"image\\":"+Json(image)+",\\"launchImage\\":"+Json(launch)+",\\"procStart\\":"+Json(created.ToString())+",\\"procStartTicks\\":"+Json(LocalLegacyTicks(created))+",\\"commandLine\\":"+Json(command)+"}");return 0;
+     output.Write("{\\"pid\\":"+pid+",\\"parentPid\\":"+info.parent.ToUInt64()+",\\"image\\":"+Json(image)+",\\"launchImage\\":"+Json(launch)+",\\"procStart\\":"+Json(created.ToString())+",\\"procStartTicks\\":"+Json(LocalLegacyTicks(created))+",\\"commandLine\\":"+Json(command)+"}");return 0;
     }
     childCreated=created;pid=(uint)info.parent.ToUInt64();
    }
    throw new InvalidOperationException("native host ancestor not found");
   }catch(Exception error){
                                              
-   Console.Error.WriteLine(exact&&handles.Count!=0&&WaitForSingleObject(handles[0],0)==0?exactProcessMissing:error.Message);return 1;
+   errors.WriteLine(exact&&handles.Count!=0&&WaitForSingleObject(handles[0],0)==0?exactProcessMissing:error.Message);return 1;
   }
   finally{foreach(IntPtr handle in handles)CloseHandle(handle);}
  }
@@ -603,7 +646,7 @@ public static class NxOwnedCommand {
   foreach(char ch in value){if(ch=='\\\\'){slashes++;continue;}if(ch=='"'){result.Append('\\\\',slashes*2+1).Append(ch);slashes=0;continue;}result.Append('\\\\',slashes).Append(ch);slashes=0;}
   return result.Append('\\\\',slashes*2).Append('"').ToString();
  }
-                                            
+                                         
  public static int Attach(string[] args) {
   uint pid;long generation;
   if(args.Length!=4||!UInt32.TryParse(args[1],out pid)||!Int64.TryParse(args[2],out generation))throw new ArgumentException("invalid gated child");
@@ -613,9 +656,12 @@ public static class NxOwnedCommand {
    if(NtQueryInformationProcess(GetCurrentProcess(),0,out own,Marshal.SizeOf(typeof(Basic)),out returned)!=0||NtQueryInformationProcess(child,0,out target,Marshal.SizeOf(typeof(Basic)),out returned)!=0||target.parent!=own.parent)throw new InvalidOperationException("gated child is not caller's direct child");
    if(!GetProcessTimes(child,out created,out exited,out kernel,out user)||created!=generation||WaitForSingleObject(child,0)!=258)throw new InvalidOperationException("gated child generation changed");
    string name="Global\\\\nxbridge-job-"+Guid.NewGuid().ToString("N");job=NxJobHolder.CreateJob(name);
-   JobLimits limits=new JobLimits();limits.basic.flags=0x0800;int size=Marshal.SizeOf(typeof(JobLimits));IntPtr data=Marshal.AllocHGlobal(size);
-   try{Marshal.StructureToPtr(limits,data,false);if(!SetInformationJobObject(job,9,data,(uint)size))throw NativeError();}finally{Marshal.FreeHGlobal(data);}
-   if(!AssignProcessToJobObject(job,child))throw NativeError();Console.Write(NxJobHolder.LaunchAttached(name,pid,generation,args[3]));return 0;
+   bool passive=args[0]=="job-observe";
+   if(!passive){
+    JobLimits limits=new JobLimits();limits.basic.flags=0x0800;int size=Marshal.SizeOf(typeof(JobLimits));IntPtr data=Marshal.AllocHGlobal(size);
+    try{Marshal.StructureToPtr(limits,data,false);if(!SetInformationJobObject(job,9,data,(uint)size))throw NativeError();}finally{Marshal.FreeHGlobal(data);}
+   }
+   if(!AssignProcessToJobObject(job,child))throw NativeError();Console.Write(NxJobHolder.LaunchAttached(name,pid,generation,args[3],passive));return 0;
   }finally{if(job!=IntPtr.Zero)CloseHandle(job);CloseHandle(child);}
  }
  public static int Run(string[] args) {

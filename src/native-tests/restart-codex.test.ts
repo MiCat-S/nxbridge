@@ -172,7 +172,7 @@ await server.connect(new StdioServerTransport());
   const originalRuntime={...startedRuntime,sessionId:peer.sessionId!,version:startedRuntime.version??codexServerVersion(rpc)};
   saveManagedRuntime(home,originalRuntime);
   if(clean){
-    const state=profileState(home),source=state.observations?.find(row=>row.id===originalRuntime.profileId);
+    const state=structuredClone(profileState(home)),source=state.observations?.find(row=>row.id===originalRuntime.profileId);
     assert.ok(source);assert.equal(originalRuntime.launchMethod,'profile');
 
     delete state.sourceObservations;
@@ -343,7 +343,8 @@ await server.connect(new StdioServerTransport());
   const runtime=readJson<any>(metadata);atomicJson(metadata,{...runtime,procStart:'错误的进程代次'});
   await assert.rejects(broker.dispatch('codex.restart',{}),{code:'unowned_runtime'});assert.equal(liveProcess(child.pid),true);atomicJson(metadata,runtime);
   if(named){
-    const profile=await readSessionProfile(durablePath,peer.sessionId!);
+
+    const profile=structuredClone(await readSessionProfile(durablePath,peer.sessionId!));
     assert.equal(profile.verified,true);assert.equal(profile.complete,true);
     delete profile.settings.serviceTier;delete profile.appliedServiceTier;
     const {args}=planCodexResume(peer.sessionId!,profile,peer.cwd,{exact:true});
@@ -388,7 +389,7 @@ await server.connect(new StdioServerTransport());
     return restart(...args);
   });
 
-  const hookTrust=t.mock.method((broker as any).hookTrust,'check',async()=> 'trusted');
+  const hookTrust=t.mock.method((broker as any).hookTrust,'checkAt',async()=> 'trusted');
   if(!named)store.updatePeer(peer.id,{state:'paused',pauseReason:'interrupted'});
   broker.pairAnomalies.integration(store.peer(peer.id),{hookError:'plugin contents changed; hook approval required'});
   const staged=await broker.dispatch('open',{host:'codex',peer_id:peer.id}) as any;

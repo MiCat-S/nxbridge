@@ -234,6 +234,8 @@ test('无采样水位时保留全文文件，规则采用仍依赖启动回执�
   const packet=rules.codexPull(f.x,{}) as MemberRulesPull;
   assert.ok(packet.receipt_id);assert.equal(rules.hasCodexPull(f.x),true);
   rules.observeCodexSampling(f.x,endpoint,'absent');
+  const sessions=new Map([[f.x.id,f.x.sessionId]]);
+  rules.prune(sessions,f.store.endpoints());
   assert.equal(rules.hasCodexPull(f.x),false);
   assert.equal(rules.codexPullHint(f.x,'PostToolUse',2500),undefined);
   assert.equal(rules.naturalRuleCarrier(f.x),undefined);
@@ -253,6 +255,8 @@ test('无采样水位时保留全文文件，规则采用仍依赖启动回执�
   const next={...endpoint,epoch:'后继端点',pid:endpoint.pid!+1,procStart:'后继进程代次',
     neutralRulesCapability:undefined,neutralRulesRevision:undefined};
   f.store.saveEndpoint(next);
+  rules.prune(sessions,f.store.endpoints());
+  assert.equal((rules as unknown as {codexSampling:Map<string,unknown>}).codexSampling.size,0);
   rules.observeCodexSampling(f.x,endpoint,'absent');
   rules.observeCodexSampling(f.x,next,'present');
   assert.equal(rules.codexNeedsSessionStart(f.x),false);

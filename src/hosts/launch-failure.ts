@@ -1,3 +1,5 @@
+import {claudeRootDiagnostic} from '../shared/claude-launch-text.js';
+import type {NativeInbound} from '../types.js';
 import {CLAUDE_RESUME_FLAG_HOLD} from './claude/claude-resume.js';
 
 
@@ -25,8 +27,27 @@ export const retryableRestartConfigFailure=(code:string|undefined)=>retryableRes
 
 export const launchReadFailureNeedsRecheck=(code:string|undefined)=>code==='invalid_config'||isHistoryUnavailable(code);
 export const deterministicEntryFailure=(code:string|undefined)=>entryFailures.has(code??'');
+export const claudeBypassPrerequisite=(code:string|undefined)=>!!claudeRootDiagnostic(code)||code==='claude_bypass_consent_required'||code==='claude_bypass_disabled';
+
+export function claudeLaunchFacts(error:unknown){
+  const detail=error as {code?:string;claudeConfigHome?:string;claudePolicySource?:'policy'|'user'|'project'|'local';claudePolicyFile?:string;claudeInbound?:NativeInbound}|undefined;
+  if(detail?.code==='claude_inbound_restricted'&&detail.claudeInbound){
+    const {policy,source}=detail.claudeInbound;
+    return{claude:{inbound:{policy,source}}};
+  }
+  if(detail?.claudeConfigHome){
+    if(detail.code==='claude_bypass_consent_required')return{claude:{configHome:detail.claudeConfigHome}};
+    if(detail.code==='claude_bypass_disabled'&&detail.claudePolicySource)return{claude:{policySource:detail.claudePolicySource,policyFile:detail.claudePolicyFile}};
+  }
+  return {};
+}
+export function localClaudePrerequisite(error:unknown){
+  const detail=error as {code?:string;claudeConfigHome?:string;claudeProfileId?:string}|undefined;
+  if(detail?.code&&claudeBypassPrerequisite(detail.code)&&(claudeRootDiagnostic(detail.code)||detail.claudeConfigHome))
+    return{code:detail.code,configHome:detail.claudeConfigHome,fingerprint:detail.code,...(detail.claudeProfileId?{proof:{profileId:detail.claudeProfileId}}:{})};
+}
 export function deterministicLaunchFailure(error:unknown):boolean{
   const code=(error as {code?:string})?.code;
-  return deterministicEntryFailure(code)||otherDeterministicFailures.has(code??'');
+  return !!localClaudePrerequisite(error)||deterministicEntryFailure(code)||otherDeterministicFailures.has(code??'');
 }
 

@@ -94,6 +94,24 @@ function hookRows(n:number,turnId:string,tokenId=randomUUID(),source:object={typ
   return{hook,sample,token,roomId,messageIds,fingerprint:codexRoomHookFingerprint(frame)};
 }
 
+test('并发核验同一令牌的不同轮次时共享扫描进度，互不借用回执或覆盖范围',async t=>{
+  const f=fixture(t),first=hookRows(2,'first'),second=hookRows(6,'second',first.token.id);
+  f.append(start(1,'first'),first.hook,first.sample(3),end(4,'first'),
+    start(5,'second'),second.hook,second.sample(7),end(8,'second'));
+  const read=(turn:string)=>readCodexRoomHookEvidence(f.file,session,new Map([[first.token.id,turn]]));
+  const [a,b]=await Promise.all([read('first'),read('second')]);
+  assert.deepEqual(a.roomHooks.map(frame=>frame.token),[first.token]);
+  assert.deepEqual(b.roomHooks.map(frame=>frame.token),[second.token]);
+  assert.ok(a.caughtUp&&b.caughtUp);assert.equal(Math.min(a.bytesRead,b.bytesRead),0);
+  const missing=await read('missing');
+  assert.equal(missing.bytesRead,0);assert.equal(missing.caughtUp,false);
+  assert.deepEqual(missing.covered,[]);assert.deepEqual(missing.roomHooks,[]);
+  f.append(first.sample(9));
+  const late=await read('first');
+  assert.deepEqual(late.covered,[]);assert.deepEqual(late.roomHooks,[]);
+  assert.deepEqual((await read('second')).roomHooks.map(frame=>frame.token),[second.token]);
+});
+
 test('全量钩子核对越过尾部窗口并保留已采样的领件，轮次和压缩不影响已核验回执',async t=>{
   const f=fixture(t),early=hookRows(2,'early'),other=hookRows(4,'early'),late=hookRows(92,'late',undefined,{type:'harness',hook:true});
   const tokens=new Map([[late.token.id,'late'],[early.token.id,'early'],[randomUUID(),'next-0']]);

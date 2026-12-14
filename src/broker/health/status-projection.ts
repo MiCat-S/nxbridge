@@ -1,17 +1,22 @@
+import {claudeLaunchGuidance,claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
+import {displayTimestamp} from '../../shared/time.js';
 import type {Peer} from '../../types.js';
+import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
+import type {PairLoss} from '../pairing/pair-loss.js';
+import type {PermissionGuidance} from '../../integration/mcp/permission-guidance.js';
 import {providerStatusCause} from '../../hosts/codex/codex-model-request.js';
 import {hookTrustMessage} from '../../hosts/codex/codex-hook-trust.js';
 import {configHookTrustMessage,hookRefreshIssueMessage,isStaleUserWindows,restartPauseStatus,staleUserWindowsMessage} from '../../hosts/codex/codex-hook-text.js';
 import type {StaleUserWindow} from '../../hosts/codex/codex-hook-text.js';
 import {formationStateText} from '../../integration/room-formation-view.js';
-import {agyLoginNeeded} from '../../integration/room-copy.js';
+import {agyLoginNeeded,pairLaunchFailureText} from '../../integration/room-copy.js';
 import {launchFailureText,memberOpenCommand,memberRecoveryHostingLines,recoveryAutoWait,recoveryOwnsLaunchStep,recoveryRecheckScheduled,roomMemberWindow,roomPauseStatusText,
   AGY_PROFILE_UNKNOWN,STATUS_EN,providerPauseStatusText,statusBarMore,stripStatusSelfPointer,type AgyEnrollmentView,type OpenCandidateMember,type StatusBarLines,type StatusProblem} from '../../integration/room-copy.js';
 import type {AgyRoomStatus} from '../rooms/agy-runtime.js';
 import type {DeliveryWait} from '../delivery/delivery-guidance.js';
 import type {IncidentStatus} from './runtime-incidents.js';
 import type {TurnHealth} from './turn-health.js';
-import {applyStatusVisibility,statusProblemModelText,StatusQuietClock,visibleStatusProblems,type AutomaticStatusTiming} from '../../shared/status-visibility.js';
+import {applyStatusVisibility,QUIET_MS,statusProblemModelText,StatusQuietClock,visibleStatusProblems,type AutomaticStatusTiming} from '../../shared/status-visibility.js';
 
 type Copy=Pick<StatusProblem,'zh'|'en'>;
 export const STATUS_PROJECTION_TEXT={
@@ -41,13 +46,18 @@ type Member=OpenCandidateMember&Parameters<typeof memberRecoveryHostingLines>[0]
   health?:Pick<TurnHealth,'state'|'modelRequest'|'error'|'progressEvidence'|'retry'|'lastProgressAt'>&{turnId?:string};
   provider_pause?:Parameters<typeof providerPauseStatusText>[0];
   delivery_wait?:DeliveryWait;
+  launchFailure?:Partial<NonNullable<Peer['launchFailure']>>;
   claude_context_hold?:Copy;
   mod_reload_restart?:{state?:string;hold_code?:string;user_step?:string;status_text?:Copy;since?:number};
-  partner_profile?:{status?:string;delivery_held?:boolean;error?:{message?:string};at?:number};
+  partner_profile?:{status?:string;delivery_held?:boolean;error?:{message?:string};at?:number;failed_at?:number;failure_text?:Copy;warnings?:readonly string[];tier_notice?:{message:string};requested?:object};
+  retryBudget?:Record<string,unknown>;
   completion_guard?:{state?:string;reason?:string;user_text?:string;hold?:string;completed_at?:number};
   childCompletions?:{hold?:{reason?:string;observing?:boolean;at?:number}|null};
   pause_reason?:string;
   pauseReason?:string;
+  stateSince?:number;
+  permission_change?:{state:string;status_text?:string;at?:number};
+  claude_auto_mode?:{phase:string;at:number};
   pause_detail?:Parameters<typeof restartPauseStatus>[0];
 };
 interface IntegrationIssue {
@@ -57,23 +67,29 @@ interface IntegrationIssue {
   retry_command?:string;exit_command?:string;since?:number;
 }
 interface Projection {
+  blockedWakes?:readonly {subjectId:string;recipientId:string;failed:boolean;reason:'mod'|'identity'|'policy'|'connection'|'agy_foreground'}[];
   quietClock?:StatusQuietClock;
-  room?:{id:string;paused:boolean}|null;
+  room?:{id:string;paused:boolean;kind?:'room'|'pair'}|null;
+  loss?:PairLoss&{restore_state:string};
+  waitingContext?:string;
+  permission?:PermissionGuidance;
   selfId?:string;
   members:readonly Member[];
   continuation?:StatusProblem;
+  replacements?:readonly (Copy&{member_id:string;user?:boolean})[];
   incidents?:readonly IncidentStatus[];
   integrationIssues?:readonly IntegrationIssue[];
   formation?:Parameters<typeof formationStateText>[0]&{since?:number;plan_id?:string};
   agy?:AgyRoomStatus;
   agy_enrollments?:readonly AgyEnrollmentView[];
 }
-const transitionalLaunch=new Set(['formation_origin_disabled','formation_activation_held','formation_permission_changed']);
-const userAgy=new Set(['agy_unavailable','agy_protocol_version','agy_resume_unsupported']);
+const transitionalLaunch=new Set(['formation_origin_disabled','formation_activation_held','formation_permission_changed','claude_policy_unverified','session_unverified']);
+const userAgy=new Set(['agy_unavailable','agy_plugin_disabled','agy_protocol_version','agy_resume_unsupported']);
 const automaticAgy=new Set(['agy_recovery_resetting','agy_recovery_active_tools','agy_idle_unverified']);
 const retryingRecovery=new Set(['claude_start_pending','process_identity_unknown','launch_probe_unavailable','codex_socket_idle_unverified','runtime_workload_unverified']);
 const automaticCompletion=new Set(['foreground_busy','notice_cooldown','notice_retry_held','foreground_tip_pending']);
 const agyProblem=(agy:AgyRoomStatus,now:number)=>Boolean(agy.status_text)&&
+  !(agy.state==='offline'&&!agy.code&&!agy.turnFailure&&!agy.providerPause&&!agy.rearmPending)&&
   (agy.state!=='busy'||Boolean(agy.progress&&now-agy.progress.at>=600_000));
 
 
@@ -86,19 +102,54 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     if(seen.has(key))return;
     seen.add(key);ranked.push({priority,problem:{...(member_id?{member_id}:{}),owner,zh,en},timing});
   };
-  const {room,agy,members}=input;
+  const {room,agy,members,loss,permission}=input;
+  for(const replacement of input.replacements??[])add(replacement.user?'user':'auto',85,replacement,replacement.member_id);
+  for(const {subjectId,recipientId,failed,reason} of input.blockedWakes??[]){
+    const subject=members.find(member=>member.member_id===subjectId),target=members.find(member=>member.member_id===recipientId);
+    if(!subject?.enabled||!target?.enabled)continue;
+    const [zh,en]={
+      policy:['Claude 的跨会话消息设置不允许','Claude inbound policy'],
+      mod:['插件还没重新加载','Mod not loaded'],
+      identity:['窗口身份或权限暂时无法核实','window identity or permissions unverified'],
+      connection:['窗口连接不可用','window connection unavailable'],
+      agy_foreground:['Gemini 前台要等下一次输入才能接收提醒','Gemini foreground receives notices on the next input'],
+    }[reason];
+    const window=input.selfId===recipientId?'这个窗口':'「'+target.name+'」窗口';
+    add('user',15,{zh:(failed?'这一轮失败后停下了':'自动续跑或唤醒次数已用完，已停下')+'。nxbridge 没能自动叫醒'+window+'（'+zh+'）。在'+window+'发一句话即可继续。',
+      en:(failed?'Turn failed.':'Automatic continuation or wake attempts ran out.')+' nxbridge could not wake '+target.name+' ('+en+'). Send a message in that window to continue.'},subjectId);
+  }
   if(input.continuation)ranked.push({priority:15,problem:input.continuation});
-  if(room?.paused)add('user',20,STATUS_PROJECTION_TEXT.paused(room.id));
+  if(room?.paused){
+    if(room.kind==='pair'){
+      const command='nxbridge resume'+(input.selfId?' --member '+input.selfId:'');
+      add('auto',20,{zh:'配对已暂停：消息先保存，暂不投递。恢复请运行 '+command,en:'Pair paused. Messages kept. User can run '+command});
+    }else add('user',20,STATUS_PROJECTION_TEXT.paused(room.id));
+  }
+  if(loss){
+    const next=loss.replacement?.state==='uncertain'?'自动新建结果还没确认，等待登记，不会重复创建':
+      loss.replacement?.state==='failed'&&!loss.replacement.terminal?'自动新建暂时失败，稍后重试':
+      loss.restore_state==='gone'?'原会话已不存在，下次发信时可以选择新搭档':'下次发信时可以选择恢复或新建搭档';
+    const held=loss.held_message_ids?.length;
+    add('auto',35,{zh:'原配对意外解除，'+next+(held?'；保留了 '+held+' 条未读消息':'')+'。',
+      en:'Pair lost ('+loss.reason+'). Restore state: '+loss.restore_state+'. No replay. Next send opens selection.'},input.selfId);
+  }
+  if(permission&&permission.state!=='class_mismatch'){
+    const zh=permission.state==='held'?'Claude 会先拦下发给它的消息等你审核；有审核请求时请在那个窗口处理。':
+      permission.state==='sender_unknown'?'还在核对发送方的权限模式，Claude 可能需要你审核来信。':
+      permission.policy_source==='policy'?'Claude 的组织策略拒收跨会话消息，需要管理员调整。':'Claude 拒收跨会话消息，请在原窗口核对 crossSessionInbound 设置。';
+    add(permission.state==='sender_unknown'?'auto':'user',45,{zh,en:permission.message},permission.receiver_member_id);
+  }
   for(const member of members){
     const id=member.member_id;
     const ownsAgy=agy?.memberId===id;
     const hasAgyRow=ownsAgy&&(agy.state!=='waiting_user'||agy.code)&&agyProblem(agy,now);
     if(hasAgyRow){
       const autoRetry=typeof agy.nextAt==='number'&&agy.nextAt>now;
+      const managed=automaticAgy.has(agy.code??'')||agy.recoveryPossible||!!agy.retryIncidentId;
       const auth=agy.code==='agy_login_required'||!agy.code&&agy.providerPause?.kind==='auth_required';
-      const user=member.enabled!==false&&(agy.state==='disabled'||userAgy.has(agy.code??'')||agy.state==='held'&&!autoRetry&&!agy.rearmPending&&!automaticAgy.has(agy.code??'')&&!agy.recoveryPossible);
+      const user=member.enabled!==false&&(agy.state==='disabled'||userAgy.has(agy.code??'')||agy.state==='held'&&!autoRetry&&!agy.rearmPending&&!managed);
       const handling=member.enabled!==false&&agy.state!=='disabled'&&(agy.rearmPending||
-        !user&&(agy.state==='starting'||autoRetry||automaticAgy.has(agy.code??'')||agy.recoveryPossible));
+        !user&&(agy.state==='starting'||autoRetry||managed));
       if(auth&&member.enabled!==false){
         const login=agyLoginNeeded(agy.providerPause,agy.turnFailure,now);
         add(login?'user':'auto',login?40:140,agy.status_text,id,login?undefined:
@@ -106,11 +157,11 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       }else add(user?'user':'auto',user?40:140,agy.status_text,id,handling?{since:agy.since,until:autoRetry?agy.nextAt:undefined,hasTimeText:autoRetry}:undefined);
     }
     if(member.enabled===false){
-      if(!ownsAgy||!agy.status_text)add('auto',170,STATUS_PROJECTION_TEXT.disabled(member.host,id,!!room),id);
+      if(!ownsAgy||!agy.status_text)add('auto',170,STATUS_PROJECTION_TEXT.disabled(member.host,id,!!room&&room.kind!=='pair'),id);
       continue;
     }
     const pause=hasAgyRow?undefined:providerPauseStatusText(member.provider_pause,{now,member:{host:member.host,id}});
-    if(member.host==='agy'&&member.partner_profile?.status==='unknown')
+    if(member.host==='agy'&&member.partner_profile?.status==='unknown'&&!hasAgyRow&&!(ownsAgy&&agy.state==='offline'&&!agy.code))
       add('auto',190,AGY_PROFILE_UNKNOWN,id,{since:member.partner_profile.at});
     add('auto',140,pause,id,{since:member.provider_pause?.observedAt,until:member.provider_pause?.resumeAt,hasTimeText:true});
     const wait=member.delivery_wait;
@@ -118,31 +169,74 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       const user=wait.state==='needs_human';
       const handling=wait.state==='waiting_native_interaction'||wait.state==='context_changing'&&wait.reason!=='native_context_changed';
       add(user?'user':'auto',user?10:160,STATUS_PROJECTION_TEXT.delivery(wait),id,handling?{since:wait.since}:undefined);
+    }else if(input.waitingContext===id){
+      add('user',35,{zh:'新对话还没开始，请在所选窗口发一条消息，之后会自动投递。',en:'Waiting for the first user prompt in the selected window.'},id);
     }else if(member.host==='claude'&&member.state==='needsHuman'){
       const open=member.takeoverCommand&&memberOpenCommand(member,{paused:room?.paused});
       add('user',10,STATUS_PROJECTION_TEXT.claudeHuman(open||undefined),id);
     }
     const recovery=member.recovery,hosting=member.hosting,refresh=member.mod_reload_restart;
+    const profile=member.partner_profile;
+    for(const zh of profile?.warnings??[])add('auto',180,{zh,en:'The host reported a profile difference. Delivery continues.'},id);
+    if(profile?.tier_notice)add('auto',180,{zh:profile.tier_notice.message,en:'The host reported a service tier change.'},id);
+    if(profile?.requested&&!profile.delivery_held&&!profile.warnings?.length&&!profile.tier_notice){
+      if(profile.status==='pending')add('auto',180,{zh:'模型设置将在空闲时更新，消息照常投递。',en:'Profile update pending idle. Delivery continues.'},id,{since:profile.at});
+
+      if(profile.status==='failed'&&profile.failed_at!==undefined&&now-profile.failed_at<QUIET_MS)add('auto',180,profile.failure_text,id);
+    }
+    if(typeof member.retryBudget?.warning==='string')add('auto',180,{zh:member.retryBudget.warning,en:'Model retry budget warning.'},id);
+    const change=member.permission_change;
+    if(change?.status_text&&change.state!=='restored'){
+      const pending=['restore_pending','restoring'].includes(change.state);
+      add(pending?'auto':'user',50,{zh:change.status_text,en:'Takeover permission change: '+change.state},id,pending?{since:change.at}:undefined);
+    }
+    const mode=member.claude_auto_mode;
+    if(mode&&!['ready','resolved'].includes(mode.phase)){
+      const waiting=!['unknown','blocked'].includes(mode.phase);
+      add('auto',125,waiting?{zh:'Claude 自动模式不可用，空闲后会用手动模式接续原对话。',en:'Claude auto mode unavailable. Switching to a manual copy at idle.'}:
+        {zh:'Claude 手动模式副本尚未确认，原消息已保留。',en:'Manual Claude copy unconfirmed. Do not repeat the launch.'},id,waiting?{since:mode.at}:undefined);
+    }
+    if(member.state==='paused'&&(member.pause_reason??member.pauseReason)==='interrupted'&&!room?.paused)
+      add('auto',100,{zh:'会话已中断，发消息即可继续。',en:'Session interrupted. A new message resumes it.'},id);
+    if(member.state==='offline'&&member.host!=='agy'&&!hosting?.phase&&!recovery?.state&&!wait&&!refresh&&!member.launch_failure&&!member.launchFailure&&
+      member.stateSince!==undefined&&!input.incidents?.some(item=>item.peerId===id))
+      add('auto',170,{zh:member.owner==='nxbridge'?'后台暂时离线，正在核对连接。':'原窗口离线，重新连接后继续投递。',en:'Offline. Messages held until reconnect.'},id,{since:member.stateSince});
     const rechecking=recovery?.state==='blocked'&&recoveryRecheckScheduled(recovery);
     const automaticRecovery=!recovery?.recycle&&(recovery?.state==='recovering'||Boolean(rechecking&&recoveryAutoWait(recovery?.precondition,recovery)));
     if(refresh?.status_text){
       const user=refresh.state==='failed'&&Boolean(refresh.user_step)||Boolean(refresh.user_step&&refresh.hold_code);
       add(user?'user':'auto',user?70:130,refresh.status_text,id,!user?{since:refresh.since}:undefined);
     }else if(!recoveryOwnsLaunchStep(recovery)){
-      const failure=member.launch_failure?.code??member.launchFailure?.code;
+      const failure=member.launch_failure?.code??member.launchFailure?.code??(member.launchFailure?'launch_failed':undefined);
       if(failure){
         const auto=transitionalLaunch.has(failure);
-        add(auto?'auto':'user',auto?130:60,launchFailureText(failure,room?.id,member),id,
-          failure==='formation_permission_changed'?{since:member.launch_failure?.at??member.launchFailure?.at}:undefined);
+        const pair=room?.kind==='pair';
+
+        const retry=pair&&!auto&&!hosting?.user_step&&member.host!=='agy'&&member.launchFailure&&
+          !['claude_start_pending','claude_launch_unverified','claude_release_unresolved','process_identity_unknown','launch_probe_unavailable'].includes(failure);
+        const command='nxbridge open '+member.host+' --member '+id;
+        const reason=retry&&member.launchFailure?.message?redactDiagnosticText(member.launchFailure.message):undefined;
+        const copy=retry?pairLaunchFailureText(failure,command,reason,member.launchFailure?.claude):
+          launchFailureText(failure,pair?undefined:room?.id,{...member,launch_failure:member.launch_failure??member.launchFailure});
+        const next=member.launch_failure?.next_at;
+        const timed=copy&&next&&next>now&&next<Number.MAX_SAFE_INTEGER&&!room?.paused&&member.state!=='paused'&&member.state!=='needsHuman'?
+          {...copy,en:copy.en+' Next eligible check '+displayTimestamp(next)+'.'}:copy;
+        add(auto?'auto':'user',auto?130:60,timed,id,
+          ['formation_permission_changed','claude_policy_unverified','session_unverified'].includes(failure)?{since:member.launch_failure?.at??member.launchFailure?.at}:undefined);
       }
     }
     add('user',70,member.claude_context_hold,id);
-    if(recovery?.state){
+    if(recovery?.state&&!(recovery.state==='blocked'&&['delivery_unsettled','claude_inbox_delivery_unsettled'].includes(recovery.precondition??''))){
       const zh=memberRecoveryHostingLines({...member,hosting:undefined}).join(' ');
       const auto=recovery.state==='recovering'||recovery.state==='blocked'&&recoveryAutoWait(recovery.precondition,recovery);
       const handling=automaticRecovery||rechecking&&retryingRecovery.has(recovery.precondition??'');
-      add(auto?'auto':'user',auto?110:80,{zh,en:STATUS_EN.recovery(recovery.state,recovery.precondition,stripStatusSelfPointer(recovery.user_step))},id,
-        handling?{since:recovery.since}:undefined);
+      const subscription=!recovery.recycle&&recovery.state==='blocked'&&['owned_subscription_waiting','owned_subscription_waiting_idle'].includes(recovery.precondition??'');
+      const guidance=recovery.state==='blocked'&&claudeLaunchGuidance(recovery.precondition,member.launch_failure?.claude??member.launchFailure?.claude);
+      const copy=guidance?{zh,en:guidance.en}:recovery.state==='blocked'&&claudeRootDiagnostic(recovery.precondition)?launchFailureText(recovery.precondition):
+        subscription?{zh:'Codex 暂时在调用工具时收消息，空闲时自动恢复。',en:'Codex temporarily receives messages at tool calls. Normal delivery resumes automatically when idle.'}:
+        {zh,en:STATUS_EN.recovery(recovery.state,recovery.precondition,stripStatusSelfPointer(recovery.user_step))};
+      add(auto||handling?'auto':'user',auto?110:80,copy,id,
+        handling||subscription?{since:recovery.since}:undefined);
     }
     if(hosting?.phase){
       const action=['blocked','window_closed','awaiting_window'].includes(hosting.phase);
@@ -151,16 +245,20 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       const copy=zh?{zh,en:STATUS_EN.hosting(hosting.phase,hosting.reason,stripStatusSelfPointer(hosting.user_step))}:handling?STATUS_PROJECTION_TEXT.hosting:undefined;
       add(action?'user':'auto',action?85:160,copy,id,
         handling?{since:hosting.since}:undefined);
+      if(!copy&&hosting.held_unsent&&hosting.delivery_hold?.status&&!wait&&!automaticRecovery&&!pause)
+        add('auto',160,{zh:'消息暂缓：'+hosting.delivery_hold.status,en:'Delivery held: '+hosting.delivery_hold.code},id,
+          {since:hosting.delivery_hold.since});
     }
     if((member.pause_reason??member.pauseReason)==='restart_incomplete'&&member.state==='paused'&&
         !input.integrationIssues?.some(issue=>issue.peerId===id&&issue.code==='hooks_refresh_pending')){
       add('auto',160,restartPauseStatus(member.pause_detail),id,automaticRecovery&&!member.pause_detail?{since:recovery?.since}:undefined);
     }
     const health=member.health;
-    const cause=!pause&&member.host==='codex'&&providerStatusCause(health);
+    const blocked=input.blockedWakes?.some(row=>row.subjectId===id&&row.failed);
+    const cause=!blocked&&!pause&&member.host==='codex'&&providerStatusCause(health);
     if(cause)add('auto',150,STATUS_PROJECTION_TEXT.codexCause(cause),id,!cause.failed?
-      {since:health?.retry?.since,clockKey:`model-retry:${id}:${health?.turnId??''}`} :undefined);
-    else if(!pause&&health?.state==='failed'&&member.host!=='agy')
+      {since:health?.retry?.since??health?.modelRequest?.since,clockKey:JSON.stringify([id,health?.turnId])} :undefined);
+    else if(!blocked&&!pause&&health?.state==='failed'&&member.host!=='agy')
       add('auto',150,STATUS_PROJECTION_TEXT.failed,id);
     else if(!pause&&health?.state==='networkRetrying')
       add('auto',150,STATUS_PROJECTION_TEXT.reconnecting,id,{since:health.retry?.since});
@@ -168,7 +266,9 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       add('auto',150,health.progressEvidence===false?STATUS_PROJECTION_TEXT.progressUnobserved:
         STATUS_PROJECTION_TEXT.silent(Math.max(0,Math.floor((now-health.lastProgressAt)/60_000))),id);
     const guard=member.completion_guard;
-    if(guard?.user_text&&(guard.state!=='completed'||guard.reason!=='reported'))
+    if(guard?.state==='limited'&&guard.hold==='wake_budget_exhausted')
+      add('user',75,{zh:'自动互相唤醒已暂停，避免空转消耗额度。发一条消息即可恢复。',en:'Automatic wakes paused to limit spend. A user message resets the budget.'},id);
+    else if(guard?.user_text&&(guard.state!=='completed'||guard.reason!=='reported'))
       add('auto',180,STATUS_PROJECTION_TEXT.completion(guard.user_text,guard.state,guard.reason),id,
         guard.state==='pending'&&automaticCompletion.has(guard.hold??'')?{since:guard.completed_at,hasTimeText:true}:undefined);
     const child=member.childCompletions?.hold;
@@ -202,8 +302,10 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     add(user?'user':'auto',user?30:135,copy,issue.peerId,!user?{since:issue.since}:undefined);
   }
   for(const incident of input.incidents??[]){
+    if(incident.code==='reply_socket_conflict'||incident.code==='delivery_unsettled')continue;
     const member=members.find(value=>value.member_id===incident.peerId);
     if(!member?.enabled)continue;
+    if(incident.code==='owned_subscription_waiting'&&member.recovery?.precondition?.startsWith('owned_subscription_waiting'))continue;
     const user=incident.state!=='recovering'&&incident.action?.owner==='user';
     const step=user?stripStatusSelfPointer(incident.action?.text):undefined;
     add(user?'user':'auto',user?100:165,{zh:step&&step!==incident.userText?incident.userText+'。'+step:incident.userText,en:incident.message},incident.peerId,
@@ -216,7 +318,13 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     if(zh&&en)add(user?'user':'auto',user?90:170,{zh,en},undefined,plan.status==='queued'?{since:plan.since}:undefined);
   }
   for(const {owner,status_text,since} of input.agy_enrollments??[])add(owner,owner==='user'?90:170,status_text,undefined,owner==='auto'?{since}:undefined);
-  const clocks=input.quietClock?.observe(input.room?.id??'unpaired',ranked.flatMap(row=>row.timing?.clockKey?[row.timing.clockKey]:[]),now);
+
+  const clocks=input.quietClock?.observe(input.room?.id??'unpaired',ranked.flatMap(row=>row.timing?.clockKey?[row.timing.clockKey]:[]),now,key=>{
+    const [id,turn]=JSON.parse(key),member=members.find(row=>row.member_id===id);
+    if(!member)return !input.room;
+    const health=member.health;
+    return member.enabled&&!health?.modelRequest&&(!health||health.turnId===turn&&['running','silent','networkRetrying'].includes(health.state));
+  });
   const problems=ranked.sort((a,b)=>a.priority-b.priority).map(({problem,timing})=>timing?
     applyStatusVisibility(problem,{...timing,since:timing.since??(timing.clockKey?clocks?.get(timing.clockKey):undefined)},now):problem);
   const shown=visibleStatusProblems(problems);

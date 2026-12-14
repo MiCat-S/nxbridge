@@ -11,7 +11,7 @@ if(fixture.processRegistry){
   const roots=path.join(fixture.processRegistry,'test-roots');mkdirSync(roots,{recursive:true});
   writeFileSync(path.join(roots,'fixture.json'),JSON.stringify({scope:process.env.NXBRIDGE_TEST_SCOPE,directory,createdAt:Date.now()}),'utf8');
 }
-const env={...process.env,NXBRIDGE_HOME:home,CODEX_HOME:codexHome,CLAUDE_CONFIG_DIR:claudeHome,PATH:[bin,...fixture.path].join(path.delimiter),NODE_PATH:'',DISABLE_AUTOUPDATER:'1',DISABLE_TELEMETRY:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1'};
+const env={...process.env,HOME:directory,USERPROFILE:directory,NXBRIDGE_HOME:home,CODEX_HOME:codexHome,CLAUDE_CONFIG_DIR:claudeHome,PATH:[bin,...fixture.path].join(path.delimiter),NODE_PATH:'',DISABLE_AUTOUPDATER:'1',DISABLE_TELEMETRY:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1'};
 const result:any={steps:[]},output=path.join(directory,'result.json');
 const run=async(entry:string,args:string[])=>{const response=await execute(process.execPath,['--no-warnings',entry,...args],{cwd:directory,env,windowsHide:true,timeout:80000,maxBuffer:8*1024*1024});return response.stdout;};
 const json=async(entry:string,args:string[])=>JSON.parse(await run(entry,args));

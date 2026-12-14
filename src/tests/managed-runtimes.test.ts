@@ -8,7 +8,7 @@ import {syncBuiltinESMExports} from 'node:module';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import net from 'node:net';
-import { managedRuntimes, managedRuntimeState, managedRuntimeNativeState, reconcileManagedRuntimeConflicts, removeManagedRuntime, runtimeFile, runtimeFor, saveManagedRuntime, createRuntimeToken,managedRuntimeToken,managedRemoteAuthentication,localCodexEndpoint,probeRuntimeIdentity,type ManagedRuntime } from '../hosts/managed-runtimes.js';
+import { managedRuntimes, managedRuntimeState, managedRuntimeNativeState, reconcileManagedRuntimeConflicts, removeManagedRuntime, runtimeFile, runtimeFor, saveManagedRuntime, createRuntimeToken,managedRuntimeToken,managedRemoteAuthentication,localCodexEndpoint,probeRuntimeIdentity,withRuntimeObservation,writeExistingRuntime,type ManagedRuntime } from '../hosts/managed-runtimes.js';
 import {atomicJson} from '../shared/files.js';
 import {ensureHome} from '../ipc/home.js';
 import {delay} from '../shared/time.js';
@@ -213,6 +213,54 @@ test('运行时缓存只重读变化的记录，调用方修改嵌套字段不�
   atomicJson(legacy,{endpoint:a.endpoint,pid:a.pid,procStart:'new',nativeExited:true});
   assert.equal(runtimeFor(home,{endpoint:a.endpoint})?.value.state,'failed');
   assert.deepEqual([file,other,legacy].map(count),[2,1,2]);
+});
+
+test('同步投影只枚举一次，运行时写入即失效，异步续段重读认证端点与旧账本',async t=>{
+  const home=temporary(t),endpoint='ws://127.0.0.1:12345';
+  const a=record(home,'one',{state:'ready',endpoint,authenticatedLoopback:true,pid:123,procStart:'代次一'});
+  const file=runtimeFile(home,a.id),legacy=path.join(home,'run','codex-runtime.json');
+  saveManagedRuntime(home,a);
+  const reads=t.mock.method(fs,'readdirSync');syncBuiltinESMExports();t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
+  const scans=()=>reads.mock.calls.filter(call=>call.arguments[0]===path.dirname(file)).length;
+  await withRuntimeObservation(home,async()=>{
+    assert.equal(localCodexEndpoint(home,endpoint),true);
+    const first=withRuntimeObservation(home,()=>runtimeFor(home,{endpoint})!);
+    first.value.authenticatedLoopback=false;
+    assert.equal(localCodexEndpoint(home,endpoint),true);
+    assert.equal(scans(),1);
+    writeExistingRuntime(first);
+    assert.equal(localCodexEndpoint(home,endpoint),false);
+    saveManagedRuntime(home,a);
+    assert.equal(localCodexEndpoint(home,endpoint),true);
+    assert.equal(scans(),3);
+    const second=record(home,'two',{endpoint});
+    saveManagedRuntime(home,second);
+    assert.equal(localCodexEndpoint(home,endpoint),false);
+    assert.throws(()=>runtimeFor(home,{endpoint}),{code:'runtime_ambiguous'});
+    removeManagedRuntime(runtimeFor(home,{id:second.id})!);
+    assert.equal(localCodexEndpoint(home,endpoint),true);
+    assert.equal(scans(),5);
+    await Promise.resolve();
+    atomicJson(legacy,{endpoint,pid:456,procStart:'代次二'});
+    assert.equal(localCodexEndpoint(home,endpoint),false);
+    assert.equal(scans(),6);
+  });
+  unlinkSync(legacy);
+  withRuntimeObservation(home,()=>{
+    const before=scans();
+    const records=managedRuntimes(home);
+    records[0]!.value.authenticatedLoopback=false;
+    assert.equal(localCodexEndpoint(home,endpoint),true);
+    assert.equal(scans(),before+1);
+    managedRuntimes(home);
+    assert.equal(scans(),before+2,'完整枚举仍须重读');
+  });
+  withRuntimeObservation(home,()=>{
+    assert.equal(localCodexEndpoint(home,endpoint),true);
+    atomicJson(file,{...a,state:'failed'});
+    assert.throws(()=>managedRuntimeToken(home,endpoint),{code:'runtime_endpoint_unverified'});
+    assert.equal(localCodexEndpoint(home,endpoint),false);
+  });
 });
 
 test('并发健康初筛只枚举一次，歧义限于该端点，下次初筛和历史补证独立核验',async t=>{

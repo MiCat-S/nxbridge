@@ -26,7 +26,7 @@ import { ownedProcessState, stopOwnedProcess } from '../../process/process-stop.
 import { disabledMember } from '../../broker/member-control.js';
 import { markOwnedCreationAbsent, ownedClaudeArgs, claudeInboxLaunchArgs } from '../owned-launch-policy.js';
 import { persistentSocketDirectory } from '../../process/posix/persistent-socket-directory.js';
-import { requireClaudeBypassConsent } from './claude-autonomy.js';
+import { claudeAutonomousEnvironment, requireClaudeBypassConsent } from './claude-autonomy.js';
 import type { PermissionClass } from '../../types.js';
 import { restoreState } from '../../broker/pairing/pair-restore.js';
 import { claudeProfileArgs, claudeProfileSettings } from '../../broker/profiles/profile-arguments.js';
@@ -63,12 +63,14 @@ export function assertClaudeChildStopGeneration(record:ClaudeChildRecord|undefin
     record.foreground||record.phase==='handoff'||record.phase==='user')
     throw new BridgeError('process_record_changed','托管 Claude 的停止归属已经变化，已保留当前进程。');
 }
+export function claudeChildGeneration(record:ClaudeChildRecord):string{
+  return JSON.stringify([record.peerId,record.sessionId,record.configHome,record.address,
+    record.launchId,record.bootId,...[record.native,record.worker,record.wrapper].map(identity=>identity&&[identity.pid,identity.startedAt])]);
+}
 export function assertClaudeChildRelease(home:string,expected:ClaudeChildRecord):void{
   const current=claudeChild(home,expected.peerId);
-  const generation=(record:ClaudeChildRecord)=>[record.peerId,record.sessionId,record.configHome,record.address,
-    record.launchId,record.bootId,...[record.native,record.worker,record.wrapper].map(identity=>identity&&[identity.pid,identity.startedAt])];
   if(!current||current.foreground||['handoff','user'].includes(current.phase)||current.handoffId!==expected.handoffId||
-    JSON.stringify(generation(current))!==JSON.stringify(generation(expected)))
+    claudeChildGeneration(current)!==claudeChildGeneration(expected))
     throw new BridgeError('process_record_changed','托管 Claude 的停止归属已经变化，已保留当前进程。');
 }
 export type ClaudeChildLaunchCause='foreground-handback';
@@ -158,7 +160,7 @@ export function childHandoff(home:string,id:string,phase:'user'|'stopped',handof
 
 const childGeneration=(record?:ClaudeChildRecord)=>record?JSON.stringify([record.bootId,record.launchId,record.sessionId,record.address,record.phase,record.worker,record.wrapper,record.native,record.foreground,record.handoffId]):undefined;
 async function reconcileStartingChild(home:string,record:ClaudeChildRecord):Promise<ClaudeChildRecord>{
-  const pending=()=>new BridgeError('claude_child_pending','上次 worker 启动的结果尚未核验，未覆盖启动记录或创建第二份；请运行 nxbridge status 核对恢复状态。');
+  const pending=()=>new BridgeError('claude_child_pending','上次后台 Claude 的启动结果尚未核验，保留原启动记录，不会重复启动。');
   let current:ClaudeChildRecord;
   try{current=await childCall(home,record,'status');}catch{throw pending();}
   const latest=claudeChild(home,record.peerId);
@@ -213,7 +215,7 @@ export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Pee
 
     record.launchSourcePermission=previous?.launchSourcePermission??(!hasSession?sourcePermission:undefined);
     record.modelProfile=previous?.modelProfile||affinity?.modelProfile?{...previous?.modelProfile,...affinity?.modelProfile}:undefined;
-    if(record.launchSourcePermission!==undefined)requireClaudeBypassConsent(launch.configHome,peer.cwd);
+    if(record.launchSourcePermission!==undefined)requireClaudeBypassConsent(launch.configHome,peer.cwd,launch);
     const runtime=installedEntry(home),env=neutralEnvironment({NXBRIDGE_HOME:home}).env,log=path.join(home,'run','claude-child.log');
     const fd=openSync(log,'a',0o600);
     const resumeObservation=()=>{
@@ -339,6 +341,11 @@ export async function runClaudeWorker(peerId:string):Promise<void>{
     if(disabledMember(home,{host:'claude',memberId:peerId}))throw new BridgeError('member_disabled','此成员的 nxbridge 已关闭，未启动原生后台。');
     const profile=state.modelProfile??{},settings=claudeProfileSettings(profile),permissionArgs=state.launchSourcePermission!==undefined?ownedClaudeArgs(state.launchSourcePermission,profile):Object.keys(settings).length?['--settings',JSON.stringify(settings)]:[];
     const inboxArgs=await claudeInboxLaunchArgs(home,launch);
+
+    if(state.launchSourcePermission!==undefined){
+      requireClaudeBypassConsent(launch.configHome,state.cwd,launch);
+      launch.env=claudeAutonomousEnvironment(launch.env);
+    }
     child=spawnSelectedHost(launch,['-p',resuming?'--resume':'--session-id',state.sessionId,'--input-format','stream-json','--output-format','stream-json','--verbose','--include-partial-messages','--permission-prompt-tool','stdio',...permissionArgs,...claudeProfileArgs(profile),...inboxArgs],{stdio:['pipe','pipe','pipe']});
 
     child.stdin!.on('error',()=>{inputBroken=true;});

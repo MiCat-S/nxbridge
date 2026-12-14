@@ -16,6 +16,7 @@ import {Store} from '../storage/store.js';
 import {FakeAdapter} from './support/fake-adapter.js';
 import {temporary} from './support/temporary.js';
 import {registration} from './support/registration.js';
+import {lifecycle} from './support/broker-fixture.js';
 
 const row=(type:string,payload:unknown)=>JSON.stringify({type,payload})+'\n';
 
@@ -43,7 +44,8 @@ async function fixture(t:TestContext,kind:'warm'|'cold'|'recycle',event:'before'
     calls.push(message.method!);
     if(message.method==='thread/resume')resumes.push(message.params);
     if(message.method==='thread/settings/update')appendFileSync(file,applied(),'utf8');
-    const result=message.method==='thread/loaded/list'?{data:kind==='warm'?[id]:[]}:message.method==='thread/resume'?
+    const result=message.method==='thread/loaded/list'?{data:kind==='warm'?[id]:[]}:message.method==='thread/turns/list'?
+      {data:[{id:'active-turn',status:event==='busy'?'inProgress':'completed'}]}:message.method==='thread/resume'?
       {thread:{id,path:file,cwd:home,status:{type:'idle'}},cwd:home,runtimeWorkspaceRoots:[home],model:settings.model,modelProvider:settings.model_provider,
         reasoningEffort:'high',serviceTier:'priority',approvalPolicy:'never',approvalsReviewer:'user',
         ...(named?{sandbox:{type:'readOnly',networkAccess:false},activePermissionProfile:{id:name}}:{sandbox:{type:'dangerFullAccess'}})}:{};
@@ -61,7 +63,7 @@ async function fixture(t:TestContext,kind:'warm'|'cold'|'recycle',event:'before'
   const unload=()=>rpc.receive({method:'thread/unloaded',params:{threadId:id}});
   const fresh=codexRecycleRuntimeGeneration(runtime);
   const source={sourceId:'original-source',sessionId:id,file,settingsKey:'fixture'};
-  return {home,id,file,settings,store,adapter,peer,endpoint,rpc,calls,resumes,unload,fresh,source,profile,runtime};
+  return {home,id,file,settings,store,adapter,broker,peer,endpoint,rpc,calls,resumes,unload,fresh,source,profile,runtime};
 }
 
 function archive(f:Awaited<ReturnType<typeof fixture>>,inline:boolean){
@@ -73,6 +75,88 @@ function archive(f:Awaited<ReturnType<typeof fixture>>,inline:boolean){
 }
 
 const maintenance={purpose:'maintenance' as const,authorize:async()=>()=>{}};
+const repair={purpose:'repair' as const,authorize:async()=>()=>{}};
+
+for(const reason of ['shared','interactive','idle','changed','unconfirmed','exhausted'] as const)
+test('订阅接回不向不符合条件的会话发送请求：'+reason,async t=>{
+  const f=await fixture(t,'warm',reason==='idle'?'none':'busy');
+  const {runtime,adapter,peer,endpoint}=f;
+  if(reason==='interactive')endpoint.nativeSession={...endpoint.nativeSession,interactive:true};
+  const pending=reason==='unconfirmed'||reason==='exhausted';
+  const broker=await (adapter as any).currentBrokerIdentity();
+  saveManagedRuntime(f.home,{...runtime,dedicated:reason!=='shared',subscriptionRepair:pending?{
+    sessionId:f.id,pid:runtime.pid,procStart:runtime.procStart,attempts:reason==='exhausted'?3:1,turnId:'active-turn',
+    submittedAt:Date.now()-60000,requestId:randomUUID(),broker,outcome:reason==='exhausted'?'closed':'pending',
+  }:undefined});
+  const request=f.rpc.request.bind(f.rpc);
+  let checks=0;
+  if(reason==='changed')t.mock.method(f.rpc,'request',async(method:string,params?:unknown,options?:Parameters<typeof request>[2])=>{
+    if(method==='thread/turns/list'&&++checks===2)return {data:[{id:'active-turn',status:'completed'}]};
+    return request(method,params,options);
+  });
+  await assert.rejects(adapter.attach(peer,endpoint,{subscribeLoaded:repair}),{code:'owned_subscription_waiting'});
+  assert.equal(f.resumes.length,0);
+  assert.equal(adapter.hasSubscription(peer,endpoint),false);
+});
+
+for(const response of ['rejected','unknown','unload','stale','malformed','policy','binding'] as const)
+test('订阅超时后按原请求结算，重新核验后才能接回：'+response,async t=>{
+  const f=await fixture(t,'warm','busy');
+  const {home,runtime,adapter,peer,endpoint,rpc}=f;
+  saveManagedRuntime(home,{...runtime,dedicated:true});
+  const request=rpc.request.bind(rpc),receive=rpc.receive.bind(rpc);
+  let delayed:Parameters<typeof receive>[0]|undefined;
+  t.mock.method(rpc,'receive',(frame:Parameters<typeof receive>[0])=>{
+    if(frame.result?.thread&&!delayed){delayed=frame;return;}
+    receive(frame);
+  });
+  t.mock.method(rpc,'request',(method:string,params?:unknown,options?:Parameters<typeof request>[2])=>
+    request(method,params,method==='thread/resume'&&!delayed?{...options,timeout:5}:options));
+  const attach=()=>adapter.attach(peer,endpoint,{subscribeLoaded:repair});
+  const current=()=>runtimeFor(home,{id:runtime.id})!.value;
+  await assert.rejects(attach(),{code:'owned_subscription_waiting',recycleEvidence:'busy_unleased',uncertain:true});
+  assert.ok(delayed);
+  assert.equal(rpc.canCloseRepair(f.id),true);
+  const concurrent=rpc.request('thread/loaded/list');
+  assert.equal(rpc.canCloseRepair(f.id),false);
+  await concurrent;
+  assert.equal(current().subscriptionRepair?.outcome,'pending');
+  if(response==='rejected'||response==='unknown'){
+    receive({id:delayed.id,error:{code:response==='unknown'?123456:-32602,message:'fixture'}});
+  }else{
+    if(response==='unload')f.unload();
+    if(response==='policy')delayed.result.approvalPolicy='on-request';
+    receive(response==='malformed'?{id:delayed.id,result:{}}:delayed);
+    if(response==='stale')f.unload();
+    if(response==='binding')endpoint.bindingEpoch=randomUUID();
+  }
+  assert.equal(rpc.canCloseRepair(f.id),false);
+  await assert.rejects(attach(),{code:response==='malformed'?'session_changed':response==='policy'?'policy_verification_failed':'owned_subscription_waiting'});
+  assert.equal(f.resumes.length,1);
+  assert.equal(adapter.hasSubscription(peer,endpoint),false);
+  const confirmed=current();
+  const outcome=response==='rejected'?'rejected':['unknown','malformed','policy'].includes(response)?'uncertain':'superseded';
+  assert.equal(confirmed.subscriptionRepair?.outcome,outcome);
+  confirmed.subscriptionRepair!.submittedAt-=60000;
+  saveManagedRuntime(home,confirmed);
+  await attach();
+  assert.equal(f.resumes.length,2);
+  assert.ok(adapter.hasSubscription(peer,endpoint));
+  assert.equal(current().subscriptionRepair,undefined);
+});
+
+test('原生轮次在运行时自动接回独占订阅，不等待空闲或发起新轮次',async t=>{
+  const f=await fixture(t,'warm','busy',false,true);
+  saveManagedRuntime(f.home,{...f.runtime,dedicated:true});
+  f.store.updatePeer(f.peer.id,{state:'busy'});
+  const coordinator=lifecycle(f.broker!);
+  await Promise.all([coordinator.schedulePairedRecovery(f.peer.id,true),coordinator.schedulePairedRecovery(f.peer.id,false)]);
+  assert.equal(f.resumes.length,1);
+  assert.ok(f.adapter.hasSubscription(f.store.peer(f.peer.id),f.store.endpoint(f.peer.id)!));
+  assert.equal(runtimeFor(f.home,{id:f.runtime.id})!.value.subscriptionRepair,undefined);
+  assert.equal(f.calls.some(method=>method.startsWith('turn/')||method==='thread/settings/update'),false);
+  assert.equal(f.store.peer(f.peer.id).state,'busy');
+});
 
 for(const kind of ['warm','cold'] as const)test('维护接续只在实际恢复提交时记账：'+kind,async t=>{
   const f=await fixture(t,kind,'none',true);let submitted=0;

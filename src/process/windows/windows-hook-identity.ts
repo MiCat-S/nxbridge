@@ -12,15 +12,22 @@ import {BridgeError,describeError} from '../../shared/errors.js';
 import { remainingTime } from '../../shared/time-budget.js';
 import { windowsPowerShell } from '../../shared/windows-tools.js';
 import type { ProcessAncestry, ProcessIdentity } from '../process.js';
+import type { WindowsIdentitySession,WindowsHostIdentity,WindowsIdentityMode,WindowsGeneration } from './windows-identity-session.js';
 import { WINDOWS_IDENTITY_REVISION } from './identity-revision.js';
 
 const execute=promisify(execFile);
 declare const __NXBRIDGE_IDENTITY_REVISION__:string;
 declare const __NXBRIDGE_BUNDLED__:boolean;
 
-const identityHomes=new AsyncLocalStorage<string>();
-export function withWindowsIdentityHome<T>(home:string,work:()=>Promise<T>):Promise<T>{return identityHomes.run(home,work);}
-const identityHome=()=>identityHomes.getStore()??(process.env.NXBRIDGE_TEST_SCOPE&&process.env.NXBRIDGE_PROCESS_REGISTRY?path.join(process.env.NXBRIDGE_PROCESS_REGISTRY,'native-identity'):bridgeHome());
+const identityHomes=new AsyncLocalStorage<{home:string;session?:WindowsIdentitySession}>();
+export function withWindowsIdentityHome<T>(home:string,work:()=>Promise<T>,session?:WindowsIdentitySession):Promise<T>{
+  return identityHomes.run({home,session},work);
+}
+export function windowsIdentitySession(home?:string):WindowsIdentitySession|undefined{
+  const scope=identityHomes.getStore();
+  if(home===undefined||home===scope?.home)return scope?.session;
+}
+const identityHome=()=>identityHomes.getStore()?.home??(process.env.NXBRIDGE_TEST_SCOPE&&process.env.NXBRIDGE_PROCESS_REGISTRY?path.join(process.env.NXBRIDGE_PROCESS_REGISTRY,'native-identity'):bridgeHome());
 const stampFor=(binary:string)=>binary+'.sha256';
 const verified=new Map<string,string>();
 const preparing=new Map<string,Promise<string>>();
@@ -268,6 +275,8 @@ async function readProcessSnapshot<T>(helper:string,args:string[],deadline:numbe
 
 export async function readWindowsAncestors(pid:number,depth:number,timeout=10000,home=identityHome()):Promise<ProcessAncestry>{
   if(!Number.isSafeInteger(pid)||pid<=0||!Number.isSafeInteger(depth)||depth<=0)throw new BridgeError('process_identity_invalid','Windows 祖先查询参数无效。');
+  const session=windowsIdentitySession(home);
+  if(session&&!session.takeSingleShot())return{...await session.ancestors(pid,depth,timeout),source:'native'};
   const deadline=performance.now()+timeout;let helper:string;
   try{helper=await windowsHookIdentityHelper(home,remainingTime(deadline,timeout));}
   catch(error){
@@ -291,7 +300,7 @@ export function windowsAncestryFailure(error:unknown):BridgeError{
   return new BridgeError('process_identity_unknown','Windows 原生祖先查询未完成，未改用较弱来源。');
 }
 
-export async function readWindowsHookIdentity(pid:number,home=identityHome(),host:'codex'|'claude'='codex',timeout=12000,skipOrigin=false):Promise<{pid:number;parentPid:number;image:string;launchImage:string;procStart:string;procStartTicks:string;commandLine:string}>{
+export async function readWindowsHookIdentity(pid:number,home=identityHome(),host:'codex'|'claude'='codex',timeout=12000,skipOrigin=false):Promise<WindowsHostIdentity>{
   return readWindowsIdentity(pid,home,skipOrigin?`${host}-hook`:host,timeout);
 }
 
@@ -302,7 +311,9 @@ export async function readWindowsProcessArguments(identity:Pick<ProcessIdentity,
   return native.commandLine;
 }
 
-async function readWindowsIdentity(pid:number,home:string,host:'codex'|'claude'|'codex-hook'|'claude-hook'|'process',timeout:number):Promise<{pid:number;parentPid:number;image:string;launchImage:string;procStart:string;procStartTicks:string;commandLine:string}>{
+async function readWindowsIdentity(pid:number,home:string,host:WindowsIdentityMode,timeout:number):Promise<WindowsHostIdentity>{
+  const session=windowsIdentitySession(home);
+  if(session&&(host!=='process'||!session.takeSingleShot()))return session.identify(pid,host,timeout);
   const deadline=performance.now()+timeout,helper=await windowsHookIdentityHelper(home,remainingTime(deadline,10000)),began=performance.now();
   try{
     return await readProcessSnapshot(helper,[host,String(pid)],deadline);
@@ -316,7 +327,9 @@ async function readWindowsIdentity(pid:number,home:string,host:'codex'|'claude'|
   }
 }
 
-export async function readWindowsProcessGenerations(pids:number[],timeout:number):Promise<{pid:number;generation?:string;ticks?:string;localTicks?:string;missing?:boolean}[]>{
+export async function readWindowsProcessGenerations(pids:number[],timeout:number):Promise<WindowsGeneration[]>{
+  const session=windowsIdentitySession();
+  if(session&&!session.takeSingleShot())return session.probe(pids,timeout);
   const deadline=performance.now()+timeout,helper=await windowsHookIdentityHelper(identityHome(),timeout);
   return readProcessSnapshot(helper,['probe',...pids.map(String)],deadline);
 }
@@ -360,14 +373,16 @@ export async function stopWindowsJob(job:string,root:{pid:number;startedAt:strin
 }
 
 export async function readWindowsJobState(job:string,root:{pid:number;startedAt:string},holder:{pid:number;startedAt:string},timeout=10000):Promise<'alive'|'dead'>{
+  const session=windowsIdentitySession();
+  if(session&&!session.takeSingleShot())return session.jobState(job,root,holder,timeout);
   const deadline=performance.now()+timeout,helper=await windowsHookIdentityHelper(identityHome(),timeout);
   return readProcessSnapshot(helper,['job-state',job,String(root.pid),root.startedAt,String(holder.pid),holder.startedAt],deadline);
 }
 
 
-export async function assignGatedWindowsJob(identity:Pick<ProcessIdentity,'pid'|'startedAt'>,completionFile:string):Promise<{name:string;holder:{pid:number;startedAt:string};completionFile:string}>{
+export async function assignGatedWindowsJob(identity:Pick<ProcessIdentity,'pid'|'startedAt'>,completionFile:string,mode:'direct'|'passive'='direct'):Promise<{name:string;holder:{pid:number;startedAt:string};completionFile:string}>{
   const helper=await windowsHookIdentityHelper(identityHome());
-  const {stdout}=await execute(helper,['job-attach',String(identity.pid),identity.startedAt,completionFile],{windowsHide:true,timeout:10000});return JSON.parse(stdout);
+  const {stdout}=await execute(helper,[mode==='passive'?'job-observe':'job-attach',String(identity.pid),identity.startedAt,completionFile],{windowsHide:true,timeout:10000});return JSON.parse(stdout);
 }
 
 export async function watchWindowsJobNative(job:string,identity:Pick<ProcessIdentity,'pid'|'startedAt'>,holder?:{pid:number;startedAt:string}):Promise<void>{

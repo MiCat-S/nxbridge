@@ -11,7 +11,7 @@ export interface OpenCandidatesResult {candidates:OpenCandidate[];reason?:'needs
 
 export function formatOpenCandidateList(host:Host,candidates:readonly OpenCandidate[],interrupt=false):string{
   const hostName=hostLabel(host);
-  const suffix=host==='claude'&&interrupt?' --interrupt':'';
+  const suffix=host!=='codex'&&interrupt?' --interrupt':'';
   return candidates.map((row,index)=>
     `  ${index+1}. ${hostName}「${row.name}」${row.partner_name?` ↔ ${row.partner_name}`:''} · ${row.cwd} · nxbridge open ${host} --member ${row.member_id}${suffix}`
   ).join('\n');
@@ -48,7 +48,7 @@ export async function selectOpenCandidate(
 
 export async function openTarget(host:Host,args:string[],interrupt=false):Promise<TargetSelector|undefined>{
   const selected=await administrativeTarget(args);
-  if((host!=='codex'&&host!=='claude')||Object.keys(selected).length)return selected;
+  if(Object.keys(selected).length)return selected;
   const result=await brokerCall<OpenCandidatesResult>('open.candidates',{cwd:process.cwd(),host,include_all:true});
   if(!result.candidates.length)return selected;
   return selectOpenCandidate(host,result,{interrupt});

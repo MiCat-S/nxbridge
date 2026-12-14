@@ -7,6 +7,7 @@ import { normalizedHome } from '../../integration/hooks/session-bindings.js';
 import { deterministicLaunchFailure, type LaunchPark } from '../../hosts/launch-park.js';
 import { isHistoryUnavailable,retryableRestartConfigFailure,LAUNCH_VERSION_PROBE_TEXT } from '../../hosts/launch-failure.js';
 import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagStep} from '../../hosts/claude/claude-resume.js';
+import {claudeLaunchGuidance,claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
 import { codexRecycleCompleted, codexRecycleFenced, type CodexRecycleOperation, type CodexRecycleDecision } from './codex-recycle.js';
 import { codexResumeCommand } from '../../hosts/codex/codex-hook-text.js';
 import { RECOVER_PARTNER_DESCRIPTION, recycleCleanupUserStep, recycleAmbiguousUserStep, recycleOldUnknownUserStep } from '../stuck-session-text.js';
@@ -31,11 +32,13 @@ export interface ManagedIncident {
   membershipId?:string|null;
   openedAt:number;updatedAt:number;state:'pending'|'recovering'|'ready'|'blocked'|'exhausted'|'unknown'|'closed';preconditionCode?:string;
   proof:RecoveryProof;attempts:Attempt[];nextAt:number;precondition?:string;error?:string;
-  launchPark?:LaunchPark;
+  launchPark?:LaunchPark;changedFields?:string[];
   noticeId:string;wakeAdmitted?:boolean;noticeAdmitted?:boolean;notice?:RecoveryNotice;
 
   ownedModRefreshProjection?:true;
   userAuthorization?:{id:string;unused:boolean};
+  claudeStop?:'asked'|'declined'|'expired'|'changed'|'submitted';
+  claudeStopExpiresAt?:number;
   recycle?:CodexRecycleOperation;
 
   recyclePublication?:CodexRecycleDecision;
@@ -83,12 +86,12 @@ export function recoveryExitFor(store:RecoveryExitStore,peerId:string,expected?:
 export function unknownRecoveryUserStep(sessionId:string,exit?:RecoveryExit,human=true):string{
 
   return human?
-    `运行 nxbridge status 核对上次启动结果；确认之前不要再次启动或恢复会话 ${sessionId}。`+(exit?'不想等的话，'+exitWaitingStep(exit):''):
-    `Tell the user: run nxbridge status to check the last launch outcome. Wait for confirmation before starting or resuming session ${sessionId}.`+(exit?' To stop waiting, '+exitWaitingStep(exit,false)+'.':'');
+    `nxbridge 正在核对上次启动结果，确认之前不要再次启动或恢复会话 ${sessionId}。`+(exit?'不想等的话，'+exitWaitingStep(exit):''):
+    `Launch outcome unverified for session ${sessionId}. Wait for native evidence. Do not start or resume another copy.`+(exit?' To stop waiting, '+exitWaitingStep(exit,false)+'.':'');
 }
 
 
-export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,peer:Pick<Peer,'host'|'cwd'>,incident:ManagedIncident,human=true):string|undefined{
+export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,peer:Pick<Peer,'host'|'cwd'|'launchFailure'>,incident:ManagedIncident,human=true):string|undefined{
   if(incident.state==='exhausted')return `稍后会自动重试。如需手动恢复，在独立终端运行 nxbridge open ${peer.host} --member ${incident.peerId}`;
   if(incident.state!=='blocked'&&incident.state!=='unknown')return;
   const sid=incident.sessionId,home=incident.configHome?'配置目录 '+incident.configHome:'原来的配置目录',
@@ -98,6 +101,9 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
     return unknownRecoveryUserStep(sid,recoveryExitFor(store,incident.peerId,incident),human);
   }
   if(sessionObservationPending(incident.preconditionCode))return;
+  const facts=peer.launchFailure?.code===incident.preconditionCode?peer.launchFailure?.claude:undefined;
+  const guidance=claudeRootDiagnostic(incident.preconditionCode)??claudeLaunchGuidance(incident.preconditionCode,facts??{configHome:incident.configHome},peer.cwd);
+  if(guidance)return human?guidance.zh:guidance.en;
   switch(incident.preconditionCode){
     case CLAUDE_RESUME_FLAG_HOLD:{
       const raw=store.setting<ManagedIncident>(managedRecoveryKey(incident.peerId));
@@ -119,12 +125,12 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
     case 'codex_recycle_launch_unknown':case 'codex_recycle_verify_unknown':case 'codex_recycle_ack_missing':
       return recycleAmbiguousUserStep(sid?codexResumeCommand(sid,incident.configHome,undefined,peer.cwd):undefined);
     case 'codex_recycle_partner_unreachable':{
-      const stage=incident.recycle,revision=stage?.phase==='held'?stage.basis?.decision.revision:undefined;
-      return revision?`在独立终端运行 nxbridge recover codex --member ${incident.peerId} --recycle --incident ${incident.id} --revision ${revision} --reason "填写原因"`:'运行 nxbridge recover codex --dry-run 核对当前回收证据';
+      const stage=incident.recycle,revision=stage?.phase==='held'&&!stage.retryPending&&!stage.observationGap?.exhausted?stage.basis?.decision.revision:undefined;
+      return revision?`在独立终端运行 nxbridge recover codex --member ${incident.peerId} --recycle --incident ${incident.id} --revision ${revision} --reason "填写原因"`:undefined;
     }
     case 'owned_profile_unverified':case 'restart_profile_unverified':case 'restart_profile_changed':{
       const exit=recoveryExitFor(store,incident.peerId,incident);
-      return human?'原来的设置核对不了，nxbridge 不会换别的设置硬接。告诉 Claude，由它帮你查原因。'+(exit?'确定恢复不了的话，'+exitWaitingStep(exit):''):
+      return human?'原来的设置核对不了，nxbridge 不会换别的设置硬接。消息已保留。'+(exit?'确定恢复不了的话，'+exitWaitingStep(exit):''):
         'Original settings cannot be verified. Preserve them and inspect the cause.'+(exit?' To stop waiting, '+exitWaitingStep(exit,false)+'.':'');
     }
 
@@ -163,15 +169,20 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
         `Tell the user to check Claude's configuration directory and launch command so session ${sid} resumes in its original configuration directory${incident.configHome?' '+incident.configHome:''}. For an intentional move, reopen the session in a native window.`;
       return `把${home}和工程目录 ${peer.cwd} 改回原来的；如果是有意迁移，在原生窗口重新打开会话 ${sid}`;
     case 'session_not_found':case 'session_ambiguous':case 'session_invalid':case 'resume_not_found':case 'rollout_not_found':
-      return `找回会话 ${sid} 的历史记录（${home}）；确实找不回的话，可以另选搭档`;
+      return `找回会话 ${sid} 的历史记录（${home}）。确实找不回的话，可以让它退出，换一个新成员`;
     case 'invalid_config':
       return `修复${home}里的 ${peer.host} 配置文件`;
     case 'foreground_active':case 'claude_foreground_active':
       return '回到正在接手这个会话的窗口继续；那个窗口结束接手后，后台会自动恢复';
-    case 'claude_background_unavailable':case 'claude_bypass_consent_required':case 'claude_bypass_disabled':case 'claude_inbound_restricted':case 'claude_policy_unverified':
-      return `在 ${peer.host} 里确认后台运行、审批和收信设置（${home}）`;
     case 'claude_native_recovery_waiting':
-      return `后台 Claude 的原会话卡在 Claude 的后台列表里，超过一分钟没有恢复。请用平时启动 Claude 的方式（${home}）在终端运行 claude agents，找到会话 ${sid} 那一行，再运行 claude stop <那一行的 ID>。这只是停掉卡住的后台进程，对话不会删除；nxbridge 随后会自动接着原会话运行，消息都还在`;
+      if(incident.claudeStop==='asked'&&(incident.claudeStopExpiresAt??0)>Date.now())
+        return human?'是否停止卡住的后台 Claude，正在等你在原窗口确认。':'Waiting for the user in the original window. Do not ask again.';
+      if(incident.claudeStop==='expired'||incident.claudeStop==='asked')
+        return human?'停止确认已过期，这次未停止，nxbridge 会继续核对。':'Stop confirmation expired. Keep waiting. Do not ask again for this incident.';
+      if(incident.claudeStop==='submitted')return human?'停止结果还没确认，nxbridge 在核对，不会重复操作':'Stop submitted. Checking exit without replay.';
+      if(incident.claudeStop==='changed')return human?'后台状态已变化，这次未停止，nxbridge 会继续核对。':'Stop cancelled because the evidence changed. Do not ask again for this incident.';
+      if(incident.claudeStop)return human?undefined:"user chose to keep waiting; don't ask again for this incident";
+      return human?'后台 Claude 暂时没有恢复，nxbridge 会继续核对，消息都还在':'Background Claude is waiting for native recovery. Check recover_partner preview for a confirmed stop option.';
     case 'claude_release_unresolved':{
       const exit=recoveryExitFor(store,incident.peerId,incident);
       if(!exit)return human?'要继续协作，加一个新的 Claude 成员。':'To continue collaboration, add a new Claude member.';
@@ -180,11 +191,11 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
     case 'process_identity_unknown':case 'claude_start_pending':case 'claude_launch_unverified':
       return unknownRecoveryUserStep(sid,recoveryExitFor(store,incident.peerId,incident),human);
     case 'claude_inbox_idle_unverified':
-      return '无法证明当前后台可以安全重启，已保留原会话；下一次正常恢复会改用持久目录中的消息连接。运行 nxbridge status 查看';
+      return human?'无法证明当前后台可以安全重启，已保留原会话；下一次正常恢复会改用持久目录中的消息连接。':
+        'Safe restart could not be verified. Session kept. The next normal recovery will use a persistent inbox path.';
     case 'claude_inbox_scheduled_work':
       return '等原会话的后台任务和定时任务结束；核验空闲后会自动接着同一会话，消息已保留';
-    case 'claude_inbox_delivery_unsettled':
-      return '运行 nxbridge status 核对原消息的接收情况；结果不明的发送不会自动重放';
+    case 'claude_inbox_delivery_unsettled':case 'delivery_unsettled':
     case 'session_busy':case 'runtime_workload_active':
     case 'owned_subscription_waiting':case 'owned_subscription_waiting_idle':case 'takeover_unverified':
       return;
@@ -207,15 +218,13 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
 
         ?`nxbridge 无法确认后台 Codex（PID ${incident.proof.pid}）是它单独启动的（可能是共用的后台或你自己的窗口），所以不会结束它；消息都还在。确定这个进程不再需要的话，等它空闲后自己关掉或结束它`
         :'nxbridge 无法确认这个后台 Codex 是它单独启动的（可能是共用的后台或你自己的窗口），所以不会结束它；消息都还在';
-    case 'delivery_unsettled':
-      return '运行 nxbridge status 核对原消息的接收情况；结果不明的发送不会自动重放';
 
     default:
       return;
   }
 }
-export const recoverPartnerSchema=z.object({target_member_id:z.string().min(1).optional(),action:z.enum(['preview','retry','result','recycle']).default('preview'),incident_id:z.string().min(1).max(128).optional(),evidence_revision:z.string().min(1).max(128).optional(),reason:z.string().trim().min(1).max(800).optional()});
-export const RECOVER_PARTNER_TOOL={name:'recover_partner',description:RECOVER_PARTNER_DESCRIPTION,inputSchema:{type:'object' as const,properties:{target_member_id:{type:'string'},action:{type:'string',enum:['preview','retry','result','recycle']},incident_id:{type:'string'},evidence_revision:{type:'string'},reason:{type:'string'}},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}};
+export const recoverPartnerSchema=z.object({target_member_id:z.string().min(1).optional(),action:z.enum(['preview','retry','result','recycle','confirm_stop']).default('preview'),incident_id:z.string().min(1).max(128).optional(),evidence_revision:z.string().min(1).max(128).optional(),reason:z.string().trim().min(1).max(800).optional()});
+export const RECOVER_PARTNER_TOOL={name:'recover_partner',description:RECOVER_PARTNER_DESCRIPTION,inputSchema:{type:'object' as const,properties:{target_member_id:{type:'string'},action:{type:'string',enum:['preview','retry','result','recycle','confirm_stop']},incident_id:{type:'string'},evidence_revision:{type:'string'},reason:{type:'string'}},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}};
 
 
 export class ManagedRecovery {
@@ -311,6 +320,7 @@ export class ManagedRecovery {
           if(previous.membershipId!==undefined&&previous.membershipId!==pair.membershipId){
 
             previous.id=randomUUID();previous.noticeId=randomUUID();
+            delete previous.claudeStop;
             delete previous.notice;delete previous.noticeAdmitted;delete previous.wakeAdmitted;delete previous.userAuthorization;
           }
           previous.pairId=pair.id;previous.membershipId=pair.membershipId;
@@ -355,6 +365,7 @@ export class ManagedRecovery {
     const previous=current.state==='blocked'&&!current.launchPark?current.preconditionCode:undefined;
     current.nextAt=park?Number.MAX_SAFE_INTEGER:preconditionRecheckAt(preconditionCode,previous,current.nextAt,this.now());
     current.state='blocked';current.precondition=describeError(error).slice(0,1200);current.preconditionCode=preconditionCode;
+    current.changedFields=preconditionCode==='restart_profile_changed'?(error as {changedFields?:string[]}).changedFields:undefined;
     current.error=current.precondition;current.launchPark=park;
     this.stable.delete(value.peerId);this.save(current,value);
   }

@@ -112,7 +112,7 @@ test('历史恢复积压在同一上下文中只输出一份相同正文，所�
   assert.deepEqual(new DeliveryHealth(f.store).take(pair.id,f.c.id),[]);
 });
 
-test('重启信息按事实和查看者只报告一次，重建协调器和重复发送不重复提示',t=>{
+test('重启事实只进诊断事件，查询不修改消息或消耗通知额度',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),health=f.broker.deliveryHealth;
   const facts=(prefix:string)=>Array.from({length:3},(_,index)=>{
     const message=f.store.accept(pair,f.x,'仍需核对的原消息',prefix+index);f.store.claim(message.id);f.store.transition(message.id,'unknown');
@@ -120,16 +120,14 @@ test('重启信息按事实和查看者只报告一次，重建协调器和重�
   });
   const first=facts('first-'),counts={...emptyDeliveryCounts(),unknown:3},messages=f.store.messages(),clock=f.store.setting('healthNoticeAdmission:'+f.c.id);
   health.restarted(pair,f.x,counts,first,0);
-  const shown=health.notes(pair.id,f.x.id,f.c.id);assert.equal(shown.length,1);
-  assert.match(shown[0]!.text,/unknown=3/);
-  assert.deepEqual(new DeliveryHealth(f.store).notes(pair.id,f.x.id,f.c.id),[]);
-  assert.equal(health.notes(pair.id,f.x.id,f.x.id).length,1,'向搭档报告不代替原查看者消费');
+  assert.deepEqual(health.notes(pair.id,f.x.id,f.c.id),[]);
+  assert.deepEqual(new DeliveryHealth(f.store).notes(pair.id,f.x.id,f.x.id),[]);
   health.restarted(pair,f.x,counts,first,0);
   assert.deepEqual(health.notes(pair.id,f.x.id,f.c.id),[]);
-  assert.equal(health.notes(pair.id,f.x.id).length,1,'显式全局诊断仍能查看历史事实');
+  assert.deepEqual(health.notes(pair.id,f.x.id),[]);
   assert.deepEqual(f.store.messages(),messages);assert.deepEqual(f.store.setting('healthNoticeAdmission:'+f.c.id),clock);
   const next=facts('next-');health.restarted(pair,f.x,counts,next,0);
-  assert.equal(health.notes(pair.id,f.x.id,f.c.id).length,1,'数量相同的新消息仍是新事实');
+  assert.equal(f.store.events().filter(item=>item.type==='health.delivery.restart').length,2);
   assert.deepEqual(health.notes(pair.id,f.x.id,f.c.id),[]);
 });
 

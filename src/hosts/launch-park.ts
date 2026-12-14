@@ -3,13 +3,14 @@ import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { currentLaunchProfileSource, latestLaunchObservations, profileState, type LaunchProfileAffinity } from './launch-profiles.js';
 import { desktopHostImages, relaunchHostImage } from './host-image.js';
-import { sameHostImage } from './host-launch.js';
+import { sameHostImage,selectHostLaunch } from './host-launch.js';
 import { executableStamp, sessionEvidenceFile } from './session-launch.js';
 import {sameDirectory} from '../shared/files.js';
 import {HOST_METADATA} from '../shared/host-metadata.js';
 import type { BridgeConfig, Peer } from '../types.js';
-import { deterministicLaunchFailure, launchReadFailureNeedsRecheck } from './launch-failure.js';
-import {claudeProjectTrust} from './claude/claude-autonomy.js';
+import { claudeBypassPrerequisite,deterministicLaunchFailure, launchReadFailureNeedsRecheck,localClaudePrerequisite } from './launch-failure.js';
+import {claudeBypassRootUnsupported,claudeLaunchPrerequisite,claudeProjectTrust,linuxRoot} from './claude/claude-autonomy.js';
+import {claudeRootDiagnostic} from '../shared/claude-launch-text.js';
 import {CLAUDE_RESUME_FLAG_HOLD} from './claude/claude-resume.js';
 export { deterministicLaunchFailure, launchReadFailureNeedsRecheck } from './launch-failure.js';
 
@@ -30,6 +31,17 @@ const claudePrerequisites=(home:string,cwd:string)=>{
 };
 
 export function launchInputFingerprint(home:string,config:BridgeConfig,peer:Pick<Peer,'host'|'sessionId'|'cwd'>,configHome:string,proof:LaunchProfileAffinity={},code?:string):string{
+  if(claudeBypassPrerequisite(code)){
+    if(claudeBypassRootUnsupported())return claudeRootDiagnostic(code)?code!:'claude_bypass_root_env';
+    if(claudeRootDiagnostic(code)&&!linuxRoot())return '';
+
+    try{
+      const launch=selectHostLaunch('claude',config,{home,cwd:peer.cwd,...(peer.sessionId?{...proof,sessionId:peer.sessionId,configHome}:{})});
+      if(claudeRootDiagnostic(code))return claudeBypassRootUnsupported(launch.env)?code!:'';
+      if(!sameDirectory(launch.configHome,configHome))return 'home_changed';
+      return claudeLaunchPrerequisite(configHome,peer.cwd,launch.env).code??'';
+    }catch{return 'selection_changed';}
+  }
   if(code===CLAUDE_RESUME_FLAG_HOLD){
     const command=config.claudeCommand??[],entry=command[0],script=command[1];
     return createHash('sha256').update(JSON.stringify([peer.host,peer.sessionId,peer.cwd,configHome,config.claudeHome,config.claudeBinary,command,
@@ -49,6 +61,9 @@ export function launchInputFingerprint(home:string,config:BridgeConfig,peer:Pick
   return createHash('sha256').update(JSON.stringify(input)).digest('hex');
 }
 export function parkLaunchFailure(error:unknown,home:string,config:BridgeConfig,peer:Pick<Peer,'host'|'sessionId'|'cwd'>,configHome:string,proof:LaunchProfileAffinity={}):LaunchPark|undefined{
+
+  const prerequisite=localClaudePrerequisite(error);
+  if(prerequisite)return prerequisite;
   if(!deterministicLaunchFailure(error)||launchReadFailureNeedsRecheck((error as {code?:string})?.code))return;
   const inputs={configHome,proof:{...(proof.executable?{executable:proof.executable}:{}),...(proof.profileId?{profileId:proof.profileId}:{}),...(proof.profileSource?{profileSource:proof.profileSource}:{})}};
   const code=(error as {code:string}).code;

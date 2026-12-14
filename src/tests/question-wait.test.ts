@@ -49,6 +49,19 @@ test('先断线后确认交接时，仍用首次断线的交接窗口读到到�
   assert.equal(value.status,'expired');assert.equal(calls,4);
 });
 
+test('旧服务过期轮询仍回待定时只补读一次，已暂停的等待不再轮询',async()=>{
+  let calls=0;
+  const result=await waitForQuestion(async()=>{
+    assert.ok(++calls<=3);
+    return{status:'pending',expires_at:new Date(0).toISOString(),request_id:'q1',wait_suspended:undefined as string|undefined};
+  });
+  assert.equal(calls,3);assert.equal(result.wait_suspended,'deadline');assert.equal(result.request_id,'q1');
+  await waitForQuestion(async()=>{
+    assert.equal(++calls,4);
+    return{status:'awaiting_user',wait_suspended:'member_disabled'};
+  });
+});
+
 test('已到期或身份校验错误立即结束等待，不会再读',async()=>{
   let repeats=0;
   await assert.rejects(waitForQuestion(async()=>{

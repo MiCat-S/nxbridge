@@ -1,4 +1,5 @@
 import { VERSION } from '../version.js';
+import {CLAUDE_LAUNCH_DIAGNOSTICS} from '../shared/claude-launch-text.js';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -49,13 +50,13 @@ export function fixture(t:Parameters<typeof temporary>[0]){
       if(method==='ping'&&options?.reserved)return{pid:process.pid,runtime:{generation:'fixture',buildId:activeRuntime(home)?.buildId,windowsIndependent:true}} as any;
       throw Object.assign(Error('隔离 broker 不存在'),{code:'ENOENT'});
     },
-    backgroundPreflight:async()=>{},
+    backgroundPreflight:async()=>{},agy:async()=>undefined,
   };
   return{directory,home,codex,claude,bin,cache,registry,calls,edits,services,fail:(value:string)=>fail=value,marketSource:(value:string)=>marketSource=value,retainCache:()=>retainCache=true,trust:(value:string|undefined)=>hookTrust=value};
 }
 
 
-export const autonomousNext=process.platform==='linux'&&process.getuid?.()===0?['Claude 原生禁止 root/sudo 使用无人审批模式。请以普通 Linux 用户运行 nxbridge；原草稿已保留。']:[];
+export const autonomousNext=process.platform==='linux'&&process.geteuid?.()===0&&process.env.IS_SANDBOX!==undefined&&process.env.IS_SANDBOX!=='1'?[CLAUDE_LAUNCH_DIAGNOSTICS.rootEnvironment.zh]:[];
 
 export function revisedHooks(content:Buffer):Buffer{
   const document=JSON.parse(content.toString('utf8'));

@@ -1,7 +1,9 @@
 import {createHash} from 'node:crypto';
 import {mkdirSync} from 'node:fs';
 import path from 'node:path';
-import {atomicJson, readJson} from '../../shared/files.js';
+import {atomicJson, readJson, sameDirectory} from '../../shared/files.js';
+import type {Endpoint,Peer} from '../../types.js';
+import {pinAgyTranscriptRoot} from './hook-bundle.js';
 import {BridgeError} from '../../shared/errors.js';
 import type {OwnedIdentity} from '../../process/process-stop.js';
 import type {AgyMemberScope,AgyTranscriptRoot} from './contracts.js';
@@ -40,6 +42,8 @@ export function decodeTranscriptRoot(raw: unknown): AgyTranscriptRoot | undefine
 
 export interface AgyRuntimeRecord {
   version: 1;
+
+  ownerMode?: 'acp' | 'foreground';
   scope: AgyMemberScope;
   generation: string;
   cwd: string;
@@ -49,11 +53,20 @@ export interface AgyRuntimeRecord {
   sessionId?: string;
   process?: OwnedIdentity;
   recoveryUsed?: true;
+
+  extraRecoveryUsed?: true;
   needsContextRecovery?: true;
   transcriptRoot?: StoredAgyTranscriptRoot;
 }
 
 export const scopeKey = (scope: AgyMemberScope): string => JSON.stringify([scope.roomId, scope.memberId, scope.membershipId]);
+
+export function sameAgyHolder(record:AgyRuntimeRecord,current:AgyRuntimeRecord|undefined):current is AgyRuntimeRecord{
+  return !!current&&current.generation===record.generation&&current.ownerMode===record.ownerMode&&
+    current.cwd===record.cwd&&current.transcriptRoot?.realRoot===record.transcriptRoot?.realRoot&&
+    current.sessionId===record.sessionId&&current.process?.pid===record.process?.pid&&
+    current.process?.startedAt===record.process?.startedAt&&current.process?.generationFormat===record.process?.generationFormat;
+}
 
 export class AgyRuntimeRecords {
   private readonly dir: string;
@@ -74,9 +87,36 @@ export class AgyRuntimeRecords {
       throw new BridgeError('agy_record_unverified', '无法读取 AGY 托管会话的持久归属。');
     }
     if (!record || record.version !== 1 || !record.scope || scopeKey(record.scope) !== scopeKey(scope) ||
-      typeof record.generation!=='string'||!record.generation||typeof record.cwd!=='string'||typeof record.executable!=='string') {
+      typeof record.generation!=='string'||!record.generation||typeof record.cwd!=='string'||typeof record.executable!=='string'||
+      record.ownerMode!==undefined&&record.ownerMode!=='acp'&&record.ownerMode!=='foreground'||
+      record.ownerMode==='foreground'&&(!record.sessionId||!record.process?.pid||!record.process.startedAt||!decodeTranscriptRoot(record.transcriptRoot))) {
       throw new BridgeError('agy_record_unverified', 'AGY 托管会话的持久归属无法核验。');
     }
+    return record;
+  }
+
+
+  foreground(scope:AgyMemberScope,peer:Peer,endpoint:Endpoint,transcriptRoot?:AgyTranscriptRoot):AgyRuntimeRecord{
+    if(peer.host!=='agy'||peer.id!==scope.memberId||!peer.sessionId||endpoint.peerId!==peer.id||
+      endpoint.mode!=='agy-foreground'||!endpoint.pid||!endpoint.procStart||!endpoint.epoch||!endpoint.configHome)
+      throw new BridgeError('agy_record_unverified','无法核验 Gemini 前台窗口与房间成员的归属。');
+    const previous=this.get(scope);
+    if(previous&&previous.ownerMode!=='foreground'&&previous.phase!=='closed')
+      throw new BridgeError('agy_previous_unresolved','原 Gemini 后台尚未核验退出，未登记另一窗口。');
+    const root=transcriptRoot??pinAgyTranscriptRoot(endpoint.configHome);
+    const priorRoot=decodeTranscriptRoot(previous?.transcriptRoot);
+    if(!sameDirectory(root.rawRoot,endpoint.configHome)||priorRoot&&(!sameDirectory(priorRoot.realRoot,root.realRoot)||
+      priorRoot.dev!==undefined&&priorRoot.dev!==root.dev||priorRoot.ino!==undefined&&priorRoot.ino!==root.ino))
+      throw new BridgeError('agy_record_unverified','Gemini 的会话目录已改变。');
+    const record:AgyRuntimeRecord={
+      ...(previous?.sessionId===peer.sessionId?previous:undefined),
+      version:1,ownerMode:'foreground',scope,generation:endpoint.epoch,cwd:peer.cwd,executable:previous?.executable??'',
+      phase:'active',sessionId:peer.sessionId,transcriptRoot:encodeTranscriptRoot(root),
+      process:{pid:endpoint.pid,startedAt:endpoint.procStart,generationFormat:endpoint.generationFormat},
+    };
+    if(previous?.phase==='active'&&sameAgyHolder(record,previous)&&
+      previous.transcriptRoot?.dev===record.transcriptRoot?.dev&&previous.transcriptRoot?.ino===record.transcriptRoot?.ino)return previous;
+    this.set(record);
     return record;
   }
 

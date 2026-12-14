@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {AGY_HOOK_TOKEN_ENV} from '../../hosts/agy/hook-bundle.js';
+import {agyPluginActive,type AgyProcessReader} from '../../hosts/agy/foreground-process.js';
 import {brokerCall} from '../../ipc/ipc.js';
 import {bridgeHome} from '../../shared/local-paths.js';
 import {hookBudget,hookDeadline,hookStartedAt} from '../../shared/time-budget.js';
@@ -10,6 +11,46 @@ interface AgyHookStdin {
   invocationNum?:unknown;
   initialNumSteps?:unknown;
   transcriptPath?:unknown;
+  cwd?:unknown;
+  rootConversationId?:unknown;
+  parentConversationId?:unknown;
+  trajectorySource?:unknown;
+  modelName?:unknown;
+  terminationReason?:unknown;
+  continuationActive?:unknown;
+}
+
+interface AgyHookResult {
+  inject_text?:string;
+  continue_reason?:string;
+  typed?:{marker:string;markdown:string;terminate?:boolean};
+}
+type HookCall=(method:string,params:unknown,opts:{home:string;start:boolean;deadline:number})=>Promise<AgyHookResult|undefined>;
+const events=new Set(['SessionStart','PreInvocation','PostInvocation','Stop']);
+
+
+async function foregroundHook(payload:AgyHookStdin,call:HookCall,options:{home:string;deadline:number},hook_pid:number,started_at:number){
+  const {hookEventName:event,conversationId:conversation_id,rootConversationId:root}=payload;
+  if(!conversation_id||payload.parentConversationId||
+    (root&&root!==conversation_id)||String(payload.trajectorySource).endsWith('SUBAGENT'))return'{}';
+  const response=await call('agy.foreground.hook',{
+    event,conversation_id,hook_pid,started_at,cwd:payload.cwd,transcript_path:payload.transcriptPath,
+    ...(root?{root_conversation_id:root}:{}),...(payload.modelName?{model_name:payload.modelName}:{}),
+    ...(event==='PreInvocation'||event==='PostInvocation'?{invocation_num:payload.invocationNum??0,initial_num_steps:payload.initialNumSteps}:{}),
+    ...(event==='Stop'||event==='PreInvocation'?{continuation_active:payload.continuationActive}:{}),
+    ...(event==='Stop'?{stop_reason:payload.terminationReason}:{}),
+  },{...options,start:true});
+  if(event==='Stop'&&response?.continue_reason)return JSON.stringify({decision:'continue',reason:response.continue_reason});
+  if(event==='Stop')return'{}';
+  const injectSteps=[];
+  if(response?.inject_text)injectSteps.push({systemMessage:{systemMessage:response.inject_text}});
+  const typed=event==='PreInvocation'?response?.typed:undefined;
+
+  if(typed?.markdown&&typeof typed.marker==='string'){
+    injectSteps.push({systemMessage:{systemMessage:typed.marker,metadata:{user_markdown:typed.markdown}}});
+    if(typed.terminate)return JSON.stringify({injectSteps,terminationBehavior:'terminate'});
+  }
+  return injectSteps.length?JSON.stringify({injectSteps}):'{}';
 }
 
 async function readStdin(timeoutMs:number):Promise<string>{
@@ -18,7 +59,7 @@ async function readStdin(timeoutMs:number):Promise<string>{
     const chunks:Buffer[]=[];
     let settled=false;
     const done=(text:string)=>{if(settled)return;settled=true;clearTimeout(timer);resolve(text);};
-    const timer=setTimeout(()=>done(Buffer.concat(chunks).toString('utf8')),timeoutMs);
+    const timer=setTimeout(()=>{done('');process.stdin.pause();},timeoutMs);
     timer.unref();
     process.stdin.on('data',(chunk:Buffer)=>chunks.push(Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk)));
     process.stdin.on('end',()=>done(Buffer.concat(chunks).toString('utf8')));
@@ -34,14 +75,27 @@ export async function runAgyHook(
     env?:NodeJS.ProcessEnv;
     startedAt?:number;
     pid?:number;
-    call?:(method:string,params:unknown,opts:{home:string;start:false;deadline:number})=>Promise<{inject_text?:string}|undefined>;
+    call?:HookCall;
+    reader?:AgyProcessReader;
   }={},
 ):Promise<string>{
   const env=options.env??process.env;
   const token=options.token??env[AGY_HOOK_TOKEN_ENV];
-  if(!token)return'{}';
   let payload:AgyHookStdin;
-  try{payload=JSON.parse(rawStdin) as AgyHookStdin;}catch{return'{}';}
+  try{payload=JSON.parse(rawStdin) as AgyHookStdin;}catch{return'';}
+
+  if(typeof payload?.hookEventName!=='string'||!events.has(payload.hookEventName))return'';
+  const started_at=options.startedAt??hookStartedAt();
+  const deadline=hookDeadline(started_at,hookBudget('agy','PreInvocation').request);
+  const home=options.home||env.NXBRIDGE_HOME||bridgeHome();
+  const call=options.call??brokerCall<AgyHookResult>;
+  if(!token){
+    try{
+      if(await agyPluginActive('hook',env,deadline,options.reader))
+        return await foregroundHook(payload,call,{home,deadline},options.pid??process.pid,started_at);
+    }catch{                             }
+    return'{}';
+  }
   if(payload.hookEventName!=='PreInvocation')return'{}';
   const conversationId=typeof payload.conversationId==='string'&&payload.conversationId?payload.conversationId:undefined;
   const invocationNum=typeof payload.invocationNum==='number'&&Number.isInteger(payload.invocationNum)?payload.invocationNum:undefined;
@@ -49,12 +103,7 @@ export async function runAgyHook(
   if(!conversationId||(invocationNum??0)<1)return'{}';
   const initialNumSteps=typeof payload.initialNumSteps==='number'&&Number.isInteger(payload.initialNumSteps)?payload.initialNumSteps:undefined;
   const transcriptPath=typeof payload.transcriptPath==='string'&&payload.transcriptPath?payload.transcriptPath:undefined;
-  const started_at=options.startedAt??hookStartedAt();
-  const budget=hookBudget('agy','PreInvocation').request;
   try{
-    const deadline=hookDeadline(started_at,budget);
-    const home=options.home||env.NXBRIDGE_HOME||bridgeHome();
-    const call=options.call??((method,params,opts)=>brokerCall<{inject_text?:string}>(method,params,opts));
     const response=await call('agy.hook.event',{
       token,
       event:'PreInvocation',
@@ -85,5 +134,6 @@ export async function agyHookCommand(tokenFile?:string):Promise<void>{
   }
   const raw=await readStdin(250);
   const output=await runAgyHook(raw,{...(token?{token}:{}),...(home?{home}:{})});
-  process.stdout.write(output);
+  if(output)process.stdout.write(output);
+  else process.exitCode=1;
 }

@@ -1,14 +1,14 @@
 import {type BigIntStats} from 'node:fs';
 import {open} from 'node:fs/promises';
-import {matchesRolloutSeam,parseCodexRolloutRecord,readRolloutSeam,rememberRollout,ROLLOUT_SCAN_BYTES,ROLLOUT_SCAN_MS,rolloutHeader,rolloutReads,RolloutFrames,RolloutTurnStart,rolloutStartEvents,rolloutEndEvents,sameRollout,sameRolloutVersion,scanRollout,settleRollout,type RolloutSeam} from './codex-rollout.js';
+import {matchesRolloutSeam,parseCodexRolloutRecord,readRolloutSeam,RolloutCache,ROLLOUT_SCAN_BYTES,ROLLOUT_SCAN_MS,rolloutHeader,rolloutReads,RolloutFrames,RolloutTurnStart,rolloutStartEvents,rolloutEndEvents,sameRollout,sameRolloutVersion,scanRollout,settleRollout,type RolloutSeam} from './codex-rollout.js';
 
 interface PendingTool {id:string;at:number}
 export interface CodexPendingTools {calls:PendingTool[];complete:boolean}
 interface ToolScan {
   turnId:string;stat:BigIntStats;seam:RolloutSeam;start:RolloutTurnStart;frames?:RolloutFrames;
-  complete:boolean;context?:string;closed:boolean;pending:Map<string,PendingTool>;scanning:boolean;result?:CodexPendingTools;
+  complete:boolean;context?:string;closed:boolean;pending:Map<string,PendingTool>;result?:CodexPendingTools;
 }
-const scans=new Map<string,ToolScan>();
+const scans=new RolloutCache<ToolScan>();
 const running=new Map<string,{turnId:string;work:Promise<CodexPendingTools|undefined>}>();
 
 
@@ -41,16 +41,15 @@ async function readTools(file:string,sessionId:string,turnId:string,key:string):
     if(!cursor){
       const header=await rolloutHeader(read,size,sessionId);if(!header)return;
       const start=new RolloutTurnStart(header.end,size,seam.bytes.at(-1)!==10,turnId);
-      cursor={turnId,stat,seam,start,complete:false,closed:false,pending:new Map(),scanning:true};
+      cursor={turnId,stat,seam,start,complete:false,closed:false,pending:new Map()};
     }
     const state=cursor,budget={bytes:ROLLOUT_SCAN_BYTES,deadline:performance.now()+ROLLOUT_SCAN_MS};
-    state.scanning=true;
     state.result=undefined;
-    rememberRollout(scans,key,state,16,cursor=>cursor.scanning);
     if(state.start.offset===undefined)await state.start.advance(read,budget,sessionId);
     if(state.start.offset===undefined){
       await settleRollout(file,stat,read,seam);
       state.stat=stat;state.seam=seam;
+      scans.set(key,state,true,state.start.retainedBytes);
       return{calls:[],complete:false};
     }
     const frames=state.frames??=new RolloutFrames(state.start.offset,undefined,false,true);
@@ -101,8 +100,9 @@ async function readTools(file:string,sessionId:string,turnId:string,key:string):
     },budget.deadline);
     const current=await settleRollout(file,stat,read,seam);
     state.stat=stat;state.seam=seam;
-    if(frames.offset!==size||current.size!==stat.size)return{calls:[],complete:false};
-    state.scanning=false;
+    const continuing=frames.offset!==size||current.size!==stat.size;
+    scans.set(key,state,continuing,frames.retainedBytes+pending.size*192);
+    if(continuing)return{calls:[],complete:false};
     state.result={calls:[...pending.values()],complete:state.complete&&!state.closed&&!frames.partial};
     return state.result;
   }catch{scans.delete(key);return;}finally{await fd.close();}

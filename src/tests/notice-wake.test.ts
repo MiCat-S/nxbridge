@@ -67,14 +67,14 @@ test('重启的事实身份使用消息编号和状态，跨实例及历史裁�
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),counts={...emptyDeliveryCounts(),unknown:2},facts=[{id:'first',state:'unknown'},{id:'second',state:'unknown'}];
   let health=new DeliveryHealth(f.store);health.restarted(pair,f.x,counts,facts,1);
-  assert.equal(health.peek(pair.id,f.x.id).length,0);assert.equal(health.notes(pair.id,f.x.id).length,1);
+  assert.equal(health.peek(pair.id,f.x.id).length,0);assert.equal(health.notes(pair.id,f.x.id).length,0);
   health.enqueue(pair.id,f.x.id,{id:'later',state:'pending',kind:'runtime',message:'后续信息'});
   t.mock.timers.tick(600001);health=new DeliveryHealth(f.store);health.restarted(pair,f.x,counts,[...facts].reverse(),0);
   assert.equal(health.peek(pair.id,f.x.id)[0]?.message,'后续信息');
   assert.equal(f.store.events(0,1000).filter(e=>e.type==='health.delivery.restart').length,1);
   health.restarted(pair,f.x,counts,[facts[0]!,{id:'new-message-same-count',state:'unknown'}],0);
   assert.equal(f.store.events(0,1000).filter(e=>e.type==='health.delivery.restart').length,2);
-  assert.match(health.notes(pair.id,f.x.id)[0]!.text,/bridge restarted/);
+  assert.deepEqual(health.notes(pair.id,f.x.id),[]);
 });
 
 test('真实 Mod 缺失路由的 Codex 副本是被动通知，不借助旧回执故障唤醒',async t=>{

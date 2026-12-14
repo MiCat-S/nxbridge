@@ -97,9 +97,9 @@ export function claudeMeasureHealthy(rateLimits:unknown,windows:readonly Blockin
     (item?.type??item?.rateLimitType??item?.id)===window.key&&typeof item.percentUsed==='number'&&item.percentUsed>=0&&item.percentUsed<100));
 }
 
-interface ClaudeTranscriptReset {reset?:ResetEvidence;disqualified?:true}
+interface ClaudeTranscriptReset {reset?:ResetEvidence;disqualified?:true;unavailable?:true}
 export async function readClaudeReset(file:string,sessionId:string,at:number):Promise<ClaudeTranscriptReset>{
-  const fd=await open(file,'r').catch(()=>undefined);if(!fd)return{};
+  const fd=await open(file,'r').catch(()=>undefined);if(!fd)return{unavailable:true};
   try{
     const {size}=await fd.stat(),start=Math.max(0,size-256*1024),buffer=Buffer.alloc(size-start);
     const {bytesRead}=await fd.read(buffer,0,buffer.length,start);
@@ -116,7 +116,7 @@ export async function readClaudeReset(file:string,sessionId:string,at:number):Pr
       return {reset:claudeStructuredReset(row,at,'claude_transcript_quota_limits')};
     }
     return{};
-  }catch{return{};}finally{await fd.close();}
+  }catch{return{unavailable:true};}finally{await fd.close();}
 }
 
 interface CodexWindow {usedPercent?:number;windowDurationMins?:number;resetsAt?:number;remainingPercent?:number}

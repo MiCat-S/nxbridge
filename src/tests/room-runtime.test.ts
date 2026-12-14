@@ -80,6 +80,25 @@ function brokerRuntime(f:ReturnType<typeof setup>):RoomRuntime{
   return (f.broker as unknown as {roomServices:RoomServices}).roomServices.runtime;
 }
 
+test('房间历史核验只延后对应成员，完成时只补查仍在原房间的成员',async t=>{
+  const f=setup(t),runtime=brokerRuntime(f),slow=deferred<void>(),started=deferred<void>();
+  const broker=f.broker as unknown as {observeCodexHistory(peer:Peer):Promise<void>};
+  t.mock.method(broker,'observeCodexHistory',async(peer:Peer)=>{
+    if(peer.id===f.x.id){started.resolve();await slow.promise;}
+  });
+  const checked:string[]=[];
+  t.mock.method(f.broker,'reconcile',async()=>true);
+  t.mock.method(runtime,'reconcile',async(peer:Peer)=>{checked.push(peer.id);return true;});
+  const pumping=f.broker.pump();
+  try{
+    await started.promise;await delay(0);
+    assert.ok(checked.includes(f.y.id));
+    assert.ok(!checked.includes(f.x.id));
+  }finally{slow.resolve();await pumping;}
+  assert.equal(checked.filter(id=>id===f.x.id).length,1);
+  assert.equal(checked.filter(id=>id===f.y.id).length,1);
+});
+
 test('房间 Codex 沿用生命周期投递保护，冲突解除后原文只投递一次',async t=>{
   const f=setup(t);
   f.store.updatePeer(f.x.id,{owner:'nxbridge'});
@@ -129,10 +148,12 @@ test('Claude 可证周额度暂停保留新原文与旧回执，到期前也接�
   for(const target of [f.x,f.y]){
     const notices=f.store.setting<{notices:RuntimeNotice[]}>(deliveryHealthKey(f.room.id,target.id))?.notices??[];
     const hits=notices.filter(notice=>notice.kind==='room:health:'+f.c.id+':provider_pause');
-    assert.equal(hits.length,1);
+    assert.equal(hits.length,target.id===f.x.id?1:0,'仅原发件人有被暂停的投递，旁观成员不收通知');
+    if(target.id!==f.x.id)continue;
     const delivery=f.broker.deliveryHealth.get(f.room.id,target.id,hits[0]!.id);
     assert.equal(delivery?.tier,3);
     assert.equal(delivery?.wake,false);
+    assert.match(delivery!.message,/Reassign urgent work or wait until/);
   }
   f.store.saveEndpoint({...route,nativeHealth:{...parked,state:'ready',completion:'completed',lastEventAt:now+1}});
   await f.broker.pump();await settle(runtime);
@@ -539,6 +560,22 @@ test('AGY 查看待投递队列只返回有界元数据，暂停仍保留计数�
   assert.throws(()=>f.runtime.received({...actor,sessionId:'old-session'},peer),{code:'stale_context'});
 });
 
+for(const persistent of [false,true])test('取件竞争只在原线路重新领取一次，事务回滚保留整批：'+persistent,t=>{
+  const f=setup(t),a=f.send(f.c,'first'),b=f.send(f.y,'second'),actor={host:'codex' as const,sessionId:f.x.sessionId!,callId:'pick'};
+  const claim=f.store.rooms.claim.bind(f.store.rooms);let conflicts=0;
+  t.mock.method(f.store.rooms,'claim',(...args:Parameters<typeof claim>)=>{
+    if(args[0].messageId===b.id&&(++conflicts===1||persistent))return false;
+    return claim(...args);
+  });
+  if(persistent)assert.throws(()=>f.runtime.received(actor,f.x),{code:'room_claim_changed',uncertain:false});
+  else{
+    const result=f.runtime.received(actor,f.x);
+    assert.deepEqual(f.runtime.received(actor,f.x),result);
+  }
+  assert.equal(conflicts,2);
+  for(const message of [a,b])assert.equal(f.delivery(message.id).attempts,persistent?0:1);
+});
+
 test('没有当前批次、租约或领取代次的证据无法把房间原文标成已读',async t=>{
   const f=setup(t),a=f.send(f.c,'manual'),b=f.send(f.y,'manual-two');
   const routed={sessionId:f.x.sessionId!,epoch:f.endpoint(f.x.id).epoch};
@@ -581,12 +618,61 @@ test('同一 Codex 会话重接后按持久历史逐条结清迟到回执，未�
   assert.equal(f.wires.length,0);
 });
 
+for(const leave of [false,true])test('房间批次首条已读后维护仍保护未决尝试，结清或离开后释放：'+leave,async t=>{
+  const f=setup(t),first=f.send(f.c,'anchor'),second=f.send(f.c,'tail');
+  const taken=f.runtime.received({host:'codex',sessionId:f.x.sessionId!,callId:'batch'},f.x);
+  assert.ok('room_receipt'in taken&&taken.room_receipt);
+  const token=taken.room_receipt,proof=(messageId:string)=>({messageId,turnId:'turn',itemId:'output',roomReceipt:token});
+  f.store.recover();
+  const context={sessionId:f.x.sessionId!,epoch:f.endpoint(f.x.id).epoch,durable:true};
+  assert.ok(f.runtime.observed(f.x,proof(first.id),context));
+  for(const message of [first,second]){
+    const copy=f.delivery(message.id,f.y);
+    f.store.rooms.transition(copy,'contextObserved',{expected:copy});
+  }
+  const maintain=()=>f.store.maintain({historyMaxAgeMs:1},Date.now()+1000);
+  maintain();
+  assert.ok(f.store.rooms.message(first.id));
+  assert.equal(f.delivery(second.id).state,'unknown');
+  if(leave)f.store.rooms.leave(f.room.id,f.x.id);
+  else{
+    f.transport.reconcile=async()=>[proof(second.id)];
+    assert.ok(await f.createRuntime().reconcileCodex(f.x));
+    assert.equal(f.delivery(second.id).state,'contextObserved');
+  }
+  maintain();
+  assert.equal(f.store.setting('roomBatch:'+first.id),undefined);
+});
+
+test('仅有通知的 Codex 取件跨维护和重启仍可按历史结清，不重复读历史',async t=>{
+  const notice:RuntimeNotice={id:'notice-only',state:'unknown',message:'行动通知',admitted:true};
+  let reads=0;
+  const f=setup(t,{
+    notices:()=>[notice],prepareNotice:()=>notice,
+    pendingNoticeReceipts:()=>new Map(notice.state==='unknown'?[[notice.id,undefined]]:[]),
+    noticeOutcome:(_peer,_id,state)=>{notice.state=state;},
+  });
+  const key=deliveryHealthKey(f.room.id,f.x.id);
+  f.store.setSetting(key,{notices:[notice]});
+  const taken=f.runtime.received({host:'codex',sessionId:f.x.sessionId!,callId:'notice'},f.x);
+  assert.ok('room_receipt'in taken&&taken.room_receipt);
+  const token=taken.room_receipt;
+  f.store.recover();f.store.maintain({});
+  assert.ok(f.store.setting('roomBatch:'+token.anchor));
+  f.transport.reconcile=async()=>{reads++;return[{messageId:notice.id,roomReceipt:token,turnId:'turn',itemId:'out'}];};
+  const runtime=f.createRuntime();
+  await runtime.reconcileCodex(f.x);await runtime.reconcileCodex(f.x);
+  assert.equal(notice.state,'submitted');assert.equal(reads,1);
+  f.store.setSetting(key,{notices:[notice]});f.store.maintain({});
+  assert.equal(f.store.setting('roomBatch:'+token.anchor),undefined);
+});
+
 test('旧 Hook 与普通领取共存时只核对仍未决的原文和通知，错误令牌不会挡住迟到证明',async t=>{
   const notice:RuntimeNotice={id:'room-notice',state:'pending',message:'一条通知'};
   const pendingNotices=new Set<string>(),submitted:string[]=[];
   const f=setup(t,{
     notices:()=>[notice],prepareNotice:()=>{pendingNotices.add(notice.id);return notice;},
-    pendingNoticeReceipts:()=>pendingNotices,
+    pendingNoticeReceipts:()=>new Map([...pendingNotices].map(id=>[id,undefined])),
     noticeOutcome:(_peer,id,state)=>{if(state==='submitted'){pendingNotices.delete(id);submitted.push(id);}},
   });
   const hook=f.send(f.c,'old-hook');
@@ -689,6 +775,60 @@ test('真实 Codex 注入等待连接时撤销授权，未出线的原文可以�
   resume.resolve();
   await assert.rejects(operation,{code:'room_route_changed',uncertain:false});
   assert.equal(wireCalls,0);
+});
+
+test('Claude 回执地址冲突发生在领取前，只向本次发件人说明原编号和位置，送达后撤销',async t=>{
+  const f=setup(t),message=f.send(f.x,'socket',f.c),other=f.send(f.y,'other',f.c);
+  f.claude.fail=new DeliveryError('reply_socket_conflict','Claude 回执套接字地址已被其他文件占用：/isolated/test.sock');
+  f.runtime.poll();await settle(f.runtime);
+  const health=(f.broker as any).runtimeHealth;
+  const notice=(peer:Peer)=>f.broker.deliveryHealth.peek(f.room.id,peer.id,false,n=>n.kind?.endsWith(':reply_socket_conflict')===true)[0];
+  health.refreshRoomNotices();
+  const own=notice(f.x)!;
+  assert.ok(own.message.includes(message.id));assert.match(own.message,/\/isolated\/test.sock/);
+  assert.ok(!own.message.includes(other.id));assert.equal(own.wake,false);
+  assert.equal(notice(f.y),undefined);
+  const copy=f.delivery(message.id,f.c);assert.equal(copy.attempts,0);
+  f.store.rooms.transition(copy,'contextObserved');health.refreshRoomNotices();
+  assert.equal(notice(f.x),undefined);
+});
+
+test('Claude 写前整批领取冲突只重算一次，已领取且写入未确认时不重送',async t=>{
+  const f=setup(t),first=f.send(f.x,'first',f.c),second=f.send(f.x,'second',f.c);
+  const claim=f.store.rooms.claim.bind(f.store.rooms);let calls=0,writes=0;
+  t.mock.method(f.store.rooms,'claim',(...args:Parameters<typeof claim>)=>{
+    if(args[0].messageId===second.id&&args[0].membershipId===f.delivery(second.id,f.c).membershipId&&++calls===1)return false;
+    return claim(...args);
+  });
+  f.claude.deliver=async(_peer,_endpoint,wire:DeliveryMessage)=>{
+    assert.equal(await wire.beforeSubmit!(),true);
+    writes++;
+    throw new DeliveryError('room_claim_changed','写入结果未确认',true);
+  };
+  f.runtime.poll();await settle(f.runtime);
+  assert.equal(calls,2);assert.equal(writes,1);
+  for(const message of [first,second]){
+    const copy=f.delivery(message.id,f.c);
+    assert.equal(copy.attempts,1);assert.equal(copy.state,'unknown');
+  }
+});
+
+test('Claude 写入期限已到时不再领取房间原文，提交前存储锁冲突可安全重试',async t=>{
+  const f=setup(t),message=f.send(f.x,'expired',f.c);
+  f.claude.deliver=async(_peer,_endpoint,wire:DeliveryMessage)=>{
+    await wire.beforeSubmit!(performance.now()-1);
+    return{state:'expired',evidence:'写入期限已过'};
+  };
+  f.runtime.poll();await settle(f.runtime);
+  assert.equal(f.delivery(message.id,f.c).attempts,0);
+  const {StorageBusyError}=await import('../storage/storage-errors.js');
+  f.claude.deliver=async(_peer,_endpoint,wire:DeliveryMessage)=>{
+    await wire.beforeSubmit!();
+    throw new StorageBusyError('inbox.beforeSubmit','enqueue');
+  };
+  f.runtime.poll();await settle(f.runtime);
+  assert.equal(f.delivery(message.id,f.c).attempts,1);
+  assert.equal(f.delivery(message.id,f.c).state,'accepted');
 });
 
 test('Claude 先渲染原文，再于真实写前共同领取，已核验单个封套可结清所含全部原文',async t=>{
@@ -803,6 +943,21 @@ test('信息通知等原文带入同一原生结果，行动通知单独唤醒�
   assert.equal(f.continuations(),2);assert.equal(outcomes.get('please-act'),'submitted');
   assert.equal(f.store.rooms.history(f.room.id).length,1);
   assert.deepEqual(JSON.parse(f.wires[1]!.output as string).messages,[]);
+});
+
+test('Claude 启动受限但没有预约或恢复记录接管时，投递按原间隔重查',async t=>{
+  let attempts=0;
+  const f=setup(t,{launchHeld:()=>false,recover:async()=>{
+    attempts++;throw new DeliveryError('claude_bypass_root_unsupported','当前启动条件不允许');
+  }});
+  f.store.updatePeer(f.c.id,{owner:'nxbridge',state:'offline'});f.store.deactivate(f.c.id);
+  const work=f.send(f.x,'wait-for-launch',f.c);
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const poll=async()=>{f.runtime.poll();await settle(f.runtime);};
+  await poll();t.mock.timers.tick(9999);await poll();assert.equal(attempts,1);
+  t.mock.timers.tick(1);await poll();assert.equal(attempts,2);
+  assert.equal(f.delivery(work.id,f.c).attempts,0);
+  assert.equal(f.store.events().filter(row=>row.type==='room.delivery.failed').length,1);
 });
 
 test('派工作业排入微任务后开始排空，不再为新原文恢复后台',async t=>{

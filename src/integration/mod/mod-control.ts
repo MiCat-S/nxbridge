@@ -154,7 +154,9 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
       const operation=input.operation.slice('question-'.length) as 'create'|'user'|'get'|'answer'|'answer_user'|'cancel'|'cancel_turn'|'origin'|'wait';
       const params={actor,...(input.form_lease?{form_lease:input.form_lease}:{}),...(operation==='create'||operation==='user'?{questions:input.questions,request_id:input.request_id,turn_id:input.turn_id,tool_use_id:input.tool_use_id,task_message_id:input.task_message_id,task_message_ids:input.task_message_ids}:operation==='origin'?{message_id:input.message_id,message_ids:input.message_ids}:operation==='cancel_turn'?{turn_id:input.turn_id}:operation==='answer'||operation==='answer_user'?{input:input.input,tool_form:input.tool_form}:{request_id:input.request_id})};
       return operation==='wait'?waitForPartnerQuestion({...params,stop_on_user_routing:input.stop_on_user_routing},home,input.stop_on_user_routing===true):
-        request('question.'+(operation==='create'&&input.peer_routing?'peer':operation),{...params,...(input.version===1?{version:1,form_supported:input.form_supported,local_only:input.local_only}:{})},
+        request('question.'+(operation==='create'&&input.peer_routing?'peer':operation),{...params,
+          ...(input.version?{version:input.version,form_supported:input.form_supported,local_only:input.local_only}:{}),
+          ...(operation==='user'?{replaces_request_id:input.replaces_request_id,withdraw:input.withdraw}:{})},
           {mutation:['create','user','answer','answer_user','cancel','cancel_turn'].includes(operation)});
     }
     case'question-user_submit':return request('question.user.submit',{actor,request_id:input.request_id,lease:input.lease,action:input.action,content:input.content,annotations:input.annotations,reason:input.reason},{mutation:true});
@@ -191,7 +193,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     case'selection-commit':return request('pair.selection.commit',{actor,selection_id:input.selection_id,key:input.key,action:input.action,...(input.model!==undefined?{model:input.model}:{}),...(input.effort!==undefined?{effort:input.effort}:{}),...(input.serviceTier!==undefined?{serviceTier:input.serviceTier}:{})},{mutation:true}).then(deliveryClockView);
     case'partner-profile':{const action=input.action??'get';return request('partner.profile',{actor,action,target_member_id:input.target_member_id,...(input.change_id!==undefined?{change_id:input.change_id}:{}),...(input.model!==undefined?{model:input.model}:{}),...(input.effort!==undefined?{effort:input.effort}:{}),...(input.serviceTier!==undefined?{serviceTier:input.serviceTier}:{})},{mutation:action!=='get'}).then(profileClockView);}
     case'partner-recover':{const action=input.action??'preview';return request('partner.recover',{actor,action,target_member_id:input.target_member_id,incident_id:input.incident_id,evidence_revision:input.evidence_revision,reason:input.reason},
-      {mutation:action==='retry'||action==='recycle',timeout:action==='recycle'?75000:45000}).then(modelRecoveryResult);}
+      {mutation:action==='confirm_stop'||action==='retry'||action==='recycle',timeout:action==='recycle'?75000:45000}).then(modelRecoveryResult);}
     case'pair-code':return request('pair.code',{actor});
     case'pair-code-commit':{if(input.origin!=='composer'||input.agentId)throw new BridgeError('pairing_human_origin_required','配对码必须由本窗口用户输入。');return request('pair.code.commit',{actor,code:input.code,origin:'composer',composer_credential:input.composer_credential},{mutation:true});}
     case'switch':return request('member.switch',{actor,...switchParams(input)},{mutation:true});

@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {bridgeHome} from '../../shared/local-paths.js';
 import {isElevated} from '../../process/permissions.js';
@@ -17,13 +17,15 @@ import { launchDiagnostics, launchStatus, selectHostLaunch } from '../../hosts/h
 import { loopbackProxyNames, persistentEnvironment } from '../../process/environment.js';
 import { latestLaunchObservations, profileState } from '../../hosts/launch-profiles.js';
 import {readJson} from '../../shared/files.js';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { resolveNodeRuntime, supportedNode } from '../../install/node-runtime.js';
 import { configurationStatus } from '../../config/configuration.js';
 import { probeClaudeBackground } from '../../hosts/claude/claude-capability.js';
 import { platformCompatibility, versionCompatibility, TESTED_VERSIONS } from '../../install/compatibility.js';
 import { installedCacheStatus } from '../../install/installation.js';
 import { auditOwnedProcesses } from '../../process/process-audit.js';
+import { ownedProcesses } from '../../process/owned-processes.js';
 import { managedRuntimes, managedRuntimeState } from '../../hosts/managed-runtimes.js';
 import { backgroundState } from '../../hosts/background-state.js';
 import { inspectCodexRegistration,installedCodexNamespace } from '../../hosts/codex/codex-registration.js';
@@ -32,13 +34,15 @@ import { configHomeKey, configHookTrustMessage, hookRefreshIssueMessage, hookRef
 import type { TargetSelector } from '../../broker/pairing/admin-target.js';
 import { inspectBrokerOutageLedger,outageLedgerDiagnosticText } from '../../broker/broker-outage.js';
 import {inspectAgyHost,type AgyHostDiagnostic} from '../../hosts/agy/launch.js';
+import {inspectAgyPlugin,type AgyPluginState} from '../../hosts/agy/plugin.js';
+import {prependWindowsSystem32} from '../../hosts/agy/hook-bundle.js';
 import { windowsHelperStatus } from '../../process/windows/windows-hook-identity.js';
-import { containedCommandStatus } from '../../process/contained-command.js';
+import { containedCommandStatus, executeContainedCommand } from '../../process/contained-command.js';
 import { redactDiagnosticView } from '../../shared/diagnostic-redaction.js';
 import { hostLabel, type Host } from '../../types.js';
 import type {Room,RoomMemberView} from '../../shared/room-model.js';
 import { inspectLegacyBrokers, legacyBrokerView } from '../../broker/broker-legacy.js';
-import { observe } from './broker-command.js';
+import { observe, previewBrokerOwner } from './broker-command.js';
 import { buildDoctorVerdict } from './doctor-verdict.js';
 
 type DoctorRoomRoster=Pick<Room,'id'|'kind'|'paused'>&{members:Pick<RoomMemberView,'member_id'|'host'|'enabled'>[]};
@@ -59,12 +63,24 @@ export function doctorGeminiInUse(config:ReturnType<typeof loadConfig>,rooms:Doc
   if(config.enabledHosts?.agy===true||config.agyBinary||config.agyCommand?.length||source&&source!=='recommended')return true;
   return rooms?.some(room=>room.members.some(member=>member.host==='agy'&&member.enabled!==false));
 }
+type GeminiDiagnostic=AgyHostDiagnostic&{enabled:boolean;plugin?:AgyPluginState|'unverified';
+  login?:'signed_in'|'signed_out'|'unverified';cmdPathUnsafe?:boolean};
 export async function diagnoseGeminiHost(config:ReturnType<typeof loadConfig>,home:string,cwd:string,rooms:DoctorRoomRoster[]|undefined,
-  inspect:typeof inspectAgyHost=inspectAgyHost):Promise<AgyHostDiagnostic&{enabled:boolean}>{
+  inspect:typeof inspectAgyHost=inspectAgyHost,execute=executeContainedCommand):Promise<GeminiDiagnostic>{
   const enabled=hostEnabled(config,'agy');
   if(!enabled&&!rooms)return{state:'unverified',reason:'roster_unavailable',enabled};
   const member=rooms?.some(room=>room.members.some(value=>value.host==='agy'))===true;
-  return {...(enabled||member?await inspect(config,home,cwd):{state:'disabled' as const}),enabled};
+  const host=enabled||member?await inspect(config,home,cwd,execute):{state:'disabled' as const};
+  if(host.state!=='available')return {...host,enabled};
+  const env=prependWindowsSystem32(process.env);
+
+  const [plugin,login]=await Promise.all([
+    inspectAgyPlugin(host.executable,home,cwd,env,execute).catch(()=>'unverified' as const),
+    execute(host.executable,['login','--status'],{role:'agy-login',home,cwd,env,timeout:5000,maxBuffer:16*1024})
+      .then(()=>'signed_in' as const,error=>error?.code===1&&!/unknown (?:flag|option)|not (?:defined|supported)/i.test(error.stderr??'')
+        ?'signed_out' as const:'unverified' as const),
+  ]);
+  return {...host,enabled,plugin,login,...(process.platform==='win32'?{cmdPathUnsafe:env!==process.env}:{})};
 }
 const outageLedgerReport=(home:string)=>{
   const outageLedgerIssue=inspectBrokerOutageLedger(home);
@@ -150,8 +166,12 @@ export async function probeDoctorBroker(
 ):Promise<unknown>{
   const observed=await (deps.observe??observe)(home);
   if(observed.state==='serving'||observed.state==='offline')return observed;
-  const legacy=await (deps.inspectLegacy??inspectLegacyBrokers)(home,{exclude:observed.serving,deadline:performance.now()+5000,resources:false});
-  return{...observed,legacy:{verified:legacy.verified.map(legacyBrokerView),unverified:legacy.unverified}};
+  const deadline=performance.now()+5000;
+  const [legacy,ownerRecovery]=await Promise.all([
+    (deps.inspectLegacy??inspectLegacyBrokers)(home,{exclude:observed.serving,deadline,resources:false}),
+    observed.state==='starting'?undefined:previewBrokerOwner(home,observed,deadline),
+  ]);
+  return{...observed,ownerRecovery,legacy:{verified:legacy.verified.map(legacyBrokerView),unverified:legacy.unverified}};
 }
 
 export async function diagnose(
@@ -159,29 +179,41 @@ export async function diagnose(
   deps:{observe?:typeof observe;inspectLegacy?:typeof inspectLegacyBrokers}={},
 ):Promise<Record<string,unknown>>{
   const cwd=process.cwd();
-  const result:Record<string,unknown>={node:process.version,platform:process.platform,elevated:await section(isElevated),home,cwd,installation:await section(()=>inspectInstallation(home)),runtime:await section(()=>inspectRuntime(home))};
+  const [elevated,installation,runtime]=await Promise.all([section(isElevated),section(()=>inspectInstallation(home)),section(()=>inspectRuntime(home))]);
+  const result:Record<string,unknown>={node:process.version,platform:process.platform,elevated,home,cwd,installation,runtime};
   let config=DEFAULT_CONFIG;
   try{config=loadConfig(home);}catch(error){result.configError=describeError(error)+'（以下检查按默认配置进行）';}
   if(process.platform==='win32')result.windowsHelper=await section(()=>({...windowsHelperStatus(home),repairCommand:'nxbridge update'}));
   result.controlProcesses=await section(()=>containedCommandStatus(home));
   Object.assign(result,outageLedgerReport(home));
   const pinned=(await section(()=>activeRuntime(home)?.node)) as string|undefined,quote=(value:string)=>"'"+value.replaceAll("'",process.platform==='win32'?"''":"'\\''")+"'";
-  if(typeof pinned==='string'){
+  const nodeCheck=async(pinned:string)=>{
     const exists=existsSync(pinned);let version:string|null=null,fallback:string|null=null,error:string|null=null;
-    try{if(exists)version=execFileSync(pinned,['--version'],{encoding:'utf8',windowsHide:true,timeout:3000}).trim();else fallback=resolveNodeRuntime(pinned);}catch(value){error=describeError(value);}
+    try{if(exists)version=(await promisify(execFile)(pinned,['--version'],{encoding:'utf8',windowsHide:true,timeout:3000})).stdout.trim();else fallback=resolveNodeRuntime(pinned);}catch(value){error=describeError(value);}
     result.nodeRuntime={pinned,exists,version,supported:version?supportedNode(version):null,current:process.execPath,pathChanged:path.resolve(pinned).toLowerCase()!==path.resolve(process.execPath).toLowerCase(),fallback,error,repairCommand:`${process.platform==='win32'?'& ':''}${quote(process.execPath)} ${quote(path.join(home,'bin','nxbridge.cjs'))} update`,notice:'Node 安装目录改变后，update 会修复运行入口、命令、未被用户改动的 shell 包装和插件注册。若全局命令或 MCP 的 Node 路径已失效，先用上面的完整命令修复，再重新加载插件。'};
   }
+
+  const node=typeof pinned==='string'?nodeCheck(pinned):undefined;
+  const ownership=Promise.resolve().then(()=>ownedProcesses(home));
+  const processes=section(async()=>auditOwnedProcesses(home,await ownership));
+  let native:ReturnType<typeof managedRuntimes>[number]['value'][]=[];
+  const runtimes=section(async()=>{
+    const records=(await ownership).records;
+    native=managedRuntimes(home).map(record=>record.value);
+    return Promise.all(native.map(async value=>{
+    const {launchEnvironment,profileSource,profileSourceDecision,...summary}=value;
+    return{...summary,ownership:'本安装的启动记录',dedicatedProof:value.dedicated===true?'启动时已核验，停止前仍需重新核验':'尚未核验独占性',processState:await managedRuntimeState(home,value,records)};
+  }));});
+  const registration=section(()=>inspectCodexRegistration(home));
+  const broker=section(()=>probeDoctorBroker(home,deps));
+  await node;
   result.launches=await section(()=>launchStatus(home,config,cwd));
   result.configuration=await section(()=>configurationStatus(home));
-  result.codexRegistration=await section(()=>inspectCodexRegistration(home));
+  result.codexRegistration=await registration;
   result.pluginCaches=await section(()=>installedCacheStatus(home));
-  result.processes=await section(()=>auditOwnedProcesses(home));
+  result.processes=await processes;
   result.holderScope='持有者核验只覆盖本安装已登记的窗口和后台；未加载 nxbridge 插件或使用其他配置目录的进程不在观察范围内。';
-  let native:ReturnType<typeof managedRuntimes>[number]['value'][]=[];
-  result.managedRuntimes=await section(()=>{native=managedRuntimes(home).map(record=>record.value);return Promise.all(native.map(async value=>{
-    const {launchEnvironment,profileSource,profileSourceDecision,...summary}=value;
-    return{...summary,ownership:'本安装的启动记录',dedicatedProof:value.dedicated===true?'启动时已核验，停止前仍需重新核验':'尚未核验独占性',processState:await managedRuntimeState(home,value)};
-  }));});
+  result.managedRuntimes=await runtimes;
   result.background=await section(()=>backgroundState(home)??null);
   const receipts=['broker','codex-app-server','claude-background','claude-child'].flatMap(role=>{
     const file=path.join(home,'run','launch-'+role+'.json');
@@ -206,6 +238,14 @@ export async function diagnose(
     ['bridge',async()=>{
       const [s,identity]=await Promise.all([brokerCall('status',{}, {home,start:false}),brokerCall('ping',{}, {home,start:false})]),current=activeRuntime(home);
       const rooms=doctorRoomRoster(s.rooms);
+
+      const runtimePreviews:unknown[]=[],deadline=performance.now()+5000;
+      for(const {member_id} of s.capabilities?.runtime_duplicates??[]){
+        const timeout=Math.floor(deadline-performance.now());
+        if(timeout<=0)break;
+        const preview=await brokerCall('runtime.repair',{peer_id:member_id,apply:false},{home,start:false,mutation:false,timeout}).catch(()=>undefined);
+        if(preview)runtimePreviews.push(preview);
+      }
       result.managedRecovery=s.capabilities?.managedRecovery??[];
       result.retirements=s.capabilities?.retirements??[];const rawIssues=s.capabilities?.integrationIssues??s.integrationIssues??[],integrationIssues=rawIssues.map((issue:any)=>{
 
@@ -219,23 +259,54 @@ export async function diagnose(
         return peer&&(issue.code==='hooks_trust_required'||issue.code==='hooks_restart_required')?{...issue,message:hookTrustMessage(peer,issue.code,true)}:issue;
       });
       return{runtime:identity.runtime??null,runtimeMatchesDisk:current?.buildId&&identity.runtime?.buildId?current.buildId===identity.runtime.buildId:null,pairs:s.pairs??(s.pair?[s.pair]:[]),
-        ...(rooms?{rooms}:{}),...(Array.isArray(s.problems)?{problems:s.problems}:{}),
+        ...(rooms?{rooms}:{}),...(Array.isArray(s.problems)?{problems:s.problems}:{}),...(runtimePreviews.length?{runtimePreviews}:{}),
         peers:s.peers,endpoints:s.endpoints,capabilities:s.capabilities,degraded:s.degraded??identity.degraded??[],integrationIssues,mod_read_diagnostics:s.mod_read_diagnostics??[],communicationTips:s.communicationTips,pending:s.messages.filter((m:any)=>['accepted','unknown','held'].includes(m.state)).map((m:any)=>({id:m.id,state:m.state,error:m.error}))};
     }],
     ['codexCapabilities',()=>diagnoseCodexCapabilities(config,home,cwd)],
   ];
-  const checks=await Promise.allSettled(probes.map(([,run])=>run()));
+  const pending=probes.map(([,run])=>run());
+  const background=section(()=>probeClaudeBackground(args=>runCli('claude',args,{config,home})));
+  const checks=await Promise.allSettled(pending);
   checks.forEach((r,i)=>{result[probes[i]![0]]=r.status==='fulfilled'?r.value:{error:describeError(r.reason)};});
-  result.claudeBackground=await section(()=>probeClaudeBackground(args=>runCli('claude',args,{config,home})));
-  result.broker=await section(()=>probeDoctorBroker(home,deps));
   const bridge=result.bridge as {rooms?:DoctorRoomRoster[]}|undefined;
+  const gemini=diagnoseGeminiHost(config,home,cwd,bridge?.rooms);
+  const [claudeBackground,brokerStatus,geminiHost]=await Promise.all([background,broker,gemini]);
+  result.claudeBackground=claudeBackground;
+  result.broker=brokerStatus;
+  const events=recentBrokerEvents(home);
+  if(events.length)result.recentBrokerEvents=events;
   const geminiInUse=doctorGeminiInUse(config,bridge?.rooms);
   if(geminiInUse!==undefined)result.geminiInUse=geminiInUse;
-  result.geminiHost=await diagnoseGeminiHost(config,home,cwd,bridge?.rooms);
+  result.geminiHost=geminiHost;
   result.compatibility={platform:platformCompatibility(),hosts:Object.fromEntries((['codex','claude'] as const).map(host=>[host,compatibility[host]??{status:'unavailable'}]))};
   result.localIpc={tokenPresent:existsSync(path.join(home,'run','token')),directoryMode:existsSync(home)&&process.platform!=='win32'?(statSync(home).mode&0o777).toString(8):null};
   result.notes=[`已验证版本：${(['codex','claude'] as const).map(host=>`${hostLabel(host)} ${TESTED_VERSIONS[host].join('、')}`).join('；')}。其他版本以能力检查与实际测试为准。`,'控制面工具列表不等同于已有线程已加载新插件；首轮工具可用性由原生集成测试验证。','Claude 会话登记本身不证明 Mod 已加载；实际工具回执与上下文观察才能提供更强证据。组织限制、项目信任和原生入站审批均沿用宿主。','unknown 表示接受情况不确定，不表示发送失败；显式窗口存在性无法核实时保持未知。'];
   const redacted=redactDiagnosticView(result) as Record<string,unknown>;
   redacted.verdict=buildDoctorVerdict(redacted);
   return redacted;
+}
+
+
+export function recentBrokerEvents(home:string){
+  const file=path.join(home,'run','broker.log');
+  const events:{type:string;at?:string;count?:number;rolledBack?:boolean}[]=[];
+  try{
+    if(!lstatSync(file,{throwIfNoEntry:false})?.isFile())return events;
+    const fd=openSync(file,'r');
+    try{
+      const {size}=fstatSync(fd),start=Math.max(0,size-16384),buffer=Buffer.alloc(size-start);
+      const length=readSync(fd,buffer,0,buffer.length,start);
+      const lines=buffer.toString('utf8',0,length).split('\n');
+      for(const line of lines.slice(start?1:0)){
+        if(!line.startsWith('{'))continue;
+        try{
+          const {type,at,count,rolledBack}=JSON.parse(line);
+          if(!['broker.seal','pump.failed','rpc.error'].includes(type))continue;
+          events.push({type,...(typeof at==='string'&&/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(at)?{at}:{}),
+            ...(Number.isSafeInteger(count)?{count}:{}),...(typeof rolledBack==='boolean'?{rolledBack}:{})});
+        }catch{           }
+      }
+    }finally{closeSync(fd);}
+  }catch{                  }
+  return events.slice(-8);
 }

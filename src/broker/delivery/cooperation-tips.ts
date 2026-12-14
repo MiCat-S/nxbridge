@@ -2,6 +2,7 @@ import type { Store } from '../../storage/store.js';
 import {DEFAULT_CONFIG} from '../../config/defaults.js';
 import {partnerOf,type BridgeConfig,type Message,type Peer} from '../../types.js';
 import { cooperationTipText } from './cooperation-tip-text.js';
+import {refreshHealth} from '../health/refresh.js';
 
 export interface SyncReminder {firedAt:number;dueAt:number}
 export interface ContextUsage {tokens:number;at:number;id?:string}
@@ -19,7 +20,7 @@ interface Options {
 const key=(peer:Peer)=>'cooperation:'+peer.id;
 const root=(peer:Peer)=>!!peer.sessionId&&['root','fork'].includes(peer.kind)&&peer.enabled!==false;
 
-const elapsedWork=(at:number,now:number)=>now>=at&&now-at<=120000?now-at:0;
+const elapsedWork=(at:number,last:number,now:number)=>now>=last&&now-last<=120000?now-at:last-at;
 
 
 export function cooperationInterval(minutes:number,effort:Peer['effort']):number{
@@ -28,6 +29,8 @@ export function cooperationInterval(minutes:number,effort:Peer['effort']):number
 
 
 export class CooperationTips {
+
+  private sampled=new Map<string,{scope:string;base:number;at:number}>();
   constructor(private store:Store,private options:Options={}){}
   private config():BridgeConfig{return this.options.config?.()??DEFAULT_CONFIG;}
   private scope(peer:Peer):string|undefined{
@@ -36,7 +39,7 @@ export class CooperationTips {
     return JSON.stringify([peer.sessionId,binding?.epoch??null,pair?.id??null]);
   }
   private eligible(peer:Peer):boolean{
-    if(!this.config().syncTipMinutes||!this.scope(peer)||peer.state!=='busy'||this.options.blocked?.(peer)||this.store.endpoint(peer.id)?.pendingContext)return false;
+    if(!this.config().syncTipMinutes||peer.state!=='busy'||this.options.blocked?.(peer)||this.store.endpoint(peer.id)?.pendingContext)return false;
     const pair=this.store.pairFor(peer.id);
     if(!pair)return this.config().implicit!=='never'&&!this.store.setting('cooperationUnpaired:'+peer.id)&&!this.store.hasPairHistory(peer.id)&&!this.store.setting('pairLoss:'+peer.id)&&!this.store.setting('hosting:'+peer.id);
     const other=this.store.peer(partnerOf(pair,peer.id));
@@ -44,28 +47,56 @@ export class CooperationTips {
     if(this.store.questions(true).some(q=>q.pairId===pair.id))return false;
     return ![peer.id,other.id].some(id=>this.store.deliveryIssueFacts(pair.id,id).length);
   }
-  private clock(peer:Peer,now=Date.now()):Clock|undefined{
-    const scope=this.scope(peer);if(!scope){const previous=this.store.setting<Clock>(key(peer));if(previous?.running){if(this.config().syncTipMinutes)previous.work+=elapsedWork(previous.checkedAt,now);previous.checkedAt=now;previous.running=false;this.store.setSetting(key(peer),previous);}return;}
-    let state=this.store.setting<Clock>(key(peer));
-    if(state?.scope!==scope){
+  private withClock<T>(peer:Peer,visit:(current:Peer,state:Clock,save:(extra?:()=>void)=>void)=>T):T|undefined{
+    const now=Date.now();
+    return refreshHealth(this.store,apply=>{
+      const current=this.store.peer(peer.id),scope=this.scope(current),previous=this.store.setting<Clock>(key(peer));
+      if(!scope&&!previous?.running)return;
+      const running=!!scope&&this.eligible(current),base=previous?.checkedAt;
+      let state:Clock,checkpoint=false;
+      if(scope&&previous?.scope!==scope){
 
-      const sameConversation=state&&JSON.parse(state.scope)[0]===peer.sessionId;
-      state={scope,checkedAt:now,running:this.eligible(peer),work:0,contact:0,count:0,
-        seenBands:sameConversation?state!.seenBands:[],...(sameConversation?{pendingBand:state!.pendingBand,compaction:state!.compaction,compactedAt:state!.compactedAt,baselinePending:state!.baselinePending}:{})};
-    }
-    const running=this.eligible(peer);if(!state.running&&!running)return state;
-    if(state.running&&this.config().syncTipMinutes)state.work+=elapsedWork(state.checkedAt,now);
-    state.checkedAt=now;state.running=running;
-    return state;
+        const sameConversation=previous&&JSON.parse(previous.scope)[0]===current.sessionId;
+        state={scope,checkedAt:now,running,work:0,contact:0,count:0,
+          seenBands:sameConversation?previous!.seenBands:[],...(sameConversation?{pendingBand:previous!.pendingBand,compaction:previous!.compaction,compactedAt:previous!.compactedAt,baselinePending:previous!.baselinePending}:{})};
+        checkpoint=true;
+      }else{
+        state=previous!;
+        if(state.running||running){
+          const sample=this.sampled.get(peer.id);
+          const last=sample?.scope===state.scope&&sample.base===state.checkedAt?sample.at:state.checkedAt;
+          if(state.running&&this.config().syncTipMinutes)state.work+=elapsedWork(state.checkedAt,last,now);
+          checkpoint=running!==state.running||now<last||now-state.checkedAt>=30000;
+          state.checkedAt=now;state.running=running;
+        }
+      }
+
+      let saved=false;
+      const save=(extra?:()=>void)=>{
+        saved=true;
+        apply(()=>{this.store.setSetting(key(peer),state);extra?.();});
+      };
+      const result=scope?visit(current,state,save):undefined;
+      if(!saved&&checkpoint)save();
+      if(!saved&&running&&base!==undefined&&base!==now){
+        const pulse={scope:state.scope,base,at:now};
+        this.store.afterCommit('cooperation_sample',()=>{
+          this.sampled.set(peer.id,pulse);
+          if(this.sampled.size>256)this.sampled.delete(this.sampled.keys().next().value!);
+        });
+      }
+      return result;
+    });
   }
-  observe(peer:Peer):void{
-    const now=Date.now(),state=this.clock(this.store.peer(peer.id),now);if(state&&(state.running||state.checkedAt===now))this.store.setSetting(key(peer),state);
-  }
+  observe(peer:Peer):void{this.withClock(peer,()=>{});}
   restarted():void{
-    for(const peer of this.store.peers()){
-      const state=this.store.setting<Clock>(key(peer));if(!state)continue;
-      state.checkedAt=Date.now();state.running=false;this.store.setSetting(key(peer),state);
-    }
+    this.sampled.clear();
+    refreshHealth(this.store,apply=>{
+      for(const peer of this.store.peers()){
+        const state=this.store.setting<Clock>(key(peer));if(!state?.running)continue;
+        state.checkedAt=Date.now();state.running=false;apply(()=>this.store.setSetting(key(peer),state));
+      }
+    });
   }
   changed(peer:Peer):void{
 
@@ -73,9 +104,9 @@ export class CooperationTips {
     if(pair)this.observe(this.store.peer(partnerOf(pair,peer.id)));
   }
   contact(peer:Peer,message:Message,incoming:boolean):void{
-    this.store.transaction(()=>{
-      const current=this.store.peer(peer.id),state=this.clock(current),pair=this.store.pairFor(peer.id);
-      if(!state||!pair||message.pairId!==pair.id)return;
+    this.withClock(peer,(_current,state,save)=>{
+      const pair=this.store.pairFor(peer.id);
+      if(!pair||message.pairId!==pair.id)return;
       const receiptKey='syncTip:message:'+message.id,receipt=this.store.setting<string|{incoming?:string;outgoing?:string}>(receiptKey);
       const previous=typeof receipt==='string'?{incoming:receipt}:receipt??{},direction=incoming?'incoming':'outgoing';
       if(previous[direction]===state.scope)return;
@@ -83,59 +114,65 @@ export class CooperationTips {
       if(!incoming&&message.createdAt<(state.sentAt??0))return;
       state.contact=state.work;
       if(!incoming){state.count=0;delete state.firstTip;delete state.firstTipWork;state.sentAt=message.createdAt;delete state.pendingBand;}
-      this.store.setSetting(receiptKey,{...previous,[direction]:state.scope});this.store.setSetting(key(peer),state);
+      save(()=>this.store.setSetting(receiptKey,{...previous,[direction]:state.scope}));
     });
   }
   usage(peer:Peer,usage:ContextUsage):void{
     if(!Number.isSafeInteger(usage.tokens)||usage.tokens<0||!Number.isFinite(usage.at))return;
-    const current=this.store.peer(peer.id),state=this.clock(current);
-    if(!state)return;
-    if(usage.at<(this.store.bindings.current(peer.id)?.activatedAt??0)||usage.at<(state.compactedAt??0)||state.usage&&state.usage.at>usage.at){this.store.setSetting(key(peer),state);return;}
-    state.usage=usage;
-    const bands=this.config().contextTipTokens??DEFAULT_CONFIG.contextTipTokens;
-    for(const band of bands)if(usage.tokens>=band&&!state.seenBands.includes(band)){state.seenBands.push(band);if(!state.baselinePending)state.pendingBand=Math.max(state.pendingBand??0,band);}
-    delete state.baselinePending;
-    this.store.setSetting(key(peer),state);
+    this.withClock(peer,(_current,state,save)=>{
+      if(usage.at<(this.store.bindings.current(peer.id)?.activatedAt??0)||usage.at<(state.compactedAt??0)||state.usage&&state.usage.at>usage.at)return;
+      const bands=this.config().contextTipTokens??DEFAULT_CONFIG.contextTipTokens;
+      const unseen=bands.filter(band=>usage.tokens>=band&&!state.seenBands.includes(band));
+      if(!unseen.length&&!state.baselinePending&&state.usage?.at===usage.at&&state.usage.tokens===usage.tokens&&state.usage.id===usage.id)return;
+      state.usage=usage;
+      for(const band of unseen){state.seenBands.push(band);if(!state.baselinePending)state.pendingBand=Math.max(state.pendingBand??0,band);}
+      delete state.baselinePending;
+      save();
+    });
   }
 
   contextKey(peer:Peer):string{return JSON.stringify([peer.sessionId??null,this.store.setting<Clock>(key(peer))?.compaction??null]);}
   compacted(peer:Peer,id:string,at=Date.now()):void{
-    const state=this.clock(this.store.peer(peer.id));if(!state||state.compaction===id||at<(this.store.bindings.current(peer.id)?.activatedAt??0)||at<(state.compactedAt??0))return;
-    const fresh=state.usage&&state.usage.at>at?state.usage:undefined;
-    state.compactedAt=at;
-    state.compaction=id;
-    delete state.usage;delete state.pendingBand;
-    state.baselinePending=true;state.seenBands=[];this.store.setSetting(key(peer),state);
-    if(fresh)this.usage(peer,fresh);
-    this.store.event('communication.contextReset',{peerId:peer.id,at});
+    this.withClock(peer,(_current,state,save)=>{
+      if(state.compaction===id||at<(this.store.bindings.current(peer.id)?.activatedAt??0)||at<(state.compactedAt??0))return;
+      const fresh=state.usage&&state.usage.at>at?state.usage:undefined;
+      state.compactedAt=at;
+      state.compaction=id;
+      delete state.usage;delete state.pendingBand;
+      state.baselinePending=true;state.seenBands=[];
+      save(()=>{
+        if(fresh)this.usage(peer,fresh);
+        this.store.event('communication.contextReset',{peerId:peer.id,at});
+      });
+    });
   }
   tip(peer:Peer,minutes:number):string|undefined{
-    return this.store.transaction(()=>{
-      const current=this.store.peer(peer.id),state=this.clock(current);if(!state)return;
-      const save=()=>this.store.setSetting(key(peer),state);
+    return this.withClock(peer,(current,state,save)=>{
       const interval=cooperationInterval(minutes,current.effort),elapsed=state.work-state.contact,cooldown=minutes*30000;
-      if(!minutes||!state.running){save();return;}
+      if(!minutes||!state.running)return;
       const sinceTip=state.tip===undefined?Infinity:state.work-state.tip;
       const silence=elapsed>=interval&&sinceTip>=interval&&state.count<3;
       const band=state.pendingBand,context=band!==undefined&&state.usage&&state.usage.tokens>=band&&(this.config().contextTipTokens??DEFAULT_CONFIG.contextTipTokens).includes(band)?{tokens:state.usage.tokens,threshold:band}:undefined;
-      if((!silence&&!context)||elapsed<cooldown||sinceTip<cooldown){save();return;}
+      if((!silence&&!context)||elapsed<cooldown||sinceTip<cooldown)return;
       const pair=this.store.pairFor(peer.id),other=pair?this.store.peer(partnerOf(pair,peer.id)):undefined;
       const owed=pair?this.store.seenSinceLastSendFacts(pair.id,peer.id,this.store.bindings.current(peer.id)?.activatedAt??pair.createdAt).map(m=>m.id):[];
       const idle=this.options.idle?.(current);
       if(silence){state.count++;if(state.firstTip===undefined){state.firstTip=Date.now();state.firstTipWork=state.work;}}
-      state.tip=state.work;if(context)delete state.pendingBand;save();
-      if(idle)this.options.consumeIdle?.(current,idle.id);
-      this.store.event('communication.syncTip',{peerId:peer.id,minutes:interval/60000,effort:current.effort??'unknown',ordinal:silence?state.count:undefined,contextBand:context?.threshold,unpaired:!pair,coalescedIdle:idle?.id});
+      state.tip=state.work;if(context)delete state.pendingBand;
+      save(()=>{
+        if(idle)this.options.consumeIdle?.(current,idle.id);
+        this.store.event('communication.syncTip',{peerId:peer.id,minutes:interval/60000,effort:current.effort??'unknown',ordinal:silence?state.count:undefined,contextBand:context?.threshold,unpaired:!pair,coalescedIdle:idle?.id});
+      });
       return cooperationTipText({unpaired:!pair,elapsedMinutes:Math.floor(elapsed/60000),intervalMinutes:interval/60000,effort:current.effort,
         ...(other?{partnerIdleMinutes:Math.floor((Date.now()-(other.stateSince??Date.now()))/60000)}:{}),
         ...(silence?{silence:{ordinal:state.count as 1|2|3}}:{}),...(context?{context}:{}),...(owed.length?{owedMessageIds:owed}:{}),...(idle?{idleMessageIds:idle.messageIds}:{})});
     });
   }
   reminder(peer:Peer,minutes:number):SyncReminder|undefined{
-    const now=Date.now(),current=this.store.peer(peer.id),state=this.clock(current,now);if(!state)return;
-    if(state.running||state.checkedAt===now)this.store.setSetting(key(peer),state);
-    if(!minutes||!state.running||state.firstTip===undefined||state.firstTipWork===undefined)return;
-    const remaining=Math.max(state.firstTipWork,state.contact)+cooperationInterval(minutes,current.effort)-state.work;
-    return{firedAt:state.firstTip,dueAt:Date.now()+Math.max(0,remaining)};
+    return this.withClock(peer,(current,state)=>{
+      if(!minutes||!state.running||state.firstTip===undefined||state.firstTipWork===undefined)return;
+      const remaining=Math.max(state.firstTipWork,state.contact)+cooperationInterval(minutes,current.effort)-state.work;
+      return{firedAt:state.firstTip,dueAt:Date.now()+Math.max(0,remaining)};
+    });
   }
 }

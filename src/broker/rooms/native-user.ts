@@ -32,12 +32,13 @@ export function sameUserOrigin(a:UserWindowOrigin,b:UserWindowOrigin):boolean{
 
 export function currentUserMembership(store:Store,origin:UserWindowOrigin,roomId:string):string|undefined{
   const peer=store.getPeer(origin.peerId),room=store.cooperationFor(origin.peerId);
-  if(!peer||peer.owner!=='user'||peer.host==='agy'||!['root','fork'].includes(peer.kind)||peer.sessionId!==origin.sessionId||
+  if(!peer||peer.owner!=='user'||!['root','fork'].includes(peer.kind)||peer.sessionId!==origin.sessionId||
     peer.state==='offline'||peer.state==='paused'||!memberEnabled(store,peer)||room?.id!==roomId||room.paused)return;
   const endpoint=currentMemberEndpoint(store,peer);
+  if(peer.host==='agy'&&(endpoint?.mode!=='agy-foreground'||!endpoint.bindingEpoch||endpoint.nativeSession?.interactive!==true))return;
   if(!endpoint||endpoint.epoch!==origin.endpointEpoch||endpoint.bindingEpoch!==origin.bindingEpoch||
     origin.membershipId!==undefined&&origin.membershipId!==room.membershipId)return;
-  return room.membershipId??undefined;
+  return room.membershipId??(room.kind==='pair'?room.id:undefined);
 }
 
 export function observedUserOrigin(store:Store,peerId:string,roomId:string):UserWindowOrigin|undefined{
@@ -134,7 +135,9 @@ export class NativeRoomUser implements AgyNativeUserPort {
     if(entry.lease&&entry.lease.expiresAt>now)throw new BridgeError('native_request_claimed','此原生请求已在用户表单中处理。');
 
     const expiresAt=Math.min(entry.expiresAt,now+FORM_LEASE_MS),lease=randomUUID();
-    entry.lease={id:lease,expiresAt};
+    const issued={id:lease,expiresAt};
+    entry.questionPresentation?.leaseChanged?.(issued);
+    entry.lease=issued;
     const {request}=entry,member=this.store.getPeer(request.route.memberId),base={request_id:id,lease,expires_at:expiresAt,label:member?roomMemberName(member):'Gemini'};
     if(request.kind==='permission'){
       const options=request.options.map(option=>({id:option.optionId,label:option.name,kind:option.kind}));
@@ -187,6 +190,7 @@ export class NativeRoomUser implements AgyNativeUserPort {
       entry.finish(decision);
       return{pending:false};
     }
+    entry.questionPresentation?.leaseChanged?.();
     delete entry.lease;
     if(reason==='unrenderable'){
       entry.nativeFormRequired=true;

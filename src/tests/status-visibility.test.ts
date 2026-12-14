@@ -137,8 +137,13 @@ test('模型重试同轮改变错误类型不重置计时，安静问题不计�
   const health={state:'running' as const,turnId:'turn',lastProgressAt:now,modelRequest:{state:'retrying' as const,kind:'quota' as const,at:now,source:'native-log' as const,statusCode:429,blocking:true}};
   const first=projectStatus({members:[{...member,health}],quietClock:clock},now);
   assert.equal(first.problems[0]?.quiet,true);
+  projectStatus({members:[{...member,health:{...health,modelRequest:undefined}}],quietClock:clock},now+1000);
+  const restored=projectStatus({members:[{...member,health:{...health,modelRequest:{...health.modelRequest,since:now}}}],quietClock:new StatusQuietClock()},now+QUIET_MS);
+  assert.equal(restored.problems[0]?.quiet,false);assert.equal(restored.problems[0]?.since,now);
   const later=projectStatus({members:[{...member,health:{...health,modelRequest:{...health.modelRequest,kind:'http',statusCode:503,at:now+QUIET_MS}}}],quietClock:clock},now+QUIET_MS);
   assert.equal(later.problems[0]?.since,now);assert.equal(later.problems[0]?.quiet,false);assert.match(later.problems[0]!.zh,/已持续 5 分钟/);
+  projectStatus({members:[{...member,health:{...health,state:'ready',modelRequest:undefined}}],quietClock:clock},now+QUIET_MS+10);
+  assert.equal(projectStatus({members:[{...member,health}],quietClock:clock},now+QUIET_MS+20).problems[0]?.quiet,true);
   const mixed=projectStatus({room:{id:'r',paused:true},members:[{...member,enabled:false,member_id:'off'},{...member,host:'agy',partner_profile:{status:'unknown',delivery_held:false,at:now}}]},now);
   assert.equal(mixed.problems.length,3);
   assert.equal(visibleStatusProblems(mixed.problems).length,2);

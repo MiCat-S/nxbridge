@@ -51,6 +51,35 @@ for(const host of ['claude','codex','agy'] as const)test(`${host} 原生轮次�
   assert.equal(f.recorded(waiting)[0]?.retainUntilReconciled,true);
 });
 
+test('迟到回执只补发同一完成轮次的欠答提醒，等待方解除限额才看见',t=>{
+  const f=setup(t),original=f.send(f.c,f.x,'late',false),copy=f.store.rooms.deliveryFor(original.id,f.x.id)!;
+  f.store.rooms.transition(copy,'unknown');
+  f.services.replyDuties.ended(f.x,'completed');
+  f.services.replyDuties.ended(f.x,'newer');
+  f.store.maintain();
+  assert.deepEqual(f.recorded(f.c),[]);
+  f.store.rooms.transition(f.store.rooms.deliveryFor(original.id,f.x.id)!,'contextObserved');
+  f.services.replyDuties.observed(f.x,'other',[original.id]);assert.deepEqual(f.recorded(f.c),[]);
+  const paused=t.mock.method(f.broker.providerPauses,'waiting',()=>true);
+  f.services.replyDuties.observed(f.x,'completed',[original.id]);
+  assert.equal(f.recorded(f.c).length,1);
+  const visible=()=>((f.broker as any).roomNotices(f.c) as RuntimeNotice[]).filter(n=>n.kind==='room:reply_owed');
+  assert.deepEqual(visible(),[]);
+  paused.mock.restore();assert.equal(visible().length,1);
+});
+
+test('旧轮完成事实不覆盖后来才领取的任务，历史到期一并清理',t=>{
+  const f=setup(t),first=f.send(f.c,f.x,'first',false);
+  f.store.rooms.transition(f.store.rooms.deliveryFor(first.id,f.x.id)!,'unknown');
+  f.services.replyDuties.ended(f.x,'previous');
+  const later=f.send(f.c,f.x,'later');
+  f.services.replyDuties.observed(f.x,'previous',[later.id]);
+  assert.deepEqual(f.recorded(f.c),[]);
+  assert.equal(f.store.settingKeys('roomReplyTurn').length,1);
+  f.store.maintain({historyMaxAgeMs:1000},Date.now()+2000);
+  assert.deepEqual(f.store.settingKeys('roomReplyTurn'),[]);
+});
+
 test('未证明进入上下文、未要求回复、已拒收的原文都不制造欠答提醒',t=>{
   const f=setup(t);f.send(f.c,f.x,'unread',false);
   const refused=f.send(f.c,f.x,'refused',false);
@@ -192,6 +221,62 @@ test('Claude 房间欠答提醒服从当前窗口原生准入并保留其他通�
   assert.equal(f.services.runtime.observed(peer,{messageId:received.room_receipt.anchor,roomReceipt:received.room_receipt,itemId:'tool-result'},
     {sessionId:peer.sessionId!,epoch:endpoint.epoch,nativeAppend:true,wholeBatch:true}),true);
   assert.equal(f.broker.deliveryHealth.noticeState(f.room.id,f.c.id,opaque.id),'submitted');
+});
+
+test('空闲 Gemini 交互窗口等待的成员失败时显示提示，忙碌或无界面时不要求输入',t=>{
+  const f=setup(t),{store,broker,g,x,services}=f;
+  store.updatePeer(g.id,{owner:'user',state:'ready'});
+  const endpoint={peerId:g.id,mode:'agy-foreground' as const,epoch:'agy-window',address:'agy:window',
+    active:true,pid:123,procStart:'one',seenAt:Date.now(),nativeSession:{interactive:true}};
+  store.saveEndpoint(endpoint);
+  f.send(g,x,'waiting');
+  broker.health.read(store.endpoint(x.id)!.address,{id:x.sessionId!,status:{type:'idle'},turns:[{id:'failed-turn',status:'failed',error:{message:'PRIVATE ERROR'},items:[]}]});
+  const realNow=Date.now;t.mock.method(Date,'now',()=>realNow()+31000);
+  broker['runtimeHealth'].refreshRoomNotices();
+  const blocked=()=>services.runtime.blockedTerminalWakes(store.peer(g.id));
+  assert.deepEqual(blocked(),[{subjectId:x.id,recipientId:g.id,failed:true,reason:'agy_foreground'}]);
+  store.updatePeer(g.id,{state:'busy'});assert.deepEqual(blocked(),[]);
+  store.updatePeer(g.id,{state:'ready'});
+  store.saveEndpoint({...endpoint,nativeSession:{interactive:false}});assert.deepEqual(blocked(),[]);
+});
+
+test('前台 Claude 等待的成员失败后用固定正文单独唤醒一次，不给被动告警或外来正文提权',async t=>{
+  const f=setup(t),{store,broker,c,x,room,services}=f,endpoint=store.endpoint(c.id)!;
+  store.updatePeer(c.id,{owner:'user',state:'ready'});store.updatePeer(x.id,{owner:'nxbridge',state:'ready'});
+  const address=process.platform==='win32'?'\\\\.\\pipe\\test-terminal-notices':path.join(broker.home,'inbox.sock');
+  atomicJson(path.join(endpoint.configHome!,'sessions',endpoint.pid+'.json'),{sessionId:c.sessionId,pid:endpoint.pid,procStart:endpoint.procStart,messagingSocketPath:address});
+  const at=Date.now();
+  store.saveEndpoint({...endpoint,address,modVersion:'fixture',nativePermission:{permission:'bypass',mode:'bypassPermissions',observedAt:at,modeObservedAt:at},
+    nativeInbound:{policy:'default',observedAt:at}});
+  f.send(c,x,'waiting');
+  broker.health.read(store.endpoint(x.id)!.address,{id:x.sessionId!,status:{type:'idle'},turns:[{id:'failed-turn',status:'failed',error:{message:'PRIVATE ERROR'},items:[]}]});
+  const realNow=Date.now;t.mock.method(Date,'now',()=>realNow()+31000);
+  const refresh=()=>broker['runtimeHealth'].refreshRoomNotices();
+  refresh();
+  const stop=broker.deliveryHealth.peek(room.id,c.id)[0]!;
+  assert.equal(stop?.wake,true);
+  const active=store.endpoint(c.id)!;
+  store.saveEndpoint({...active,nativeInbound:{policy:'hold',observedAt:at}});
+  const status=()=>broker.status({host:'claude',memberId:c.id,sessionId:c.sessionId!,callId:'status',binding:store.bindings.current(c.id)!}) as any;
+  assert.match(status().status_bar.user,/跨会话消息设置不允许/);
+  assert.match((broker.status() as any).rooms[0].status_bar.user,/跨会话消息设置不允许/);
+  store.saveEndpoint(active);
+  assert.equal(services.runtime.blockedTerminalWakes(store.peer(c.id)).length,0);
+  broker.deliveryHealth.enqueue(room.id,c.id,{id:'passive',source:'pair_anomaly',kind:'room:passive',message:'PRIVATE EXTRA',scope:stop.scope,tier:3,state:'pending'});
+  const wires:string[]=[];
+  t.mock.method(f.claude,'deliver',async(...[peer,_endpoint,message,sender]:Parameters<ClaudeAdapter['deliver']>)=>{
+    if(!await message.beforeSubmit?.())return{state:'expired'};
+    const wire=encodePeerMessage(message,message.senderSnapshot?.()??sender,peer.sessionId!);
+    wires.push((wire.message as {content:string}).content);return{state:'contextObserved'};
+  });
+  for(let i=0;i<2;i++){
+    refresh();services.runtime.poll();
+    while(!services.runtime.handoffReady())await delay(5);
+  }
+  assert.equal(wires.length,1);assert.match(wires[0]!,/from-mode="bypass"/);assert.match(wires[0]!,/its turn failed/);
+  assert.doesNotMatch(wires[0]!,/PRIVATE/);
+  assert.equal(broker.deliveryHealth.noticeState(room.id,c.id,stop.id),'submitted');
+  assert.equal(broker.deliveryHealth.noticeState(room.id,c.id,'passive'),'pending');
 });
 
 test('Claude 房间原文保留真实发信者的较低权限，不借接收方绕过权限',async t=>{

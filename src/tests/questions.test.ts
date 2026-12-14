@@ -84,16 +84,53 @@ test('旧协调器的终态回执在重试、取消和启动恢复后沿用原�
   assert.equal(store.messages().length,count);assert.equal(store.message(legacy.id).body,legacyBody);
 });
 
-test('成员关闭后到期的问题保留正常长轮询，重新开启后按原期限结算',async t=>{
+test('成员关闭时停止等待，账本保留，重新开启后按原期限结算',async t=>{
   t.mock.timers.enable({apis:['Date','setTimeout'],now:1000000});
   const {broker,store,c,x}=fixture(t);store.pair(c.id,x.id);
   const created=broker.questions.create(store.currentPair()!,x,cx,{questions}),id=created.request_id as string;
-  store.updatePeer(c.id,{enabled:false});t.mock.timers.tick(600001);
-  let finished=false;const waiting=broker.questions.wait(x,id).then(value=>{finished=true;return value;});
-  t.mock.timers.tick(QUESTION_POLL_HOLD_MS-1);await Promise.resolve();assert.equal(finished,false);
-  t.mock.timers.tick(1);assert.equal((await waiting).status,'pending');
+  const waiting=broker.questions.wait(x,id);
+  store.updatePeer(c.id,{enabled:false});t.mock.timers.tick(QUESTION_POLL_HOLD_MS);
+  assert.equal((await waiting).wait_suspended,'member_disabled');
+  t.mock.timers.tick(600001);
+  const detached=await broker.questions.wait(x,id);
+  assert.equal(detached.status,'pending');assert.equal(detached.request_id,id);
+  assert.equal(detached.wait_suspended,'member_disabled');
   assert.equal(store.question(id).status,'pending');
   store.updatePeer(c.id,{enabled:true});assert.equal((await broker.questions.wait(x,id)).status,'timed_out');
+});
+
+test('提问人禁用期间可结算已有问题，不能新开表单或越过原期限',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {broker,store,c,x}=fixture(t),pair=store.pair(c.id,x.id);
+  const submit=(callId:string)=>{
+    const created=broker.questions.create(pair,x,{...cx,callId},{questions});
+    return()=>broker.questions.answer(c,{...cc,callId},{request_id:created.request_id,answers:{'输出哪种格式？':'摘要 (Recommended)'}});
+  };
+  const replay=submit('done'),receipt=replay(),answer=submit('pending'),expired=submit('expires');
+  const form=broker.questions.create(pair,x,{...cx,callId:'form'},{questions});
+  store.updatePeer(x.id,{enabled:false});
+  assert.deepEqual(replay(),receipt);
+  assert.equal((answer() as any).status,'answered');
+  assert.throws(()=>broker.questions.answer(c,cc,{request_id:form.request_id,action:'ask_user'}),{code:'member_disabled'});
+  t.mock.timers.tick(600001);
+  assert.throws(expired,{code:'question_expired'});
+});
+
+test('配对中的 Claude 停止等待后收到一次答案，旧客户端仍长轮询',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:1000000});
+  const {broker,store,c,x}=fixture(t),pair=store.pair(c.id,x.id);
+  const created=broker.questions.create(pair,c,cc,{questions:claudeQuestions});
+  const id=String(created.request_id);
+  store.updatePeer(x.id,{enabled:false});
+  const waiting=broker.questions.wait(c,id,true,false,false);
+  let finished=false;void waiting.then(()=>{finished=true;});
+  t.mock.timers.tick(QUESTION_POLL_HOLD_MS-1);await Promise.resolve();assert.equal(finished,false);
+  t.mock.timers.tick(1);assert.equal((await waiting).wait_suspended,'member_disabled');
+  store.updatePeer(x.id,{enabled:true});
+  const answers=Object.fromEntries(store.question(id).items.map(item=>[item.id,{answers:['丙']}]));
+  for(let i=0;i<2;i++)broker.questions.answer(x,cx,{request_id:id,answers});
+  const results=store.messages().filter(row=>row.callId==='question-result:'+id);
+  assert.equal(results.length,1);assert.equal(JSON.parse(results[0]!.body).answers['问题0'],'丙');
 });
 
 test('转回用户的旧问题在原截止时间结束路由，不推断答案或重复通知',async t=>{

@@ -6,12 +6,13 @@ import { syncBuiltinESMExports } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { spawn,execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { once } from 'node:events';
+import { EventEmitter,once } from 'node:events';
+import { PassThrough } from 'node:stream';
 import path from 'node:path';
 import { readOnlyNodeFixture, temporaryDirectory } from './support/temporary.js';
 import { registration } from './support/registration.js';
-import { generationFormat, processIdentity, windowsArguments, codexArguments } from '../process/process.js';
-import { assignGatedWindowsJob, parseWindowsProcessSnapshot, readWindowsHookIdentity, readWindowsJobMembers, windowsHelperStatus, windowsHookIdentityHelper, withWindowsIdentityHome, watchWindowsJobNative } from '../process/windows/windows-hook-identity.js';
+import { generationFormat, processIdentity, processAncestry, probeProcesses, windowsArguments, codexArguments } from '../process/process.js';
+import { assignGatedWindowsJob, parseWindowsProcessSnapshot, readWindowsHookIdentity, readWindowsJobMembers, readWindowsJobState, readWindowsProcessGenerations, windowsHelperStatus, windowsHookIdentityHelper, windowsIdentitySession, withWindowsIdentityHome, watchWindowsJobNative } from '../process/windows/windows-hook-identity.js';
 import { launchIndependentWindows } from '../process/windows/windows-background.js';
 import { requireIndependentWindows } from './support/windows-job.js';
 import { releaseOwnedProcess, ownedRecordState, completeOwnedContainer, ownedContainerRetirementReady, rememberOwnedDescendants, declareOwnedNative, ownedProcesses } from '../process/owned-processes.js';
@@ -23,7 +24,7 @@ import { Store } from '../storage/store.js';
 import {sameDirectory} from '../shared/files.js';
 import {delay} from '../shared/time.js';
 import {windowsPowerShell} from '../shared/windows-tools.js';
-import { WindowsIdentitySession,WindowsIdentityTimeout } from '../process/windows/windows-identity-session.js';
+import { WindowsIdentitySession,WindowsIdentityTimeout,withWindowsIdentitySession } from '../process/windows/windows-identity-session.js';
 
 test('Windows 进程查询只接受带完整结束标记的原生快照',()=>{
   const rows=[{pid:42,generation:'123'},{pid:43,missing:true}],json=JSON.stringify(rows),end='\nNXBRIDGE_READ_COMPLETE\n';
@@ -69,7 +70,9 @@ test('Windows 常驻助手并发查询使用新句柄，崩溃后重建且退出
   const helper=(session as any).child,helperEnded=once(helper,'exit');helper.kill();await helperEnded;
   assert.equal((await session.read(native.pid!)).procStart,first.procStart);assert.notEqual((session as any).child.pid,helper.pid);
   native.kill();await ended;await assert.rejects(session.read(native.pid!),{code:'process_identity_unknown'});
-  session.close();await assert.rejects(session.read(process.pid),{code:'hook_identity_unavailable'});await assert.rejects(session.prepare(),{code:'hook_identity_unavailable'});
+  session.close();await assert.rejects(session.read(process.pid),{code:'process_identity_unknown'});
+  await assert.rejects(session.read(process.pid,1000,true),{code:'hook_identity_unavailable'});
+  await assert.rejects(session.prepare(),{code:'process_identity_unknown'});
 });
 
 test('hook 等待共用助手启动时保留自己的截止预算，不取消后台启动',async t=>{
@@ -80,6 +83,104 @@ test('hook 等待共用助手启动时保留自己的截止预算，不取消后
   assert.ok(performance.now()-began<1000,'短请求不能等待预热的完整编译预算');
   opened({stdin:{write:()=>writes++}});await opening;await delay(0);
   assert.equal(writes,0,'预算到期后不能向后来启动的助手提交查询');session.close();
+});
+
+test('Windows 服务混合查询复用一次启动，退出和代次冲突仍可区分，CLI 与嵌套目录独立',{skip:process.platform!=='win32',timeout:30000},async t=>{
+  const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge');
+  const native=spawn(process.execPath,['-e',"process.send('ready');setInterval(()=>{},1000)",'带空格 参数'],{windowsHide:true,stdio:['ignore','ignore','ignore','ipc']});
+  const ended=once(native,'exit');
+  t.after(async()=>{if(native.exitCode===null&&native.signalCode===null)native.kill();await ended;await temp.cleanup();});
+  await once(native,'message');
+  const pid=native.pid!,identity=await processIdentity(pid),args=await codexArguments(identity),chain=await processAncestry(pid,2);
+  const record={pid,procStart:identity.startedAt},other=path.join(temp.directory,'other');
+  assert.equal(windowsIdentitySession(),undefined);
+  const closed=await withWindowsIdentitySession(home,async()=>{
+    const session=windowsIdentitySession(home)!;
+    const launch=t.mock.method(session as any,'launch'),query=t.mock.method(session as any,'request');
+    assert.equal(windowsIdentitySession(other),undefined);
+    await withWindowsIdentityHome(other,async()=>assert.equal(windowsIdentitySession(),undefined));
+    const [large,ancestors,argumentsRead,states,batched]=await Promise.all([
+      readWindowsProcessGenerations(Array<number>(1200).fill(pid),10000),
+      processAncestry(pid,2),codexArguments(identity),probeProcesses([record],10000),probeProcesses([record],10000),
+    ]);
+    assert.equal(large.length,1200);
+    assert.ok(large.every(row=>row.pid===pid&&row.generation===identity.startedAt));
+    assert.deepEqual(ancestors,chain);assert.deepEqual(argumentsRead,args);
+    assert.deepEqual(states,['alive']);assert.deepEqual(batched,['alive']);
+    assert.equal(query.mock.callCount(),4,'同轮同预算探测只提交一个批次');
+    for(let round=0;round<12;round++){
+      assert.deepEqual(await probeProcesses([record]),['alive']);
+      assert.deepEqual(await processIdentity(pid),identity);
+    }
+    await assert.rejects(codexArguments({...identity,startedAt:'1'}),{code:'process_identity_unknown'});
+    native.kill();await ended;
+    await assert.rejects(codexArguments(identity),{code:'process_missing'});
+    await assert.rejects(processIdentity(pid),{code:'process_missing'});
+    assert.deepEqual(await readWindowsProcessGenerations([pid],2000),[{pid,missing:true}]);
+    assert.equal(launch.mock.callCount(),1);
+    return session;
+  });
+  assert.equal(windowsIdentitySession(),undefined);
+  await assert.rejects(closed.prepare(),{code:'process_identity_unknown'});
+});
+
+test('常驻助手拒绝串写与损坏结果，同批查询一并失败且连续重启有上限',async t=>{
+  let now=0;t.mock.method(performance,'now',()=>now);
+  const writes=new EventEmitter();
+  const fixture=()=>{
+    const lines:string[]=[];
+    const stdin=Object.assign(new EventEmitter(),{write:(line:string)=>{
+      lines.push(...line.trimEnd().split('\n'));writes.emit('write',lines.length);return true;
+    }});
+    return Object.assign(new EventEmitter(),{stdin,lines,stdout:new PassThrough(),stderr:new PassThrough(),kill:()=>true});
+  };
+  const children:ReturnType<typeof fixture>[]=[];
+  const session=new WindowsIdentitySession('unused',()=>{const child=fixture();children.push(child);return child as any;});
+  t.after(()=>session.close());
+  t.mock.method(session as any,'open',async()=>(session as any).start('fixture'));
+  const root={pid:1,startedAt:'10'};
+  await assert.rejects(session.jobState('name',root,{...root,startedAt:'10\n2 probe 1'},500),{code:'process_identity_invalid'});
+  assert.equal(children.length,0);
+  for(let attempt=0;attempt<3;attempt++){
+    const ready=new Promise<void>(resolve=>writes.on('write',count=>{if(count>=2)resolve();}));
+    const batch=Promise.allSettled([session.jobState('安全 名称\n3 probe 1',root,root,5000),session.probe([1],5000)]);
+    await ready;writes.removeAllListeners('write');
+    const child=children[attempt]!,lines=child.lines;
+    assert.equal(lines.length,2);
+    if(!attempt){
+      const id=Number(lines[0]!.split(' ')[0]);
+      child.stdout.write(JSON.stringify({id,result:'invalid'})+'\n');
+    }else child.emit('exit',1);
+    const [first,second]=await batch;
+    assert.ok(first.status==='rejected'&&second.status==='rejected');
+    assert.equal(first.reason.code,'process_identity_unknown');
+    assert.equal(second.reason.code,'process_census_incomplete');
+    assert.equal(first.reason.message,second.reason.message);
+  }
+  await assert.rejects(session.probe([1],500),{code:'process_census_incomplete'});
+  assert.equal(session.takeSingleShot(),true);
+  assert.equal(session.takeSingleShot(),false);
+  assert.equal(children.length,3);
+  now+=5000;
+  const written=once(writes,'write'),next=assert.rejects(session.ancestors(1,1,1000),{code:'process_census_incomplete'});
+  await written;children[3]!.emit('exit',1);await next;
+  now+=5000;
+  assert.equal(session.takeSingleShot(),true);assert.equal(session.takeSingleShot(),false);
+  await assert.rejects(session.identify(1,'process',1000),{code:'process_identity_unknown'});
+  assert.equal(children.length,4,'第四次连续故障应延长冷却时间');
+});
+
+test('Windows 常驻助手在直接父进程强制退出后自行结束',{skip:process.platform!=='win32',timeout:20000},async t=>{
+  const binary=await windowsHookIdentityHelper();
+  const script="const child=require('node:child_process').spawn(process.argv[1],['serve'],{windowsHide:true});child.stdout.once('data',()=>process.send(child.pid));child.stdin.write('1 probe '+process.pid+'\\n');";
+  const owner=spawn(process.execPath,['-e',script,binary],{windowsHide:true,stdio:['ignore','ignore','ignore','ipc']});
+  const ended=once(owner,'exit');
+  t.after(async()=>{if(owner.exitCode===null&&owner.signalCode===null)owner.kill();await ended;});
+  const [pid]=await once(owner,'message'),helper=await processIdentity(pid);
+  t.after(async()=>{if(await ownedProcessState(helper)==='alive')await stopOwnedProcess(helper);});
+  owner.kill();await ended;
+  for(let i=0;i<50&&await ownedProcessState(helper)!=='dead';i++)await delay(20);
+  assert.equal(await ownedProcessState(helper),'dead');
 });
 
 test('正式重启路径只规范化精确更新后缀，不扩大宿主命名规则',()=>{
@@ -95,8 +196,12 @@ test('Windows 常驻助手短请求超时不取消并发请求，悬挂后下一
   const session=new WindowsIdentitySession(path.join(temp.directory,'bridge'),()=>{const child=spawn(process.execPath,['-e',script],{windowsHide:true,stdio:['pipe','pipe','pipe']});children.push(child);return child;});
   t.after(async()=>{session.close();await Promise.all(children.map(child=>child.exitCode===null&&child.signalCode===null?once(child,'close'):Promise.resolve()));await temp.cleanup();});
   await assert.rejects(session.readClaudeEnd(4,1000),{code:'hook_identity_unavailable'});assert.equal(children.length,0);
-  await session.read(4,10000);const timed=session.read(1,50),other=session.read(2,1000);await assert.rejects(timed,{code:'process_identity_unknown'});assert.equal((await other).pid,2);assert.equal(children.length,1);
-  await assert.rejects(session.read(3,50),WindowsIdentityTimeout);assert.equal((await session.readClaudeEnd(4,1000)).pid,4);assert.equal(children.length,2);
+  await session.read(4,10000);
+  const timed=Array.from({length:4},()=>assert.rejects(session.read(1,50),WindowsIdentityTimeout)),other=session.read(2,1000);
+  await Promise.all(timed);assert.equal((await other).pid,2);assert.equal(children.length,1);
+  await assert.rejects(session.read(3,50),WindowsIdentityTimeout);assert.equal((await session.readClaudeEnd(4,1000)).pid,4);assert.equal(children.length,1);
+  await once(children[0]!,'close');
+  assert.equal((await session.readClaudeEnd(4,1000)).pid,4);assert.equal(children.length,2);
   const child=children[1]!,exited=once(child,'close');child.kill();await exited;
   assert.equal((await session.readClaudeEnd(4,1000)).pid,4);assert.equal(children.length,3);
 });
@@ -151,6 +256,12 @@ test('Windows 持久 Job 只列出本次成员，根退出后仍回收后代且�
   t.after(async()=>{try{await releaseOwnedProcess(root);}finally{if(unrelated.exitCode===null&&unrelated.signalCode===null)unrelated.kill();await otherClosed;await temp.cleanup();}});
   for(let i=0;!existsSync(ready)&&i<100;i++)await delay(20);
   const pid=JSON.parse(readFileSync(ready,'utf8')).pid,identity=await processIdentity(pid),members=await readWindowsJobMembers(root.windowsJob!,root.identity);
+  await withWindowsIdentitySession(home,async()=>{
+    const state=()=>readWindowsJobState(root.windowsJob!,root.identity,root.windowsHolder!);
+    assert.equal(await state(),'alive');
+    await assert.rejects(readWindowsJobState(root.windowsJob!,root.identity,{...root.windowsHolder!,startedAt:'1'}),{code:'process_identity_unknown'});
+    assert.equal(await state(),'alive');
+  });
   assert.ok(members.some(value=>value.pid===pid));assert.ok(members.some(value=>value.pid===root.identity.pid));assert.ok(!members.some(value=>value.pid===unrelated.pid));
   await assert.rejects(readWindowsJobMembers(root.windowsJob!,{...root.identity,startedAt:(BigInt(root.identity.startedAt)+1n).toString()}),/job root generation changed/);
   await stopOwnedProcess(root.identity);assert.equal(await ownedProcessState(identity),'alive','根退出不能丢失持久容器中的后代');

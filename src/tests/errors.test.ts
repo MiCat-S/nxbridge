@@ -10,7 +10,30 @@ import { RpcClient } from '../ipc/rpc.js';
 import { temporary } from './support/temporary.js';
 import {roomErrorText} from '../integration/room-copy.js';
 import {modelRoomError} from '../integration/mcp/room-error.js';
-import {claudeSendError} from '../integration/mcp/model-error.js';
+import {claudeSendError,modelToolError} from '../integration/mcp/model-error.js';
+
+test('九类上下文冲突只合并模型出口，未证实回滚时不承诺未写入',async()=>{
+  const mod=await import(new URL('../../plugins/claude/hooks/errors.js',import.meta.url).href);
+  const codes=['selection_expired','session_changed','stale_context','context_changed','room_changed',
+    'room_membership_changed','topic_changed','room_claim_changed','room_route_changed'];
+  for(const code of codes){
+    const error=new DeliveryError(code,'内部原因');
+    const result=modelToolError(error);
+    assert.equal(modelError(error).code,code);
+    assert.equal(result.code,'context_changed');assert.equal(result.uncertain,true);
+    assert.match(result.message,/may have partly applied/);
+    assert.equal(mod.modelMessage(error),result.message);
+  }
+  const rolledBack=Object.assign(new DeliveryError('room_claim_changed','已回滚'),{operation:'room.pickup',phase:'enqueue'});
+  const safe=modelToolError(rolledBack);
+  assert.equal(safe.uncertain,false);assert.match(safe.message,/nothing was done/);
+  assert.equal(mod.modelMessage(mod.processError(JSON.stringify(rolledBack))),safe.message);
+  const uncertain=Object.assign(rolledBack,{uncertain:true});
+  assert.match(modelToolError(uncertain,{requestId:'request-9'}).message,/Check request request-9/);
+  assert.match(mod.modelMessage(uncertain),/may have partly applied/);
+  assert.match(modelToolError(new BridgeError('session_changed','发送前'),{}).message,/nothing was done/);
+  assert.equal(modelToolError(new BridgeError('topic_closed','已关闭')).code,'topic_closed');
+});
 
 test('回复错误区分 MCP 参数和 Claude 原生发信标记，保留传输反馈',()=>{
   for(const [code,mcp,claude] of [
@@ -128,7 +151,7 @@ test('房间的报错语境和中文原因跨 RPC 保留，原配对仍用配对
 
 test('W2c 错误映射覆盖 recovery_unsupported、agy 开关提示与 broker_upgrade_pending 普通终端提示',()=>{
   const rec=modelError(new BridgeError('recovery_unsupported','Gemini 的连接由 nxbridge 自动恢复'));
-  assert.match(rec.message,/retry\/recycle unsupported.*usually auto-recovers.*status names the user's fix.*action=preview/);
+  assert.match(rec.message,/action=preview.*Retry once only if offered.*incident_id and reason.*No recycle/);
   assert.doesNotMatch(rec.message,/unmapped nxbridge error/);
   const enable=modelError(new BridgeError('member_enable_human_required','需人工开启'));
   assert.match(enable.message,/\[claude\|codex\|agy\|self\]/);
@@ -160,7 +183,7 @@ test('Phase 1: ZodError 转为单行中文参数提示（兼容 Zod 4 values）�
   assert.doesNotMatch(zodText(z.object({n:z.number().int().max(3)}).strict(),{n:9}),/[A-Za-z]{4,}/);
   assert.ok(!text.includes('\n'),`ZodError 不应输出多行 JSON：${text}`);
   const cfg=faultCause(new BridgeError('invalid_config','hosts.codex.binary 指向的文件不存在'));
-  assert.match(cfg.action.text,/按这个原因处理：hosts\.codex\.binary 指向的文件不存在；处理好后 nxbridge 会自动再试/);
+  assert.match(cfg.action.text,/hosts\.codex\.binary.*修复后会自动重试/);
   assert.doesNotMatch(cfg.action.text,/nxbridge doctor/);
 });
 

@@ -14,7 +14,7 @@ test('仅修改 package.json 后构建会同步全部版本元数据，检查模
   const {synchronizeVersions}=await import(pathToFileURL(path.join(PACKAGE_ROOT,'tools/sync-version.mjs')).href),root=temporary(t);
   const save=(relative:string,value:unknown)=>{const file=path.join(root,relative);mkdirSync(path.dirname(file),{recursive:true});writeFileSync(file,JSON.stringify(value,null,2)+'\r\n','utf8');return file;};
   const pkg=save('package.json',{name:'nxbridge',version:'8.7.6'}),lock=save('package-lock.json',{version:'8.7.5',packages:{'':{name:'nxbridge',version:'8.7.5'},'node_modules/example':{version:'3.2.1'}}});
-  const manifests=['plugins/claude/.claude-plugin/plugin.json','plugins/codex/.codex-plugin/plugin.json'];
+  const manifests=['plugins/agy/plugin.json','plugins/claude/.claude-plugin/plugin.json','plugins/codex/.codex-plugin/plugin.json'];
   for(const file of manifests)save(file,{name:'nxbridge',version:'8.7.5',description:'保留其他元数据'});
   const before=readFileSync(lock,'utf8');assert.throws(()=>synchronizeVersions(root,{check:true}),/版本元数据.*不一致/);assert.equal(readFileSync(lock,'utf8'),before);
   assert.equal(synchronizeVersions(root).version,'8.7.6');assert.deepEqual(synchronizeVersions(root,{check:true}).changed,[]);
@@ -25,9 +25,10 @@ test('仅修改 package.json 后构建会同步全部版本元数据，检查模
   assert.ok(readFileSync(lock,'utf8').endsWith('\r\n'));
 });
 
-test('运行时、协调器及两端发布元数据采用同一个版本',async t=>{
+test('运行时、协调器及各端发布元数据采用同一个版本',async t=>{
   const f=fixture(t);assert.equal((await f.broker.dispatch('ping',{}) as {version:string}).version,VERSION);
-  for(const file of ['package.json','package-lock.json','plugins/claude/.claude-plugin/plugin.json','plugins/codex/.codex-plugin/plugin.json','publish/publish.json','publish/plugins/claude/.claude-plugin/plugin.json','publish/plugins/codex/.codex-plugin/plugin.json'])assert.equal(readJson<any>(path.join(PACKAGE_ROOT,file)).version,VERSION,file);
+  const plugins=['plugins/agy/plugin.json','plugins/claude/.claude-plugin/plugin.json','plugins/codex/.codex-plugin/plugin.json'];
+  for(const file of ['package.json','package-lock.json',...plugins,'publish/publish.json',...plugins.map(name=>'publish/'+name)])assert.equal(readJson<any>(path.join(PACKAGE_ROOT,file)).version,VERSION,file);
 });
 
 test('安装器按目标包读取版本和技能目录，旧包的协作指南仍和原技能放在一起',async t=>{

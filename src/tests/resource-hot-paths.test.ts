@@ -10,6 +10,24 @@ import {emptyDeliveryCounts} from '../broker/health/contracts.js';
 import {endpointMayBeActive,repairRoomSchema} from '../storage/schema-rooms.js';
 import { VERSION } from '../version.js';
 
+test('调用计数只出现在本机全局诊断，不带消息原文或调用参数',async t=>{
+  const {broker,store,c,x}=fixture(t);
+  store.pair(c.id,x.id);
+  const actor={host:c.host,sessionId:c.sessionId!,callId:'不可出现在计数器的调用编号'};
+  const scoped=await broker.dispatch('status',{actor,heartbeat:true}) as any;
+  assert.equal(scoped.capabilities?.brokerTraffic,undefined);
+  await broker.dispatch('messages.pending-hint',actor);
+  const global=()=>(broker.status() as any).capabilities.brokerTraffic;
+  const before=global();
+  assert.deepEqual(before.members,[{peerId:c.id,counts:{heartbeat:1,hint:1}}]);
+  assert.equal(before.rolloutCache.budgetBytes,128*1024*1024);
+  assert.ok(before.memoryBytes.rss>0&&before.memoryBytes.heapUsed>0);
+  assert.ok(!JSON.stringify(before).includes(actor.callId));
+  await broker.dispatch('messages.pending-hint',actor);
+  assert.equal(global().totals.hint,2);
+  assert.equal(before.totals.hint,1);
+});
+
 test('活动端点索引忽略旧停用代次并保留历史、绑定优先级和兼容行',t=>{
   const {store,c,x}=fixture(t),db=(store as unknown as {db:DatabaseSync}).db;
   const prepare=db.prepare.bind(db);
@@ -89,7 +107,7 @@ test('代表性长历史的空闲监控只读取元数据，保留未回复和�
   t.diagnostic(JSON.stringify({historyRows:1026,largeBodyBytes:Buffer.byteLength(large),sweeps:50,wallMs:performance.now()-began,cpuMs:(used.user+used.system)/1000,fullHistoryBodyReads:0,scope:'isolated repeated idle/anomaly observers; SQLite retains full bodies; no model or OS process query'}));
 });
 
-test('连续原生文本增量不查询成员 SQL，轮次与 hook 完成仍更新集成证据',t=>{
+test('连续原生文本增量不查询成员 SQL，轮次与 hook 完成仍更新集成证据',async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),address=f.store.endpoint(f.x.id)!.address;
   const peerReads=t.mock.method(f.store,'peers',f.store.peers.bind(f.store)),endpointReads=t.mock.method(f.store,'endpoints',f.store.endpoints.bind(f.store));
   const emit=(method:string,params:Record<string,unknown>={})=>f.codex.emit('native',{address,message:{method,params:{threadId:f.x.sessionId,turnId:'resource-turn',...params}}});
@@ -102,8 +120,27 @@ test('连续原生文本增量不查询成员 SQL，轮次与 hook 完成仍更�
   emit('hook/completed',{run:{source:'plugin',sourcePath:'nxbridge/hooks',status:'completed'}});
   assert.equal(f.store.setting<any>(key).turnsWithoutHook,0);assert.equal(f.store.currentPair()!.id,pair.id);
   emit('hook/completed',{run:{source:'plugin',sourcePath:'nxbridge/hooks',status:'failed',eventName:'postToolUse',startedAt:1000,completedAt:4000,durationMs:3000,entries:[{kind:'error',text:'hook timed out after 3s'},{kind:'stdout',text:'不应保存的命令正文'}]}});
-  const failed=f.store.events(0,1000).filter(row=>row.type==='hook.native.failed');assert.equal(failed.length,1);
-  assert.deepEqual(failed[0]!.data,{peerId:f.x.id,sessionId:f.x.sessionId,turnId:'resource-turn',event:'postToolUse',startedAt:1000,completedAt:4000,durationMs:3000});
+  for(const text of ['invalid JSON EPIPE 同一会话的下一次失败 token=不可见','closed ECONNRESET'])
+    emit('hook/completed',{run:{source:'plugin',sourcePath:'nxbridge/hooks',status:'failed',eventName:'postToolUse',entries:[{kind:'error',text}]}});
+  assert.doesNotMatch(JSON.stringify([f.store.setting(key),f.broker.status()]),/localErrorShape|EPIPE|ECONNRESET|不可见|同一会话的下一次失败/);
+  for(let i=0;i<2;i++)emit('hook/completed',{run:{source:'plugin',sourcePath:'nxbridge/hooks',status:'failed',eventName:'postToolUse',durationMs:3000,entries:[{kind:'error',text:'command failed: 私有命令 exit status '+(126+i)}]}});
+  const failed=f.store.events(0,1000).filter(row=>row.type==='hook.native.failed');assert.equal(failed.length,3);
+  const {epoch,runtimeId}=f.store.endpoint(f.x.id)!;
+  assert.deepEqual(failed[0]!.data,{peerId:f.x.id,sessionId:f.x.sessionId,turnId:'resource-turn',event:'postToolUse',startedAt:1000,completedAt:4000,durationMs:3000,code:'hook_native_failed',cause:'host_timeout',epoch,...(runtimeId?{runtimeId}:{}),detail:'hook timed out after 3s'});
+  assert.deepEqual(failed.map(row=>(row.data as {cause:string}).cause),['host_timeout','unknown','execution_failed']);
+  assert.deepEqual(failed.map(row=>(row.data as {localErrorShape?:unknown}).localErrorShape),[
+    undefined,{sampledErrors:1,keywords:['invalid','json'],errno:'EPIPE'},{sampledErrors:1,keywords:[],exitStatus:126}
+  ]);
+  const events=await f.broker.dispatch('events',{}) as {type:string}[];
+  assert.equal(events.filter(row=>row.type==='hook.native.failed').length,3);
+  assert.doesNotMatch(JSON.stringify(events),/localErrorShape|EPIPE|不可见/);
+  const timing=f.broker.pairAnomalies.hookTimings(f.x)!;
+  assert.equal(timing.failure?.count,2);assert.equal(timing.failure?.cause,'execution_failed');
+  assert.ok(timing.failure!.lastAt>=timing.failure!.firstAt);
+  assert.doesNotMatch(JSON.stringify([failed,f.store.setting(key),f.broker.status()]),/私有命令|不应保存|同一会话的下一次失败|不可见/);
+  f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,runtimeId:'replacement'});
+  const evidence=f.broker.pairAnomalies.evidence(f.x);
+  assert.equal(evidence.nativeHookFailure,undefined);assert.equal(evidence.hookTimeouts,undefined);assert.equal(evidence.hookError,undefined);
   t.diagnostic(JSON.stringify({nativeDeltas:10000,deltaPeerQueries:0,deltaEndpointQueries:0,wallMs:performance.now()-began,cpuMs:(used.user+used.system)/1000,scope:'native progress remains observed; lifecycle/hook evidence still resolves current member'}));
 });
 
@@ -223,7 +260,13 @@ test('房间投递异常只从当前收件代次计算一次已读水位',t=>{
   assert.deepEqual(store.deliveryIssueFacts(room.id,x.id).map(message=>message.id),[queued.id,recent.id]);
   assert.equal(ledger.deliveryFor(expired.id,x.id)?.state,'unknown');
   const sql=queries.find(sql=>sql.includes('SELECT MAX(history.accepted_order)'));assert.ok(sql);
-  const plan=prepare('EXPLAIN QUERY PLAN '+sql).all(member.id,member.id).map(row=>row.detail).join('\n');
+  const plan=prepare('EXPLAIN QUERY PLAN '+sql).all(member.id,room.id,member.id).map(row=>row.detail).join('\n');
+  assert.match(plan,/room_message_order/);
+  assert.equal(store.roomLastContact(room.id,c.id,x.id),recent.createdAt);
+  const contact=queries.find(sql=>sql.includes('SELECT m.created_at FROM room_messages m'));assert.ok(contact);
+  const contactPlan=prepare('EXPLAIN QUERY PLAN '+contact).all(room.id,room.id,c.id,room.id,x.id).map(row=>row.detail).join('\n');
+  assert.match(contactPlan,/room_sender_order/);
+  assert.doesNotMatch(contactPlan,/TEMP B-TREE/);
   assert.match(plan,/SCALAR SUBQUERY/);
   assert.doesNotMatch(plan,/CORRELATED SCALAR SUBQUERY/);
   assert.equal(ledger.unsettledSince(member.id),Math.min(expired.createdAt,queued.createdAt,recent.createdAt));

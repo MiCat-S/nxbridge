@@ -76,6 +76,7 @@ test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲�
   let {store,broker}=boot();
   let unavailable:string|undefined,uncertain=false,forgeHook=false,legacyEnd=false,slowModQuit=false;const calls:string[]=[];
   let observeRegistration:((input:RegisterInput)=>void)|undefined;
+  let observeEnd:((startedAt:number)=>void)|undefined;
   const server=await listenBroker(home,async(method,params:any)=>{
     calls.push(method);
     if(method==='register')observeRegistration?.(params);
@@ -85,6 +86,7 @@ test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲�
       if(forgeHook){const identity=await processIdentity(params.hook_pid);writeFileSync(path.join(configHome,'sessions',params.hook_pid+'.json'),JSON.stringify({sessionId:'claude-thin',cwd:root,procStart:identity.procStart??identity.startedAt,procStartFt:identity.procStartFt}),'utf8');}
     }
     if(method===CLAUDE_SESSION_END_METHOD){
+      observeEnd?.(params.started_at);
       if(unavailable)throw new BridgeError(unavailable,'结束通知尚未提交');
       if(legacyEnd){
         const {session_id,reason,hook_pid,config_home,started_at}=params;
@@ -143,8 +145,15 @@ test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲�
   const reusedPid=store.bindings.activate({...original,procStart:'replacement-generation'},peer.id,'claude-thin','switch');
   assert.deepEqual((await invoke('SessionEnd',{reason:'clear'})).result,{ended:false});
   assert.deepEqual(store.bindings.current(peer.id),reusedPid);
-  const replacement=store.bindings.activate(original,peer.id,'claude-thin','switch');
-  const staleEnd=await invoke('SessionEnd',{testEnv:{NXBRIDGE_HOOK_STARTED_AT:String(replacement.activatedAt!-100)}});
+
+  let replacement:typeof original|undefined;
+  observeEnd=startedAt=>{
+    replacement=store.bindings.activate(original,peer.id,'claude-thin','switch');
+    assert.ok(startedAt<replacement.activatedAt!);
+  };
+  const staleEnd=await invoke('SessionEnd');
+  observeEnd=undefined;
+  assert.ok(replacement);
   assert.deepEqual(staleEnd.result,{ended:false});
   assert.deepEqual((await invoke('SessionEnd',modEnd)).result.value,{ended:false});
   assert.deepEqual(store.bindings.current(peer.id),replacement);
@@ -326,7 +335,8 @@ test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲�
     assert.deepEqual(classic.calls,['hook.client.claude']);
     const successor=store.bindings.current(peer.id)!;
     assert.equal(successor.sessionId,liveSid);assert.notEqual(successor.epoch,previous.epoch);assert.equal(successor.transitioning,false);
-    if(step.returning&&step.end==='between')assert.equal(store.setting('claudeContextHold:'+peer.id),null);
+
+    if(step.returning&&step.end==='between')assert.equal(store.setting('claudeContextHold:'+peer.id),undefined);
     if(step.end==='mod-first')assert.equal(successor.epoch,afterMod.epoch);
     if(step.end==='after'){
       await classicEnd(false);
@@ -335,8 +345,8 @@ test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲�
     const mustRecover=step.returning&&(step.end==='before'||step.end==='between');
     if(mustRecover){
       await assert.rejects(control.call($,'status'),{code:'stale_context',
-        user_text:'nxbridge 正在恢复本窗口的连接。Claude 正常结束一轮且窗口空闲后会自动恢复，消息保留原状态。',
-        model_message:'This call did not run. nxbridge reconnects automatically after this turn ends; resend it then if still needed.',
+        user_text:'本窗口的连接尚未恢复。Claude 正常结束一轮后，nxbridge 会在确认空闲时尝试重连。消息保留原状态。',
+        model_message:'This call did not run. nxbridge tries to reconnect after a clean turn ends. Resend only after reconnection if still needed.',
         recoverable:true,uncertain:false});
       const expected={key:successor.key,epoch:successor.epoch};
       const endpoint=store.endpoint(peer.id)!;
@@ -377,7 +387,7 @@ test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲�
   save({...record,sessionId:'unverified-other'});
   try{await assert.rejects(broker.dispatch('register',staleRegistration),generic);}
   finally{save({...record,sessionId:liveSid});}
-  assert.equal(store.setting('claudeContextHold:'+peer.id),null);
+  assert.equal(store.setting('claudeContextHold:'+peer.id),undefined);
   observeRegistration=undefined;
   await broker.dispatch('pair',{claude:peer.id,codex:(await broker.dispatch('register',{host:'codex',sessionId:'resume-recovery-codex',cwd:root,kind:'root',
     endpoint:{mode:'embedded',address:'',epoch:'resume-recovery-codex',pid:null,procStart:null}}) as {id:string}).id});

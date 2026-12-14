@@ -28,7 +28,19 @@ function removeScratch(directory,parent,fixtures){
   if(fixtures)try{unlinkSync(path.join(fixtures,'node.exe'));}catch(error){if(error.code!=='ENOENT')throw error;}
   rmSync(directory,{recursive:true,maxRetries:6,retryDelay:200});
 }
-if(files.length>batchSize){
+
+
+const batches=[];
+let previousSetup=false;
+for(const file of files){
+  const setup=windows&&/^setup(?:-|\.test\.)/.test(path.basename(file));
+  const limit=setup?Math.min(batchSize,2):batchSize;
+  const batch=batches.at(-1);
+  if(!batch||setup!==previousSetup||batch.length===limit)batches.push([file]);
+  else batch.push(file);
+  previousSetup=setup;
+}
+if(batches.length>1){
 
   const flags=args.filter(value=>!value.endsWith('.test.js'));let code=0,active,interrupted=false;
   const interrupt=()=>{interrupted=true;active?.kill('SIGTERM');};for(const signal of ['SIGINT','SIGTERM'])process.on(signal,interrupt);
@@ -41,9 +53,9 @@ if(files.length>batchSize){
       prepareNodeFixture(fixtures);
       process.env[fixturesKey]=fixtures;
     }
-    for(let offset=0;offset<files.length&&!interrupted;offset+=batchSize){
-      const batch=files.slice(offset,offset+batchSize);
-      console.log(JSON.stringify({testBatch:{index:Math.floor(offset/batchSize)+1,total:Math.ceil(files.length/batchSize),files:batch}}));
+    for(const [index,batch] of batches.entries()){
+      if(interrupted)break;
+      console.log(JSON.stringify({testBatch:{index:index+1,total:batches.length,files:batch}}));
       active=spawn(process.execPath,[fileURLToPath(import.meta.url),...flags,...batch],{cwd:workspace,env:process.env,windowsHide:true,stdio:'inherit'});
       const status=await new Promise(resolve=>{active.once('error',()=>resolve(1));active.once('close',value=>resolve(value??1));});if(status)code=status;
     }

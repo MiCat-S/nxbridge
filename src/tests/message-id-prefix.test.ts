@@ -56,6 +56,15 @@ test('房间前缀解析：展示最短唯一前缀，歧义返回候选，read_
   const mx=store.rooms.membership(room.id,x.id)!;
   const visibleOnly=resolveRoomMessageId(store,room.id,'deadbeef',m=>!!store.rooms.recoveryMessage(room.id,mx.id,m.id));
   assert.equal(visibleOnly.status,'ok');assert.equal(visibleOnly.message.id,a);
+  const refs=new References(store);
+  assert.match(refs.expand(x,'nxref:msg:deadbeef'),/消息甲/);
+  assert.throws(()=>refs.expand(x,'nxref:msg:'+b),{code:'ref_missing'});
+  refs.capture(x,'child','nxref:msg:'+b);
+  assert.throws(()=>refs.expand(x,'nxref:agent:child'),{code:'ref_missing'});
+  assert.match(refs.expand(c,'nxref:msg:'+b),/消息乙/);
+  assert.throws(()=>refs.expand(g,'nxref:msg:deadbeef'),{code:'ambiguous_ref'});
+  store.rooms.leave(room.id,x.id);store.rooms.join(room.id,x.id);
+  assert.throws(()=>refs.expand(x,'nxref:msg:'+a),{code:'ref_missing'});
   store.close();
 });
 

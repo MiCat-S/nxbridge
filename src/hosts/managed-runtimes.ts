@@ -31,6 +31,9 @@ export interface ManagedRuntime extends LaunchProfileAffinity {
   launchEnvironment?:{path?:string;pathExt?:string};
   sessionVerification?:{sessionId:string;profile:SessionProfile;restartSourceId?:string};
   coldResumeUnconfirmed?:{sessionId:string;pid:number;procStart:string;attempts?:1|2;transportClosed?:boolean;broker?:OwnedIdentity;connectionId?:string};
+
+  subscriptionRepair?:{sessionId:string;pid:number;procStart:string;turnId:string;attempts:number;submittedAt:number;
+    requestId:string;broker:OwnedIdentity;outcome:'pending'|'rejected'|'closed'|'superseded'|'uncertain'};
   childControlChecks?:{pid:number;procStart:string;pending:Record<string,string>};
   threadUnloadDelaySecs?:number;bootId?:string;
 }
@@ -63,7 +66,7 @@ export function preparedLaunchEnvironment(env:NodeJS.ProcessEnv):NonNullable<Man
 }
 
 export function writeExistingRuntime({file,value}:RuntimeRecord):void{
-  runtimeFiles.delete(path.resolve(file));
+  invalidateRuntime(file);
   if(value.kind==='owned'){atomicJson(file,preserveRuntimeReadiness(value));return;}
   const {id,owner,kind,state,...legacy}=value;
   atomicJson(file,legacy);
@@ -77,7 +80,7 @@ export function createRuntimeToken(home:string,value:ManagedRuntime):string{
 
 export function managedRuntimeToken(home:string,endpoint:string):string|undefined{
   if(!/^ws:\/\/127\.0\.0\.1:\d+$/.test(endpoint))return;
-  const runtime=runtimeFor(home,{endpoint})?.value;if(!runtime?.authenticatedLoopback)return;
+  const runtime=runtimeFor(home,{endpoint},runtimeSnapshot(home))?.value;if(!runtime?.authenticatedLoopback)return;
   if(runtime.state==='failed'||!runtime.pid||!runtime.procStart||runtimePredatesBoot(runtime))throw new BridgeError('runtime_endpoint_unverified','后台原生代次尚未核验，未使用认证凭证。');
   const token=readFileSync(tokenFile(home,runtime.id),'utf8').trim();
   if(!/^[a-f0-9]{64}$/i.test(token))throw new BridgeError('runtime_token_invalid','托管后台的认证凭证损坏，已保留该后台；请等它正常退出后重新创建。');
@@ -103,13 +106,31 @@ export function runtimeFile(home:string,id:string):string{
 export function saveManagedRuntime(home:string,value:ManagedRuntime):void{
   const file=runtimeFile(home,value.id);
   if(!existsSync(file)&&value.bootId===undefined){const bootId=currentLinuxBootId();if(bootId)value.bootId=bootId;}
-  runtimeFiles.delete(path.resolve(file));
+  invalidateRuntime(file);
   stateDirectory(runtimeDirectory(home),0o700);atomicJson(file,preserveRuntimeReadiness(value));
 }
 
 interface CachedRuntime {stat:BigIntStats;value:ManagedRuntime}
 
 let runtimeFiles=new Map<string,CachedRuntime>();
+const observations=new Map<string,{records?:RuntimeRecord[]}>();
+
+
+export function withRuntimeObservation<T>(home:string,work:()=>T):T{
+  if(observations.has(home))return work();
+  observations.set(home,{});
+  try{return work();}finally{observations.delete(home);}
+}
+function invalidateRuntime(file:string):void{
+  runtimeFiles.delete(path.resolve(file));
+
+  for(const observation of observations.values())observation.records=undefined;
+}
+function observedRuntimes(home:string):RuntimeRecord[]{
+  const observation=observations.get(home);
+  if(!observation)return runtimeSnapshot(home);
+  return observation.records??=runtimeSnapshot(home);
+}
 const sameRuntimeFile=(a:BigIntStats,b:BigIntStats)=>a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs;
 function readRuntime(file:string,owner:string,name?:string):ManagedRuntime{
   if(name===undefined){
@@ -123,6 +144,8 @@ function readRuntime(file:string,owner:string,name?:string):ManagedRuntime{
 
 
 function runtimeSnapshot(home:string):RuntimeRecord[]{
+  const observation=observations.get(home);
+  if(observation)observation.records=undefined;
   const directory=runtimeDirectory(home),owner=managedMarker(home),result:RuntimeRecord[]=[],next=new Map<string,CachedRuntime>();
   function current(file:string,name?:string):ManagedRuntime|undefined{
     const key=path.resolve(file),cached=runtimeFiles.get(key);
@@ -164,16 +187,35 @@ function runtimeSnapshot(home:string):RuntimeRecord[]{
   return result;
 }
 export function managedRuntimes(home:string):RuntimeRecord[]{
-  return structuredClone(runtimeSnapshot(home));
+  const records=runtimeSnapshot(home),observation=observations.get(home);
+
+  if(observation)observation.records=records;
+  return structuredClone(records);
+}
+
+export function managedLaunchRuntime(home:string,pid:number,procStart:string):Pick<ManagedRuntime,'id'|'executable'>|undefined{
+  let match:ManagedRuntime|undefined;
+  for(const {value} of runtimeSnapshot(home))if(value.pid===pid&&value.procStart===procStart){
+    if(match)throw new BridgeError('runtime_ambiguous','该原生进程有多个托管记录，未记录启动环境。');
+    match=value;
+  }
+  return match&&{id:match.id,executable:match.executable};
 }
 function matchesSelector(value:ManagedRuntime,selector:RuntimeSelector):boolean{
   return (selector.peerId===undefined||value.peerId===selector.peerId)&&(selector.endpoint===undefined||value.endpoint===selector.endpoint)&&(selector.id===undefined||value.id===selector.id);
 }
 export function runtimeFor(home:string,selector:RuntimeSelector,records?:readonly RuntimeRecord[]):RuntimeRecord|undefined{
-  const found=(records??runtimeSnapshot(home)).filter(r=>matchesSelector(r.value,selector));
-  const active=found.filter(r=>!r.value.nativeExited);
-  if(active.length>1)throw new BridgeError('runtime_ambiguous','该成员有多个尚未核验结束的运行时，未启动第二个。');
-  const selected=active[0]??found.sort((a,b)=>b.value.createdAt-a.value.createdAt)[0];
+  let active:RuntimeRecord|undefined,latest:RuntimeRecord|undefined;
+  for(const record of records??observedRuntimes(home)){
+    if(!matchesSelector(record.value,selector))continue;
+    if(record.value.nativeExited){
+      if(!latest||record.value.createdAt>latest.value.createdAt)latest=record;
+    }else{
+      if(active)throw new BridgeError('runtime_ambiguous','该成员有多个尚未核验结束的运行时，未启动第二个。');
+      active=record;
+    }
+  }
+  const selected=active??latest;
   return selected&&!records?structuredClone(selected):selected;
 }
 
@@ -210,10 +252,10 @@ export function endpointRuntime(home:string,endpoint:string){
 export function localCodexEndpoint(home:string|undefined,endpoint:string):boolean{
   if(endpoint.startsWith('unix://'))return true;
   if(!home||!loopbackEndpoint.test(endpoint))return false;
-  try{return authenticatedRuntime(runtimeFor(home,{endpoint})?.value);}catch{return false;}
+  try{return authenticatedRuntime(runtimeFor(home,{endpoint},observedRuntimes(home))?.value);}catch{return false;}
 }
 export function removeManagedRuntime(record:RuntimeRecord):void{
-  runtimeFiles.delete(path.resolve(record.file));
+  invalidateRuntime(record.file);
   if(!existsSync(record.file))return;
   const current=readJson<Partial<ManagedRuntime>>(record.file);
   if(current.endpoint!==record.value.endpoint||current.pid!==record.value.pid||current.procStart!==record.value.procStart||current.wrapperPid!==record.value.wrapperPid||current.wrapperProcStart!==record.value.wrapperProcStart||record.value.kind==='owned'&&(current.id!==record.value.id||current.owner!==record.value.owner||current.state!==record.value.state))throw new BridgeError('runtime_changed','运行时记录已改变，保留证据。');
@@ -248,7 +290,10 @@ export function pendingManagedRuntimeEvidence(runtime:ManagedRuntime):boolean{
 
 export async function reconcileManagedRuntimeConflicts(home:string,scope?:RuntimeSelector|((value:ManagedRuntime)=>boolean),options:{probeAll?:boolean;dryRun?:boolean;validate?:()=>void}={}):Promise<{records:RuntimeRecord[];states:Map<string,ProcessState>;exits:string[]}>{
   const select=typeof scope==='function'?scope:scope?(value:ManagedRuntime)=>matchesSelector(value,scope):()=>true;
-  const records=managedRuntimes(home).filter(({value})=>select(value));
+
+  const read=()=>typeof scope==='function'?managedRuntimes(home).filter(({value})=>select(value))
+    :structuredClone(runtimeSnapshot(home).filter(({value})=>select(value)));
+  const records=read();
   const pending=records.filter(({value})=>!value.nativeExited);
   const counts=new Map<string,number>();
   const keys=({value}:RuntimeRecord)=>['endpoint:'+value.endpoint,...(value.peerId?['peer:'+value.peerId]:[])];
@@ -283,7 +328,7 @@ export async function reconcileManagedRuntimeConflicts(home:string,scope?:Runtim
     }
     states.set(runtime.id,state);
   }));
-  const current=managedRuntimes(home).filter(({value})=>select(value));
+  const current=read();
   if(scope&&JSON.stringify(current)!==JSON.stringify(records))throw new BridgeError('runtime_changed','核验期间托管运行时记录已改变，请重试。');
   const checked=new Map(candidates.map(record=>[record.file,record]));
   const latestProofs=ownedProcesses(home).records;

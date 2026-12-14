@@ -12,6 +12,49 @@ import { temporary } from './support/temporary.js';
 import {writeHosting,hostingRecord} from '../broker/recovery/session-hosting.js';
 import {assertClaudeResumeOptions,CLAUDE_RESUME_FLAG_HOLD} from '../hosts/claude/claude-resume.js';
 import {selectHostLaunch} from '../hosts/host-launch.js';
+import {requireClaudeBypassConsent} from '../hosts/claude/claude-autonomy.js';
+import {overrideEnvironment} from './support/environment.js';
+
+test('root 旧暂停记录在默认启动环境下解除，显式关闭时旧画像不能放行',{skip:process.platform!=='linux'},t=>{
+  const home=temporary(t),peer={host:'claude' as const,sessionId:null,cwd:home};
+  const profile:LaunchProfile={host:'claude',configHome:home,exe:process.execPath,env:{},id:'c',version:'2.1.332',cwd:home,
+    sourceSession:'original',sourcePid:1,sourceGeneration:'one',capturedAt:1,dropped:[]};
+  t.mock.method(process as typeof process&{geteuid:()=>number},'geteuid',()=>0);
+  t.after(overrideEnvironment({IS_SANDBOX:'0'}));
+  const code='claude_bypass_root_unsupported',park=parkLaunchFailure(new BridgeError(code,'原生预检'),home,DEFAULT_CONFIG,peer,home)!;
+  const held=()=>launchInputFingerprint(home,DEFAULT_CONFIG,peer,home,park.proof,code)===park.fingerprint;
+  saveUserProfile(home,profile);
+  assert.equal(held(),true);
+  saveUserProfile(home,{...profile,env:{IS_SANDBOX:'1'}});
+  assert.equal(held(),true);
+  delete process.env.IS_SANDBOX;
+  assert.equal(held(),false);
+});
+
+test('Claude 原会话缺少本地声明不反复唤醒，恢复后才用一次启动额度',async t=>{
+  const f=fixture(t),home=f.broker.home,life=lifecycle(f.broker),engine=f.broker.managedRecovery;
+  if(process.platform==='linux')t.mock.method(process as typeof process&{geteuid:()=>number},'geteuid',()=>1000);
+  f.store.rooms.create([f.x.id,f.c.id]);
+  f.store.updatePeer(f.c.id,{owner:'nxbridge',state:'offline'});f.store.deactivate(f.c.id);
+  const peer=()=>f.store.peer(f.c.id),prepare=()=>life.prepareRoomMember(peer()),original=f.claude.wake.bind(f.claude);
+  const wake=t.mock.method(f.claude,'wake',async(...args:Parameters<typeof original>)=>{
+    requireClaudeBypassConsent(home,home);return original(...args);
+  });
+  const code='claude_bypass_consent_required';
+  await assert.rejects(prepare(),{code});
+  const incident=engine.get(f.c.id)!;
+  assert.equal(incident.launchPark?.code,code);assert.deepEqual(incident.attempts,[]);
+  writeFileSync(path.join(home,'settings.json'),'{"unrelated":true}','utf8');
+  life.launchInputsChanged();await assert.rejects(prepare(),{code});
+  assert.equal(await life.recover(peer()),false);assert.equal(wake.mock.callCount(),1);
+  writeFileSync(path.join(home,'settings.json'),'{"skipDangerousModePermissionPrompt":true}','utf8');
+  life.launchInputsChanged();await prepare();
+  const after=engine.get(f.c.id)!;
+  assert.equal(after.id,incident.id);assert.equal(after.launchPark,undefined);
+  assert.equal(after.state,'ready');assert.equal(after.attempts.length,1);
+  assert.deepEqual(f.claude.woken.map(row=>row.sessionId),[f.c.sessionId]);
+  assert.equal(parkLaunchFailure(new BridgeError('claude_bypass_disabled','已启动后的原生回执'),home,f.broker.config,peer(),home),undefined);
+});
 
 for(const code of ['invalid_config','session_not_found','resume_not_found','rollout_not_found'])test('文件读取失败按原退避复核，不沿用无限暂停、不启动原生会话：'+code,async t=>{
   t.mock.timers.enable({apis:['Date'],now:100000});
