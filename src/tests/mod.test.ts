@@ -6023,8 +6023,13 @@ test('组队排队不重开表单，旧稿保留并如实说明后来的消息',
   const h=await formationHarness(queued),{formationSend}=await formationModule();
   const first=await formationSend(h.$,{status:'formation_required',plan:queued},{interactive:true});
   assert.equal(first.success,false);assert.match(first.message,/automatically.*no user action needed.*original draft/);
-  const second=await formationSend(h.$,{status:'formation_required',plan:queued,pending_draft:true},{interactive:true});
-  assert.equal(second.success,false);assert.match(second.message,/latest message was not sent or queued/);
+  assert.match(first.message,/do not resend/i);
+  for(const draft of [true,false]){
+    const second=await formationSend(h.$,{status:'formation_required',plan:{...queued,draft_pending:draft},pending_plan:true,pending_draft:draft},{interactive:true});
+    assert.equal(second.success,false);assert.match(second.message,/latest message was not sent or queued/);
+    assert.doesNotMatch(second.message,/do not resend/i);
+    assert.match(second.message,/send the latest message after formation if still needed/);
+  }
   assert.equal(h.nativeCalls.length,0);assert.deepEqual(ops(h),[]);
 });
 

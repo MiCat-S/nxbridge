@@ -416,7 +416,11 @@ export async function formationSend($,response,{interactive=false,agentId,reques
   const id=typeof receipt?.draft_message_id==='string'&&receipt.draft_message_id.trim()?receipt.draft_message_id:undefined;
 
   const deferredPlan=(outcome.status==='queued'||outcome.status==='blocked')&&outcome.plan;
-  if(id||deferredPlan)return{success:!pending&&!!id,message:formationModel(outcome,{draft:true,pending})+(deferredPlan?'; plan_id='+invocation.planId+'; do not resend':'')+(outcome.uncertain?suffix:''),display:formationText(outcome,{draft:true,pending})};
+  if(id||deferredPlan){
+    const instruction=pending?'; send the latest message after formation if still needed':'; do not resend';
+    const message=formationModel(outcome,{draft:true,pending})+(deferredPlan?'; plan_id='+invocation.planId+instruction:'');
+    return{success:!pending&&!!id,message:message+(outcome.uncertain?suffix:''),display:formationText(outcome,{draft:true,pending})};
+  }
   const retained=sendFailure(invocation,outcome.error??invocation.error);
   const detailed=['blocked','not_ready','replaced','held','no_user','off','unsupported'].includes(outcome.status);
   return{...retained,message:retained.message+(detailed?'; '+formationModel(outcome):outcome.status==='subagent'?'; room form: root session only':''),

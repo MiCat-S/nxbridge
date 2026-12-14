@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import type {Store} from '../../storage/store.js';
 import type {RoomFormationRow} from '../../storage/room-formation-plans.js';
-import type {Actor,Endpoint,Host,ModelProfile,Peer,PermissionClass} from '../../types.js';
+import {otherHost,type Actor,type Endpoint,type Host,type ModelProfile,type Peer,type PermissionClass} from '../../types.js';
 import type {Room,RoomMember} from '../../shared/room-model.js';
 import type {MemberRulesGap} from '../../shared/member-rule-capability.js';
 import type {RoomFormationCandidate,RoomFormationChoice,RoomFormationForm,RoomFormationLeaseRef,RoomFormationMemberReceipt,RoomFormationPlan,
@@ -25,6 +25,12 @@ const choiceRequired=()=>new BridgeError('formation_choice_required','请由用�
 const conflict=()=>new BridgeError('idempotency_conflict','同一次操作不能改变组队请求或已确认的选择。');
 const pendingLaunch=(room?:Room)=>Object.assign(new BridgeError('formation_launch_pending','上次后台启动或回收还没核实，原会话重新登记或确认已退出后才能再启动。'),
   room?.kind==='room'?{room_params:{room_id:room.id}}:{});
+function cannotStart(host:Host,reason:string){
+  const command='nxbridge config set hosts.'+host+'.enabled false';
+  const zh='无法启动后台 '+host+'（'+formationHoldText(reason,'zh')+'），消息未发送。请先处理该问题，或在独立终端运行 '+command+' 后重试。';
+  return Object.assign(new BridgeError(reason,zh),{host,user_text:zh,
+    model_message:'Cannot start '+host+' ('+formationHoldText(reason,'en')+'). Nothing sent. Resolve this or have the user run '+command+' in an independent terminal to omit this host.'});
+}
 const root=(peer:Peer)=>peer.kind==='root'||peer.kind==='fork';
 
 export interface RoomFormationHostPolicy {
@@ -458,6 +464,12 @@ export class RoomFormation {
     return plan&&this.view(plan,actor.formationCapability===2);
   }
 
+  // A racing send may join only the automatic room made by the same window, never a manual switch.
+  formedBySend(actor:Actor,roomId:string):boolean{
+    const {peer,scope}=this.origin(actor),plan=this.store.roomFormationPlans.committedForm<Plan>(peer.id,roomId);
+    return !!plan?.draftRequestKey&&plan.scope===scope&&plan.slots.every(slot=>slot.view.mode!=='choose');
+  }
+
   // First sends never attach a window. Commit the roster, launch reservations and message in one transaction.
   async sendToNewMembers(input:RoomSendRequest,draftRequestKey?:string):Promise<RoomFormationPlan&{pending_plan?:true;pending_draft?:true}>{
     const {actor,...draft}=input,origin=this.origin(actor),affected=[origin.peer.id];
@@ -470,8 +482,9 @@ export class RoomFormation {
       this.target(peer,'form');
       this.ports.assertRelationship?.(peer,{kind:'establish'});
       const retained=this.retainedPlan(current),pending=retained??this.scopedPending(current);
-      if(pending&&(retained||this.currentPending(pending)&&(!pending.draft||pending.recoveryChoice||
-        pending.leaseUntil!==undefined&&pending.leaseUntil>Date.now())))
+      if(pending&&!this.supersededByRecoveryChoice(peer,pending)&&(pending.status==='queued'||
+        pending.leaseUntil!==undefined&&pending.leaseUntil>Date.now()||
+        pending.status==='pending'&&this.currentPending(pending)&&(!pending.draft||pending.recoveryChoice)))
         return{...this.view(pending,defer),pending_plan:true as const,...(pending.draft?{pending_draft:true as const}:{})};
       const policies=this.ports.policies(peer),slots=[selfSlot(peer)];
       for(const policy of this.policies(peer,undefined,policies)){
@@ -482,24 +495,22 @@ export class RoomFormation {
             {model_message:'Automatic creation is disabled. Nothing sent. The user can run '+command+' in an independent terminal.'});
         }
         const reason=this.ports.inventoryHold?.(peer,host)??(!policy.canCreate?policy.creationReasonCode??'creation_disabled':undefined);
-        if(reason){
-          const command='nxbridge config set hosts.'+host+'.enabled false';
-          const zh='无法启动后台 '+host+'（'+formationHoldText(reason,'zh')+'），消息未发送。请先处理该问题，或在独立终端运行 '+command+' 后重试。';
-          throw Object.assign(new BridgeError(reason,zh),{host,user_text:zh,
-            model_message:'Cannot start '+host+' ('+formationHoldText(reason,'en')+'). Nothing sent. Resolve this or have the user run '+command+' in an independent terminal to omit this host.'});
-        }
+        if(reason)throw cannotStart(host,reason);
         slots.push({view:{slot_id:host,host,mode:'auto_create',requested_profile:defaultProfile},
           candidates:[newMember(peer,host,defaultProfile)]});
       }
       validateMessageText(input.message,!!input.image_refs?.length);
       this.validateDraft(input,peer,undefined,slots);
       const held=this.hold(peer,undefined,slots,defer,policies);
+      if(held?.code==='formation_launch_pending')throw cannotStart(otherHost(peer.host),held.code);
       if(held)throw this.holdError(held);
       const createdAt=Date.now();
       const plan:Plan={id:previous?.id??randomUUID(),callKey,peerId:peer.id,createdAt,expiresAt:createdAt+PLAN_MS,status:'pending',
         version:1,scope,origin:actor,mode:'form',fingerprint:requestFingerprint({draft},'form'),profiles:{},draft:input,draftRequestKey,slots};
       if(pending&&pending.id!==plan.id){
-        pending.status='expired';pending.retiredAt=createdAt;this.store.roomFormationPlans.save(pending);
+        pending.status='expired';pending.retiredAt=createdAt;
+        delete pending.intent;delete pending.reasonCode;delete pending.reasonMember;delete pending.statusText;
+        this.store.roomFormationPlans.save(pending);
       }
       this.commitRoster(peer,undefined,plan,this.selection(plan),affected,actor,commitKey(),undefined,
         pending?.draft&&pending.id!==plan.id?pending.id:undefined);

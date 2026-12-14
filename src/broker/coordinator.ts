@@ -2846,30 +2846,37 @@ export class Broker {
     if(input.resolves&&!cooperation)throw new BridgeError('room_required','处理回复义务需要已有房间或配对。');
     if(invoking.host==='agy'&&cooperation?.kind!=='room'&&!(canForm&&invoking.owner==='user'&&currentMemberEndpoint(this.store,invoking)?.mode==='agy-foreground'))
       throw new BridgeError('room_membership_changed','Gemini 已不在当前房间，未另建配对或原生会话。');
-    if(!cooperation&&this.windowRecovery.hasContinuationHold(invoking)){
+    const recovering=!cooperation&&this.windowRecovery.hasContinuationHold(invoking);
+    if(!cooperation&&(recovering||canForm)){
+      const concurrentSend=()=>{
+        verifyOrigin();
+        const current=this.store.cooperationFor(invoking.id);
+        if(!current)return;
+        if(current.kind!=='room'||!canForm||!this.roomFormation?.formation.formedBySend(input.actor,current.id))
+          throw new BridgeError('room_membership_changed','准备消息期间协作成员已改变，请查看最新名单。');
+        return this.roomFormation.formation.replayDraft(invoking,original)??this.sendRoom(original,invoking,modSend);
+      };
       const prepared=await this.prepareOwnImages(input,invoking);
-      verifyOrigin();
-      if(!automaticSelection){
+      const raced=concurrentSend();if(raced)return raced;
+      if(recovering&&!automaticSelection){
         const prior=this.store.selections.retryLaunchDraft(invoking,input.actor,prepared,this.config) as {selection_id?:string}|undefined;
         if(prior?.selection_id&&this.store.selections.submittedPartner(input.actor,prior.selection_id,this.config))return prior;
       }
       const held=heldDraft(prepared,!!canForm);if(held)return held;
-      if(this.store.cooperationFor(invoking.id))throw new BridgeError('room_membership_changed','准备消息期间协作成员已改变，请查看最新名单。');
-      input=prepared;
-    }
-    if(canForm&&this.roomFormation&&!cooperation){
-      const prepared=await this.prepareOwnImages(input,invoking);
-      verifyOrigin();
-      const held=heldDraft(prepared,true);if(held)return held;
-      if(this.store.cooperationFor(invoking.id))throw new BridgeError('room_membership_changed','准备消息期间协作成员已改变，请查看最新名单。');
-      try{return await this.roomFormation.firstSend(prepared,requestKey());}
-      catch(error){
-        if(error instanceof BridgeError&&['lineage_choice','lineage_unverified'].includes(error.code)){
-          const existing=this.roomFormation.formation.replayDraft(invoking,original);if(existing)return existing;
-          const lateHold=heldDraft(prepared,true);if(lateHold)return lateHold;
+      if(canForm&&this.roomFormation){
+        try{return await this.roomFormation.firstSend(prepared,requestKey());}
+        catch(error){
+          if(error instanceof BridgeError&&error.code==='formation_changed'){
+            const sent=concurrentSend();if(sent)return sent;
+          }
+          if(error instanceof BridgeError&&['lineage_choice','lineage_unverified'].includes(error.code)){
+            const existing=this.roomFormation.formation.replayDraft(invoking,original);if(existing)return existing;
+            const lateHold=heldDraft(prepared,true);if(lateHold)return lateHold;
+          }
+          throw error;
         }
-        throw error;
       }
+      input=prepared;
     }
     if(cooperation?.kind==='room'){
       const original=this.store.legacyPairFor(invoking.id);

@@ -182,7 +182,23 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
   };
 
   const resolveClaude=options.claudeRuntime??claudeIdentity;
-  const registerClaudeStartup=async()=>{try{const identity=await resolveClaude(),address=process.env.CLAUDE_CODE_MESSAGING_SOCKET;localContext={host,sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt};locallyDisabled=!!disabledMember(bridgeHome(),localContext);if(address&&!locallyDisabled){const registration=claudeRegistration(identity,address,false);registration.replyContract=1;registration.t3ThreadId=nativeT3ThreadId();registration.endpoint.bridge=await bridgeIdentity();if(initialized)registration.endpoint.mcpForm=supportsMcpForm(server);await brokerCall('register',registration,{timeout:15000});}}catch{}};
+  const claudeMcpRegistration=async(identity:Awaited<ReturnType<typeof resolveClaude>>,address:string)=>{
+    const registration=claudeRegistration(identity,address,false);
+    registration.replyContract=1;
+    registration.t3ThreadId=nativeT3ThreadId();
+    registration.endpoint.roomCapability=1;
+    registration.endpoint.bridge=await bridgeIdentity();
+    if(initialized)registration.endpoint.mcpForm=supportsMcpForm(server);
+    return registration;
+  };
+  const registerClaudeStartup=async()=>{
+    try{
+      const identity=await resolveClaude(),address=process.env.CLAUDE_CODE_MESSAGING_SOCKET;
+      localContext={host,sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt};
+      locallyDisabled=!!disabledMember(bridgeHome(),localContext);
+      if(address&&!locallyDisabled)await brokerCall('register',await claudeMcpRegistration(identity,address),{timeout:15000});
+    }catch(error){process.stderr.write('nxbridge 启动窗口登记：'+(error instanceof Error?error.message:String(error))+'\n');}
+  };
   if(host==='claude')await registerClaudeStartup();
   server.oninitialized=()=>{initialized=true;if(closing)return;if(host==='codex')void registerStartup();else if(host==='claude')void registerClaudeStartup();};
   let reconnect:NodeJS.Timeout|undefined,maintenance:Promise<void>|undefined,retries=0;
@@ -268,7 +284,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
           tool:request.params.name,input:request.params.arguments??{},
         },{mutation:true});
         if(!address)throw new BridgeError('inbox_unavailable','当前 Claude 会话未暴露 peer inbox。');
-        const registration=claudeRegistration(identity,address,false);registration.replyContract=1;registration.t3ThreadId=nativeT3ThreadId();registration.endpoint.bridge=await bridgeIdentity();registration.endpoint.mcpForm=supportsMcpForm(server);
+        const registration=await claudeMcpRegistration(identity,address);
         const registered=await registerMcpIdentity<{id:string;binding?:Actor['binding']}>(connection,'register',{...registration,mcpInteraction:true});
         await capture(identity.record.sessionId,{pid:identity.pid,procStart:identity.native.startedAt});
         actor={host:'claude',memberId:registered.id,sessionId:identity.record.sessionId,callId:typeof request.params._meta?.callId==='string'?request.params._meta.callId:randomUUID(),...(registered.binding?{binding:registered.binding}:{})};
@@ -331,12 +347,13 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
             if(!supported.room)throw new BridgeError('room_unavailable','当前协调器未启用房间发信。');
             if(args.image_refs?.length&&!supported.images)throw new BridgeError('room_images_unavailable','当前协调器未启用图片发信。');
           }
-          const sender:Actor=formWindow?{...actor,formationCapability:(await optionalCapabilities()).formation_queue?2:1}:actor;
+          const canStartRoom=formWindow||host==='claude';
+          const sender:Actor=canStartRoom?{...actor,formationCapability:(await optionalCapabilities()).formation_queue?2:1}:actor;
           sendRequestId=sender.callId;
           resolutionOnly=!!args.resolves&&!args.message.trim();
           const original=await brokerCall('send',{actor:sender,...args},{mutation:true});
           value=original;
-          if(formWindow&&!resolutionOnly){
+          if(canStartRoom&&!resolutionOnly){
             const messageId=committedSendId(original);
             try{
               const selected=formationNeeded(original)?await formationForm(original,true):host==='codex'?await legacyPicker(original,true):original;

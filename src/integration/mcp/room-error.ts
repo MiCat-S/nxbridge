@@ -12,6 +12,8 @@ export function pairOnlyRoomError(roomId:string,memberId:string,chooseTool?:stri
 
 export function modelRoomError(error:unknown,room:()=>boolean=()=>false):ReturnType<typeof modelError>{
   const result=modelError(error);
+  // First sends already name the blocked host and how to omit it. The generic room copy loses both.
+  if(result.code==='formation_launch_pending'&&result.host)return result;
   const params=(error as {room_params?:RoomErrorParams}|null)?.room_params;
   const scope=roomCodeScope(result.code);
   const text=scope==='pair_valid'||scope==='room_only'||scope==='room_context'&&room()?roomErrorText(result.code,params):undefined;

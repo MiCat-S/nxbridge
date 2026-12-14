@@ -29,6 +29,12 @@ export class RoomFormationPlans {
     return row?JSON.parse(String(row.data)) as T:undefined;
   }
 
+  committedForm<T extends RoomFormationRow>(peerId:string,roomId:string):T|undefined{
+    const row=statement(this.db,`SELECT data FROM pair_selections WHERE peer_id=? AND status='committed' AND ${formationRow}
+      AND json_extract(data,'$.mode')='form' AND json_extract(data,'$.receipt.room_id')=?`).get(peerId,roomId);
+    return row?JSON.parse(String(row.data)) as T:undefined;
+  }
+
   draftByCall<T extends RoomFormationRow>(peerId:string,sessionId:string,epoch:string|undefined,callId:string):T|undefined{
     const row=statement(this.db,`SELECT data FROM pair_selections WHERE peer_id=? AND ${formationRow}
       AND json_extract(data,'$.draft.actor.sessionId')=? AND json_extract(data,'$.draft.actor.callId')=?

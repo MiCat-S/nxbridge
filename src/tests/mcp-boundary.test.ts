@@ -253,6 +253,22 @@ test('Codex MCP 只给规则指引，不能用指引宣称采用中立规则',as
   assert.equal(endpoint?.neutralRulesRevision,undefined);
 });
 
+test('Claude 只加载 MCP 时，登记和发信都支持自动组队，直接返回首信回执',async t=>{
+  const receipt={plan_id:'p',version:1,status:'committed',room_id:'room',draft_sent:true,draft_message_id:'saved-id',
+    members:[{member_id:'codex',name:'Codex',host:'codex',kind:'new',activation:'starting'}]};
+  const f=await mcp(t,'root',{host:'claude',room:true,sendResult:{status:'formation_required',
+    plan:{plan_id:'p',version:1,status:'committed',slots:[],receipt}}});
+  const result=await f.client.callTool({name:'send_message',arguments:{message:'组队首信',to:'all'},_meta:roomSendMeta}) as {content:{text:string}[]};
+  const reply=JSON.parse(result.content[0]!.text);
+  assert.equal(reply.send_outcome,'accepted');
+  assert.equal(reply.message_id,receipt.draft_message_id);
+  const registrations=f.calls.filter(call=>call.method==='register');
+  assert.ok(registrations.length>=2);
+  assert.ok(registrations.every(call=>call.params.endpoint.roomCapability===1));
+  assert.equal(f.calls.find(call=>call.method==='send')?.params.actor.formationCapability,1);
+  assert.equal(f.calls.some(call=>call.method.startsWith('room.formation.')),false);
+});
+
 test('Claude MCP 只给短指引，不重复 Mod 的全文或宣称采用规则',async t=>{
   useNamespace(t,'bridge');
   const f=await mcp(t,'root',{host:'claude'});
