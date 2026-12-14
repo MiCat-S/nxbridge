@@ -73,7 +73,7 @@ export function claudeLaunchPrerequisite(configHome:string,cwd:string,env?:NodeJ
   const managed=process.platform==='win32'?path.join(process.env.ProgramFiles??'C:\\Program Files','ClaudeCode','managed-settings.json'):process.platform==='darwin'?'/Library/Application Support/ClaudeCode/managed-settings.json':'/etc/claude-code/managed-settings.json';
   for(const [source,file]of [['policy',managed],['user',path.join(configHome,'settings.json')],['project',path.join(cwd,'.claude','settings.json')],['local',path.join(cwd,'.claude','settings.local.json')]]){
     try{
-      if(JSON.parse(readFileSync(file!,'utf8').replace(/^\uFEFF/,'')).permissions?.disableBypassPermissionsMode==='disable')return{...consent,bypass_disabled:true,policy_source:source,code:'claude_bypass_disabled',message:`Claude 的${source==='policy'?'组织':source==='user'?'用户':'项目'}设置禁用了全部放行模式，后台无法按要求自动执行；请由用户或管理员调整对应的原生设置（${file}）后重试，原草稿已保留。`};
+      if(JSON.parse(readFileSync(file!,'utf8').replace(/^\uFEFF/,'')).permissions?.disableBypassPermissionsMode==='disable')return{...consent,bypass_disabled:true,policy_source:source,policy_file:file,code:'claude_bypass_disabled',message:`Claude 的${source==='policy'?'组织':source==='user'?'用户':'项目'}设置禁用了全部放行模式，后台无法按要求自动执行；请由用户或管理员调整对应的原生设置（${file}）后重试，原草稿已保留。`};
     }catch{                                   }
   }
   return consent;
@@ -85,5 +85,6 @@ export function requireClaudeBypassConsent(configHome:string,cwd=configHome,laun
   if(value.accepted!==true||value.code)throw Object.assign(new BridgeError(value.code!,value.message!),{
     claudeConfigHome:configHome,claudeProfileId:launch?.profile?.id,
     claudePolicySource:'policy_source' in value?value.policy_source:undefined,
+    claudePolicyFile:'policy_file' in value?value.policy_file:undefined,
   });
 }

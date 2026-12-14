@@ -1,3 +1,4 @@
+import {stageDiagnosis} from '../../shared/stage-diagnosis.js';
 
 
 
@@ -156,17 +157,13 @@ export const VERDICT_TEXT_TABLE={
 
   repairFailed:(code:string,message:string)=>`Repair failed (${code}): ${message}`,
 
-  memberRepairFixable:(peerId:string,count:number)=>`Member ${peerId} has ${count} removable runtime(s); run \`nxbridge repair --member ${peerId} --apply\`.`,
+  memberExits:(peerId:string,count:number,preview:boolean)=>preview
+    ?`Member ${peerId} has ${count} old background process(es) that can be marked as exited.`
+    :`Marked ${count} old background process(es) as exited for member ${peerId}.`,
+  memberKept:(peerId:string,running:number,unknown:number)=>`Member ${peerId} has ${[running&&running+' still running',unknown&&unknown+' unverified'].filter(Boolean).join(' and ')}. Left untouched.`,
+  memberRepairClean:(peerId:string)=>`Member ${peerId} has no extra background processes.`,
 
-  memberRepairHeld:(peerId:string,count:number)=>`Member ${peerId} has ${count} unverified runtime(s) kept untouched.`,
-
-  memberRepairClean:(peerId:string)=>`Member ${peerId} has no extra runtimes; no repair needed.`,
-
-  memberRepairCompleted:(peerId:string)=>`Member ${peerId} runtime repair completed.`,
-
-  memberRemovableItem:(count:number,pids:readonly number[])=>`${count} removable runtime(s)${pids.length?` (PID ${pids.join(', ')})`:''}`,
-
-  memberHeldItem:(count:number,pids:readonly number[])=>`${count} runtime(s) kept untouched due to unverified endpoint ownership${pids.length?` (PID ${pids.join(', ')})`:''}`,
+  memberRuntimeItem:(state:'dead'|'alive'|'unknown',count:number,pids:readonly number[])=>`${count} background process(es) ${{dead:'exited',alive:'still running',unknown:'unverified'}[state]}${pids.length?` (PID ${pids.join(', ')})`:''}`,
 
   repairErrorItem:(code:string,msg:string)=>`error (${code}): ${msg}`,
 
@@ -292,7 +289,7 @@ export const VERDICT_TEXT_TABLE={
 
   stepRetire:(cmd:string)=>`Run \`${cmd}\` to re-verify cleanup.`,
 
-  nativeLaunchIntent:(peerId:string)=>`member ${peerId} has unsettled native launch intent.`,
+  nativeLaunchIntent:(peerId:string)=>`Launch unverified for member ${peerId}. Wait for native registration or verified exit. Do not start another copy or stop sessions by name.`,
 
   processStateUnknown:(count:number)=>`${count} owned process record(s) in unknown state.`,
 
@@ -491,36 +488,38 @@ const sectionError=(value:unknown):string|undefined=>
 export function buildRepairVerdict(result:any,options:{fromDoctor?:boolean}={}):RepairVerdict{
   if(result&&typeof result==='object'&&typeof result.peer_id==='string'&&Array.isArray(result.runtimes)){
     const peerId=result.peer_id as string;
-    const runtimes=result.runtimes as {id:string;pid:number|null;retained:boolean;exit_recorded:boolean;retirement_hold?:string}[];
-    const removable=runtimes.filter(r=>!r.retained&&!r.exit_recorded&&!r.retirement_hold);
-    const held=runtimes.filter(r=>!r.retained&&!r.exit_recorded&&Boolean(r.retirement_hold));
+    const runtimes=result.runtimes as {id:string;pid:number|null;retained:boolean;exit_recorded:boolean;native_state?:string}[];
+
+    const exits=new Set<string>(result.confirmed_exits??[]);
+    const groups={dead:[] as typeof runtimes,alive:[] as typeof runtimes,unknown:[] as typeof runtimes};
+    for(const row of runtimes){
+      if(exits.has(row.id))groups.dead.push(row);
+      else if(!row.retained&&!row.exit_recorded)groups[row.native_state==='alive'?'alive':'unknown'].push(row);
+    }
     const items:RepairVerdictItem[]=[];
-    if(removable.length){
-      const pids=removable.map(r=>r.pid).filter((pid):pid is number=>Number.isSafeInteger(pid));
-      items.push({
-        severity:'warning',
-        zh:`${removable.length} 个可清理的旧运行时${pids.length?`（PID：${pids.join('、')}）`:''}`,
-        en:VERDICT_TEXT_TABLE.memberRemovableItem(removable.length,pids),
-      });
+    for(const state of ['dead','alive','unknown'] as const){
+      const rows=groups[state];
+      if(!rows.length)continue;
+      const pids=rows.map(row=>row.pid).filter((pid):pid is number=>Number.isSafeInteger(pid));
+      const label={dead:'已退出',alive:'仍在运行',unknown:'状态未确认'}[state];
+      items.push({severity:state==='dead'?'info':'warning',zh:`${rows.length} 个后台进程${label}${pids.length?`（PID ${pids.join('、')}）`:''}`,
+        en:VERDICT_TEXT_TABLE.memberRuntimeItem(state,rows.length,pids)});
     }
-    if(held.length){
-      const pids=held.map(r=>r.pid).filter((pid):pid is number=>Number.isSafeInteger(pid));
-      items.push({
-        severity:'warning',
-        zh:`${held.length} 个旧运行时的监听归属无法核验，已保留未动${pids.length?`（PID：${pids.join('、')}）`:''}`,
-        en:VERDICT_TEXT_TABLE.memberHeldItem(held.length,pids),
-      });
+    const count=groups.dead.length,running=groups.alive.length,unknown=groups.unknown.length;
+    const action_needed=!!result.preview&&count>0;
+    const zh=[],en=[];
+    if(count){
+      zh.push(action_needed?`成员 ${peerId} 有 ${count} 个旧的后台进程已经退出，可以更新退出记录。`:`已将成员 ${peerId} 的 ${count} 个旧后台进程标记为已退出。`);
+      en.push(VERDICT_TEXT_TABLE.memberExits(peerId,count,action_needed));
     }
-    if(result.preview){
-      if(removable.length){
-        const cmd=`nxbridge repair --member ${peerId} --apply`;
-        return{ok:false,action_needed:true,summary_zh:`成员 ${peerId} 存在 ${removable.length} 个可清理的旧运行时。`,summary_en:VERDICT_TEXT_TABLE.memberRepairFixable(peerId,removable.length),next_command:cmd,items};
-      }
-      if(held.length)return{ok:false,action_needed:false,summary_zh:`成员 ${peerId} 有 ${held.length} 个旧运行时归属无法核验，已保留未动；无需运行 --apply。`,summary_en:VERDICT_TEXT_TABLE.memberRepairHeld(peerId,held.length),items};
-      return{ok:true,action_needed:false,summary_zh:`成员 ${peerId} 没有多余的旧运行时，无需修复。`,summary_en:VERDICT_TEXT_TABLE.memberRepairClean(peerId),items};
+    if(running||unknown){
+      const kept=[running&&`${running} 个还在运行`,unknown&&`${unknown} 个状态还确认不了`].filter(Boolean);
+      zh.push(`成员 ${peerId} 的后台进程中有 ${kept.join('、')}，这次不动。`);
+      en.push(VERDICT_TEXT_TABLE.memberKept(peerId,running,unknown));
     }
-    if(held.length)return{ok:false,action_needed:false,summary_zh:`已处理成员 ${peerId} 可核验的旧运行时，仍有 ${held.length} 个无法核验的运行时保留未动。`,summary_en:VERDICT_TEXT_TABLE.memberRepairHeld(peerId,held.length),items};
-    return{ok:true,action_needed:false,summary_zh:`成员 ${peerId} 的旧运行时已清理完成。`,summary_en:VERDICT_TEXT_TABLE.memberRepairCompleted(peerId),items};
+    return{ok:!action_needed&&!running&&!unknown,action_needed,items,
+      summary_zh:zh.join('')||`成员 ${peerId} 没有多余的后台进程。`,summary_en:en.join(' ')||VERDICT_TEXT_TABLE.memberRepairClean(peerId),
+      ...(action_needed?{next_command:`nxbridge repair --member ${peerId} --apply`}:{})};
   }
 
   const broker=result?.broker??{};
@@ -558,8 +557,7 @@ export function buildRepairVerdict(result:any,options:{fromDoctor?:boolean}={}):
   const abnormalState=state!=='serving'&&state!=='offline';
   const tokenBroken=ipcError==='ipc_token_invalid';
   const transientStarting=state==='starting'&&!tokenBroken&&!verifiedLegacy.length&&!unverifiedLegacy.length&&!ownerRecovery?.pid;
-
-  const ownerUnverified=Boolean((ownerRecovery&&!ownerRecovery.verified)||(options.fromDoctor&&lockHeld&&state!=='serving'));
+  const ownerUnverified=Boolean((ownerRecovery&&!ownerRecovery.verified)||(options.fromDoctor&&lockHeld&&state!=='serving'&&!ownerRecovery?.verified));
   const recordOnly=unverifiedLegacy.length>0&&unverifiedLegacy.every(value=>typeof value.record_file==='string'&&!Number.isSafeInteger(value.pid))&&
     !verifiedLegacy.length&&!ownerRecovery?.pid&&!broker.lock?.owner?.pid&&!tokenBroken;
 
@@ -611,7 +609,7 @@ export function buildRepairVerdict(result:any,options:{fromDoctor?:boolean}={}):
     }
     return{ok:true,action_needed:false,summary_zh:'协调器未运行（空闲状态），有命令或窗口使用时会自动启动，无需修复。',summary_en:VERDICT_TEXT_TABLE.repairOffline,items};
   }
-  if(options.fromDoctor&&(ownerUnverified||unverifiedLegacy.length>0||abnormalState&&!tokenBroken&&!verifiedLegacy.length)){
+  if(options.fromDoctor&&(ownerUnverified||unverifiedLegacy.length>0||abnormalState&&!ownerRecovery?.verified&&!tokenBroken&&!verifiedLegacy.length)){
     return{ok:false,action_needed:true,summary_zh:'检测到协调器异常，请先运行 nxbridge repair 核验进程归属后再决定是否修复。',summary_en:VERDICT_TEXT_TABLE.doctorBrokerInspectFirst,next_command:'nxbridge repair',items};
   }
   const autoFixable=!ownerUnverified&&Boolean(ownerRecovery?.verified||verifiedLegacy.length>0||tokenBroken||(abnormalState&&state!=='unknown'&&state!=='starting'&&!unverifiedLegacy.length));
@@ -817,7 +815,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
 
 
   if(report.broker&&!sectionError(report.broker)){
-    const repair=buildRepairVerdict({preview:true,broker:report.broker,legacy:report.broker.legacy},{fromDoctor:true});
+    const repair=buildRepairVerdict({preview:true,broker:report.broker,legacy:report.broker.legacy,ownerRecovery:report.broker.ownerRecovery},{fromDoctor:true});
     if(!repair.ok){
       const isStarting=report.broker.state==='starting'&&!repair.next_command&&repair.items.every(item=>item.severity==='warning');
       for(const item of repair.items){
@@ -949,10 +947,10 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       addIssue({severity:peer.mod_reload_restart.state==='failed'?'warning':'info',area:'成员状态',code:'claude_mod_restart',zh:refresh.zh,en:refresh.en});
     }else if((code||peer.launchFailure?.message)&&!recoveryOwnsLaunchStep(peer.recovery)){
       const paired=options.current?report.status?.paired:bridge?.pairs?.some((pair:any)=>pair.claude===id||pair.codex===id);
-      const copy=launchFailureText(code,roomId,{member_id:id,host:peer.host,
+      const copy=launchFailureText(code,roomId,{member_id:id,host:peer.host,launch_failure:peer.launch_failure??peer.launchFailure,
         ...(paired&&!roomId?{exit:{kind:'pair' as const,command:`nxbridge unpair --member ${id}`}}:{})});
-      const pending=['formation_origin_disabled','formation_activation_held','formation_permission_changed'].includes(code);
-      const authoritative=pending||['autonomous_policy_unavailable','session_unverified','claude_start_pending','claude_release_unresolved','process_identity_unknown'].includes(code);
+      const pending=['formation_origin_disabled','formation_activation_held','formation_permission_changed','claude_policy_unverified','session_unverified'].includes(code);
+      const authoritative=pending||['autonomous_policy_unavailable','claude_start_pending','claude_release_unresolved','process_identity_unknown','claude_background_unavailable','claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted'].includes(code);
       const msg=authoritative?copy?.zh:peer.launchFailure?.message??copy?.zh;
       addIssue({severity:pending?'info':'error',area:'成员启动',code:code??'launch_failed',
         zh:`${hostLabel(peer.host)}「${peer.name??id}」：${msg}`,
@@ -978,9 +976,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       addIssue({severity:'warning',area:'协调器',code:'runtime_mismatch',zh:'运行中的协调器版本与磁盘安装版本不一致。',en:VERDICT_TEXT_TABLE.runtimeMismatchGlobal,step_zh:'在独立终端运行 nxbridge update 完成切换。',step_en:VERDICT_TEXT_TABLE.stepUpdateOrdinaryTerminal,command:'nxbridge update'});
     }
     if(Array.isArray(bridge.degraded)&&bridge.degraded.length){
-      const stagesZh=bridge.degraded.map((d:any)=>d.stage).filter(Boolean).join('、')||`${bridge.degraded.length} 项`;
-      const stagesEn=bridge.degraded.map((d:any)=>d.stage).filter(Boolean).join(', ')||String(bridge.degraded.length);
-      addIssue({severity:'warning',area:'协调器',code:'broker_degraded',zh:`协调器有后台环节连续出错，正在自动重试（内部环节：${stagesZh}）`,en:VERDICT_TEXT_TABLE.brokerDegraded(stagesEn)});
+      addIssue({severity:'warning',area:'协调器',code:'broker_degraded',...stageDiagnosis(bridge.degraded)});
     }
     if(Array.isArray(bridge.problems)){
       addProblems(bridge.problems,bridge.peers);
@@ -1005,17 +1001,22 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
         if(idIssue?.message)addIssue({severity:'error',area:'Codex 身份',code:'codex_identity',zh:clipText(idIssue.message,200),en:VERDICT_TEXT_TABLE.codexIdentityIssue(clipText(idIssue.message,160))});
       }
       for(const dup of bridge.capabilities?.runtime_duplicates??[]){
+        const preview=bridge.runtimePreviews?.find((value:any)=>value?.peer_id===dup.member_id&&value.preview===true&&Array.isArray(value.runtimes));
+        if(preview){
+          const verdict=buildRepairVerdict(preview);
+          if(!verdict.ok)addIssue({severity:'warning',area:'托管运行时',code:'runtime_duplicates',zh:verdict.summary_zh,en:verdict.summary_en,
+            ...(verdict.next_command?{command:verdict.next_command,step_zh:`运行 ${verdict.next_command} 更新退出记录。`,step_en:VERDICT_TEXT_TABLE.stepRunCommand(verdict.next_command)}:{})});
+          continue;
+        }
         const cmd=`nxbridge repair --member ${dup.member_id}`;
-        addIssue({severity:'warning',area:'托管运行时',code:'runtime_duplicates',zh:`托管成员 ${dup.member_id} 存在 ${dup.others?.length??1} 个待核验的旧运行时。`,en:VERDICT_TEXT_TABLE.runtimeDuplicates(String(dup.member_id),dup.others?.length??1),step_zh:`运行 ${cmd} 查看并清理。`,step_en:VERDICT_TEXT_TABLE.stepRunCommand(cmd),command:cmd});
+        addIssue({severity:'warning',area:'托管运行时',code:'runtime_duplicates',zh:`托管成员 ${dup.member_id} 存在 ${dup.others?.length??1} 个待核验的旧后台进程。`,en:VERDICT_TEXT_TABLE.runtimeDuplicates(String(dup.member_id),dup.others?.length??1),step_zh:`运行 ${cmd} 查看状态。`,step_en:VERDICT_TEXT_TABLE.stepRunCommand(cmd),command:cmd});
       }
       for(const warn of bridge.capabilities?.profile_warnings??[]){
         addIssue({severity:'warning',area:'默认模型',code:'profile_warning',zh:clipText(warn,200),en:VERDICT_TEXT_TABLE.profileWarning(clipText(warn,160))});
       }
   }
   if(options.current&&Array.isArray(report.degraded)&&report.degraded.length){
-    const stagesZh=report.degraded.map((d:any)=>d.stage).filter(Boolean).join('、')||`${report.degraded.length} 项`;
-    const stagesEn=report.degraded.map((d:any)=>d.stage).filter(Boolean).join(', ')||String(report.degraded.length);
-    addIssue({severity:'warning',area:'协调器',code:'broker_degraded',zh:`协调器有后台环节连续出错，正在自动重试（内部环节：${stagesZh}）`,en:VERDICT_TEXT_TABLE.brokerDegraded(stagesEn)});
+    addIssue({severity:'warning',area:'协调器',code:'broker_degraded',...stageDiagnosis(report.degraded)});
   }
 
 
@@ -1038,10 +1039,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
   if(report.processes&&!sectionError(report.processes)){
     for(const item of report.processes.native??[]){
       if(item?.phase==='intent'){
-        const room=bridge?.rooms?.find((room:any)=>room.kind==='room'&&room.members?.some((member:any)=>member.member_id===item.peerId));
-        const cmd=room&&!room.paused?`nxbridge room resume --room ${room.id}`:undefined;
-        addIssue({severity:'warning',area:'原生进程',code:'native_launch_intent',zh:`后台成员 ${item.peerId} 有一次启动没有确认结果。nxbridge 保留原记录，不会按名称停止会话。`,en:VERDICT_TEXT_TABLE.nativeLaunchIntent(String(item.peerId)),
-          ...(cmd?{step_zh:`若需重新核验房间里的原成员，在独立终端运行 ${cmd}。`,step_en:VERDICT_TEXT_TABLE.stepRunCommand(cmd),command:cmd}:{} )});
+        addIssue({severity:'warning',area:'原生进程',code:'native_launch_intent',zh:`后台成员 ${item.peerId} 的启动结果还没确认。nxbridge 保留原记录，等待原生登记或确认退出，不会按名称停止会话。`,en:VERDICT_TEXT_TABLE.nativeLaunchIntent(String(item.peerId))});
       }
     }
     const unknownRecords=(report.processes.records??[]).filter((r:any)=>r?.state==='unknown');

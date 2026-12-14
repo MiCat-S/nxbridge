@@ -1,3 +1,5 @@
+export const referenceDeny=(reason:string)=>`nxref not expanded: ${reason}; fix ref or inline text`;
+
 export class BridgeError extends Error {
   constructor(public code: string, message: string) { super(message); this.name = 'BridgeError'; }
 }

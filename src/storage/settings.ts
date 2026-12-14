@@ -11,6 +11,7 @@ export const startupRecoveryFamilies=[
 export const memberMapKeys=['windowRecoveryPending','processRetirements','legacyTakeoverMigration:v2'] as const;
 const peerFamilies=[
   ...startupRecoveryFamilies,
+  'claudeReplacement','claudeReplacementStage','claudeReplacementRetire','claudeReplacementReceipt',
   'claudeContextHold','modReloadRestart','roomImageExposure','roomImageRejections',
   'agyRoomStatus','agyTypedPrompts','checkpoint','claudeAutoFallback','claudeHealth','claudeReceiptFloor','claudeTurnStart','codexDirect','codexFailedRecovery',
   'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence',
@@ -19,7 +20,7 @@ const peerFamilies=[
   'daemonContinuity','embeddedWake','functionalDelivery','healthNoticeAdmission','hookCallFailure','idleNotice',
   'integration','legacyTakeoverReturned','managedLaunchSourceReported','memberRuleDelivery','memberRulesAdoption','modReceiptDiagnostic','modReadDiagnostic','modReload','ownedClaudePolicy','pairChange','pairIssues',
   'partnerProfile','pendingHintTurn','providerRecovery','providerPause','providerPauseProof','providerPauseBypass','providerPauseFailure','groupHealthFacts',
-  'questionHumanTurn','recoveryRevision','replyContract','roomFormationActivation','runtimeIncident',
+  'questionHumanTurn','recoveryRevision','replyContract','roomFormationActivation','roomReplyCompletion','runtimeIncident',
   'subagentCompletions','transportMigration','turnEndFact','turnEndForeground','turnEndIntervention',
   'turnEndOrigins','turnEndStop','roomDeliveryStatus','roomCodexWake','roomBatchHookBoundary',
 ] as const;
@@ -29,7 +30,7 @@ export const explicitPairChoiceKey=(pairId:string)=>'explicitPairChoice:'+pairId
 const pairMemberFamilies=['turnHealthDelivery'] as const;
 const messageFamilies=['agyOrigin','claudeApproval','communicationTip:message','syncTip:message','ref:message','roomBatch','roomLegacyDelivery','roomReply'] as const;
 const legacyMessageAliases=['communicationTip:message','syncTip:message'] as const;
-const agedFamilies=['codexRecovery','roomReplyCall'] as const;
+const agedFamilies=['codexRecovery','roomReplyCall','roomReplyTurn'] as const;
 const hookAttemptsKey='codexHookRestarts',hookArchiveFamily=hookAttemptsKey+'.invalid';
 const processFamilies=['codexForegroundEnd','daemonNativeContext','providerRetries'] as const;
 const retiredForwardingFamilies=['codexFinalForward','codexFinalForwardStreak'] as const;

@@ -12,6 +12,8 @@ import {roomAddressRank,roomAlias,roomMemberName,type RoomRouteMember} from './p
 import {resolveRoomMessageId,resolveVisibleRoomMessageId} from './message-ids.js';
 import {ambiguousMessageError} from '../../shared/message-ids.js';
 import {observedMemberFacts} from './member-facts.js';
+import {formationActivationKey} from '../../storage/settings.js';
+import type {FormationActivation} from './formation-activation.js';
 
 export interface RoomSendRequest {
   actor:Actor;
@@ -213,12 +215,17 @@ export class RoomCoordinator {
       const hostEnabled=this.ports.hostEnabled?.(current.host)??true;
       const unavailable=this.ports.unavailableRecommendations?.(current);
       const health=withHealth?this.ports.memberHealth?.(current):undefined;
+
+      const activation=current.launchFailure&&this.store.setting<FormationActivation>(formationActivationKey(current.id));
+      const nextAt=activation?.membershipId===member.id&&activation.roomId===roomId&&!activation.launchPark&&
+        activation.state!=='blocked'&&activation.nextAt&&activation.nextAt<Number.MAX_SAFE_INTEGER?activation.nextAt:undefined;
       return{member_id:current.id,membership_id:member.id,name:roomMemberName(current),host:current.host,state:current.state,enabled:current.enabled!==false&&hostEnabled,
         ...(unavailable?.length?{unavailable_recommendations:unavailable}:{}),
         ...(health?{health}:{}),
         ...this.ports.providerFacts?.(current),
         ...(this.ports.hostEnabled?{host_enabled:hostEnabled}:{}),
         ...(current.launchFailure?{launch_failure:{code:current.launchFailure.code??'launch_failed',at:current.launchFailure.at,
+          ...(nextAt?{next_at:nextAt}:{}),
           ...(current.launchFailure.claude?{claude:current.launchFailure.claude}:{})}}:{}),
         ...this.memberFacts(current),address,reply_syntax:viewerHost==='claude'?`nxbridge:${address}#<id8>`:`to=${address}, in_reply_to=<message_id>`};
     });
@@ -258,6 +265,20 @@ export class RoomCoordinator {
   }
 
   resolveOnly(input:RoomSendRequest){
+    return this.admitSend(()=>this.resolveRequestsOnly(input));
+  }
+
+
+  private admitSend<T>(work:()=>T):T{
+    try{return work();}
+    catch(error){
+      if(error instanceof BridgeError&&!('uncertain' in error)&&!('operation' in error))
+        Object.assign(error,{operation:'send.preflight',uncertain:false});
+      throw error;
+    }
+  }
+
+  private resolveRequestsOnly(input:RoomSendRequest){
     const {room,member,peer}=this.context(input.actor);
     if(peer.sessionId!==input.actor.sessionId)throw new BridgeError('stale_context','成员当前对话已改变，原操作失效。');
     const route=parseRoute(input);
@@ -330,6 +351,10 @@ export class RoomCoordinator {
   }
 
   send(input:RoomSendRequest,verifiedSender?:Peer,prepared?:PreparedRoomImages,retainedAttachments?:readonly RoomAttachment[]):RoomAcceptance{
+    return this.admitSend(()=>this.acceptSend(input,verifiedSender,prepared,retainedAttachments));
+  }
+
+  private acceptSend(input:RoomSendRequest,verifiedSender?:Peer,prepared?:PreparedRoomImages,retainedAttachments?:readonly RoomAttachment[]):RoomAcceptance{
     const context=this.context(input.actor,verifiedSender,verifiedSender!==undefined);
     const {room,member,peer}=context;
     const route=parseRoute(input),operator=route.selectors.includes('op'),pair=room.kind==='pair';
@@ -444,6 +469,18 @@ export class RoomCoordinator {
         const replyResolution=ledger.replyResolution(delivery);
         return{...delivery,...(replyResolution?{replyResolution}:{})};
       })}))};
+  }
+
+
+  replaceClaude(roomId:string,revision:number,previous:string,next:string):void{
+    const ledger=this.store.rooms,ids=ledger.members(roomId).map(member=>member.peerId);
+    if(!ledger.leave(roomId,previous,revision))throw membershipChanged();
+    ledger.join(roomId,next,revision+1);
+    ids.push(next);
+    for(const id of ids)this.store.selections.invalidate(id);
+    const room=ledger.room(roomId)!;
+    this.store.event('room.roster',{action:'replace',roomId,revision:room.revision},ids);
+    this.ports.rosterChanged?.(room,ids);
   }
 
   async roster(change:RoomRosterChange,actor:Actor|undefined,proof:unknown):Promise<Room>{

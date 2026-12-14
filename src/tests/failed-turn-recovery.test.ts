@@ -25,6 +25,7 @@ test('最新失败轮次按用户要求继续，不中断、不伪造搭档消�
   const before=f.store.messages(),preview:any=await f.broker.dispatch('codex.recover',{preview:true});
   assert.match(preview.recoveryCommand,/--turn failed-turn$/);
   const result:any=await f.recover();assert.equal(result.recovered,true);assert.equal(result.action,'continue_failed');
+  assert.match(result.text,/继续的指令已经发出.*还在等后续进展/);assert.doesNotMatch(result.text,/nxbridge status/);
   const notice=f.codex.injectedNotices[0]!;assert.equal(result.notice_id,notice.id);
   assert.match(notice.body,/user explicitly requested recovery after failed native turn failed-turn/);
   assert.match(notice.body,/inspect partial file changes and existing command sessions/);
@@ -110,7 +111,7 @@ test('原生等待时立刻保存完整待送结果，后续送达及清理不�
     return idle?value:{...value,thread:{...value.thread,status:{type:'active'}}};
   };
   const accepted=await f.recover() as Awaited<ReturnType<typeof poll>>;
-  assert.equal(accepted.state,'pending');assert.equal(accepted.recovered,false);assert.match(accepted.text,/指令已保留/);
+  assert.equal(accepted.state,'pending');assert.equal(accepted.recovered,false);assert.match(accepted.text,/指令还在排队.*不用重发/);
   assert.deepEqual(initial,accepted,'处理尚未返回时也可查询已经保存的完整待送回执');
   assert.equal(f.codex.injectedNotices.length,0);assert.equal(f.codex.woken.length,0);
   f.broker.deliveryHealth.enqueue(f.pair.id,f.x.id,{id:'unrelated',state:'pending',message:'独立通知'});

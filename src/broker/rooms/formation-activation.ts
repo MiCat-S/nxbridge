@@ -10,6 +10,7 @@ import {currentMemberEndpoint} from './member-facts.js';
 import {formationActivationKey as key} from '../../storage/settings.js';
 import type {CreationBoot} from '../../process/creation-boot.js';
 import type {LaunchPark} from '../../hosts/launch-park.js';
+import {claudeLaunchFacts} from '../../hosts/launch-failure.js';
 
 interface ActivationOrigin {peerId:string;membershipId:string;sessionId?:string|null}
 
@@ -28,6 +29,8 @@ export interface FormationActivation {
   creationBoot?:CreationBoot;
   nextAt?:number;
   rejectionCode?:string;
+  policyRejections?:number;
+  verificationRound?:number;
   launchPark?:LaunchPark;
 }
 
@@ -74,8 +77,16 @@ export function reserveFormationActivation(store:Store,record:RoomFormationActiv
 export function formationActivation(store:Store,peerId:string,room:CooperationMembership|undefined=store.cooperationFor(peerId)):FormationActivation|undefined{
   const entry=store.setting<FormationActivation>(key(peerId));
   if(entry&&room?.kind==='room'&&room.id===entry.roomId&&room.membershipId===entry.membershipId){
-    if(entry.state==='pending'&&entry.nextAt===Number.MAX_SAFE_INTEGER&&(entry.rejectionCode??store.getPeer(peerId)?.launchFailure?.code)==='profile_verification_failed'){
-      const resumed={...entry,nextAt:undefined};store.setSetting(key(peerId),resumed);return resumed;
+    if(entry.state==='pending'&&entry.nextAt===waitingForRetry){
+      const code=entry.rejectionCode??store.getPeer(peerId)?.launchFailure?.code;
+      if(code==='profile_verification_failed'){
+        const resumed={...entry,nextAt:undefined};store.setSetting(key(peerId),resumed);return resumed;
+      }
+
+      if(code==='autonomous_policy_unavailable'&&entry.kind==='new'&&!entry.launchPark){
+        const resumed={...entry,rejectionCode:code,policyRejections:1,nextAt:Date.now()+policyDelays[0]};
+        store.setSetting(key(peerId),resumed);return resumed;
+      }
     }
     return entry;
   }
@@ -107,20 +118,26 @@ export function finishDetachedFormationLaunch(store:Store,peerId:string,entry:Fo
 }
 
 const waitingForRetry=Number.MAX_SAFE_INTEGER;
+const policyDelays=[30_000,120_000,600_000,1_800_000] as const;
+const verificationDelays=[30_000,120_000,600_000] as const;
 export function nextFormationRetry(entry:FormationActivation,now=Date.now()):number{
-  return entry.nextAt===waitingForRetry?waitingForRetry:now+30000;
+  if(entry.nextAt&&entry.nextAt>now)return entry.nextAt;
+  return now+(entry.state==='submitted'?verificationDelays[entry.verificationRound??0]??600_000:30_000);
 }
-const nativePolicyRejections=new Set(['-32602','autonomous_policy_unavailable','recommended_model_unavailable',
+const nativePolicyRejections=new Set(['-32602','recommended_model_unavailable',
   'model_not_available','model_not_found','model_not_supported']);
 export function holdRejectedFormationCreation(store:Store,peerId:string,entry:FormationActivation,error:unknown):void{
-  const rejectionCode=String((error as {code?:unknown})?.code),nextAt=nativePolicyRejections.has(rejectionCode)?waitingForRetry:undefined;
-  if(!updateFormationActivation(store,peerId,{...entry,rejectionCode},'pending',nextAt))finishDetachedFormationLaunch(store,peerId,entry);
+  const rejectionCode=String((error as {code?:unknown})?.code);
+
+  const policyRejections=rejectionCode==='autonomous_policy_unavailable'?Math.min((entry.policyRejections??0)+1,policyDelays.length):undefined;
+  const nextAt=policyRejections?Date.now()+policyDelays[policyRejections-1]!:nativePolicyRejections.has(rejectionCode)?waitingForRetry:undefined;
+  if(!updateFormationActivation(store,peerId,{...entry,rejectionCode,policyRejections},'pending',nextAt))finishDetachedFormationLaunch(store,peerId,entry);
 }
 
 export function recheckFormationCreation(store:Store,peerId:string):boolean{
   const entry=formationActivation(store,peerId);
   if(entry?.launchPark)return true;
-  return !!entry&&(entry.state==='submitted'||entry.state==='pending'&&entry.nextAt===waitingForRetry)&&updateFormationActivation(store,peerId,entry,entry.state);
+  return !!entry&&(entry.state==='submitted'||entry.state==='pending'&&(entry.nextAt===waitingForRetry||entry.rejectionCode==='autonomous_policy_unavailable'))&&updateFormationActivation(store,peerId,entry,entry.state);
 }
 
 
@@ -161,6 +178,7 @@ export function updateFormationActivation(store:Store,peerId:string,entry:Format
   const current=formationActivation(store,peerId);
   if(current?.planId!==entry.planId||current.membershipId!==entry.membershipId)return false;
   store.setSetting(key(peerId),{...current,state,nextAt,rejectionCode:entry.rejectionCode??current.rejectionCode,
+    policyRejections:entry.policyRejections,verificationRound:state==='submitted'?entry.verificationRound:undefined,
     creationRuntimeId:state==='submitted'?creationRuntimeId??current.creationRuntimeId:undefined,
     creationBoot:state==='submitted'?(creationRuntimeId?creationBoot:current.creationBoot):undefined});return true;
 }
@@ -168,12 +186,12 @@ export function updateFormationActivation(store:Store,peerId:string,entry:Format
 export function recordFormationFailure(store:Store,peer:Peer,entry:FormationActivation,error:unknown,nextAt?:number):void{
   const code=String((error as {code?:unknown})?.code??'formation_launch_failed');
   const blocked=entry.state!=='submitted'&&(code==='formation_origin_changed'||code==='formation_member_changed');
-  const retry=nextAt===waitingForRetry?` 修正原生启动条件后，可运行 nxbridge room resume --room ${entry.roomId} 重试原成员。`:'';
-  const message=describeError(error).slice(0,1200)+retry;
+  const message=describeError(error).slice(0,1200);
+  const verificationRound=entry.state==='submitted'&&nextAt?Math.min((entry.verificationRound??0)+1,verificationDelays.length-1):undefined;
   store.transaction(()=>{
-    if(!updateFormationActivation(store,peer.id,entry,blocked?'blocked':entry.state,nextAt))return;
+    if(!updateFormationActivation(store,peer.id,{...entry,verificationRound},blocked?'blocked':entry.state,nextAt))return;
     if(peer.launchFailure?.code!==code||peer.launchFailure.message!==message)
-      store.updatePeer(peer.id,{...(blocked||!currentMemberEndpoint(store,peer)?{state:'offline'}:{}),launchFailure:{at:Date.now(),code,message}});
+      store.updatePeer(peer.id,{...(blocked||!currentMemberEndpoint(store,peer)?{state:'offline'}:{}),launchFailure:{at:Date.now(),code,message,...claudeLaunchFacts(error)}});
   });
 }
 

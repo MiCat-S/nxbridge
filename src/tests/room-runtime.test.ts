@@ -560,6 +560,22 @@ test('AGY 查看待投递队列只返回有界元数据，暂停仍保留计数�
   assert.throws(()=>f.runtime.received({...actor,sessionId:'old-session'},peer),{code:'stale_context'});
 });
 
+for(const persistent of [false,true])test('取件竞争只在原线路重新领取一次，事务回滚保留整批：'+persistent,t=>{
+  const f=setup(t),a=f.send(f.c,'first'),b=f.send(f.y,'second'),actor={host:'codex' as const,sessionId:f.x.sessionId!,callId:'pick'};
+  const claim=f.store.rooms.claim.bind(f.store.rooms);let conflicts=0;
+  t.mock.method(f.store.rooms,'claim',(...args:Parameters<typeof claim>)=>{
+    if(args[0].messageId===b.id&&(++conflicts===1||persistent))return false;
+    return claim(...args);
+  });
+  if(persistent)assert.throws(()=>f.runtime.received(actor,f.x),{code:'room_claim_changed',uncertain:false});
+  else{
+    const result=f.runtime.received(actor,f.x);
+    assert.deepEqual(f.runtime.received(actor,f.x),result);
+  }
+  assert.equal(conflicts,2);
+  for(const message of [a,b])assert.equal(f.delivery(message.id).attempts,persistent?0:1);
+});
+
 test('没有当前批次、租约或领取代次的证据无法把房间原文标成已读',async t=>{
   const f=setup(t),a=f.send(f.c,'manual'),b=f.send(f.y,'manual-two');
   const routed={sessionId:f.x.sessionId!,epoch:f.endpoint(f.x.id).epoch};
@@ -775,6 +791,26 @@ test('Claude 回执地址冲突发生在领取前，只向本次发件人说明�
   const copy=f.delivery(message.id,f.c);assert.equal(copy.attempts,0);
   f.store.rooms.transition(copy,'contextObserved');health.refreshRoomNotices();
   assert.equal(notice(f.x),undefined);
+});
+
+test('Claude 写前整批领取冲突只重算一次，已领取且写入未确认时不重送',async t=>{
+  const f=setup(t),first=f.send(f.x,'first',f.c),second=f.send(f.x,'second',f.c);
+  const claim=f.store.rooms.claim.bind(f.store.rooms);let calls=0,writes=0;
+  t.mock.method(f.store.rooms,'claim',(...args:Parameters<typeof claim>)=>{
+    if(args[0].messageId===second.id&&args[0].membershipId===f.delivery(second.id,f.c).membershipId&&++calls===1)return false;
+    return claim(...args);
+  });
+  f.claude.deliver=async(_peer,_endpoint,wire:DeliveryMessage)=>{
+    assert.equal(await wire.beforeSubmit!(),true);
+    writes++;
+    throw new DeliveryError('room_claim_changed','写入结果未确认',true);
+  };
+  f.runtime.poll();await settle(f.runtime);
+  assert.equal(calls,2);assert.equal(writes,1);
+  for(const message of [first,second]){
+    const copy=f.delivery(message.id,f.c);
+    assert.equal(copy.attempts,1);assert.equal(copy.state,'unknown');
+  }
 });
 
 test('Claude 写入期限已到时不再领取房间原文，提交前存储锁冲突可安全重试',async t=>{

@@ -1,3 +1,5 @@
+import type {Peer} from '../types.js';
+
 
 export const CLAUDE_LAUNCH_DIAGNOSTICS={
   rootEnvironment:{zh:'后台 Claude 没能启动。以 root 运行时，Claude 只在 IS_SANDBOX=1 时允许无人审批模式，而当前环境把 IS_SANDBOX 设成了其他值。要让 Claude 加入，可以去掉这个设置，或者打开一个启用 nxbridge 的 Claude 窗口，在组队或加成员时选它。',
@@ -24,3 +26,35 @@ export function claudeRootDiagnostic(code?:string){
   if(code==='claude_bypass_root_unsupported')return CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported;
 }
 export const CLAUDE_UNRESOLVED_LAUNCH_NOTICE=CLAUDE_LAUNCH_DIAGNOSTICS.unresolved.zh;
+
+
+export function claudeLaunchGuidance(code:string|undefined,facts?:NonNullable<Peer['launchFailure']>['claude'],cwd?:string){
+  switch(code){
+    case 'claude_background_unavailable':
+      return{zh:`当前 Claude 启动命令无法控制后台会话。前台协作不受影响。要使用后台，请在${cwd?' '+cwd+' ':'原工作目录'}正常打开一次 Claude。`,
+        en:`The Claude launcher cannot control background sessions. The user can open Claude normally in ${cwd??'the original working directory'}.`};
+    case 'claude_bypass_consent_required':{
+      const home=facts?.configHome;
+      return{zh:`后台 Claude 需要你先确认无人审批模式。如同意，请在独立终端使用这套 Claude 配置${home?'（'+home+'）':''}运行 claude --dangerously-skip-permissions，按提示确认后退出。`,
+        en:'Background Claude needs one-time consent. Only the user may run claude --dangerously-skip-permissions with the selected configuration'+(home?' ('+home+')':'')+' and accept the prompt.'};
+    }
+    case 'claude_bypass_disabled':{
+      const source=facts?.policySource,file=facts?.policyFile;
+      const label=source?{policy:'组织',user:'用户',project:'项目',local:'项目本地'}[source]:undefined;
+      const origin=source?{policy:'organization',user:'user',project:'project',local:'local project'}[source]:undefined;
+      return{zh:(label?'Claude 的'+label+'设置禁用了无人审批模式':'后台 Claude 未能启用无人审批模式')+(file?'（'+file+'）':'')+'。'+
+          (source==='policy'?'请联系管理员核对 permissions.disableBypassPermissionsMode。':'请核对 permissions.disableBypassPermissionsMode，组织策略只能由管理员调整。'),
+        en:'Unattended mode '+(origin?'disabled by '+origin+' settings':'unavailable for background Claude')+(file?' ('+file+')':'')+'. '+(source==='policy'?'Only the administrator':'Only the user or policy administrator')+' can change permissions.disableBypassPermissionsMode.'};
+    }
+    case 'claude_inbound_restricted':{
+      const inbound=facts?.inbound,managed=inbound?.source==='policy';
+      const setting='crossSessionInbound'+(inbound?'='+inbound.policy:'');
+      return{zh:'后台 Claude 未允许直接接收跨会话消息。'+(managed?'请联系管理员核对组织策略中的 '+setting+'。':
+          '请核对 Claude 的 '+setting+' 设置，直接接收需要 accept。组织策略只能由管理员调整。'),
+        en:'Background Claude cannot receive messages directly ('+setting+(inbound?.source?', source '+inbound.source:'')+'). '+(managed?'Only the administrator':'Only the user or policy administrator')+' can allow direct inbound messages (accept).'};
+    }
+    case 'claude_policy_unverified':
+      return{zh:'后台 Claude 已创建，权限和收信策略还没核实。任务未提交，等待自动核验。',
+        en:'Background Claude created. Permission and inbound policy verification pending. Nothing submitted. Wait for automatic verification.'};
+  }
+}

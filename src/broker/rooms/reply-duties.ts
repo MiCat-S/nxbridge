@@ -7,6 +7,11 @@ import {currentMemberEndpoint} from './member-facts.js';
 import type {RuntimeNotice} from '../health/contracts.js';
 
 const noticeId=(duty:RoomReplyDuty)=>'reply-owed:'+duty.owingMembershipId+':'+duty.messageId;
+const turnKey=(membershipId:string,turnId:string)=>'roomReplyTurn:'+membershipId+':'+turnId;
+interface CompletedTurn {
+  sessionId:Peer['sessionId'];
+  pending:ReturnType<Store['rooms']['pendingReplyAttempts']>;
+}
 export const isRoomReplyOwed=(notice:RuntimeNotice)=>notice.kind==='room:reply_owed';
 
 function dutyText(store:Store,duty:RoomReplyDuty,waiting:Peer):string{
@@ -26,11 +31,41 @@ export function currentRoomReplyNotices(store:Store,waiting:Peer,roomId:string,m
 export class RoomReplyDuties {
   constructor(private store:Store,private enqueue:(waitingMemberId:string,id:string,message:string)=>void){}
 
-  ended(peer:Peer):void{
+  ended(peer:Peer,turnId?:string):void{
     const current=this.store.getPeer(peer.id),membership=this.store.cooperationFor(peer.id);
     if(!current||current.sessionId!==peer.sessionId||membership?.kind!=='room')return;
-    for(const duty of this.store.rooms.replyDuties({owingMemberId:peer.id}))
+
+    if(turnId&&membership.membershipId){
+      const pending=this.store.rooms.pendingReplyAttempts(membership.membershipId);
+      if(pending.length)this.store.setSetting(turnKey(membership.membershipId,turnId),{sessionId:peer.sessionId,pending} satisfies CompletedTurn);
+    }
+    this.remind(peer);
+  }
+
+  observed(peer:Peer,turnId:string,ids:readonly string[]):void{
+    const membershipId=this.store.cooperationFor(peer.id)?.membershipId;
+    if(!membershipId||this.store.getPeer(peer.id)?.sessionId!==peer.sessionId)return;
+    const completed=this.store.setting<CompletedTurn>(turnKey(membershipId,turnId));
+    if(!completed){
+
+      const previous=this.store.setting<{membershipId:string;sessionId:string;turnId:string}>('roomReplyCompletion:'+peer.id);
+      if(previous?.turnId===turnId&&previous.sessionId===peer.sessionId&&previous.membershipId===membershipId)this.remind(peer,ids);
+      return;
+    }
+    if(completed.sessionId!==peer.sessionId)return;
+    const matching=completed.pending.filter(attempt=>{
+      if(!ids.includes(attempt.id))return false;
+      const copy=this.store.rooms.delivery({membershipId,messageId:attempt.id});
+      return copy?.attempts===attempt.attempts&&copy.epoch===attempt.epoch;
+    });
+    if(matching.length)this.remind(peer,matching.map(attempt=>attempt.id));
+  }
+
+  private remind(peer:Peer,ids?:readonly string[]):void{
+    for(const duty of this.store.rooms.replyDuties({owingMemberId:peer.id})){
+      if(ids&&!ids.includes(duty.messageId))continue;
       this.enqueue(duty.waitingMemberId,noticeId(duty),dutyText(this.store,duty,this.store.peer(duty.waitingMemberId)));
+    }
   }
 
   currentNoticeIds(waitingMemberId:string):Set<string>{

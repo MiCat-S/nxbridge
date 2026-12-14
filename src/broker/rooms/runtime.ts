@@ -104,13 +104,14 @@ export interface RoomRuntimePorts {
   pendingNoticeReceipts?(roomId:string,peerId:string):ReadonlyMap<string,number|undefined>;
   noticeCanContinue?(peer:Peer,id:string):boolean;
   wake():void;
-  contextObserved?(peer:Peer,turnId:string|undefined,originalIds?:readonly string[]):void;
+  contextObserved?(peer:Peer,turnId:string|undefined,originalIds?:readonly string[],receiptIds?:readonly string[]):void;
   rulesAdopted?(peer:Peer):boolean;
 }
 
 const sameEndpoint=(a:Endpoint,b:Endpoint)=>a.epoch===b.epoch&&a.address===b.address&&a.mode===b.mode&&a.runtimeId===b.runtimeId&&
   a.bindingEpoch===b.bindingEpoch&&(a.native?.pid??a.pid)===(b.native?.pid??b.pid)&&(a.native?.procStart??a.procStart)===(b.native?.procStart??b.procStart);
 const closeClaim=()=>new DeliveryError('room_claim_changed','房间收件记录已改变，未提交原文。');
+const claimRefused=(error:unknown)=>error instanceof DeliveryError&&error.code==='room_claim_changed'&&error.uncertain===false;
 const sameAttempt=(copy:RoomDelivery,claim:CodexClaim)=>copy.attempts===claim.attempts&&copy.epoch===claim.epoch;
 const batchKey=(anchor:string)=>'roomBatch:'+anchor;
 const receiptIndexKey=(tokenId:string)=>'roomReceipt:'+tokenId;
@@ -410,7 +411,7 @@ export class RoomRuntime {
     return [...terminal.values()].map(({subject,failed})=>({subjectId:subject.id,recipientId:peer.id,failed,reason}));
   }
 
-  private async deliver(initial:Peer,wakes:boolean):Promise<void>{
+  private async deliver(initial:Peer,wakes:boolean,replanned=false):Promise<void>{
     let route=this.route(initial);
     if(!this.draining&&(!this.store.endpoint(initial.id)||initial.state==='offline')&&wakes&&initial.owner==='nxbridge'){
       await this.ports.recover(initial);
@@ -600,6 +601,9 @@ export class RoomRuntime {
       const knownUnsent=(error instanceof DeliveryError||error instanceof StorageBusyError)&&error.uncertain===false;
       this.settle(route,claims,knownUnsent?'accepted':'unknown',undefined,redactDiagnosticText(describeError(error)));
       this.settleNotices(route,prepared,knownUnsent?'pending':'unknown',redactDiagnosticText(describeError(error)));
+
+      if(!replanned&&claimRefused(error)&&!claims.length&&!prepared.length&&guard())
+        return this.deliver(this.store.peer(peer.id),wakes,true);
 
       if(error instanceof DeliveryError&&error.code==='reply_socket_conflict'&&knownUnsent&&guard()){
         this.failed(peer,error,{membershipId,epoch:endpoint.epoch,messageIds:copies.map(copy=>copy.message.id)});
@@ -1146,8 +1150,8 @@ export class RoomRuntime {
     const key=['receive',peer.id,route.membershipId,route.endpoint.epoch,actor.callId].join(':');
     const previous=this.store.setting<RoomReceiveResult>(key);
     if(previous)return previous;
-    const copies=this.batch(this.store.rooms.pendingGroup(peer.id));
-    return this.store.transaction(()=>{
+    const pickup=()=>this.store.transaction(()=>{
+      const copies=this.batch(this.store.rooms.pendingGroup(peer.id));
       const offered=this.ports.notices?.(peer,route.endpoint).filter(notice=>!notice.readyOnly).slice(0,1)??[];
       const notices=this.prepareNotices(route,offered.map(notice=>notice.id),false),anchor=copies[0]?.message.id??notices[0]?.id;
       const token=anchor?{id:randomUUID(),anchor}:undefined,packet=this.packet(route.roomId,copies,token,notices);
@@ -1164,6 +1168,15 @@ export class RoomRuntime {
       this.store.setSetting(key,packet);
       return packet;
     });
+    try{return pickup();}
+    catch(error){
+      if(!claimRefused(error))throw error;
+      if(this.current(route)){
+        try{return pickup();}
+        catch(second){if(!claimRefused(second))throw second;error=second;}
+      }
+      throw Object.assign(error as DeliveryError,{operation:'room.pickup',phase:'enqueue'});
+    }
   }
 
   observed(peer:Peer,receipt:NativeRoomReceipt,context:NativeRoomContext):boolean{
@@ -1208,8 +1221,8 @@ export class RoomRuntime {
     return this.store.transaction(()=>{
       const recordTasks=peer.host==='codex'&&(!context.durable||context.currentTask)||
         peer.host==='agy'&&!!batch.bindingEpoch&&batch.bindingEpoch===this.store.bindings.current(peer.id)?.epoch;
-      const originalIds:string[]|undefined=recordTasks&&receipt.turnId&&state==='contextObserved'?[]:undefined;
-      const proved=observeBatchClaims(this.store,membership.membershipId!,claims,state,receiptEvidence[state],originalIds);
+      const receiptIds:string[]|undefined=receipt.turnId&&state==='contextObserved'?[]:undefined;
+      const proved=observeBatchClaims(this.store,membership.membershipId!,claims,state,receiptEvidence[state],receiptIds);
 
       const fresh=state==='contextObserved'?notices.filter(id=>!batch.observedNotices?.includes(id)):[];
       for(const id of fresh)this.ports.noticeOutcome?.(current,id,'submitted');
@@ -1218,7 +1231,7 @@ export class RoomRuntime {
         if(sampledHook&&proved)hook!.observed=true;
         this.store.setSetting(key,saved);
       }
-      if(proved&&state==='contextObserved')this.ports.contextObserved?.(current,receipt.turnId,originalIds);
+      if(proved&&state==='contextObserved')this.ports.contextObserved?.(current,receipt.turnId,recordTasks?receiptIds:undefined,receiptIds);
       return proved||notices.length>0;
     });
   }

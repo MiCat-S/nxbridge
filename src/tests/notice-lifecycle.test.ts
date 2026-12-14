@@ -110,7 +110,9 @@ test('未上报 revision 的旧 Mod 获取已准入正文，继续遵守统一�
   f.codex.probe=async()=>availability(false);
   f.broker.pairAnomalies.integration(f.x,{hookError:'旧 Mod 正文验证'});f.broker.pairAnomalies.observe(pair,f.x);
   const read=()=>f.broker.dispatch('health.monitor',{actor,admit:modMonitorAdmission({operation:'monitor'})}) as Promise<any>;
-  const first=await read();assert.equal(first.notices.length,1);assert.match(first.notices[0].message,/旧 Mod 正文验证/);
+  const first=await read();assert.equal(first.notices.length,1);
+  assert.match(first.notices[0].message,/Codex hook failed.*Pickup may be delayed/);
+  assert.doesNotMatch(first.notices[0].message,/旧 Mod 正文验证/);
   assert.equal(f.store.setting<any>('healthNoticeAdmission:'+f.c.id)?.lastAt,Date.now());
   f.broker.pairAnomalies.integration(f.x,{hook:true});f.broker.pairAnomalies.observe(pair,f.x);
   f.broker.pairAnomalies.integration(f.x,{hookError:'已恢复后新发生的故障'});f.broker.pairAnomalies.observe(pair,f.x);
@@ -208,9 +210,9 @@ test('通用通知在提交超时后退回有界重试，下一边界送达一�
 
 test('最终消费重查 hooks 证据，不提交已领取的陈旧正文',async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);
-  f.broker.pairAnomalies.integration(f.x,{hookError:'old-hook-error token=secret-data'});f.broker.pairAnomalies.observe(pair,f.x);
-  const claimed=f.broker.deliveryHealth.take(pair.id,f.c.id)[0]!;assert.match(claimed.message,/old-hook-error/);
-  assert.doesNotMatch(claimed.message,/secret-data/);
+  f.broker.pairAnomalies.integration(f.x,{hookError:'old-hook-error token=secret-data',nativeCause:'execution_failed'});f.broker.pairAnomalies.observe(pair,f.x);
+  const claimed=f.broker.deliveryHealth.take(pair.id,f.c.id)[0]!;assert.match(claimed.message,/Codex hook failed.*execution_failed/);
+  assert.doesNotMatch(claimed.message,/old-hook-error|secret-data/);
   f.broker.pairAnomalies.integration(f.x,{hook:true});
   const result=await (f.broker as any).runtimeHealth.healthNotice(pair.id,f.x,claimed.id,claimed.message,claimed.source);
   assert.equal(result,'denied');assert.equal(f.claude.delivered.length,0);assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false);

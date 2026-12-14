@@ -265,7 +265,7 @@ test('后台服务切换未确认时按正在运行的版本说明结果、原�
 test('正常更新且插件有变化时，操作说明保持原字节',()=>{
   const view=updateGuidance({claude:true,codex:true},false,{owned:[{id:'owned',name:'后台'}],user:[],autoRestartAvailable:true},true);
   assert.equal(JSON.stringify(view),JSON.stringify({next:[
-    '已打开的 Claude 窗口：空闲时会自动重新加载插件，也可以自己执行 /reload-plugins 立即生效；没能自动加载（如远程连接）时状态栏会提示。如在用 codex MCP 备用入口，再到 /mcp 重新连接。',
+    '已打开的 Claude 窗口会在确认空闲后尝试自动加载新版插件。想马上换，可在空闲时输入 /reload-plugins。如在用 codex MCP 备用入口，再到 /mcp 重新连接。',
     'nxbridge 后台的 Codex：nxbridge 会在它们空闲时自动按原会话重启，不用操作（忙着的等这一轮做完）。',
   ],notice:'更新完成，运行文件已复制到 nxbridge 私有目录，原工程目录可以移走或删除。插件内容有变化，已打开的窗口按下面的步骤操作后才会用上新版本。'}));
 });

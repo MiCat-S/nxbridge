@@ -260,7 +260,13 @@ test('房间投递异常只从当前收件代次计算一次已读水位',t=>{
   assert.deepEqual(store.deliveryIssueFacts(room.id,x.id).map(message=>message.id),[queued.id,recent.id]);
   assert.equal(ledger.deliveryFor(expired.id,x.id)?.state,'unknown');
   const sql=queries.find(sql=>sql.includes('SELECT MAX(history.accepted_order)'));assert.ok(sql);
-  const plan=prepare('EXPLAIN QUERY PLAN '+sql).all(member.id,member.id).map(row=>row.detail).join('\n');
+  const plan=prepare('EXPLAIN QUERY PLAN '+sql).all(member.id,room.id,member.id).map(row=>row.detail).join('\n');
+  assert.match(plan,/room_message_order/);
+  assert.equal(store.roomLastContact(room.id,c.id,x.id),recent.createdAt);
+  const contact=queries.find(sql=>sql.includes('SELECT m.created_at FROM room_messages m'));assert.ok(contact);
+  const contactPlan=prepare('EXPLAIN QUERY PLAN '+contact).all(room.id,room.id,c.id,room.id,x.id).map(row=>row.detail).join('\n');
+  assert.match(contactPlan,/room_sender_order/);
+  assert.doesNotMatch(contactPlan,/TEMP B-TREE/);
   assert.match(plan,/SCALAR SUBQUERY/);
   assert.doesNotMatch(plan,/CORRELATED SCALAR SUBQUERY/);
   assert.equal(ledger.unsettledSince(member.id),Math.min(expired.createdAt,queued.createdAt,recent.createdAt));

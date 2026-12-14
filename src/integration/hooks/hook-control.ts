@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+export {modelError} from '../mcp/model-error.js';
 import { brokerCall as callBroker } from '../../ipc/ipc.js';
 import {claudeIdentity,claudeRegistration} from '../../hosts/claude/identity.js';
 import {codexProcessIdentity} from '../../process/process.js';

@@ -53,6 +53,8 @@ export interface AgyRuntimeRecord {
   sessionId?: string;
   process?: OwnedIdentity;
   recoveryUsed?: true;
+
+  extraRecoveryUsed?: true;
   needsContextRecovery?: true;
   transcriptRoot?: StoredAgyTranscriptRoot;
 }

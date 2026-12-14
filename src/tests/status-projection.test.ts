@@ -43,12 +43,46 @@ test('Gemini 模型未知仅在持续五分钟后显示信息，不要求用户�
   assert.match(view.problems[0]!.en,/Delivery continues/);
 });
 
+test('后台设置失败短时显示请求、实际设置与下一步，之后仍可按需查询',t=>{
+  const {store,broker,x}=fixture(t);
+  const peer=store.updatePeer(x.id,{owner:'nxbridge',model:'active',effort:'low'});
+  broker.profiles.set(peer,{model:'chosen\nmodel',effort:'high'});
+  broker.profiles.failed(peer,new BridgeError('-32602','token=private-value'));
+  const profile=broker.profiles.view(peer),members=[{...peer,member_id:x.id,address:x.id,enabled:true,partner_profile:profile}];
+  const current=projectStatus({members},profile.failed_at!);
+  assert.match(current.status_bar.info!,/chosen model.*high.*拒绝.*active.*low.*消息照常收发/);
+  assert.doesNotMatch(current.status_bar.info!,/private-value|\n/);
+  assert.equal(projectStatus({members},profile.failed_at!+300000).status_bar.info,undefined);
+  assert.deepEqual(broker.profiles.view(peer).failure_text,profile.failure_text);
+});
+
+for(const host of ['agy','codex','claude'] as const)test('全局状态排除已离开的旧后台，保留独立窗口和重新入房的成员：'+host,t=>{
+  const {store,broker,x,c}=fixture(t);broker.enableRooms();
+  const member=store.updatePeer(store.placeholder(host,x.cwd).id,{state:'ready',sessionId:'old-'+host});
+  const room=store.rooms.create([x.id,c.id,member.id]);
+  broker.profiles.set(member,{model:'missing'});
+  broker.profiles.failed(member,new BridgeError('-32602','rejected'));
+  store.rooms.leave(room.id,member.id,room.revision);
+  const status=()=>broker.status() as any;
+  const left=status(),saved=left.peers.find((p:any)=>p.id===member.id);
+  assert.equal(saved.departed,true);assert.equal(saved.state,'unknown');
+  assert.equal(left.problems.some((p:any)=>p.member_id===member.id),false);
+  assert.equal(store.peer(member.id).state,'ready');
+  const other=store.register(registration('codex','independent'));
+  const next=store.rooms.create([other.id,member.id]);
+  const rejoined=status();
+  assert.equal(rejoined.peers.find((p:any)=>p.id===member.id).state,'ready');
+  assert.ok(rejoined.problems.some((p:any)=>p.member_id===member.id&&p.zh.includes('missing')));
+  store.rooms.leave(next.id,other.id,next.revision);
+  assert.equal(status().peers.find((p:any)=>p.id===other.id).departed,undefined);
+});
+
 test('旧版模型核验暂扣字段只作为信息，不投影成恢复故障或暂停消息',()=>{
   const self={id:'self',host:'claude',name:'Claude',state:'ready'},partner={id:'legacy',member_id:'legacy',address:'codex',host:'codex',name:'Codex',owner:'nxbridge',state:'ready',enabled:true,
     partner_profile:{status:'failed',delivery_held:true,at:1,requested:{model:'chosen'},effective:{model:'host-actual'},error:{message:'旧版模型差异'}}} as const;
   assert.deepEqual(projectStatus({members:[partner]}).problems,[]);
   const text=formatStatus({paired:true,self,partner,pending:0,questions:0});
-  assert.match(text,/消息继续按宿主实际设置投递/);assert.doesNotMatch(text,/新消息先不发|核对完之前|已持续/);
+  assert.match(text,/没能确认是否已换成.*消息照常收发/);assert.doesNotMatch(text,/新消息先不发|核对完之前|已持续/);
 });
 
 test('房间投影按实际等待和归属排序，跳过原生表单，保留可核验的恢复指令',()=>{
@@ -74,6 +108,7 @@ test('房间投影按实际等待和归属排序，跳过原生表单，保留�
     [agy('offline','agy_quota',now+60_000),'auto'],
     [agy('held','agy_recovery_resetting'),'auto'],
     [agy('held','agy_recovery_already_used'),'user'],
+    [{...agy('held','agy_recovery_already_used'),retryIncidentId:'current',since:now-360000},'auto'],
     [agy('waiting_user'),undefined],
   ] as const)assert.equal(projectStatus({room,members,agy:fact},now).problems.find(problem=>problem.member_id==='g1')?.owner,owner);
   const recovery=projectStatus({room:{...room,paused:false},members:[{
@@ -240,6 +275,26 @@ test('Claude 房间只显示核实过的权限来源或配置目录，旧记录�
   assert.match(line('claude_bypass_consent_required',{configHome:'/selected'}),/selected.*claude --dangerously-skip-permissions.*自动继续/);
   assert.match(line('claude_bypass_consent_required'),/Claude 配置.*claude --dangerously-skip-permissions/);
   assert.match(line('claude_bypass_disabled',{policySource:'local'}),/项目本地设置/);
+  const failure={code:'claude_bypass_disabled',claude:{policySource:'user',policyFile:'/selected/settings.json'}} as const;
+  const denied=projectStatus({members:[{...member,launch_failure:failure}]}).problems[0]!;
+  assert.match(denied.zh,/用户设置.*selected\/settings.json/);
+  const inbound=projectStatus({members:[{...member,launchFailure:{code:'claude_inbound_restricted',
+    claude:{inbound:{source:'policy',policy:'hold'}}}}]}).problems[0]!;
+  assert.match(inbound.zh,/管理员.*crossSessionInbound=hold/);
+  assert.match(inbound.en,/source policy.*Only the administrator/);
+});
+
+test('组队核验只展示当前预约复核时间，自动等待满五分钟才显示给用户',()=>{
+  const now=Date.now(),member={member_id:'c',name:'Claude',address:'claude',host:'claude',state:'offline',enabled:true} as const;
+  for(const code of ['claude_policy_unverified','session_unverified']){
+    const view=(since:number,next_at?:number)=>projectStatus({members:[{...member,launch_failure:{code,at:since,next_at}}]},now);
+    const early=view(now-299_999,now+60_000);
+    assert.equal(early.problems[0]?.owner,'auto');assert.equal(early.problems[0]?.quiet,true);
+    assert.match(early.problems[0]!.en,/Next eligible check/);
+    const later=view(now-300_000);
+    assert.equal(later.problems[0]?.quiet,false);
+    assert.doesNotMatch(later.problems[0]!.en,/Next eligible check|nxbridge status|room resume/);
+  }
 });
 
 test('恢复行接管启动故障的步骤，状态和诊断只显示同一处处理方式',()=>{

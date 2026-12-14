@@ -36,6 +36,23 @@ async function sleeper(t:TestContext):Promise<ChildProcess>{
 }
 const availability=(state:RuntimeAvailability['state']):RuntimeAvailability=>({state,reasons:state==='blocked'?['native host exited']:[],checked_at:Date.now()});
 
+test('同期完成的投递巡检合并提交，单个方向失败不影响另一方向的持久水位',async t=>{
+  const {store,broker,c,x}=fixture(t),pair=store.pair(c.id,x.id),health=(broker as any).runtimeHealth;
+  const db=(store as any).db as DatabaseSync,exec=db.exec.bind(db);
+  const observed=Date.now()+1000,commits:string[]=[];
+  t.mock.method(health,'deliveryAvailability',async()=>({...availability('reachable'),checked_at:observed}));
+  t.mock.method(db,'exec',(sql:string)=>{if(sql==='COMMIT')commits.push(sql);exec(sql);});
+  const save=store.setSetting.bind(store);
+  t.mock.method(store,'setSetting',(key:string,value:unknown)=>{
+    save(key,value);
+    if(key===deliveryHealthKey(pair.id,c.id))throw Error('模拟写入失败');
+  });
+  await health.checkDeliveryHealth();
+  assert.equal(store.setting(deliveryHealthKey(pair.id,c.id)),undefined);
+  assert.equal(store.setting<{checkedAt:number}>(deliveryHealthKey(pair.id,x.id))?.checkedAt,observed);
+  assert.equal(commits.length,1);
+});
+
 test('真实进程与端点探测分别核验代次、死亡和套接字，不把查询失败叫作死亡',async t=>{
   const child=await sleeper(t),native=await processIdentity(child.pid!),directory=temporary(t),address=process.platform==='win32'?'\\\\.\\pipe\\nxbridge-health-'+randomUUID():path.join(directory,'inbox.sock');
   const server=net.createServer(socket=>{socket.on('error',()=>{});socket.end();});await new Promise<void>(resolve=>server.listen(address,resolve));
@@ -259,7 +276,7 @@ test('原生 hook 在 MCP 与 broker 均死亡时注入可读通知，不启动 
   const outage=new DatabaseSync(path.join(home,'run','broker-outage.db'));
   try{outage.prepare("UPDATE outage SET data=json_set(data,'$.since',?) WHERE slot=1").run(Date.now()-120001);}finally{outage.close();}
   const task=JSON.parse((await invoke()).stdout).hookSpecificOutput.additionalContext;
-  assert.match(task,/source=broker_outage/);assert.match(task,/doctor once.*bootstrap once/);
+  assert.match(task,/source=broker_outage/);assert.match(task,/No active coordinator lock.*bootstrap once/);
   assert.deepEqual(JSON.parse((await invoke()).stdout),{});
   assert.deepEqual(JSON.parse((await invoke({agent_id:'child'})).stdout),{});
   assert.equal(store.message(unknown.id).state,'unknown');assert.equal(store.message(unknown.id).attempts,1);

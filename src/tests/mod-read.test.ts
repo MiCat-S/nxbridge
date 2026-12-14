@@ -14,6 +14,7 @@ import { windowKey } from '../integration/hooks/session-bindings.js';
 import { openModReadReceipt, bindModReadReceipt } from '../integration/mod/mod-read-receipt.js';
 import { FETCH_BLOCKED_PORTS, ModReadServer, type ModReadTransport } from '../integration/mod/mod-read-server.js';
 import { MOD_RELOAD_STABLE_MS, type ReloadAction, type ReloadUpdate } from '../integration/mod/mod-reload.js';
+import {QUIET_MS} from '../shared/status-visibility.js';
 import { MOD_REVISION } from '../mod-revision.js';
 import { acknowledgeRuntimeNotice } from '../broker/health/runtime-monitor.js';
 import { Store } from '../storage/store.js';
@@ -334,7 +335,7 @@ test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接
   const binding=store.bindings.current(c.id)!,actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
   const open=(credential=a.credential)=>broker.dispatch('mod.read.open',{actor,credential}) as Promise<ModReadTransport>;
   type Status={room_id:string;members:unknown[];self:{id:string};integrationIssues:{code:string;peerId:string}[];integrationAction?:ReloadAction;
-    integrationReloadOutcome?:{kind:string;human_message:string;model_message?:string}};
+    integrationReloadOutcome?:{kind:string;human_message?:string;model_message?:string}};
   const read=async(transport:ModReadTransport)=>{
     const response=await send(transport,request(transport,'status'));
     assert.equal(response.status,200);
@@ -349,13 +350,24 @@ test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接
   const initialFallback=await broker.dispatch('status',{actor}) as Status;
   assert.deepEqual(ownStale(initialFallback),[c.id],'备用状态同样支持本窗口的手动重载工具');
   assert.equal(initial.integrationReloadOutcome?.kind,'pending');
-  assert.ok(initial.integrationReloadOutcome?.human_message);
+  assert.equal(initial.integrationReloadOutcome?.human_message,undefined);
   assert.deepEqual(initialFallback.integrationReloadOutcome,initial.integrationReloadOutcome);
   t.mock.timers.tick(MOD_RELOAD_STABLE_MS);
   const previous=(await read(original)).integrationAction!;
   assert.equal(previous.targetRevision,MOD_REVISION);
   assert.deepEqual((await broker.dispatch('status',{actor,heartbeat:true}) as Status).integrationAction,previous);
   assert.deepEqual((await read(original)).integrationAction,previous);
+
+  const boundary=Date.now()+QUIET_MS-MOD_RELOAD_STABLE_MS;
+
+  while(boundary-Date.now()>60_000){t.mock.timers.tick(60_000);await read(original);}
+  t.mock.timers.tick(boundary-Date.now()-1);
+  assert.equal((await read(original)).integrationReloadOutcome?.human_message,undefined);
+  t.mock.timers.tick(1);
+  const waiting=await read(original);
+  assert.deepEqual(waiting.integrationAction,previous);
+  assert.match(waiting.integrationReloadOutcome?.human_message??'',/旧版插件.*\/reload-plugins/);
+  assert.deepEqual((await broker.dispatch('status',{actor}) as Status).integrationReloadOutcome,waiting.integrationReloadOutcome);
   await assert.rejects(report(previous,'b'.repeat(16)),{code:'reload_attempt_stale'});
 
   const endpoint=store.endpoint(c.id)!;
@@ -394,9 +406,9 @@ test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接
   const refusal=await read(transport),fallback=await broker.dispatch('status',{actor,heartbeat:true}) as Status;
   assert.equal(refusal.integrationAction,undefined);
   assert.equal(refusal.integrationReloadOutcome?.kind,'unavailable');
-  assert.match(refusal.integrationReloadOutcome!.human_message,/这个 Claude 会话不支持插件自动重载/);
+  assert.match(refusal.integrationReloadOutcome!.human_message!,/这个 Claude 会话不支持插件自动重载/);
   assert.match(refusal.integrationReloadOutcome!.model_message!,/does not support automatic plugin reload/);
-  assert.doesNotMatch(refusal.integrationReloadOutcome!.human_message,/远程/);
+  assert.doesNotMatch(refusal.integrationReloadOutcome!.human_message!,/远程/);
   assert.deepEqual(fallback.integrationReloadOutcome,refusal.integrationReloadOutcome);
 });
 

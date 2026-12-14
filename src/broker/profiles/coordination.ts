@@ -2,6 +2,7 @@ import type { Store } from '../../storage/store.js';
 import type { BridgeConfig, Host, ModelProfile, Peer } from '../../types.js';
 import type { CodexAdapter } from '../../hosts/codex/adapter.js';
 import type { ClaudeAdapter } from '../../hosts/claude/adapter.js';
+import type { AgyAdapter } from '../../hosts/agy/adapter.js';
 import { claudeChild } from '../../hosts/claude/claude-child.js';
 import { nativeProfileEffort } from '../../integration/mod/mod-protocol.js';
 import { BridgeError, describeError } from '../../shared/errors.js';
@@ -17,6 +18,7 @@ interface ProfileEnvironment {
   readonly adapters:Readonly<Record<Host,Pick<CommonHostOps,'modelProfile'|'setProfile'>>>&{
     readonly codex:Pick<CodexAdapter,'readProfile'|'publishedTier'>;
     readonly claude:Pick<ClaudeAdapter,'readProfile'>;
+    readonly agy:Partial<Pick<AgyAdapter,'profilePlan'|'profileChoices'>>;
   };
   readonly home:string;
 }
@@ -38,7 +40,12 @@ export class PartnerProfileCoordination {
   private profileStages=new Set<string>();
   constructor(private readonly environment:ProfileEnvironment,private readonly hooks:ProfileHooks){
     const {store,home,config,adapters}=environment;
-    syncFrozenProfiles(home,config);this.profiles=new PartnerProfiles(store,home,config);this.profiles.syncConfiguration();
+    syncFrozenProfiles(home,config);
+    this.profiles=new PartnerProfiles(store,home,config,(peer,intent)=>{
+      const endpoint=store.endpoint(peer.id);
+      return endpoint&&adapters.agy.profileChoices?.(peer,endpoint,intent.requested,intent.inheritedEffort||intent.sources?.effort==='recommended');
+    });
+    this.profiles.syncConfiguration();
     const requestedProfile=(peer:Peer)=>this.profiles.requested(peer);
     adapters.codex.modelProfile=requestedProfile;adapters.claude.modelProfile=requestedProfile;
   }
@@ -68,13 +75,20 @@ export class PartnerProfileCoordination {
   }
   async apply(peer:Peer):Promise<void>{
     const {store,adapters}=this.environment,intent=this.profiles.intent(peer),room=store.cooperationFor(peer.id),endpoint=store.endpoint(peer.id);
-    if(!intent||intent.status!=='pending'||(!intent.sessionId&&peer.host!=='agy')||!hasProfile(intent.requested)||peer.owner!=='nxbridge'||!this.ready(peer)||!endpoint||!room||room.paused)return;
+    if(!intent||intent.status!=='pending'&&!(peer.host==='agy'&&this.profiles.awaitingCatalog(intent))||
+      (!intent.sessionId&&peer.host!=='agy')||!hasProfile(intent.requested)||peer.owner!=='nxbridge'||!this.ready(peer)||!endpoint||!room||room.paused)return;
     const state=this.hooks.lifecycle(peer.id);
-    if(!state.enabled||state.preparing||state.restarting||state.retiring||state.takingOver||hostingGate(store,peer))return;
+    if(state.stopped||!state.enabled||state.preparing||state.restarting||state.retiring||state.takingOver||hostingGate(store,peer))return;
+    let optionalRecommendations=peer.host==='agy'?(['model','effort'] as const).filter(field=>intent.sources?.[field]==='recommended'):[];
+    if(peer.host==='agy'){
+      if(intent.sessionId&&intent.sessionId!==peer.sessionId)return;
+      const plan=adapters.agy.profilePlan?.(peer,endpoint,intent.requested,intent.inheritedEffort,optionalRecommendations);
+      if(!this.profiles.prepareAgy(peer,intent,plan))return;
+      if(plan?.combined)optionalRecommendations=[];
+    }
     const {current,guard}=this.operation(peer,intent,true),release=this.hooks.beginChange(peer.id);
     try{
       guard();
-      const optionalRecommendations=peer.host==='agy'?(['model','effort'] as const).filter(field=>intent.sources?.[field]==='recommended'):[];
       const actual=await adapters[peer.host].setProfile(peer,endpoint,this.profiles.pendingUpdate(peer,intent),guard,{optionalRecommendations});guard();
       this.profiles.applied(peer,actual,peer.host==='agy');this.hooks.applied?.(store.peer(peer.id));store.event('partner.profile.applied',{peerId:peer.id,sessionId:peer.sessionId,...actual});
     }catch(error){const target=current(false);if(target&&!['session_busy','agy_profile_busy'].includes((error as BridgeError).code)){
@@ -178,7 +192,7 @@ export class PartnerProfileCoordination {
           (replace?`如果接受换成新会话，请在独立终端依次运行：${replace}。把命令中的占位符换成需要的设置；新成员不会带上原会话的上下文。`:
             room?.kind==='room'?'请先回到仍属于这个房间的用户窗口，再通过该窗口调整成员并新建需要的后台会话；新会话不会带上原上下文。':'请按想要的设置新建一个后台成员。')),
         {model_message:`background Claude (${peer.id}, default native mode) cannot change model/effort live while keeping the same session; nothing changed. `+
-          (replace?`Only if the user accepts a NEW session without the old context, tell them to run in an independent terminal: nxbridge room leave --room ${room!.id} --member ${peer.id}; nxbridge retire --member ${peer.id}; wait for verified retirement completion, then nxbridge room grow --member ${origin!.id}${profile.model!==undefined?' --model claude=<model>':''}${profile.effort!==undefined?' --effort claude=<effort>':''}. Replace profile placeholders; the user picks the new member.`:
+          (replace?`Only on explicit user request, use partner_profile action=replace for a NEW room member without prior context (native user confirmation). Manual alternative only if the user accepts a NEW session without the old context, tell them to run in an independent terminal: nxbridge room leave --room ${room!.id} --member ${peer.id}; nxbridge retire --member ${peer.id}; wait for verified retirement completion, then nxbridge room grow --member ${origin!.id}${profile.model!==undefined?' --model claude=<model>':''}${profile.effort!==undefined?' --effort claude=<effort>':''}. Replace profile placeholders; the user picks the new member.`:
             room?.kind==='room'?'return to a user-owned member of this room before replacing the native background member; the replacement is a new session without prior context':'set the profile when creating a new bg member')});
       }
       this.profiles.set(peer,codexProfileSchema.parse(profile),action==='reset');await this.apply(peer);

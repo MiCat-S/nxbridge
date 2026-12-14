@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {bridgeHome} from '../../shared/local-paths.js';
 import {isElevated} from '../../process/permissions.js';
@@ -42,7 +42,7 @@ import { redactDiagnosticView } from '../../shared/diagnostic-redaction.js';
 import { hostLabel, type Host } from '../../types.js';
 import type {Room,RoomMemberView} from '../../shared/room-model.js';
 import { inspectLegacyBrokers, legacyBrokerView } from '../../broker/broker-legacy.js';
-import { observe } from './broker-command.js';
+import { observe, previewBrokerOwner } from './broker-command.js';
 import { buildDoctorVerdict } from './doctor-verdict.js';
 
 type DoctorRoomRoster=Pick<Room,'id'|'kind'|'paused'>&{members:Pick<RoomMemberView,'member_id'|'host'|'enabled'>[]};
@@ -166,8 +166,12 @@ export async function probeDoctorBroker(
 ):Promise<unknown>{
   const observed=await (deps.observe??observe)(home);
   if(observed.state==='serving'||observed.state==='offline')return observed;
-  const legacy=await (deps.inspectLegacy??inspectLegacyBrokers)(home,{exclude:observed.serving,deadline:performance.now()+5000,resources:false});
-  return{...observed,legacy:{verified:legacy.verified.map(legacyBrokerView),unverified:legacy.unverified}};
+  const deadline=performance.now()+5000;
+  const [legacy,ownerRecovery]=await Promise.all([
+    (deps.inspectLegacy??inspectLegacyBrokers)(home,{exclude:observed.serving,deadline,resources:false}),
+    observed.state==='starting'?undefined:previewBrokerOwner(home,observed,deadline),
+  ]);
+  return{...observed,ownerRecovery,legacy:{verified:legacy.verified.map(legacyBrokerView),unverified:legacy.unverified}};
 }
 
 export async function diagnose(
@@ -234,6 +238,14 @@ export async function diagnose(
     ['bridge',async()=>{
       const [s,identity]=await Promise.all([brokerCall('status',{}, {home,start:false}),brokerCall('ping',{}, {home,start:false})]),current=activeRuntime(home);
       const rooms=doctorRoomRoster(s.rooms);
+
+      const runtimePreviews:unknown[]=[],deadline=performance.now()+5000;
+      for(const {member_id} of s.capabilities?.runtime_duplicates??[]){
+        const timeout=Math.floor(deadline-performance.now());
+        if(timeout<=0)break;
+        const preview=await brokerCall('runtime.repair',{peer_id:member_id,apply:false},{home,start:false,mutation:false,timeout}).catch(()=>undefined);
+        if(preview)runtimePreviews.push(preview);
+      }
       result.managedRecovery=s.capabilities?.managedRecovery??[];
       result.retirements=s.capabilities?.retirements??[];const rawIssues=s.capabilities?.integrationIssues??s.integrationIssues??[],integrationIssues=rawIssues.map((issue:any)=>{
 
@@ -247,7 +259,7 @@ export async function diagnose(
         return peer&&(issue.code==='hooks_trust_required'||issue.code==='hooks_restart_required')?{...issue,message:hookTrustMessage(peer,issue.code,true)}:issue;
       });
       return{runtime:identity.runtime??null,runtimeMatchesDisk:current?.buildId&&identity.runtime?.buildId?current.buildId===identity.runtime.buildId:null,pairs:s.pairs??(s.pair?[s.pair]:[]),
-        ...(rooms?{rooms}:{}),...(Array.isArray(s.problems)?{problems:s.problems}:{}),
+        ...(rooms?{rooms}:{}),...(Array.isArray(s.problems)?{problems:s.problems}:{}),...(runtimePreviews.length?{runtimePreviews}:{}),
         peers:s.peers,endpoints:s.endpoints,capabilities:s.capabilities,degraded:s.degraded??identity.degraded??[],integrationIssues,mod_read_diagnostics:s.mod_read_diagnostics??[],communicationTips:s.communicationTips,pending:s.messages.filter((m:any)=>['accepted','unknown','held'].includes(m.state)).map((m:any)=>({id:m.id,state:m.state,error:m.error}))};
     }],
     ['codexCapabilities',()=>diagnoseCodexCapabilities(config,home,cwd)],
@@ -261,6 +273,8 @@ export async function diagnose(
   const [claudeBackground,brokerStatus,geminiHost]=await Promise.all([background,broker,gemini]);
   result.claudeBackground=claudeBackground;
   result.broker=brokerStatus;
+  const events=recentBrokerEvents(home);
+  if(events.length)result.recentBrokerEvents=events;
   const geminiInUse=doctorGeminiInUse(config,bridge?.rooms);
   if(geminiInUse!==undefined)result.geminiInUse=geminiInUse;
   result.geminiHost=geminiHost;
@@ -270,4 +284,29 @@ export async function diagnose(
   const redacted=redactDiagnosticView(result) as Record<string,unknown>;
   redacted.verdict=buildDoctorVerdict(redacted);
   return redacted;
+}
+
+
+export function recentBrokerEvents(home:string){
+  const file=path.join(home,'run','broker.log');
+  const events:{type:string;at?:string;count?:number;rolledBack?:boolean}[]=[];
+  try{
+    if(!lstatSync(file,{throwIfNoEntry:false})?.isFile())return events;
+    const fd=openSync(file,'r');
+    try{
+      const {size}=fstatSync(fd),start=Math.max(0,size-16384),buffer=Buffer.alloc(size-start);
+      const length=readSync(fd,buffer,0,buffer.length,start);
+      const lines=buffer.toString('utf8',0,length).split('\n');
+      for(const line of lines.slice(start?1:0)){
+        if(!line.startsWith('{'))continue;
+        try{
+          const {type,at,count,rolledBack}=JSON.parse(line);
+          if(!['broker.seal','pump.failed','rpc.error'].includes(type))continue;
+          events.push({type,...(typeof at==='string'&&/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(at)?{at}:{}),
+            ...(Number.isSafeInteger(count)?{count}:{}),...(typeof rolledBack==='boolean'?{rolledBack}:{})});
+        }catch{           }
+      }
+    }finally{closeSync(fd);}
+  }catch{                  }
+  return events.slice(-8);
 }

@@ -1,1 +1,1 @@
-export const MOD_REVISION="59c2dad2f2596e49";
+export const MOD_REVISION="7f5a9c0595c76f89";

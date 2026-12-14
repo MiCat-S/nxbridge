@@ -21,6 +21,7 @@ import type {PartnerProfiles} from '../profiles/partner-profile.js';
 
 export interface Takeover {id:string;peerId:string;pairId:string;membershipId?:string|null;sessionId:string;kind:'remote'|'child';startedAt:number;endpoint?:Endpoint;foreground?:{pid:number;procStart:string};controller?:{pid:number;procStart:string};handle?:string;nextObservation?:number;handoffId?:string;adopted?:{endpoint?:Endpoint;retirementChecked?:boolean};permissionBaseline?:TakeoverPermissionEvidence;
   agy?:{configHome:string;ready?:true;wrapper?:true;release?:true;gated?:true;group?:number;job?:WindowJob};
+  claude?:{generation:string;ready:boolean};
 }
 interface WindowJob {name:string;holder:{pid:number;startedAt:string}}
 export async function dedicatedGroup(pid:number):Promise<number|undefined>{
@@ -107,6 +108,7 @@ export class Takeovers {
     const candidates=this.store.peers().filter(peer=>peer.host===input.host&&peer.sessionId===input.sessionId).flatMap(peer=>{
       const lease=this.get(peer.id);
       if(lease?.kind!=='child'||lease.adopted||lease.sessionId!==input.sessionId||!takeoverMembershipMatches(this.store,lease))return[];
+      if(lease.claude&&!lease.claude.ready)return[];
       if(input.host==='agy'){
         if(!lease.agy?.ready||lease.agy.gated&&!lease.foreground||!sameDirectory(lease.agy.configHome,window.configHome)||!sameDirectory(peer.cwd,input.cwd))
           throw new BridgeError('foreground_active','Gemini 尚未完成原会话交接。');
@@ -152,6 +154,18 @@ export class Takeovers {
       this.store.setSetting(key(peer.id),value);this.store.event('takeover.requested',{peerId:peer.id,leaseId:value.id,sessionId:peer.sessionId});return value;
     });
   }
+  beginClaude(peer:Peer,handoffId:string,controller:Takeover['controller'],generation:string):Takeover{
+    return this.store.transaction(()=>{
+      const lease=this.begin(peer,undefined,handoffId,controller);
+      lease.claude={generation,ready:false};
+      this.store.setSetting(key(peer.id),lease);return lease;
+    });
+  }
+  readyClaude(lease:Takeover):void{
+    const current=this.get(lease.peerId);
+    if(current?.id!==lease.id||!current.claude)throw new BridgeError('handoff_changed','Claude 接管记录已经改变。');
+    current.claude.ready=true;this.store.setSetting(key(lease.peerId),current);
+  }
   readyAgy(value:Takeover):void{
     this.store.setSetting(key(value.peerId),{...value,agy:{...value.agy,ready:true}});
   }
@@ -185,14 +199,14 @@ export class Takeovers {
   claim(peerId:string,id:string,foreground:{pid:number;procStart:string},job?:WindowJob):void{
     const value=this.get(peerId),peer=this.store.peer(peerId);
     if(!value||value.id!==id||peer.sessionId!==value.sessionId||!takeoverMembershipMatches(this.store,value))throw new BridgeError('session_changed','接管目标已改变，未改写后台归属。');
-    if(value.agy&&!value.agy.ready||value.foreground&&(value.foreground.pid!==foreground.pid||value.foreground.procStart!==foreground.procStart))throw new BridgeError('foreground_active','此次接管尚未就绪或已登记另一窗口。');
+    if(value.claude&&!value.claude.ready||value.agy&&!value.agy.ready||value.foreground&&(value.foreground.pid!==foreground.pid||value.foreground.procStart!==foreground.procStart))throw new BridgeError('foreground_active','此次接管尚未就绪或已登记另一窗口。');
     this.store.transaction(()=>{
       const claimed={...value,foreground,...(job?{agy:{...value.agy!,job}}:{})};
       if(!value.foreground)this.permissions?.foregroundMayHaveOpened(claimed,peer);
       this.store.setSetting(key(peerId),claimed);this.store.event('takeover.spawned',{peerId,leaseId:id,pid:foreground.pid});
     });
   }
-  async returned(peerId:string,id:string,outcome?:TakeoverReturn):Promise<boolean>{
+  async returned(peerId:string,id:string,outcome?:TakeoverReturn,settle?:(lease:Takeover,peer:Peer)=>void):Promise<boolean>{
     const value=this.get(peerId);if(!value)return true;if(value.id!==id)return false;
     if(value.agy){
 
@@ -236,10 +250,18 @@ export class Takeovers {
     const tui=value.foreground?states[0]:undefined,server=backend?states.at(-1):undefined;
     if(server!=='dead'&&states.slice(value.foreground?1:0,(value.foreground?1:0)+others.length).some(state=>state!=='dead'))return false;
     let observedAbsent=false;
-    if(!value.foreground&&!outcome&&(value.adopted||value.controller&&!liveProcess(value.controller.pid)&&Date.now()-value.startedAt>=5000)&&(value.nextObservation??0)<=Date.now()){
-      value.nextObservation=Date.now()+30000;this.store.setSetting(key(peerId),value);
+    if(!value.foreground&&!outcome&&(value.adopted||value.controller&&Date.now()-value.startedAt>=5000)&&(value.nextObservation??0)<=Date.now()){
+      const latest=this.get(peerId);
+      if(latest?.id!==id||latest.foreground)return false;
+      latest.nextObservation=Date.now()+30000;this.store.setSetting(key(peerId),latest);
+      if(!value.adopted&&value.controller){
+        const [controller]=await this.probe([{...value.controller,generationFormat}]);
+        const active=this.get(peerId);
+        if(controller!=='dead'||active?.id!==id||active.foreground)return false;
+      }
       const matches=await this.observe(value,this.store.peer(peerId).host);if(!matches)return false;
-      if(this.get(peerId)?.id!==id)return false;
+      const active=this.get(peerId);
+      if(active?.id!==id||active.foreground)return false;
       if(matches.length===1){this.claim(peerId,id,matches[0]!);return false;}
 
       observedAbsent=matches.length===0&&await this.sessionState?.(this.store.peer(peerId))==='dead';
@@ -247,10 +269,11 @@ export class Takeovers {
     if(tui!=='dead'&&!(outcome&&!value.foreground)&&!observedAbsent&&!(value.kind==='remote'&&server==='dead'))return false;
     const current=this.get(peerId);
 
-    if(current?.id!==id||identityKey(current.foreground)!==identityKey(value.foreground)||holderSet()!==before)return false;
+    if(current?.id!==id||current.claude?.ready!==value.claude?.ready||identityKey(current.foreground)!==identityKey(value.foreground)||holderSet()!==before)return false;
     this.store.transaction(()=>{
-      this.store.setSetting(key(peerId),null);
       const peer=this.store.peer(peerId);
+      settle?.(current,peer);
+      this.store.setSetting(key(peerId),null);
 
       const observed=!!current.foreground||windows().some(window=>window.sessionId===current.sessionId);
       const couldHaveOpened=observed||outcome!=='not_started';

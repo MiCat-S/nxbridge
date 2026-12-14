@@ -14,6 +14,17 @@ export function agyPluginDirectory(env:NodeJS.ProcessEnv):string{
   return path.resolve(agyContextPreferences(env).settingsFile,'../../config/plugins/nxbridge');
 }
 
+
+export function agyPluginRevision(env:NodeJS.ProcessEnv):string|undefined{
+  const directory=agyPluginDirectory(env);
+  try{
+    return ['hooks.json','mcp_config.json','bridge.cjs','plugin.json','runtime.json'].map(file=>{
+      const info=lstatSync(path.join(directory,file),{bigint:true,throwIfNoEntry:false});
+      return info?[info.ino,info.size,info.mtimeNs,info.ctimeNs].join(':'):'-';
+    }).join('/');
+  }catch{return;}
+}
+
 export function agyPluginCommand(executable:string,home:string,cwd:string,env=process.env,execute=executeContainedCommand,listTimeout=5000):AgyPluginRun{
   return async args=>(await execute(executable,['plugin',...args],{
     role:'agy-plugin',cwd,home,env:prependWindowsSystem32(env),timeout:args[0]==='list'?listTimeout:15000,maxBuffer:1024*1024,

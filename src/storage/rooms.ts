@@ -135,9 +135,12 @@ export class RoomLedger {
         WHERE m.id=? AND (? IS NULL OR d.membership_id=?) AND ${openRoomReply} LIMIT 1`).get(messageId,own?null:sender.id,own?null:sender.id);
       const fact=this.replyFact(messageId);
       if(!open){
-        const copy=this.delivery({messageId,membershipId:sender.id});
         const closed=original.topicId!==null&&this.topic(original.topicId)?.closedAt!=null;
-        if(bodyless||!copy||!(this.replyResolution(copy,fact)||copy.state==='responded'||closed)){
+
+        const settled=(copy:RoomDelivery)=>copy.replyRequired&&
+          (!!this.replyResolution(copy,fact)||copy.state==='responded'||closed);
+        const copy=!own&&!bodyless&&this.delivery({messageId,membershipId:sender.id});
+        if(!(own?this.deliveries(messageId).some(settled):copy&&settled(copy))){
           if(explicit)throw fail();
           continue;
         }
@@ -681,6 +684,18 @@ export class RoomLedger {
       ORDER BY m.created_at,m.accepted_order,d.state DESC,d.membership_id LIMIT 1`)
       .get(JSON.stringify(recipients),roomId,senderMembershipId,cutoff) as OutstandingDeliveryFact|undefined;
     return row&&{...row};
+  }
+
+  hasReplacementWork(membershipId:string):boolean{
+    return !!statement(this.db,`SELECT 1 FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
+      WHERE (d.membership_id=? OR m.sender_membership_id=?) AND d.eligibility IN ('ready','deferred')
+      AND (d.state IN ('accepted','sending','runtimeQueued','held','unknown')
+        OR (d.state='contextObserved' AND ${openRoomReply})) LIMIT 1`).get(membershipId,membershipId);
+  }
+  pendingReplyAttempts(membershipId:string){
+    return statement(this.db,`SELECT d.message_id,d.attempts,d.delivery_epoch ${replyDutySource}
+      AND d.membership_id=? AND d.state IN ('sending','runtimeQueued','held','unknown')`)
+      .all(membershipId).map(row=>({id:row.message_id as string,attempts:Number(row.attempts),epoch:row.delivery_epoch as string|null}));
   }
   unsettledSince(membershipId:string):number|undefined{
     const row=statement(this.db,`SELECT min(m.created_at) AS since FROM message_recipients d JOIN room_messages m ON m.id=d.message_id

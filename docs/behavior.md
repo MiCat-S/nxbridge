@@ -74,7 +74,7 @@ Codex 最低要求 0.164.0，安装和更新在任何激活前拒绝能识别出
 - **Codex：** 使用限定在 `nxbridge` 命名空间下的 MCP 工具：`nxbridge.send_message`、`nxbridge.status`、`nxbridge.receive_messages`、`nxbridge.read_messages`、`nxbridge.ask`、`nxbridge.answer_question`、`nxbridge.partner_profile`、`nxbridge.recover_partner`、`nxbridge.set_enabled`、`nxbridge.config`、`nxbridge.checkpoint`、`nxbridge.choose_partner`、`nxbridge.select_partner`、`nxbridge.resolve_native_request`（升级前已运行的旧会话重启前继续使用 `claude` 命名空间，历史与 hook 解析同时识别 `claude` 和 `nxbridge`）。
 - **Gemini（`agy`）：**
   - **后台模式（`agy acp`）：** 由协调器按需经 ACP 启动，提供 10 个 `nxbridge` MCP 工具：`send_message`、`status`、`receive_messages`、`read_messages`、`ask`、`answer_question`、`partner_profile`、`recover_partner`、`set_enabled`、`checkpoint`（不含 `config`、`choose_partner`、`select_partner` 和 `resolve_native_request`）。运行中通过 `--add-dir <临时目录>` 提供的 `PreInvocation` hook（声明在 `<临时目录>/.agents/hooks.json`，临时目录在 `~/.nxbridge/agy-hooks/launches/` 下）在第 1 步之后按先进先出顺序注入新消息原文（上限 64 KiB，遇图片附件或超限时停止），并对照会话记录文件核验回执；无法确认时保持不确定、不重放。
-  - **前台交互模式（`plugins/agy/`）：** 用户直接打开的交互式 `agy` 窗口通过插件接入 `nxbridge` MCP 服务和 hooks（`SessionStart`、`PreInvocation`、`PreToolUse` / `PostToolUse`（仅 `call_mcp_tool`）、`PostInvocation`、`Stop`），在上面 10 个工具外增加 `config`、`choose_partner` 和 `resolve_native_request`（仍不含仅用于两方配对的 `select_partner`）；轮中由 `PreInvocation` 注入新消息，轮尾最多由 `Stop` 续跑一次，并对照会话记录文件核验回执。无界面 `agy -p` 进程保持 `user_window: unknown`，拒绝 `choose_partner`、`resolve_native_request` 与 `to: op`。
+  - **前台交互模式（`plugins/agy/`）：** 用户直接打开的交互式 `agy` 窗口通过插件接入 MCP 服务 `nxbridge_window` 和 hooks（`SessionStart`、`PreInvocation`、`PostInvocation`、`Stop`；不注册 `PreToolUse` / `PostToolUse`，不拦截任何工具调用，包括其他 MCP 服务的工具）。工具调用的来源由 `PreInvocation` 记下的本轮步骤范围和系统核验的 MCP 宿主进程确认，每个步骤只认一次。步骤范围只记在后台服务的内存里：后台服务重启或更新后，窗口里正在进行的那一步如果调用 nxbridge 工具，会失败一次；模型下一次调用时重新记下步骤范围，重试即可，在上面 10 个工具外增加 `config`、`choose_partner` 和 `resolve_native_request`（仍不含仅用于两方配对的 `select_partner`）；轮中由 `PreInvocation` 注入新消息，轮尾最多由 `Stop` 续跑一次，并对照会话记录文件核验回执。无界面 `agy -p` 进程保持 `user_window: unknown`，拒绝 `choose_partner`、`resolve_native_request` 与 `to: op`。
 
 **本机通信的保护**
 
@@ -1166,7 +1166,7 @@ Codex 0.164 起（含 Mac 上的 0.167）对 `SessionEnd`、`Interrupt` hook 的
 
 **Gemini（`agy`）集成**
 
-- 交互式前台 `agy` 窗口通过 `plugins/agy/`（`SessionStart`、`PreInvocation`、`PreToolUse` / `PostToolUse`、`PostInvocation`、`Stop` hooks 与 MCP）加入或发起房间；无界面 `agy -p` 保持 `user_window: unknown`，不作为用户窗口参与组房间、接回或 `to: op`。
+- 交互式前台 `agy` 窗口通过 `plugins/agy/`（`SessionStart`、`PreInvocation`、`PostInvocation`、`Stop` hooks 与 MCP 服务 `nxbridge_window`）加入或发起房间；无界面 `agy -p` 保持 `user_window: unknown`，不作为用户窗口参与组房间、接回或 `to: op`。
 - 支持 `nxbridge open agy [--interrupt]`、`adopt agy` 和 `release agy`（`agy` 也可写 `gemini`）在后台 ACP 与前台窗口间移交房间会话；`nxbridge retire` 仍返回 `runtime_room_managed`（由房间生命周期管理）；`agy` MCP 不提供 `select_partner`（仅限房间）。
 - **尚未验证的前台边界：** 已登录 `agy` 前台窗口的空闲主动唤醒和原生 MCP 表单尚未在真实账号上验收。前台 `agy` 当前依靠轮中 `PreInvocation`、每轮最多一次的 `Stop` 续跑、下一次用户输入或收到取件提示后的 `receive_messages` 接收消息；组队和本地提问在窗口内列出选项。只有从原生会话记录核实提示展示后紧接着的用户输入，且只有一组待答时，才接受裸编号或“取消”。带代码的回复可以在原窗口内继续处理有效的选项。仅当窗口内的组队入口失败时才提示独立终端的 `nxbridge room form`。需要空闲自动唤醒时请使用后台 Gemini 或 `nxbridge adopt agy`。
 

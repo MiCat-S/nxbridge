@@ -118,7 +118,10 @@ export async function serviceReload($,context,idle,cause,status,trigger='turn'){
     }
     const retryTrigger=state.retryTrigger??action?.retryTrigger;
     if(retryTrigger&&trigger!==retryTrigger)return;
-    if(!idle?.current()||completedAt<=(state.completedAt??-1)||completedAt<=(action?.completedAfter??-1)){
+
+
+    const usedHere=(!action||!state.completedRevision||state.completedRevision===action.targetRevision)&&completedAt<=(state.completedAt??-1);
+    if(!idle?.current()||usedHere||completedAt<=(action?.completedAfter??-1)){
       if(action&&!state.accepted)state.accepted=(await report($,context,action,{kind:'waiting'}))?.recorded===true;
       return;
     }
@@ -133,6 +136,7 @@ export async function serviceReload($,context,idle,cause,status,trigger='turn'){
       if(state.attemptId===attemptId)state.accepted=true;
     }
     state.completedAt=completedAt;
+    state.completedRevision=action?.targetRevision;
     const sameSession=await $.session.id()===context.sessionId;
     const blocker=sameSession&&current()?await modAgentBlocker($):undefined;
     const result=sameSession&&current()&&!blocker?await runReload($,action?.force||state.force):{kind:'deferred',...(blocker?{blocker}:{})};

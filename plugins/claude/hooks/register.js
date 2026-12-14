@@ -756,14 +756,18 @@ export function register(on) {
   on('tool.call', {tool:'mcp__nxbridge__reload_plugins'}, async ($, e, next) => reloadCall($, e, next, reloadCause));
 
   on('session.compact', async ($, e, next) => {
-    const context=e.agentId?undefined:await captureContext($),before=context&&compactions.get(context);
-    const result=await recoveryCompact($,e,next);
-    if(context&&compactions.get(context)!==before)try{
-      const activeTurn=turns.get('root');
-      if(await compactMemberRules($,context,e.trigger==='auto'&&activeTurn?.context===context?activeTurn.turnId:undefined)&&
-        context===await captureContext($)&&!isOff())await call($,'register',{context});
-    }catch{}
-    return result;
+
+    nativeBoundaries++;
+    try{
+      const context=e.agentId?undefined:await captureContext($),before=context&&compactions.get(context);
+      const result=await recoveryCompact($,e,next);
+      if(context&&compactions.get(context)!==before)try{
+        const activeTurn=turns.get('root');
+        if(await compactMemberRules($,context,e.trigger==='auto'&&activeTurn?.context===context?activeTurn.turnId:undefined)&&
+          context===await captureContext($)&&!isOff())await call($,'register',{context});
+      }catch{}
+      return result;
+    }finally{nativeBoundaries--;}
   });
   on('session.start', async ($, e, next) => {
     interactive=e.isInteractive===true;setPairingInteractive(interactive);

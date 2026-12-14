@@ -64,7 +64,7 @@ async function fixture(t:TestContext,shared?:Store){
     writeFileSync(transcript,'');
     const hook={hook_pid:hookPid,conversation_id:id,cwd:home,transcript_path:transcript};
     const event=(event:string,extra:object={})=>({...hook,event,started_at:Date.now(),...extra});
-    const pre=(step_idx=17,tool_name='status')=>event('PreToolUse',{step_idx,tool_name,server_name:'nxbridge'});
+    const pre=(initial_num_steps=17)=>event('PreInvocation',{invocation_num:1,initial_num_steps});
     const call={bridge_pid:bridge.pid,bridge_proc_start:bridge.startedAt,conversation_id:id,root_conversation_id:id,
       artifacts_dir:artifacts,progress_token:'trajectory:17',tool_name:'status',form_supported:true};
     const meta={'antigravity.google/conversation_id':id,'antigravity.google/root_conversation_id':id,
@@ -153,7 +153,8 @@ test('Gemini 同窗口切换会话保留成员，拒绝旧代次、跨窗口、�
   await assert.rejects(foreground.mcp(a.call),denied);
   await foreground.hook(a.pre());
   await assert.rejects(foreground.mcp({...a.call,root_conversation_id:'parent'}),{code:'subagent_denied'});
-  for(const override of [{artifacts_dir:b.call.artifacts_dir},{progress_token:'trajectory:18'},{bridge_proc_start:'other'},{tool_name:'config'}])
+  await assert.rejects(foreground.mcp({...a.call,progress_token:'trajectory:-1'}),{name:'ZodError'});
+  for(const override of [{artifacts_dir:b.call.artifacts_dir},{progress_token:'trajectory:16'},{bridge_proc_start:'other'}])
     await assert.rejects(foreground.mcp({...a.call,...override}),denied);
   host.startedAt='reused';
   await assert.rejects(foreground.mcp(a.call),denied);
@@ -162,9 +163,12 @@ test('Gemini 同窗口切换会话保留成员，拒绝旧代次、跨窗口、�
   assert.equal(verified.actor.binding?.epoch,first.endpoint.bindingEpoch);
   assert.equal(verified.actor.callId,'trajectory:17');
   assert.equal(store.endpoint(first.peer.id)?.mcpForm,false);
+  await assert.rejects(foreground.mcp({...a.call,tool_name:'config'}),denied);
+  await foreground.mcp({...a.call,progress_token:'trajectory:19'});
+  await foreground.mcp({...a.call,progress_token:'trajectory:18'});
   await foreground.hook(a.pre());
   await assert.rejects(foreground.mcp(a.call),denied);
-  await foreground.hook(a.pre(19));
+  await foreground.hook(a.pre(20));
   const next=await foreground.hook(b.event('PreInvocation',{invocation_num:0}));
   assert.ok(next);
   assert.equal(next.peer.id,first.peer.id);
@@ -173,9 +177,10 @@ test('Gemini 同窗口切换会话保留成员，拒绝旧代次、跨窗口、�
   await assert.rejects(foreground.hook(a.event('Stop')),denied);
   await assert.rejects(foreground.mcp({...a.call,progress_token:'trajectory:19'}),denied);
   const restarted=broker();
+  await assert.rejects(restarted.mcp(b.call),{...denied,model_message:/Retry on your next step\. Nothing was sent/});
   await restarted.hook(b.pre());
   assert.equal((await restarted.mcp(b.call)).actor.memberId,first.peer.id);
-  const resumed=await restarted.hook(a.event('PreInvocation',{invocation_num:0}));
+  const resumed=await restarted.hook(a.event('PreInvocation',{invocation_num:0,initial_num_steps:17}));
   assert.notEqual(resumed?.actor.binding?.epoch,first.actor.binding?.epoch);
   await assert.rejects(restarted.mcp({...a.call,progress_token:'trajectory:19'}),denied);
 });
@@ -198,6 +203,7 @@ test('Gemini 提问只关联本轮最新的明确用户输入，结束、续轮�
   await foreground.hook(a.pre());
   assert.equal((await foreground.mcp(a.call)).actor.turnId,opened.actor.turnId);
   await foreground.hook(a.event('Stop'));
+  await assert.rejects(foreground.mcp({...a.call,progress_token:'trajectory:18'}),denied);
   assert.deepEqual(foreground.currentTasks(opened.peer,opened.actor),[]);
   assert.equal((await foreground.hook(first()))?.actor.turnId,undefined);
   const restarted=broker();
@@ -260,14 +266,11 @@ test('Gemini 全局插件在 ACP 静默，在前台经钩子关联步骤且只�
   assert.doesNotMatch(JSON.stringify(tools),/"type":\[/);
   const hook=(extra:object)=>runAgyHook(JSON.stringify({...raw,...extra}),{...options,startedAt:Date.now()});
   assert.deepEqual(JSON.parse(await hook({})),{injectSteps:[{systemMessage:{systemMessage:'正文'}}]});
-  const tool=(ToolName:string,stepIdx:number,ServerName='nxbridge_nxbridge')=>hook({hookEventName:'PreToolUse',stepIdx,
-    toolCall:{name:'call_mcp_tool',args:{ServerName,ToolName}}});
   const invoke=(name:string,step:number)=>client.callTool({name,arguments:{},_meta:{...a.meta,progressToken:'trajectory:'+step}});
-  await tool('status',17,'another');
+  assert.equal(client.getServerVersion()?.name,'nxbridge_window');
   assert.equal((await invoke('status',17)).isError,true);
-  assert.equal(await tool('status',17),'{}');
+  await hook({hookEventName:'PreInvocation',invocationNum:0,initialNumSteps:17});
   assert.notEqual((await invoke('status',17)).isError,true);
-  await tool('choose_partner',18,'nxbridge');
   const result=await invoke('choose_partner',18);
   assert.notEqual(result.isError,true);
   assert.match(JSON.stringify(result),/typed_pending/);
@@ -276,7 +279,6 @@ test('Gemini 全局插件在 ACP 静默，在前台经钩子关联步骤且只�
   assert.equal(calls.some(method=>method.startsWith('pair.')),false);
   assert.equal(calls.includes('room.formation.commit'),false);
   const interactive=await connect(env,true);
-  await tool('choose_partner',20);
   const accepted=await interactive.callTool({name:'choose_partner',arguments:{},_meta:{...a.meta,progressToken:'trajectory:20'}});
   assert.match(JSON.stringify(accepted),/typed_pending/);
   assert.equal(calls.filter(method=>method==='agy.foreground.formation').length,2);
@@ -314,7 +316,6 @@ async function typedFixture(t:TestContext,version='1.5.29'){
   const traffic=(broker.status() as any).capabilities.brokerTraffic;
   assert.deepEqual(traffic.members,[{peerId:start.peer.id,counts:{hook:1}}]);
   const ask=async(step:number,extra:object[]=[])=>{
-    await foreground.hook(a.pre(step,'ask'));
     const {actor}=await foreground.mcp({...a.call,progress_token:'trajectory:'+step,tool_name:'ask'});
     const receipt=await broker.dispatch('question.user',{actor,version:1,form_supported:false,questions:[
       {id:'pick',header:'选择',question:'[链接](https://example.org)',options:[{label:'甲'},{label:'乙'}]},...extra]}) as any;
@@ -335,7 +336,6 @@ test('Gemini 组队经主窗口排队、用户输入核验和真实租约提交�
     withRosterChange:async(_ids,work)=>work(),reserve:()=>{},acceptDraft:()=>assert.fail(),committed:()=>{},
   });
   ports.agyPrompts.formation=formation;
-  await foreground.hook(a.pre(2,'choose_partner'));
   const identity=await foreground.mcp({...a.call,progress_token:'trajectory:2',tool_name:'choose_partner'});
   const actor={...identity.actor,formationCapability:2 as const};
   const {plan_id,version}=await formation.prepare(actor,{mode:'grow'});
@@ -381,7 +381,6 @@ test('Gemini 打字答题须有展示回执，普通对话和重放不能提交�
   assert.ok(!result.typed.terminate);
   assert.match(result.typed.marker,/receive_messages/);
   assert.deepEqual(saved().answers,{pick:{answers:['乙']}});
-  await foreground.hook(a.pre(6,'receive_messages'));
   const pickup=await foreground.mcp({...a.call,progress_token:'trajectory:6',tool_name:'receive_messages'});
   const received=await broker.dispatch('receive',{...pickup.actor,result_format:'mcp'}) as any;
   const notice=received.notices?.find((item:{notice_id:string})=>item.notice_id==='question-result:'+saved().id);
@@ -398,7 +397,6 @@ test('Gemini 重提只在下一次本人输入展示，并保留原提问时间'
   store.saveQuestion({...old,expiresAt:Date.now()-1});
   await user(4,'继续');
   assert.ok(store.question(old.id).returnedAt);
-  await foreground.hook(a.pre(5,'ask'));
   const {actor}=await foreground.mcp({...a.call,progress_token:'trajectory:5',tool_name:'ask'});
   const next=await broker.dispatch('question.user',{actor,version:2,replaces_request_id:old.id,form_supported:false,
     questions:[{id:'pick',header:'选择',question:'现在选哪一个？',options:[{label:'甲'},{label:'乙'}]}]}) as any;

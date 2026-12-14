@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
+
 import {displayTimestamp} from '../../shared/time.js';
 import {BridgeError} from '../../shared/errors.js';
 import type { Store, MessageFacts } from '../../storage/store.js';
@@ -19,7 +19,7 @@ import { inboundAdmission, inboundWarning } from '../../hosts/claude/claude-inbo
 import { hookTrustMessage, hookTimedOut, type HookTrustIssue, type NativeHookCause } from '../../hosts/codex/codex-hook-trust.js';
 import { mcpCleanupMessage,wakeRefreshMessage } from '../../hosts/codex/codex-hook-text.js';
 import { readMcpCleanup } from '../health/mcp-cleanup.js';
-import { diagnosisAdvice, partnerRestartAdvice } from '../../app/commands/agent-command.js';
+import { partnerRestartAdvice } from '../../app/commands/agent-command.js';
 import { daemonDelivery } from '../delivery/delivery-guidance.js';
 import { mergeObservedFields, type FieldObservation } from '../../storage/observed-fields.js';
 import { modStaleNotice, reloadOutcome, reloadOutcomeModelText, type ModReloadEvidence } from '../../integration/mod/mod-reload.js';
@@ -148,15 +148,18 @@ export function pairIssues(value:PairObservation):PairIssue[]{
       add('continuation_failed','正文已进入原生持久历史，但模型续跑失败：'+(continuation.error??'续跑已达到三次尝试上限')+(exhausted?'；自动续跑已停止':continuation.uncertain?'；最近一次续跑结果未知':'；仍会自动重试')+'；请在原窗口继续，勿重发正文',JSON.stringify([continuation.scope??null,continuation.anchor]),exhausted&&!value.questionPending);
     }
     if(integration.pickup?.exhausted)add('pickup_exhausted',`已尝试 ${integration.pickup.attempts} 次唤醒，但 Codex 尚未取件；消息正文仍在持久收件箱，自动唤醒已停止。请在原 Codex 窗口继续并调用 ${codexNamespace(endpoint)}.receive_messages，或查看 nxbridge status/doctor；不要重发正文${integration.pickup.error?'；最近唤醒错误：'+integration.pickup.error:''}`,JSON.stringify([integration.pickup.scope??null,integration.pickup.anchor??null]),!value.questionPending);
-    if(integration.wakeQueueError)add('wake_queue_unverified',`原生唤醒队列无法核验（${integration.wakeQueueError}）；保留消息，通过 hooks 取件，兼容唤醒最多每十分钟尝试一次; ${diagnosisAdvice(value.home)}`);
+    if(integration.wakeQueueError)add('wake_queue_unverified','Codex wake queue unverified. Messages kept for hook pickup. Compatibility wake limited to once per ten minutes.');
     if(integration.hookError&&!hookTimedOut(integration.hookError)){
       if(integration.hookTrustIssue)add(integration.hookTrustIssue,hookTrustMessage(peer,integration.hookTrustIssue));
-      else add('hooks_blocked',`hook failed (${integration.hookError.replace(/^hook\s+/i,'')}); ${diagnosisAdvice(value.home)}`);
+      else{
+        const cause=integration.nativeHookFailure;
+        add('hooks_blocked','Codex hook failed'+(cause?' ('+cause.cause+', '+cause.count+' times since '+displayTimestamp(cause.firstAt)+')':'')+'. Pickup may be delayed. Continue independent work.');
+      }
     }
     else if((integration.hookTimeouts?.count??0)>=3&&now-integration.hookTimeouts!.firstAt>=HEALTH_UNVERIFIED_MS)add('hooks_timeout',`hook timeout after ${integration.hookTimeouts?.limitSeconds??10}s; info only, machine load may delay delivery; not a reason to restart`);
 
 
-    else if(!integration.hookTimeouts&&!integration.hookError&&!(integration.lastTurnId&&integration.lastHookTurnId===integration.lastTurnId)&&!(integration.lastTurnId&&(integration.failedTurnId===integration.lastTurnId||health?.state==='failed'&&health.turnId===integration.lastTurnId))&&(integration.turnsWithoutHook>=2||peer.state!=='busy'&&integration.lastTurnAt!==undefined&&now-integration.lastTurnAt>=grace&&(!integration.lastHookAt||integration.lastHookAt<integration.lastTurnAt)))add('hooks_missing',`no verified nxbridge hook event since ${displayTimestamp(integration.lastHookAt??integration.since)}; possible untrusted/disabled hooks or old host; ${diagnosisAdvice(value.home)}`);
+    else if(!integration.hookTimeouts&&!integration.hookError&&!(integration.lastTurnId&&integration.lastHookTurnId===integration.lastTurnId)&&!(integration.lastTurnId&&(integration.failedTurnId===integration.lastTurnId||health?.state==='failed'&&health.turnId===integration.lastTurnId))&&(integration.turnsWithoutHook>=2||peer.state!=='busy'&&integration.lastTurnAt!==undefined&&now-integration.lastTurnAt>=grace&&(!integration.lastHookAt||integration.lastHookAt<integration.lastTurnAt)))add('hooks_missing',`no verified nxbridge hook event since ${displayTimestamp(integration.lastHookAt??integration.since)}; session ${peer.sessionId}. Cause unverified. Messages kept for pickup at the next tool call. Do not resend.`);
   }
   failedTurn();
   if(health?.state==='ready'&&health.nativeIssue&&health.nativeIssue.kind!=='tool_failed')add('native_denied',`${peer.host} turn ${health.turnId}: observed ${health.nativeIssue.kind} for ${health.nativeIssue.tool??'native tool'}${health.nativeIssue.item_id?' ('+health.nativeIssue.item_id+')':''}; tool fact only, task outcome remains unverified; inspect the original turn and partner reply, do not auto-replay or change permissions`);
@@ -492,10 +495,10 @@ export class PairAnomalies {
         if(issue.kind==='launch_failed')message=`nxbridge: ${peer.host} background launch failed (${peer.launchFailure?.code??'unknown'}). Messages remain queued. Reassign urgent work without resending the originals.`;
         if(issue.kind==='history_receipt_unverified')message='nxbridge: Codex history format is unsupported. Wait for the matching tool result before relying on delivery. Do not resend.';
         if(issue.kind==='wake_queue_unverified')message='nxbridge: Codex wake queue could not be verified. Hook pickup remains available. Do not resend.';
-        if(issue.kind==='hooks_blocked')message=`nxbridge: ${peer.host} hook failed (${redactDiagnosticText(integration.hookError??'no detail')}). Automatic pickup may be delayed. Continue independent work.`;
+        if(issue.kind==='hooks_blocked'||issue.kind==='hooks_missing')message='nxbridge: '+issue.message;
 
 
-        if(issue.kind==='mod_stale'&&target===peer.id&&this.notices.canWake(target,{source:'pair_anomaly',tier:tierFor}))message=`nxbridge: this window's Claude Mod is outdated (loaded ${integration.modRevision??integration.modVersion??'unknown'}, current ${MOD_REVISION}; current stable since ${displayTimestamp(issue.firstSeenAt??now)}). Call reload_plugins once now: it reloads when this turn ends and does not disturb the current task. Later updates reload automatically, so this will not repeat. If the tool is unavailable, tell the user to run /reload-plugins in this window.`;
+        if(issue.kind==='mod_stale'&&target===peer.id&&this.notices.canWake(target,{source:'pair_anomaly',tier:tierFor}))message=`nxbridge: this window's Claude Mod is outdated (loaded ${integration.modRevision??integration.modVersion??'unknown'}, current ${MOD_REVISION}; current stable since ${displayTimestamp(issue.firstSeenAt??now)}). Call reload_plugins once now: this schedules a reload attempt after a clean turn ends and the window is idle. Do not schedule it again. If the tool is unavailable, tell the user to run /reload-plugins in this window.`;
         if(issue.kind==='mod_stale'&&target===peer.id&&reloadStatus)message=`nxbridge runtime monitor: ${reloadStatus}`;
         if(issue.kind==='hooks_idle_hint')message='nxbridge runtime monitor: '+idleHintText(issue);
         else if(issue.kind==='turn_failed')message=turnFailedText(peer,health,issue);

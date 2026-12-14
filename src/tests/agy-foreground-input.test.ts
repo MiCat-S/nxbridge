@@ -66,5 +66,7 @@ test('Gemini 只在前台 PreInvocation 独立显示题面，保留普通注入�
     {injectSteps:[visible('')],terminationBehavior:'terminate'});
   assert.deepEqual(JSON.parse(await hook('SessionStart',{inject_text:'规则',typed})),{injectSteps:[normal]});
   assert.equal(await hook('PostInvocation',{typed}),'{}');
+  assert.equal(await hook('PreToolUse',{typed}),'');
+  assert.equal(await hook('PreToolUse',{typed},'acp'),'');
   assert.equal(await hook('PreInvocation',{typed},'acp'),'{}');
 });

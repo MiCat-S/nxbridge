@@ -14,7 +14,7 @@ import {type Actor,type Host,type Peer,type RegisterInput} from '../../types.js'
 import {bridgeHome,codexHome} from '../../shared/local-paths.js';
 import { currentLaunchCapture } from '../../hosts/launch-profiles.js';
 import { ASK_TOOL, ANSWER_TOOL, codexAskSchema } from './questions.js';
-import { AI_GUIDANCE_TEXT_TABLE, modelError } from './model-error.js';
+import { AI_GUIDANCE_TEXT_TABLE, modelToolError } from './model-error.js';
 import { modelToolResult } from './model-output.js';
 import {committedSendId,sendOutcome} from './send-outcome.js';
 import { CONFIGURATION_TOOL } from '../../config/config-in-host.js';
@@ -133,7 +133,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
   const agyForeground=host==='agy'&&!agyLaunch;
   if(agyForeground&&!await agyPluginActive('mcp',options.agyPlugin?.env,undefined,options.agyPlugin?.reader)){
 
-    const empty=new Server({name:'nxbridge',version:VERSION},{capabilities:{tools:{}}});
+    const empty=new Server({name:'nxbridge_window',version:VERSION},{capabilities:{tools:{}}});
     empty.setRequestHandler(ListToolsRequestSchema,async()=>({tools:[]}));
     await empty.connect(options.transport??new StdioServerTransport());
     return empty;
@@ -142,7 +142,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
 
   const namespace=process.env.NXBRIDGE_MCP_NAMESPACE;
   const codexNamespace=namespace==='nxbridge'?'nxbridge':'claude';
-  const name=host==='codex'?codexNamespace:host==='agy'?'nxbridge':namespace==='bridge'?'bridge':'codex';
+  const name=host==='codex'?codexNamespace:agyForeground?'nxbridge_window':host==='agy'?'nxbridge':namespace==='bridge'?'bridge':'codex';
   const server=new Server({name,version:VERSION},{capabilities:{tools:{}},instructions});
   let closing=false;
   const connection=options.connection??new BrokerSession();
@@ -194,10 +194,14 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
       inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,service_tier:{type:'string'}}},
     }:tool);
   const profileFields={...modelProfileSchema.shape,service_tier:host==='codex'?z.never().optional():z.string().min(1).optional()};
-  server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:host==='codex'?
+  server.setRequestHandler(ListToolsRequestSchema,async()=>{
+
+    if(agyLaunch?.reportDiscovery)void brokerCall('agy.mcp.listed',{token:agyLaunch.token},{timeout:1500}).catch(()=>{});
+    return{tools:host==='codex'?
     tools.map(tool=>tool.name==='choose_partner'?{...tool,description:AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerCodex,
       inputSchema:{...tool.inputSchema,properties:formationChooseProperties}}:tool.name==='select_partner'?{...tool,
-      description:AI_GUIDANCE_TEXT_TABLE.mcpSelectPartnerCodex}:tool):tools}));
+      description:AI_GUIDANCE_TEXT_TABLE.mcpSelectPartnerCodex}:tool):tools};
+  });
   server.setRequestHandler(CallToolRequestSchema,async(request,extra)=>{
     const toolName=request.params.name;
     const sending=toolName==='send_message';
@@ -290,7 +294,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
           value=await resolveNativeRequest(server,request_id,(method,params)=>brokerCall(method,{actor,...params},{mutation:true}),
             {signal:extra.signal,relatedRequestId:extra.requestId});break;
         }
-        case'recover_partner':{const input=recoverPartnerSchema.parse(request.params.arguments??{});value=await brokerCall('partner.recover',{actor,...input},{mutation:input.action==='retry'||input.action==='recycle',timeout:input.action==='recycle'?75000:45000});break;}
+        case'recover_partner':{const input=recoverPartnerSchema.parse(request.params.arguments??{});value=await brokerCall('partner.recover',{actor,...input},{mutation:input.action==='confirm_stop'||input.action==='retry'||input.action==='recycle',timeout:input.action==='recycle'?75000:45000});break;}
         case'config':value=await brokerCall('config.model',{actor,input:request.params.arguments},{mutation:true});break;
         case'ask':{
           if(host==='claude')throw new BridgeError('unknown_tool','Claude 通过 Mod 路由原生提问。');
@@ -337,7 +341,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
               value=messageId&&committedSendId(selected)!==messageId?original:selected;
             }catch(error){
               if(!messageId)throw error;
-              value={...original,selection_error:modelError(error).code};
+              value={...original,selection_error:modelToolError(error).code};
             }
           }
           break;
@@ -397,7 +401,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
       return result(output);
     }catch(error){
       if(!(error instanceof BridgeError)&&!(error instanceof z.ZodError))process.stderr.write(JSON.stringify({type:'mcp.error',tool:request.params.name,error:error instanceof Error?error.stack:String(error)})+'\n');
-      const {user_text:_userText,...detail}=modelError(error);
+      const {user_text:_userText,...detail}=modelToolError(error,sending?{requestId:sendRequestId}:undefined);
       if(sending){
         const uncertain=sendRequestId!==undefined&&detail.uncertain===true;
         return result({...detail,uncertain,...(sendRequestId!==undefined?{request_id:sendRequestId}:{}),

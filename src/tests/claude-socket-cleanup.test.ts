@@ -77,7 +77,12 @@ test('通道丢失保留用户窗口状态及 Mod 只读能力，发送者立即
 });
 
 function ownedFixture(t:Parameters<typeof fixture>[0]){
-  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.updatePeer(f.c.id,{owner:'nxbridge'}),endpoint=f.store.endpoint(peer.id)!;
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);
+  return{...ownedClaude(f),pair};
+}
+
+function ownedClaude(f:ReturnType<typeof fixture>){
+  const peer=f.store.updatePeer(f.c.id,{owner:'nxbridge'}),endpoint=f.store.endpoint(peer.id)!;
   f.store.saveEndpoint({...endpoint,nativeHealth:health(),nativeBackground:{tasks:0,crons:0,observedAt:Date.now()}});
   atomicJson(path.join(endpoint.configHome!,'sessions',endpoint.pid+'.json'),
     {sessionId:peer.sessionId,pid:endpoint.pid,procStart:endpoint.procStart,kind:'bg',unwatched:true});
@@ -87,8 +92,35 @@ function ownedFixture(t:Parameters<typeof fixture>[0]){
   (f.claude as any).assertIdleWorkload=async()=>{};
   (f.claude as any).release=async(_peer:Peer,guard:(agent:unknown)=>Promise<()=>void>)=>{(await guard({status:'idle',pid:endpoint.pid}))();stopped++;};
   f.claude.probe=async()=>missing();
-  return{...f,pair,peer,endpoint,stopped:()=>stopped};
+  return{...f,peer,endpoint,stopped:()=>stopped};
 }
+
+for(const mode of ['空闲','定时任务','探测期间换代','停止前恢复'] as const)test('房间自管 Claude 收件路径丢失：'+mode,{skip:process.platform==='win32'},async t=>{
+  const base=fixture(t);base.broker.enableRooms();
+  const room=base.store.rooms.create([base.c.id,base.x.id,base.store.register(registration('agy','第三成员')).id]);
+  const f=ownedClaude(base),id=f.peer.id,life=lifecycle(f.broker),endpoint=f.store.endpoint(id)!;
+  if(mode==='定时任务')f.store.saveEndpoint({...endpoint,nativeBackground:{tasks:0,crons:1,observedAt:Date.now()}});
+  if(mode==='停止前恢复'){
+    const address=path.join(temporary(t),'inbox.sock');
+    f.store.saveEndpoint({...endpoint,address});
+    (f.claude as any).assertIdleWorkload=async()=>writeFileSync(address,'保留');
+  }
+  f.claude.probe=async()=>{
+    if(mode==='探测期间换代')f.store.saveEndpoint({...endpoint,epoch:'另一个连接'});
+    return missing();
+  };
+  const discover=f.claude.discover.bind(f.claude);
+  f.claude.discover=async sessionId=>{
+    const input=await discover(sessionId);
+    return{...input!,endpoint:{...input!.endpoint,configHome:endpoint.configHome,epoch:'新收件地址',procStart:'新代次'}};
+  };
+  await life.schedulePairedRecoveries().get(id);
+  assert.equal(f.stopped(),mode==='空闲'?1:0);
+  assert.deepEqual(f.claude.woken.map(peer=>peer.sessionId),mode==='空闲'?['c']:[]);
+  assert.equal(f.store.cooperationFor(id)?.id,room.id);
+  assert.equal(f.store.peer(id).sessionId,'c');
+  if(mode==='空闲')assert.equal(f.store.endpoint(id)?.epoch,'新收件地址');
+});
 
 for(const migrating of [false,true])test('会话恢复参数的输入停放共用于收件修复与可选迁移：'+migrating,async t=>{
   const f=ownedFixture(t),life=lifecycle(f.broker),config=f.broker.config;
@@ -172,7 +204,9 @@ test('未结算发送、定时任务、未核验子进程或有人附加时保�
     assert.equal(f.store.endpoint(f.peer.id)?.active,true,mode);
     assert.equal(f.broker.managedRecovery.get(f.peer.id)?.state,'blocked',mode);
     if(mode==='attached')assert.equal(f.broker.managedRecovery.get(f.peer.id)?.preconditionCode,'claude_attachment_unverified');
-    assert.match((f.broker as any).runtimeHealth.incidentViews([f.peer.id])[0].userText,/自动恢复没有成功/,mode);
+    const problem=(f.broker as any).runtimeHealth.incidentViews([f.peer.id])[0];
+    assert.match(problem.userText,/自动恢复没有成功/,mode);
+    assert.doesNotMatch(problem.userText+problem.action.text,/nxbridge status/);
     assert.equal(f.store.message(message.id).state,mode==='unknown'?'unknown':'accepted');
   }
 });

@@ -418,17 +418,20 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       !localCodexEndpoint(this.home,offer.address))throw handoffUnavailable();
     return runtime;
   }
-  async prepareHandoff(routes:readonly OwnedCodexRoute[],signal:AbortSignal):Promise<void>{
+  async prepareHandoff(routes:readonly OwnedCodexRoute[],signal:AbortSignal,measured?:(stage:string,ms:number)=>void):Promise<void>{
     const results=await Promise.all(routes.map(async(route)=>{
       const lease=ownedCodexLease(route),rpc=this.clients.get(route.endpoint.address);
       if(!lease||!(rpc instanceof CodexNativeRpc)||!this.ownedRoutes.permits(route,rpc))return;
       const transport=codexTransports.get(rpc);if(!transport)return;
       const offer:CustodyOffer={...lease,id:randomUUID(),groupId:transport.id};
+      const started=performance.now();
       let runtime:ManagedRuntime;
       try{runtime=this.handoffRuntime(route,offer);await verifyDedicatedCodex(offer.address,await verifyCodexNativeGeneration(runtime,this.home));}
       catch{return;}
+      finally{measured?.('identity',performance.now()-started);}
       if(signal.aborted||!this.ownedRoutes.permits(route,rpc))return;
       offer.configHome=runtime.configHome;
+      const profileAt=performance.now();
       try{
         const profile=withPersistedCodexPermission(await settleSessionProfile(()=>{
           const known=sessionFile(runtime.configHome!,offer.sessionId),file=route.endpoint.nativeSession?.transcriptPath??known;
@@ -440,7 +443,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       }catch(error){
 
         offer.profileFailureCode=error instanceof BridgeError?error.code:'handoff_failed';
-      }
+      }finally{measured?.('profile',performance.now()-profileAt);}
       return{offer,route,rpc};
     }));
     if(!signal.aborted)this.handoffPrepared=results.filter(row=>row!==undefined);

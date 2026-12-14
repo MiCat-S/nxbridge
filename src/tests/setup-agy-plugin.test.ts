@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cpSync,existsSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {fixture} from './setup-fixture.js';
 import {setup,uninstall} from '../install/setup.js';
@@ -20,10 +20,10 @@ test('Gemini 安装预演只读，更新保留停用状态，卸载清理插件�
   f.services.agy=async()=>({directory,version:'原生测试版本',run:async args=>{
     calls.push(args);
     switch(args[0]){
-      case 'list':return JSON.stringify(existsSync(directory)?[{name:'nxbridge',path:directory,enabled}]:[]);
+      case 'list':return JSON.stringify(existsSync(path.join(directory,'plugin.json'))?[{name:'nxbridge',path:directory,enabled}]:[]);
       case 'validate':assert.ok(args.includes('--strict'));assert.ok(existsSync(path.join(args.at(-1)!,'hooks.json')));break;
       case 'install':cpSync(args[1]!,directory,{recursive:true});break;
-      case 'uninstall':assert.equal(args[1],'nxbridge');rmSync(directory,{recursive:true});break;
+      case 'uninstall':assert.equal(args[1],'nxbridge');rmSync(directory,{recursive:true});mkdirSync(directory);break;
       default:assert.fail('意外的 Gemini 命令 '+args.join(' '));
     }
     return '';
@@ -38,7 +38,8 @@ test('Gemini 安装预演只读，更新保留停用状态，卸载清理插件�
   assert.equal(readJson<{home:string}>(path.join(directory,'runtime.json')).home,f.home);
   const hooks=readFileSync(path.join(directory,'hooks.json'),'utf8');
   assert.doesNotMatch(hooks,/PLUGIN_ROOT|TOKEN/);
-  assert.deepEqual(Object.keys(JSON.parse(hooks).nxbridge),['SessionStart','PreInvocation','PreToolUse','PostToolUse','PostInvocation','Stop']);
+  assert.deepEqual(Object.keys(JSON.parse(hooks).nxbridge),['SessionStart','PreInvocation','PostInvocation','Stop']);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(path.join(directory,'mcp_config.json'),'utf8')).mcpServers),['nxbridge_window']);
   enabled=false;
   writeFileSync(path.join(directory,'bridge.cjs'),'// 旧入口\n');
   const update:any=await setup({home:f.home},f.services);
@@ -46,6 +47,14 @@ test('Gemini 安装预演只读，更新保留停用状态，卸载清理插件�
   assert.equal(readFileSync(path.join(directory,'hooks.json'),'utf8'),hooks);
   await setup({home:f.home},f.services);
   assert.equal(calls.filter(args=>args[0]==='install').length,2);
+  rmSync(directory,{recursive:true});
+  mkdirSync(directory);
+  const extra=path.join(directory,'extra');
+  writeFileSync(extra,'保留');
+  await assert.rejects(setup({home:f.home,dryRun:true},f.services),{code:'agy_plugin_conflict'});
+  rmSync(extra);
+  await setup({home:f.home},f.services);
+  assert.equal(readFileSync(path.join(directory,'hooks.json'),'utf8'),hooks);
   const bg=path.join(f.home,'agy-hooks');mkdirSync(bg,{recursive:true});
   await uninstall(f.home,{},f.services);
   assert.equal(state().agyInstalled,false);
@@ -79,8 +88,19 @@ test('Gemini 清单不可核验或同名目录属于其他安装时不覆盖、�
   const control={run,version:'测试',directory};
   await assert.rejects(preflightAgyPlugin(control,f.home,PACKAGE_ROOT),{code:'agy_plugin_conflict'});
   await assert.rejects(uninstallAgyPlugin(control,f.home),{code:'agy_plugin_conflict'});
+  await uninstallAgyPlugin({...control,previouslyInstalled:true},f.home);
+  assert.equal(existsSync(directory),false);
   for(const result of ['{}','[{"name":"nxbridge"}]','[{"name":"nxbridge","enabled":"false"}]'])
     await assert.rejects(readAgyPlugin(async()=>result),{code:'agy_plugin_unverified'});
+});
+
+test('旧 Gemini 工具钩子、截断输入和未知事件都不输出决策，命令以失败退出',t=>{
+  const {home}=fixture(t);
+  for(const input of ['', '{"hookEventName":','null','{}',...['PreToolUse','PostToolUse','Unknown'].map(hookEventName=>JSON.stringify({hookEventName}))]){
+    const result=spawnSync(process.execPath,[path.join(PACKAGE_ROOT,'dist','cli.js'),'agy-hook'],{
+      env:{...process.env,NXBRIDGE_HOME:home},input,encoding:'utf8',timeout:5000,windowsHide:true});
+    assert.ifError(result.error);assert.equal(result.stdout,'');assert.equal(result.stderr,'');assert.equal(result.status,1);
+  }
 });
 
 test('Gemini 诊断只保留插件开关和登录状态，不收录原生输出',async t=>{

@@ -112,16 +112,21 @@ test('归属先于进程退出被删除时，监督器仍按原代次回收独�
   assert.deepEqual(result.notes,[]);
 });
 
-for(const stopping of [false,true])test('清理器等待原代次退出后再回收：'+(stopping?'协调器已在关闭':'正常关闭'),async t=>{
+for(const state of ['正常关闭','协调器已在关闭','监听已关闭但进程还在收尾'])test('清理器等待原代次退出后再回收：'+state,async t=>{
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge');await ensureHome(home);
   const child=spawn(process.execPath,['-e',"process.stdin.resume();process.stdin.on('end',()=>setTimeout(()=>process.exit(),600));"],{stdio:['pipe','ignore','ignore'],windowsHide:true}),closed=once(child,'close');
   await once(child,'spawn');const proof=await rememberOwnedChild(home,child,'broker');assert.ok(proof);
   const server=await listenBroker(home,async method=>{
     assert.equal(method,'shutdown');forgetOwnedProcess(proof);child.stdin!.end();
-    if(stopping)throw new BridgeError('stopping','协调器正在关闭。');
+    if(state==='协调器已在关闭')throw new BridgeError('stopping','协调器正在关闭。');
     return{stopping:true,notes:[]};
   });
-  t.after(async()=>{await server.close();try{await stopOwnedProcess(proof.identity);await closed;}finally{await temp.cleanup();}});
+  const disconnected=state==='监听已关闭但进程还在收尾';
+  t.after(async()=>{if(!disconnected)await server.close();try{await stopOwnedProcess(proof.identity);await closed;}finally{await temp.cleanup();}});
+  if(disconnected){
+
+    await server.close();child.stdin!.end();
+  }
   const result=await cleanupTestProcesses(temp.directory);
   assert.deepEqual(result.notes,[]);assert.deepEqual(result.diagnostics,[]);
 

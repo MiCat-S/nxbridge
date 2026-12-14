@@ -76,6 +76,20 @@ test('同步观察复用原始行，隔离调用方改动，写入后立刻重�
   });
 });
 
+test('相邻观察复用未变行，观察之间的同连接写入和外部提交都立即可见',t=>{
+  const {store,filename,c}=healthFixture(t),other=Store.openMaintenance(filename);
+  const current=()=>store.withObservation(()=>[store.setting('sample'),store.peer(c.id).name]);
+  try{
+    assert.deepEqual(current(),[undefined,c.name]);
+    store.setSetting('sample',1);
+    assert.deepEqual(current(),[1,c.name]);
+    other.transaction(()=>{other.setSetting('sample',2);other.updatePeer(c.id,{name:'外部更新'});});
+    assert.deepEqual(current(),[2,'外部更新']);
+    assert.throws(()=>store.transaction(()=>{store.setSetting('sample',3);current();throw Error('撤销');}),/撤销/);
+    assert.deepEqual(current(),[2,'外部更新']);
+  }finally{other.close();}
+});
+
 test('事务回滚后丢弃临时读值，独立回执和 await 后的读取可见最新提交',async t=>{
   const {store,c,filename}=healthFixture(t),db=(store as any).db as DatabaseSync,key='observation';
   const change=pairChangeKey(c.id),other=Store.openMaintenance(filename);

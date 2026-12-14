@@ -26,11 +26,11 @@ const text=z.string().min(1),index=z.number().int().nonnegative(),pid=z.number()
 const session=z.string().regex(/^[a-zA-Z0-9_-]+$/);
 const toolName=z.string().regex(/^[a-zA-Z0-9_-]+$/);
 const hookSchema=z.object({
-  event:z.enum(['SessionStart','PreInvocation','PreToolUse','PostToolUse','PostInvocation','Stop']),
+  event:z.enum(['SessionStart','PreInvocation','PostInvocation','Stop']),
   hook_pid:pid,started_at:z.number().positive(),conversation_id:session,root_conversation_id:session.optional(),
   transcript_path:text,cwd:text.refine(value=>path.isAbsolute(value)),model_name:text.optional(),
   invocation_num:index.optional(),initial_num_steps:index.optional(),continuation_active:z.boolean().optional(),
-  stop_reason:text.optional(),step_idx:index.optional(),tool_name:toolName.optional(),server_name:z.enum(['nxbridge','nxbridge_nxbridge']).optional(),
+  stop_reason:text.optional(),
 });
 const mcpSchema=z.object({
   bridge_pid:pid,bridge_proc_start:text,conversation_id:session,root_conversation_id:session,
@@ -44,7 +44,12 @@ export interface AgyForegroundContext{
 
 const unverified=()=>new BridgeError('agy_mcp_unverified','无法核验 Gemini 主窗口、会话或本次工具调用。');
 const subagent=()=>new BridgeError('subagent_denied','Gemini 子代理只能向父代理汇报。');
-const callKey=(epoch:string,step:number,name:string)=>JSON.stringify([epoch,step,name]);
+interface Invocation {
+  epoch:string;
+  floor:number;
+  consumed:Set<number>;
+}
+const lastToolStep=(sessionId:string)=>'agyLastToolStep:'+sessionId;
 
 
 export class AgyForegroundBindings {
@@ -106,13 +111,13 @@ export class AgyForegroundBindings {
 
 
 export class AgyForeground {
-  private readonly calls=new Map<string,{epoch:string;expires:number;used:boolean;turnId?:string}>();
+  private readonly invocations=new Map<string,Invocation>();
   private readonly turns=new Map<string,{epoch:string;id:string;step:number;messages:Set<string>}>();
   private pin?:AgyTranscriptRoot;
-  prune(endpoints:readonly Endpoint[],now=Date.now()):void{
-    if(!this.calls.size&&!this.turns.size)return;
+  prune(endpoints:readonly Endpoint[]):void{
+    if(!this.invocations.size&&!this.turns.size)return;
     const active=new Set(endpoints.filter(e=>e.active&&e.mode==='agy-foreground').map(e=>e.bindingEpoch));
-    for(const [id,call]of this.calls)if(call.expires<=now||!active.has(call.epoch))this.calls.delete(id);
+    for(const [id,invocation]of this.invocations)if(!active.has(invocation.epoch))this.invocations.delete(id);
     for(const [id,turn]of this.turns)if(!active.has(turn.epoch))this.turns.delete(id);
   }
   constructor(private readonly store:Store,private readonly config:BridgeConfig,
@@ -150,7 +155,7 @@ export class AgyForeground {
     const boundary=input.event==='SessionStart'||input.event==='PreInvocation'&&input.invocation_num===0;
     if(boundary||input.event==='Stop'){
       this.turns.delete(peerId);
-      for(const proof of this.calls.values())if(proof.epoch===epoch)proof.used=true;
+      this.invocations.delete(peerId);
     }
     if(interactive&&input.event==='PreInvocation'&&input.invocation_num===0&&!input.continuation_active&&input.initial_num_steps){
       const step=input.initial_num_steps-1,key='agyExplicitStep:'+input.conversation_id;
@@ -163,7 +168,19 @@ export class AgyForeground {
       }
     }
     const turn=this.turns.get(peerId);
-    if(turn?.epoch===epoch&&(input.step_idx===undefined||input.step_idx>turn.step))actor.turnId=turn.id;
+    if(turn?.epoch===epoch)actor.turnId=turn.id;
+    if(input.event==='PreInvocation'){
+      const floor=input.initial_num_steps;
+      if(floor===undefined)this.invocations.delete(peerId);
+      else{
+
+        const prior=this.invocations.get(peerId);
+        if(prior?.epoch!==epoch||floor>prior.floor){
+          const last=this.store.setting<number>(lastToolStep(input.conversation_id))??-1;
+          this.invocations.set(peerId,{epoch,floor:Math.max(floor,last+1),consumed:new Set()});
+        }
+      }
+    }
 
     return explicitInput;
   }
@@ -183,8 +200,6 @@ export class AgyForeground {
   async hook(raw:unknown,connected?:()=>boolean):Promise<AgyForegroundContext|undefined>{
     const input=hookSchema.parse(raw),sessionId=input.conversation_id;
     if(input.root_conversation_id&&input.root_conversation_id!==sessionId)throw subagent();
-    const tool=input.event==='PreToolUse'||input.event==='PostToolUse';
-    if(tool&&(!input.server_name||!input.tool_name||input.step_idx===undefined))throw unverified();
     const budget=hookBudget('agy',input.event).request;
     const deadline=hookDeadline(Math.min(input.started_at,Date.now()),budget);
     const {window,key,child,interactive}=await this.window('hook',input.hook_pid,undefined,deadline);
@@ -214,14 +229,6 @@ export class AgyForeground {
     if(current.endpoint.nativeSession?.interactive!==interactive)throw unverified();
     const explicitInput=this.observeTurn(input,current.actor,transcriptRoot,interactive);
     if(input.model_name)this.store.observeRuntimeModel(current.peer,input.model_name,boundaryStartedAt);
-    if(tool){
-      const now=Date.now();
-      for(const [id,proof]of this.calls)if(proof.expires<=now)this.calls.delete(id);
-
-      const epoch=current.endpoint.bindingEpoch!,id=callKey(epoch,input.step_idx!,input.tool_name!);
-      if(!this.calls.has(id)||input.event==='PostToolUse')this.calls.set(id,{epoch,expires:now+30000,
-        used:input.event==='PostToolUse',turnId:current.actor.turnId});
-    }
     return{...current,input,transcriptRoot,explicitInput};
   }
 
@@ -234,11 +241,16 @@ export class AgyForeground {
     if(endpoint.nativeSession?.interactive!==interactive||!transcript||
       !resolveSafeAgyTranscriptPath(transcript,input.conversation_id,root)||!path.isAbsolute(input.artifacts_dir)||
       ![root.rawRoot,root.realRoot].some(base=>!path.relative(path.join(base,'brain',input.conversation_id),input.artifacts_dir)))throw unverified();
-    const step=Number(input.progress_token.split(':')[1]);
-    const proof=this.calls.get(callKey(endpoint.bindingEpoch!,step,input.tool_name));
-    if(!proof||proof.used||proof.expires<=Date.now())throw unverified();
-    proof.used=true;
-    if(proof.turnId)actor.turnId=proof.turnId;
+
+    const step=agyPickupStep(input.progress_token)!;
+    const invocation=this.invocations.get(peer.id);
+    if(!invocation)throw Object.assign(unverified(),{model_message:"This step's call can't be verified yet (e.g. after an nxbridge restart). Retry on your next step. Nothing was sent."});
+    if(invocation.epoch!==endpoint.bindingEpoch||step<invocation.floor||invocation.consumed.has(step))throw unverified();
+    const last=lastToolStep(input.conversation_id);
+    if(step>(this.store.setting<number>(last)??-1))this.store.setSetting(last,step);
+    invocation.consumed.add(step);
+    const turn=this.turns.get(peer.id);
+    if(turn?.epoch===invocation.epoch&&step>turn.step)actor.turnId=turn.id;
     const bridge={pid:input.bridge_pid,procStart:input.bridge_proc_start};
 
     if(endpoint.bridge?.pid!==bridge.pid||endpoint.bridge.procStart!==bridge.procStart||endpoint.mcpForm!==false)

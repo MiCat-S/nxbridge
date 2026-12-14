@@ -2,6 +2,7 @@ import path from 'node:path';
 import { brokerCall } from '../../ipc/ipc.js';
 import {delay,displayTimestamp} from '../../shared/time.js';
 import {describeError} from '../../shared/errors.js';
+import {QUIET_MS} from '../../shared/status-visibility.js';
 import {providerStatusCause} from '../../hosts/codex/codex-model-request.js';
 import {memberDisplayName} from '../../shared/host-metadata.js';
 import {hostLabel,type DeliveryState,type Host,type Message,type Peer} from '../../types.js';
@@ -106,10 +107,10 @@ function profileNotice(member:any):string[]{
   if(view?.warnings?.length)return[...view.warnings,...(view.tier_notice?[view.tier_notice.message]:[])];
   if(view?.tier_notice)return[view.tier_notice.message];
   if(!view||!wanted||!view.delivery_held&&view.status==='applied'||!['pending','failed','applied'].includes(view.status))return[];
-  const reason=String(view.error?.message??'原因未知').trim().replace(/[。.]+$/,'');
+  if(view.status==='failed'&&view.failure_text)return Date.now()-view.failed_at<QUIET_MS?[`${who}：${view.failure_text.zh}`]:[];
   if(view.status==='pending')return[`${who}已记录${wanted}，将在空闲时提交；消息继续投递。`];
-  if(view.status==='applied')return[`${who}的${wanted}与原记录需要核对；消息继续按宿主实际设置投递。`];
-  return[`${who}没能确认换成${wanted}：${reason}。消息继续按宿主实际设置投递。`];
+  if(view.status==='applied')return[`${who}的${wanted}与原记录需要核对，消息照常收发。`];
+  return[`${who}没能确认是否已换成${wanted}，消息照常收发。`];
 }
 
 const UNRETRYABLE_LAUNCH=new Set(['claude_release_unresolved']);
@@ -234,7 +235,7 @@ export function formatGlobalStatus(status:any):string{
   sections.push(...retirementNotices(status));
   sections.push(...(status.capabilities?.runtime_duplicates??[]).map((value:{member_id:string;retained_runtime_id:string|null;others:{retirement_hold?:string}[]})=>
     terminalText(`托管 Codex「${globalMemberTag(status.peers,value.member_id)}」有 ${value.others.length} 个待核验的运行时代次。${value.retained_runtime_id?'账本已指明原端点。':''}${value.others.some(other=>other.retirement_hold==='runtime_duplicate_endpoint_unverified')?'部分代次的监听归属尚无法核验，已保留后台。':''}运行 nxbridge repair --member ${value.member_id} 查看。`)));
-  const members=new Set([...pairs.flatMap((pair:any)=>[pair.claude,pair.codex]),...roomMemberIds(status.rooms)]),unpaired=status.peers.filter((p:Peer)=>!members.has(p.id)&&p.sessionId&&['root','fork'].includes(p.kind));
+  const members=new Set([...pairs.flatMap((pair:any)=>[pair.claude,pair.codex]),...roomMemberIds(status.rooms)]),unpaired=status.peers.filter((p:Peer&{departed?:boolean})=>!p.departed&&!members.has(p.id)&&p.sessionId&&['root','fork'].includes(p.kind));
   return sections.join('\n\n')+(sections.length?'\n':'暂无房间或配对。\n')+`未加入房间的主窗口：${unpaired.length}；在终端组房间：nxbridge room form --member <成员 ID>；完整记录：nxbridge status --json\n`+(status.capabilities?.resources?.summary?status.capabilities.resources.summary+'\n':'')+(status.codexRegistration?.issues??[]).map((issue:{message:string})=>terminalText(issue.message)+'\n').join('');
 }
 

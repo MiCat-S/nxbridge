@@ -141,6 +141,7 @@ export interface AgyNativeReplyInput {
 }
 
 export interface AgyRuntimeEvents {
+  toolActivity?(route:AgyRoute):void;
   stateChanged?(route: AgyRoute, state: AgyReadyState): void;
   profileObserved?(route:AgyRoute,profile:ModelProfile):void;
   profileOptionsObserved?(route:AgyRoute,shape:Record<string,unknown>):void;
@@ -174,7 +175,8 @@ export interface AgyHostOps {
   cancelOwned(route: AgyRoute): Promise<void>;
   closeOwned(route: AgyRoute,options?:{handoff:true}): Promise<void>;
   heldRecovery(route:AgyRoute):AgyHeldRecovery|undefined;
-  recoverHeld(route:AgyRoute,authorize:()=>void):Promise<boolean>;
+  canRetryHeld?(route:AgyRoute):boolean;
+  recoverHeld(route:AgyRoute,authorize:()=>void,extra?:boolean):Promise<boolean>;
   disconnectOwned(route: AgyRoute): Promise<void>;
 
   reconnectReady?(route:AgyRoute):boolean;

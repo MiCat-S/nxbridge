@@ -81,6 +81,26 @@ test('多人任选一人作答，明确的批量请求原子提交且未知投�
   assert.throws(()=>send(x,'after-rejoin','旧资格不能继承',{to:c.id,resolves:[two.id]}),{code:'unknown_reply'});
 });
 
+test('混合撤回已由其他成员回答的请求和待答请求时逐项确认，不重复写入或发送',t=>{
+  const {broker,store,c,x}=fixture(t),rooms=broker.enableRooms(),ledger=store.rooms;
+  const g=store.register(registration('agy','withdraw-member')),room=ledger.create([c.id,x.id,g.id]);
+  const send=(callId:string,reply_expected:boolean)=>rooms.send({actor:memberActor(store,c,callId),message:callId,to:[x.id,g.id],reply_expected}).message;
+  const first=send('first',true),pending=send('pending',true),notice=send('notice',false);
+  rooms.send({actor:memberActor(store,x,'answer'),message:'已处理',in_reply_to:first.id});
+  const count=ledger.history(room.id).length;
+  const withdraw=(callId:string,...resolves:string[])=>rooms.resolveOnly({actor:memberActor(store,c,callId),to:g.id,message:'',resolves}).resolutions;
+  assert.throws(()=>withdraw('invalid',pending.id,notice.id),{code:'reply_resolution_unavailable',uncertain:false,operation:'send.preflight'});
+  assert.equal(ledger.replyResolution(ledger.deliveryFor(pending.id,g.id)!),undefined);
+  const receipt=withdraw('batch',first.id,pending.id);
+  const expected=[{message_id:first.id,status:'already_resolved'},{message_id:pending.id,status:'withdrawn'}];
+  assert.deepEqual(receipt,expected.sort((a,b)=>a.message_id.localeCompare(b.message_id)));
+  assert.deepEqual(withdraw('batch',pending.id,first.id),receipt);
+  assert.deepEqual(withdraw('later',pending.id),[{message_id:pending.id,status:'already_resolved'}]);
+  assert.equal(ledger.replyResolution(ledger.deliveryFor(first.id,g.id)!),'satisfied_by_peer');
+  assert.equal(ledger.replyResolution(ledger.deliveryFor(pending.id,g.id)!),'withdrawn');
+  assert.equal(ledger.history(room.id).length,count);
+});
+
 test('带正文的 resolves 可引用已发布的知会，只结清同批的本人任务',t=>{
   const {broker,store,c,x}=fixture(t),rooms=broker.enableRooms(),ledger=store.rooms;
   const y=store.register(registration('codex','observer')),room=ledger.create([c.id,x.id,y.id]);

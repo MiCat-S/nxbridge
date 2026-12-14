@@ -63,12 +63,14 @@ export function assertClaudeChildStopGeneration(record:ClaudeChildRecord|undefin
     record.foreground||record.phase==='handoff'||record.phase==='user')
     throw new BridgeError('process_record_changed','托管 Claude 的停止归属已经变化，已保留当前进程。');
 }
+export function claudeChildGeneration(record:ClaudeChildRecord):string{
+  return JSON.stringify([record.peerId,record.sessionId,record.configHome,record.address,
+    record.launchId,record.bootId,...[record.native,record.worker,record.wrapper].map(identity=>identity&&[identity.pid,identity.startedAt])]);
+}
 export function assertClaudeChildRelease(home:string,expected:ClaudeChildRecord):void{
   const current=claudeChild(home,expected.peerId);
-  const generation=(record:ClaudeChildRecord)=>[record.peerId,record.sessionId,record.configHome,record.address,
-    record.launchId,record.bootId,...[record.native,record.worker,record.wrapper].map(identity=>identity&&[identity.pid,identity.startedAt])];
   if(!current||current.foreground||['handoff','user'].includes(current.phase)||current.handoffId!==expected.handoffId||
-    JSON.stringify(generation(current))!==JSON.stringify(generation(expected)))
+    claudeChildGeneration(current)!==claudeChildGeneration(expected))
     throw new BridgeError('process_record_changed','托管 Claude 的停止归属已经变化，已保留当前进程。');
 }
 export type ClaudeChildLaunchCause='foreground-handback';
@@ -158,7 +160,7 @@ export function childHandoff(home:string,id:string,phase:'user'|'stopped',handof
 
 const childGeneration=(record?:ClaudeChildRecord)=>record?JSON.stringify([record.bootId,record.launchId,record.sessionId,record.address,record.phase,record.worker,record.wrapper,record.native,record.foreground,record.handoffId]):undefined;
 async function reconcileStartingChild(home:string,record:ClaudeChildRecord):Promise<ClaudeChildRecord>{
-  const pending=()=>new BridgeError('claude_child_pending','上次 worker 启动的结果尚未核验，未覆盖启动记录或创建第二份；请运行 nxbridge status 核对恢复状态。');
+  const pending=()=>new BridgeError('claude_child_pending','上次后台 Claude 的启动结果尚未核验，保留原启动记录，不会重复启动。');
   let current:ClaudeChildRecord;
   try{current=await childCall(home,record,'status');}catch{throw pending();}
   const latest=claudeChild(home,record.peerId);

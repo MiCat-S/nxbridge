@@ -907,7 +907,7 @@ for(const submitted of [false,true])test(`离开原房间后继续核验未登�
   if(submitted)assert.equal(f.store.setting(key),undefined);
 });
 
-for(const reject of [false,true])test(`组队明确${reject?'拒绝创建参数':'回收不满足策略的新线程'}后，人工恢复继续原成员和原稿`,async t=>{
+for(const reject of [false,true])test(`组队明确${reject?'拒绝创建参数':'回收不满足策略的新线程'}后，${reject?'自动退避':'人工恢复'}继续原成员和原稿`,async t=>{
   const f=await setup(t,'claude'),life=lifecycle(f.broker),actor=f.actor(f.origin,'首次组队');
   const {plan}=await f.broker.dispatch('send',{actor,message:'等待后台采用审核策略的原稿'}) as {plan:RoomFormationPlan};
   const roomId=plan.receipt!.room_id,member=f.store.rooms.members(roomId).find(member=>f.store.peer(member.peerId).host==='codex')!;
@@ -931,11 +931,21 @@ for(const reject of [false,true])test(`组队明确${reject?'拒绝创建参数'
   await assert.rejects(life.prepareRoomMember(f.store.peer(member.peerId)),{code:'room_recovery_held'});
   assert.equal(calls.filter(method=>method==='thread/start').length,1);
 
-  healthy=true;
-  const {credential}=f.proof(f.origin);
-  await f.broker.dispatch('room.resume',{actor,room_id:roomId,revision:f.store.rooms.room(roomId)!.revision,composer_credential:credential});
-  await life.prepareRoomMember(f.store.peer(member.peerId));
-  assert.equal(calls.filter(method=>method==='thread/start').length,2);
+  if(reject){
+    let now=formationActivation(f.store,member.peerId)!.nextAt!-1;
+    t.mock.method(Date,'now',()=>now);
+    const poll=async()=>{f.hosts.poll();await f.hosts.drain();};
+    await poll();assert.equal(calls.length,1);
+    now++;await poll();assert.equal(calls.length,2);
+    assert.equal(formationActivation(f.store,member.peerId)?.nextAt,now+120_000);
+    healthy=true;now+=120_000;await poll();
+  }else{
+    healthy=true;
+    const {credential}=f.proof(f.origin);
+    await f.broker.dispatch('room.resume',{actor,room_id:roomId,revision:f.store.rooms.room(roomId)!.revision,composer_credential:credential});
+    await life.prepareRoomMember(f.store.peer(member.peerId));
+  }
+  assert.equal(calls.filter(method=>method==='thread/start').length,reject?3:2);
   assert.equal(f.store.peer(member.peerId).sessionId,'verified-retry');
   assert.equal(f.store.rooms.membership(roomId,member.peerId)?.id,member.id);
   assert.deepEqual(f.store.rooms.history(roomId).map(message=>message.body),['等待后台采用审核策略的原稿']);
@@ -957,7 +967,7 @@ test('Claude 预检暂停跨协调器重启，组队和房间来信只在设置�
   t.mock.method(f.broker.adapters.claude,'create',async()=>{requireClaudeBypassConsent(f.home,peer.cwd);throw Error('没有拦住本地策略');});
   await assert.rejects(lifecycle(f.broker).prepareRoomMember(peer),{code});
   const first=f.store.peer(peer.id).launchFailure;
-  assert.deepEqual(first?.claude,{policySource:'local'});
+  assert.deepEqual(first?.claude,{policySource:'local',policyFile:file});
   assert.equal(formationActivation(f.store,peer.id)?.launchPark?.code,code);
   await f.closeBroker();
 

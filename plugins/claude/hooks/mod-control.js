@@ -409,7 +409,7 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
 
   if(composer&&(renewComposer||!state.composer||state.composerEpoch!==undefined&&state.composerEpoch!==context.binding?.epoch))state=await prepareRead($,context,open,{renew:true,force:renewComposer});
   if(composer&&state.composer&&state.composerEpoch===undefined)state.composerEpoch=context.binding?.epoch;
-  if(operation==='send'&&(await captureContext($))!==context)throw Object.assign(new Error('origin context changed; message not sent'),{code:'session_changed',uncertain:false});
+  if(operation==='send'&&(await captureContext($))!==context)throw Object.assign(new Error('origin context changed; message not sent'),{code:'session_changed',uncertain:false,operation:'send.preflight'});
 
   const credential=state.credential;
   const sent=diagnostics;

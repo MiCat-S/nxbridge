@@ -63,7 +63,7 @@ export class AgyForegroundDelivery {
 
   async hookEvent(context:AgyForegroundContext,connected?:()=>boolean):Promise<HookResult>{
     const {input,endpoint}=context;
-    if(input.event==='PreToolUse'||input.event==='PostToolUse'||connected?.()===false)return{};
+    if(connected?.()===false)return{};
     const deadline=hookDeadline(input.started_at,hookBudget('agy',input.event).request-AGY_HOOK_CLAIM_RESERVE_MS);
     const available=()=>connected?.()!==false&&performance.now()<deadline&&!this.runtime.deliveryPaused;
     if(input.event!=='SessionStart')await this.runtime.reconcile(context.peer);

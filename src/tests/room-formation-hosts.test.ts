@@ -244,10 +244,31 @@ test('提交后缺少证据，每次到期只核验一次并重新计时',async 
   const first=formationActivation(f.store,peer.id)?.nextAt;
   assert.equal(first,now+30000);
   now+=30000;await pump();assert.equal(verify.mock.callCount(),1);
-  assert.equal(formationActivation(f.store,peer.id)?.nextAt,now+30000);
-  await pump();now+=29999;await pump();assert.equal(verify.mock.callCount(),1);
-  now++;await pump();assert.equal(verify.mock.callCount(),2);
-  assert.equal(formationActivation(f.store,peer.id)?.nextAt,now+30000);
+  for(const delay of [120_000,600_000,600_000]){
+    const entry=formationActivation(f.store,peer.id)!;
+    assert.equal(entry.state,'submitted');
+    assert.equal(entry.nextAt,now+delay);
+    const count=verify.mock.callCount();
+    now+=delay-1;await pump();assert.equal(verify.mock.callCount(),count);
+    now++;await pump();assert.equal(verify.mock.callCount(),count+1);
+  }
+});
+
+test('旧版原生策略拒绝预约只在未创建时退避续接，暂停和未知提交都不放行',async t=>{
+  const f=setup(t),{peer,room}=f.reserve('codex'),key=formationActivationKey(peer.id);
+  const old={...formationActivation(f.store,peer.id)!,nextAt:Number.MAX_SAFE_INTEGER,rejectionCode:'autonomous_policy_unavailable'};
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
+  f.store.setSetting(key,{...old,state:'submitted'});
+  const pump=async()=>{f.hosts.poll();await f.hosts.drain();};
+  await pump();assert.equal(formationActivation(f.store,peer.id)?.nextAt,Number.MAX_SAFE_INTEGER);
+  f.store.setSetting(key,old);
+  await pump();assert.equal(formationActivation(f.store,peer.id)?.nextAt,now+30_000);
+  f.store.rooms.setPaused(room.id,true);
+  now+=30_000;await pump();
+  assert.equal(f.store.rooms.room(room.id)?.paused,true);assert.equal(f.codex.created.length,0);
+  f.store.rooms.setPaused(room.id,false);
+  await pump();assert.equal(f.codex.created.length,1);
+  assert.equal(f.codex.created[0]?.id,peer.id);
 });
 
 test('重启证据必须对应同一本机及原生运行域',()=>{

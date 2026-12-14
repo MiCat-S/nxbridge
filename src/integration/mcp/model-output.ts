@@ -25,7 +25,8 @@ export function modelPeerName(peer:Peer):string{
 export const retryClock=(at:number|undefined)=>at===0?at:displayTimestamp(at);
 const atClockView=<T extends {at?:number|string}>(value:T)=>value.at===undefined?value:{...value,at:displayTimestamp(value.at)};
 
-export const profileClockView=atClockView;
+export const profileClockView=<T extends {at?:number|string;failed_at?:number|string}>(value:T)=>
+  value.failed_at===undefined?atClockView(value):{...atClockView(value),failed_at:displayTimestamp(value.failed_at)};
 export const nativeIssueClockView=atClockView;
 
 export function healthClockView(health:TurnHealth){
@@ -38,7 +39,9 @@ export function healthClockView(health:TurnHealth){
 }
 
 export function incidentClockView(incident:IncidentStatus){
-  return {...incident,since:displayTimestamp(incident.since),lastFailureAt:displayTimestamp(incident.lastFailureAt),
+  const {userText:_userText,action,...facts}=incident;
+  const guided=action?.owner==='user'&&['human','auth','configuration'].includes(incident.causeClass);
+  return {...(guided?{...facts,action:{owner:action.owner,text:incident.message}}:incident),since:displayTimestamp(incident.since),lastFailureAt:displayTimestamp(incident.lastFailureAt),
     ...(incident.retryAt!==undefined?{retryAt:displayTimestamp(incident.retryAt)}:{})};
 }
 
@@ -189,6 +192,7 @@ export function modelStatus(status:any):Record<string,unknown>{
   if(status.room?.kind==='room')return{room:status.room,room_id:status.room_id,roster_revision:status.roster_revision,
     members:status.members?.map(({claude_context_hold,mod_reload_restart,health,recovery,delivery_wait,partner_profile,native_issue,takeoverCommand,...member}:any)=>({
       ...member,
+      ...(member.launch_failure?.next_at!==undefined?{launch_failure:{...member.launch_failure,next_at:retryClock(member.launch_failure.next_at)}}:{}),
       ...(claude_context_hold?{claude_context_hold:{en:claude_context_hold.en}}:{}),
       ...(mod_reload_restart?{mod_reload_restart:{...mod_reload_restart,status_text:mod_reload_restart.status_text?{en:mod_reload_restart.status_text.en}:undefined}}:{}),
       ...(health?{health:health.turnId?healthClockView(health.nativeIssue?.kind==='tool_failed'?{...health,nativeIssue:undefined}:health):health}:{}),

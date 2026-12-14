@@ -263,6 +263,24 @@ test('Claude MCP 只给短指引，不重复 Mod 的全文或宣称采用规则'
     .every(call=>call.params.endpoint.neutralRulesCapability===undefined));
 });
 
+test('Gemini 内联服务按启动选项报告工具发现，统计不可用也能列出工具',async t=>{
+  const home=temporary(t),scope={roomId:'room',memberId:'member',membershipId:'membership'};
+  const options=agyMcpServer('test-entry',home,scope,'isolated-token',process.execPath,true);
+  const agyLaunch=agyMcpLaunch(Object.fromEntries(options.env.map(({name,value})=>[name,value])));
+  const connection=new BrokerSession(home),rpc=new RpcClient(()=>{},()=>{}),reports:unknown[]=[];
+  t.mock.method(connection,'connect',async()=>rpc);
+  t.mock.method(connection,'request',async(method:string,params:unknown)=>{
+    reports.push({method,params});throw Error('统计不可用');
+  });
+  const [transport,other]=InMemoryTransport.createLinkedPair();
+  const server=await serveMcp('agy',{connection,transport,agyLaunch});
+  const client=new Client({name:'discovery',version:'1'});
+  t.after(async()=>{await client.close();await server.close();rpc.close();});
+  await client.connect(other);
+  assert.equal((await client.listTools()).tools.length,10);
+  assert.deepEqual(reports,[{method:'agy.mcp.listed',params:{token:'isolated-token'}}]);
+});
+
 test('Gemini 先列出房间工具，每次调用按实际进程和原生房间代次核验',async t=>{
   const home=temporary(t),scope={roomId:'room',memberId:'gemini',membershipId:'member-generation'};
   const serverOptions=agyMcpServer('test-entry',home,scope,'isolated-launch-token','test-node');

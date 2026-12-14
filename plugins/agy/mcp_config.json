@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "nxbridge": {
+    "nxbridge_window": {
       "command": "node",
       "args": [
         "./bridge.cjs",

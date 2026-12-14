@@ -157,7 +157,8 @@ test('持续降级在运行时通知和状态中可见，不额外唤醒或重�
   for(let i=0;i<3;i++)store.faults.failed('isolated_record',Error('变化的错误 '+i));
   (broker as any).runtimeHealth.refreshNoticeConditions(pair);
   const notice=new DeliveryHealth(store).peek(pair.id,c.id).find(value=>value.source==='broker_degraded');
-  assert.equal(notice?.wake,false);assert.match(notice!.message,/doctor once/);
+  assert.equal(notice?.wake,false);assert.match(notice!.message,/internal processing failing since .*3 times.*retries/);
+  assert.doesNotMatch(notice!.message,/doctor|变化的错误/);
   assert.ok((broker.status() as any).capabilities.degraded.some((value:any)=>value.stage==='isolated_record'));
 });
 

@@ -20,7 +20,13 @@ for(const hosts of [['claude','codex'],['claude','agy'],['codex','agy'],['claude
       const alternatives=members.filter(peer=>peer.id!==caller.id);
       if(alternatives.length>1){
         for(const method of ['partner.profile','partner.recover'])
-          await assert.rejects(broker.dispatch(method,{actor:actor(caller)}),{code:'target_required'});
+          await assert.rejects(broker.dispatch(method,{actor:actor(caller)}),err=>{
+            const error=err as {code:string;model_message:string};
+            assert.equal(error.code,'target_required');
+            for(const peer of alternatives)assert.ok(error.model_message.includes(peer.id));
+            assert.ok(!error.model_message.includes(caller.id));assert.doesNotMatch(error.model_message,/status/);
+            return true;
+          });
         await assert.rejects(broker.dispatch('member.switch',{actor:actor(caller),target:'partner',enabled:false,user_requested:true}),{code:'target_required'});
       }
       for(const target of alternatives){
@@ -48,7 +54,11 @@ test('目标宿主相同仍按成员 ID 区分，旧事件及托管记录受成�
   writeHosting(store,other,{background:false});
   const selector={actor:actor(x),target_member_id:other.id};
   assert.equal((await broker.dispatch('partner.profile',{...selector,host:'codex'}) as {member_id:string}).member_id,other.id);
-  await assert.rejects(broker.dispatch('partner.profile',{...selector,target_member_id:outside.id}),{code:'invalid_target'});
+  await assert.rejects(broker.dispatch('partner.profile',{...selector,target_member_id:outside.id}),err=>{
+    const error=err as {code:string;model_message:string};
+    assert.equal(error.code,'invalid_target');assert.ok(error.model_message.includes(other.id));
+    assert.ok(!error.model_message.includes(outside.id));return true;
+  });
   await assert.rejects(broker.dispatch('partner.profile',{...selector,action:'set',model:'不会请求的模型'}),{code:'process_owned_by_user'});
   await assert.rejects(broker.dispatch('hosting.status',{pair_id:room.id}),{code:'target_required'});
   const hosted=await broker.dispatch('hosting.status',{target_member_id:other.id});

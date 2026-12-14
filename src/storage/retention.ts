@@ -120,6 +120,8 @@ export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,p
   if(retiringPeers){
     for(const id of retiringPeers)referenced.add(id);
     for(const id of submittedFormationPeers(db))referenced.add(id);
+    for(const row of statement(db,"SELECT key FROM settings WHERE key GLOB 'claudeReplacementStage:*' OR key GLOB 'claudeReplacementRetire:*'").all())
+      referenced.add(String(row.key).split(':')[1]!);
     for(const {sourceId,reservation} of implicitPartnerReferences(db))if(implicitPartnerMayHaveStarted(reservation)){
       referenced.add(sourceId);referenced.add(reservation.peerId);
     }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { fixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
 import {DeliveryError} from '../shared/errors.js';
+import {HEALTH_WAKE_NOTICE} from '../types.js';
 import { codexIdentity } from '../integration/mcp/server.js';
 import { threadRegistration } from '../hosts/codex/adapter.js';
 
@@ -111,7 +112,14 @@ test('同一 ID 的多个活端点拒绝模糊路由',t=>{
 test('用户中断阻止唤醒和取件，不以收到消息解除暂停',async t=>{
   const {store,broker,c,x,codex}=fixture(t);store.pair(c.id,x.id);
   await broker.dispatch('hook',{session_id:'x',hook_event_name:'Interrupt'});
+  const before=store.setting('lastHook');
+  assert.deepEqual(await broker.dispatch('hook',{session_id:'x',hook_event_name:'UserPromptSubmit',prompt:HEALTH_WAKE_NOTICE}),{continue:false});
+  assert.deepEqual(store.setting('lastHook'),before);
   broker.send({actor:{host:'claude',sessionId:'c',callId:'s'},message:'暂停期间保留'});
   await broker.pump();assert.equal(codex.delivered.length,0);assert.equal(store.pending(x.id).length,1);
   assert.equal((broker.receive({host:'codex',sessionId:'x',callId:'r'}) as any).status,'paused');
+  store.deactivate(x.id);store.updatePeer(x.id,{state:'offline'});
+  assert.equal(store.peer(x.id).state,'offline');
+  assert.equal(store.candidateWindows('codex',x.cwd).some(row=>row.id===x.id),false);
+  assert.equal(store.register(registration('codex','x')).pauseReason,'interrupted');
 });

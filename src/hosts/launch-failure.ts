@@ -1,4 +1,5 @@
 import {claudeRootDiagnostic} from '../shared/claude-launch-text.js';
+import type {NativeInbound} from '../types.js';
 import {CLAUDE_RESUME_FLAG_HOLD} from './claude/claude-resume.js';
 
 
@@ -29,10 +30,14 @@ export const deterministicEntryFailure=(code:string|undefined)=>entryFailures.ha
 export const claudeBypassPrerequisite=(code:string|undefined)=>!!claudeRootDiagnostic(code)||code==='claude_bypass_consent_required'||code==='claude_bypass_disabled';
 
 export function claudeLaunchFacts(error:unknown){
-  const detail=error as {code?:string;claudeConfigHome?:string;claudePolicySource?:'policy'|'user'|'project'|'local'}|undefined;
+  const detail=error as {code?:string;claudeConfigHome?:string;claudePolicySource?:'policy'|'user'|'project'|'local';claudePolicyFile?:string;claudeInbound?:NativeInbound}|undefined;
+  if(detail?.code==='claude_inbound_restricted'&&detail.claudeInbound){
+    const {policy,source}=detail.claudeInbound;
+    return{claude:{inbound:{policy,source}}};
+  }
   if(detail?.claudeConfigHome){
     if(detail.code==='claude_bypass_consent_required')return{claude:{configHome:detail.claudeConfigHome}};
-    if(detail.code==='claude_bypass_disabled'&&detail.claudePolicySource)return{claude:{policySource:detail.claudePolicySource}};
+    if(detail.code==='claude_bypass_disabled'&&detail.claudePolicySource)return{claude:{policySource:detail.claudePolicySource,policyFile:detail.claudePolicyFile}};
   }
   return {};
 }

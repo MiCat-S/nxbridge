@@ -49,7 +49,7 @@ test('持续两分钟后所有窗口共用一次原子领取，原生 hook 和 M
   assert.equal(await brokerOutageNotice(root,first,{now:BROKER_OUTAGE_DELAY_MS,admit:false},alive),undefined);
   const notices=await Promise.all([first,other,actor('third')].map(actor=>brokerOutageNotice(root,actor,{now:121001},alive)));
   assert.equal(notices.filter(notice=>notice?.wake).length,1);assert.equal(new Set(notices.filter(Boolean).map(notice=>notice!.epoch)).size,1);
-  assert.match(notices.find(notice=>notice?.wake)!.message,/doctor once.*bootstrap once/);
+  assert.match(notices.find(notice=>notice?.wake)!.message,/No active coordinator lock.*bootstrap once/);
   assert.equal((await brokerOutageNotice(root,first,{now:122000},alive))?.wake,undefined);
   assert.equal((await brokerOutageNotice(root,other,{now:122000},alive))?.wake,undefined);
   assert.equal(brokerOutageState(root)?.claim?.state,'admitted');

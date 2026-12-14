@@ -16,8 +16,6 @@ interface AgyHookStdin {
   parentConversationId?:unknown;
   trajectorySource?:unknown;
   modelName?:unknown;
-  stepIdx?:unknown;
-  toolCall?:{name?:unknown;args?:{ServerName?:unknown;ToolName?:unknown}};
   terminationReason?:unknown;
   continuationActive?:unknown;
 }
@@ -28,26 +26,22 @@ interface AgyHookResult {
   typed?:{marker:string;markdown:string;terminate?:boolean};
 }
 type HookCall=(method:string,params:unknown,opts:{home:string;start:boolean;deadline:number})=>Promise<AgyHookResult|undefined>;
-const events=new Set(['SessionStart','PreInvocation','PreToolUse','PostToolUse','PostInvocation','Stop']);
+const events=new Set(['SessionStart','PreInvocation','PostInvocation','Stop']);
 
 
 async function foregroundHook(payload:AgyHookStdin,call:HookCall,options:{home:string;deadline:number},hook_pid:number,started_at:number){
-  const {hookEventName:event,conversationId:conversation_id,rootConversationId:root,toolCall}=payload;
-  if(typeof event!=='string'||!events.has(event)||!conversation_id||payload.parentConversationId||
+  const {hookEventName:event,conversationId:conversation_id,rootConversationId:root}=payload;
+  if(!conversation_id||payload.parentConversationId||
     (root&&root!==conversation_id)||String(payload.trajectorySource).endsWith('SUBAGENT'))return'{}';
-  const tool=event==='PreToolUse'||event==='PostToolUse';
-  const {ServerName:server_name,ToolName:tool_name}=toolCall?.args??{};
-  if(tool&&(toolCall?.name!=='call_mcp_tool'||server_name!=='nxbridge'&&server_name!=='nxbridge_nxbridge'||!tool_name))return'{}';
   const response=await call('agy.foreground.hook',{
     event,conversation_id,hook_pid,started_at,cwd:payload.cwd,transcript_path:payload.transcriptPath,
     ...(root?{root_conversation_id:root}:{}),...(payload.modelName?{model_name:payload.modelName}:{}),
-    ...(tool?{server_name,tool_name,step_idx:payload.stepIdx}:{}),
     ...(event==='PreInvocation'||event==='PostInvocation'?{invocation_num:payload.invocationNum??0,initial_num_steps:payload.initialNumSteps}:{}),
     ...(event==='Stop'||event==='PreInvocation'?{continuation_active:payload.continuationActive}:{}),
     ...(event==='Stop'?{stop_reason:payload.terminationReason}:{}),
   },{...options,start:true});
   if(event==='Stop'&&response?.continue_reason)return JSON.stringify({decision:'continue',reason:response.continue_reason});
-  if(tool||event==='Stop')return'{}';
+  if(event==='Stop')return'{}';
   const injectSteps=[];
   if(response?.inject_text)injectSteps.push({systemMessage:{systemMessage:response.inject_text}});
   const typed=event==='PreInvocation'?response?.typed:undefined;
@@ -65,7 +59,7 @@ async function readStdin(timeoutMs:number):Promise<string>{
     const chunks:Buffer[]=[];
     let settled=false;
     const done=(text:string)=>{if(settled)return;settled=true;clearTimeout(timer);resolve(text);};
-    const timer=setTimeout(()=>done(Buffer.concat(chunks).toString('utf8')),timeoutMs);
+    const timer=setTimeout(()=>{done('');process.stdin.pause();},timeoutMs);
     timer.unref();
     process.stdin.on('data',(chunk:Buffer)=>chunks.push(Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk)));
     process.stdin.on('end',()=>done(Buffer.concat(chunks).toString('utf8')));
@@ -88,8 +82,9 @@ export async function runAgyHook(
   const env=options.env??process.env;
   const token=options.token??env[AGY_HOOK_TOKEN_ENV];
   let payload:AgyHookStdin;
-  try{payload=JSON.parse(rawStdin) as AgyHookStdin;}catch{return'{}';}
-  if(!payload||typeof payload!=='object')return'{}';
+  try{payload=JSON.parse(rawStdin) as AgyHookStdin;}catch{return'';}
+
+  if(typeof payload?.hookEventName!=='string'||!events.has(payload.hookEventName))return'';
   const started_at=options.startedAt??hookStartedAt();
   const deadline=hookDeadline(started_at,hookBudget('agy','PreInvocation').request);
   const home=options.home||env.NXBRIDGE_HOME||bridgeHome();
@@ -139,5 +134,6 @@ export async function agyHookCommand(tokenFile?:string):Promise<void>{
   }
   const raw=await readStdin(250);
   const output=await runAgyHook(raw,{...(token?{token}:{}),...(home?{home}:{})});
-  process.stdout.write(output);
+  if(output)process.stdout.write(output);
+  else process.exitCode=1;
 }

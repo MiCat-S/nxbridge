@@ -329,7 +329,7 @@ export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequ
   const next=serviceNotSwitched
     ?[serviceNotSwitched.nextStep??'协调器切换结果还没确认，请重新运行 nxbridge update 完成切换；会话和消息记录都保留着。',...(hookTrustRequired===true&&trust?[trust]:[])]
     :[
-    ...(reloadRequired.claude?['已打开的 Claude 窗口：空闲时会自动重新加载插件，也可以自己执行 /reload-plugins 立即生效；没能自动加载（如远程连接）时状态栏会提示。如在用 codex MCP 备用入口，再到 /mcp 重新连接。']:[]),
+    ...(reloadRequired.claude?['已打开的 Claude 窗口会在确认空闲后尝试自动加载新版插件。想马上换，可在空闲时输入 /reload-plugins。如在用 codex MCP 备用入口，再到 /mcp 重新连接。']:[]),
     ...(trust?[trust]:[]),
     ...(reloadRequired.codex?codexReloadSteps(codexTargets,hookTrustRequired!==false,codexPluginChanged):[]),
   ];
@@ -645,8 +645,9 @@ async function planAgyPlugin(plan:Pick<PluginSetupPlanV1,'home'|'state'|'service
   if(state.agyDirectory&&!sameDirectory(state.agyDirectory,agy.directory))
     throw new BridgeError('launch_home_changed','Gemini 插件目录与原安装记录不同，未更换安装位置。');
   try{
-    Object.assign(plan.preflight,{agy:await preflightAgyPlugin(agy,home,directory)});
-    return agy;
+    const control={...agy,previouslyInstalled:!!state.agyInstalled&&!!state.agyDirectory};
+    Object.assign(plan.preflight,{agy:await preflightAgyPlugin(control,home,directory)});
+    return control;
   }catch(error){
 
     if(!(error instanceof BridgeError)||!['agy_plugin_invalid','agy_plugin_unverified'].includes(error.code))throw error;
@@ -894,7 +895,7 @@ export async function uninstall(home=bridgeHome(),options:{dryRun?:boolean;purge
       const agy=await (services.agy??nativeAgyPlugin)(config,home);
       if(state.agyDirectory&&!sameDirectory(state.agyDirectory,agy?.directory??agyPluginDirectory(process.env)))
         throw new BridgeError('launch_home_changed','Gemini 插件目录与原安装记录不同，未操作其他用户目录。');
-      await uninstallAgyPlugin(agy,home);
+      await uninstallAgyPlugin(agy&&{...agy,previouslyInstalled:!!state.agyDirectory},home);
     }
     state.agyInstalled=false;delete state.agyDirectory;save();
   }catch(error){failures.push('卸载 Gemini 的 nxbridge 插件失败：'+describeError(error));}

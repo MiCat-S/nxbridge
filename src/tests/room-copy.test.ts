@@ -109,7 +109,7 @@ test('Gemini 状态：按原因给中英文，带相对时间，不承诺自动�
   assert.match(agyStatusText({state:'held',code:'agy_stop_unverified',recoveryPossible:true,now})!.zh,/可能只完成了一部分.*可能先重置/);
   assert.match(agyStatusText({state:'held',code:'agy_recovery_resetting',now})!.zh,/正在重置/);
   const failedReset=agyStatusText({state:'held',code:'agy_recovery_close_unverified',now})!;
-  assert.match(failedReset.en,/reset after an unclear turn failed; msgs kept/);
+  assert.match(failedReset.en,/session reset failed after an unclear turn.*Messages kept/);
   assert.doesNotMatch(failedReset.en,/auto-retry|set_enabled/);
   assert.match(failedReset.zh,/\/nxbridge on agy/);assert.doesNotMatch(failedReset.zh,/\/nxbridge off agy/);
   assert.doesNotMatch(failedReset.zh,/让成员把 Gemini 停用再启用/);
@@ -320,21 +320,23 @@ test('没有暂停事实、事实已过期或成员在忙时，Gemini 状态与�
   assert.equal(agyStatusText({state:'ready',now,turnFailure:fail('agy_provider_error')}),undefined);
 });
 
-test('恢复停放和暂停都用同一个放行说法：用户输入 /nxbridge on agy，AI 不能代为启用',()=>{
-  for(const code of ['agy_recovery_close_unverified','agy_recovery_close_unsupported','agy_recovery_already_used','agy_recovery_config_unverified'] as const){
+test('恢复停放五种原因共用放行出口，只有带事件编号时提示成员重试',()=>{
+  for(const code of ['agy_recovery_close_unverified','agy_recovery_close_unsupported','agy_recovery_already_used','agy_recovery_config_unverified','agy_recovery_active_tools'] as const){
     const reason=AGY_REASONS[code]!;
-    assert.ok(reason.zh.endsWith('，或者'+REARM_ZH),code);assert.ok(reason.en.endsWith(' or the '+REARM_EN),code);
+    assert.match(reason.zh,/暂停了：.+发给它的消息先留着.*\/nxbridge on agy.*独立终端/);
+    assert.match(reason.en,/paused: .+Messages kept.*\/nxbridge on agy.*AI cannot re-enable/);
     assert.doesNotMatch(reason.zh,/停用再启用/,code);assert.doesNotMatch(reason.en,/disabled \+ re-enabled/,code);
     assert.ok(agyRecoveryBlockedNotice(code).endsWith("(fix = user types /nxbridge on agy in Claude or nxbridge on agy in a terminal; AI can't re-enable)"),code);
     assert.doesNotMatch(agyRecoveryBlockedNotice(code),/set_enabled|disable \+ re-enable/,code);
   }
-  assert.deepEqual(AGY_REASONS.agy_recovery_active_tools,{
-    en:"held: turn unclear and a tool still shows running; no reset until it finishes; msgs kept until the tool ends, agy reconnects, or the user types /nxbridge on agy in Claude (or nxbridge on agy in a terminal; applies once the tool ends); AI can't re-enable",
-    zh:'上一轮结果不明，而且还有工具显示在运行，等它结束前不会重置：消息先保留，等工具结束、Gemini 重新连上，或者在 Claude 输入框输入 /nxbridge on agy（独立终端里是 nxbridge on agy），会等工具结束后再重置'});
+  assert.match(AGY_REASONS.agy_recovery_active_tools!.zh,/工具在运行.*等它结束/);
+  const offered=agyStatusText({state:'held',code:'agy_recovery_already_used',now:1,memberId:'member',retryIncidentId:'proof'})!;
+  assert.match(offered.en,/recover_partner action=retry target_member_id=member incident_id=proof/);
+  assert.doesNotMatch(offered.zh,/nxbridge on/);
   assert.equal(agyRecoveryBlockedNotice('agy_recovery_close_unverified'),
     "nxbridge: Gemini session reset failed after an unclear turn; msgs to it kept, not auto-replayed; reassign urgent work; tell the user only if Gemini is needed (fix = user types /nxbridge on agy in Claude or nxbridge on agy in a terminal; AI can't re-enable)");
   assert.equal(agyStatusText({state:'held',code:'agy_recovery_already_used',now:1})!.zh,
-    'Gemini 自动重置后又有一轮结果不明（中间没有确认正常的一轮），不再自动重置：消息先保留，等 Gemini 重新连上，或者在 Claude 输入框输入 /nxbridge on agy 让它继续（独立终端里是 nxbridge on agy）');
+    'Gemini 暂停了：自动重置后又有一轮结果不明。发给它的消息先留着，等它重新连上就继续。要它马上继续，在 Claude 里输入 /nxbridge on agy（独立终端里是 nxbridge on agy）');
   assert.deepEqual(AGY_REASONS.agy_refusal,{en:'its model refused the msg',zh:'的模型拒绝处理这条消息'});
   assert.deepEqual(roomErrorText('agy_spend_cap'),{model:'Gemini prepaid balance or spend cap used up; check status before resending',user:'Gemini 的账号预付余额或消费额度用完了。'});
 });
@@ -349,8 +351,8 @@ test('用户已发 on agy、等安全点时，暂停和恢复停放只把放行�
   for(const [failure,providerPause] of [[fail('agy_provider_error',{httpStatus:503}),pause('provider_error',1,now+60_000)],[fail('agy_model_not_found'),pause('model_unavailable')],[fail('agy_login_required'),pause('auth_required')]] as const)
     assert.deepEqual(row(failure,providerPause,{memberId:'g1',rearmPending:true}),row(failure,providerPause),failure.code);
   assert.deepEqual(agyStatusText({state:'held',code:'agy_recovery_active_tools',now,rearmPending:true}),{
-    en:`Gemini: held: turn unclear and a tool still shows running; no reset until it finishes; msgs kept; ${pending.en}`,
-    zh:`Gemini 上一轮结果不明，而且还有工具显示在运行，等它结束前不会重置：消息先保留，${pending.zh}`});
+    en:`Gemini: last turn unclear and a tool is still running (reset waits for it); msgs kept; ${pending.en}`,
+    zh:`Gemini 上一轮结果不明，还有工具在运行，等它结束后再重置：消息先保留，${pending.zh}`});
   for(const code of ['agy_recovery_close_unverified','agy_recovery_close_unsupported','agy_recovery_already_used','agy_recovery_config_unverified']){
     const text=agyStatusText({state:'held',code,now,rearmPending:true})!;
     assert.ok(text.zh.endsWith('：消息先保留，'+pending.zh),code);assert.ok(text.en.endsWith('; msgs kept; '+pending.en),code);
@@ -472,10 +474,13 @@ test('新成员没启动或在等待时写出已知原因，未知原因保留�
     assert.doesNotMatch(text.zh,/聊天室/,code);assert.ok(!text.en.startsWith('unavailable ('),code);
   }
   assert.match(launchFailureText('session_unverified')!.zh,/不会另建一个/);
-  assert.match(launchFailureText('autonomous_policy_unavailable')!.en,/nxbridge room resume --room <room ID>/);
-  assert.match(launchFailureText('autonomous_policy_unavailable','r-real')!.zh,/nxbridge room resume --room r-real/);
-  assert.doesNotMatch(launchFailureText('autonomous_policy_unavailable','r-real')!.zh,/房间 ID 见 nxbridge status/);
-  assert.match(launchFailureText('session_unverified','r-real')!.zh,/nxbridge room resume --room r-real/);
+  assert.match(launchFailureText('autonomous_policy_unavailable','r-real')!.en,/retries with backoff/);
+  assert.doesNotMatch(launchFailureText('autonomous_policy_unavailable')!.en,/retries/);
+  for(const copy of [launchFailureText('autonomous_policy_unavailable','r-real'),launchFailureText('session_unverified','r-real'),roomErrorText('formation_launch_pending',{room_id:'r-real'})])
+    assert.doesNotMatch(JSON.stringify(copy),/room resume|nxbridge status/);
+  const verdict=buildDoctorVerdict({bridge:{rooms:[{id:'r-real',kind:'room',members:[{member_id:'x'}]}]},processes:{native:[{peerId:'x',phase:'intent'}]}});
+  const intent=verdict.issues.find(issue=>issue.code==='native_launch_intent')!;
+  assert.match(intent.en,/native registration or verified exit/);assert.equal(intent.command,undefined);
   assert.doesNotMatch(launchFailureText('formation_origin_changed')!.en,/resume/);
   for(const code of ['launch_probe_unavailable','claude_launch_unverified','claude_start_pending','claude_release_unresolved','process_identity_unknown','autonomous_policy_unavailable']){
     const text=launchFailureText(code)!;
@@ -505,7 +510,7 @@ test('新成员没启动或在等待时写出已知原因，未知原因保留�
   }
   assert.equal(launchFailureText(undefined),undefined);
   const status={...roomStatus,room:{kind:'room',id:'r-99',paused:false},members:roomStatus.members.map(member=>member.member_id==='x1'?{...member,state:'offline',launch_failure:{code:'autonomous_policy_unavailable'}}:member)};
-  assert.equal(formatRoomStatus(status).split(String.fromCharCode(10))[2],'成员：Codex · 离线 · 没有启动：Codex 不接受 nxbridge 的后台运行设置；请先检查或升级 Codex，再在独立终端运行 nxbridge room resume --room r-99，会用同一个成员和原来的工作重试，不会另建一个 · ID x1');
+  assert.equal(formatRoomStatus(status).split(String.fromCharCode(10))[2],'成员：Codex · 离线 · 没有启动：Codex 不接受后台运行设置。请核对管理策略或更新 Codex。房间启用期间，nxbridge 会按原设置自动重试，保留原成员和原任务。 · ID x1');
 });
 
 test('房间的 nxbridge status：本窗口在前，Gemini 带原因，列出待确认请求',()=>{

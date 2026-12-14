@@ -123,6 +123,37 @@ function codexFixture(){
     onAccountRead:(read:typeof readAccount)=>{readAccount=read;}};
 }
 
+test('缺少历史和速率信息时不重复读取已核验的账号',async()=>{
+  const {store,runtime,make,settle,onAccountRead}=codexFixture();
+  try{
+    const target=make('no-history','account');
+    let reads=0;onAccountRead(()=>{reads++;});
+    runtime.observeCodex(target.peer,target.endpoint,{id:'quota',status:'failed',error:usageError});
+    await settle();
+    assert.equal(reads,1);assert.equal(runtime.waiting(target.peer),false);
+  }finally{runtime.stop();store.close();}
+});
+
+test('账户核验短暂失败时重读原生证据，换绑后不把原轮次限额套给新账户',async()=>{
+  for(const changed of [false,true]){
+    const {store,runtime,make,observe,settle,onAccountRead}=codexFixture();
+    try{
+      const target=make('temporarily-unavailable','old');
+      observe(target,quota());
+      let reads=0;
+      onAccountRead(()=>{
+        if(++reads!==1)return;
+        if(changed)runtime.observeCodexAccount(target.endpoint.address,{method:'account/updated',params:{authMode:'apikey'}},[target]);
+        throw Error('临时无法读取');
+      });
+      runtime.observeCodex(target.peer,target.endpoint,{id:'quota',status:'failed',error:usageError});
+      await settle();
+      assert.equal(runtime.waiting(target.peer),!changed);
+      assert.equal(reads,changed?1:2);
+    }finally{runtime.stop();store.close();}
+  }
+});
+
 test('Codex 只跨核验同一账户的成员暂停，健康证明覆盖所有窗口且原账户不受换模影响',async()=>{
   const {store,runtime,proofs,make,observe,settle,advance}=codexFixture();
   try{

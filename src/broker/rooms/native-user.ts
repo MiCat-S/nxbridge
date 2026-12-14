@@ -38,7 +38,7 @@ export function currentUserMembership(store:Store,origin:UserWindowOrigin,roomId
   if(peer.host==='agy'&&(endpoint?.mode!=='agy-foreground'||!endpoint.bindingEpoch||endpoint.nativeSession?.interactive!==true))return;
   if(!endpoint||endpoint.epoch!==origin.endpointEpoch||endpoint.bindingEpoch!==origin.bindingEpoch||
     origin.membershipId!==undefined&&origin.membershipId!==room.membershipId)return;
-  return room.membershipId??undefined;
+  return room.membershipId??(room.kind==='pair'?room.id:undefined);
 }
 
 export function observedUserOrigin(store:Store,peerId:string,roomId:string):UserWindowOrigin|undefined{

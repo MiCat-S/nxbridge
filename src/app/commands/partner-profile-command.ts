@@ -32,7 +32,8 @@ const describe=(profile:DisplayProfile|undefined,sources?:Record<string,string>)
 }).join('，');
 const reason=(view:ProfileView)=>(view.error?.message??'原因未知').trim().replace(/[。.]+$/,'');
 
-export function formatPartnerProfile(view:ProfileView):string{
+export function formatPartnerProfile(view:ProfileView&{failure_text?:{zh:string}}):string{
+  if(view.status==='failed'&&view.failure_text)return `后台 ${hostLabel(view.host)}：${view.failure_text.zh}\n`;
   const sources=view.warnings?.length?undefined:view.tier_notice?{...view.sources,serviceTier:''}:view.sources;
   const current=describe(view.effective,view.status==='applied'&&!view.verification_pending?sources:undefined)||'搭档尚未报告生效设置',requested=describe(view.requested,view.sources);
   const state=view.status==='host'?'没有单独指定，按默认设置。':!requested?'没有单独指定；当前会话保持上面的设置。'

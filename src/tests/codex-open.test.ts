@@ -47,7 +47,7 @@ function managed(t:TestContext,trust:'trusted'|'required'|'unknown'='trusted',fa
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
   f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,configHome:f.broker.home});
-  t.mock.method((f.broker as any).hookTrust,'check',async()=>trust);
+  t.mock.method((f.broker as any).hookTrust,'checkAt',async()=>trust);
   if(fault)f.broker.pairAnomalies.integration(f.store.peer(f.x.id),{hookError:approval});
   return{...f,pair,open:(refused?:unknown)=>f.broker.dispatch('open',{host:'codex',peer_id:f.x.id,...(refused?{hook_restart_refused:refused}:{})}) as Promise<any>};
 }
@@ -270,7 +270,7 @@ test('两个阶段之间另一个窗口接手时，既不停止后台也不产�
 for(const change of ['session','busy'] as const)test('磁盘检查期间重新核对发生变化的会话和忙碌状态：'+change,async t=>{
   const f=managed(t);let release!:()=>void,entered!:()=>void;
   const waiting=new Promise<void>(resolve=>entered=resolve),ready=new Promise<void>(resolve=>release=resolve);
-  t.mock.method((f.broker as any).hookTrust,'check',async()=>{entered();await ready;return'trusted';});
+  t.mock.method((f.broker as any).hookTrust,'checkAt',async()=>{entered();await ready;return'trusted';});
   const opening=f.open();await waiting;f.store.updatePeer(f.x.id,change==='session'?{sessionId:'changed'}:{state:'busy'});release();
   if(change==='session'){
     await assert.rejects(opening,{code:'session_changed'});assert.equal(f.store.setting('takeover:'+f.x.id),undefined);

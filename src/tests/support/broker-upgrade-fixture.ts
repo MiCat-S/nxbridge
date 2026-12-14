@@ -16,8 +16,9 @@ export async function upgradeFixture(t:TestContext,bundle=true){
   const temp=temporaryDirectory(),root=temp.directory,home=path.join(root,'bridge'),buildId='resume-fixture-v1';
   const directory=path.join(home,'runtime',buildId),entry=path.join(directory,'nxbridge.mjs'),stateFile=path.join(home,'setup-state.json');
   t.after(async()=>{
-    try{await brokerCall('shutdown',{}, {home,start:false,mutation:true,timeout:1500});}
-    catch{                               }
+
+    if(!process.env.NXBRIDGE_TEST_SCOPE)try{await brokerCall('shutdown',{}, {home,start:false,mutation:true,timeout:1500});}
+    catch{                         }
     await temp.cleanup();
   });
   await ensureHome(home);

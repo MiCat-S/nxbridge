@@ -842,7 +842,7 @@ node nxbridge.mjs update --from .
 
 `nxbridge broker status` 查看协调器和写入权状态。`nxbridge broker stop` 请求当前协调器排空后关闭，随后客户端仍可按需启动。`nxbridge broker restart` 优先采用交接协议，接续已有后台会话。
 
-`nxbridge repair` 预览协调器恢复。确认后运行 `nxbridge repair --apply` 才执行恢复。`nxbridge repair --member <ID>` 查看指定托管成员的运行时记录，需要处理时添加 `--apply`。
+`nxbridge repair` 预览协调器恢复。确认后运行 `nxbridge repair --apply` 才执行恢复。`nxbridge repair --member <ID>` 查看指定托管成员的旧后台进程记录：已经退出的可以加 `--apply` 标记为已退出（只改记录，不会结束任何进程）；还在运行或状态确认不了的保持不动。完整的 `nxbridge doctor` 也会列出这类可处理的记录和对应命令。
 
 Windows 上如果更新结果提示“独立后台尚未启动”，再按“提示需要初始化（Windows）”的说明运行一次 `nxbridge bootstrap`。
 

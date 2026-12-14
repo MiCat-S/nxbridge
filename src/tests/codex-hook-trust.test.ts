@@ -260,7 +260,7 @@ test('原生失败区分重新信任与旧会话重启，状态和通知包含�
   t.mock.method(f.broker,'codexHookAutoRefresh',()=>false);
   f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,configHome:home});f.store.savePeer({...f.x,owner:'nxbridge'});
   let trust:'required'|'trusted'='required',checks=0;
-  t.mock.method((f.broker as any).hookTrust,'check',async()=>{checks++;return trust;});
+  t.mock.method((f.broker as any).hookTrust,'checkAt',async()=>{checks++;return trust;});
   const emit=(status:string,error=approval)=>f.codex.emit('native',{address:f.store.endpoint(f.x.id)!.address,message:{method:'hook/completed',params:{threadId:'x',run:{source:'plugin',sourcePath:'nxbridge/hooks',eventName:'postToolUse',status,entries:[{kind:'error',text:error}]}}}});
   const settle=async()=>{await Promise.allSettled([(f.broker as any).runtimeHealth.waitForIdle()]);};
   emit('failed');await settle();
@@ -304,7 +304,7 @@ test('普通状态及 Mod 只读状态按故障成员的归属提供重启提示
 test('人工窗口重启提示不指向托管重启；检查迟到不能覆盖成功或新原生代次',async t=>{
   for(const change of ['success','generation','user'] as const){
     const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),home=temporary(t);f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,configHome:home});
-    let release!:(trust:'trusted')=>void;t.mock.method((f.broker as any).hookTrust,'check',()=>new Promise(resolve=>{release=resolve;}));
+    let release!:(trust:'trusted')=>void;t.mock.method((f.broker as any).hookTrust,'checkAt',()=>new Promise(resolve=>{release=resolve;}));
     const emit=(status:string)=>f.codex.emit('native',{address:f.store.endpoint(f.x.id)!.address,message:{method:'hook/completed',params:{threadId:'x',run:{source:'plugin',sourcePath:'nxbridge/hooks',status,entries:[{kind:'error',text:approval}]}}}});
     emit('failed');
     if(change==='success')emit('completed');

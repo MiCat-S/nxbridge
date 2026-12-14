@@ -395,6 +395,9 @@ test('旧等待中的问题延后交接，已签发的本地回执仍可完成�
   callback.open();await ack;(await handoff).close();
   const trace=JSON.parse(lines[0]!);
   assert.ok(trace.phases.drain>=3000);assert.ok(trace.waiting.includes('receipts'));assert.equal(trace.rolledBack,false);
+  assert.equal(trace.counts.peakReceipts,1);assert.ok(trace.counts.workChecks>1);
+  for(const phase of ['prepare_routes','park','close_rooms','seal_store','close_hosts'])assert.ok(trace.phases[phase]>=0);
+  assert.ok(!lines[0]!.includes(id));
   const read=new Store(f.file);try{assert.equal(read.setting('receipt'),'settled');}finally{read.close();}
 });
 

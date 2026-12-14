@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reloadAction, reloadOutcome, reloadStatusView, recordReloadAttempt, modStaleNotice, MOD_RELOAD_STABLE_MS, MOD_RELOAD_ATTEMPT_MS, MOD_STALE_NOTICE_MS, MOD_RELOAD_SETTLE_MS, type ReloadUpdate } from '../integration/mod/mod-reload.js';
 import { MOD_REVISION } from '../mod-revision.js';
+import {QUIET_MS} from '../shared/status-visibility.js';
 import { VERSION } from '../version.js';
 import type {OwnedModRefresh} from '../integration/mod/owned-mod-refresh.js';
 import {matchModRefreshPermissions,modRefreshPermissions,pendingOwnedModLaunch,pendingOwnedModStop} from '../integration/mod/owned-mod-refresh.js';
@@ -578,7 +579,7 @@ test('启动提交后回执丢失，超时移交未知事故并阻止再次启�
   await f.pump();await f.pump();
   const life=lifecycle(f.broker),incident=f.broker.managedRecovery.get(f.peer.id)!;
   assert.equal(incident.state,'unknown');assert.equal(incident.attempts.length,0);
-  assert.match(life.recoveryStatus(f.store.peer(f.peer.id))?.user_step??'',/nxbridge status/);
+  assert.match(life.recoveryStatus(f.store.peer(f.peer.id))?.user_step??'',/正在核对上次启动结果.*不要再次启动.*nxbridge unpair --member/);
   assert.equal(await life.recover(f.store.peer(f.peer.id),{reason:'不得重放'}),false);
   await assert.rejects(life.prepare(f.store.peer(f.peer.id),{authorization:f.broker.managedRecovery.authorize(f.peer.id,'不得重放')}),{code:'claude_mod_restart_pending'});
   assert.equal(f.starts.length,1);
@@ -769,7 +770,7 @@ test('启动编号损坏时保留已提交结果，不走通用发现或另起�
   f.adapter.discover=async()=>assert.fail('编号没有证据时不能查询通用后台');
   await f.giveOutcome('unavailable');await f.pump();await f.pump();
   assert.equal(f.broker.managedRecovery.get(f.peer.id)?.state,'unknown');
-  assert.match(lifecycle(f.broker).recoveryStatus(f.store.peer(f.peer.id))?.user_step??'',/nxbridge status/);
+  assert.match(lifecycle(f.broker).recoveryStatus(f.store.peer(f.peer.id))?.user_step??'',/正在核对上次启动结果.*不要再次启动.*nxbridge unpair --member/);
   t.mock.timers.tick(MOD_RELOAD_SETTLE_MS);await f.pump();
   assert.equal(f.starts.length,1);
 });
@@ -856,11 +857,11 @@ test('已保存 handle 持续不在原生清单时保留未知事故并只读复
   const before=reads; t.mock.timers.tick(60000);await f.pump();
   assert.ok(reads>before);assert.equal(f.starts.length,1);
   const life=lifecycle(f.broker),peer=f.store.peer(f.peer.id),membership=f.store.cooperationFor(peer.id)!;
-  await assert.rejects(life.beginClaudeOpen(peer,membership),/nxbridge status/);
+  await assert.rejects(life.beginClaudeOpen(peer,membership),/正在核对上次启动结果.*不要再次启动.*nxbridge room leave --room/);
   f.store.rooms.leave(membership.id,peer.id);f.store.rooms.join(membership.id,peer.id);
   await f.pump();
   assert.equal(life.deliveryActivationHold(peer.id),'restart_in_progress');
-  assert.match(f.state()?.user_step??'',/nxbridge status/);assert.equal(f.starts.length,1);
+  assert.match(f.state()?.user_step??'',/正在核对上次启动结果.*不要再次启动/);assert.equal(f.starts.length,1);
 });
 
 test('等待权限时更换房间资格，仍只接纳刊出的同次启动、原配置和可达 inbox',async t=>{
@@ -1571,7 +1572,7 @@ test('后台更新失败只公开已核验的状态、已知原因和一个下�
     }else{
       const incident=lifecycle(f.broker).recoveryStatus(f.store.peer(f.peer.id));
       assert.equal(status,undefined);assert.equal(incident?.state,'unknown');
-      assert.match(incident?.user_step??'',/nxbridge status/);
+      assert.match(incident?.user_step??'',/正在核对上次启动结果.*不要再次启动.*nxbridge unpair --member/);
     }
     const exposed=JSON.stringify({cli:f.broker.status(),events:f.store.events(0)});
     assert.ok(!exposed.includes(hostText));assert.ok(!exposed.includes('unrecognized SDK code'));
@@ -1654,8 +1655,24 @@ test('插件重载领取结果丢失时保留更新，新边界可继续；旧�
   assert.equal(reloadOutcome(store,'c',REV),undefined,'新窗口能正常重载同一版');
 });
 
+test('旧插件已经接收但仍在等空闲时，五分钟后才说明下一次尝试和手动入口',t=>{
+  const store=memory(),since=1_000_000,now=since+MOD_RELOAD_STABLE_MS,peer={id:'c',owner:'user',state:'ready',sessionId:'session'} as const;
+  t.mock.timers.enable({apis:['Date'],now});
+  const {attemptId}=reloadAction(store,peer.id,evidence(since),REV)!;
+  const copy=(state:'ready'|'busy'|'paused'='ready')=>reloadStatusView(store,{...peer,state},evidence(since),REV,false).integrationReloadOutcome?.human_message;
+  t.mock.timers.tick(QUIET_MS-MOD_RELOAD_STABLE_MS-1);
+  assert.equal(copy(),undefined);
+  t.mock.timers.tick(1);
+  assert.match(copy()!,/旧版插件.*\/reload-plugins/);
+  assert.doesNotMatch(copy()!,/自动/);
+  recordReloadAttempt(store,peer.id,attemptId,REV,evidence(since),Date.now(),{kind:'waiting'});
+  assert.match(copy()!,/下次对话正常结束后会自动尝试.*\/reload-plugins/);
+  for(const state of ['busy','paused'] as const)assert.doesNotMatch(copy(state)!,/\/reload-plugins/);
+  assert.equal(reloadStatusView(store,peer,{scope:'新窗口',since},REV,false).integrationReloadOutcome?.human_message?.includes('自动尝试'),false);
+});
+
 test('插件重载等待已核验的阻塞项，每个结束边界只记录一次且不消耗自动机会',()=>{
-  const store=memory(),since=1_000_000,now=since+MOD_RELOAD_STABLE_MS,peer={id:'c',owner:'user' as const,sessionId:'session'};
+  const store=memory(),since=1_000_000,now=since+MOD_RELOAD_STABLE_MS,peer={id:'c',owner:'user' as const,state:'ready' as const,sessionId:'session'};
   const {attemptId}=reloadAction(store,peer.id,evidence(since),REV,now)!;
   const report=(update:ReloadUpdate)=>recordReloadAttempt(store,peer.id,attemptId,REV,evidence(since),now,update);
   const copy=()=>reloadStatusView(store,peer,evidence(since),REV,false).integrationReloadOutcome?.human_message;
@@ -1706,7 +1723,7 @@ test('后台：旧插件窗口过期时只叫醒一次（同一事实只提交�
     if(mod==='new'){assert.equal(pending.length,0,'新插件自己在空闲时重新加载，不惊动模型');continue;}
     assert.equal(pending.length,1);const notice=health.get(pair.id,f.c.id,pending[0]!.id)!;
     assert.equal(notice.tier,4);assert.equal(notice.wake,true,'旧插件：叫醒该窗口去调用 reload_plugins');assert.ok(notice.factKey);
-    assert.match(notice.message,/Call reload_plugins once now[\s\S]*will not repeat/,'叫醒时写明要做的一步，不让模型以“还在频繁更新”为由跳过');
+    assert.match(notice.message,/Call reload_plugins once now[\s\S]*Do not schedule it again/,'叫醒时写明要做的一步，不让模型以“还在频繁更新”为由跳过');
     assert.ok(health.prepare(pair.id,f.c.id,notice.id,notice.scope));health.outcome(pair.id,f.c.id,notice.id,'submitted');
 
     for(let i=0;i<8;i++){t.mock.timers.tick(15000);beat();f.broker.pairAnomalies.observe(pair,f.store.peer(f.c.id));}

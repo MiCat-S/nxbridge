@@ -1,6 +1,6 @@
 import {describeError} from '../shared/errors.js';
 
-interface Failure {error:string;count:number;retryAt:number;lastAt:number;observedAt:number}
+interface Failure {error:string;count:number;retryAt:number;firstAt:number;lastAt:number;observedAt:number}
 export const SKIPPED=Symbol('skipped');
 
 
@@ -20,7 +20,7 @@ export class FaultBoundary {
   failed(stage:string,error:unknown):void{
     const detail=describeError(error),prior=this.failures.get(stage),count=(prior&&this.now()-prior.observedAt<=300000?prior.count:0)+1;
     const retryAt=count>=3?this.now()+Math.min(60000,5000*2**Math.min(count-3,4)):0;
-    this.failures.set(stage,{error:detail,count,retryAt,lastAt:this.now(),observedAt:this.now()});
+    this.failures.set(stage,{error:detail,count,retryAt,firstAt:count>1?prior!.firstAt:this.now(),lastAt:this.now(),observedAt:this.now()});
     if(this.failures.size>512)this.failures.delete(this.failures.keys().next().value!);
     const code=(error as {code?:string}|undefined)?.code;
     const data={stage,error:detail,...(typeof code==='string'?{code}:{}),count,...(retryAt?{degraded:true,retryAt}:{})};

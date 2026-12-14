@@ -94,6 +94,15 @@ export function codexUserHookCandidates(peers:readonly Peer[],endpoints:readonly
   const known=new Map(peers.filter(peer=>codexUserWindow(peer)&&peer.sessionId).map(peer=>[peer.id,peer]));
   const windows=new Map<string,CodexUserHookCandidate>();
   const boundSessions=new Map<string,SessionBinding[]>();
+
+  const homes=new Map<string,string>();
+  const homeFor=(directory:string)=>{
+    const cached=homes.get(directory);
+    if(cached!==undefined)return cached;
+    const home=normalizedHome(directory);
+    homes.set(directory,home);
+    return home;
+  };
   const put=(peer:Peer,window:Omit<CodexUserHookCandidate,'peerId'|'name'|'cwd'>)=>{
     const candidate={...window,peerId:peer.id,name:peer.name,cwd:peer.cwd};
     const key=windowKey(candidate);
@@ -104,7 +113,7 @@ export function codexUserHookCandidates(peers:readonly Peer[],endpoints:readonly
   for(const binding of bindings){
     const peer=known.get(binding.peerId);
     if(!peer||binding.host!=='codex'||!binding.configHome||!validPid(binding.pid)||!binding.procStart||!binding.sessionId)continue;
-    const configHome=normalizedHome(binding.configHome),native={configHome,pid:binding.pid,procStart:binding.procStart},key=JSON.stringify([peer.id,nativeKey(native)]);
+    const configHome=homeFor(binding.configHome),native={configHome,pid:binding.pid,procStart:binding.procStart},key=JSON.stringify([peer.id,nativeKey(native)]);
     const matches=boundSessions.get(key)??[];
     matches.push(binding);boundSessions.set(key,matches);
     put(peer,{...native,sessionId:binding.sessionId,mode:binding.threadId?'daemon':'embedded'});
@@ -112,7 +121,7 @@ export function codexUserHookCandidates(peers:readonly Peer[],endpoints:readonly
   for(const endpoint of endpoints){
     const peer=known.get(endpoint.peerId),identity=endpoint.daemon?endpoint:endpoint.native??endpoint;
     if(!peer?.sessionId||endpoint.mode==='claude-inbox'||!endpoint.configHome||!validPid(identity.pid)||!identity.procStart)continue;
-    const configHome=normalizedHome(endpoint.configHome),native={configHome,pid:identity.pid,procStart:identity.procStart};
+    const configHome=homeFor(endpoint.configHome),native={configHome,pid:identity.pid,procStart:identity.procStart};
     const matchingBindings=boundSessions.get(JSON.stringify([peer.id,nativeKey(native)]))??[];
     const sessions=matchingBindings.length?matchingBindings.map(binding=>binding.sessionId):[peer.sessionId];
     for(const sessionId of sessions)put(peer,{...native,sessionId,mode:endpoint.daemon?'daemon':endpoint.mode==='app-server'||endpoint.processKind==='app-server'?'app-server':'embedded'});

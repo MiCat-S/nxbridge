@@ -7,7 +7,7 @@ import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {BridgeError} from '../shared/errors.js';
 import {managedMarker,matchesManagedMarker} from './installation.js';
 
-export interface AgyPluginControl {run:AgyPluginRun;directory:string;version:string}
+export interface AgyPluginControl {run:AgyPluginRun;directory:string;version:string;previouslyInstalled?:boolean}
 
 export async function nativeAgyPlugin(config:BridgeConfig,controlHome:string):Promise<AgyPluginControl|undefined>{
   const cwd=process.cwd(),host=await inspectAgyHost({...config,agyCommand:undefined},controlHome,cwd);
@@ -19,8 +19,10 @@ const assets=['plugin.json','hooks.json','mcp_config.json','bridge.cjs'];
 const conflict=()=>new BridgeError('agy_plugin_conflict','Gemini 里的同名插件不属于本次安装，已保留原目录。');
 
 
-async function inventory({run,directory}:AgyPluginControl,home:string){
+async function inventory({run,directory,previouslyInstalled}:AgyPluginControl,home:string){
   const record=await readAgyPlugin(run);
+
+  if(!record&&previouslyInstalled&&lstatSync(directory,{throwIfNoEntry:false})?.isDirectory()&&!readdirSync(directory).length)return;
   verifyOwner(directory,home,record);
   return record;
 }
@@ -79,13 +81,18 @@ export async function installAgyPlugin(control:AgyPluginControl,home:string,runt
 
 export async function uninstallAgyPlugin(control:AgyPluginControl|undefined,home:string){
   const directory=control?.directory??agyPluginDirectory(process.env);
-  if(control&&await inventory(control,home)){
+  const listed=control&&await inventory(control,home);
+  if(control&&listed){
     await control.run(['uninstall','nxbridge']);
-    if(lstatSync(directory,{throwIfNoEntry:false}))throw new BridgeError('agy_plugin_unverified','Gemini 的 nxbridge 插件目录仍在，已保留安装记录。');
-    return;
   }
+  const remaining=lstatSync(directory,{throwIfNoEntry:false});
+  if(!remaining)return;
+  if(control?.previouslyInstalled&&remaining.isDirectory()&&!readdirSync(directory).length){
+    try{rmdirSync(directory);return;}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return;}
+    throw new BridgeError('agy_plugin_unverified','Gemini 的 nxbridge 插件目录仍在使用，已保留安装记录。');
+  }
+  if(listed)throw new BridgeError('agy_plugin_unverified','Gemini 的 nxbridge 插件目录仍在，已保留安装记录。');
 
-  if(!lstatSync(directory,{throwIfNoEntry:false}))return;
   verifyOwner(directory,home);
   const files=readdirSync(directory);
   if(files.some(file=>file!=='runtime.json'&&(!assets.includes(file)||!lstatSync(path.join(directory,file)).isFile())))throw conflict();

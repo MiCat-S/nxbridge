@@ -1,6 +1,8 @@
 import {embeddedSource} from "../shared/embedded-source.js";
 import { createRequire } from 'node:module';
 import {displayTimestamp} from '../shared/time.js';
+import {probeBrokerOwner} from '../ipc/broker-owner.js';
+import {startupReservationNoticeObserver} from './broker-startup.js';
 import { existsSync,statSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -8,6 +10,15 @@ import type { DatabaseSync } from 'node:sqlite';
 import { probeProcesses } from '../process/process.js';
 import type { Host } from '../types.js';
 import type {RuntimeNotice} from './health/contracts.js';
+
+function outageAction(home:string):string{
+  try{
+    if(startupReservationNoticeObserver(home)())return 'Startup or update reserved. Messages are kept. No action now.';
+    const lock=probeBrokerOwner(home);
+    if(lock.state!=='held')return 'No active coordinator lock. Run nxbridge bootstrap once (proof-first restart). If it fails, tell the user its one-line result.';
+    return 'Coordinator lock still held'+(lock.owner?' (recorded PID '+lock.owner.pid+')':'')+'. nxbridge will recheck. Do not start a second coordinator.';
+  }catch{return 'Coordinator ownership could not be verified. nxbridge will recheck. Do not start a second coordinator.';}
+}
 
 export const BROKER_OUTAGE_DELAY_MS=120000;
 export const BROKER_OUTAGE_STABLE_MS=120000;
@@ -182,7 +193,7 @@ export async function brokerOutageNotice(home:string,actor:OutageClaimant,option
     }else if(value.claim)value.qualified=true;
     const claimant=same(value.claim,actor),wake=claimant&&value.claim!.state!=='admitted'&&(options.admit!==false||value.claim!.state==='reserved');
     if(claimant&&!wake||!claimant&&value.passive?.[scope(actor)])return{value,result:undefined};
-    const message=wake?'nxbridge coordinator unreachable since '+displayTimestamp(value.since)+'. You own this outage recovery task. Run nxbridge doctor once (diagnosis only); if it confirms the coordinator is offline, run nxbridge bootstrap once (proof-first recovery). Still down or crashing: read the broker log tail, report the cause and exact next step to the user. Do not edit the database, kill processes, replay messages, or retry in a loop.':
+    const message=wake?'nxbridge coordinator unreachable since '+displayTimestamp(value.since)+'. You own this outage recovery task. '+outageAction(home)+' Do not edit the database, kill processes, replay messages, or retry in a loop.':
       'nxbridge coordinator unreachable since '+displayTimestamp(value.since)+'. Outage recovery '+(value.claim?'assigned to '+value.claim.host+' session '+value.claim.sessionId:cooldown?'automatic wake cooling down':'awaits an eligible root window')+'. This window has no additional recovery task.';
     const notice:RuntimeNotice={id,epoch:value.epoch,since:value.since,...(value.claim?{claimedBy:value.claim}:{}),incidentId:value.epoch,message,state:'pending',source:'broker_outage',kind:'broker_outage',wake};
     if(options.admit!==false){if(wake){value.claim!.state='admitted';value.lastWakeAt=now;}else (value.passive??={})[scope(actor)]=true;}

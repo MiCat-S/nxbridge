@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { Endpoint, Peer } from '../../types.js';
+import {hostLabel,type Endpoint,type Host,type Peer} from '../../types.js';
+import {claudeLaunchFacts} from '../../hosts/launch-failure.js';
+import {claudeLaunchGuidance} from '../../shared/claude-launch-text.js';
 import {describeError} from '../../shared/errors.js';
 import type {HealthStorage} from './contracts.js';
 
@@ -16,7 +18,7 @@ interface Incident extends IncidentStatus {scope:string;successAt?:number;closed
 
 export function missingClaudeInboxModelText(peer:Peer,self=false):string{
   const subject=self?"Your Claude inbox socket path is missing; you cannot receive partner messages.":'Claude partner inbox socket path missing (possibly OS temporary cleanup); its process is alive.';
-  const action=peer.owner==='nxbridge'?'nxbridge attempts a bounded same-session restart at safe idle; if blocked, inspect recovery in nxbridge status.':`Tell the user: at idle exit ${self?'this Claude window':'that Claude window'}, then use its original launch in its cwd with --resume ${peer.sessionId}.`;
+  const action=peer.owner==='nxbridge'?'nxbridge attempts a bounded same-session restart at safe idle.':`Tell the user: at idle exit ${self?'this Claude window':'that Claude window'}, then use its original launch in its cwd with --resume ${peer.sessionId}.`;
   return`${subject} ${action} Safely unsent messages flush after re-registration; messages kept, do not resend. Uncertain sends are never replayed.`;
 }
 export function missingCodexSocketModelText(peer:Peer,self=false):string{
@@ -28,18 +30,45 @@ const delays=[1000,2000,4000,8000,15000,30000,60000];
 const key=(id:string)=>'runtimeIncident:'+id;
 const scope=(peer:Peer,endpoint?:Endpoint)=>JSON.stringify([peer.sessionId,endpoint?.runtimeId??endpoint?.native?.procStart??endpoint?.procStart??endpoint?.epoch]);
 
-export function faultCause(error:unknown):{code:string;layer:IncidentLayer;causeClass:CauseClass;userText:string;action:IncidentAction}{
+type Cause=Pick<IncidentStatus,'code'|'layer'|'causeClass'|'userText'>&{message?:string;action:IncidentAction};
+export function faultCause(error:unknown,host?:Host,endpoint?:Endpoint):Cause{
   const code=String((error as {code?:unknown})?.code??'unknown'),message=describeError(error);
+  const label=host?hostLabel(host):undefined;
+  const blocked=(causeClass:'auth'|'human'|'configuration',userText:string,text:string,model:string):Cause=>({
+    code,layer:causeClass==='auth'?'protocol':'integration',causeClass,userText,message:model,action:{owner:'user',text},
+  });
+  const guidance=claudeLaunchGuidance(code,claudeLaunchFacts(error).claude??{configHome:endpoint?.configHome,inbound:endpoint?.nativeInbound});
+  if(guidance){
+    if(code==='claude_policy_unverified')return{code,layer:'integration',causeClass:'unknown',userText:guidance.zh,message:guidance.en,action:{owner:'runtime',text:guidance.en}};
+    return blocked(code==='claude_background_unavailable'?'configuration':'human',guidance.zh,guidance.zh,guidance.en);
+  }
   if(['native_thread_wedged','native_thread_unconfirmed','owned_subscription_waiting'].includes(code))return{code,layer:'native',causeClass:'unknown',userText:message,action:{owner:code==='native_thread_wedged'?'user':'runtime',text:message}};
   if(code==='reply_socket_conflict')return{code,layer:'transport',causeClass:'configuration',userText:'回执地址被占用，消息尚未提交。',action:{owner:'model',text:'Keep the queued originals. Do not resend or remove the occupied file.'}};
   if(code==='payload_too_large')return{code,layer:'protocol',causeClass:'unknown',userText:'原生消息超过大小保护，连接已关闭，正在降频核验。',action:{owner:'runtime',text:'使用有界请求重新核验连接，不重复拉取全量历史。'}};
   if(/payload|response_too_large|WS_ERR_UNSUPPORTED_MESSAGE_LENGTH|1009/.test(code)||/max(?:imum)?.*(?:payload|message).*size|unsupported.*message.*length/i.test(message))return{code,layer:'protocol',causeClass:'payload',userText:'原生响应超过大小保护，已停止重复读取。',action:{owner:'model',text:'Report the protocol size fault once; continue independent work.'}};
-  if(/auth|token_missing|unauthori[sz]ed|401|403/.test(code))return{code,layer:'protocol',causeClass:'auth',userText:'原生连接认证失败，需要检查登录或认证配置。',action:{owner:'user',text:'检查原生宿主的登录和认证配置。'}};
-  if(['trust_required','workspace_untrusted','claude_bypass_consent_required','permission_denied','consent_required'].includes(code))return{code,layer:'integration',causeClass:'human',userText:'原生宿主需要用户确认信任或权限。',action:{owner:'user',text:'在原生窗口完成当前信任或权限提示。'}};
-  if(/config|invalid_endpoint|bootstrap|profile_missing|command_missing/.test(code)){
-    const brief=message.replace(/\s+/g,' ').trim().slice(0,140);
+  if(code==='token_missing')return blocked('auth','Codex 远程连接缺少令牌',
+    '请在启动环境中设置 hosts.codex.auth_token_env 指定的环境变量，不要把令牌发到对话里。','Remote Codex token missing. The user sets the variable named by hosts.codex.auth_token_env. Never ask for its value.');
+  if(/auth(?!ority)|token_missing|401|403/i.test(code)){
+    const command=host==='claude'?'claude auth login':host==='codex'?'codex login':undefined;
+    return blocked('auth',(label??'原生宿主')+' 连接认证失败',command?'如使用账号登录，请在原配置环境运行 '+command+'。使用自定义服务时请核对服务凭据和权限。':'请在原配置环境重新登录并核对服务权限。',
+      (label??'Native host')+' authentication failed. '+(command?'For account login the user runs '+command+'. ':'')+'For a custom service the user checks credentials and access.');
+  }
+  if(code==='trust_required')return blocked('human','Codex 插件尚未获得信任','在使用原配置的 Codex 窗口里打开 /hooks，核对并信任 nxbridge。','The user reviews nxbridge in /hooks in the original Codex configuration.');
+  if(code==='workspace_untrusted')return blocked('human','原项目还没获得信任','用原来的配置在项目目录打开 '+(label??'宿主')+'，核对原生信任提示。','The user reviews workspace trust in the original '+(label??'native')+' window.');
+  if(['permission_denied','consent_required'].includes(code))return blocked('human','原生宿主需要用户确认权限','在原生窗口核对权限提示。','The user reviews the permission prompt in the native window.');
+  if(code==='invalid_endpoint')return blocked('configuration','Codex 服务地址无效','请把 hosts.codex.endpoint 改为 unix://、ws:// 或 wss:// 地址。','The user fixes hosts.codex.endpoint (unix://, ws:// or wss://).');
+  if(code==='bootstrap_policy_unsupported')return blocked('configuration','Codex 不支持严格启动策略','更新 Codex，或用 nxbridge setup --codex-command 指定支持的入口。','Strict startup unsupported. The user updates Codex or selects a compatible launcher.');
+  if(code==='bootstrap_required')return blocked('configuration','还没确认后台能独立启动','请在独立的 PowerShell 窗口运行 nxbridge bootstrap。','Independent startup unverified. Run nxbridge bootstrap once. If refused, the user runs it from an independent PowerShell window.');
+  if(host&&['launch_command_missing','launch_command_invalid','command_missing'].includes(code))return blocked('configuration',label+' 启动命令不可用',
+    `请将 hosts.${host}.command 的第一项改为程序完整路径。这项设置优先于 hosts.${host}.binary。`,`The user sets the executable path in hosts.${host}.command, which overrides hosts.${host}.binary.`);
+  if(host&&code.endsWith('profile_missing'))return blocked('configuration',label+' 原启动环境不可用',
+    `请恢复原配置和工程目录。若程序已移走，可在独立终端运行 nxbridge config set hosts.${host}.binary <程序完整路径>。`,
+    `The user restores the original configuration and working directories or fixes hosts.${host}.binary if the executable moved.`);
+  if(/config|bootstrap|profile_missing|command_missing/.test(code)){
 
-    return{code,layer:'integration',causeClass:'configuration',userText:'运行配置无法使用，先不重复尝试。',action:{owner:'user',text:brief?`按这个原因处理：${brief}；处理好后 nxbridge 会自动再试`:'检查 nxbridge 和宿主的启动配置；改好后 nxbridge 会自动再试'}};
+    const key=message.match(/\bhosts\.(?:codex|claude|agy)\.(?:binary|command|home|endpoint|auth_token_env)\b/)?.[0];
+    const file=key??(host==='claude'?'Claude 的 settings.json 或 .claude.json':host==='codex'?'Codex 的 config.toml':'nxbridge 的 config.toml');
+    return blocked('configuration','启动配置无法使用','请核对'+file+'，修复后会自动重试。','The user checks '+(key??(label??'nxbridge')+' configuration')+'. Automatic retry after backoff.');
   }
   if(/invalid_json|protocol|invalid_response|-3260[012]|schema/.test(code))return{code,layer:'protocol',causeClass:'protocol',userText:'原生协议无法兼容，已停止相同请求。',action:{owner:'model',text:'Report the protocol compatibility fault once; do not repeat the same request.'}};
   if(/timeout|disconnect|ECONN|EPIPE|ETIMEDOUT|unreachable|offline|attach_failed/.test(code))return{code,layer:'transport',causeClass:'transient',userText:'搭档连接暂时中断，消息已保留，后台正在退避重连。',action:{owner:'runtime',text:'后台自动重连；结果不明的发送不重放。'}};
@@ -58,10 +87,13 @@ export class RuntimeIncidents {
     const value=this.current(peer,endpoint);if(!value)return true;
 
     if(['claude_inbox_missing','codex_socket_target_missing'].includes(value.code))return true;
+
+    if(peer.host==='claude'&&peer.owner==='nxbridge'&&
+      ['claude_bypass_disabled','claude_inbound_restricted','claude_policy_unverified'].includes(value.code))return true;
     return value.state==='recovering'||(value.retryAt??Infinity)<=this.now();
   }
   failed(peer:Peer,endpoint:Endpoint|undefined,error:unknown,messageIds:string[]=[]):IncidentStatus{
-    const before=this.storage.setting<Incident>(key(peer.id)),identity=scope(peer,endpoint),cause=faultCause(error),same=before&&!before.closed&&before.scope===identity;
+    const before=this.storage.setting<Incident>(key(peer.id)),identity=scope(peer,endpoint),cause=faultCause(error,peer.host,endpoint),same=before&&!before.closed&&before.scope===identity;
     if(cause.code==='claude_inbox_missing'){
       Object.assign(cause,{layer:'transport',causeClass:'configuration',userText:peer.owner==='nxbridge'?'后台 Claude 接收消息的连接文件不见了（可能被系统清理删掉），正在空闲时自动重启恢复':'本窗口接收消息的连接文件不见了（可能被系统清理删掉），收不到 Codex 的消息，会话本身正常',action:peer.owner==='nxbridge'?{owner:'runtime',text:'在安全空闲点自动恢复同一会话；待发消息保留，结果不明的发送不重放。'}:{owner:'user',text:`空闲时退出本窗口，在原目录加 --resume ${peer.sessionId} 重新打开，积压的消息会自动补发`}});
       if(same&&before.code===cause.code&&!before.successAt)return this.current(peer,endpoint)!;
@@ -71,13 +103,15 @@ export class RuntimeIncidents {
       if(same&&before.code===cause.code&&!before.successAt)return this.current(peer,endpoint)!;
     }
     const attempts=(same?before.attempts:0)+1,since=same?before.since:this.now();
-    const value:Incident={id:same?before.id:randomUUID(),peerId:peer.id,scope:identity,...cause,state:['transient','unknown'].includes(cause.causeClass)?'observing':'blocked',since,lastFailureAt:this.now(),attempts,message:cause.code==='reply_socket_conflict'?describeError(error):'Partner operation has not succeeded ('+cause.code+').',affectedMessageIds:messageIds.slice(0,3)};
+    const value:Incident={id:same?before.id:randomUUID(),peerId:peer.id,scope:identity,...cause,state:['transient','unknown'].includes(cause.causeClass)?'observing':'blocked',since,lastFailureAt:this.now(),attempts,
+      message:cause.message??(cause.code==='reply_socket_conflict'?describeError(error):'Partner operation has not succeeded ('+cause.code+').'),affectedMessageIds:messageIds.slice(0,3)};
     value.retryAt=this.now()+(value.state==='observing'?delays[Math.min(attempts-1,delays.length-1)]!:900000);
     this.storage.setSetting(key(peer.id),value);this.storage.event('runtime.incident.failed',{peerId:peer.id,incidentId:value.id,layer:value.layer,causeClass:value.causeClass,code:value.code,attempts,retryAt:value.retryAt});return value;
   }
   succeeded(peer:Peer,endpoint?:Endpoint):void{
     const value=this.storage.setting<Incident>(key(peer.id));if(!value||value.closed||value.scope!==scope(peer,endpoint))return;
-    value.successAt??=this.now();value.state='recovering';value.userText='搭档投递已恢复，正在观察稳定性。';delete value.retryAt;this.storage.setSetting(key(peer.id),value);
+    value.successAt??=this.now();value.state='recovering';value.userText='搭档投递已恢复，正在观察稳定性。';
+    value.message='Delivery recovered. Observing stability.';delete value.action;delete value.retryAt;this.storage.setSetting(key(peer.id),value);
   }
   list(peers:{peer:Peer;endpoint?:Endpoint}[]):IncidentStatus[]{return peers.flatMap(({peer,endpoint})=>{const value=this.current(peer,endpoint);return value?[value]:[];});}
 }

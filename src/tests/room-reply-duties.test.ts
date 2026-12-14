@@ -51,6 +51,35 @@ for(const host of ['claude','codex','agy'] as const)test(`${host} 原生轮次�
   assert.equal(f.recorded(waiting)[0]?.retainUntilReconciled,true);
 });
 
+test('迟到回执只补发同一完成轮次的欠答提醒，等待方解除限额才看见',t=>{
+  const f=setup(t),original=f.send(f.c,f.x,'late',false),copy=f.store.rooms.deliveryFor(original.id,f.x.id)!;
+  f.store.rooms.transition(copy,'unknown');
+  f.services.replyDuties.ended(f.x,'completed');
+  f.services.replyDuties.ended(f.x,'newer');
+  f.store.maintain();
+  assert.deepEqual(f.recorded(f.c),[]);
+  f.store.rooms.transition(f.store.rooms.deliveryFor(original.id,f.x.id)!,'contextObserved');
+  f.services.replyDuties.observed(f.x,'other',[original.id]);assert.deepEqual(f.recorded(f.c),[]);
+  const paused=t.mock.method(f.broker.providerPauses,'waiting',()=>true);
+  f.services.replyDuties.observed(f.x,'completed',[original.id]);
+  assert.equal(f.recorded(f.c).length,1);
+  const visible=()=>((f.broker as any).roomNotices(f.c) as RuntimeNotice[]).filter(n=>n.kind==='room:reply_owed');
+  assert.deepEqual(visible(),[]);
+  paused.mock.restore();assert.equal(visible().length,1);
+});
+
+test('旧轮完成事实不覆盖后来才领取的任务，历史到期一并清理',t=>{
+  const f=setup(t),first=f.send(f.c,f.x,'first',false);
+  f.store.rooms.transition(f.store.rooms.deliveryFor(first.id,f.x.id)!,'unknown');
+  f.services.replyDuties.ended(f.x,'previous');
+  const later=f.send(f.c,f.x,'later');
+  f.services.replyDuties.observed(f.x,'previous',[later.id]);
+  assert.deepEqual(f.recorded(f.c),[]);
+  assert.equal(f.store.settingKeys('roomReplyTurn').length,1);
+  f.store.maintain({historyMaxAgeMs:1000},Date.now()+2000);
+  assert.deepEqual(f.store.settingKeys('roomReplyTurn'),[]);
+});
+
 test('未证明进入上下文、未要求回复、已拒收的原文都不制造欠答提醒',t=>{
   const f=setup(t);f.send(f.c,f.x,'unread',false);
   const refused=f.send(f.c,f.x,'refused',false);

@@ -389,7 +389,7 @@ await server.connect(new StdioServerTransport());
     return restart(...args);
   });
 
-  const hookTrust=t.mock.method((broker as any).hookTrust,'check',async()=> 'trusted');
+  const hookTrust=t.mock.method((broker as any).hookTrust,'checkAt',async()=> 'trusted');
   if(!named)store.updatePeer(peer.id,{state:'paused',pauseReason:'interrupted'});
   broker.pairAnomalies.integration(store.peer(peer.id),{hookError:'plugin contents changed; hook approval required'});
   const staged=await broker.dispatch('open',{host:'codex',peer_id:peer.id}) as any;

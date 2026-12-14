@@ -23,7 +23,7 @@ const expired=()=>new BridgeError('formation_expired','组队方案已经失效�
 const leaseChanged=()=>new BridgeError('formation_lease_changed','此表单已失效，请使用最近打开的组队表单。');
 const choiceRequired=()=>new BridgeError('formation_choice_required','请由用户在原生表单里确认每个需要选择的成员。');
 const conflict=()=>new BridgeError('idempotency_conflict','同一次操作不能改变组队请求或已确认的选择。');
-const pendingLaunch=(room?:Room)=>Object.assign(new BridgeError('formation_launch_pending','这个宿主仍在等待原生登记或确认回收，请用 nxbridge status 查看。'),
+const pendingLaunch=(room?:Room)=>Object.assign(new BridgeError('formation_launch_pending','上次后台启动或回收还没核实，原会话重新登记或确认已退出后才能再启动。'),
   room?.kind==='room'?{room_params:{room_id:room.id}}:{});
 const root=(peer:Peer)=>peer.kind==='root'||peer.kind==='fork';
 
@@ -686,7 +686,7 @@ export class RoomFormation {
 
   private guardCandidate(peer:Peer,room:Room|undefined,slot:Slot,candidate:Candidate,recoveryChoice?:string,policy=this.currentPolicy(peer,slot.view.host)):RoomFormationInventoryRequest{
     const held=this.ports.inventoryHold?.(peer,slot.view.host,room);
-    if(held)throw held==='formation_launch_pending'?pendingLaunch(room):new BridgeError(held,'这个宿主仍在等待原生登记或确认回收，请用 nxbridge status 查看。');
+    if(held)throw held==='formation_launch_pending'?pendingLaunch(room):new BridgeError(held,'这个宿主仍在等待原生登记或确认回收，未重复启动。');
     const observed=candidate.observed;
     if((observed?.kind==='attach'?!policy.canAttach:!canCreate(policy,recoveryChoice))||
       slot.view.mode==='auto_create'&&(policy.canAutoCreate===false||this.hostLeft(room,policy.host)))throw changed();

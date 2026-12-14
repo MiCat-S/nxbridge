@@ -90,6 +90,11 @@ export async function brokerCommand(args:string[],home=bridgeHome()):Promise<unk
   }finally{await startup();}
 }
 
+export async function previewBrokerOwner(home:string,initial:Awaited<ReturnType<typeof observe>>,deadline:number){
+  const owner=initial.lock.state==='held'&&initial.state!=='serving'?initial.lock.owner:undefined;
+  if(owner)return{pid:owner.pid,startedAt:owner.startedAt,verified:await verifyBrokerConstruction(home,owner,deadline).catch(()=>false)};
+}
+
 export async function repairCommand(args:string[],home=bridgeHome()):Promise<unknown>{
   let apply=false,member:string|undefined,json=false;
   for(let i=0;i<args.length;i++){
@@ -103,9 +108,7 @@ export async function repairCommand(args:string[],home=bridgeHome()):Promise<unk
   if(member)return withVerdict(await brokerCall<Record<string,unknown>>('runtime.repair',{peer_id:member,apply},{home,start:false,mutation:apply,timeout:30000}));
   const initial=await observe(home);
   if(!apply){
-    const owner=initial.lock.state==='held'&&initial.state!=='serving'?initial.lock.owner:undefined;
-    const ownerRecovery=owner?{pid:owner.pid,startedAt:owner.startedAt,
-      verified:await verifyBrokerConstruction(home,owner,performance.now()+5000).catch(()=>false)}:undefined;
+    const ownerRecovery=await previewBrokerOwner(home,initial,performance.now()+5000);
     const legacy=await inspectLegacyBrokers(home,{exclude:initial.serving,resources:true});
     return withVerdict({preview:true,broker:initial,ownerRecovery,legacy:{verified:legacy.verified.map(legacyBrokerView),unverified:legacy.unverified}});
   }

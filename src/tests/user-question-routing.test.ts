@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test,{type TestContext} from 'node:test';
-import {setImmediate} from 'node:timers/promises';
+import {setImmediate,setTimeout as delay} from 'node:timers/promises';
 import {writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {codexRoomHookIdentities} from '../shared/codex-room-hook-frame.js';
@@ -12,6 +12,7 @@ import type {Actor,Peer} from '../types.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 import {MOD_REVISION} from '../mod-revision.js';
+import {ManagedRecovery} from '../broker/recovery/managed-recovery.js';
 
 const choices=[{label:'甲',description:'第一种'},{label:'乙',description:'第二种'}];
 const questions=[{id:'choice',header:'选择',question:'用户选择哪一种？',isOther:true,options:choices}];
@@ -56,6 +57,48 @@ function setup(t:TestContext,userHost:'claude'|'codex'='claude',includeAgy=true)
   };
   return{...f,g,user,room,peers,actor,services,task,ports};
 }
+
+for(const answer of ['yes','no','stale','retry','expired'])test('停止卡住的 Claude 只接受原窗口当前确认一次：'+answer,async t=>{
+  const f=setup(t,'codex'),engine=new ManagedRecovery(f.store);
+  const peer=f.store.updatePeer(f.c.id,{state:'offline'}),incident=engine.observe(peer,f.store.cooperationFor(peer.id)!,f.store.endpoint(peer.id));
+  f.store.deactivate(peer.id);
+  engine.blocked(incident,Object.assign(Error('等待同一预约'),{code:'claude_native_recovery_waiting'}));
+  let stops=0,checks=0;
+  Object.assign(f.claude,{restartStopOffer:()=>({minutes:3,evidence_revision:'current'}),
+    stopStalledReservation:async(_peer:Peer,id:string,revision:string,commit:()=>void)=>{
+      if((answer==='retry'||answer==='expired')&&++checks===1){
+        if(answer==='expired'){
+          const later=Date.now()+300001;
+          t.mock.method(Date,'now',()=>later);
+        }
+        throw Object.assign(Error('清单暂时不可读'),{code:'claude_native_retirement_waiting'});
+      }
+      assert.equal(id,incident.id);assert.equal(revision,'current');commit();stops++;
+    }});
+  const actor=f.actor(f.user,'stop'),target_member_id=peer.id;
+  const preview=await f.broker.dispatch('partner.recover',{actor,target_member_id}) as any;
+  assert.equal(preview.recovery.confirmed_stop.evidence_revision,'current');
+  const request={actor,target_member_id,action:'confirm_stop',incident_id:incident.id,evidence_revision:'current'};
+  await assert.rejects(f.broker.dispatch('partner.recover',{...request,evidence_revision:'old'}),{code:'incident_changed'});
+  const {confirmed_stop:{request_id}}=await f.broker.dispatch('partner.recover',request) as any;
+  assert.ok(request_id);assert.equal(stops,0);
+  await assert.rejects(f.broker.dispatch('native-user.claim',{actor:f.actor(f.g,'other'),request_id}));
+  const {lease,message}=await f.broker.dispatch('native-user.claim',{actor,request_id}) as any;
+  assert.match(message,/3 分钟/);
+  if(answer==='stale')f.store.updatePeer(peer.id,{owner:'user'});
+  const response={actor,request_id,lease,action:'accept',content:{choice:answer==='no'?'no':'yes'}};
+  await f.broker.dispatch('native-user.answer',response);
+  await assert.rejects(f.broker.dispatch('native-user.answer',response),{code:'native_request_expired'});
+  await setImmediate();
+  if(answer==='retry')for(let i=0;i<50&&!stops;i++)await delay(20);
+  assert.equal(stops,answer==='yes'||answer==='retry'?1:0);
+  if(answer!=='stale'){
+    const repeated=await f.broker.dispatch('partner.recover',request) as any;
+    assert.equal(repeated.confirmed_stop.status,answer==='no'?'declined':answer==='expired'?'expired':'submitted');
+    if(answer==='expired')assert.match(repeated.confirmed_stop.message,/expired.*Keep waiting/);
+    assert.equal(f.services.nativeUser.status(f.user.id).length,0);
+  }
+});
 
 test('只有需要回复的当前任务才能成为默认提问对象，旁观通知不能覆盖交接人',async t=>{
   const f=setup(t),taskId=f.task(f.user,f.x);

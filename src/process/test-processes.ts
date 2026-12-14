@@ -184,12 +184,13 @@ export async function cleanupTestProcesses(directory?:string):Promise<{pids:numb
       try{await brokerCall('shutdown',{releaseOwned:true,reason:'test_cleanup',requester:{pid:process.pid,command:'cleanupTestProcesses'}},{home,start:false,timeout:8000});}
       catch(error){
 
-        if((error as {code?:string}).code!=='stopping')throw error;
+        if(!['stopping','ENOENT','ECONNREFUSED','EPIPE','disconnected'].includes((error as NodeJS.ErrnoException).code??''))
+          diagnostics.push('隔离 broker 正常关闭未完成：'+describeError(error));
       }
 
       const deadline=Date.now()+2000;
       for(const record of before.records.filter(value=>value.role==='broker'))while(await ownedProcessState(record.identity)==='alive'&&Date.now()<deadline)await delay(50);
-    }catch(error){if(!['ENOENT','ECONNREFUSED','EPIPE','disconnected'].includes((error as {code?:string}).code??''))diagnostics.push('隔离 broker 正常关闭未完成：'+describeError(error));}
+    }catch(error){diagnostics.push('隔离 broker 正常关闭未完成：'+describeError(error));}
     for(const daemon of before.records.filter(record=>record.role==='test-daemon'&&!record.releasedToUser&&record.configHome&&record.proof.kind==='native-session'&&record.scope===process.env.NXBRIDGE_TEST_SCOPE)){
       if(await ownedProcessState(daemon.identity)==='alive'){
         try{

@@ -1,4 +1,5 @@
-import {claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
+import {claudeLaunchGuidance,claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
+import {displayTimestamp} from '../../shared/time.js';
 import type {Peer} from '../../types.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 import type {PairLoss} from '../pairing/pair-loss.js';
@@ -15,7 +16,7 @@ import type {AgyRoomStatus} from '../rooms/agy-runtime.js';
 import type {DeliveryWait} from '../delivery/delivery-guidance.js';
 import type {IncidentStatus} from './runtime-incidents.js';
 import type {TurnHealth} from './turn-health.js';
-import {applyStatusVisibility,statusProblemModelText,StatusQuietClock,visibleStatusProblems,type AutomaticStatusTiming} from '../../shared/status-visibility.js';
+import {applyStatusVisibility,QUIET_MS,statusProblemModelText,StatusQuietClock,visibleStatusProblems,type AutomaticStatusTiming} from '../../shared/status-visibility.js';
 
 type Copy=Pick<StatusProblem,'zh'|'en'>;
 export const STATUS_PROJECTION_TEXT={
@@ -45,10 +46,10 @@ type Member=OpenCandidateMember&Parameters<typeof memberRecoveryHostingLines>[0]
   health?:Pick<TurnHealth,'state'|'modelRequest'|'error'|'progressEvidence'|'retry'|'lastProgressAt'>&{turnId?:string};
   provider_pause?:Parameters<typeof providerPauseStatusText>[0];
   delivery_wait?:DeliveryWait;
-  launchFailure?:{message?:string;code?:string;at?:number};
+  launchFailure?:Partial<NonNullable<Peer['launchFailure']>>;
   claude_context_hold?:Copy;
   mod_reload_restart?:{state?:string;hold_code?:string;user_step?:string;status_text?:Copy;since?:number};
-  partner_profile?:{status?:string;delivery_held?:boolean;error?:{message?:string};at?:number;warnings?:readonly string[];tier_notice?:{message:string};requested?:object};
+  partner_profile?:{status?:string;delivery_held?:boolean;error?:{message?:string};at?:number;failed_at?:number;failure_text?:Copy;warnings?:readonly string[];tier_notice?:{message:string};requested?:object};
   retryBudget?:Record<string,unknown>;
   completion_guard?:{state?:string;reason?:string;user_text?:string;hold?:string;completed_at?:number};
   childCompletions?:{hold?:{reason?:string;observing?:boolean;at?:number}|null};
@@ -75,13 +76,14 @@ interface Projection {
   selfId?:string;
   members:readonly Member[];
   continuation?:StatusProblem;
+  replacements?:readonly (Copy&{member_id:string;user?:boolean})[];
   incidents?:readonly IncidentStatus[];
   integrationIssues?:readonly IntegrationIssue[];
   formation?:Parameters<typeof formationStateText>[0]&{since?:number;plan_id?:string};
   agy?:AgyRoomStatus;
   agy_enrollments?:readonly AgyEnrollmentView[];
 }
-const transitionalLaunch=new Set(['formation_origin_disabled','formation_activation_held','formation_permission_changed']);
+const transitionalLaunch=new Set(['formation_origin_disabled','formation_activation_held','formation_permission_changed','claude_policy_unverified','session_unverified']);
 const userAgy=new Set(['agy_unavailable','agy_plugin_disabled','agy_protocol_version','agy_resume_unsupported']);
 const automaticAgy=new Set(['agy_recovery_resetting','agy_recovery_active_tools','agy_idle_unverified']);
 const retryingRecovery=new Set(['claude_start_pending','process_identity_unknown','launch_probe_unavailable','codex_socket_idle_unverified','runtime_workload_unverified']);
@@ -101,6 +103,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     seen.add(key);ranked.push({priority,problem:{...(member_id?{member_id}:{}),owner,zh,en},timing});
   };
   const {room,agy,members,loss,permission}=input;
+  for(const replacement of input.replacements??[])add(replacement.user?'user':'auto',85,replacement,replacement.member_id);
   for(const {subjectId,recipientId,failed,reason} of input.blockedWakes??[]){
     const subject=members.find(member=>member.member_id===subjectId),target=members.find(member=>member.member_id===recipientId);
     if(!subject?.enabled||!target?.enabled)continue;
@@ -142,10 +145,11 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     const hasAgyRow=ownsAgy&&(agy.state!=='waiting_user'||agy.code)&&agyProblem(agy,now);
     if(hasAgyRow){
       const autoRetry=typeof agy.nextAt==='number'&&agy.nextAt>now;
+      const managed=automaticAgy.has(agy.code??'')||agy.recoveryPossible||!!agy.retryIncidentId;
       const auth=agy.code==='agy_login_required'||!agy.code&&agy.providerPause?.kind==='auth_required';
-      const user=member.enabled!==false&&(agy.state==='disabled'||userAgy.has(agy.code??'')||agy.state==='held'&&!autoRetry&&!agy.rearmPending&&!automaticAgy.has(agy.code??'')&&!agy.recoveryPossible);
+      const user=member.enabled!==false&&(agy.state==='disabled'||userAgy.has(agy.code??'')||agy.state==='held'&&!autoRetry&&!agy.rearmPending&&!managed);
       const handling=member.enabled!==false&&agy.state!=='disabled'&&(agy.rearmPending||
-        !user&&(agy.state==='starting'||autoRetry||automaticAgy.has(agy.code??'')||agy.recoveryPossible));
+        !user&&(agy.state==='starting'||autoRetry||managed));
       if(auth&&member.enabled!==false){
         const login=agyLoginNeeded(agy.providerPause,agy.turnFailure,now);
         add(login?'user':'auto',login?40:140,agy.status_text,id,login?undefined:
@@ -175,10 +179,10 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     const profile=member.partner_profile;
     for(const zh of profile?.warnings??[])add('auto',180,{zh,en:'The host reported a profile difference. Delivery continues.'},id);
     if(profile?.tier_notice)add('auto',180,{zh:profile.tier_notice.message,en:'The host reported a service tier change.'},id);
-    if(profile?.requested&&!profile.delivery_held&&!profile.warnings?.length&&!profile.tier_notice&&['pending','failed'].includes(profile.status??'')){
-      const pending=profile.status==='pending';
-      add('auto',180,pending?{zh:'模型设置将在空闲时更新，消息照常投递。',en:'Profile update pending idle. Delivery continues.'}:
-        {zh:'没能确认模型变更，消息继续按宿主实际设置投递。',en:'Model change unconfirmed. Delivery continues with current host settings.'},id,pending?{since:profile.at}:undefined);
+    if(profile?.requested&&!profile.delivery_held&&!profile.warnings?.length&&!profile.tier_notice){
+      if(profile.status==='pending')add('auto',180,{zh:'模型设置将在空闲时更新，消息照常投递。',en:'Profile update pending idle. Delivery continues.'},id,{since:profile.at});
+
+      if(profile.status==='failed'&&profile.failed_at!==undefined&&now-profile.failed_at<QUIET_MS)add('auto',180,profile.failure_text,id);
     }
     if(typeof member.retryBudget?.warning==='string')add('auto',180,{zh:member.retryBudget.warning,en:'Model retry budget warning.'},id);
     const change=member.permission_change;
@@ -212,9 +216,13 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
           !['claude_start_pending','claude_launch_unverified','claude_release_unresolved','process_identity_unknown','launch_probe_unavailable'].includes(failure);
         const command='nxbridge open '+member.host+' --member '+id;
         const reason=retry&&member.launchFailure?.message?redactDiagnosticText(member.launchFailure.message):undefined;
-        add(auto?'auto':'user',auto?130:60,retry?pairLaunchFailureText(failure,command,reason):
-          launchFailureText(failure,pair?undefined:room?.id,member),id,
-          failure==='formation_permission_changed'?{since:member.launch_failure?.at??member.launchFailure?.at}:undefined);
+        const copy=retry?pairLaunchFailureText(failure,command,reason,member.launchFailure?.claude):
+          launchFailureText(failure,pair?undefined:room?.id,{...member,launch_failure:member.launch_failure??member.launchFailure});
+        const next=member.launch_failure?.next_at;
+        const timed=copy&&next&&next>now&&next<Number.MAX_SAFE_INTEGER&&!room?.paused&&member.state!=='paused'&&member.state!=='needsHuman'?
+          {...copy,en:copy.en+' Next eligible check '+displayTimestamp(next)+'.'}:copy;
+        add(auto?'auto':'user',auto?130:60,timed,id,
+          ['formation_permission_changed','claude_policy_unverified','session_unverified'].includes(failure)?{since:member.launch_failure?.at??member.launchFailure?.at}:undefined);
       }
     }
     add('user',70,member.claude_context_hold,id);
@@ -223,7 +231,8 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       const auto=recovery.state==='recovering'||recovery.state==='blocked'&&recoveryAutoWait(recovery.precondition,recovery);
       const handling=automaticRecovery||rechecking&&retryingRecovery.has(recovery.precondition??'');
       const subscription=!recovery.recycle&&recovery.state==='blocked'&&['owned_subscription_waiting','owned_subscription_waiting_idle'].includes(recovery.precondition??'');
-      const copy=recovery.state==='blocked'&&claudeRootDiagnostic(recovery.precondition)?launchFailureText(recovery.precondition):
+      const guidance=recovery.state==='blocked'&&claudeLaunchGuidance(recovery.precondition,member.launch_failure?.claude??member.launchFailure?.claude);
+      const copy=guidance?{zh,en:guidance.en}:recovery.state==='blocked'&&claudeRootDiagnostic(recovery.precondition)?launchFailureText(recovery.precondition):
         subscription?{zh:'Codex 暂时在调用工具时收消息，空闲时自动恢复。',en:'Codex temporarily receives messages at tool calls. Normal delivery resumes automatically when idle.'}:
         {zh,en:STATUS_EN.recovery(recovery.state,recovery.precondition,stripStatusSelfPointer(recovery.user_step))};
       add(auto||handling?'auto':'user',auto?110:80,copy,id,

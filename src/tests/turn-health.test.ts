@@ -316,6 +316,53 @@ for(const waiting of [false,true])test('明确恢复只中断指定 turn 并提�
   await f.broker.dispatch('hook',{hook_event_name:'Interrupt',session_id:'x',turn_id:'new'});assert.equal(f.store.peer(f.x.id).state,'paused','用户中断新轮次仍正常暂停');
 });
 
+test('中断回执落盘后重启只为同代最新中断轮补交一次继续通知',async t=>{
+  for(const scenario of ['same','unknown','new','paused','changed']){
+    const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),route=f.store.endpoint(f.x.id)!;
+    const peer=f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'busy'});
+    const fence={requestId:'first',sessionId:peer.sessionId,endpointEpoch:route.epoch,route,pairId:pair.id,
+      membershipId:f.store.cooperationFor(peer.id)?.membershipId,turnId:'t',acknowledged:scenario!=='unknown'};
+    f.store.setSetting('codexRecoveryFence:'+peer.id,fence);
+    f.store.setSetting('codexRecovery:first',{request_id:'first',session_id:peer.sessionId,peer_id:peer.id,pair_id:pair.id,turn_id:'t',state:'interrupting'});
+    const thread={id:'x',status:{type:'idle'},turns:[{id:scenario==='new'?'next':'t',status:'interrupted',items:[]}]};
+    t.mock.method(f.broker,'pump',async()=>{});
+    f.codex.connect=async()=>({request:async(method:string)=>{
+      assert.ok(['thread/read','thread/turns/list'].includes(method));
+      if(scenario==='paused')f.store.updatePeer(peer.id,{state:'paused',pauseReason:'interrupted'});
+      if(scenario==='changed')f.store.saveEndpoint({...route,procStart:'other'});
+      return boundedResult(method,thread);
+    }}) as any;
+    const reconcile=()=>(f.broker as any).reconcileInterruptedTurn(fence);
+    await reconcile();await reconcile();
+    const result=await f.broker.dispatch('codex.recover.result',{request_id:'first'}) as any;
+    assert.equal(result.state,scenario==='same'?'pending':scenario==='new'?'stopped':'uncertain',scenario);
+    assert.equal(f.broker.deliveryHealth.peek(pair.id,peer.id).filter(row=>row.kind==='explicit_recovery').length,scenario==='same'?1:0);
+  }
+});
+
+test('明确恢复发送结果未知时不会再次中断，迟到的真实用户中断保留到明确恢复',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id)!;
+  f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'busy'});
+  const thread={id:'x',status:{type:'active'},turns:[{id:'t',status:'inProgress',items:[]}]};
+  let interrupts=0;
+  f.codex.connect=async()=>({request:async(method:string,_params:unknown,options:any)=>{
+    if(method!=='turn/interrupt')return boundedResult(method,thread);
+    options.beforeSend();interrupts++;throw Object.assign(Error('连接断开'),{uncertain:true});
+  }}) as any;
+  f.broker.health.read(endpoint.address,thread);t.mock.timers.tick(31000);
+  const recover=(request_id:string)=>f.broker.dispatch('codex.recover',{turn_id:'t',request_id});
+  await assert.rejects(recover('first'),/连接断开/);
+  await assert.rejects(recover('repeat'),{code:'recovery_already_requested'});
+  assert.equal(interrupts,1);
+  assert.equal((await f.broker.dispatch('codex.recover.result',{request_id:'first'}) as any).state,'uncertain');
+  f.codex.emit('interrupted','x',endpoint.address,'next');
+  f.store.deactivate(f.x.id);f.store.updatePeer(f.x.id,{state:'offline'});
+  assert.equal(f.store.peer(f.x.id).pauseReason,'interrupted');
+  await f.broker.dispatch('resume',{pair_id:pair.id});
+  assert.equal(f.store.peer(f.x.id).pauseReason,undefined);
+});
+
 test('原生新轮次先到时，落后的线程列表不能切回旧轮并丢弃新轮进展',()=>{
   const tracker=new TurnHealthTracker(),address='native',threadId='thread';
   tracker.observe(address,{method:'turn/started',params:{threadId,turn:{id:'B'}}});

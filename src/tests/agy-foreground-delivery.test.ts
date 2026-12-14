@@ -64,7 +64,6 @@ test('AGY 组房前和恢复首步都能注入规则，工具回显、截断正�
   assert.equal((await resumed.pre(0,3)).inject_text,first);
   assert.equal(resumed.rules.adopted(f.peer),false);
   f.append(3,first);
-  await resumed.hook('PostToolUse');
   assert.equal(resumed.rules.adopted(f.peer),false);
   await resumed.hook('PostInvocation');
   assert.equal(resumed.rules.adopted(f.peer),true);
@@ -131,7 +130,6 @@ test('AGY 取件同一步重试复用原批次，跨步、乱序及失败记录�
   resumed.runtime.drain(true);
   assert.equal(resumed.receive(6).status,'held');
   f.append(5,packet,'GENERIC','MODEL');
-  await resumed.hook('PostToolUse');
   assert.equal(one().state,'unknown');
   await resumed.stop();
   assert.equal(one().state,'contextObserved');

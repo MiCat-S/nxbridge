@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 import type {Store} from '../../storage/store.js';
 import type {Endpoint,Peer} from '../../types.js';
 import type {RpcClient,RpcMessage} from '../../ipc/rpc.js';
@@ -213,7 +214,10 @@ export class ProviderPauseRuntime {
     this.recentClaude.set(peer.id,fact);
     this.run(peer.id,async()=>{
       const file=endpoint.nativeSession?.transcriptPath,at=health.lastEventAt;
-      const transcript=typeof file==='string'&&peer.sessionId?await readClaudeReset(file,peer.sessionId,at):undefined;
+      const transcript=typeof file==='string'&&peer.sessionId?await this.readEvidence(peer,endpoint,async()=>{
+        const result=await readClaudeReset(file,peer.sessionId!,at);
+        return result.unavailable?undefined:result;
+      }):undefined;
       if(transcript?.disqualified||health.providerResetDisqualified)return;
       const text=health.error;
       const measure=(health.providerFailureKind==='rate_limit'||health.providerFailureKind==='billing_error')&&
@@ -292,12 +296,24 @@ export class ProviderPauseRuntime {
     this.accountForPeer.set(id,proof);
     this.store.setSetting(accountProofKey(id),proof);
   }
+
+  private async readEvidence<T>(peer:Peer,endpoint:Endpoint,read:()=>Promise<T|undefined>):Promise<T|undefined>{
+    const revision=this.authRevision.get(endpoint.address),launch=this.launchScope(peer,endpoint);
+    const current=()=>this.current(peer,endpoint)&&this.authRevision.get(endpoint.address)===revision&&
+      this.launchScope(peer,this.endpoint(peer.id)!)===launch;
+    for(const wait of [0,150,450]){
+      if(wait)await delay(wait);
+      if(!current())return;
+      const result=await read().catch(()=>undefined);
+      if(result!==undefined)return current()?result:undefined;
+    }
+  }
   private refreshAccount(id:string):void{
     const request=this.accountRefreshes.get(id);
     if(!request||this.jobs.has(id)||this.stopped)return;
     this.accountRefreshes.delete(id);
     this.run(id,async()=>{
-      await this.readCodexAccount(request.peer,request.endpoint,true);
+      await this.readEvidence(request.peer,request.endpoint,()=>this.readCodexAccount(request.peer,request.endpoint,true));
       this.changed();
     });
   }
@@ -386,9 +402,16 @@ export class ProviderPauseRuntime {
     const revision=this.authRevision.get(endpoint.address);
     this.run(peer.id,async()=>{
       const file=endpoint.nativeSession?.transcriptPath??(endpoint.configHome&&sessionFile(endpoint.configHome,peer.sessionId!));
-      const profile=await readSessionProfile(file,peer.sessionId!,{deadline:performance.now()+2000}).catch(()=>undefined);
-      const native=await this.readCodexAccount(peer,endpoint,false,profile);
-      if(!native.official||this.authRevision.get(endpoint.address)!==revision)return;
+      const evidence=await this.readEvidence(peer,endpoint,async()=>{
+        const profile=await readSessionProfile(file,peer.sessionId!,{deadline:performance.now()+2000}).catch(()=>undefined);
+        if(this.authRevision.get(endpoint.address)!==revision)return;
+        const native=await this.readCodexAccount(peer,endpoint,false,profile);
+
+        if(native.official&&profile?.readFailure!=='missing'&&!profile?.complete&&!notifications.length&&!native.rates&&!codexReset(turn.error,undefined,at))return;
+        return{native,profile};
+      });
+      if(!evidence?.native.official||this.authRevision.get(endpoint.address)!==revision)return;
+      const {native,profile}=evidence;
       const rollout=profile?.verified&&profile.complete&&profile.rateLimits&&Math.abs(profile.rateLimits.at-at)<=recentRateAge?profile.rateLimits.value:undefined;
       const modelRefusal=typeof turn.error.message==='string'&&/^You've hit your usage limit for\s/i.test(turn.error.message);
       const sources=[...notifications.map(rate=>rate.merged),...(rollout?[rollout]:[]),...(native.rates?[native.rates]:[])]

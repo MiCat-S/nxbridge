@@ -161,6 +161,10 @@ export class Store {
     return pair?{id:pair.id,kind:'pair',paused:pair.paused,membershipId:null}:undefined;
   }
   activeGroupMembers():string[]{return this.roomLedger?.activeGroupMembers()??[];}
+  departedBackground(peer:Peer):boolean{
+    return peer.owner==='nxbridge'&&(peer.kind==='root'||peer.kind==='fork')&&!this.cooperationFor(peer.id)&&
+      !!this.roomLedger?.leftMemberships(peer.id).length;
+  }
   previousRoomMembers(peerId:string){return this.roomLedger?.previousMembers(peerId)??[];}
   cooperationMembers(id:string):string[]{
     if(this.roomLedger)return this.roomLedger.members(id).map(member=>member.peerId);
@@ -402,7 +406,13 @@ export class Store {
   }
   savePeer(peer: Peer): Peer {
     const previous=this.getPeer(peer.id);
-    if(peer.state!=='paused'||previous&&previous.sessionId!==peer.sessionId)delete peer.pauseReason;
+
+    if(previous?.pauseReason==='interrupted'&&previous.sessionId===peer.sessionId&&peer.state==='offline'){
+
+      if(peer.owner==='nxbridge')peer.state='paused';
+      peer.pauseReason='interrupted';
+    }
+    if(peer.state!=='paused'&&!(peer.state==='offline'&&peer.pauseReason==='interrupted')||previous&&previous.sessionId!==peer.sessionId)delete peer.pauseReason;
 
     peer.stateSince=previous?.state===peer.state&&previous.sessionId===peer.sessionId?previous.stateSince??Date.now():Date.now();
     statement(this.db,'INSERT INTO peers(id,host,session_id,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET host=excluded.host,session_id=excluded.session_id,data=excluded.data').run(peer.id,peer.host,peer.sessionId,JSON.stringify(peer));
@@ -476,7 +486,7 @@ export class Store {
     if(retirement?.settled&&!retirement.preserveLease)
       throw new BridgeError('stale_context','原生后台预约已经结束，旧观察不能重新打开窗口租约。');
     const firstEndpoint=previous?.owner==='nxbridge'&&!this.endpoints(previous.id).length;
-    const peer:Peer={...previous,id:previous?.id ?? randomUUID(),host:input.host,sessionId:input.sessionId,cwd:input.cwd,name:input.name ?? previous?.name ?? input.host,kind:input.kind ?? previous?.kind ?? 'root',parentId:input.parentId ?? previous?.parentId ?? null,owner:previous?.owner ?? 'user',state:reopen?'ready':previous?.state==='paused'?'paused':input.state ?? (previous?.state==='offline'||firstEndpoint?'ready':previous?.state) ?? 'ready',permission:input.permission&&input.permission!=='unknown'?input.permission:previous?.permission??'unknown',...runtimeProfile(previous??{},input),updatedAt:Date.now()};
+    const peer:Peer={...previous,id:previous?.id ?? randomUUID(),host:input.host,sessionId:input.sessionId,cwd:input.cwd,name:input.name ?? previous?.name ?? input.host,kind:input.kind ?? previous?.kind ?? 'root',parentId:input.parentId ?? previous?.parentId ?? null,owner:previous?.owner ?? 'user',state:previous?.pauseReason==='interrupted'&&previous.sessionId===input.sessionId?'paused':reopen?'ready':previous?.state==='paused'?'paused':input.state ?? (previous?.state==='offline'||firstEndpoint?'ready':previous?.state) ?? 'ready',permission:input.permission&&input.permission!=='unknown'?input.permission:previous?.permission??'unknown',...runtimeProfile(previous??{},input),updatedAt:Date.now()};
     if(recovery&&(peer.state==='needsHuman'||peer.state==='busy'))peer.state='ready';
     if(peer.kind==='subagent'&&peer.parentId){
       const native=registrationWindow({...input,kind:'root'}),root=native?this.bindings.get(windowKey(native)):undefined;
@@ -658,7 +668,7 @@ export class Store {
   adopt(id: string, input: RegisterInput, provisionalId?:string,options:{continuation?:true}={}): Peer {
     return this.transaction(()=>{
       const target=this.peer(id);
-      this.assertAcquirable(id);
+      this.assertAcquirable(id,true);
       if(target.host!==input.host)throw new BridgeError('invalid_adoption','接续成员的宿主不一致。');
       const window=registrationWindow(input),binding=window&&this.bindings.get(windowKey(window));
 
@@ -755,12 +765,15 @@ export class Store {
   claudeRetirement(id:string){
     return this.setting<Record<string,RetirementRecord>>(processRetirementsKey)?.[id]?.claudeNative;
   }
-  private assertAcquirable(id:string):void{
+  private assertAcquirable(id:string,register=false):void{
+    if((!register&&this.setting('claudeReplacementStage:'+id))||this.setting('claudeReplacementRetire:'+id))
+      throw new BridgeError('peer_releasing','后台 Claude 正在更换，暂时不能加入房间或接续其他成员。');
     if(this.claudeRetirement(id))throw new BridgeError('peer_releasing','Claude 原生后台仍在退役，等待核验原会话后再接续。');
   }
   candidateWindows(host:Host,cwd:string):Peer[]{
     return this.peers().filter(peer=>peer.enabled!==false&&peer.host===host&&peer.state!=='offline'&&
       ['root','fork'].includes(peer.kind)&&!this.cooperationFor(peer.id)&&!this.claudeRetirement(peer.id)&&
+      !this.setting('claudeReplacementStage:'+peer.id)&&!this.setting('claudeReplacementRetire:'+peer.id)&&
       sameDirectory(peer.cwd,cwd)&&(host!=='agy'||this.endpoint(peer.id)?.nativeSession?.interactive===true)&&
       (peer.sessionId||this.endpoint(peer.id)?.pendingContext));
   }
@@ -932,8 +945,8 @@ export class Store {
       'SELECT '+roomFactColumns+roomDeliverySource+
       " JOIN room_members sender ON sender.id=m.sender_membership_id AND sender.left_at IS NULL"+
       " WHERE d.membership_id=? AND d.eligibility='ready' AND NOT ("+PASSIVE_ROOM_COPY_SQL+") AND d.state IN ('accepted','sending','runtimeQueued','held','unknown','refused','expired') AND (d.state IN ('accepted','sending','runtimeQueued','held') OR "+
-      "m.accepted_order>COALESCE((SELECT MAX(history.accepted_order) FROM message_recipients seen JOIN room_messages history ON history.id=seen.message_id WHERE seen.membership_id=? AND seen.state IN ('contextObserved','responded')),0))"+
-      ' ORDER BY m.accepted_order').all(member.membershipId,member.membershipId).map(factsFrom);
+      "m.accepted_order>COALESCE((SELECT MAX(history.accepted_order) FROM room_messages history CROSS JOIN message_recipients seen ON history.id=seen.message_id WHERE history.room_id=? AND seen.membership_id=? AND seen.state IN ('contextObserved','responded')),0))"+
+      ' ORDER BY m.accepted_order').all(member.membershipId,pairId,member.membershipId).map(factsFrom);
     return deliveryIssueRows(this.db,pairId,recipient,!!this.roomLedger).map(factsFrom);
   }
 
@@ -946,12 +959,14 @@ export class Store {
       .map(row=>({sender:row.sender as string,recipient:row.recipient as string,since:Number(row.since)}));
   }
   roomLastContact(roomId:string,senderId:string,recipientId:string):number|undefined{
+
     return statement(this.db,`SELECT m.created_at FROM room_messages m
-      JOIN room_members sender ON sender.id=m.sender_membership_id AND sender.left_at IS NULL
-      JOIN message_recipients d ON d.message_id=m.id AND d.eligibility='ready'
-      JOIN room_members recipient ON recipient.id=d.membership_id AND recipient.left_at IS NULL
-      WHERE m.room_id=? AND m.sender_id=? AND d.peer_id=? AND NOT (${PASSIVE_ROOM_COPY_SQL})
-      ORDER BY m.accepted_order DESC LIMIT 1`).get(roomId,senderId,recipientId)?.created_at as number|undefined;
+      CROSS JOIN message_recipients d ON d.message_id=m.id AND d.eligibility='ready'
+      WHERE m.room_id=?
+        AND m.sender_membership_id=(SELECT id FROM room_members WHERE room_id=? AND peer_id=? AND left_at IS NULL)
+        AND d.membership_id=(SELECT id FROM room_members WHERE room_id=? AND peer_id=? AND left_at IS NULL)
+        AND NOT (${PASSIVE_ROOM_COPY_SQL})
+      ORDER BY m.accepted_order DESC LIMIT 1`).get(roomId,roomId,senderId,roomId,recipientId)?.created_at as number|undefined;
   }
   recycleDeliveryFacts(pairId:string,recipient:string):MessageFacts[]{
     const member=this.cooperationFor(recipient);

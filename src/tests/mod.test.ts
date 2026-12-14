@@ -21,6 +21,7 @@ import {hook} from '../integration/hooks/hook-control.js';
 import {formatGlobalStatus,formatStatus} from '../integration/mcp/presentation.js';
 import {reloadAction, reloadStatusView, MOD_RELOAD_STABLE_MS} from '../integration/mod/mod-reload.js';
 import {MOD_REVISION} from '../mod-revision.js';
+import {QUIET_MS} from '../shared/status-visibility.js';
 import {temporaryAlias} from './support/temporary.js';
 import {assertRegisteredToolSchemas} from './support/tool-schemas.js';
 import {modQuestionControlSchema} from '../integration/mcp/question-control-protocol.js';
@@ -1333,7 +1334,14 @@ test('Mod 与后台按宿主实际结果处理自动重载：'+scenario,async t=
     return;
   }
   if(scenario==='结果未明'){
-    assert.match(h.statuses.at(-1)!,/尚未确认加载.*自动重试/);
+    assert.doesNotMatch(h.statuses.at(-1)??'',/新版插件/);
+
+    for(let elapsed=0;elapsed<QUIET_MS;elapsed+=15_000){
+      t.mock.timers.tick(15_000);
+      f.broker.pairAnomalies.integration(peer,{mod:true,modRevision:'f'.repeat(16)});
+    }
+    await h.tick();
+    assert.match(h.statuses.at(-1)!,/尚未确认新版插件是否已加载/);
     await finish('第二次空闲');await finish('第三次空闲');await finish('第四次空闲');await h.tick();
     assert.equal(h.commandRuns.length,3,'未知结果只消耗不同的原生空闲边界');
     assert.equal(reloads().filter(kind=>kind==='unknown').length,3);
@@ -1439,6 +1447,31 @@ test('Mod 在识别状态协议的后台等待版本动作，手动登记不会�
   assert.deepEqual(h.calls.filter(c=>c.operation==='reload-attempt').map(c=>c.update.kind),['reserve','executed']);
 });
 
+test('空闲压缩后同一轮可以加载不同版本，同版换预约不能重放，也不为此唤醒模型',async()=>{
+  const h=await harness();await h.run('session.start',{});
+  const offer=(targetRevision:string,attemptId=targetRevision)=>h.response('status',{paired:true,self:{id:'claude'},
+    integrationAction:{kind:'reload_plugins',outcomes:true,attemptId,targetRevision}});
+  h.response('reload-attempt',{recorded:true});
+  offer('first');
+  await h.run('session.compact',{trigger:'manual'},async()=>({messages:[]}));
+  await h.tick();assert.equal(h.commandRuns.length,0,'压缩本身不能证明空闲');
+  await h.run('turn.start',{turnId:'original'});
+  await h.run('classic.Stop',stopEvent('original'));
+  await h.run('turn.complete',{turnId:'original'});
+  assert.equal(h.commandRuns.length,1);
+  offer('first','another-attempt');await h.tick();assert.equal(h.commandRuns.length,1);
+  offer('second');
+  await h.run('session.compact',{trigger:'manual'},async()=>{
+    await h.tick();assert.equal(h.commandRuns.length,1,'压缩进行中不重载');
+    return{messages:[]};
+  });
+  await h.tick();await h.tick();
+  assert.equal(h.commandRuns.length,2);
+  assert.deepEqual(h.calls.filter(c=>c.operation==='reload-attempt'&&c.update.kind==='reserve').map(c=>c.attempt_id),['first','second']);
+  assert.equal(h.calls.filter(c=>c.operation==='turn-completed').length,1);
+  assert.deepEqual(h.prompts,[]);
+});
+
 test('Mod 新版动作到达后，上一版晚归的重载结果不阻止新版重载',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1_000_000});
   const h=await harness();await h.run('session.start',{});
@@ -1500,10 +1533,10 @@ test('Claude 返回原会话后经原生 Stop 和空闲时钟接管，只在下�
   const attempt=()=>h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'只在模型明确重发时入队',tool_use_id:'native-refusal'});
   now+=10;await h.run('turn.start',{turnId:'return-to-a'});
   const refused=await attempt();
-  assert.equal(refused.result.message,'This call did not run. nxbridge reconnects automatically after this turn ends; resend it then if still needed.');
+  assert.equal(refused.result.message,'This call did not run. nxbridge tries to reconnect after a clean turn ends. Resend only after reconnection if still needed.');
   assert.equal(f.store.messageByCall(peer.id,first+':native-refusal'),undefined);
   await h.tick();assert.equal(h.calls.some(call=>call.operation==='context-recovery-check'),false);
-  const userText='nxbridge 正在恢复本窗口的连接。Claude 正常结束一轮且窗口空闲后会自动恢复，消息保留原状态。';
+  const userText='本窗口的连接尚未恢复。Claude 正常结束一轮后，nxbridge 会在确认空闲时尝试重连。消息保留原状态。';
   assert.deepEqual(await h.run('command.run',{command:'nxbridge',args:''}),{text:userText});
   await h.run('classic.Stop',{...stopEvent('return-to-a'),session_id:first});
   now+=10;await h.run('turn.complete',{turnId:'return-to-a'});
@@ -1616,7 +1649,7 @@ test('Claude 核验空闲后以新的本地上下文登记：'+mode,async t=>{
   if(mode==='old-needs-human')await f.broker.dispatch('peer.state',{actor:authority.actor,state:'needsHuman'});
   now=base+400;await h.run('turn.start',{turnId:'native-recovery-turn'});
   await h.tick();assert.equal(h.calls.some(c=>c.operation==='context-recovery-check'),false);
-  assert.equal(h.statuses.at(-1),'nxbridge 正在恢复本窗口的连接。Claude 正常结束一轮且窗口空闲后会自动恢复，消息保留原状态。');
+  assert.equal(h.statuses.at(-1),'本窗口的连接尚未恢复。Claude 正常结束一轮后，nxbridge 会在确认空闲时尝试重连。消息保留原状态。');
   const background_tasks=mode==='nxbridge'?[{id:'shell-job',type:'shell',status:'running',description:'独立任务'}]:
     mode==='background-workflow'?[{id:'workflow',type:'workflow',status:'pending',description:'后台工作流'}]:
     mode==='background-subagent'?[{id:'child',type:'subagent',status:'running',description:'后台子代理'}]:[];

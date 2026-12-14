@@ -9,7 +9,7 @@ interface Observation {
   version?:number;
   verifyVersion:boolean;
 }
-const statements=new WeakMap<DatabaseSync,{cache:Map<string,StatementSync>;transaction:boolean;observation?:Observation;tracked?:boolean}>();
+const statements=new WeakMap<DatabaseSync,{cache:Map<string,StatementSync>;transaction:boolean;observation?:Observation;retained?:Observation;tracked?:boolean}>();
 
 const MAX_STATEMENTS=256;
 function connectionState(db:DatabaseSync){
@@ -34,12 +34,12 @@ export function trackObservedWrites(db:DatabaseSync,rooms:boolean):void{
   const state=connectionState(db);
   if(state.tracked)return;
   db.function('invalidate_observation',()=>{
-    state.observation?.rows.clear();
+    (state.observation??state.retained)?.rows.clear();
     return null;
   });
 
   db.function('invalidate_setting',key=>{
-    state.observation?.rows.delete('setting:'+key);
+    (state.observation??state.retained)?.rows.delete('setting:'+key);
     return null;
   });
   db.exec(                          embeddedSource("sql", `
@@ -61,8 +61,16 @@ export function trackObservedWrites(db:DatabaseSync,rooms:boolean):void{
 export function withSqliteObservation<T>(db:DatabaseSync,work:()=>T):T{
   const state=connectionState(db);
   if(state.observation)return work();
-  state.observation={rows:new Map(),decoded:new WeakMap(),verifyVersion:!state.transaction};
-  try{return work();}finally{state.observation=undefined;}
+  const retain=state.tracked&&(state.transaction||!db.isTransaction);
+  const scope:Observation=retain&&state.retained||{rows:new Map(),decoded:new WeakMap(),verifyVersion:true};
+  state.retained=undefined;
+  scope.verifyVersion=true;
+  state.observation=scope;
+  try{return work();}
+  finally{
+    state.observation=undefined;
+    if(retain&&scope.rows.size<=4096)state.retained=scope;
+  }
 }
 
 
@@ -111,7 +119,8 @@ export function statement(db:DatabaseSync,sql:string):StatementSync{
 
 export function rollbackSqlite(db:DatabaseSync,savepoint?:string):void{
 
-  connectionState(db).observation?.rows.clear();
+  const state=connectionState(db);
+  (state.observation??state.retained)?.rows.clear();
   if(!db.isOpen||!db.isTransaction)return;
   try{
     if(savepoint){db.exec('ROLLBACK TO '+savepoint);db.exec('RELEASE '+savepoint);}

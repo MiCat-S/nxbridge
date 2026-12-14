@@ -236,10 +236,11 @@ export class DeliveryHealth {
         save(incident);return;
       }
       const cause=availability.incident,hard=cause!==undefined&&!['transient','unknown'].includes(cause.causeClass),age=Math.max(0,Math.min(now-incident.since,now-(incident.dependencySince??now))),tier=dependent&&(hard||age>=300000)?3:1;
-      const reason=cause?.code??(availability.state==='reachable'?'awaiting context receipt':availability.reasons[0]??'runtime availability unverified');
+      const reason=cause?.action?.owner==='user'?cause.message:cause?.code??(availability.state==='reachable'?'awaiting context receipt':availability.reasons[0]??'runtime availability unverified');
       const missing=cause?.code==='claude_inbox_missing'||cause?.code==='codex_socket_target_missing';
       const message=cause?.code==='claude_inbox_missing'?missingClaudeInboxModelText(partner):cause?.code==='codex_socket_target_missing'?missingCodexSocketModelText(partner):`Partner delivery remains unconfirmed for ${Math.floor(age/60000)}min (${reason}); pending: ${unsettled?countsText(counts):'awaiting partner reply'}. Continue independent work; inspect the held dependency if it still blocks you.`;
-      const action=missing&&cause?.action?{owner:cause.action.owner,text:partner.owner==='nxbridge'?'Inspect managed recovery; nxbridge restarts the same session only at safe idle.':`Tell user to resume ${partner.host} session ${partner.sessionId} in its original cwd at idle.`}:cause?.action;
+      const action=missing&&cause?.action?{owner:cause.action.owner,text:partner.owner==='nxbridge'?'nxbridge restarts the same session only at safe idle.':`Tell user to resume ${partner.host} session ${partner.sessionId} in its original cwd at idle.`}:
+        cause?.action?.owner==='user'?{owner:cause.action.owner,text:cause.message}:cause?.action;
       const alert=incident.notices.findLast(notice=>notice.incidentId===incident.id&&notice.kind==='runtime');
       if(alert&&!alert.admitted){Object.assign(alert,{message,tier,scope,since:incident.since,layer:cause?.layer??'delivery',causeClass:cause?.causeClass??'unknown',action});if(alert.state==='denied'&&alert.error==='condition resolved before delivery'){alert.state='pending';delete alert.error;}}
       else if(!alert){

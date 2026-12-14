@@ -9,7 +9,7 @@ import { registration } from './support/registration.js';
 import { claudeAutonomousEnvironment, claudeBypassConsent, claudeLaunchPrerequisite, requireClaudeBypassConsent } from '../hosts/claude/claude-autonomy.js';
 import { ClaudeAdapter } from '../hosts/claude/adapter.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import { nativeOwnership } from '../process/owned-native.js';
+import { nativeOwnership,saveNativeOwnership } from '../process/owned-native.js';
 import { claudeObservedPermission } from '../hosts/claude/claude-inbound.js';
 import {BridgeError} from '../shared/errors.js';
 import {overrideEnvironment} from './support/environment.js';
@@ -39,6 +39,7 @@ test('已完成声明也不能越过项目禁用；首条任务前仍检查实�
   await assert.rejects(verify(),{code:'claude_bypass_disabled'});
   store.saveEndpoint({...endpoint,nativePermission:{mode:'bypassPermissions',permission:'bypass',observedAt:Date.now()},nativeInbound:{policy:'hold',source:'policy',observedAt:Date.now()}});
   await assert.rejects(verify(),{code:'claude_inbound_restricted'});assert.equal(store.messages().length,0);
+  assert.deepEqual(lifecycle(broker).ownedClaudeLaunchFailure(store.peer(c.id))?.claude,{inbound:{source:'policy',policy:'hold'}});
   store.saveEndpoint({...store.endpoint(c.id)!,nativeInbound:{policy:'accept',source:'flag',observedAt:Date.now()}});await verify();
   assert.equal(store.setting<any>('ownedClaudePolicy:'+c.id).verified,true);
   store.saveEndpoint({...endpoint,nativePermission:{mode:'default',permission:'prompting',observedAt:Date.now()}});await verify();
@@ -83,6 +84,38 @@ test('启动核验失败后重新登记为就绪，投递循环仍不能交付�
   store.saveEndpoint({...endpoint,nativePermission:{mode:'bypassPermissions',permission:'bypass',observedAt:Date.now()},nativeInbound:{policy:'accept',source:'flag',observedAt:Date.now()}});
   t.mock.timers.tick(10001);await broker.pump();assert.equal(store.setting<any>('ownedClaudePolicy:'+c.id).verified,true);assert.equal(claude.delivered.length,1);
   store.updatePeer(c.id,{sessionId:'user-rotated'});await lifecycle(broker).verifyOwnedClaudeLaunch(c.id,false);assert.equal(store.setting('ownedClaudePolicy:'+c.id),undefined,'用户切换后的会话不再套用原后台的启动默认值');
+});
+
+test('重启后只以匹配的原生归属补全未落盘的会话，仍须核验权限',async t=>{
+  const {broker,store,c}=fixture(t),key='ownedClaudePolicy:'+c.id;
+  store.updatePeer(c.id,{owner:'nxbridge'});
+  store.setSetting(key,{reservation:'creating',sessionId:null,inboundAccept:true});
+  const ep=store.endpoint(c.id)!,verify=()=>lifecycle(broker).verifyOwnedClaudeLaunch(c.id,false);
+  const bind=(sessionId:string)=>saveNativeOwnership({version:1,id:randomUUID(),home:broker.home,peerId:c.id,configHome:broker.home,
+    phase:'bound',createdAt:Date.now(),sessionId,handle:'owned-test',native:{pid:ep.pid!,startedAt:ep.procStart!}});
+  bind('another-session');
+  await assert.rejects(verify(),{code:'claude_start_pending'});
+  bind(c.sessionId!);
+  store.saveEndpoint({...ep,nativePermission:undefined,nativeDecision:undefined});
+  await assert.rejects(verify(),{code:'claude_policy_unverified'});
+  store.saveEndpoint({...ep,nativePermission:{mode:'bypassPermissions',permission:'bypass',observedAt:Date.now()},nativeInbound:{policy:'accept',observedAt:Date.now()}});
+  await verify();
+  assert.equal(lifecycle(broker).ownedClaudeLaunchReady(store.peer(c.id)),true);
+});
+
+test('同一会话新的启动预约不接收旧核验的成功或失败',async t=>{
+  const {broker,store,c}=fixture(t),key='ownedClaudePolicy:'+c.id;
+  store.updatePeer(c.id,{owner:'nxbridge'});
+  const expected={sessionId:c.sessionId,inboundAccept:true,reservation:'old'};
+  store.setSetting(key,expected);
+  const ep=store.endpoint(c.id)!;
+  store.saveEndpoint({...ep,nativePermission:undefined,nativeDecision:undefined});
+  const pending=lifecycle(broker).verifyOwnedClaudeLaunch(c.id);
+  const replacement={...expected,reservation:'new'};
+  store.setSetting(key,replacement);
+  store.saveEndpoint({...ep,nativePermission:{mode:'bypassPermissions',permission:'bypass',observedAt:Date.now()},nativeInbound:{policy:'accept',observedAt:Date.now()}});
+  await assert.rejects(pending,{code:'session_changed'});
+  assert.deepEqual(store.setting(key),replacement);
 });
 
 test('未知入站设置继续等待原生观测，不误报为组织限制',async t=>{

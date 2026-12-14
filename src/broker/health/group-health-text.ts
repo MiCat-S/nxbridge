@@ -70,7 +70,7 @@ export function roomHealthText(subject:Peer,issue:PairIssue,health:TurnHealth|un
       return prefix+(issue.terminal?'Automatic hook refresh stopped without confirming a restart. Reassign urgent work without replaying messages.':
         'Updated hooks have not loaded yet. Continue independent work without interrupting the current session.');
     case 'mod_stale':
-      return prefix+(tier===4?'Claude Mod is outdated. Call reload_plugins once now. Reload takes effect when this turn ends.':
+      return prefix+(tier===4?'Claude Mod is outdated. Call reload_plugins once now. This schedules a reload attempt after a clean turn ends and the window is idle.':
         'Claude Mod remains outdated after automatic reload. Ask the user to type /reload-plugins in this window.');
     default:return guidance[issue.kind]?prefix+guidance[issue.kind]:undefined;
   }

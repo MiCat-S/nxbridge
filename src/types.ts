@@ -79,7 +79,7 @@ export interface Peer {
   activityAt?: number;
   rootPeerId?: string;
   rootBinding?: {key:string;epoch:string};
-  launchFailure?: {at:number;code?:string;message:string;claude?:{configHome?:string;policySource?:'policy'|'user'|'project'|'local'}};
+  launchFailure?: {at:number;code?:string;message:string;claude?:{configHome?:string;policySource?:'policy'|'user'|'project'|'local';policyFile?:string;inbound?:Pick<NativeInbound,'policy'|'source'>}};
   enabled?: boolean;
 }
 

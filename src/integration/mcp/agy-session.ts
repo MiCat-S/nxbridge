@@ -8,16 +8,17 @@ const tokenKey='NXBRIDGE_AGY_MCP_TOKEN',scopeKey='NXBRIDGE_AGY_MCP_SCOPE';
 const scopeSchema=z.object({roomId:z.string().min(1),memberId:z.string().min(1),membershipId:z.string().min(1)});
 const unverified=()=>new BridgeError('agy_mcp_unverified','当前 Gemini 工具不属于已核验的房间会话。');
 
-export function agyMcpServer(entry:string,home:string,scope:AgyMemberScope,token:string,command=process.execPath):AgyStdioMcpServer{
+export function agyMcpServer(entry:string,home:string,scope:AgyMemberScope,token:string,command=process.execPath,reportDiscovery=false):AgyStdioMcpServer{
   return{name:'nxbridge',command,args:[entry,'mcp','--host','agy'],env:[
     {name:'NXBRIDGE_HOME',value:home},{name:tokenKey,value:token},{name:scopeKey,value:JSON.stringify(scope)},
+    ...(reportDiscovery?[{name:'NXBRIDGE_AGY_REPORT_DISCOVERY',value:'1'}]:[]),
   ]};
 }
 
-export function agyMcpLaunch(env:NodeJS.ProcessEnv=process.env):{token:string;scope:AgyMemberScope}|undefined{
+export function agyMcpLaunch(env:NodeJS.ProcessEnv=process.env):{token:string;scope:AgyMemberScope;reportDiscovery?:boolean}|undefined{
   const token=env[tokenKey],scope=env[scopeKey];
   if(!token||!scope)return;
-  try{return{token,scope:scopeSchema.parse(JSON.parse(scope))};}catch{return;}
+  try{return{token,scope:scopeSchema.parse(JSON.parse(scope)),reportDiscovery:env.NXBRIDGE_AGY_REPORT_DISCOVERY==='1'};}catch{return;}
 }
 
 export interface AgyMcpIdentity {actor:Actor;peer:Peer;route:AgyRoute}

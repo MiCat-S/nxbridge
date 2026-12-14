@@ -9,6 +9,7 @@ import type {RuntimeNotice} from '../health/contracts.js';
 import type {AgyMemberScope,AgyOpenResult,AgyRecoveryBlock,AgyRoute} from '../../hosts/agy/contracts.js';
 import {pruneStaleAgyHookBundles,resolveHookNode} from '../../hosts/agy/hook-bundle.js';
 import {agyMcpServer} from '../../integration/mcp/agy-session.js';
+import {agyPluginRevision} from '../../hosts/agy/plugin.js';
 import {CLI_PATH} from '../../shared/package-location.js';
 import {runtimeFor} from '../../hosts/managed-runtimes.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
@@ -48,7 +49,7 @@ export interface RoomServicePorts extends Omit<RoomRuntimePorts,'renderCodex'> {
   userRequest(origin:AgyUserOrigin,id:string):void;
   userRequestEnded(origin:AgyUserOrigin,id:string,roomId:string):void;
   deliveryHeld(message:RoomMessage,delivery:import('../../shared/room-model.js').RoomDelivery,code:string,recoveryPossible?:true,failure?:AgyTurnFailure):void;
-  recoveryBlocked?(senderId:string,route:AgyRoute,code:AgyRecoveryBlock):void;
+  recoveryBlocked?(senderId:string,route:AgyRoute,code:AgyRecoveryBlock,retryId?:string):void;
   notices?(peer:Peer,endpoint:Endpoint,draining?:true):readonly RuntimeNotice[];
   prepareWorkNotice?(peer:Peer,maxBytes:number):RuntimeNotice|undefined;
   wakeNotice?(peer:Peer,maxBytes:number,admit:boolean):RuntimeNotice|undefined;
@@ -135,7 +136,8 @@ export class RoomServices {
       modelObserved:ports.modelObserved,modelSelectionProtected:ports.modelSelectionProtected,
       profilePending:ports.profilePending,
       authorizeOrigin:ports.authorizeOrigin,deliveryHeld:ports.deliveryHeld,recoveryBlocked:ports.recoveryBlocked,nativeUser:this.nativeUser,
-      mcpServers:(scope:AgyMemberScope,token:string)=>[agyMcpServer(CLI_PATH,home,scope,token)],
+      mcpServers:(scope:AgyMemberScope,token:string)=>[agyMcpServer(CLI_PATH,home,scope,token,process.execPath,true)],
+      pluginRevision:()=>agyPluginRevision(process.env),
       hookConfig:()=>({entry:CLI_PATH,home,node:resolveHookNode(home)}),
       renderMidturn:(open,originals,batchId)=>renderAgyMidturn(store,ports.body,open.route.roomId,originals,batchId),
       registered:(open,peer)=>{const current=this.registerAgy(open,peer);ports.modelObserved?.(current,current.model??undefined);},
@@ -332,7 +334,12 @@ export class RoomServices {
 
   poll(pending?:ReadonlySet<string>):void{this.runtime.poll({pending});this.agy.poll();}
   drain(paused:boolean):void{this.images.probes.drain(paused);this.runtime.drain(paused);this.agy.drain(paused);}
-  handoffReady():boolean{return this.runtime.handoffReady()&&this.agy.handoffReady();}
+  handoffReady(waiting?:Set<string>):boolean{
+    const rooms=this.runtime.handoffReady(),agy=this.agy.handoffReady();
+    if(!rooms)waiting?.add('room_delivery');
+    if(!agy)waiting?.add('agy');
+    return rooms&&agy;
+  }
   async stop(releaseOwned:boolean):Promise<void>{this.images.probes.stop();this.nativeUser.close();await this.agy.stop(releaseOwned);await this.runtime.stop();}
   status(peer:Peer){
     const room=this.store.cooperationFor(peer.id);
