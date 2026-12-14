@@ -18,6 +18,10 @@ export function userQuestionFeedback(reason:UserQuestionHold,deadline:number,res
     model_text:`held: shown in that window when the user is next there (until ${displayTimestamp(deadline)}). Keep working.`,
     user_text:`问题已保存，你回到那个窗口时再问（${displayTimestamp(deadline)}前有效）`,
   };
+  if(presentation.plainTextRelay&&presentation.surface==='claude')return{
+    model_text:"The question is saved for the user's Claude SDK window. Ask the user there on their next input and relay the actual answer with answer_question. Other members should wait for the answer message.",
+    user_text:'问题已交给你所在的 Claude 窗口，等你继续对话时由它向你提问。',
+  };
   if(presentation.plainTextRelay)return{
     model_text:"Saved for passive pickup by the member in the user's verified window. On the user's next input there, that member asks in plain text and relays the actual answer with answer_question. Do not choose for the user. Keep working; the answer arrives as a message.",
     user_text:`问题已保存：要回答的窗口显示不了问题表单，已请那个窗口的 AI 在你下次和它说话时直接问你（${displayTimestamp(deadline)}前有效）。`,

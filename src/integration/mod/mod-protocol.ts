@@ -29,7 +29,7 @@ export type NativeImageReceiver=z.infer<typeof nativeImageReceiverSchema>;
 export const nativeProfileEffort=(profile:NativeProfile)=>profile.effortOverride??(profile.effortUnverified?undefined:profile.runtimeEffort!==undefined?profile.runtimeEffort??undefined:profile.effective?.effort);
 export const nativeDecisionSchema=z.object({bash:z.enum(['allow','ask','deny']),rule:z.string().max(200).optional(),observedAt:z.number().finite().nonnegative()});
 const userSurfaceSchema=z.enum(['composer','desktop','vscode']);
-export const nativeSessionSchema=z.object({transcriptPath:z.string().min(1).max(4096).optional(),interactive:z.boolean().optional(),userSurface:userSurfaceSchema.optional()});
+export const nativeSessionSchema=z.object({transcriptPath:z.string().min(1).max(4096).optional(),interactive:z.boolean().optional(),sdkUserPrompt:z.boolean().optional(),userSurface:userSurfaceSchema.optional()});
 export type NativeDecision=z.infer<typeof nativeDecisionSchema>;
 
 const turnId=z.string().min(1).max(256),at=z.number().finite().nonnegative(),count=z.number().int().safe().nonnegative();

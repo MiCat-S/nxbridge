@@ -500,6 +500,44 @@ test('本人 Claude 窗口暂时缺少 Mod 时，重载后接续原来的本地�
   assert.equal(f.store.question(saved.id).expiresAt,saved.expiresAt);
 });
 
+function sdkWindow(t:TestContext){
+  const f=setup(t);
+  t.mock.method(f.ports.modReads,'composer',()=>false);
+  const endpoint=f.store.endpoint(f.c.id)!;
+  f.store.saveEndpoint({...endpoint,nativeSession:{interactive:false,sdkUserPrompt:true}});
+  assert.equal(observedUserOrigin(f.store,f.c.id,f.room.id)?.peerId,f.c.id);
+  return f;
+}
+
+for(const direct of [true,false])test('Claude SDK 用户窗口收到待转交的问题并可传回答案，直接面向用户：'+direct,async t=>{
+  const f=sdkWindow(t),actor=f.actor(f.x,'sdk-ask');
+  const made=direct?await f.broker.dispatch('question.user',{actor,version:1,questions}) as any:
+    await f.broker.dispatch('question.peer',{actor,to:f.c.id,questions}) as any;
+  const request_id=made.request_id;
+  const routed=direct?made:await f.broker.dispatch('question.answer',{actor:f.actor(f.c,'escalate'),input:{request_id,action:'needs_user'}}) as any;
+  assert.equal(routed.user_routing.member_id,f.c.id);
+  assert.equal(routed.user_routing.plain_text_relay,true);
+  f.broker.questions.sweep();
+  const notice=f.broker.deliveryHealth.get(f.room.id,f.c.id,'question-relay:'+request_id)!;
+  assert.match(notice.message,/AskUserQuestion/);
+  assert.deepEqual(f.services.nativeUser.status(f.c.id),[]);
+  const answer=await f.broker.dispatch('question.answer',{actor:f.actor(f.c,'relay'),input:{request_id,answers:{[questions[0]!.question]:'乙'}}}) as any;
+  assert.equal(answer.status,'answered');assert.deepEqual(answer.answers.choice.answers,['乙']);
+});
+
+for(const third of [false,true])test('工程问题升级给 SDK 用户时发回原题，只有原答题成员可以提交答案，第三方窗口：'+third,async t=>{
+  const f=sdkWindow(t),sender=third?f.x:f.c;
+  const made=await f.broker.dispatch('question.peer',{actor:f.actor(sender,'engineering'),to:f.g.id,questions:third?questions:claudeQuestions}) as any;
+  const request_id=made.request_id;
+  const routed=await f.broker.dispatch('question.answer',{actor:f.actor(f.g,'needs-user'),input:{request_id,action:'needs_user'}}) as any;
+  assert.equal(routed.status,'needs_user');assert.equal(routed.user_routing.member_id,f.c.id);
+  assert.match(routed.message,/AskUserQuestion/);
+  assert.deepEqual(routed.questions,f.store.question(request_id).items);
+  if(third)assert.match(f.broker.deliveryHealth.get(f.room.id,f.c.id,'question-result:'+request_id)!.message,/AskUserQuestion/);
+  await assert.rejects(f.broker.dispatch('question.answer',{actor:f.actor(f.c,'self-answer'),input:{request_id,answers:{}}}));
+  assert.deepEqual(f.services.nativeUser.status(f.c.id),[]);
+});
+
 test('MCP 用户窗口没有表单能力时只转交一次文字问题，并接续真实答案',async t=>{
   const f=setup(t,'codex'),task_message_id=f.task(f.user,f.g);
   f.store.saveEndpoint({...f.store.endpoint(f.user.id)!,mcpForm:false});

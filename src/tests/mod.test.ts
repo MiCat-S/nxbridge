@@ -2528,6 +2528,35 @@ test('SDK 提示按当前配置恢复暂停，不能扩大配置、开关或配�
   assert.deepEqual(h.calls.map(c=>[c.operation,c.command]),[['human-refused','config'],['human-refused','switch'],['human-refused','pair']]);
 });
 
+test('SDK 普通输入只在开关开启的用户轮次使用原生提问，之后的成员任务仍交给成员',async()=>{
+  const h=await harness();
+  h.response('context-start',{registered:true,owner:'user'});
+  h.response('register',{registered:true,owner:'user'});
+  h.response('surfaces',[]);
+  await h.run('session.start',{isInteractive:false});
+  h.response('create',{request_id:'q-sdk',status:'pending'});
+  h.waitResult({request_id:'q-sdk',status:'answered',answers:{问题:'成员'}});
+  const ask=async(id:string)=>(await h.run('tool.call',{tool:'AskUserQuestion',questions:[],tool_use_id:id},
+    async()=>({result:{answers:{问题:'用户'}}}))).result.answers.问题;
+  const prompt=async(text:string,value:boolean)=>{
+    h.response('config-model',{value});
+    await h.run('prompt.submit',{text,origin:{kind:'sdk'}});
+    await h.run('turn.start',{text,turnId:text});
+    await h.snapshot();
+    assert.deepEqual(h.calls.at(-1).nativeSession,{interactive:false,sdkUserPrompt:value});
+    return ask(text);
+  };
+  assert.equal(await prompt('开',true),'用户');
+  assert.ok(!h.calls.some(call=>call.operation==='user'||call.operation==='create'||call.human_origin));
+  const text='[nxbridge message_id=1234-abcd]交办';
+  h.response('origin',{body:'交办'});
+  await h.run('prompt.submit',{origin:{kind:'peer'},text});
+  await h.run('session.append',{origin:{kind:'peer'},uuid:'row'},async()=>({uuid:'row',message:{role:'user',content:[{type:'text',text}]}}));
+  await h.run('turn.start',{turnId:'交办'});
+  assert.equal(await ask('交办'),'成员');
+  assert.equal(await prompt('关',false),'成员');
+});
+
 test('SDK 策略读取失败、类型不符或读取期间换对话均不恢复暂停',async()=>{
   for(const mode of ['failure','type','session']){
     const h=await harness();await h.run('session.start',{});h.calls.length=0;

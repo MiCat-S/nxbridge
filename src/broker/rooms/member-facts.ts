@@ -24,6 +24,11 @@ export function memberToolName(store:Store,viewer:Peer|undefined,name:PartnerToo
   return viewer?.host==='codex'?codexTool(currentMemberEndpoint(store,viewer),name):name;
 }
 
+export function sdkUserWindow(peer:Peer,endpoint:Endpoint|undefined):boolean{
+  return peer.host==='claude'&&peer.owner==='user'&&endpoint?.bindingEpoch!==undefined&&
+    endpoint.nativeSession?.sdkUserPrompt===true&&!endpoint.nativeSession.interactive&&!endpoint.nativeSession.userSurface;
+}
+
 export function observedMemberFacts(store:Store,peer:Peer,agyProfile?:(peer:Peer,endpoint:Endpoint)=>ModelProfile|undefined):RoomMemberFacts{
   const endpoint=currentMemberEndpoint(store,peer);
   let model:string|null=null;
@@ -40,7 +45,7 @@ export function observedMemberFacts(store:Store,peer:Peer,agyProfile?:(peer:Peer
     const remote=peer.host==='codex'&&(observedCodexTakeoverWindow(store,peer,endpoint)||
       !!endpoint.runtimeId&&matchingCodexForegroundWindows(store,endpoint.address,peer.sessionId!).some(window=>
         window.sessionId===peer.sessionId&&window.runtimeId===endpoint.runtimeId));
-    if(foreground||remote)user_window='here';
+    if(foreground||remote||sdkUserWindow(peer,endpoint))user_window='here';
     else if(endpoint.managedSessionId===peer.sessionId)user_window='background';
   }
   return{model,model_family:classifyModelFamily(model),user_window,

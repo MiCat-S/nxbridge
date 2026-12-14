@@ -86,7 +86,7 @@ export interface Peer {
 
 export interface CodexPermissionEvidence {sandbox?:string;approval?:PermissionClass;autoReview?:boolean}
 export interface Endpoint {
-  nativeSession?:{transcriptPath?:string;interactive?:boolean;userSurface?:'composer'|'desktop'|'vscode'};
+  nativeSession?:{transcriptPath?:string;interactive?:boolean;sdkUserPrompt?:boolean;userSurface?:'composer'|'desktop'|'vscode'};
   modelObservation?:{sessionId:string;model:string|null;observedAt?:number};
   managedSessionId?:string;
   codexPermissionObservation?:FieldObservation<CodexPermissionEvidence>;

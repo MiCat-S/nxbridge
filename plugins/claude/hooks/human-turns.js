@@ -35,7 +35,8 @@ export class HumanTurns {
 
     if(entry && this.input.get(context)===entry && entry.first===turn && turn.turnId && (candidate.origin||candidate.bridge)) {
       this.input.delete(context);
-      const localOnly=!candidate.origin||candidate.text!==turn.text;
+      // SDK input can use the host's own question tool, but is not composer proof.
+      const localOnly=!candidate.origin||candidate.origin==='sdk'||candidate.text!==turn.text;
       this.attestedTurns.set(context,{turnId:turn.turnId,localOnly});
       if(localOnly)return {};
       return {human_origin:candidate.origin,human_turn_id:turn.turnId,human_input_at:turn.startedAt};

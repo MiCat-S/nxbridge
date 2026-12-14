@@ -117,7 +117,7 @@ import {commitCodexLaunchProof} from './recovery/codex-launch-proof.js';
 import {completeRestartProfile} from '../hosts/codex/codex-restart-profile.js';
 import { Recovery } from './recovery/recovery.js';
 import {RoomCoordinator,resolveRoomMember,roomRequestFingerprint,type RoomCoordinatorPorts,type RoomMemberFactChange,type RoomRosterChange,type RoomSendRequest} from './rooms/coordinator.js';
-import {currentMemberEndpoint,memberToolName,observedMemberFacts} from './rooms/member-facts.js';
+import {currentMemberEndpoint,memberToolName,observedMemberFacts,sdkUserWindow} from './rooms/member-facts.js';
 import {roomOutboundStatus,type RoomOutboundReason} from './rooms/outbound-status.js';
 import {currentUserMembership,nativeRequestOrigin,observedUserOrigin,questionPresentationSurface,sameUserOrigin,type NativeRoomUser} from './rooms/native-user.js';
 import {plainClaudeQuestion,supportsQuestionForm,type UserWindowOrigin} from '../shared/native-user.js';
@@ -1562,11 +1562,12 @@ export class Broker {
     return this.questionPresentation(peer,question,localTool).issue===undefined;
   }
   private questionPresentation(peer:Peer,question:PartnerQuestion,localTool=false):QuestionPresentation{
+    const endpoint=currentMemberEndpoint(this.store,peer);
+    if(sdkUserWindow(peer,endpoint))return{surface:'claude',issue:'window_form_unavailable',plainTextRelay:true};
     const surface=questionPresentationSurface(this.store,peer,localTool||!!question.userAudience);
     const toolOnly=surface==='claude'&&(!plainClaudeQuestion(question.items)||questionPresentationSurface(this.store,peer)==='mcp');
     if(!supportsQuestionForm(question.items,surface))return{surface,issue:'form_shape_unsupported',toolOnly};
 
-    const endpoint=currentMemberEndpoint(this.store,peer);
     const available=surface==='claude'?(localTool||!!endpoint&&
       (endpoint.questionSupport===true||!!endpoint.modRevision&&endpoint.nativeSession?.interactive===true)&&
       this.modReads.composer(peer.id,endpoint.epoch)):peer.host!=='claude'&&

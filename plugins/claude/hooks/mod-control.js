@@ -104,15 +104,20 @@ function noteSessionFacts(sessionId,facts){
 }
 function applySessionFacts(context){
   const facts=sessionFacts?.sessionId===context.sessionId?sessionFacts:undefined;
-  const value={...(typeof facts?.transcriptPath==='string'?{transcriptPath:facts.transcriptPath}:{}),
+  const value={...(facts?.sdkUserPrompt!==undefined?{sdkUserPrompt:facts.sdkUserPrompt}:{}),
+    ...(typeof facts?.transcriptPath==='string'?{transcriptPath:facts.transcriptPath}:{}),
     ...(typeof windowInteractive==='boolean'?{interactive:windowInteractive}:{}),...(windowUserSurface?{userSurface:windowUserSurface}:{})};
   if(Object.keys(value).length)context.nativeSession=value;else delete context.nativeSession;
 }
 export function observeInteractive($,value){
 
+  if(sessionFacts)delete sessionFacts.sdkUserPrompt;
   windowInteractive=value===true;
   windowUserSurface=windowInteractive?'composer':undefined;
   if(active)applySessionFacts(active);
+}
+export function observeSdkUserPrompt(context,enabled){
+  if(active===context)noteSessionFacts(context.sessionId,{sdkUserPrompt:enabled});
 }
 export function observeUserSurface(surface){
 

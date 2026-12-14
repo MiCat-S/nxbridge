@@ -41,7 +41,7 @@ export interface PartnerQuestion {
   createdAt:number;expiresAt:number;status:QuestionStatus;messageId:string;turnId?:string;toolUseId?:string;
   answers?:Record<string,{answers:string[]}>;source?:{kind:'partner'|'user_via_claude'|'user_via_native';host:Host};rationale?:string;annotations?:Record<string,unknown>;
   submissions?:Record<string,{input:unknown;receipt:unknown}>;
-  fallback?:'mod_unavailable'|'no_options';
+  fallback?:'mod_unavailable'|'no_options'|'sdk_window';
   originEpoch?:string;
   respondentEpoch?:string;
   formLease?:string;
@@ -97,6 +97,12 @@ export function questionResult(q:PartnerQuestion):Record<string,unknown>{
   const answers=q.answers&&(q.format!=='claude'?q.answers:Object.fromEntries(q.items.map(item=>[item.question,q.answers![item.id]!.answers.join(', ')])));
 
 
+  if(q.status==='needs_user'&&q.fallback==='sdk_window'){
+    const member_id=q.userOrigin!.peerId;
+    return{request_id:q.id,status:q.status,questions:q.items,rationale:q.rationale,expires_at:new Date(q.expiresAt).toISOString(),
+      user_routed:true,user_routing:{state:'routed',member_id},
+      message:`The user in member ${member_id} must decide. That member should ask the saved questions using native AskUserQuestion on the user's turn, then relay the user's answer via op. Do not decide for the user.`};
+  }
   const needsUser=q.format==='claude'?'user must decide; ask user natively with saved questions':q.fallback==='mod_unavailable'?'claude answer tool unavailable; tell user to reload/enable nxbridge Mod, then re-ask; native ask only if user typed task in your window':'user must decide: re-ask claude w/ 2-4 options per q; native ask only if user typed task in your window';
   const feedback=q.status==='timed_out'&&q.replaces?
     {model_text:'The replacement expired unanswered. No more re-offers. Withdraw it if no longer needed. Never infer approval.'}:
@@ -163,7 +169,7 @@ export class Questions {
 
     const forwardIssue=destination?.mode==='forward'&&!destination.waitForHuman?
       presentation?.issue:undefined;
-    const plainTextRelay=!!forwardIssue&&!!q.userOrigin&&this.canRelayText(q,q.userOrigin);
+    const plainTextRelay=!!forwardIssue&&!!q.userOrigin&&this.canRelayText(q,q.userOrigin,presentation);
     return this.store.transaction(()=>{
       const target=q.userOrigin&&this.store.peer(q.userOrigin.peerId);
       const surface=presentation?.surface,mod=presentation?.mod;
@@ -465,8 +471,19 @@ export class Questions {
     const origin=issue?undefined:candidate,reason=issue??'user_window_unavailable';
     const surface=presentation?.surface??previous?.surface,mod=presentation?.mod,toolOnly=presentation?.toolOnly;
     const savedOrigin=candidate??previous?.origin??q.userOrigin;
-    const plainTextRelay=!!issue&&!!candidate&&this.canRelayText(q,candidate);
     if(previous?.resumeOnHuman&&!onHumanBoundary)return questionResult(q);
+    if(candidate&&presentation?.plainTextRelay){
+      q.userOrigin=candidate;
+      // Only the respondent can use answer_question. Other windows relay the user's decision via op.
+      if(candidate.peerId!==q.to){
+        q.fallback='sdk_window';
+        delete q.userRouting;
+        const receipt=this.finish(q,'needs_user');
+        if(candidate.peerId!==q.from)this.userPort!.notify(q,receipt,candidate.peerId);
+        return receipt;
+      }
+    }
+    const plainTextRelay=!!issue&&!!candidate&&this.canRelayText(q,candidate,presentation);
     if(previous&&isDeepStrictEqual(previous.origin,savedOrigin)&&
       (previous.state==='held'&&!origin&&previous.reason===reason||previous.plainTextRelay&&plainTextRelay||q.status==='awaiting_user'&&this.userForms.has(q.id))){
       const metadata={...previous,surface,mod,toolOnly:toolOnly?true as const:undefined};
@@ -478,14 +495,15 @@ export class Questions {
       origin?{state:'routed',lease,origin,surface,...(toolOnly?{toolOnly:true}:{})}:
         {state:'held',lease,origin:savedOrigin,reason,surface,mod,...(toolOnly?{toolOnly:true}:{})});
   }
-  private canRelayText(q:PartnerQuestion,origin:UserWindowOrigin):boolean{
-
-    return q.userAudience==='forward'&&q.to===origin.peerId&&!!q.userOrigin&&sameUserOrigin(q.userOrigin,origin)&&
-      this.store.peer(origin.peerId).host!=='claude'&&!!this.userPort?.current(q,origin);
+  private canRelayText(q:PartnerQuestion,origin:UserWindowOrigin,presentation?:QuestionPresentation):boolean{
+    return q.to===origin.peerId&&!!q.userOrigin&&sameUserOrigin(q.userOrigin,origin)&&!!this.userPort?.current(q,origin)&&
+      (presentation?.plainTextRelay===true||q.userAudience==='forward'&&this.store.peer(origin.peerId).host!=='claude');
   }
   private relayText(q:PartnerQuestion):void{
     this.userPort?.notify(q,{...questionResult(q),questions:q.items,...(q.replaces?{question_intro:repeatIntro(q.replaces.askedAt)}:{}),
-      model_text:'For the user in this verified window. On their next input, include question_intro if present and ask all saved questions in plain text in your reply, preserving the options and free-text rules. Wait for their actual answer, then relay it with answer_question. Do not decide for the user. Relay a new user answer via op.'},q.to);
+      model_text:this.store.peer(q.to).host==='claude'?
+        "On the user's turn, ask all saved questions using native AskUserQuestion when supported, otherwise ask in plain text. Keep the options and free-text rules. Wait for the actual answer and relay it using answer_question. Never decide for the user.":
+        'For the user in this verified window. On their next input, include question_intro if present and ask all saved questions in plain text in your reply, preserving the options and free-text rules. Wait for their actual answer, then relay it with answer_question. Do not decide for the user. Relay a new user answer via op.'},q.to);
   }
   private saveUserRoute(q:PartnerQuestion,routing:NonNullable<PartnerQuestion['userRouting']>):Record<string,unknown>{
     return this.store.transaction(()=>{
