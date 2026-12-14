@@ -211,9 +211,9 @@ nxbridge doctor
 还不在任何房间或配对里的用户主窗口（Claude、Codex 或交互式前台 `agy`；无界面 `agy -p` 除外）第一次发信时直接组房间，不弹表单、不等用户（本仓库与官方的有意差异，见 [development.md](development.md) 的“与官方 nxbridge 的有意差异”）。后台或发起窗口的插件不支持组房间时（例如尚未重新加载的旧版插件）仍走下面“旧的配对选择框”。
 
 - 第一次发信不查看现有窗口和可接回的会话：名单里每个宿主都新建后台成员，模型和推理强度取宿主默认值（`partners.<宿主>.*`）。房间、启动预留和原消息（含 nxref 展开和图片）在同一事务里提交；任何一步失败（例如 nxref 找不到，`ref_missing`）整体回滚，错误由这次发信直接返回，不留下带草稿的计划。
-- 某个已启用宿主不能新建（在线会话清单核验不完整、不允许新建等）时整次发信失败，写明宿主和原因，并给出 `nxbridge config set hosts.<宿主>.enabled false`（关掉它后重发）；没有任何其他已启用宿主时报 `formation_unavailable`；`collaboration.implicit = never` 时报 `partner_missing`，给出在独立终端运行的 `nxbridge room form --member <成员 ID>`。三种情况都不发出消息、不启动任何成员。
+- 某个已安装且启用的宿主暂时不能新建（启动设置检查不通过，或它之前的后台启动、回收还在核对，`formation_launch_pending`）时整次发信失败，写明宿主和原因，并给出 `nxbridge config set hosts.<宿主>.enabled false`（关掉它后重发）；没有其他已安装且启用的宿主时报 `formation_unavailable`；`collaboration.implicit = never` 时报 `partner_missing`，给出在独立终端运行的 `nxbridge room form --member <成员 ID>`。三种情况都不发出消息、不启动任何成员。
 - 已有计划时：用户打开的表单还在租期内、续开核验中的计划或排队中的计划，这次发信既不发出也不排队，结果给出计划状态和终端命令 `nxbridge room form --member <成员 ID> --plan <计划 ID>`，不自动弹表单。旧版本留下的、没有表单开着的带草稿计划，在这次发信提交时作废、原草稿不发送，回执注明（`superseded_draft_id`）。
-- 发信不弹旧的两方配对选择框；只有原搭档窗口关闭（`hosting`）或配对意外断开（`pair_lost`）时才在 Claude 里问用户怎么接上。
+- 发信不弹旧的两方配对选择框；只有原搭档窗口关闭（`hosting`）或配对意外断开（`pair_lost`）时才在发信的 Claude 或 Codex 窗口里问用户怎么接上。
 - 用户自己发起组房间（Claude `/nxbridge room`、Codex `nxbridge room`、用户要求时的 `choose_partner`、终端 `nxbridge room form|grow`）时，按下面的名单、候选和表单规则生成计划，用户在表单里选；这类计划不带草稿。
 
 - 名单：发起窗口之外，每个已安装且启用（`hosts.<宿主>.enabled`，默认 true）的宿主一个槽位。已安装指找得到宿主程序：Claude、Codex 按后台启动设置解析，Gemini 设了 `hosts.agy.command` 就用它，否则设了 `hosts.agy.binary` 只用它（找不到时报 `agy_unavailable`），都没设才查 PATH，再查默认安装位置。没有按房间排除某个宿主的选项；不要某个宿主只能在配置里关闭它。
