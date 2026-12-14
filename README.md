@@ -7,7 +7,7 @@
 ## 它能做什么
 
 - **取长补短：** 成员按各自擅长的方向自动分工，较大的任务先商量好再并行，重要的改动互相审查，不用你指定谁来做。
-- **一次组好房间：** 第一次发信时，本机装好并启用的宿主都会成为成员。同一项目里有你开着的窗口或能接回的后台会话时，在一个选择框里问你用哪个，从不替你预选；没有就在后台新建。不想让某个宿主参加，在配置里把 `hosts.<宿主>.enabled` 设为 `false`。
+- **自动组好房间：** 第一次发信时，本机装好并启用的宿主都会在后台新建成员，房间自动组成，不弹选择框、不用你确认。想用自己开着的窗口或接回之前的后台会话，在第一次发信前输入 `/nxbridge room` 自己选。不想让某个宿主参加，在配置里把 `hosts.<宿主>.enabled` 设为 `false`。
 - **后台成员可以无人值守：** nxbridge 在后台启动的 Claude 和 Codex 默认全自动运行，崩溃或退出后按原会话自动恢复；Gemini 可由你打开交互式 `agy` 窗口参与房间，或由 nxbridge 在后台按需运行 `agy` 并在有消息时唤醒（前台 `agy` 窗口空闲时还不能被主动唤醒，会在它下一步操作或你下次输入时收到消息；需要你选择时，在窗口里回复选项编号）。
 - **消息可靠：** 每条消息都有送达状态，送没送到会如实告诉发信方；结果不明的消息不会自动重发。
 - **不动你的模型和权限设置：** 三种 CLI 均通过各自的官方插件、hooks 和 MCP 接入（未装 `agy` 插件时后台仍经 ACP 运行）；安装只添加 nxbridge 自己的插件和工具设置；不改 CLI 本身，不改你的模型、审批和沙箱设置，不装系统服务。
@@ -65,7 +65,7 @@ Claude Code 2.1.332 或更新的版本可核验协作规则已送到；版本更
 
 在项目目录里打开 Claude Code、Codex 或交互式 Antigravity CLI（`agy`），像平常一样交代任务就行，一般不用说该谁来做。想指定时直接说，比如“这次让 Codex 审查一下”“问问 Gemini”。
 
-第一次发信时组房间：没有可选的现有会话时，其他成员直接在后台启动；有的话在一个选择框里由你选（在 `agy` 窗口里按提示直接回复选项编号）。想看后台成员在做什么，运行 `nxbridge open codex`、`nxbridge open claude` 或 `nxbridge open agy`（`agy` 也可写 `gemini`）。已在房间里时，在 Claude 输入 `/nxbridge room`（或 `/nxbridge pair`）、在 Codex 输入 `nxbridge room`（或 `nxbridge pair`），可以查看成员、加入缺少的成员。
+第一次发信时自动组房间：其他成员直接在后台启动，不弹选择框。想用自己开着的窗口或之前的后台会话，第一次发信前在 Claude 输入 `/nxbridge room`、在 Codex 输入 `nxbridge room`，在选择框里自己选（在 `agy` 窗口里按提示直接回复选项编号）。想看后台成员在做什么，运行 `nxbridge open codex`、`nxbridge open claude` 或 `nxbridge open agy`（`agy` 也可写 `gemini`）。已在房间里时，在 Claude 输入 `/nxbridge room`（或 `/nxbridge pair`）、在 Codex 输入 `nxbridge room`（或 `nxbridge pair`），可以查看成员、加入缺少的成员。
 
 常用命令：
 
