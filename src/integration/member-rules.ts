@@ -115,6 +115,6 @@ export function composeMemberRules(host:Host,family:ModelFamily):string{
 }
 
 
-export const MEMBER_RULES_REVISION='mr:c8bf7ffa3c0b';
+export const MEMBER_RULES_REVISION='mr:9be74dfc75b9';
 
 export const MEMBER_RULES={MEMBER_RULES_REVISION,composeMemberRules,familySection} satisfies MemberRulesComposer;
