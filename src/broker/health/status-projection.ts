@@ -81,6 +81,7 @@ interface Projection {
   integrationIssues?:readonly IntegrationIssue[];
   formation?:Parameters<typeof formationStateText>[0]&{since?:number;plan_id?:string};
   agy?:AgyRoomStatus;
+  agySyncSince?:number;
   agy_enrollments?:readonly AgyEnrollmentView[];
 }
 const transitionalLaunch=new Set(['formation_origin_disabled','formation_activation_held','formation_permission_changed','claude_policy_unverified','session_unverified']);
@@ -103,6 +104,9 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     seen.add(key);ranked.push({priority,problem:{...(member_id?{member_id}:{}),owner,zh,en},timing});
   };
   const {room,agy,members,loss,permission}=input;
+  if(Number.isFinite(input.agySyncSince)&&(!room||members.some(member=>member.host==='agy'&&member.enabled)))
+    add('auto',240,{zh:'正在使用 Gemini 插件的窗口关闭后，更新会自动完成，无需操作。',
+      en:'The Gemini plugin will update automatically when the windows using it close. No action needed.'},undefined,{since:input.agySyncSince});
   for(const replacement of input.replacements??[])add(replacement.user?'user':'auto',85,replacement,replacement.member_id);
   for(const {subjectId,recipientId,failed,reason} of input.blockedWakes??[]){
     const subject=members.find(member=>member.member_id===subjectId),target=members.find(member=>member.member_id===recipientId);

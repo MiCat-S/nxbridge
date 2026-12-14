@@ -48,7 +48,8 @@ import { probeClaudeBackground, saveClaudeBackground, type ClaudeBackgroundCapab
 import { platformCompatibility, versionCompatibility, requireCodexVersion } from './compatibility.js';
 import { hostControlFailure } from '../hosts/host-control.js';
 import { redactDiagnosticText } from '../shared/diagnostic-redaction.js';
-import { commitActivation, commitCache, recoverSetup, repairCodexCache } from './setup-journal.js';
+import { commitActivation, commitCache, recoverSetup, repairCodexCache, withSetupRecoveryLock } from './setup-journal.js';
+import type {AgySyncState} from './agy-plugin-sync.js';
 import { pruneRetainedCodexCaches, recoverRetainedCaches, withRetainedCodexCaches } from './plugin-cache-retention.js';
 import { atomicWriteFile } from '../storage/atomic-file.js';
 import { processRegistryDirectory } from '../process/owned-processes.js';
@@ -63,7 +64,7 @@ const setupStartupWaitMs=30000;
 const pluginInventoryArgs=(host:Host)=>['plugin','list','--json',...(host==='codex'?['--marketplace',MARKETPLACE]:[])];
 interface ConfigChange {keyPath:string;before:unknown;after:unknown;replacing?:unknown}
 interface PendingSetup {runtimeDirectory:string;buildId:string;source:string;binDirectory:string|null;commands?:Partial<Record<Host,string[]|null>>;hostHomes:Record<Host,string>;requestedHomes?:Partial<Record<Host,string>>}
-interface SetupState {version:1;changes:ConfigChange[];claudeInstalled:boolean;codexInstalled:boolean;agyInstalled?:boolean;agyDirectory?:string;marketplace:string;claudeMarketplace?:boolean;codexMarketplace?:boolean;disabled?:boolean;managedFiles?:ManagedFile[];cacheDirectories?:{host:Host;directory:string}[];cacheInventory?:{host:Host;directory:string;nativeVersion:string|null;observedAt:string}[];hostHomes?:Record<Host,string>;pendingSetup?:PendingSetup;brokerUpgradePending?:BrokerUpgradePending;pendingReloadGuidance?:{buildId:string;reloadRequired:Record<Host,boolean>;codexPluginChanged:boolean}}
+interface SetupState extends AgySyncState {version:1;changes:ConfigChange[];claudeInstalled:boolean;codexInstalled:boolean;marketplace:string;claudeMarketplace?:boolean;codexMarketplace?:boolean;managedFiles?:ManagedFile[];cacheDirectories?:{host:Host;directory:string}[];cacheInventory?:{host:Host;directory:string;nativeVersion:string|null;observedAt:string}[];hostHomes?:Record<Host,string>;pendingSetup?:PendingSetup;brokerUpgradePending?:BrokerUpgradePending;pendingReloadGuidance?:{buildId:string;reloadRequired:Record<Host,boolean>;codexPluginChanged:boolean}}
 export interface SetupServices {
   agy?:typeof nativeAgyPlugin;
   run:(host:Host,args:string[])=>Promise<string>;
@@ -510,7 +511,9 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
   state.hostHomes={codex:services.codexDirectory,claude:services.claudeDirectory};
   shim=planShim(home,{directories:options.binDirectory?[options.binDirectory]:services.binDirectories,pathValue:services.pathValue,entry:candidate.entry,runtime:pointerDetails(home,candidate)});
   state.pendingSetup={runtimeDirectory:candidate.directory,buildId:candidate.buildId,source:candidate.source,binDirectory:shim.directory,commands:options.commands,hostHomes:state.hostHomes,requestedHomes:options.hostHomes};
-  atomicJson(statePath,state);services.checkpoint?.('plan');
+  if(state.agySync)await withSetupRecoveryLock(home,async()=>atomicJson(statePath,state));
+  else atomicJson(statePath,state);
+  services.checkpoint?.('plan');
   if(options.commands||options.hostHomes)writeConfiguration(home,(['codex','claude'] as const).flatMap(host=>[...(options.commands?.[host]!==undefined?[{key:`hosts.${host}.command`,value:options.commands[host]??undefined}]:[]),...(options.hostHomes?.[host]?[{key:`hosts.${host}.home`,value:path.resolve(options.hostHomes[host]!)}]:[])]),'setup');
   if(repairedToken)notes.push('已重新生成损坏的本地 IPC 令牌。');
   const {updates,reloadRequired,codexPluginChanged,codexManifestGuidance}=await applyPlugins();
@@ -779,7 +782,14 @@ async function setupPlugins(plan:PluginSetupPlanV1,codexInitiallyInstalled:boole
     state.agyInstalled=true;state.agyDirectory=agy.directory;atomicJson(statePath,state);
     const update=await installAgyPlugin(agy,home,candidate.directory);
     updates.push(update);
-    if(!update.enabled)notes.push('Gemini 的 nxbridge 插件保持停用，暂不启动这个成员。');
+    if(update.mode==='deferred'){
+      state.agySync={buildId:candidate.buildId,since:state.agySync?.since??Date.now(),installed:update.enabled!==undefined};
+      notes.push('Gemini 插件目录正在使用，协调器会在目录释放后自动完成更新。');
+    }else{
+      delete state.agySync;
+      if(!update.enabled)notes.push('Gemini 的 nxbridge 插件保持停用，暂不启动这个成员。');
+    }
+    atomicJson(statePath,state);
   }
 
   const deferred=state.pendingReloadGuidance;
@@ -837,7 +847,11 @@ export async function uninstall(home=bridgeHome(),options:{dryRun?:boolean;purge
   const startup=options.purge&&existsSync(home)?await reserveBrokerStartup(home,await processIdentity(process.pid)):undefined;
   try{
   const save=()=>atomicJson(filename,state);
-  if(recorded||ownedRoot||existsSync(path.join(home,'run','token'))){state.disabled=true;delete state.pendingSetup;save();}
+  if(recorded||ownedRoot||existsSync(path.join(home,'run','token'))){
+    state.disabled=true;delete state.pendingSetup;
+    if(state.agySync)await withSetupRecoveryLock(home,async()=>{delete state.agySync;save();});
+    else save();
+  }
   let contacted=false,stopped=true,shutdown:{notes:string[];nativeRetirementNotes?:unknown}|undefined;
   let ledgerIssue:OfflineLedgerIssue|undefined;
   try{

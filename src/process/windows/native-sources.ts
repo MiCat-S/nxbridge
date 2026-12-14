@@ -487,7 +487,7 @@ public static class NxHookIdentity {
   if(args.Length==2&&args[0]=="background")return NxBackground.Run(args[1]);
   if(args.Length>=2&&args[0]=="read-result"){
    if(args[1]!="probe"&&args[1]!="ancestors"&&args[1]!="process"&&args[1]!="job-members"&&args[1]!="job-state"
-    &&args[1]!="codex"&&args[1]!="claude"&&args[1]!="codex-hook"&&args[1]!="claude-hook"&&args[1]!="broker-pipe-owner"&&args[1]!="file-owners")return 1;
+    &&args[1]!="codex"&&args[1]!="claude"&&args[1]!="codex-hook"&&args[1]!="claude-hook"&&args[1]!="broker-pipe-owner"&&args[1]!="file-owners"&&args[1]!="directory-busy")return 1;
    TextWriter originalOutput=Console.Out;
    using(StringWriter result=new StringWriter()){
     int code;Console.SetOut(result);
@@ -509,6 +509,7 @@ public static class NxHookIdentity {
    if(args.Length>0&&args[0]=="probe")return Probe(args,output);
    if(args.Length==4&&args[0]=="directory-acl"){NxDirectorySecurity.Protect(args[1],args[2]=="medium",args[3]=="recursive");return 0;}
    if(args.Length==2&&args[0]=="file-owners")return NxFileOwners.Run(args[1]);
+   if(args.Length==2&&args[0]=="directory-busy"){output.Write(NxDirectorySecurity.Busy(args[1])?"true":"false");return 0;}
    if(args.Length>0&&args[0]=="stop")return Stop(args);
    if(args.Length>0&&(args[0]=="job-attach"||args[0]=="job-observe"))return NxOwnedCommand.Attach(args);
    if(args.Length>0&&args[0]=="job-hold")return NxJobHolder.Run(args);
@@ -884,6 +885,15 @@ public static class NxDirectorySecurity {
  [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr memory);
  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
  static Exception Error(int code){return new System.ComponentModel.Win32Exception(code);}
+                                           
+ public static bool Busy(string path){
+  IntPtr handle=CreateFileW(path,0x10000,7,IntPtr.Zero,3,0x02200000,IntPtr.Zero);
+  if(handle!=new IntPtr(-1)){CloseHandle(handle);return false;}
+  int code=Marshal.GetLastWin32Error();
+  if(code==32)return true;
+  if(code==2||code==3)return false;
+  throw Error(code);
+ }
  static IntPtr Descriptor(string sddl){
   IntPtr result;uint size;
   if(!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl,1,out result,out size))throw Error(Marshal.GetLastWin32Error());

@@ -6,13 +6,16 @@ import {agyPluginCommand,agyPluginDirectory,readAgyPlugin,type AgyPluginRun} fro
 import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {BridgeError} from '../shared/errors.js';
 import {managedMarker,matchesManagedMarker} from './installation.js';
+import {windowsDirectoryBusy} from '../process/windows/windows-hook-identity.js';
 
-export interface AgyPluginControl {run:AgyPluginRun;directory:string;version:string;previouslyInstalled?:boolean}
+export interface AgyPluginControl {run:AgyPluginRun;directory:string;version:string;previouslyInstalled?:boolean;busy?:()=>Promise<boolean>}
 
 export async function nativeAgyPlugin(config:BridgeConfig,controlHome:string):Promise<AgyPluginControl|undefined>{
   const cwd=process.cwd(),host=await inspectAgyHost({...config,agyCommand:undefined},controlHome,cwd);
   if(host.state!=='available')return;
-  return{run:agyPluginCommand(host.executable,controlHome,cwd),directory:agyPluginDirectory(process.env),version:host.version};
+  const directory=agyPluginDirectory(process.env);
+  return{run:agyPluginCommand(host.executable,controlHome,cwd),directory,version:host.version,
+    ...(process.platform==='win32'?{busy:()=>windowsDirectoryBusy(controlHome,directory)}:{})};
 }
 
 const assets=['plugin.json','hooks.json','mcp_config.json','bridge.cjs'];
@@ -64,7 +67,17 @@ export async function installAgyPlugin(control:AgyPluginControl,home:string,runt
     const contentChanged=!before||!current();
     let installed=before;
     if(contentChanged){
-      await control.run(['install',staging]);
+
+      const busy=()=>control.previouslyInstalled&&control.busy?.();
+      const deferred={host:'agy',mode:'deferred' as const,paths:[control.directory],contentChanged:false,enabled:before?.enabled};
+      if(await busy())return deferred;
+      try{await control.run(['install',staging]);}
+      catch(error){
+
+        const failure=error as {code?:number;stderr?:string};
+        if(failure.code===1&&failure.stderr?.includes('moving the installed plugin')&&await busy())return deferred;
+        throw error;
+      }
       installed=await inventory(control,home);
       if(!installed||!current())throw new BridgeError('agy_plugin_unverified','Gemini 未能确认插件已更新，安装记录已保留。');
 

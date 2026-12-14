@@ -144,6 +144,7 @@ import {modelRoomError,pairOnlyRoomError} from '../integration/mcp/room-error.js
 import {TopicRelease} from './rooms/topic-release.js';
 import {claudeSessionEndSchema,imageCaptureSchema,roomReceiptSchema,roomReadSchema,roomSendSchema} from './requests/contracts.js';
 import { installedCacheStatus } from '../install/installation.js';
+import {AgyPluginSync} from '../install/agy-plugin-sync.js';
 import { registerPendingCodex } from './pending-windows.js';
 import { WindowRecovery,continuationRepairText,type RelationshipOperation,type WindowRegistrationOptions } from './recovery/window-recovery.js';
 import {formationHoldText} from '../integration/room-formation-view.js';
@@ -240,6 +241,7 @@ function claudeSessionRecordAbsent(configHome:string,pid:number):boolean{
 export class Broker {
   private readonly traffic=new BrokerTraffic();
   private readonly statusQuietClock=new StatusQuietClock();
+  private readonly agyPluginSync?:AgyPluginSync;
   private roomServices?:RoomServices;
   private agyForeground?:AgyForeground;
   private agyPrompts?:AgyTypedPrompts;
@@ -342,6 +344,7 @@ export class Broker {
   private readonly observeStartupReservationNotice:()=>boolean;
   constructor(readonly store:Store,readonly config:BridgeConfig,readonly adapters:Adapters,readonly home:string,readonly origin?:ServiceOrigin,readonly runtime?:{entry:string;generation:string;buildId?:string;windowsIndependent?:boolean},readonly resources?:ResourceHealth,configurationReload=new ConfigurationReload(home),private readonly handoffInProgress=()=>false){
     this.serviceIdentity=windowsIdentitySession(home);
+    if(process.platform==='win32'&&runtime?.buildId)this.agyPluginSync=new AgyPluginSync(home,runtime.buildId,config);
     this.hookIdentity=this.serviceIdentity;
     this.providerPauses=new ProviderPauseRuntime(store,address=>adapters.codex.connect(address),()=>queueMicrotask(()=>void this.pump()));
     this.selectionResolver=new SelectionResolver(store,config,{actor:(...args)=>this.actor(...args),syncPendingWindows:(...args)=>this.syncPendingWindows(...args),probeRuntime:(...args)=>this.runtimeHealth.probeRuntime(...args),sendWithHealth:(...args)=>this.sendWithHealth(...args),applySelection:(...args)=>this.applySelection(...args),retireImplicitPartner:(...args)=>this.retireImplicitPartner(...args),
@@ -1045,6 +1048,7 @@ export class Broker {
 
         if(this.pumping||!this.store.faults.ready('pump'))this.background('member_recovery_tick',()=>Promise.all(this.schedulePairedRecoveries(targets).values()));
         this.background('managed_exits',()=>this.memberLifecycle.observeManagedExits());
+        if(this.agyPluginSync?.due())this.background('agy_plugin_sync',()=>this.agyPluginSync!.poll());
         this.background('timer_pump',()=>this.pump());
       }else{
         for(const id of targets)if(!ready.has(id))this.wakeQueuedRecovery(id);
@@ -1796,6 +1800,7 @@ export class Broker {
     const group=status.room,windowRecovery=!group?this.windowRecovery.status(peer.id):undefined;
     const continuation=this.continuationStatus(peer,windowRecovery);
     const projection=group&&members?projectStatus({quietClock:this.statusQuietClock,room:group,selfId:peer.id,members,
+      agySyncSince:this.agyPluginSync?.since,
       replacements:this.claudeReplacements.status(group.id),
       blockedWakes:this.roomServices?.runtime.blockedTerminalWakes(peer),
       ...(group.kind==='pair'?{permission:permission_edges[0]}:{}),
@@ -3582,7 +3587,7 @@ export class Broker {
       const otherMembers=peers.filter(peer=>!('departed' in peer)&&!roomIds.has(peer.id)&&['root','fork'].includes(peer.kind)).map(peer=>({
         ...peer,member_id:peer.id,address:peer.id,enabled:peer.enabled!==false&&peer.host_enabled,
       }));
-      const {problems:otherProblems}=projectStatus({quietClock:this.statusQuietClock,members:otherMembers,incidents,integrationIssues:capability.integrationIssues});
+      const {problems:otherProblems}=projectStatus({quietClock:this.statusQuietClock,members:otherMembers,incidents,integrationIssues:capability.integrationIssues,agySyncSince:this.agyPluginSync?.since});
       const problems=[...pairs.flatMap(pair=>pair.problems),...(rooms??[]).flatMap(room=>room.problems),...otherProblems,
         ...rawPeers.flatMap(peer=>{
           const problem=this.continuationStatus(peer,this.store.cooperationFor(peer.id)?undefined:this.windowRecovery.status(peer.id));

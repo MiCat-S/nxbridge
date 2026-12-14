@@ -342,6 +342,11 @@ export async function windowsBrokerPipeOwner(address:string|undefined,identity:P
     String(remainingTime(deadline,1000))],deadline);
 }
 
+export async function windowsDirectoryBusy(home:string,directory:string):Promise<boolean>{
+  const helper=await windowsHookIdentityHelper(home,10000);
+  return readProcessSnapshot<boolean>(helper,['directory-busy',directory],performance.now()+3000);
+}
+
 export async function readWindowsFileOwners(filename:string,deadline:number):Promise<{pid:number;startedAt:string}[]>{
   const helper=await windowsHookIdentityHelper(undefined,remainingTime(deadline,3000));
   return readProcessSnapshot(helper,['file-owners',filename],deadline);
