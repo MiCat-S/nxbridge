@@ -21,7 +21,7 @@ import {type BridgeConfig,type Peer,type RegisterInput} from '../../types.js';
 import { ClaudeStreamHealth } from './claude-stream.js';
 import type { TurnHealth } from '../../broker/health/turn-health.js';
 import {currentLinuxBootId,isCurrentLinuxBoot,ownedProcesses,ownedRecordMatchesGeneration,predatesLinuxBoot,recordOwnedProcess,registerCurrentProcess,releaseOwnedProcess,rememberOwnedChild,type OwnedProcessRecord} from '../../process/owned-processes.js';
-import {forgetNativeOwnership,isNativeResumeObservation,nativeOwnership} from '../../process/owned-native.js';
+import {assertNativeSnapshot,forgetNativeOwnership,isNativeResumeObservation,type NativeOwnership} from '../../process/owned-native.js';
 import { ownedProcessState, stopOwnedProcess } from '../../process/process-stop.js';
 import { disabledMember } from '../../broker/member-control.js';
 import { markOwnedCreationAbsent, ownedClaudeArgs, claudeInboxLaunchArgs } from '../owned-launch-policy.js';
@@ -181,7 +181,7 @@ export function recordClaudeForeground(home:string,id:string,pid:number,startedA
   atomicJson(claudeChildFile(home,id),{...record,bootId:predatesLinuxBoot(record.bootId)?currentLinuxBootId():record.bootId,foreground:{pid,startedAt},updatedAt:Date.now()});
 }
 export interface ClaudeChildLaunchAffinity {configHome?:string;executable?:string;profileId?:string;modelProfile?:ModelProfile}
-export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Peer,beforeLaunch?:(cause?:ClaudeChildLaunchCause,workerLaunchId?:string)=>void|Promise<void>,sourcePermission?:PermissionClass,beforeCreate?:()=>void|Promise<void>,affinity?:ClaudeChildLaunchAffinity):Promise<ClaudeChildRecord>{
+export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Peer,beforeLaunch?:(cause?:ClaudeChildLaunchCause,workerLaunchId?:string)=>void|Promise<void>,sourcePermission?:PermissionClass,beforeCreate?:()=>void|Promise<void>,affinity?:ClaudeChildLaunchAffinity&{expectedNative?:NativeOwnership}):Promise<ClaudeChildRecord>{
   const requireEnabled=()=>{if(disabledMember(home,{host:'claude',memberId:peer.id}))throw new BridgeError('member_disabled','此成员的 nxbridge 已关闭，未启动或恢复后台。');};requireEnabled();
   if(process.platform!=='linux')throw new BridgeError('claude_child_unsupported','此平台尚不支持托管 Claude 子进程。');
   await ensureHome(home);let previous=claudeChild(home,peer.id);
@@ -219,7 +219,9 @@ export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Pee
     const runtime=installedEntry(home),env=neutralEnvironment({NXBRIDGE_HOME:home}).env,log=path.join(home,'run','claude-child.log');
     const fd=openSync(log,'a',0o600);
     const resumeObservation=()=>{
-      const observation=nativeOwnership(home,peer.id,{includePreviousBoot:true});
+
+      const observation=affinity?.expectedNative;
+      assertNativeSnapshot(home,peer.id,observation);
       if(!observation||!isNativeResumeObservation(observation))return;
       if(observation.phase==='unproven')throw new BridgeError('resume_identity_mismatch','还没核实原会话的恢复条件，未启动托管 Claude。');
       if(observation.releasedToUser)throw new BridgeError('process_owned_by_user','该后台会话已经交给用户窗口，未启动托管 Claude。');

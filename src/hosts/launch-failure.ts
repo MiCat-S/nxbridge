@@ -30,7 +30,10 @@ export const deterministicEntryFailure=(code:string|undefined)=>entryFailures.ha
 export const claudeBypassPrerequisite=(code:string|undefined)=>!!claudeRootDiagnostic(code)||code==='claude_bypass_consent_required'||code==='claude_bypass_disabled';
 
 export function claudeLaunchFacts(error:unknown){
-  const detail=error as {code?:string;claudeConfigHome?:string;claudePolicySource?:'policy'|'user'|'project'|'local';claudePolicyFile?:string;claudeInbound?:NativeInbound}|undefined;
+  const detail=error as {code?:string;claudeConfigHome?:string;claudePolicySource?:'policy'|'user'|'project'|'local';claudePolicyFile?:string;claudeInbound?:NativeInbound;claudeMissing?:'mod'|'permission'|'inbound'|'identity';claudeDenial?:'ask'|'deny'|'allow'}|undefined;
+  if(detail?.code==='claude_bypass_disabled'&&(detail.claudeDenial==='ask'||detail.claudeDenial==='deny'))
+    return{claude:{denied:detail.claudeDenial}};
+  if(detail?.code==='claude_policy_unverified'&&detail.claudeMissing)return{claude:{missing:detail.claudeMissing}};
   if(detail?.code==='claude_inbound_restricted'&&detail.claudeInbound){
     const {policy,source}=detail.claudeInbound;
     return{claude:{inbound:{policy,source}}};

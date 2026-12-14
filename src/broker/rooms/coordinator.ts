@@ -67,6 +67,7 @@ export interface RoomCoordinatorPorts {
   rosterChanged?(room:Room,peerIds:string[]):void;
   memberFacts?(peer:Peer):RoomMemberFacts;
   memberHealth?(peer:Peer):RoomMemberView['health'];
+  ownedClaudeLaunchFailure?(peer:Peer):Peer['launchFailure'];
   providerFacts?(peer:Peer):Pick<RoomMemberView,'provider_pause'|'turn_failure'|'health_issues'>;
   unavailableRecommendations?(peer:Peer):RoomMemberView['unavailable_recommendations'];
   memberFactsChanged?(room:Room,change:RoomMemberFactChange):void;
@@ -74,6 +75,9 @@ export interface RoomCoordinatorPorts {
   snapshot?(context:RoomContext,accepted:RoomAcceptance,actor:Actor):void;
   readBody?(message:RoomMessage):string;
 }
+
+
+type RosterDetails=boolean|((peer:Peer)=>Pick<RoomMemberView,'provider_pause'|'turn_failure'|'health_issues'|'unavailable_recommendations'>);
 
 interface RoomMemberObservation extends RoomMemberFacts {sessionId:string|null}
 export interface RoomMemberFactChange {
@@ -90,6 +94,12 @@ const routingConflict=()=>new BridgeError('invalid_room_route','收件人、回�
 const respondersNotAddressed=()=>new BridgeError('required_responders_not_addressed','指定负责答复的成员必须是本条消息的收件人。');
 const pairCallId=(actor:Actor)=>`${actor.sessionId}:${actor.callId}`;
 const actorScope=(actor:Actor)=>JSON.stringify([actor.sessionId,actor.binding?.epoch??null,actor.via??null]);
+
+
+export function hasAcceptedSend(store:Store,senderId:string,actor:Actor):boolean{
+  return !!(store.rooms.messageByCall(senderId,actor.callId,actorScope(actor))||
+    store.rooms.messageByCall(senderId,pairCallId(actor))||store.messageByCall(senderId,pairCallId(actor)));
+}
 
 function memberAddressError(raw:string,ambiguous:boolean,members:readonly string[]):BridgeError{
   return Object.assign(new BridgeError(ambiguous?'ambiguous_room_member':'unknown_room_member',
@@ -193,7 +203,7 @@ export class RoomCoordinator {
     return{room,member,peer};
   }
 
-  status(actor:Actor,withHealth=true){
+  status(actor:Actor,withHealth:RosterDetails=true){
     const peer=this.store.resolve(actor);
     if(!peer)throw new BridgeError('unregistered','当前会话尚未登记。');
     if(actor.via||!['root','fork'].includes(peer.kind))throw new BridgeError('subagent_denied','此房间入口只接受当前根会话。');
@@ -204,7 +214,7 @@ export class RoomCoordinator {
     return{capabilities:this.capabilities,room,self_member_id:peer.id,members:this.memberViews(room.id,peer.host,withHealth)};
   }
 
-  memberViews(roomId:string,viewerHost?:Host,withHealth=true,statusPeers?:ReadonlyMap<string,Peer>):RoomMemberView[]{
+  memberViews(roomId:string,viewerHost?:Host,withHealth:RosterDetails=true,statusPeers?:ReadonlyMap<string,Peer>):RoomMemberView[]{
     const members=this.store.rooms.members(roomId);
 
     const partial=statusPeers&&members.some(member=>!statusPeers.has(member.peerId));
@@ -213,20 +223,22 @@ export class RoomCoordinator {
       if(!current)return [];
       const address=partial?current.id:roomAlias(this.store,roomId,current.id);
       const hostEnabled=this.ports.hostEnabled?.(current.host)??true;
-      const unavailable=this.ports.unavailableRecommendations?.(current);
-      const health=withHealth?this.ports.memberHealth?.(current):undefined;
+      const details=typeof withHealth==='function'?withHealth(current):undefined;
+      const unavailable=details?undefined:this.ports.unavailableRecommendations?.(current);
+      const health=withHealth===true?this.ports.memberHealth?.(current):undefined;
 
-      const activation=current.launchFailure&&this.store.setting<FormationActivation>(formationActivationKey(current.id));
+      const failure=this.ports.ownedClaudeLaunchFailure?.(current)??current.launchFailure;
+      const activation=failure&&this.store.setting<FormationActivation>(formationActivationKey(current.id));
       const nextAt=activation?.membershipId===member.id&&activation.roomId===roomId&&!activation.launchPark&&
         activation.state!=='blocked'&&activation.nextAt&&activation.nextAt<Number.MAX_SAFE_INTEGER?activation.nextAt:undefined;
       return{member_id:current.id,membership_id:member.id,name:roomMemberName(current),host:current.host,state:current.state,enabled:current.enabled!==false&&hostEnabled,
         ...(unavailable?.length?{unavailable_recommendations:unavailable}:{}),
         ...(health?{health}:{}),
-        ...this.ports.providerFacts?.(current),
+        ...(details??this.ports.providerFacts?.(current)),
         ...(this.ports.hostEnabled?{host_enabled:hostEnabled}:{}),
-        ...(current.launchFailure?{launch_failure:{code:current.launchFailure.code??'launch_failed',at:current.launchFailure.at,
+        ...(failure?{launch_failure:{code:failure.code??'launch_failed',at:failure.at,
           ...(nextAt?{next_at:nextAt}:{}),
-          ...(current.launchFailure.claude?{claude:current.launchFailure.claude}:{})}}:{}),
+          ...(failure.claude?{claude:failure.claude}:{})}}:{}),
         ...this.memberFacts(current),address,reply_syntax:viewerHost==='claude'?`nxbridge:${address}#<id8>`:`to=${address}, in_reply_to=<message_id>`};
     });
   }

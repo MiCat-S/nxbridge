@@ -335,7 +335,7 @@ export class RoomServices {
   poll(pending?:ReadonlySet<string>):void{this.runtime.poll({pending});this.agy.poll();}
   drain(paused:boolean):void{this.images.probes.drain(paused);this.runtime.drain(paused);this.agy.drain(paused);}
   handoffReady(waiting?:Set<string>):boolean{
-    const rooms=this.runtime.handoffReady(),agy=this.agy.handoffReady();
+    const rooms=this.runtime.handoffReady(waiting),agy=this.agy.handoffReady(waiting);
     if(!rooms)waiting?.add('room_delivery');
     if(!agy)waiting?.add('agy');
     return rooms&&agy;

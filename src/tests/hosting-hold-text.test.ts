@@ -89,9 +89,17 @@ test('上次启动一直没结果的后台 Claude：nxbridge status 说明没法
   const peer = (name: string, extra: object = {}) => ({ id: name, name, host: name, state: 'offline', ...extra });
   const message = '上次启动后台 Claude 一直没有结果，也找不到能核对的进程';
   const text = formatStatus({ paired: true, pending: 0, questions: [], self: peer('codex', { state: 'ready' }),
-    partner: peer('claude', { launchFailure: { code: 'claude_release_unresolved', message } }) });
+    partner: peer('claude', { owner:'nxbridge', launchFailure: { code: 'claude_release_unresolved', message } }) },{showTarget:true});
   assert.match(text, /没法自动恢复：上次启动后台 Claude 的结果一直没能确认/);
-  assert.doesNotMatch(text, /修复后重试/);
+  assert.match(text,/先解除配对.*命令：nxbridge unpair --member claude/);
+  assert.doesNotMatch(text, /修复后重试|nxbridge open/);
+  for(const code of ['claude_creation_no_receipt','claude_creation_unverified','claude_creation_exhausted']){
+    const status=formatStatus({paired:true,pending:0,questions:[],self:peer('codex',{state:'ready'}),
+      partner:peer('claude',{owner:'nxbridge',launchFailure:{code,message:'旧诊断'}})},{showTarget:true});
+    assert.doesNotMatch(status,/旧诊断|修复后重试|nxbridge open|room leave/);
+    if(code==='claude_creation_exhausted')assert.match(status,/已停止自动尝试.*命令：nxbridge unpair --member claude/);
+    else{assert.match(status,/5 分钟.*不会重复启动/);assert.doesNotMatch(status,/unpair/);}
+  }
   const other = formatStatus({ paired: true, pending: 0, questions: [], self: peer('codex', { state: 'ready' }),
     partner: peer('claude', { launchFailure: { code: 'workspace_untrusted', message: '项目目录还没被信任' } }) });
   assert.match(other, /启动失败：项目目录还没被信任；消息已保留。修复后重试：nxbridge open claude --member claude/);

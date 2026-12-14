@@ -62,6 +62,19 @@ test('POSIX 结束钩子拒绝在截止时间才返回的祖先身份和命令�
   }),{code:'timeout'});
 });
 
+test('POSIX 钩子仅转换原生查询命令失败，保留根因并隔离命令输出',async()=>{
+  const query=(error:Error)=>claudePosixHookHost(8,1000,async()=>{throw error;});
+  const failure=Object.assign(Error('Command failed: /bin/ps'),{cmd:'/bin/ps -ww',code:1,stderr:'本机路径'});
+  await assert.rejects(query(failure),error=>{
+    assert.ok(error instanceof BridgeError);assert.equal(error.code,'claude_session_unverified');
+    assert.equal(error.cause,failure);
+    assert.doesNotMatch(String(error)+JSON.stringify(error),/Command failed|\/bin\/ps|本机路径/);
+    return true;
+  });
+  for(const error of [new BridgeError('timeout','原生查询超时'),new BridgeError('process_identity_unknown','代次改变'),new TypeError('程序错误')])
+    await assert.rejects(query(error),caught=>caught===error);
+});
+
 
 test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲突及未知结果不重放',{timeout:process.platform==='win32'?90000:60000},async t=>{
   const inherited=Object.fromEntries(['NXBRIDGE_MANAGED_PEER','NXBRIDGE_OWNED_LAUNCH'].map(key=>[key,process.env[key]]));

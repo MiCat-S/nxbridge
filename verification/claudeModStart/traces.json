@@ -1,0 +1,1111 @@
+{
+  "specHash": "abf3798abed7a73dd98ceda32c83c8cf00ad852d480944fa92ee1933e514aeb1",
+  "runs": {
+    "change": [
+      {
+        "event": "init",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "read"
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "facts": "none",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 2,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "read"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "facts": "none",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 2,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "none",
+          "fromGen": 2,
+          "fromLease": 0,
+          "gen": 2,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "none",
+          "fromGen": 2,
+          "fromLease": 1,
+          "gen": 2,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "read"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "facts": "full",
+          "fromGen": 2,
+          "fromLease": 1,
+          "gen": 2,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "write"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 2,
+          "lease": 1,
+          "life": "open",
+          "published": true,
+          "started": true,
+          "task": ""
+        }
+      }
+    ],
+    "closing": [
+      {
+        "event": "init",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "off",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "off",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "off",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "on",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "read"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "write"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": true,
+          "started": true,
+          "task": ""
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 1,
+          "life": "ended",
+          "published": true,
+          "started": true,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 1,
+          "life": "ended",
+          "published": true,
+          "started": true,
+          "task": ""
+        }
+      }
+    ],
+    "delayed": [
+      {
+        "event": "init",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "read"
+        }
+      },
+      {
+        "event": "partial",
+        "state": {
+          "facts": "partial",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "write"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": "partial",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "partial",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "partial",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": "read"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": "write"
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "facts": "none",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 2,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "write"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": "none",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 2,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      }
+    ],
+    "heartbeat": [
+      {
+        "event": "init",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "monitor",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "status"
+        }
+      },
+      {
+        "event": "loss",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "status"
+        }
+      },
+      {
+        "event": "readOnly",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "read"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "write"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": true,
+          "started": true,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": true,
+          "started": true,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": true,
+          "started": true,
+          "task": ""
+        }
+      }
+    ],
+    "lease": [
+      {
+        "event": "init",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "read"
+        }
+      },
+      {
+        "event": "rebind",
+        "state": {
+          "facts": "none",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 2,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "read"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "facts": "none",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 2,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "none",
+          "fromGen": 1,
+          "fromLease": 2,
+          "gen": 1,
+          "lease": 2,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "status"
+        }
+      },
+      {
+        "event": "foreign",
+        "state": {
+          "facts": "none",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 2,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "none",
+          "fromGen": 1,
+          "fromLease": 2,
+          "gen": 1,
+          "lease": 2,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "none",
+          "fromGen": 1,
+          "fromLease": 2,
+          "gen": 1,
+          "lease": 2,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "read"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 2,
+          "gen": 1,
+          "lease": 2,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "write"
+        }
+      },
+      {
+        "event": "foreign",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 2,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 2,
+          "gen": 1,
+          "lease": 2,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 2,
+          "gen": 1,
+          "lease": 2,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "read"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 2,
+          "gen": 1,
+          "lease": 2,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "write"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 2,
+          "life": "open",
+          "published": true,
+          "started": true,
+          "task": ""
+        }
+      }
+    ],
+    "normal": [
+      {
+        "event": "init",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "facts": "none",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 2,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "facts": "none",
+          "fromGen": 2,
+          "fromLease": 1,
+          "gen": 2,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": "read"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "facts": "full",
+          "fromGen": 2,
+          "fromLease": 1,
+          "gen": 2,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": "write"
+        }
+      },
+      {
+        "event": "loss",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 2,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 2,
+          "fromLease": 1,
+          "gen": 2,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "full",
+          "fromGen": 2,
+          "fromLease": 1,
+          "gen": 2,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": "read"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "facts": "full",
+          "fromGen": 2,
+          "fromLease": 1,
+          "gen": 2,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": "write"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 2,
+          "lease": 1,
+          "life": "open",
+          "published": true,
+          "started": true,
+          "task": ""
+        }
+      }
+    ],
+    "receipt": [
+      {
+        "event": "init",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 0,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "read"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "write"
+        }
+      },
+      {
+        "event": "loss",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "read"
+        }
+      },
+      {
+        "event": "partial",
+        "state": {
+          "facts": "partial",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": false,
+          "task": "write"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": "partial",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "facts": "partial",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": "status"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "facts": "partial",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": "read"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "facts": "full",
+          "fromGen": 1,
+          "fromLease": 1,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": false,
+          "started": true,
+          "task": "write"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": "full",
+          "fromGen": 0,
+          "fromLease": 0,
+          "gen": 1,
+          "lease": 1,
+          "life": "open",
+          "published": true,
+          "started": true,
+          "task": ""
+        }
+      }
+    ]
+  }
+}

@@ -24,11 +24,11 @@ const peerFamilies=[
   'subagentCompletions','transportMigration','turnEndFact','turnEndForeground','turnEndIntervention',
   'turnEndOrigins','turnEndStop','roomDeliveryStatus','roomCodexWake','roomBatchHookBoundary',
 ] as const;
-const cachedPeerFamilies=['receive','ref:agent','subagentCompletionSeen'] as const;
+const cachedPeerFamilies=['receive','ref:agent','subagentCompletionSeen','agyOpeningReceipt','agyRecreation'] as const;
 const pairFamilies=['brokerDegraded','daemonWakeConsent','turnHealthIncident','explicitPairChoice'] as const;
 export const explicitPairChoiceKey=(pairId:string)=>'explicitPairChoice:'+pairId;
 const pairMemberFamilies=['turnHealthDelivery'] as const;
-const messageFamilies=['agyOrigin','claudeApproval','communicationTip:message','syncTip:message','ref:message','roomBatch','roomLegacyDelivery','roomReply'] as const;
+const messageFamilies=['agyOrigin','claudeApproval','communicationTip:message','syncTip:message','ref:message','roomBatch','roomLegacyDelivery','roomPastDelivery','roomReply'] as const;
 const legacyMessageAliases=['communicationTip:message','syncTip:message'] as const;
 const agedFamilies=['codexRecovery','roomReplyCall','roomReplyTurn'] as const;
 const hookAttemptsKey='codexHookRestarts',hookArchiveFamily=hookAttemptsKey+'.invalid';

@@ -29,7 +29,7 @@ const pendingMessages:Record<PendingReason,string>={
   native_form_unavailable:'This window cannot display the native form. The request is still pending.',
   form_shape_unsupported:'This client cannot represent this request without changing it. The request is still pending.',
   window_form_unavailable:'This window cannot display native forms. The request is still pending; the member in the user conversation can ask in plain text.',
-  form_dismissed:'The form closed without an answer. The request is still pending.',
+  form_dismissed:'The user has not answered. The request remains pending. Offer to reopen the same request on their next turn. Only the native form can record the answer.',
   form_timed_out:'The form timed out. The request is still pending.',
   form_interrupted:'The form was interrupted. The request is still pending.',
 };
@@ -42,7 +42,7 @@ export async function resolveInlineQuestion(server:Pick<Server,'getClientCapabil
   rpc:NativeRequestRpc,options:Pick<RequestOptions,'signal'|'relatedRequestId'>):Promise<unknown>{
   const {inline_form:claim,...pending}=receipt;
   if(!claim)return pending;
-  const finish=(action:'accept'|'decline'|'cancel',content?:unknown,reason?:'form_shape_unsupported'|'window_form_unavailable')=>rpc('question.user.submit',
+  const finish=(action:'accept'|'cancel',content?:unknown,reason?:'form_shape_unsupported'|'window_form_unavailable')=>rpc('question.user.submit',
     {request_id:receipt.request_id,lease:claim.lease,action,...(content===undefined?{}:{content}),...(reason&&claim.reason_supported?{reason}:{})});
   const cancel=async(reason:PendingReason)=>{
     const presentationIssue=reason==='form_shape_unsupported'||reason==='window_form_unavailable'?reason:undefined;
@@ -50,7 +50,7 @@ export async function resolveInlineQuestion(server:Pick<Server,'getClientCapabil
       if(error instanceof BridgeError&&error.code==='obsolete_form')return{...pending,status:'needs_user'};
       throw error;
     });
-    const feedback=userQuestionFeedback(presentationIssue??(reason==='native_form_unavailable'?'native_form_unavailable':'native_form_interrupted'),claim.expires_at,false,{surface:'mcp'});
+    const feedback=userQuestionFeedback(presentationIssue??(reason==='native_form_unavailable'?'native_form_unavailable':'native_form_interrupted'),claim.expires_at,false,{surface:'mcp',inline:true});
     return{...closed as object,reason,...feedback,message:feedback.model_text};
   };
   const form=ElicitRequestFormParamsSchema.safeParse({mode:'form',message:claim.message,requestedSchema:claim.requested_schema});
@@ -63,7 +63,7 @@ export async function resolveInlineQuestion(server:Pick<Server,'getClientCapabil
   try{result=await server.elicitInput(form.data,{...options,timeout,maxTotalTimeout:timeout});}
   catch(error){return cancel(error instanceof McpError&&error.code===ErrorCode.RequestTimeout?'form_timed_out':'form_interrupted');}
   if(options.signal?.aborted)return cancel('form_interrupted');
-  return result.action==='accept'&&result.content?finish('accept',result.content):result.action==='decline'?finish('decline'):cancel('form_dismissed');
+  return result.action==='accept'&&result.content?finish('accept',result.content):cancel('form_dismissed');
 }
 
 

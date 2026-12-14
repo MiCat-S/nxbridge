@@ -22,7 +22,13 @@ export function codexResumeCommand(sessionId:string,configHome?:string,platform:
   return win?`$env:CODEX_HOME=${quote(configHome)}; ${command}`:`CODEX_HOME=${quote(configHome)} ${command}`;
 }
 
-export type HookRefreshState='waiting_idle'|'restarting'|'blocked'|'held'|'bootstrap_required'|'service_outdated';
+export type HookRefreshState='waiting_idle'|'restarting'|'blocked'|'held'|'bootstrap_required'|'service_outdated'|'service_upgrading';
+export function upgradeWaitMessage(member?:string,human=false){
+  if(member)return human?`nxbridge 正在升级，等 ${member} 这一轮结束后自动完成，无需操作。`:
+    `nxbridge is upgrading. It finishes automatically after ${member}'s current turn. No action needed.`;
+  return human?'nxbridge 正在升级，等其他会话空闲后自动完成，无需操作。':
+    'nxbridge is upgrading. It finishes automatically once other sessions are idle. No action needed.';
+}
 
 const RESTART_PAUSE_TEXT={
 
@@ -91,6 +97,7 @@ export function hookRefreshRetryLimitMessage(command:string,human=false):string{
 
 
 export function hookRefreshMessage(state:HookRefreshState,action:string|RecoveryExit,human=false,blocker?:HookRefreshBlocker,reason?:string,work?:HookRefreshWorkBlocker,now=Date.now()):string{
+  if(state==='service_upgrading')return upgradeWaitMessage(undefined,human);
   let command=typeof action==='string'?action:'';
   if(work&&terminalWork(work)&&(state==='blocked'||state==='waiting_idle'))return workBlockerMessage(work,human,now);
   if(state==='restarting')return human
@@ -125,6 +132,7 @@ export function hookRefreshMessage(state:HookRefreshState,action:string|Recovery
 
 interface HookRefreshIssue {
   state?:HookRefreshState;
+  waiting_for?:string;
   error_code?:string;
   retry_command?:string;
   exit_command?:string;
@@ -135,6 +143,7 @@ interface HookRefreshIssue {
 }
 
 export function hookRefreshIssueMessage(issue:HookRefreshIssue,human=false):string{
+  if(issue.state==='service_upgrading')return upgradeWaitMessage(issue.waiting_for,human);
   if(issue.state==='blocked'&&issue.error_code==='history_read_unverified'&&!issue.work_blocker&&!issue.blocker)return human
     ?'插件已更新，这个后台 Codex 暂时还在用旧版本：它的会话记录暂时核对不了，要核对清楚才能切换。nxbridge 会自动再查，核对清楚后自动切换。之前的消息不会重发。'
     :"The plugin was updated, but this background Codex still runs the old version: its session history can't be verified yet, and the switch waits until it can. nxbridge checks again and switches automatically once verified. Earlier messages won't be resent.";

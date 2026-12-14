@@ -51,11 +51,12 @@ export function helperValue(stdout){
   try{return JSON.parse(stdout);}
   catch(error){throw helperOutcomeError(error);}
 }
-export async function runHelper($,argv,options={},deadline){
+export async function runHelper($,argv,options={},deadline,current){
   const expected=helperOwner(),cwd=await helperCwd($,expected);
 
   const launch={...options,cwd,...(deadline?{timeoutMs:deadline.check()}:{})};
   assertHelperOwner(expected);
+  if(current&&!current())return;
   try{return await $.process.run(argv,launch);}
   catch(error){throw helperRunError(error);}
 }

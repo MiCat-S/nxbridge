@@ -15,16 +15,19 @@ import type {CodexNativeWorkBlocker} from '../shared/codex-native-work.js';
 import {DEFAULT_RETENTION} from '../config/defaults.js';
 import {pairMemberIds,partnerOf,resolveRoomRecipient,type Actor,type ContextChangeReason,type ContextRotation,type RetentionConfig,type DeliveryState,type Endpoint,type Host,type Message,type Pair,type Peer,type RegisterInput,type SessionBinding} from '../types.js';
 import { pruneHistory } from './retention.js';
+import {claudeLaunchObservations} from './claude-launch-facts.js';
 import {sameDirectory} from '../shared/files.js';
 import {registeredNeutralRules} from '../shared/member-rule-capability.js';
+import {aboveClaudeTurnFloor,acceptNativeHealth,nextClaudeTurnFloor} from '../shared/claude-turn.js';
 import { liveProcess } from '../process/process.js';
 import type { PartnerQuestion } from '../integration/mcp/questions.js';
 import { runtimeProfile } from '../broker/profiles/runtime-profile.js';
 import {emptyDeliveryCounts,type DeliveryCounts} from '../broker/health/contracts.js';
 import { initializeSchema, RECONCILABLE_MESSAGE_STATES } from './schema.js';
-import {activePairRow,activePairRows,endpointMayBeActive,initializeRoomSchema,ledgerVersion,pairRoomDispatchSource,pairRoomMessageColumns,repairRoomSchema} from './schema-rooms.js';
+import {activePairRow,activePairRows,endpointMayBeActive,initializeRoomSchema,ledgerVersion,pairRoomDispatchSource,pairRoomMessageColumns,patrolCandidate,patrolState,repairRoomSchema} from './schema-rooms.js';
 import {ROOM_SCHEMA_VERSION} from '../shared/room-schema-version.js';
 import {canTransitionDelivery,RoomLedger,type OutstandingDeliveryFact} from './rooms.js';
+import {pastDeliveryJoin,visibleDelivery} from './room-past-delivery.js';
 import {MediaLedger} from './media.js';
 import {PASSIVE_ROOM_COPY_SQL,type CooperationMembership,type RoomAttachment,type RoomDelivery} from '../shared/room-model.js';
 import {openRoomReply} from './room-reply-facts.js';
@@ -111,7 +114,7 @@ export class Store {
         const transaction=<T>(work:()=>T)=>this.transaction(work);
         this.mediaLedger=new MediaLedger(this.db,transaction);
         this.roomLedger=new RoomLedger(this.db,transaction,this.mediaLedger,(copy,requireRetired)=>this.legacyDeliveryContext(copy,requireRetired),
-          id=>this.recordDeliveryTransition(this.message(id)),id=>this.assertAcquirable(id));
+          id=>this.recordDeliveryTransition(this.message(id)),id=>this.assertAcquirable(id),id=>this.activeDeliveryEpochs(id));
       }
       trackObservedWrites(this.db,!!this.roomLedger);
       this.bindings = new SessionBindings(this.db,!!this.roomLedger);
@@ -125,6 +128,17 @@ export class Store {
     return this.roomLedger;
   }
   pairReplyFacts(message:Pick<Message,'id'|'to'>){return this.roomLedger?.pairReplyFacts(message.id,message.to);}
+  private activeDeliveryEpochs(peerId:string):Set<string>{
+
+    const epochs=new Set<string>();
+    for(const endpoint of this.activeEndpoints(peerId)){
+      epochs.add(endpoint.epoch);
+      if(endpoint.bindingEpoch)epochs.add(endpoint.bindingEpoch);
+    }
+    const binding=this.bindings.current(peerId);
+    if(binding?.active&&!binding.transitioning)epochs.add(binding.epoch);
+    return epochs;
+  }
   private legacyDeliveryContext(copy:RoomDelivery,requireRetired:boolean){
     if(!copy.epoch)return;
     const original=this.bindings.context(copy.peerId,copy.epoch);
@@ -294,6 +308,12 @@ export class Store {
 
     if(cooperationIds?.length&&this.onCooperationChange){const ids=[...new Set(cooperationIds)];this.afterCommit('cooperation',()=>this.onCooperationChange?.(ids));}
   }
+
+  warnAgyReceipt(data:{batchId:string;reason:string}):void{
+    const type='agy.receipt.rejected';
+    if(!statement(this.db,"SELECT 1 FROM events WHERE type=? AND CASE WHEN json_valid(data) THEN json_extract(data,'$.batchId')=? AND json_extract(data,'$.reason')=? END LIMIT 1").get(type,data.batchId,data.reason))
+      this.event(type,data);
+  }
   restartRequest(requestId:string):{type:string;brokerPid?:number;brokerGeneration?:string;peerId?:string;sessionId?:string;hooksRefresh?:boolean;expectedRuntime?:unknown;response?:unknown;error?:{code:string;message:string;uncertain?:boolean;restartPhase?:'before_stop';restartMaintenanceResumeSubmitted?:true;restartBlocker?:{pid:number;procStart:string;image?:string};nativeWorkBlocker?:CodexNativeWorkBlocker}}|undefined{
     const row=statement(this.db,"SELECT type,data FROM events WHERE type IN ('codex.restart.requested','codex.restart.result') AND json_valid(data) AND json_extract(data,'$.requestId')=? ORDER BY seq DESC LIMIT 1").get(requestId);
     return row?{...JSON.parse(row.data as string),type:row.type}:undefined;
@@ -372,6 +392,10 @@ export class Store {
   }
   checkpoint():void{this.db.exec(                          embeddedSource("sql", `PRAGMA wal_checkpoint(PASSIVE)`));}
   peers(): Peer[] { return observedRows(this.db,'peers',()=>statement(this.db,'SELECT id,data FROM peers ORDER BY rowid').all()).flatMap(row=>{const peer=this.readPeer(row);return peer?[peer]:[];}); }
+  patrolPeers(state:'busy'|'paused'):Peer[]{
+    const rows=statement(this.db,`SELECT id,data FROM peers WHERE ${patrolCandidate} AND ${patrolState} IN (?,'invalid') ORDER BY rowid`).all(state);
+    return rows.flatMap(row=>{const peer=this.readPeer(row);return peer?.state===state?[peer]:[];});
+  }
   getPeer(id:string):Peer|undefined{
     const row=observedRows(this.db,'peer:'+id,()=>statement(this.db,'SELECT id,data FROM peers WHERE id=?').get(id));
     return row?this.readPeer(row):undefined;
@@ -493,7 +517,10 @@ export class Store {
       const parents=this.peersForSession(input.host,peer.parentId).filter(p=>root?p.id===root.peerId||p.rootBinding?.key===root.key:this.endpoints(p.id).some(e=>e.address===input.endpoint.address));
       if(parents.length===1){const parent=parents[0]!,origin=parent.rootBinding??this.bindings.current(parent.id);peer.rootPeerId=parent.rootPeerId??parent.id;if(origin)peer.rootBinding={key:origin.key,epoch:origin.epoch};}
     }
-    delete peer.launchFailure;
+    const launch=peer.host==='claude'&&peer.owner==='nxbridge'?
+      this.setting<{sessionId:string|null;verified?:boolean;failure?:Peer['launchFailure']}>('ownedClaudePolicy:'+peer.id):undefined;
+    const verifying=launch?.sessionId===input.sessionId&&!launch.verified;
+    if(!verifying||!launch.failure)delete peer.launchFailure;
     this.savePeer(peer);
     let current=binding;
     if(window){
@@ -534,15 +561,17 @@ export class Store {
     const questionSupport=oldEndpoint?.questionSupport===true?true:input.endpoint.questionSupport??oldEndpoint?.questionSupport;
 
     const sameNative=!!input.endpoint.pid&&!!input.endpoint.procStart&&oldEndpoint?.pid===input.endpoint.pid&&oldEndpoint.procStart===input.endpoint.procStart;
-    const nativePermission=input.endpoint.nativePermission??(sameNative?oldEndpoint?.nativePermission:undefined);
-    const inbound=input.endpoint.nativeInbound??(sameNative?oldEndpoint?.nativeInbound:undefined);
-    const inboundPermission=nativePermission?.permission??inbound?.permission??(sameNative?oldEndpoint?.nativeInbound?.permission:undefined);
     const sameModContext=sameNative&&previous?.sessionId===input.sessionId&&oldEndpoint?.bindingEpoch===current?.epoch;
+
+    const observed=verifying?claudeLaunchObservations(sameModContext?oldEndpoint:undefined,input.endpoint):undefined;
+    const nativePermission=observed?observed.nativePermission:input.endpoint.nativePermission??(sameNative?oldEndpoint?.nativePermission:undefined);
+    const inbound=observed?observed.nativeInbound:input.endpoint.nativeInbound??(sameNative?oldEndpoint?.nativeInbound:undefined);
+    const inboundPermission=nativePermission?.permission??inbound?.permission??(!verifying&&sameNative?oldEndpoint?.nativeInbound?.permission:undefined);
 
     const userSurface=sameNative&&input.host!=='agy'?oldEndpoint?.nativeSession?.userSurface??(oldEndpoint?.nativeSession?.interactive===true?'composer':undefined):undefined;
     const nativeSession={...(sameModContext?oldEndpoint?.nativeSession:{}),...input.endpoint.nativeSession,
       ...(input.endpoint.nativeSession?.userSurface===undefined&&userSurface?{userSurface}:{})};
-    const nativeDecision=input.endpoint.nativeDecision??(sameNative&&previous?.sessionId===input.sessionId?oldEndpoint?.nativeDecision:undefined);
+    const nativeDecision=observed?observed.nativeDecision:input.endpoint.nativeDecision??(sameNative&&previous?.sessionId===input.sessionId?oldEndpoint?.nativeDecision:undefined);
     const nativeAutoMode=input.endpoint.nativeAutoMode??(sameModContext?oldEndpoint?.nativeAutoMode:undefined);
     const nativeProfile=input.endpoint.nativeProfile??(sameModContext?oldEndpoint?.nativeProfile:undefined);
     const modVersion=input.endpoint.modVersion??(sameModContext&&(input.endpoint.modRevision===undefined||input.endpoint.modRevision===oldEndpoint?.modRevision)?oldEndpoint?.modVersion:undefined);
@@ -583,14 +612,26 @@ export class Store {
       Object.assign(endpoint,observeCodexPermission(endpoint,input.sessionId,evidence,'native-registration',prior));
       if(!endpoint.codexPermissionObservation){delete endpoint.codexPermission;delete endpoint.codexPermissionObservation;}
     }
-    const sameHealthContext=oldEndpoint?.bindingEpoch===current?.epoch||previous?.sessionId===input.sessionId&&oldEndpoint?.nativeHealth?.turnId===endpoint.nativeHealth?.turnId;
+    const sameHealthContext=oldEndpoint?.nativeHealth?.turnSeq!==undefined?sameModContext:
+      oldEndpoint?.bindingEpoch===current?.epoch||previous?.sessionId===input.sessionId&&oldEndpoint?.nativeHealth?.turnId===endpoint.nativeHealth?.turnId;
     const previousHealth=sameNative&&sameHealthContext?oldEndpoint?.nativeHealth:undefined;
-    if(!endpoint.nativeHealth||previousHealth&&previousHealth.lastEventAt>endpoint.nativeHealth.lastEventAt)endpoint.nativeHealth=previousHealth;
+    if(sameModContext&&oldEndpoint?.claudeTurnFloor!==undefined)endpoint.claudeTurnFloor=oldEndpoint.claudeTurnFloor;
+    const staleHealth=endpoint.nativeHealth&&!acceptNativeHealth(previousHealth,endpoint.nativeHealth,endpoint.claudeTurnFloor,true);
+    if(!endpoint.nativeHealth||staleHealth)endpoint.nativeHealth=previousHealth;
+    if(previousHealth?.turnSeq!==undefined&&endpoint.nativeHealth?.turnSeq===undefined)
+      endpoint.claudeTurnFloor=Math.max(endpoint.claudeTurnFloor??0,previousHealth.turnSeq);
+    if(sameModContext&&oldEndpoint?.claudeTurnSettled!==undefined&&oldEndpoint.claudeTurnSettled===endpoint.nativeHealth?.turnSeq)
+      endpoint.claudeTurnSettled=oldEndpoint.claudeTurnSettled;
     if(nativeAutoMode)endpoint.nativeAutoMode=nativeAutoMode;
     if(nativeProfile)endpoint.nativeProfile=nativeProfile;
     if(nativeDecision)endpoint.nativeDecision=nativeDecision;
-    const nativeBackground=input.endpoint.nativeBackground??(sameModContext?oldEndpoint?.nativeBackground:undefined);
-    if(nativeBackground)endpoint.nativeBackground=nativeBackground;
+
+    const incoming=input.endpoint.nativeHealth;
+    const staleBackground=staleHealth&&incoming&&(incoming.turnSeq!==undefined||incoming.turnFloor!==undefined)&&
+      (!aboveClaudeTurnFloor(incoming,endpoint.claudeTurnFloor)||!incoming.terminal||
+        incoming.turnSeq!==previousHealth?.turnSeq||incoming.turnId!==previousHealth?.turnId);
+    if(staleBackground)delete endpoint.nativeBackground;
+    if(!endpoint.nativeBackground&&sameModContext&&oldEndpoint?.nativeBackground)endpoint.nativeBackground=oldEndpoint.nativeBackground;
     if(peer.host==='codex'&&peer.kind==='subagent'&&input.state==='offline')endpoint.active=false;
     this.saveEndpoint(endpoint);
     if(input.hookContextKey){
@@ -805,6 +846,12 @@ export class Store {
   });}
   private stageContextEnd(peer:Peer,binding:SessionBinding|undefined,reason:ContextChangeReason,startedAt=Date.now(),preserveQuestions=false):boolean{
     if(binding){
+      if(binding.host==='claude'){
+
+        const endpoint=this.endpoint(peer.id);
+        if(endpoint?.bindingEpoch===binding.epoch)
+          this.saveEndpoint({...endpoint,claudeTurnFloor:nextClaudeTurnFloor(endpoint)});
+      }
       const now=Date.now(),endedAt=Math.min(startedAt,now);
       this.bindings.save({...binding,transitioning:true,transitionReason:reason!=='unknown'?reason:binding.transitionReason??reason,observedAt:now,
         ...(binding.host==='claude'?{lifecycleBoundaryAt:endedAt,contextStartFloorAt:endedAt,contextEndAt:endedAt,
@@ -942,11 +989,11 @@ export class Store {
     const member=this.cooperationFor(recipient);
 
     if(member?.id===pairId&&member.kind==='room'&&member.membershipId)return statement(this.db,
-      'SELECT '+roomFactColumns+roomDeliverySource+
+      'SELECT '+roomFactColumns+roomDeliverySource+pastDeliveryJoin+
       " JOIN room_members sender ON sender.id=m.sender_membership_id AND sender.left_at IS NULL"+
       " WHERE d.membership_id=? AND d.eligibility='ready' AND NOT ("+PASSIVE_ROOM_COPY_SQL+") AND d.state IN ('accepted','sending','runtimeQueued','held','unknown','refused','expired') AND (d.state IN ('accepted','sending','runtimeQueued','held') OR "+
       "m.accepted_order>COALESCE((SELECT MAX(history.accepted_order) FROM room_messages history CROSS JOIN message_recipients seen ON history.id=seen.message_id WHERE history.room_id=? AND seen.membership_id=? AND seen.state IN ('contextObserved','responded')),0))"+
-      ' ORDER BY m.accepted_order').all(member.membershipId,pairId,member.membershipId).map(factsFrom);
+      ' AND past.key IS NULL ORDER BY m.accepted_order').all(member.membershipId,pairId,member.membershipId).map(factsFrom);
     return deliveryIssueRows(this.db,pairId,recipient,!!this.roomLedger).map(factsFrom);
   }
 
@@ -1029,10 +1076,10 @@ export class Store {
     const range=familyRange('ref:agent:'+peerId),prefix=range[0],agents=statement(this.db,'SELECT key,value FROM settings WHERE key>=? AND key<? ORDER BY updated_at DESC,rowid DESC LIMIT 128').all(...range);
     return[...messages.map(r=>({kind:'msg' as const,id:r.id as string,text:sqliteText(r.text)})),...agents.flatMap(r=>{const id=String(r.key).slice(prefix.length),text=this.decode<unknown>('agent_reference',String(r.key),String(r.value));return typeof text==='string'?[{kind:'agent' as const,id,text}]:[];})];
   }
-  deliveryCounts(pairId:string,senderId:string):DeliveryCounts{
+  deliveryCounts(pairId:string,senderId:string,scope:'all'|'active'='all'):DeliveryCounts{
     const counts=emptyDeliveryCounts(),rows=this.roomLedger?
       statement(this.db,'SELECT d.state,count(*) AS count'+pairRoomDispatchSource+
-        ' WHERE d.room_id=? AND m.sender_id=? AND d.state IN ('+unsettledParameters+') GROUP BY d.state')
+        ' WHERE d.room_id=? AND m.sender_id=? AND d.state IN ('+unsettledParameters+')'+(scope==='active'?' AND '+visibleDelivery:'')+' GROUP BY d.state')
         .all(pairId,senderId,...unsettledStates):
       statement(this.db,'SELECT state,count(*) AS count FROM messages WHERE pair_id=? AND sender=? GROUP BY state').all(pairId,senderId);
     for(const r of rows)if(Object.hasOwn(counts,r.state as string))counts[r.state as keyof DeliveryCounts]=Number(r.count);
@@ -1068,20 +1115,20 @@ export class Store {
       return pair?this.deliveryCounts(pair.id,peerId===pair.claude?pair.codex:pair.claude):emptyDeliveryCounts();
     }
     const counts=emptyDeliveryCounts();
-    const rows=statement(this.db,'SELECT state,count(*) AS count FROM message_recipients WHERE membership_id=? AND state IN ('+unsettledParameters+') GROUP BY state')
+    const rows=statement(this.db,'SELECT state,count(*) AS count FROM message_recipients d WHERE membership_id=? AND state IN ('+unsettledParameters+') AND '+visibleDelivery+' GROUP BY state')
       .all(member.membershipId,...unsettledStates);
     for(const row of rows)counts[row.state as keyof DeliveryCounts]=Number(row.count);
     return counts;
   }
   pairPendingCount(pairId:string):number{
     const sql=this.roomLedger?'SELECT count(*) AS count FROM message_recipients d'+pairRoomFilter+
-      " WHERE d.room_id=? AND d.state IN ('accepted','sending','runtimeQueued','held','unknown')":
+      " WHERE d.room_id=? AND d.state IN ('accepted','sending','runtimeQueued','held','unknown') AND "+visibleDelivery:
       "SELECT count(*) AS count FROM messages WHERE pair_id=? AND state IN ('accepted','sending','runtimeQueued','held','unknown')";
     return Number(statement(this.db,sql).get(pairId)!.count);
   }
   deliveryAdmissionCounts(pairId:string,senderId:string):{held:number;expired:number;refused:number;unknown:number;latest_at?:number}{
     const sql=this.roomLedger?'SELECT d.state,count(*) AS count,max(d.updated_at) AS latest'+pairRoomDispatchSource+
-      " WHERE d.room_id=? AND m.sender_id=? AND d.state IN ('held','expired','refused','unknown') GROUP BY d.state":
+      " WHERE d.room_id=? AND m.sender_id=? AND d.state IN ('held','expired','refused','unknown') AND "+visibleDelivery+" GROUP BY d.state":
       "SELECT state,count(*) AS count,max(updated_at) AS latest FROM messages WHERE pair_id=? AND sender=? AND state IN ('held','expired','refused','unknown') GROUP BY state";
     const counts={held:0,expired:0,refused:0,unknown:0},rows=statement(this.db,sql).all(pairId,senderId);let latest:number|undefined;
     for(const row of rows){const state=row.state as keyof typeof counts;counts[state]=Number(row.count);if(state==='expired'||state==='refused')latest=Math.max(latest??0,Number(row.latest));}
@@ -1196,7 +1243,12 @@ export class Store {
       });
   }
   pendingCount(peerId?:string):number{return Number(statement(this.db,'SELECT count(*) AS n'+this.pendingPairSource+(peerId?' AND m.recipient=?':'')).get(...(peerId?[peerId]:[]))!.n);}
-  unsettledDeliveryFacts(pairId:string,senderId:string):{id:string;state:string}[]{return statement(this.db,"SELECT id,state FROM messages WHERE pair_id=? AND sender=? AND state IN ('accepted','sending','runtimeQueued','held','unknown') ORDER BY id").all(pairId,senderId).map(row=>({id:row.id as string,state:row.state as string}));}
+  unsettledDeliveryFacts(pairId:string,senderId:string):{id:string;state:string}[]{
+    const sql=this.roomLedger?'SELECT m.id,d.state'+pairRoomDispatchSource+
+      " WHERE d.room_id=? AND m.sender_id=? AND d.state IN ('accepted','sending','runtimeQueued','held','unknown') AND "+visibleDelivery+" ORDER BY m.id":
+      "SELECT id,state FROM messages WHERE pair_id=? AND sender=? AND state IN ('accepted','sending','runtimeQueued','held','unknown') ORDER BY id";
+    return statement(this.db,sql).all(pairId,senderId).map(row=>({id:row.id as string,state:row.state as string}));
+  }
   claim(id:string):boolean{
     const row=statement(this.db,'SELECT recipient FROM messages WHERE id=?').get(id);
     if(!row)throw new BridgeError('message_missing','消息不存在。');
@@ -1223,6 +1275,7 @@ export class Store {
   }
   private recordDeliveryTransition(message:Message):void{
     const {id:messageId,state,evidence,error}=message;
+    if(state==='contextObserved'||state==='unknown')this.roomLedger?.reconcilePastDeliveries({peerId:message.to,messageId,state});
     this.event('message.state',{messageId,state,evidence:evidence??undefined,error:error??undefined},[message.from,message.to]);
     if(this.onDeliveryObserved&&(state==='contextObserved'||state==='responded'))
       this.afterCommit('delivery_observed',()=>this.onDeliveryObserved?.(message));
@@ -1234,6 +1287,7 @@ export class Store {
   }
   recover(): void {
     this.roomLedger?.recoverRoomDeliveries();
+    if(this.roomLedger)this.transaction(()=>this.roomLedger!.reconcilePastDeliveries());
     for(const row of statement(this.db,"SELECT id,sender,recipient FROM messages WHERE state='sending'").all())this.faults.sync('message_recover:'+row.id,()=>this.transaction(()=>{if(memberEnabled(this,this.peer(row.sender as string))&&memberEnabled(this,this.peer(row.recipient as string)))this.transition(row.id as string,'unknown',undefined,'协调器在提交确认完成前退出，需要核对目标历史');}));
   }
 }

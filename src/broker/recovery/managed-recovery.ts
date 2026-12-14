@@ -7,8 +7,9 @@ import { normalizedHome } from '../../integration/hooks/session-bindings.js';
 import { deterministicLaunchFailure, type LaunchPark } from '../../hosts/launch-park.js';
 import { isHistoryUnavailable,retryableRestartConfigFailure,LAUNCH_VERSION_PROBE_TEXT } from '../../hosts/launch-failure.js';
 import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagStep} from '../../hosts/claude/claude-resume.js';
-import {claudeLaunchGuidance,claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
-import { codexRecycleCompleted, codexRecycleFenced, type CodexRecycleOperation, type CodexRecycleDecision } from './codex-recycle.js';
+import {claudeLaunchGuidance,claudeReplacementStep,claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
+import { codexRecycleCompleted, codexRecycleFenced, partnerRecycleRevision, type CodexRecycleOperation, type CodexRecycleDecision } from './codex-recycle.js';
+import { memberEnabled } from '../member-control.js';
 import { codexResumeCommand } from '../../hosts/codex/codex-hook-text.js';
 import { RECOVER_PARTNER_DESCRIPTION, recycleCleanupUserStep, recycleAmbiguousUserStep, recycleOldUnknownUserStep } from '../stuck-session-text.js';
 import { exitWaitingStep, recoveryExit, type RecoveryExit } from '../../shared/recovery-exit.js';
@@ -57,6 +58,27 @@ export function preconditionRecheckAt(code:string,previousCode:string|undefined,
   return nextAt>now?nextAt:now+SLOW_RECOVERY_MS;
 }
 const automatic=(attempt:Attempt)=>!attempt.extra&&!attempt.user;
+type LaunchScope=Pick<ManagedIncident,'host'|'configHome'|'sessionId'>;
+const capKey=(value:LaunchScope)=>'recoveryLaunches:'+JSON.stringify([process.platform,value.host,value.configHome,value.sessionId]);
+const recentLaunches=(store:Pick<Store,'setting'>,value:LaunchScope,now:number)=>
+  (store.setting<number[]>(capKey(value))??[]).filter(at=>at>now-3600000);
+type RecoveryStepStore=RecoveryExitStore&Pick<Store,'setting'|'getPeer'|'endpoint'|'cooperationMembers'>;
+export function recoveryMemberReachable(store:Pick<Store,'getPeer'|'endpoint'>,member:Peer):boolean{
+  return memberEnabled(store,member)&&!['offline','unknown','paused'].includes(member.state)&&!!store.endpoint(member.id);
+}
+function hasRecoveryMember(store:RecoveryStepStore,value:ManagedIncident):boolean{
+  const scope=store.cooperationFor(value.peerId);
+  if(!scope||scope.paused||scope.id!==value.pairId||value.membershipId!==undefined&&scope.membershipId!==value.membershipId)return false;
+  return store.cooperationMembers(scope.id).some(id=>{
+    const member=id!==value.peerId&&store.getPeer(id);
+    return !!member&&recoveryMemberReachable(store,member);
+  });
+}
+export function memberRetryAvailable(store:RecoveryStepStore,value:ManagedIncident):boolean{
+  return value.state==='exhausted'&&!blocksOrdinary(value)&&!recoveryAttemptUnsettled(value)&&
+    value.attempts.filter(automatic).length>=3&&!value.attempts.some(row=>row.extra)&&
+    recentLaunches(store,value,Date.now()).length<6&&hasRecoveryMember(store,value);
+}
 
 function slowLaunchAt(value:ManagedIncident):number{
   const ordinary=value.attempts.filter(automatic);
@@ -91,8 +113,8 @@ export function unknownRecoveryUserStep(sessionId:string,exit?:RecoveryExit,huma
 }
 
 
-export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,peer:Pick<Peer,'host'|'cwd'|'launchFailure'>,incident:ManagedIncident,human=true):string|undefined{
-  if(incident.state==='exhausted')return `稍后会自动重试。如需手动恢复，在独立终端运行 nxbridge open ${peer.host} --member ${incident.peerId}`;
+export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'cwd'|'launchFailure'>,incident:ManagedIncident,human=true,memberRetry=memberRetryAvailable(store,incident)):string|undefined{
+  if(incident.state==='exhausted')return memberRetry?undefined:`稍后会自动重试；想马上看它在做什么，可以在独立终端运行 nxbridge open ${peer.host} --member ${incident.peerId}（切到前台）。`;
   if(incident.state!=='blocked'&&incident.state!=='unknown')return;
   const sid=incident.sessionId,home=incident.configHome?'配置目录 '+incident.configHome:'原来的配置目录',
     entry=incident.proof.executable?`原来的 ${peer.host} 入口（${incident.proof.executable}）`:`原来的 ${peer.host} 启动方式`;
@@ -119,8 +141,9 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
     case 'codex_recycle_stop_cancelled':
       return `如需继续，在独立终端运行 nxbridge open codex --member ${incident.peerId} 打开原会话`;
     case 'codex_recycle_stop_deadline':{
-      const stage=incident.recycle,revision=stage?.phase==='held'&&!stage.retryPending?stage.basis?.decision.revision:undefined;
-      return revision?`nxbridge recover codex --member ${incident.peerId} --recycle --incident ${incident.id} --revision ${revision} --reason "填写原因"`:undefined;
+      const stage=incident.recycle,revision=partnerRecycleRevision(stage);
+      if(!revision||stage?.phase!=='held'||stage.basis?.acceptance||hasRecoveryMember(store,incident))return;
+      return `nxbridge recover codex --member ${incident.peerId} --recycle --incident ${incident.id} --revision ${revision} --reason "填写原因"`;
     }
     case 'codex_recycle_launch_unknown':case 'codex_recycle_verify_unknown':case 'codex_recycle_ack_missing':
       return recycleAmbiguousUserStep(sid?codexResumeCommand(sid,incident.configHome,undefined,peer.cwd):undefined);
@@ -186,7 +209,8 @@ export function recoveryUserStep(store:RecoveryExitStore&Pick<Store,'setting'>,p
     case 'claude_release_unresolved':{
       const exit=recoveryExitFor(store,incident.peerId,incident);
       if(!exit)return human?'要继续协作，加一个新的 Claude 成员。':'To continue collaboration, add a new Claude member.';
-      return(human?'要继续协作，':'To continue collaboration, ')+exitWaitingStep(exit,human)+(exit.kind==='room'?(human?'之后再加一个新的 Claude 成员。':'. Then add a new Claude member.'):'');
+      const step=claudeReplacementStep(incident.preconditionCode,exit);
+      return human?step.zh:step.en;
     }
     case 'process_identity_unknown':case 'claude_start_pending':case 'claude_launch_unverified':
       return unknownRecoveryUserStep(sid,recoveryExitFor(store,incident.peerId,incident),human);
@@ -402,13 +426,22 @@ export class ManagedRecovery {
     const current=this.currentAttempt(value);if(!current||current.state!=='ready')return;
     current.state='pending';current.nextAt=0;this.stable.delete(value.peerId);this.save(current,value);
   }
-  private capKey(value:ManagedIncident):string{return'recoveryLaunches:'+JSON.stringify([process.platform,value.host,value.configHome,value.sessionId]);}
   claim(value:ManagedIncident,extraReason?:string,authorization?:RecoveryAuthorization):Attempt{
     return this.claimLaunch(value,extraReason===undefined?'ordinary':'extra',extraReason,authorization);
   }
 
   claimRetry(value:ManagedIncident,reason:string,incidentId?:string):Attempt{
     return this.claimLaunch(value,'retry',reason,undefined,incidentId);
+  }
+
+  canRetryIdle(peer:Peer,configHome:string):boolean{
+    const scope={host:peer.host,sessionId:peer.sessionId!,configHome:normalizedHome(configHome)};
+    if(recentLaunches(this.storage,scope,this.now()).length>=6)return false;
+    const value=this.get(peer.id);
+    if(!value||value.state==='closed')return true;
+    if(value.sessionId!==scope.sessionId||value.configHome!==scope.configHome||value.launchPark||value.claudeStop||
+      value.state==='unknown'||value.state==='recovering'||recoveryAttemptUnsettled(value))return false;
+    return value.attempts.filter(automatic).length>=3?!value.attempts.some(row=>row.extra):value.nextAt<=this.now();
   }
   private claimLaunch(value:ManagedIncident,kind:'ordinary'|'extra'|'retry',reason?:string,authorization?:RecoveryAuthorization,incidentId?:string):Attempt{
     const result=this.storage.transaction(()=>{
@@ -431,7 +464,7 @@ export class ManagedRecovery {
         if(nextAt>this.now())return exhaust(new BridgeError('recovery_exhausted','自动恢复已尝试三次，正在等待下次重试。'),nextAt);
       }
       if(!extra&&!user&&current.nextAt>this.now())throw new BridgeError('recovery_backoff','恢复正在退避，未启动新进程。');
-      const key=this.capKey(current),history=(this.storage.setting<number[]>(key)??[]).filter(at=>at>this.now()-3600000);
+      const key=capKey(current),history=recentLaunches(this.storage,current,this.now());
       if(!user&&history.length>=6)return exhaust(new BridgeError('recovery_rate_limited','同一会话一小时内已启动六次，已暂停自动恢复。'),history[0]!+3600000);
       const attempt:Attempt={id:randomUUID(),at:this.now(),state:'claimed',extra,...(user?{user:true}:{}),...(reason?{reason}:{})};
       if(user){

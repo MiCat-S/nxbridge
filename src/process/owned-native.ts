@@ -5,11 +5,11 @@ import {atomicJson,readJson} from '../shared/files.js';
 import {readJsonAfterWrite} from '../shared/file-observation.js';
 import { generationFormat, claudeBackgroundHost, matchesProcess, processAncestors, processIdentity, type ProcessIdentity } from './process.js';
 import { ownedProcessState } from './process-stop.js';
-import { currentLinuxBootId, ownedProcesses, ownedRecordMatchesGeneration, predatesLinuxBoot, prepareProcessRegistry, processRegistryDirectory, recordOwnedProcess } from './owned-processes.js';
-import {BridgeError,describeError} from '../shared/errors.js';
+import { currentLinuxBootId, isCurrentLinuxBoot, ownedProcesses, ownedRecordMatchesGeneration, predatesLinuxBoot, prepareProcessRegistry, processRegistryDirectory, recordOwnedProcess } from './owned-processes.js';
+import {BridgeError,describeError,RuntimeRecoveryHold} from '../shared/errors.js';
 import {type Peer} from '../types.js';
 import type {SessionRecord} from '../hosts/claude/claude-inbox.js';
-import {CLAUDE_LAUNCH_DIAGNOSTICS} from '../shared/claude-launch-text.js';
+import {CLAUDE_CREATION_DIAGNOSTICS,CLAUDE_LAUNCH_DIAGNOSTICS} from '../shared/claude-launch-text.js';
 import {stateDirectory} from '../storage/state-directory.js';
 import { sameHostImage } from '../hosts/host-launch.js';
 import { hostControlResult } from '../shared/host-control-error.js';
@@ -19,10 +19,20 @@ interface NativeStopReceipt {
   launchId:string;handle:string;sessionId:string;configHome:string;bootId?:string;
   native:{pid:number;startedAt:string};supervisor:{pid:number;startedAt:string};
 }
+export interface NativeSubmission {
+  stage:'prepared'|'submitted'|'absent';
+  attempt:1|2;
+  cwd:string;
+
+  reservation?:string;
+  submittedAt?:number;
+  inbox?:{address:string;boot:string};
+}
 export interface NativeOwnership {
   version:1;id:string;home:string;peerId:string;configHome:string;phase:'intent'|'bound'|'failed'|'unproven';createdAt:number;failure?:string;
   sessionId?:string;handle?:string;scope?:string;native?:Pick<ProcessIdentity,'pid'|'startedAt'|'generationFormat'>;nativeImage?:string;supervisor?:{pid:number;startedAt:string};releasedToUser?:boolean;
   executable?:string;profileId?:string;hostVersion?:string;bootId?:string;stopReceipt?:NativeStopReceipt;
+  submission?:NativeSubmission;
 
   recoveryStop?:{incidentId:string;target?:NativeStopReceipt};
 }
@@ -112,11 +122,59 @@ export function nativeOwnershipRecords(home:string,onInvalid?:(peerId:string,not
     }
   });
 }
-export async function beginNativeLaunch(home:string,peer:Peer,configHome:string):Promise<NativeOwnership>{
+function changedLaunch():BridgeError{return new BridgeError('process_record_changed','后台启动记录或归属已改变，未覆盖当前记录。');}
+
+export function assertNativeSnapshot(home:string,peerId:string,expected:NativeOwnership|undefined):void{
+  const current=nativeOwnership(home,peerId,{includePreviousBoot:true});
+  if(JSON.stringify(current)!==JSON.stringify(expected)||current?.releasedToUser)throw changedLaunch();
+}
+export function nativeLaunchUnsubmitted(value:NativeOwnership):boolean{
+
+  const mark=value.submission;
+  return !!mark&&!value.sessionId&&!value.handle&&!value.native&&!value.releasedToUser&&
+    mark.submittedAt===undefined&&!mark.inbox&&
+    (value.phase==='intent'&&mark.stage==='prepared'||value.phase==='failed'&&mark.stage==='absent');
+}
+export function nativeCreationAbsent(value:NativeOwnership):boolean{
+
+  return !!value.submission?.reservation&&nativeLaunchUnsubmitted(value);
+}
+export function nativeCreationHold(value:NativeOwnership,now=Date.now()):'unknown'|'exhausted'|undefined{
+  if(nativeCreationAbsent(value))return value.submission?.attempt===1?undefined:'exhausted';
+  if(!value.handle&&!value.sessionId&&now-(value.submission?.submittedAt??value.createdAt)>=300_000)return'unknown';
+}
+export function creationEvidenceMissing(value:NativeOwnership):RuntimeRecoveryHold{
+  const hold=nativeCreationHold(value);
+  if(hold){
+    const code=hold==='exhausted'?'claude_creation_exhausted':value.submission?.inbox?'claude_creation_unverified':'claude_creation_no_receipt';
+    return new RuntimeRecoveryHold(code,CLAUDE_CREATION_DIAGNOSTICS[code].zh);
+  }
+  const diagnosticAt=(value.submission?.submittedAt??value.createdAt)+300_000;
+  return Object.assign(new RuntimeRecoveryHold('creation_evidence_missing','还未核实 Claude 的启动回执或后台归属，原任务和预约已保留，暂不重复启动。'),{diagnosticAt});
+}
+export async function beginNativeLaunch(home:string,peer:Peer,configHome:string,options?:{
+  expected?:NativeOwnership;guard:()=>void;reservation?:string;executable:string;profileId?:string;hostVersion?:string;
+}):Promise<NativeOwnership>{
   await prepareProcessRegistry(home);
-  const value:NativeOwnership={version:1,id:randomUUID(),home:path.resolve(home),peerId:peer.id,configHome,phase:'intent',createdAt:Date.now(),bootId:currentLinuxBootId(),...(peer.sessionId?{sessionId:peer.sessionId}:{}),...(process.env.NXBRIDGE_TEST_SCOPE?{scope:process.env.NXBRIDGE_TEST_SCOPE}:{})};saveNativeOwnership(value);return value;
+  const value:NativeOwnership={version:1,id:randomUUID(),home:path.resolve(home),peerId:peer.id,configHome,phase:'intent',createdAt:Date.now(),bootId:currentLinuxBootId(),...(peer.sessionId?{sessionId:peer.sessionId}:{}),...(process.env.NXBRIDGE_TEST_SCOPE?{scope:process.env.NXBRIDGE_TEST_SCOPE}:{})};
+  if(options){
+    const {expected,guard,reservation,executable,profileId,hostVersion}=options;
+    guard();assertNativeSnapshot(home,peer.id,expected);
+    if(reservation&&expected&&(!nativeCreationAbsent(expected)||expected.submission?.attempt!==1||
+      expected.submission.reservation!==reservation||expected.submission.cwd!==peer.cwd||expected.configHome!==configHome))throw changedLaunch();
+    value.executable=executable;value.profileId=profileId;value.hostVersion=hostVersion;
+    value.submission={stage:'prepared',attempt:reservation&&expected?2:1,reservation,cwd:peer.cwd};
+  }
+  saveNativeOwnership(value);return value;
+}
+export function submitNativeLaunch(intent:NativeOwnership,executable:string,inbox?:NativeSubmission['inbox']):NativeOwnership{
+  assertNativeSnapshot(intent.home,intent.peerId,intent);
+  if(intent.phase!=='intent'||intent.handle||intent.native||intent.submission?.stage!=='prepared'||predatesLinuxBoot(intent.bootId))throw changedLaunch();
+  const value:NativeOwnership={...intent,executable,submission:{...intent.submission,stage:'submitted',submittedAt:Date.now(),inbox}};
+  saveNativeOwnership(value);return value;
 }
 const nativeHandlePattern=/^\s*backgrounded\s*·\s*([a-f0-9-]{8,36})(?=\s*(?:·|\(|$))/i;
+export const validNativeHandle=(value:string)=>/^(?:[a-f0-9]{8,32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(value);
 function nativeLaunchHandles(output:string):string[]{
 
   return [...new Set(output.split(/\r?\n/).flatMap(line=>{
@@ -125,32 +183,60 @@ function nativeLaunchHandles(output:string):string[]{
 }
 export function nativeLaunchHandle(output:string):string{
   const handles=nativeLaunchHandles(output);
-  if(handles.length!==1){
+  if(handles.length!==1||!validNativeHandle(handles[0]!)){
     const {zh,en}=CLAUDE_LAUNCH_DIAGNOSTICS.missingHandle;
     throw Object.assign(new BridgeError('claude_launch_unverified',zh),{model_message:en,user_text:zh});
   }
   return handles[0]!;
 }
 
+export function saveNativeReceipt(intent:NativeOwnership,handle:string):NativeOwnership{
+  assertNativeSnapshot(intent.home,intent.peerId,intent);
+  if(intent.phase!=='intent'||intent.handle||intent.native||predatesLinuxBoot(intent.bootId)||!validNativeHandle(handle)||
+    intent.submission&&intent.submission.stage!=='submitted')throw changedLaunch();
+  const value={...intent,handle};saveNativeOwnership(value);return value;
+}
+
 export function failNativeLaunch(intent:NativeOwnership,error:unknown,neverSpawned=false):boolean{
-  const value=hostControlResult(error);
-  if(predatesLinuxBoot(intent.bootId)||nativeOwnership(intent.home,intent.peerId)?.id!==intent.id)return false;
-  const handles=nativeLaunchHandles(value?.stdout??'');
-  if(handles.length){if(handles.length===1)saveNativeOwnership({...intent,handle:handles[0]});return false;}
-  if(!neverSpawned&&(!value||typeof value.code!=='number'||value.code===0||value.signal||value.killed))return false;
-  saveNativeOwnership({...intent,phase:'failed',failure:String(error).slice(0,1200)});return true;
+  if(intent.phase!=='intent'||intent.handle||intent.native||intent.releasedToUser||predatesLinuxBoot(intent.bootId)||
+    JSON.stringify(nativeOwnership(intent.home,intent.peerId))!==JSON.stringify(intent))return false;
+
+  if(!neverSpawned){
+    const handles=nativeLaunchHandles(hostControlResult(error)?.stdout??'');
+    if(handles.length===1&&validNativeHandle(handles[0]!))saveNativeReceipt(intent,handles[0]!);
+    return false;
+  }
+  saveNativeOwnership({...intent,phase:'failed',failure:String(error).slice(0,1200),
+    submission:intent.submission&&{...intent.submission,stage:'absent',submittedAt:undefined,inbox:undefined}});return true;
 }
 type NativeSessionObserver=(record:SessionRecord,identity:ProcessIdentity)=>void;
-export async function bindNativeLaunch(intent:NativeOwnership,agent:{id?:string;sessionId?:string;pid?:number;kind?:string},observe?:NativeSessionObserver,deadline=performance.now()+250):Promise<NativeOwnership>{
+
+export async function rememberNativeProcesses(binding:NativeOwnership,native:ProcessIdentity,pty:ProcessIdentity|undefined,guard?:()=>void,record=recordOwnedProcess):Promise<void>{
+  const {home,peerId,sessionId,configHome,handle}=binding;
+  const beforeRecord=()=>{guard?.();assertNativeSnapshot(home,peerId,binding);};
+  for(const identity of [native,pty]){
+    if(!identity||ownedProcesses(home).records.some(value=>value.peerId===peerId&&ownedRecordMatchesGeneration(value,identity)))continue;
+    await record(home,{role:'claude-native',identity,peerId,sessionId,configHome,handle,proof:{kind:'native-session',launchId:binding.id}},beforeRecord);
+  }
+}
+export async function bindNativeLaunch(intent:NativeOwnership,agent:{id?:string;sessionId?:string;pid?:number;kind?:string},observe?:NativeSessionObserver,deadline=performance.now()+250,guard?:()=>void):Promise<NativeOwnership>{
   if(agent.kind!=='background'||!intent.handle||!agent.id||!agent.sessionId||intent.handle!==agent.id||intent.sessionId&&intent.sessionId!==agent.sessionId)throw new BridgeError('claude_launch_unverified','Claude 后台会话列表与本次启动结果不符，未认领其他会话。');
-  const current=nativeOwnership(intent.home,intent.peerId);if(predatesLinuxBoot(intent.bootId)||current?.id!==intent.id||current.releasedToUser)throw new BridgeError('process_record_changed','后台启动记录已经变化或已交给用户窗口。');
+  guard?.();assertNativeSnapshot(intent.home,intent.peerId,intent);
+  if(intent.phase!=='intent'||predatesLinuxBoot(intent.bootId)||intent.submission&&intent.submission.stage!=='submitted')throw changedLaunch();
   const bound={...intent,phase:'bound' as const,handle:agent.id,sessionId:agent.sessionId};saveNativeOwnership(bound);
-  return captureNativeProcess(bound,agent,observe,deadline);
+  return captureNativeProcess(bound,agent,observe,deadline,guard);
 }
 export async function captureNativeProcess(binding:NativeOwnership,agent:{id?:string;sessionId?:string;pid?:number;kind?:string},observe?:NativeSessionObserver,deadline=performance.now()+250,guard?:()=>void,processDeadline?:number):Promise<NativeOwnership>{
   const initial=nativeOwnership(binding.home,binding.peerId);
-  if(agent.kind!=='background'||binding.phase!=='bound'||binding.handle!==agent.id||binding.sessionId!==agent.sessionId||predatesLinuxBoot(binding.bootId)||binding.releasedToUser||initial?.id!==binding.id||initial.releasedToUser)throw new BridgeError('claude_launch_unverified','当前后台进程不是本次启动的，或已交给用户窗口；未认领或停止。');
-  if(!agent.pid)return binding;
+
+  const enriched=binding.bootId===undefined&&isCurrentLinuxBoot(initial?.bootId)&&!binding.submission&&!initial?.submission&&
+    !!binding.native?.startedAt&&binding.native.pid===agent.pid;
+  if(agent.kind!=='background'||binding.phase!=='bound'||binding.handle!==agent.id||binding.sessionId!==agent.sessionId||
+    predatesLinuxBoot(binding.bootId)||binding.releasedToUser||initial?.id!==binding.id||initial.releasedToUser||
+    initial.phase!=='bound'||initial.handle!==binding.handle||initial.sessionId!==binding.sessionId||
+    initial.bootId!==binding.bootId&&!enriched||initial.configHome!==binding.configHome||initial.native?.pid!==binding.native?.pid||
+    initial.native?.startedAt!==binding.native?.startedAt)throw new BridgeError('claude_launch_unverified','当前后台进程不是本次启动的，或已交给用户窗口；未认领或停止。');
+  if(!agent.pid)return initial;
   const identity=await processIdentity(agent.pid,{deadline:processDeadline}),sessionFile=path.join(binding.configHome,'sessions',agent.pid+'.json');
   const readOfficial=async()=>{
     try{
@@ -164,34 +250,30 @@ export async function captureNativeProcess(binding:NativeOwnership,agent:{id?:st
   if(!official||typeof official.sessionId!=='string')throw new BridgeError('claude_session_unverified','Claude 原生会话登记暂时无法核验，原启动记录和进程已保留。');
   if(!/^claude(?:\.exe)?$/i.test(identity.name)||official.sessionId!==binding.sessionId||!matchesProcess(official,identity))throw new BridgeError('claude_launch_unverified','Claude 会话登记与启动结果或进程代次不符。');
   const host=await claudeBackgroundHost(identity,undefined,processDeadline);
-  const replaced=!!binding.native&&(binding.native.pid!==identity.pid||binding.native.startedAt!==identity.startedAt);
-  const supervisor=!binding.supervisor||replaced?await readNativeSupervisorIdentity(binding.configHome,deadline,false,processDeadline):undefined;
+  const replaced=!!initial.native&&(initial.native.pid!==identity.pid||initial.native.startedAt!==identity.startedAt);
+  if(enriched&&replaced)throw changedLaunch();
+  const supervisor=!initial.supervisor||replaced?await readNativeSupervisorIdentity(initial.configHome,deadline,false,processDeadline):undefined;
 
   const ancestry=host&&supervisor?await processAncestors(host.pid,2,remainingTime(processDeadline,10000)):[];
   const linked=!!host&&!!supervisor&&ancestry[0]?.startedAt===host.startedAt&&ancestry[1]?.pid===supervisor.pid&&ancestry[1].startedAt===supervisor.startedAt;
   if(replaced){
 
     const ownedHost=host&&ownedProcesses(binding.home).records.some(value=>!value.releasedToUser&&value.proof.launchId===binding.id&&ownedRecordMatchesGeneration(value,host));
-    const ownedSupervisor=linked&&/^claude(?:\.exe)?$/i.test(supervisor!.name)&&supervisor!.image&&identity.image&&sameHostImage(supervisor!.image,identity.image,'claude')&&(!binding.nativeImage||sameHostImage(binding.nativeImage,identity.image,'claude'));
-    if(await ownedProcessState(binding.native!,{deadline:processDeadline})!=='dead'||!ownedHost&&!ownedSupervisor)throw new BridgeError('process_record_changed','同一 Claude 会话已换成未登记的新进程，未认领用户窗口。');
+    const ownedSupervisor=linked&&/^claude(?:\.exe)?$/i.test(supervisor!.name)&&supervisor!.image&&identity.image&&sameHostImage(supervisor!.image,identity.image,'claude')&&(!initial.nativeImage||sameHostImage(initial.nativeImage,identity.image,'claude'));
+    if(await ownedProcessState(initial.native!,{deadline:processDeadline})!=='dead'||!ownedHost&&!ownedSupervisor)throw new BridgeError('process_record_changed','同一 Claude 会话已换成未登记的新进程，未认领用户窗口。');
   }
-  const captured=(candidate:ProcessIdentity)=>ownedProcesses(binding.home).records.some(value=>value.peerId===binding.peerId&&ownedRecordMatchesGeneration(value,candidate));
-  const beforeCapture=nativeOwnership(binding.home,binding.peerId);
-  if(beforeCapture?.id!==binding.id||beforeCapture.releasedToUser)throw new BridgeError('process_record_changed','后台归属在登记等待期间已改变，未认领后继或用户窗口。');
-  remainingTime(processDeadline,Infinity);guard?.();
-  const remember=(candidate:ProcessIdentity)=>recordOwnedProcess(binding.home,{role:'claude-native',identity:candidate,peerId:binding.peerId,sessionId:binding.sessionId,configHome:binding.configHome,handle:binding.handle,proof:{kind:'native-session',launchId:binding.id}});
-  if(!captured(identity))await remember(identity);
-  if(host&&!captured(host))await remember(host);
+  await rememberNativeProcesses(initial,identity,host,()=>{remainingTime(processDeadline,Infinity);guard?.();});
 
   const current=await readOfficial();
   if(!current||typeof current.sessionId!=='string')throw new BridgeError('claude_session_unverified','Claude 原生会话登记暂时无法核验，原启动记录和进程已保留。');
   if(current.sessionId!==binding.sessionId||!matchesProcess(current,identity))throw new BridgeError('claude_launch_unverified','Claude 会话在归属核验期间已切换或换代。');
-  const ownership=nativeOwnership(binding.home,binding.peerId);
-  if(ownership?.id!==binding.id||ownership.releasedToUser)throw new BridgeError('process_record_changed','后台归属在核验期间已改变，未覆盖后继启动或用户接管记录。');
+  assertNativeSnapshot(binding.home,binding.peerId,initial);
   remainingTime(processDeadline,Infinity);guard?.();
-  const result={...binding,bootId:currentLinuxBootId(),...(linked?{supervisor:{pid:supervisor!.pid,startedAt:supervisor!.startedAt}}:{}),native:{pid:identity.pid,startedAt:identity.startedAt,generationFormat},nativeImage:identity.image,stopReceipt:ownership.stopReceipt,recoveryStop:ownership.recoveryStop};saveNativeOwnership(result);observe?.(current,identity);return result;
+  const result={...initial,bootId:currentLinuxBootId(),...(linked?{supervisor:{pid:supervisor!.pid,startedAt:supervisor!.startedAt}}:{}),native:{pid:identity.pid,startedAt:identity.startedAt,generationFormat},nativeImage:identity.image};saveNativeOwnership(result);observe?.(current,identity);return result;
 }
 export function forgetNativeOwnership(value:NativeOwnership):void{
-  if(nativeOwnership(value.home,value.peerId,{includePreviousBoot:true})?.id!==value.id)throw new BridgeError('process_record_changed','后台归属记录已经变化，保留新记录。');
+
+  if(nativeLaunchUnsubmitted(value))assertNativeSnapshot(value.home,value.peerId,value);
+  else if(nativeOwnership(value.home,value.peerId,{includePreviousBoot:true})?.id!==value.id)throw new BridgeError('process_record_changed','后台归属记录已经变化，保留新记录。');
   try{unlinkSync(file(value.home,value.peerId));}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
 }

@@ -33,6 +33,8 @@ export function healthClockView(health:TurnHealth){
   const {deliveryTurn:_deliveryTurn,nativeStartedAt:_nativeStartedAt,...visible}=health;
   return {...visible,lastProgressAt:displayTimestamp(health.lastProgressAt),lastEventAt:displayTimestamp(health.lastEventAt),
     ...(health.observedProgressAt!==undefined?{observedProgressAt:displayTimestamp(health.observedProgressAt)}:{}),
+    ...(health.toolWait?{toolWait:{since:displayTimestamp(health.toolWait.since),
+      ...(health.toolWait.sleepUntil!==undefined?{sleepUntil:displayTimestamp(health.toolWait.sleepUntil)}:{})}}:{}),
     ...(health.retry?{retry:{...health.retry,since:displayTimestamp(health.retry.since)}}:{}),
     ...(health.modelRequest?{modelRequest:atClockView(health.modelRequest)}:{}),
     ...(health.nativeIssue?{nativeIssue:nativeIssueClockView(health.nativeIssue)}:{})};
@@ -64,7 +66,7 @@ export function recoveryClockView<T extends RecoverySummary>(summary:T){
 export function modelRecoveryResult<T extends {incident?:ManagedIncident|null;recovery?:RecoverySummary}>(value:T){
   const {incident,recovery}=value;
 
-  return {...value,...(incident?{incident:{...incident,openedAt:displayTimestamp(incident.openedAt),
+  return {...value,...(incident?.attempts?{incident:{...incident,openedAt:displayTimestamp(incident.openedAt),
     updatedAt:displayTimestamp(incident.updatedAt),nextAt:retryClock(incident.nextAt),attempts:incident.attempts.map(atClockView)}}:{}),
     ...(recovery?{recovery:recoveryClockView(recovery)}:{})};
 }

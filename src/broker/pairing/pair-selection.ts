@@ -6,7 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Store } from '../../storage/store.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
 import {validateMessageText} from '../../shared/message-content.js';
-import {hostLabel,otherHost,partnerOf,type Actor,type BridgeConfig,type Host,type Peer} from '../../types.js';
+import {hostLabel,legacyPartnerHost,otherHost,partnerOf,type Actor,type BridgeConfig,type Host,type Peer} from '../../types.js';
 import { candidateDescription, candidateLabel } from './pair-presentation.js';
 import { pairLossView, ownedPartnerRestoreState, restorableOwnedPartner, refreshRestoreObservations, partnerConfigHome } from './pair-restore.js';
 import { daemonCandidateNotice, daemonDelivery } from '../delivery/delivery-guidance.js';
@@ -295,9 +295,12 @@ export class PairSelections {
       return{...value,label:candidateLabel(value,labels.get(candidateLabel(value))!>1),description:(value.continuation_of?'接续同一会话的原配对与消息记录 · ':'')+(value.owner==='user'?'你开的窗口':'nxbridge 后台')+' · '+value.cwd+' · '+candidateDescription(value)+(value.delivery_mode?' · '+daemonCandidateNotice(value.state):'')+(permission?' · '+(permission.state==='class_mismatch'?'两端权限类别不同，Claude 可能需要逐条审核入站':permission.state==='sender_unknown'?'发送方权限类别待核验，Claude 可能暂扣入站':permission.state==='held'?'Claude 当前暂扣所有入站消息':'Claude 当前拒收所有入站消息'):'')};
     });
   }
+  private pairRoots(){
+    return this.store.peers().filter(peer=>legacyPartnerHost(peer.host)&&['root','fork'].includes(peer.kind));
+  }
   inventory():PairCandidate[]{
     const scopes=new Set<string>(),all=new Map<string,Peer>();
-    for(const peer of this.store.peers())if(['root','fork'].includes(peer.kind)){
+    for(const peer of this.pairRoots()){
       const scope=JSON.stringify([peer.host,peer.cwd]);if(scopes.has(scope))continue;scopes.add(scope);
       for(const candidate of this.store.candidates(peer.host,peer.cwd))all.set(candidate.id,candidate);
     }
@@ -312,7 +315,7 @@ export class PairSelections {
     refreshRestoreObservations(this.store);
     const collect=(waiting?:Set<Promise<void>>)=>{
       const all=new Map<string,PairCandidate>();
-      for(const peer of this.store.peers())if(['root','fork'].includes(peer.kind))for(const candidate of this.candidates(peer,waiting))if(candidate.former_partner&&candidate.owner==='nxbridge'&&candidate.restore_state==='resumable')all.set(candidate.member_id,candidate);
+      for(const peer of this.pairRoots())for(const candidate of this.candidates(peer,waiting))if(candidate.former_partner&&candidate.owner==='nxbridge'&&candidate.restore_state==='resumable')all.set(candidate.member_id,candidate);
       return all;
     };
     const waiting=new Set<Promise<void>>();

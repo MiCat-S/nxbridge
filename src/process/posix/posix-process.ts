@@ -5,7 +5,7 @@ import {setImmediate as yieldToIo} from 'node:timers/promises';
 import path from 'node:path';
 import {BridgeError} from '../../shared/errors.js';
 import { remainingTime } from '../../shared/time-budget.js';
-import type { ProcessAncestry, ProcessIdentity } from '../process.js';
+import type { ProcessAncestry, ProcessGeneration, ProcessIdentity } from '../process.js';
 import {parseLsofFields} from './darwin-native.js';
 
 const execute=promisify(execFile);
@@ -15,16 +15,26 @@ export const psEnvironment=(platform=process.platform):NodeJS.ProcessEnv=>{
   if(platform==='darwin')env.LC_CTYPE='UTF-8';
   delete env.LC_ALL;return env;
 };
+const PS_GENERATION_FIELDS='pid=,ppid=,stat=,lstart=';
 
-export const PS_IDENTITY_FIELDS='pid=,ppid=,stat=,lstart=,comm=';
+export const PS_IDENTITY_FIELDS=PS_GENERATION_FIELDS+',comm=';
 
 export const normalizePsStart=(start:string)=>/^\s*[A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d+\s+\d+:\d+:\d+\s+\d{4}\s*$/.test(start)?
   start.trim().split(/\s+/).map((value,index)=>index===2?value.padStart(2,' '):value).join(' '):start;
-export function parsePsProcess(line:string):ProcessIdentity|undefined{
-  const match=/^\s*(\d+)\s+(\d+)\s+(\S+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d+\s+\d+:\d+:\d+\s+\d{4})\s+(.+?)\s*$/.exec(line);
+function psRow(line:string){
+  const match=/^\s*(\d+)\s+(\d+)\s+(\S+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d+\s+\d+:\d+:\d+\s+\d{4})(?:\s+(\S.*?))?\s*$/.exec(line);
   if(!match||!Number.isFinite(Date.parse(match[4]+' UTC')))return;
-  const image=match[5]!,startedAt=normalizePsStart(match[4]!);
-  return{pid:Number(match[1]),parentPid:Number(match[2]),state:match[3]![0],name:path.posix.basename(image),startedAt,procStart:startedAt,...(path.posix.isAbsolute(image)?{image}:{})};
+  const startedAt=normalizePsStart(match[4]!);
+  return{generation:{pid:Number(match[1]),parentPid:Number(match[2]),state:match[3]![0],startedAt,procStart:startedAt},command:match[5]};
+}
+function parsePsGeneration(line:string):ProcessGeneration|undefined{
+  const row=psRow(line);
+  if(row&&!row.command)return row.generation;
+}
+export function parsePsProcess(line:string):ProcessIdentity|undefined{
+  const row=psRow(line),image=row?.command;
+  if(!image)return;
+  return{...row.generation,name:path.posix.basename(image),...(path.posix.isAbsolute(image)?{image}:{})};
 }
 export interface LinuxProcess extends ProcessIdentity {group:number;session:number}
 export function parseProcMetadata(pid:number,stat:string,image?:string):LinuxProcess{
@@ -77,7 +87,7 @@ interface PosixCommandError {
 }
 const reader:PosixReader={platform:process.platform,ps:execute,stat:linuxStat,image:linuxImage};
 const missing=(error:unknown)=>['ENOENT','ESRCH'].includes((error as NodeJS.ErrnoException).code??'');
-const ended=(row:ProcessIdentity)=>['Z','X'].includes(row.state??'');
+const ended=(row:ProcessGeneration)=>['Z','X'].includes(row.state??'');
 function psPidsOutOfRange(error:unknown,pids:number[]):Set<string>|undefined{
   const value=error as PosixCommandError|undefined;
   if(value?.code!==1||value.killed||value.signal)return;
@@ -89,8 +99,10 @@ function psPidsOutOfRange(error:unknown,pids:number[]):Set<string>|undefined{
   }
   if(diagnosed.size)return diagnosed;
 }
-export async function readPosixAncestry(pid:number,depth:number,deadline:number,io:PosixReader=reader):Promise<ProcessAncestry>{
-  const ancestors:ProcessIdentity[]=[],seen=new Set<number>();let current=pid,complete=false,reason='depth';
+export function readPosixAncestry(pid:number,depth:number,deadline:number,io?:PosixReader,detail?:'image'):Promise<ProcessAncestry>;
+export function readPosixAncestry(pid:number,depth:number,deadline:number,io:PosixReader|undefined,detail:'image'|'generation'):Promise<ProcessAncestry<ProcessGeneration>>;
+export async function readPosixAncestry(pid:number,depth:number,deadline:number,io:PosixReader=reader,detail:'image'|'generation'='image'):Promise<ProcessAncestry<ProcessGeneration>>{
+  const ancestors:(ProcessIdentity|ProcessGeneration)[]=[],seen=new Set<number>();let current=pid,complete=false,reason='depth';
   const readOutput=async(command:string,args:string[],maxBuffer:number,allowPartial=false):Promise<string>=>{
     const timeout=remainingTime(deadline,2000);
     let stdout:string;
@@ -106,8 +118,8 @@ export async function readPosixAncestry(pid:number,depth:number,deadline:number,
     remainingTime(deadline,2000);
     return stdout;
   };
-  const readPs=async(pids:number[],fields=PS_IDENTITY_FIELDS):Promise<Map<number,ProcessIdentity>>=>{
-    const rows=new Map<number,ProcessIdentity>();let pending=pids;
+  const readPs=async<T extends ProcessGeneration>(pids:number[],fields:string,parse:(line:string)=>T|undefined):Promise<Map<number,T>>=>{
+    const rows=new Map<number,T>();let pending=pids;
     while(pending.length){
       let stdout:string,absent:Set<string>|undefined;
       try{stdout=await readOutput(io.platform==='darwin'?'/bin/ps':'ps',['-ww','-o',fields,'-p',pending.join(',')],16*1024*1024);}
@@ -116,7 +128,7 @@ export async function readPosixAncestry(pid:number,depth:number,deadline:number,
         if(!absent)throw error;
         remainingTime(deadline,2000);stdout=(error as PosixCommandError).stdout??'';
       }
-      const parsed=stdout.split('\n').flatMap(line=>{const row=parsePsProcess(line);return row?[row]:[];});
+      const parsed=stdout.split('\n').flatMap(line=>{const row=parse(line);return row?[row]:[];});
       const requested=parsed.filter(row=>pending.includes(row.pid));
       if(stdout.trim()&&!requested.length||parsed.some(row=>absent?.has(String(row.pid))))
         throw new BridgeError('process_identity_unknown','系统进程快照无法解析。');
@@ -127,15 +139,17 @@ export async function readPosixAncestry(pid:number,depth:number,deadline:number,
     }
     return rows;
   };
+  const snapshot=(pids:number[])=>detail==='generation'?readPs(pids,PS_GENERATION_FIELDS,parsePsGeneration):readPs(pids,PS_IDENTITY_FIELDS,parsePsProcess);
   while(current>0&&ancestors.length<depth){
     remainingTime(deadline,2000);
     if(seen.has(current))throw new BridgeError('process_identity_unknown','系统进程父链存在循环。');
-    seen.add(current);let row:ProcessIdentity|undefined;
-    if(io.platform!=='linux')row=(await readPs([current])).get(current);
+    seen.add(current);let row:ProcessGeneration|undefined;
+    if(io.platform!=='linux')row=(await snapshot([current])).get(current);
     else{
       let stat:string|undefined;try{stat=io.stat(current);}catch(error){if(!missing(error))throw error;}
       if(stat!==undefined){
-        let image:string|undefined;try{image=io.image(current);}catch{                                     }
+        let image:string|undefined;
+        if(detail==='image')try{image=io.image(current);}catch{                                     }
         row=parseProcProcess(current,stat,image);
       }
     }
@@ -147,9 +161,9 @@ export async function readPosixAncestry(pid:number,depth:number,deadline:number,
     if(current===0||io.platform==='darwin'&&current===1){complete=true;reason='root';break;}
   }
 
-  const renamed=io.platform==='darwin'?ancestors.filter(value=>!value.image&&!ended(value)):[];
+  const renamed=detail==='image'&&io.platform==='darwin'?ancestors.filter((value):value is ProcessIdentity=>'name' in value&&!value.image&&!ended(value)):[];
   if(renamed.length){
-    const pids=renamed.map(value=>value.pid),kernel=await readPs(pids,PS_IDENTITY_FIELDS.replace('comm=','ucomm='));
+    const pids=renamed.map(value=>value.pid),kernel=await readPs(pids,PS_GENERATION_FIELDS+',ucomm=',parsePsProcess);
 
     const stdout=await readOutput('/usr/sbin/lsof',['-nP','-a','-p',pids.join(','),'-d','txt','-F0pftn'],1024*1024,true);
     const images=new Map<number,Set<string>>();
@@ -166,10 +180,10 @@ export async function readPosixAncestry(pid:number,depth:number,deadline:number,
     }
   }
 
-
-  const finalPs=io.platform!=='linux'&&(ancestors.length>1||renamed.length)?await readPs(ancestors.map(row=>row.pid)):undefined;
-  if(ancestors.length>1||renamed.length)for(let index=0;index<ancestors.length;index++){
-    const row=ancestors[index]!;let final:ProcessIdentity;
+  const recheck=ancestors.length>1||renamed.length>0;
+  const finalPs=io.platform!=='linux'&&recheck?await snapshot(ancestors.map(row=>row.pid)):undefined;
+  if(recheck)for(let index=0;index<ancestors.length;index++){
+    const row=ancestors[index]!;let final:ProcessGeneration;
     try{if(finalPs){const found=finalPs.get(row.pid);if(!found)throw Object.assign(Error('进程已退出'),{code:'ENOENT'});final=found;}else final=parseProcProcess(row.pid,io.stat(row.pid));}catch(error){
       if(!missing(error))throw error;
       ancestors.splice(index);complete=true;reason=index?'parent_missing':'missing';break;
@@ -180,6 +194,7 @@ export async function readPosixAncestry(pid:number,depth:number,deadline:number,
       row.parentPid=final.parentPid;ancestors.splice(index+1);complete=final.parentPid<=1;reason=complete?'root':'parent_changed';break;
     }
   }
+  if(io.platform==='linux')remainingTime(deadline,2000);
   return{ancestors,complete,reason,source:io.platform==='linux'?'proc':'ps'};
 }
 

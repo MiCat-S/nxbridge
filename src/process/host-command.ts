@@ -36,7 +36,7 @@ export function resolveCli(host: Host, configured?: string,pathValue=process.env
   throw new BridgeError('cli_missing', `未找到 ${host}，请安装官方 CLI 或配置 ${host}Binary。`);
 }
 
-export async function runCli(host: Host, args: string[], options: { cwd?: string; timeout?: number; deadline?:number; env?: NodeJS.ProcessEnv; config?: BridgeConfig;sessionId?:string;home?:string;launch?:import('../hosts/host-launch.js').HostLaunch;beforeSpawn?:()=>void|Promise<void>;onSpawn?:()=>void } = {}): Promise<string> {
+export async function runCli(host: Host, args: string[], options: { cwd?: string; timeout?: number; deadline?:number; env?: NodeJS.ProcessEnv; config?: BridgeConfig;sessionId?:string;home?:string;launch?:import('../hosts/host-launch.js').HostLaunch;beforeSpawn?:()=>void|Promise<void>;commitBackground?:(exe:Executable)=>void;onBackgroundRefused?:()=>void;onSpawn?:()=>void } = {}): Promise<string> {
   const config = options.config ?? loadConfig();
   const source=options.launch??selectHostLaunch(host,config,{cwd:options.cwd,sessionId:options.sessionId,home:options.home});
   const selection={...source,env:options.env??source.env,cwd:options.cwd??source.cwd};
@@ -62,8 +62,13 @@ async function runSelectedCli(host:Host,args:string[],selection:HostLaunch,optio
 
       if(!background)return(await executeContainedCommand(exe.command,argv,{...settings,role:args[0]==='--version'?'version':'command',deadline:options.deadline,home:options.home??bridgeHome(),onSpawn:options.onSpawn,
         beforeSpawn:guard&&(()=>{try{return guard()?.catch(refuse);}catch(error){return refuse(error);}})})).stdout;
+
+      try{options.commitBackground?.(exe);}catch(error){return refuse(error);}
       const pending=execute(exe.command,argv,{...settings,windowsHide:true,encoding:'utf8'});
-      pending.child.once('spawn',()=>options.onSpawn?.());pending.child.stdin?.end();
+      pending.child.once('spawn',()=>options.onSpawn?.());
+
+      pending.child.once('error',()=>{if(!pending.child.pid)options.onBackgroundRefused?.();});
+      pending.child.stdin?.end();
       return(await pending).stdout;
     }catch(error){if(refusal)throw refusal.error;throw hostControlFailure(host,argv,error,settings.env);}
   }finally{try{await finishTestControl(control);}catch(error){process.stderr.write('隔离进程归属登记未完成：'+String(error)+'\n');}release();}

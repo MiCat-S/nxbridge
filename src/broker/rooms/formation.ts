@@ -12,7 +12,7 @@ import {validateMessageText} from '../../shared/message-content.js';
 import {memberEnabled,requireMemberEnabled} from '../member-control.js';
 import {agyEnrollmentUnverified,agyEnrollmentStatusText,type AgyEnrollmentView} from '../../integration/room-copy.js';
 import {roomClientNotice,formationHoldText,formationStateText} from '../../integration/room-formation-view.js';
-import {roomReplyRoute,roomRequestFingerprint,type RoomSendRequest} from './coordinator.js';
+import {hasAcceptedSend,roomReplyRoute,roomRequestFingerprint,type RoomSendRequest} from './coordinator.js';
 import {roomMemberName,type RoomRouteMember} from './presentation.js';
 import {currentMemberEndpoint} from './member-facts.js';
 import type {RelationshipOperation} from '../recovery/window-recovery.js';
@@ -93,6 +93,8 @@ export interface RoomFormationPorts {
   confirmRecoveryChoice?(peer:Peer,stamp:string,targets:readonly Peer[]):Promise<RelationshipOperation>;
   authorizeNative(actor:Actor,proof:unknown,operation:'claim'|'commit'|'cancel',ref:RoomFormationPlanRef|RoomFormationLeaseRef):void|Promise<void>;
   withRosterChange<T>(memberIds:string[],work:()=>T):Promise<T>;
+  prepareDraft?(input:RoomSendRequest,sender:Peer):Promise<RoomSendRequest>;
+  validateContent?(input:RoomSendRequest,sender:Peer):void;
   validateDraft?(input:RoomSendRequest,sender:Peer,groups:readonly (readonly RoomRouteMember[])[]):void;
 
   reserve(activation:RoomFormationActivationRecord):void;
@@ -129,6 +131,7 @@ interface Plan extends RoomFormationRow {
   statusText?:RoomFormationPlan['status_text'];
   leaseId?:string;
   leaseUntil?:number;
+  unanswered?:true;
   cancelledLeaseId?:string;
   commitKey?:string;
   receipt?:RoomFormationReceipt;
@@ -166,6 +169,25 @@ const commitKey=(choice:RoomFormationChoice|RoomFormationPlanRef)=>JSON.stringif
 const slotHold=(slots:readonly Slot[])=>slots.find(slot=>slot.view.mode==='unavailable')?.view.reason_code;
 const canCreate=(policy:RoomFormationHostPolicy,recoveryChoice?:string)=>policy.canCreate&&(!recoveryChoice||policy.canAutoCreate!==false);
 const invalidDraftRoutes=new Set(['unknown_room_member','ambiguous_room_member','invalid_room_route','room_addressee_required','formation_route_requires_choice']);
+const invalidContent=new Set(['ref_missing','ref_cycle','ref_too_large','ambiguous_ref','invalid_message',
+  'image_ref_unavailable','image_text_limit','image_count_limit','image_batch_limit']);
+const rejectedContent=(error:unknown):error is BridgeError=>error instanceof BridgeError&&invalidContent.has(error.code)&&
+  !('uncertain' in error&&error.uncertain===true)&&!('operation' in error&&error.operation!=='send.preflight');
+
+
+class DraftRejection extends Error {
+  constructor(readonly cause:BridgeError){super(cause.message);}
+}
+
+function draftError(plan:Plan,cause:BridgeError,previous:boolean,selected=false):BridgeError{
+  const call=plan.draft!.actor.callId,id=/^[\w:-]{1,128}$/.test(call)?call:plan.id;
+  const zh=`组房间时要发的那条消息没能提交：${cause.message.replace(/。$/,'')}。`+
+    (selected?'你选的成员已保留。':'这次组房间已结束。')+(previous?'这次的新消息没有发出，也没有排队。':'');
+  const en=`The ${previous?'earlier ':''}draft ${id} in room plan ${plan.id} was rejected (${cause.code}). `+
+    (selected?'The selected members are retained for review.':'The plan has closed.')+
+    (previous?' This new message was neither sent nor queued.':'');
+  return Object.assign(new BridgeError('formation_draft_rejected',zh),{operation:'send.preflight',uncertain:false,user_text:zh,model_message:en});
+}
 const routeMember=({id,name,host,owner}:Peer):RoomRouteMember=>({id,name,host,owner});
 
 
@@ -436,6 +458,38 @@ export class RoomFormation {
     return plan;
   }
 
+  private expireDraft(plan:Plan,reason:string):void{
+    plan.status='expired';plan.retiredAt=Date.now();plan.reasonCode=reason;
+    delete plan.statusText;delete plan.reasonMember;delete plan.leaseId;delete plan.leaseUntil;
+    this.store.roomFormationPlans.save(plan);
+  }
+
+
+  checkPreviousDraft(actor:Actor,ref:RoomFormationPlanRef):void{
+    const rejected=this.store.transaction(()=>{
+      const origin=this.origin(actor),plan=this.pending(origin,ref,{allowRevisionChange:true});
+      if(plan.leaseId&&(plan.leaseUntil??0)>Date.now()){
+        const zh=`组房间的选择框已经打开，请先在那里选好。${plan.draft?'之前那条消息还留着。':''}这次的新消息没有发出，也没有排队。`;
+        const en=`A form is open for room plan ${plan.id}. ${plan.draft?'The earlier draft is retained. ':''}This new message was neither sent nor queued.`;
+        throw Object.assign(new BridgeError('formation_pending',zh),{user_text:zh,model_message:en,operation:'send.preflight',uncertain:false});
+      }
+      if(!plan.draft||plan.intent||plan.receipt||plan.commitKey||!this.ports.validateContent)return;
+      const sender=this.origin(plan.draft.actor);
+      if(sender.scope!==origin.scope)throw changed();
+      try{this.ports.validateContent(plan.draft,sender.peer);}
+      catch(error){
+        if(!rejectedContent(error)){
+          if(error instanceof BridgeError&&error.code==='ref_pending')return;
+          throw error;
+        }
+        if(hasAcceptedSend(this.store,plan.peerId,plan.draft.actor))throw conflict();
+        this.expireDraft(plan,error.code);
+        return draftError(plan,error,true);
+      }
+    });
+    if(rejected)throw rejected;
+  }
+
   private validateDraft(draft:RoomSendRequest|undefined,peer:Peer,room:Room|undefined,slots:readonly Slot[]):void{
     if(!draft||!this.ports.validateDraft)return;
     const members=room?this.store.rooms.members(room.id).map(member=>this.store.peer(member.peerId)):[peer];
@@ -462,10 +516,17 @@ export class RoomFormation {
     const cooperation=this.store.cooperationFor(peer.id),receipt=plan.receipt;
 
     if(!plan.draftRequestKey&&receipt?.room_id===cooperation?.id&&receipt?.draft_message_id)return;
-    if(!plan.recoveryChoice&&!receipt?.draft_message_id&&!cooperation&&!this.ports.blocksAutomaticRelationship?.(peer))return;
+    const ownPlan=!plan.recoveryChoice&&!receipt?.draft_message_id&&!cooperation&&!this.ports.blocksAutomaticRelationship?.(peer);
+    if(ownPlan&&!plan.draftRequestKey)return;
     if((plan.draftRequestKey??roomRequestFingerprint(plan.draft))!==roomRequestFingerprint(input))
       throw new BridgeError('idempotency_conflict','同一次发送不能修改待选消息。');
     if(receipt?.draft_message_id)return{status:'sent',message_id:receipt.draft_message_id,room_id:receipt.room_id,reused:true,persisted:true};
+    if(ownPlan){
+
+      const origin=this.origin(actor);
+      if(plan.scope!==origin.scope&&!this.intentOriginMatches(plan,origin))throw changed();
+      return{status:'formation_required',plan:this.view(plan,actor.formationCapability===2)};
+    }
     if(plan.recoveryChoice&&plan.status==='cancelled')return{status:'formation_required',plan:this.view(plan,actor.formationCapability===2)};
     if(cooperation||plan.status==='cancelled'||plan.status==='expired')throw changed();
     const view=this.view(plan,actor.formationCapability===2);
@@ -484,10 +545,16 @@ export class RoomFormation {
     const currentRoom=this.store.rooms.roomFor(origin.peer.id),mode=request.mode??(currentRoom?'grow':'form');
     if(mode==='form'&&currentRoom)throw new BridgeError('formation_already_in_room','当前会话已经在房间里，可查看名单或邀请新成员。');
     const profiles=request.requestedProfiles??{};
-    const draft=request.draft&&{...request.draft,actor};
+    const room=this.target(origin.peer,mode);
+    let draft=request.draft&&{...request.draft,actor};
+
+    if(draft&&!draftRequestKey&&this.ports.prepareDraft){
+      draftRequestKey=roomRequestFingerprint(draft);
+      draft=await this.ports.prepareDraft(draft,origin.peer);
+    }
     if(draft)validateMessageText(draft.message,!!draft.image_refs?.length);
     const fingerprint=requestFingerprint(request,mode);
-    const room=this.target(origin.peer,mode),slots=await this.slots(origin.peer,room,profiles,undefined,recoveryChoice);
+    const slots=await this.slots(origin.peer,room,profiles,undefined,recoveryChoice);
     return this.store.transaction(()=>{
       const current=this.origin(actor);
       if(current.scope!==origin.scope)throw changed();
@@ -499,6 +566,7 @@ export class RoomFormation {
       const target=this.target(current.peer,mode);
       if(room?.id!==target?.id||room?.revision!==target?.revision)throw changed();
       this.validateDraft(draft,current.peer,target,slots);
+      if(draft)this.ports.validateContent?.(draft,current.peer);
       const replaced=this.otherPending(current,defer);
       if(replaced){replaced.status='expired';this.store.roomFormationPlans.save(replaced);}
       const createdAt=Date.now();
@@ -588,7 +656,7 @@ export class RoomFormation {
       try{this.validateDraft(fresh.draft,current.peer,target,slots);}
       catch(error){
         if(!(error instanceof BridgeError)||!invalidDraftRoutes.has(error.code))throw error;
-        fresh.status='expired';fresh.retiredAt=Date.now();fresh.reasonCode=error.code;delete fresh.statusText;delete fresh.leaseId;
+        this.expireDraft(fresh,error.code);return this.view(fresh,defer);
       }
       this.store.roomFormationPlans.save(fresh);return this.view(fresh,defer);
     });
@@ -655,14 +723,21 @@ export class RoomFormation {
     });
   }
 
-  async release(actor:Actor,ref:RoomFormationLeaseRef):Promise<RoomFormationPlan>{
+  async release(actor:Actor,ref:RoomFormationLeaseRef,unanswered=false):Promise<RoomFormationPlan>{
     return this.store.transaction(()=>{
       const plan=this.load(this.origin(actor),ref.plan_id);
+      let repeated=false;
 
       if(['pending','queued','blocked'].includes(plan.status)&&plan.leaseId===ref.lease_id){
+        if(unanswered&&plan.status==='pending'){
+          repeated=!!plan.unanswered;
+          plan.unanswered=true;
+        }
         delete plan.leaseId;delete plan.leaseUntil;this.store.roomFormationPlans.save(plan);
       }
-      return this.view(plan,actor.formationCapability===2);
+      const view=this.view(plan,actor.formationCapability===2);
+      if(repeated&&view.status==='pending')view.terminal_command=`nxbridge room ${plan.mode} --member ${plan.peerId} --plan ${plan.id}`;
+      return view;
     });
   }
 
@@ -759,26 +834,41 @@ export class RoomFormation {
     this.ports.assertRelationship?.(this.origin(actor).peer,operation);
     const affected=this.affected(origin.peer,room,selected);
     const emptyScopes=await Promise.all(selected.map(({slot,candidate})=>this.checkSelection(origin.peer,room,slot,candidate,plan.recoveryChoice)));
-    return this.ports.withRosterChange(affected,()=>this.store.transaction(()=>{
+    const result=await this.ports.withRosterChange(affected,()=>this.store.transaction(()=>{
       if(resumeAutomatic&&!resumeAutomatic())throw new BridgeError('handoff_retry','协调器正在交接，等待继续组队。');
       const current=this.origin(actor),repeated=replay(current);if(repeated)return repeated;
       const fresh=this.pending(current,ref,{admitted:true});if(choice)this.leased(fresh,choice.lease_id);
-      const target=this.target(current.peer,fresh.mode),blocked=this.commitHold(current.peer,target,fresh,selected,emptyScopes,defer,operation);
+      const target=this.target(current.peer,fresh.mode);
+      let blocked=this.commitHold(current.peer,target,fresh,selected,emptyScopes,defer,operation);
       if(blocked&&!blocked.automatic)throw this.holdError(blocked,target);
       if(resumeAutomatic&&fresh.expiresAt<=Date.now())throw expired();
-      if(blocked){
-        fresh.status='queued';fresh.reasonCode=blocked.code;fresh.reasonMember=blocked.member;fresh.commitKey=key;
-        fresh.statusText=blocked.status_text;
+      let rejection:BridgeError|undefined;
+      if(!blocked){
+        const commit=()=>this.commitRoster(current.peer,target,fresh,selected,affected,actor,key,resumeAutomatic?'unknown':undefined);
+        if(!fresh.draft)return commit();
 
-        if(!resumeAutomatic||fresh.createdAt!==undefined)fresh.queuedAt=Date.now();
-
-        fresh.intent={selections:choice?.selections??{},membershipIds:this.membershipIds(target),roomKind:target?.kind,
-          sourceSession:actor.sessionId,sourceBinding:actor.binding,sourcePermission:resumeAutomatic?'unknown':this.ports.sourcePermission?.(current.peer)??'unknown'};
-        delete fresh.leaseId;delete fresh.leaseUntil;
-        this.store.roomFormationPlans.save(fresh);return this.view(fresh,true);
+        try{return this.store.transaction(commit);}
+        catch(error){
+          if(!(error instanceof DraftRejection))throw error;
+          if(fresh.intent||fresh.receipt||fresh.commitKey||hasAcceptedSend(this.store,fresh.peerId,fresh.draft.actor))throw error.cause;
+          rejection=draftError(fresh,error.cause,false,!!choice);
+          if(!choice){this.expireDraft(fresh,error.cause.code);return rejection;}
+          blocked={code:error.cause.code};
+          fresh.retiredAt=Date.now();
+        }
       }
-      return this.commitRoster(current.peer,target,fresh,selected,affected,actor,key,resumeAutomatic?'unknown':undefined);
+      fresh.status=rejection?'blocked':'queued';fresh.reasonCode=blocked.code;fresh.reasonMember=blocked.member;fresh.commitKey=key;
+      fresh.statusText=blocked.status_text;
+
+      if(!rejection&&(!resumeAutomatic||fresh.createdAt!==undefined))fresh.queuedAt=Date.now();
+
+      fresh.intent={selections:choice?.selections??{},membershipIds:this.membershipIds(target),roomKind:target?.kind,
+        sourceSession:actor.sessionId,sourceBinding:actor.binding,sourcePermission:resumeAutomatic?'unknown':this.ports.sourcePermission?.(current.peer)??'unknown'};
+      delete fresh.leaseId;delete fresh.leaseUntil;
+      this.store.roomFormationPlans.save(fresh);return rejection??this.view(fresh,true);
     }));
+    if(result instanceof BridgeError)throw result;
+    return result;
   }
 
   private holdError(hold:FormationHold,room?:Room):BridgeError{
@@ -946,7 +1036,15 @@ export class RoomFormation {
         return[{slot_id,host,name:roomMemberName(item.peer),member_id:item.peer.id,kind:item.candidate.view.kind,
           activation:item.candidate.view.kind==='attach'?'live':'starting'}];
       });
-      const submitted=fresh.draft&&this.ports.acceptDraft(fresh.draft);
+      let submitted:{message_id:string}|undefined;
+      if(fresh.draft){
+        if(this.origin(fresh.draft.actor).peer.id!==origin.id)throw changed();
+        try{submitted=this.ports.acceptDraft(fresh.draft);}
+        catch(error){
+          if(fresh.status==='pending'&&rejectedContent(error))throw new DraftRejection(error);
+          throw error;
+        }
+      }
       const receipt:RoomFormationReceipt={plan_id:fresh.id,version:fresh.version,status:'committed',room_id:formed.id,members,
         draft_sent:!!submitted,...(submitted?{draft_message_id:submitted.message_id}:{})};
       fresh.status='committed';fresh.retiredAt=Date.now();fresh.receipt=receipt;fresh.commitKey=key;

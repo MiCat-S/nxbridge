@@ -1,0 +1,1123 @@
+{
+  "specHash": "153b6023ab74c666f70b0414af86db5c36f4426466a13f86be9168b2bab81bb2",
+  "runs": {
+    "changed": [
+      {
+        "event": "init",
+        "state": {
+          "overdue": false,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "empty",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "offered"
+        }
+      },
+      {
+        "event": "change",
+        "state": {
+          "overdue": true,
+          "phase": "retired",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "empty",
+        "state": {
+          "overdue": true,
+          "phase": "retired",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "retired",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "overdue": true,
+          "phase": "retired",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "retired",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      }
+    ],
+    "deny": [
+      {
+        "event": "init",
+        "state": {
+          "overdue": false,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "snapshot",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "offered"
+        }
+      },
+      {
+        "event": "deny",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "deny",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "deny",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "deny",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "deny",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "event": "init",
+        "state": {
+          "overdue": false,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "snapshot",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "offered"
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "offered"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "checking"
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "grant",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "grant",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "grant",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      }
+    ],
+    "expired": [
+      {
+        "event": "init",
+        "state": {
+          "overdue": false,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "empty",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "offered"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "checking"
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "empty",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "offered"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "checking"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "overdue": true,
+          "phase": "claimed",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "stopped",
+        "state": {
+          "overdue": true,
+          "phase": "stopped",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "change",
+        "state": {
+          "overdue": true,
+          "phase": "unknown",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "overdue": true,
+          "phase": "unknown",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      }
+    ],
+    "fresh": [
+      {
+        "event": "init",
+        "state": {
+          "overdue": false,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "empty",
+        "state": {
+          "overdue": false,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": false,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "offered"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "checking"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "overdue": true,
+          "phase": "claimed",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "stopped",
+        "state": {
+          "overdue": true,
+          "phase": "stopped",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "overdue": true,
+          "phase": "resuming",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "overdue": true,
+          "phase": "ready",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "ready",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      }
+    ],
+    "lost": [
+      {
+        "event": "init",
+        "state": {
+          "overdue": false,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "snapshot",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "offered"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "checking"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "overdue": true,
+          "phase": "claimed",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "stopped",
+        "state": {
+          "overdue": true,
+          "phase": "stopped",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "overdue": true,
+          "phase": "resuming",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "overdue": true,
+          "phase": "unknown",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "unknown",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      }
+    ],
+    "refresh": [
+      {
+        "event": "init",
+        "state": {
+          "overdue": false,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "snapshot",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "offered"
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "offered"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "checking"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": false,
+          "ticket": "checking"
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      }
+    ],
+    "revoke": [
+      {
+        "event": "init",
+        "state": {
+          "overdue": false,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "empty",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "offered"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "checking"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "overdue": true,
+          "phase": "claimed",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "overdue": true,
+          "phase": "unknown",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "stopped",
+        "state": {
+          "overdue": true,
+          "phase": "unknown",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "overdue": true,
+          "phase": "unknown",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "overdue": true,
+          "phase": "unknown",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      }
+    ],
+    "work": [
+      {
+        "event": "init",
+        "state": {
+          "overdue": false,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "empty",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "offered"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": false,
+          "ticket": "checking"
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": true,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "none",
+          "submitted": true,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "empty",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": true,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "empty",
+          "submitted": true,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "snapshot",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": true,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": true,
+          "ticket": "offered"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "open",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": true,
+          "ticket": "checking"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "overdue": true,
+          "phase": "claimed",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": true,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "crash",
+        "state": {
+          "overdue": true,
+          "phase": "unknown",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": true,
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "overdue": true,
+          "phase": "unknown",
+          "policy": "missing",
+          "proof": "snapshot",
+          "submitted": true,
+          "ticket": "none"
+        }
+      }
+    ]
+  }
+}

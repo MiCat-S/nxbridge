@@ -203,6 +203,66 @@ test('去重与事务合并保持同序列状态和通知等价，每次响应�
   assert.deepEqual(await exercise(false),await exercise(true));
 });
 
+test('Claude 快通道按本轮终态补偿丢失的状态，用户恢复后旧中断不再生效',async t=>{
+  const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),configHome=path.join(temp.directory,'claude');await ensureHome(home);
+  const store=new Store(':memory:'),broker=new Broker(store,DEFAULT_CONFIG,{codex:new FakeAdapter(),claude:new FakeAdapter()} as unknown as Adapters,home);
+  t.after(async()=>{await broker.stop();store.close();await temp.cleanup();});
+  const a=await window(home,configHome,await processIdentity(process.pid));
+  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,state:'busy',endpoint:{mode:'claude-inbox',address:'isolated',epoch:'native',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true}}));
+  const binding=store.bindings.current(c.id)!,actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
+  const transport=await broker.dispatch('mod.read.open',{actor,credential:a.credential}) as ModReadTransport;
+  const read=async(operation:'status'|'monitor',nativeHealth?:object)=>{
+    const response=await send(transport,request(transport,operation,{nativeHealth}));
+    assert.equal(response.status,200);
+    return (await response.json() as {self?:{state:string}}).self?.state;
+  };
+  const at=Date.now(),first={turnId:'first',turnSeq:1,lastEventAt:at,lastProgressAt:at,state:'running',tools:[]};
+  await read('monitor',first);
+  const failed={...first,state:'failed',completion:'failed'};
+  assert.equal(await read('status',failed),'busy','流异常不足以证明本轮结束');
+  assert.equal(await read('status',{...failed,terminal:true}),'ready','同毫秒终态优先');
+  const second={...first,turnSeq:2,turnId:'second',lastEventAt:at-1};
+  await read('monitor',second);
+  await broker.dispatch('peer.state',{actor:{...actor,turnId:'second'},turnSeq:2,state:'busy'});
+  assert.equal(await read('status',{...failed,terminal:true,lastEventAt:at+1}),'busy','新轮不继承时钟较晚的旧终态');
+  const interrupted={...second,state:'ready',completion:'interrupted',terminal:true};
+  await read('monitor',interrupted);
+  assert.equal(store.peer(c.id).state,'busy','监测通道不结算忙闲');
+  assert.equal(await read('status'),'paused','重载后的心跳可使用已经持久化的终态');
+  store.updatePeer(c.id,{state:'ready'});
+  await broker.dispatch('peer.state',{actor:{...actor,turnId:'second'},turnSeq:2,state:'paused'});
+  assert.equal(await read('status',interrupted),'ready','重复回执不撤销用户恢复');
+  await broker.dispatch('peer.prompt',{actor});
+  assert.equal(await read('status',interrupted),'busy','旧版输入也淘汰旧中断');
+  const unseen={...interrupted,turnId:'lost-busy',turnSeq:30,lastEventAt:at+1000};
+  assert.equal(await read('status',unseen),'busy','开轮丢失的高序号旧中断也已失效');
+  const turnFloor=store.endpoint(c.id)!.claudeTurnFloor;
+  const current={...unseen,turnFloor,turnId:'current',turnSeq:31};
+  assert.equal(await read('status',current),'paused','新轮确认边界后允许快通道结算');
+  const prompt={actor:{...actor,turnId:current.turnId},turnSeq:current.turnSeq,turnFloor};
+  await broker.dispatch('peer.prompt',prompt);
+  await broker.dispatch('peer.state',{...prompt,state:'busy'});
+  assert.equal(await read('status',current),'paused','本轮晚到的本人输入和忙碌回执不应淘汰自己的中断');
+
+
+  const native=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-read.js')).href);
+  const turns=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/turn-state.js')).href);
+  const context={sessionId:actor.sessionId,binding:actor.binding};
+  const sdk={env:{get:async()=>undefined},clock:{now:async()=>Date.now(),sleep:(ms:number,options:{signal:AbortSignal})=>sleep(ms,undefined,options)},
+    http:{fetch:async(url:string,options:RequestInit)=>{const response=await fetch(url,options);return{status:response.status,text:await response.text()};}}};
+  await native.prepareRead(sdk,context,async()=>({credential:a.credential}));native.attachRead(context,transport);
+  for(const op of ['monitor','status']){
+    await broker.dispatch('peer.prompt',{actor});
+    const floor=store.endpoint(c.id)!.claudeTurnFloor;
+    const received=await native.smallRead(sdk,context,op,async()=>true);
+    assert.equal(received.handled,true);assert.equal(Object.hasOwn(received.value,'turnFloor'),false);
+    const running=await turns.startRootProgress(sdk,context,'next-'+op);
+    assert.equal(running.turnFloor,floor);
+    Object.assign(running,{terminal:true,state:'ready',completion:'interrupted'});
+    assert.equal((await native.smallRead(sdk,context,'status',async()=>true)).value.self.state,'paused');
+  }
+});
+
 test('Mod HTTP 能力隔离窗口与上下文，只接受本机 bearer 读取信号，浏览器与业务操作均被拒绝',async t=>{
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),configHome=path.join(temp.directory,'claude');await ensureHome(home);
   const calls:string[]=[],server=new ModReadServer(home,async(actor,operation)=>{calls.push(operation);return{sessionId:actor.sessionId,operation,notices:[]};});
@@ -271,6 +331,19 @@ test('Mod 快速读取挂起超过 5 秒时放弃通道改走进程路径，协�
   now+=2000;expires[0]!();assert.deepEqual(await first,{handled:false});
   expires[1]!();assert.deepEqual(await second,{handled:false});
   assert.deepEqual(await native.smallRead(sdk,context,'monitor',async()=>true),{handled:false});assert.equal(starts,1);
+});
+
+test('Mod 读取在异步核验期间换代，迟到的下界不能进入新绑定',async()=>{
+  const native=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-read.js')).href);
+  const turns=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/turn-state.js')).href);
+  const context={sessionId:'session',binding:{key:'window',epoch:'first'}};
+  const transport={url:'http://127.0.0.1:1/mod-read',id:'a'.repeat(64),secret:'b'.repeat(64),bindingEpoch:'first'};
+  const sdk={env:{get:async()=>undefined},clock:{now:async()=>Date.now(),sleep:(ms:number,options:{signal:AbortSignal})=>sleep(ms,undefined,options)},
+    http:{fetch:async()=>({status:200,text:'{"turnFloor":12,"notices":[]}'})}};
+  await native.prepareRead(sdk,context,async()=>({credential:{id:'c'.repeat(64),secret:'d'.repeat(64)}}));native.attachRead(context,transport);
+  const result=await native.smallRead(sdk,context,'monitor',async()=>{context.binding.epoch='second';return true;});
+  assert.deepEqual(result,{handled:false});
+  assert.equal((await turns.startRootProgress(sdk,context,'next')).turnFloor,0);
 });
 
 test('Mod 健康 HTTP 超过原 350ms 预算仍直接返回结果，不并发启动回退进程',async()=>{
@@ -444,6 +517,41 @@ test('Mod 响应按 UTF-8 字节限额，边界可读且超限后安静回退',a
     else{assert.deepEqual(result,{handled:false});assert.deepEqual(await native.smallRead(sdk,context,'status',async()=>true),{handled:false});}
     assert.equal(requests,1);assert.deepEqual(context,{sessionId:'original',binding:{key:'window',epoch:'epoch'}});
   }
+});
+
+test('同一份房间状态每个成员只取一次事实，单项诊断故障不掩盖其他成员的告警',async t=>{
+  const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),configHome=path.join(temp.directory,'claude');await ensureHome(home);
+  const store=new Store(path.join(home,'nxbridge.db')),codex=new FakeAdapter(),claude=new FakeAdapter();
+  const agy=new AgyAdapter(home,{},async()=>{throw Error('此夹具不会启动原生后台。');});
+  const broker=new Broker(store,DEFAULT_CONFIG,{codex,claude,agy} as unknown as Adapters,home);
+  t.after(async()=>{await broker.stop();store.close();await temp.cleanup();});
+  const a=await window(home,configHome,await processIdentity(process.pid));
+  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'inbox',epoch:'e',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true}}));
+  const x=store.register(registration('codex','remote',{cwd:configHome})),y=store.register(registration('codex','other',{cwd:configHome}));
+  store.rooms.create([c.id,x.id,y.id]);broker.installRoomSupport();
+  const binding=store.bindings.current(c.id)!,actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
+  const transport=await broker.dispatch('mod.read.open',{actor,credential:a.credential}) as ModReadTransport;
+  const port=broker as any,read=port.memberFacts.bind(broker),calls:string[]=[];
+  t.mock.method(port,'memberFacts',(peer:typeof c)=>{calls.push(peer.id);return read(peer);});
+  const recovery=port.memberLifecycle.recoveryStatus.bind(port.memberLifecycle);
+  const broken=t.mock.method(port.memberLifecycle,'recoveryStatus',(peer:typeof c)=>{
+    if(peer.id===y.id)throw Error('隔离损坏的诊断');
+    return recovery(peer);
+  });
+  broker.incidents.failed(x,store.endpoint(x.id),Object.assign(Error('测试告警'),{code:'codex_socket_target_missing'}));
+  const fast=async()=>await (await send(transport,request(transport,'status'))).json() as any;
+  const initial=await fast();
+  assert.deepEqual(calls.splice(0).sort(),[c.id,x.id,y.id].sort());
+  const full=broker.status(actor) as any;
+  assert.deepEqual(calls.splice(0).sort(),[c.id,x.id,y.id].sort());
+  for(const view of [initial,full]){
+    assert.equal(view.members.find((m:any)=>m.member_id===y.id).diagnosticUnavailable,true);
+    assert.ok(view.problems.some((p:any)=>p.member_id===x.id));
+  }
+  assert.ok(full.incidents.some((i:any)=>i.peerId===x.id));
+  assert.ok(!initial.incidents.some((i:any)=>i.peerId===x.id),'快速读取的原始事故仍只属于当前窗口');
+  broken.mock.restore();
+  assert.equal((await fast()).members.find((m:any)=>m.member_id===y.id).diagnosticUnavailable,undefined);
 });
 
 test('Mod 快速读取与完整 status 的成员事实同源，状态栏读取的字段两条路径一致',async t=>{

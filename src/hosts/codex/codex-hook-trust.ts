@@ -223,7 +223,11 @@ function stillCurrent(check:TrustCheck,stamp:string|undefined):boolean{
 export class CodexHookTrust {
   private checks=new Map<string,TrustCheck>();
   private usage=0;
-  private screeningHomes?:Map<string,FileStamp[]|undefined>;
+  private screening?:{
+    canonical:Map<string,string|undefined>;
+    homes:Map<string,FileStamp[]|undefined>;
+    projects:Map<string,string|undefined>;
+  };
   constructor(private read:(configHome:string,cwd:string)=>Promise<HookTrust>){}
 
   prune(scopes:Iterable<{configHome:string;cwd:string}>):void{
@@ -253,15 +257,23 @@ export class CodexHookTrust {
   }
 
   screenMaintenance(configHome:string,cwd:string){
-    const paths=trustPaths(configHome,cwd);if(!paths)return{trust:'unknown' as const};
-    if(!this.screeningHomes){
-      this.screeningHomes=new Map();
-      queueMicrotask(()=>{this.screeningHomes=undefined;});
+    if(!this.screening){
+      this.screening={canonical:new Map(),homes:new Map(),projects:new Map()};
+      queueMicrotask(()=>{this.screening=undefined;});
     }
-    const homes=this.screeningHomes;
-    return this.snapshotAt(paths,JSON.stringify(paths.map(pathKey)),home=>{
-      if(!homes.has(home))homes.set(home,homeStamps(home));
-      return homes.get(home);
+    const {canonical,homes,projects}=this.screening,absolute=path.resolve(configHome);
+    if(!canonical.has(absolute))canonical.set(absolute,canonicalHome(absolute));
+    const home=canonical.get(absolute);
+    if(!home)return{trust:'unknown' as const};
+    const paths:TrustPaths=[home,path.resolve(cwd)];
+
+    const scope=JSON.stringify(paths);
+    return this.snapshotAt(paths,JSON.stringify(paths.map(pathKey)),()=>{
+      if(!projects.has(scope))projects.set(scope,trustStamp(...paths,home=>{
+        if(!homes.has(home))homes.set(home,homeStamps(home));
+        return homes.get(home);
+      }));
+      return projects.get(scope);
     });
   }
 
@@ -283,7 +295,7 @@ export class CodexHookTrust {
         const paths=pathsFor(configHome,cwd);if(!paths)return'unknown';
         const scope=JSON.stringify(paths),prior=results.get(scope);
         if(prior!==undefined)return prior;
-        const trust=this.snapshotAt(paths,JSON.stringify(paths.map(pathKey)),readHome).trust;results.set(scope,trust);return trust;
+        const trust=this.snapshotAt(paths,JSON.stringify(paths.map(pathKey)),()=>trustStamp(...paths,readHome)).trust;results.set(scope,trust);return trust;
       },
 
       check:(configHome,cwd,options)=>{
@@ -291,9 +303,9 @@ export class CodexHookTrust {
       },
     });
   }
-  private snapshotAt(paths:TrustPaths,key:string,readHome=homeStamps):{trust:HookTrust;revision?:string;checkedAt?:number}{
+  private snapshotAt(paths:TrustPaths,key:string,readStamp=()=>trustStamp(...paths)):{trust:HookTrust;revision?:string;checkedAt?:number}{
     const entry=this.lookup(key);
-    if(!entry?.stamp||!stillCurrent(entry,trustStamp(...paths,readHome)))return{trust:'unknown'};
+    if(!entry?.stamp||!stillCurrent(entry,readStamp()))return{trust:'unknown'};
     return{trust:entry.settled?.result??(entry.pendingRequired?'required':'unknown'),revision:entry.stamp,checkedAt:entry.settled?.at};
   }
   check(configHome:string,cwd:string,options:{refreshExpired?:boolean}={}):Promise<HookTrust>{

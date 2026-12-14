@@ -368,8 +368,9 @@ await server.connect(new StdioServerTransport());
     await rpc.request('thread/settings/update',{threadId:peer.sessionId,serviceTier:'default'},{mutation:true});
     await wait(async()=>(await readSessionProfile(durablePath,peer.sessionId!)).settings.serviceTier==='default');
     await rpc.request('thread/unsubscribe',{threadId:peer.sessionId});
-    await wait(async()=>!(await rpc.request('thread/loaded/list',{limit:100})).data.includes(peer.sessionId));
-    assert.equal(codex.hasSubscription(store.peer(peer.id),endpoint),false);
+
+    await wait(async()=>!(await rpc.request('thread/loaded/list',{limit:100})).data.includes(peer.sessionId)&&
+      !codex.hasSubscription(store.peer(peer.id),endpoint));
     let lastColdHold='';
     try{await wait(async()=>{
       try{await codex.attach(store.peer(peer.id),endpoint);return true;}

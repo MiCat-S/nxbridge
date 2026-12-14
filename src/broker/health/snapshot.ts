@@ -12,6 +12,7 @@ import {pairChangeKey,type PairChange} from '../pairing/pair-changes.js';
 import {storageError} from '../../storage/storage-errors.js';
 import { writeSetting } from '../../storage/settings.js';
 import {activePairRow,ledgerVersion,pairRoomDispatchSource} from '../../storage/schema-rooms.js';
+import {visibleDelivery} from '../../storage/room-past-delivery.js';
 import {ROOM_SCHEMA_VERSION} from '../../shared/room-schema-version.js';
 import { assertSqliteTransaction, requireSqliteTransaction, rollbackSqlite, statement } from '../../storage/sql-statements.js';
 import {expectedReplyRows,deliveryIssueRows} from '../delivery/delivery-facts.js';
@@ -87,7 +88,7 @@ function roomSnapshot(db:DatabaseSync,sender:Peer,room:{roomId:string;membership
 function deliverySnapshot(db:DatabaseSync,value:HealthSnapshot):HealthDeliverySnapshot{
   const counts=emptyDeliveryCounts(),rooms=ledgerVersion(db)===ROOM_SCHEMA_VERSION;
   const sql=rooms?'SELECT d.state,count(*) AS count'+pairRoomDispatchSource+
-    " WHERE d.room_id=? AND m.sender_id=? AND d.state IN ('accepted','sending','runtimeQueued','held','unknown') GROUP BY d.state":
+    " WHERE d.room_id=? AND m.sender_id=? AND d.state IN ('accepted','sending','runtimeQueued','held','unknown') AND "+visibleDelivery+" GROUP BY d.state":
     'SELECT state,count(*) AS count FROM messages WHERE pair_id=? AND sender=? GROUP BY state';
   for(const r of statement(db,sql).all(value.pair.id,value.sender.id))if(Object.hasOwn(counts,r.state as string))counts[r.state as keyof DeliveryCounts]=Number(r.count);
   const dependencyTimes=[...deliveryIssueRows(db,value.pair.id,value.partner.id,rooms).filter(row=>['accepted','sending','runtimeQueued','held','unknown'].includes(row.state as string)).map(row=>Number(row.created_at)),...expectedReplyRows(db,value.pair.id,value.partner.id,0,undefined,3,rooms).map(row=>Number(row.updated_at))];

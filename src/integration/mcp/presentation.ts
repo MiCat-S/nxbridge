@@ -3,6 +3,7 @@ import { brokerCall } from '../../ipc/ipc.js';
 import {delay,displayTimestamp} from '../../shared/time.js';
 import {describeError} from '../../shared/errors.js';
 import {QUIET_MS} from '../../shared/status-visibility.js';
+import {isClaudeCreationDiagnostic} from '../../shared/claude-launch-text.js';
 import {providerStatusCause} from '../../hosts/codex/codex-model-request.js';
 import {memberDisplayName} from '../../shared/host-metadata.js';
 import {hostLabel,type DeliveryState,type Host,type Message,type Peer} from '../../types.js';
@@ -113,8 +114,6 @@ function profileNotice(member:any):string[]{
   return[`${who}没能确认是否已换成${wanted}，消息照常收发。`];
 }
 
-const UNRETRYABLE_LAUNCH=new Set(['claude_release_unresolved']);
-
 
 function permissionChangeNotice(member:any):string[]{
   const change=member?.permission_change,text=change?.status_text;
@@ -137,10 +136,10 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
 
   const historyRecovery=(p:any)=>{const r=p?.hosting?.history_recovery;return Number.isSafeInteger(r?.fragments)&&r.fragments>0
     ?[`后台 ${hostLabel(p.host)} 的会话记录里${r.fragments>1?`有 ${r.fragments} 段`:'有一段'}是以前意外中断（比如机器重启或进程被结束）时没写完的内容，恢复时和 Codex 自己一样跳过了；会话按最后一份完整的记录接着跑，当时还没保存好的进度可能已经丢了。`]:[];};
-  const openCommand=(p:any)=>options.showTarget&&p.backgroundMode!=='child'?memberOpenCommand(p,{paused:Boolean(status.paused),allowUnretryableLaunch:true}):undefined;
+  const openCommand=(p:any)=>options.showTarget&&p.backgroundMode!=='child'?memberOpenCommand(p,{paused:Boolean(status.paused)}):undefined;
   const childSuffix=(p:any)=>{
     if(p.backgroundMode==='child'){
-      const open=memberOpenCommand(p,{paused:Boolean(status.paused),allowUnretryableLaunch:true});
+      const open=memberOpenCommand(p,{paused:Boolean(status.paused)});
       return ' · 托管子进程'+(open&&p.takeoverCommand?'；转前台：'+p.takeoverCommand:'');
     }
     const open=openCommand(p);
@@ -149,8 +148,11 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
   const globalTitle=(p:any)=>`${hostLabel(p.host)}（${memberIsForeground(p)||p.owner!=='nxbridge'?'窗口':'后台'}）`;
   const launchNotice=(p:any)=>{
     if(!p.launchFailure||recoveryOwnsLaunchStep(p.recovery))return'';
-    if(UNRETRYABLE_LAUNCH.has(p.launchFailure.code))return' · 没法自动恢复：'+
-      launchFailureText(p.launchFailure.code,undefined,{member_id:p.id,host:p.host,exit:{kind:'pair',command:'nxbridge unpair --member '+p.id}})!.zh;
+    const code=p.launchFailure.code;
+    if(code==='claude_release_unresolved'||isClaudeCreationDiagnostic(code)){
+      const copy=launchFailureText(code,undefined,{member_id:p.id,host:p.host,exit:{kind:'pair',command:'nxbridge unpair --member '+p.id}})!;
+      return(code==='claude_release_unresolved'?' · 没法自动恢复：':' · ')+copy.zh;
+    }
     return' · 启动失败：'+p.launchFailure.message+'；消息已保留。修复后重试：nxbridge open '+p.host+' --member '+p.id;
   };
   const line=(title:string,p:any)=>`${title}：${p.name} · ${labels[p.state]??p.state}${options.showTarget&&p.id?' · ID '+p.id:''}${problems?'':launchNotice(p)}${!problems&&p.context?.transitioning?' · 正在切换对话，消息等新对话开始后送达':''}${p.model?' · '+p.model:''}${p.effort!==undefined?' / '+p.effort:''}${p.serviceTier!==undefined?' / 服务档位 '+(p.serviceTier??'未确认'):''}${profileSourceText(p)}${problems?'':health(p)}${childSuffix(p)}`;

@@ -6,6 +6,7 @@ import { runHelper, helperValue, resetHelperHome } from './mod-helper.js';
 import {observeInvocation,failInvocation} from './mod-outcome.js';
 import { checkIdleMemberRules, disposeMemberRules, observeMemberRulesModel } from './member-rule-adoption.js';
 import { restoreRateLimits } from './progress.js';
+import { bindRootProgress, endRootProgress, observedTurnFloor, observeTurnFloor, turnStarted } from './turn-state.js';
 
 export const modelTime = value => { const ms = typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN, date = new Date(ms); return Number.isNaN(date.getTime()) ? value : date.toISOString().replace(/\.\d{3}Z$/, 'Z'); };
 let active,activeReady,ending,modVersion,modRevision,diagnostics,carried,sessionFacts,windowInteractive,windowUserSurface,generation=0;
@@ -17,6 +18,7 @@ export function noteReadFailure(op,error,context){readDiagnostics.set(context,{l
 
 export function setModVersion(version,revision){disposeMemberRules(active);resetHelperHome();setOff(false);imageReceiver=undefined;receiverSent=undefined;modVersion=typeof version==='string'&&version?version:undefined;modRevision=revision;generation++;active=activeReady=ending=undefined;}
 export const isCurrentContext=context=>active===context;
+export const rootTurnFloor=()=>observedTurnFloor(active);
 export const isModAgentBlocker=blocker=>blocker==='subagent'||blocker==='teammate';
 export async function modAgentBlocker($){
   let agents;
@@ -37,10 +39,11 @@ export async function captureContext($){
     if(await $.session.id()!==sessionId||loadGeneration!==generation)return captureContext($);
     if(active?.sessionId!==sessionId){
       const contextReason=ending&&ending.context===active?ending.reason:undefined;
+      const clearing=active&&endRootProgress($,active);
       disposeMemberRules(active);
       active=newContext(sessionId,cwd,inbox,boundaryAt,contextReason);
       ending=undefined;
-      activeReady=observeContextMemberRules($,active);
+      activeReady=Promise.all([clearing,observeContextMemberRules($,active)]);
     }
   }
   const context=active;
@@ -48,11 +51,11 @@ export async function captureContext($){
   return active===context?protocolContext(context):captureContext($);
 }
 
-export function protocolContext(context){restoreRateLimits(context);return context;}
+export function protocolContext(context){publication(context);restoreRateLimits(context);return context;}
 function observeContextMemberRules($,context){
   return observeMemberRulesModel($,context,undefined,false,async()=>{
     if(!isOff()&&active===context)await observeMemberRulesModel($,context);
-    if(!isOff()&&active===context&&publishing.get(context)?.started)await call($,'register',{context});
+    if(!isOff()&&active===context&&publication(context).started)await call($,'register',{context});
   });
 }
 function newContext(sessionId,cwd,inbox,boundaryAt,contextReason){
@@ -124,24 +127,76 @@ export function observeUserSurface(surface){
 
 
 const publishing=new WeakMap(),contextOrigins=new WeakMap();
-export const ownedProfileContext=context=>!!context&&publishing.get(context)?.owned===true;
+function publication(context){
+  const {key,epoch}=context.binding??{};
+  let state=publishing.get(context);
+  if(!state||state.key!==key||state.epoch!==epoch){
+    if(state?.epoch){
 
-export const userOwnedContext=context=>!!context&&publishing.get(context)?.userOwned===true;
-export function markContextStarted(context){publishing.set(context,{...publishing.get(context),started:true});}
-export async function publishFacts($,context){
-  const mode=context?.nativePermission?.mode,decision=context?.nativeDecision,inbound=context?.nativeInbound,state=context&&publishing.get(context);
-  if(!state?.started||!inbound||!decision&&(!mode||mode==='unknown'))return;
+      if(carried?.value===context.nativePermission)carried=undefined;
+      delete context.nativePermission;delete context.nativeDecision;delete context.nativeInbound;delete context.nativeProfile;
+    }
+    state={key,epoch};
+    publishing.set(context,state);
+  }
+  return state;
+}
+const openContext=context=>active===context&&ending?.context!==context&&!selfOff;
+export const ownedProfileContext=context=>!!context&&publication(context).owner==='nxbridge';
 
+export const userOwnedContext=context=>!!context&&publication(context).owner==='user';
+export function markContextStarted(context){if(openContext(context))publication(context).started=true;}
+function factKey(context){
+  const mode=context.nativePermission?.mode,decision=context.nativeDecision,inbound=context.nativeInbound;
+  if(!inbound||!decision&&(!mode||mode==='unknown'))return;
   const profile=context.nativeProfile,key=JSON.stringify([context.binding?.epoch??null,context.nativeSession?.interactive??null,context.nativeSession?.userSurface??null,mode??null,decision?.bash??null,decision?.rule??null,inbound.policy,inbound.source??null,profile?.model??null,profile?.flag??null,profile?.effective??null,profile?.effortOverride??null,profile?.effortUnverified??false,profile&&Object.hasOwn(profile,'runtimeEffort')?[profile.runtimeEffort]:[]]);
-  if(state.published===key)return;
-  state.published=key;
-  try{await call($,'register',{context});}catch{if(state.published===key)delete state.published;}
+  return key;
+}
+export function contextPublication(context){
+  const {started,published}=publication(context);
+  return {started:!!started,published:!!published&&published===factKey(context)&&context.nativeInbound?.policy!=='unknown'};
+}
+export async function publishFacts($,context,repair=false){
+  if(!context||!openContext(context))return;
+  const state=publication(context),key=factKey(context);
+  if(!state.started&&!repair&&!state.pending)return;
+  if(state.pending?state.pending.key===key:state.started&&(!key||state.published===key))return;
+
+  const pending=state.pending={key};
+  try{
+    const result=await call($,'register',{context});
+    if(!result||result.disabled||!openContext(context)||publication(context)!==state||state.pending!==pending||
+      state.epoch&&result.registered!==true)return;
+    if(!state.started)state.firstReceipt=result;
+    state.started=true;
+    state.published=key;
+  }catch{}finally{if(state.pending===pending)delete state.pending;}
+}
+
+export async function refreshLaunchFacts($,context,heartbeat=false,periodic=false){
+  if(!openContext(context))return;
+  const state=publication(context);
+  const repair=heartbeat&&context.contextStart===false&&state.key&&state.epoch&&!contextPublication(context).published;
+  if(heartbeat&&!repair&&!periodic&&!state.firstReceipt)return;
+  const {nativeProfile,nativeDecision,nativeInbound}=context,snapshot={nativeProfile};
+  await Promise.all([observeInbound($,snapshot),observeProfile($,snapshot),observeDecision($,snapshot)]);
+  if(await $.session.id()!==context.sessionId||!openContext(context)||publication(context)!==state)return;
+  if(nativeProfile===context.nativeProfile)context.nativeProfile=snapshot.nativeProfile;
+  if(nativeDecision===context.nativeDecision)context.nativeDecision=snapshot.nativeDecision;
+  if(nativeInbound===context.nativeInbound)context.nativeInbound=snapshot.nativeInbound;
+  await publishFacts($,context,repair);
+
+  if(heartbeat&&openContext(context)&&publication(context)===state&&state.firstReceipt){
+    const value=state.firstReceipt;
+    delete state.firstReceipt;
+    return value;
+  }
 }
 
 
 const PROBE_COMMAND='nxbridge-permission-probe --noop';
-export async function observeDecision($){
-  const context=await captureContext($);
+export async function observeDecision($,provided){
+  const context=provided??await captureContext($);
   try{
     const verdict=await $.tool.check({tool:'Bash',input:{command:PROBE_COMMAND}});
     if(['allow','ask','deny'].includes(verdict?.decision))context.nativeDecision={bash:verdict.decision,...(typeof verdict.rule==='string'?{rule:verdict.rule.slice(0,200)}:{}),observedAt:Date.now()};
@@ -174,8 +229,8 @@ export function inboundDecision(values){
   if(values.policy===undefined&&[values.flag,values.user,values.project,values.local].some(value=>value!==undefined&&!known(value))&&INBOUND_RANK[policy??'accept']<INBOUND_RANK.hold){policy='hold';source='invalid';}
   return policy?{policy,source}:{policy:'default',source:'default'};
 }
-export async function observeInbound($){
-  const context=await captureContext($);
+export async function observeInbound($,provided){
+  const context=provided??await captureContext($);
   try{
     const sources=['policy','flag','user','project','local'],values={};
     for(const source of sources){const settings=await $.settings.read({source});if(settings&&Object.hasOwn(settings,'crossSessionInbound'))values[source]=settings.crossSessionInbound;}
@@ -191,8 +246,8 @@ const profileModel=value=>typeof value==='string'&&value.length>0&&value.length<
 const profileEffort=value=>typeof value==='number'&&Number.isFinite(value)?value:typeof value==='string'&&value.length>0&&value.length<=40?value:undefined;
 const profileValues=(model,effort)=>{const value={...(profileModel(model)?{model}:{}),...(profileEffort(effort)!==undefined?{effort}:{})};return Object.keys(value).length?value:undefined;};
 async function readQuietly(run){try{return await run();}catch{return undefined;}}
-export async function observeProfile($){
-  const context=await captureContext($);
+export async function observeProfile($,provided){
+  const context=provided??await captureContext($);
   const model=profileModel(await readQuietly(()=>$.session.model()))??context.nativeProfile?.model;
   const layer=await readQuietly(()=>$.settings.read({source:'flag'}));
   const flag=layer&&typeof layer==='object'?profileValues(layer.model,layer.effortLevel):undefined;
@@ -261,7 +316,12 @@ export function markContextEnd(context,reason){
 }
 export function unpackContext(value,context){
   if(value?.context&&Object.hasOwn(value,'value')){
+    const binding=value.context.binding;
+
+    if(value.context.sessionId!==context.sessionId||context.binding&&
+      (binding?.key!==context.binding.key||binding?.epoch!==context.binding.epoch))return value.value;
     Object.assign(context,value.context,{contextStart:false});
+    observeTurnFloor(context,value.turnFloor);
     return value.value;
   }
   return value;
@@ -272,14 +332,15 @@ const LONG_OPERATIONS=new Set(['send','selection-resolve','selection-commit','pa
 const CONTEXT_RECEIPTS=new Set(['register','context-start','state','prompt','observe','turn-stop-check','turn-completed']);
 
 const READ_DIAGNOSTIC_OPERATIONS=new Set(['register','context-start','state','prompt','observe','status','room-status','send']);
-async function processCall($,operation,context,input,deadline){
+async function processCall($,operation,context,input,deadline,current){
   const boundary_started_at=operation==='context-start'||context.contextStart===true?contextOrigins.get(context):undefined;
   const data=JSON.stringify({operation,...protocolContext(context),...(modVersion?{mod_version:modVersion}:{}),...(modRevision?{mod_revision:modRevision}:{}),
     ...(boundary_started_at!==undefined?{boundary_started_at}:{}),...input});
 
   const timeoutMs=deadline?deadline.check():LONG_OPERATIONS.has(operation)?135_000:operation==='context-end'?4_000:operation==='turn-stop-check'||operation==='turn-completed'||operation==='context-recovery-check'?6_000:operation==='image-capture'?5_000:operation==='room-status'?6_000:undefined;
 
-  const result=await runHelper($,['node','--no-warnings',$.plugin.root+'/bridge.cjs','mod','-'],{...(timeoutMs!==undefined?{timeoutMs}:{}),stdin:data},deadline);
+  const result=await runHelper($,['node','--no-warnings',$.plugin.root+'/bridge.cjs','mod','-'],{...(timeoutMs!==undefined?{timeoutMs}:{}),stdin:data},deadline,current);
+  if(!result&&current)return;
   if(result.exitCode!==0){
 
     const error=processError(result.stderr,'nxbridge call failed');
@@ -300,7 +361,13 @@ const MEMBER_OFF_TEXT='本窗口的 nxbridge 已关闭（输入 /nxbridge on 打
 const HOST_OFF_TEXT='nxbridge 已在配置里对 Claude 关闭（hosts.claude.enabled=false）；改回 true 后恢复。';
 
 export let OFF_TEXT=MEMBER_OFF_TEXT;
-function setOff(value,host=false){selfOff=value;OFF_RESULT=value&&host?HOST_OFF:MEMBER_OFF;OFF_TEXT=value&&host?HOST_OFF_TEXT:MEMBER_OFF_TEXT;}
+function setOff(value,host=false){
+  if(value!==selfOff&&active){
+    const state=publication(active);
+    publishing.set(active,{...state,pending:false});
+  }
+  selfOff=value;OFF_RESULT=value&&host?HOST_OFF:MEMBER_OFF;OFF_TEXT=value&&host?HOST_OFF_TEXT:MEMBER_OFF_TEXT;
+}
 export const isOff=()=>selfOff;
 export const markOff=value=>{setOff(value);};
 
@@ -317,7 +384,21 @@ async function callChecked($,operation,payload){
   let pending;
   if(operation==='state'||operation==='prompt'){
     const context=payload.context??await captureContext($),previous=lifecycleCalls.get(context)??Promise.resolve();
-    pending=previous.catch(()=>{}).then(()=>callInner($,operation,{...payload,context}));
+
+    const health=context.nativeHealth,epoch=context.binding?.epoch,started=turnStarted(health);
+    pending=previous.catch(()=>{}).then(async()=>{
+      if(started){
+        if(!await started||context.nativeHealth!==health||ending?.context===context)return;
+
+        if(!epoch&&!context.binding&&!publishing.get(context)?.started)await callInner($,'register',{context,nativeHealth:undefined,nativeBackground:undefined});
+
+        const bound=bindRootProgress($,context)??turnStarted(health);
+        if(bound!==started&&!await bound)return;
+      }
+      if(context.nativeHealth!==health||ending?.context===context||epoch&&epoch!==context.binding?.epoch)return;
+      const turn=health?.turnSeq===undefined?{}:{turnId:health.turnId,turnSeq:health.turnSeq,nativeHealth:health,nativeBackground:context.nativeBackground};
+      return callInner($,operation,{...payload,context,...turn});
+    });
     lifecycleCalls.set(context,pending);
     try{const value=await pending;noteOff(operation,value);return value;}
     finally{if(lifecycleCalls.get(context)===pending)lifecycleCalls.delete(context);}
@@ -368,7 +449,7 @@ export async function publishImageReceiver($,idle){
   if(receiverPublishing)return;receiverPublishing=true;
   try{
     const context=await captureContext($);
-    if(selfOff||!publishing.get(context)?.started)return;
+    if(!openContext(context)||!publication(context).started)return;
     if(idle)await checkIdleMemberRules($,context);
     let model;try{model=await $.session.model();}catch{}
     if(typeof model==='string'&&model)await observeMemberRulesModel($,context,model);
@@ -395,6 +476,12 @@ async function callInner($,operation,payload,deadline){
 }
 async function callOnce($,operation,payload,deadline,renewComposer=false,registrationCurrent){
   const {context:provided,invocation,...input}=payload,context=provided??await captureContext($);
+  const registration=operation==='register'||operation==='context-start';
+  const lease=registration||operation==='status'?publication(context):undefined;
+  const pending=registration&&lease.pending;
+  const stale=()=>lease&&(lease!==publication(context)||pending&&(lease.pending!==pending||pending.key!==factKey(context))||
+    (registrationCurrent?!registrationCurrent():active!==context||registration&&(ending?.context===context||selfOff)));
+  const current=registration?()=>!stale():undefined;
 
   if(operation==='context-end'){
     const boundary=ending?.context===context?ending:undefined;
@@ -414,27 +501,39 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
   const credential=state.credential;
   const sent=diagnostics;
   const readSent=READ_DIAGNOSTIC_OPERATIONS.has(operation)?readDiagnostics.get(context):undefined;
-  const registration=operation==='register'||operation==='context-start';
+  if(stale())return;
   const {room_credential:roomObserveCredential,...cleanInput}=input;
   const extra={...cleanInput,...(registration?{...ROOM_REGISTRATION,...(imageReceiver?{image_receiver:imageReceiver}:{})}:{}),...(sent?{mod_diagnostics:sent}:{}),...(readSent?{mod_read_diagnostics:readSent}:{}),...(credential&&(operation==='monitor'||operation==='context-recovery-check'||operation==='image-capture'||operation==='observe'&&(cleanInput.room_receipt||cleanInput.item_id||cleanInput.receipt_token||roomObserveCredential)||NATIVE_USER_OPERATIONS.has(operation)||!state.transport&&['register','context-start','status'].includes(operation))?{read_credential:credential}:{}),...(context.contextStart===true&&state.composer&&credential?{context_recovery_credential:credential}:{}),...(composer&&state.composer&&credential?{composer_credential:credential}:{})};
   let sentRulesRevision=ruleReport(context);
-  const fast=await smallWrite($,context,{operation,...protocolContext(context),...(modVersion?{mod_version:modVersion}:{}),...(modRevision?{mod_revision:modRevision}:{}),...extra},deadline);
+  const fast=await smallWrite($,context,{operation,...protocolContext(context),...(modVersion?{mod_version:modVersion}:{}),...(modRevision?{mod_revision:modRevision}:{}),...extra},deadline,current);
   if(registrationCurrent&&(await $.session.id()!==context.sessionId||await modAgentBlocker($)||!registrationCurrent()))return;
+  if(stale())return;
   if(!fast.handled)sentRulesRevision=ruleReport(context);
-  const value=fast.handled?fast.value:await processCall($,operation,context,extra,deadline);
+  const value=fast.handled?fast.value:await processCall($,operation,context,extra,deadline,current);
+  if(lease){
+
+    if(await $.session.id()!==context.sessionId||stale()||ending?.context===context)return;
+    const receipt=value?.context;
+    if(receipt&&(receipt.sessionId!==context.sessionId||lease.epoch&&
+      (receipt.binding?.key!==lease.key||receipt.binding?.epoch!==lease.epoch)))return;
+  }
   if(sent&&diagnostics===sent)diagnostics=undefined;
   if(extra.image_receiver)receiverSent=extra.image_receiver;
   const result=unpackContext(value,context);
+  const binding=bindRootProgress($,context);
+  if(binding)await binding;
   if(readSent&&result?.disabled!==true&&readDiagnostics.get(context)===readSent)readDiagnostics.delete(context);
-  if(registration){
+  if(registration&&result?.disabled!==true){
     advertisedRules.set(context,sentRulesRevision);
-    publishing.set(context,{...publishing.get(context),owned:result?.owner==='nxbridge',userOwned:result?.owner==='user'});
+    if(result?.owner==='user'||result?.owner==='nxbridge')publication(context).owner=result.owner;
   }
   if(active===context&&value?.readTransport)attachRead(context,value.readTransport);
   return result;
 }
 export async function read($,operation){
-  const context=await captureContext($),result=await smallRead($,context,operation,async()=>active===context&&await $.session.id()===context.sessionId);
+  const context=await captureContext($),state=operation==='status'?publication(context):undefined;
+  const result=await smallRead($,context,operation,async()=>active===context&&await $.session.id()===context.sessionId);
+  if(state&&(active!==context||publication(context)!==state))return;
   if(result.handled){noteOff(operation,result.value);return result.value??(operation==='monitor'?{notices:[]}:undefined);}
   const value=await call($,operation,{context,...(operation==='status'?{heartbeat:true}:{})});
   return active===context&&await $.session.id()===context.sessionId?value:operation==='monitor'?{notices:[]}:undefined;

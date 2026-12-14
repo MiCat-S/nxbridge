@@ -104,6 +104,20 @@ async function setup(t:TestContext,originHost:'claude'|'codex'='codex',requireRu
   return{home,db,store,broker,config,origin,hosts,add,foregroundCodex,actor,proof,native,codex,agy,closeBroker};
 }
 
+test('Gemini 发起房间可选择已有窗口，旧配对清单只列可配对的宿主',async t=>{
+  const f=await setup(t),gemini=f.add('agy','gemini');
+  f.store.saveEndpoint({...f.store.endpoint(gemini.id)!,mode:'agy-foreground'});
+  const actor={...f.actor(gemini,'组队'),formationCapability:2 as const};
+  const inventory=await f.broker.dispatch('pair.inventory',{}) as {members:{host:Host}[]};
+  assert.ok(inventory.members.some(member=>member.host==='codex'));
+  assert.ok(!inventory.members.some(member=>member.host==='agy'));
+  await assert.rejects(f.broker.dispatch('pair.code',{actor}),{code:'invalid_pair'});
+  const plan=await f.broker.dispatch('room.formation.prepare',{actor}) as RoomFormationPlan;
+  assert.equal(plan.slots.find(slot=>slot.host==='agy')?.mode,'self');
+  assert.equal(plan.slots.find(slot=>slot.host==='codex')?.mode,'choose');
+  assert.equal(f.store.cooperationFor(gemini.id),undefined);
+});
+
 test('无采样水位时仍可组队，Codex 在状态中保留原会话恢复命令',async t=>{
   const f=await setup(t,'codex',true),{roomServices}=f.broker as unknown as {roomServices:RoomServices};
   const endpoint=f.store.endpoint(f.origin.id)!;
@@ -1045,6 +1059,99 @@ for(const originHost of ['claude','codex'] as const)test(`${originHost} 首次�
   assert.equal((await f.broker.dispatch('room.formation.prepare',{actor:f.actor(f.origin,'show-current')}) as {status:string}).status,'formation_current');
 });
 
+for(const originHost of ['claude','codex'] as const)test(`${originHost} 无效首信在保存计划前拒绝，下一次正常发送只入账一次`,async t=>{
+  const f=await setup(t,originHost);
+  const actor={...f.actor(f.origin,'bad-ref'),formationCapability:2 as const};
+  await assert.rejects(f.broker.dispatch('send',{actor,to:'all',message:'缺失 nxref:agent:missing'}),{code:'ref_missing'});
+  await assert.rejects(f.broker.dispatch('room.formation.prepare',{actor:{...actor,callId:'bad-msg'},draft:{message:'旧引用 nxref:msg:missing'}}),{code:'ref_missing'});
+  await assert.rejects(f.broker.dispatch('send',{actor:{...actor,callId:'bad-img'},message:'图片',image_refs:[randomUUID()]}),{code:'image_ref_unavailable'});
+  assert.equal(f.store.roomFormationPlans.draftByCall(f.origin.id,actor.sessionId,actor.binding?.epoch,actor.callId),undefined);
+  assert.deepEqual(f.store.rooms.list(),[]);assert.deepEqual(f.store.peers().map(peer=>peer.id),[f.origin.id]);
+  const request={actor:f.actor(f.origin,'new'),message:'有效首信'};
+  const {plan}=await f.broker.dispatch('send',request) as {plan:RoomFormationPlan};
+  const retry=await f.broker.dispatch('room.send',request) as {message_id:string};
+  assert.equal(retry.message_id,plan.receipt!.draft_message_id);
+  assert.deepEqual(f.store.rooms.history(plan.receipt!.room_id).map(item=>item.body),[request.message]);
+});
+
+test('旧协调器遗留失效草稿，重启后换入口能区分两次调用并解除原计划',async t=>{
+  const f=await setup(t,'claude',false,true),actor=f.actor(f.origin,'original');
+  const {roomFormation}=f.broker as unknown as {roomFormation:RoomFormationService};
+
+  const ports=(roomFormation.formation as unknown as {ports:{validateContent():void}}).ports;
+  t.mock.method(ports,'validateContent',()=>{},{times:1});
+  const old={message:'私人正文 nxref:agent:gone'};
+  const prior=await roomFormation.formation.prepare(actor,{draft:old});
+  const next={actor:{...actor,callId:'replacement',formationCapability:2 as const},message:'不要重试旧稿'};
+  await f.closeBroker();
+  const store=new Store(f.db),broker=new Broker(store,f.config,{codex:new FakeAdapter(),claude:new FakeAdapter(),agy:f.agy} as unknown as Adapters,f.home);
+  try{
+    t.mock.method(broker,'pump',async()=>{});broker.installRoomSupport();
+    const hosts=(broker as unknown as {formationHosts:RoomFormationHosts}).formationHosts;
+    t.mock.method(hosts,'observe',async()=>({complete:true,candidates:[]}));
+    await assert.rejects(broker.dispatch('send',next),(error:BridgeError&{model_message:string;user_text:string;uncertain:boolean})=>{
+      assert.equal(error.code,'formation_draft_rejected');assert.equal(error.uncertain,false);
+      assert.ok(error.model_message.includes(prior.plan_id));assert.match(error.model_message,/earlier draft original.*ref_missing.*neither sent nor queued/);
+      assert.match(error.user_text,/组房间时要发的那条消息没能提交：.+。这次组房间已结束。这次的新消息没有发出，也没有排队。/);
+      assert.ok(!error.user_text.includes(prior.plan_id));assert.doesNotMatch(error.user_text,/original/);
+      assert.doesNotMatch(JSON.stringify(error),/私人正文/);
+      return true;
+    });
+    const expired=await broker.dispatch('room.formation.get',{actor,plan_id:prior.plan_id}) as RoomFormationPlan;
+    assert.equal(expired.status,'expired');assert.equal(expired.reason_code,'ref_missing');
+    assert.deepEqual(store.rooms.list(),[]);
+    const {plan}=await broker.dispatch('send',next) as {plan:RoomFormationPlan};
+    await assert.rejects(broker.dispatch('send',{actor,...old}),{code:'formation_changed'});
+    await assert.rejects(broker.dispatch('send',{actor,message:'改写原调用'}),{code:'idempotency_conflict'});
+    assert.deepEqual(store.rooms.history(plan.receipt!.room_id).map(message=>message.body),[next.message]);
+  }finally{await broker.stop();store.close();}
+});
+
+test('表单等待时图片失效，后来的发信不能接管租约，提交失败保留用户的选择',async t=>{
+  const f=await setup(t),actor={...f.actor(f.origin,'original'),formationCapability:2 as const};
+  const candidate=f.add('claude','明确选择的窗口'),now=Date.now();
+  t.mock.timers.enable({apis:['Date'],now});
+  const image=f.store.media.add({id:randomUUID(),originPeerId:f.origin.id,sourceSessionId:actor.sessionId,
+    sourceEpoch:actor.binding?.epoch??f.store.endpoint(f.origin.id)!.epoch,sourceTurnId:'用户粘贴',sourceImageId:'first',
+    label:'图片',mimeType:'image/png',variant:'host_prepared',byteLength:12,width:1,height:1,createdAt:now,expiresAt:now+5000});
+  const {plan}=await f.broker.dispatch('send',{actor,message:'等待选人',image_refs:[image.id]}) as {plan:RoomFormationPlan};
+  const ref={actor,source:'mcp',plan_id:plan.plan_id,version:plan.version};
+  const {lease_id}=await f.broker.dispatch('room.formation.form',ref) as RoomFormationForm;
+  const later={actor:{...actor,callId:'new'},message:'后来的消息'};
+  t.mock.timers.tick(5001);
+  await assert.rejects(f.broker.dispatch('send',later),{code:'formation_pending',
+    user_text:'组房间的选择框已经打开，请先在那里选好。之前那条消息还留着。这次的新消息没有发出，也没有排队。'});
+  const slot=plan.slots.find(slot=>slot.host===candidate.host)!;
+  const selected=slot.candidates.find(option=>option.kind==='attach')!;
+  const commit={...ref,lease_id,selections:{[slot.slot_id]:selected.key}};
+  await assert.rejects(f.broker.dispatch('room.formation.commit',commit),{code:'formation_draft_rejected',
+    user_text:/^组房间时要发的那条消息没能提交：.+。你选的成员已保留。$/});
+  const blocked=await f.broker.dispatch('room.formation.commit',commit) as RoomFormationPlan;
+  assert.equal(blocked.status,'blocked');assert.equal(blocked.reason_code,'image_ref_unavailable');
+  assert.equal(blocked.draft_pending,true);
+  await assert.rejects(f.broker.dispatch('room.formation.commit',{...commit,selections:{}}),{code:'idempotency_conflict'});
+  const pending=await f.broker.dispatch('send',later) as {plan:RoomFormationPlan;pending_draft:boolean};
+  assert.equal(pending.pending_draft,true);assert.equal(pending.plan.status,'blocked');
+  assert.deepEqual(f.store.rooms.list(),[]);assert.equal(f.store.peers().length,2);
+  const manage=await f.broker.dispatch('room.formation.form',ref) as RoomFormationForm;
+  await f.broker.dispatch('room.formation.cancel',{...ref,lease_id:manage.lease_id});
+  assert.equal((await f.broker.dispatch('send',later) as {plan:RoomFormationPlan}).plan.status,'pending');
+});
+
+test('保存首信后回执丢失，原调用和换入口的新调用都不会自动重提',async t=>{
+  const f=await setup(t),request={actor:f.actor(f.origin,'lost'),message:'原消息'};
+  const {roomFormation}=f.broker as unknown as {roomFormation:RoomFormationService};
+  const submit=t.mock.method(roomFormation.formation,'commitAutomatic',async()=>{throw new DeliveryError('timeout','原提交结果未明。',true);});
+  await assert.rejects(f.broker.dispatch('send',request),{code:'timeout',uncertain:true});
+  const retry=await f.broker.dispatch('send',request) as {plan:RoomFormationPlan;pending_plan?:true};
+  assert.equal(retry.plan.status,'pending');assert.equal(retry.pending_plan,undefined);
+  await assert.rejects(f.broker.dispatch('send',{...request,message:'替换原文'}),{code:'idempotency_conflict'});
+  const later=await f.broker.dispatch('send',{actor:{...request.actor,formationCapability:2,callId:'later'},message:'新消息'}) as
+    {plan:RoomFormationPlan;pending_plan:true;pending_draft:true};
+  assert.equal(later.plan.plan_id,retry.plan.plan_id);assert.equal(later.pending_plan,true);assert.equal(later.pending_draft,true);
+  assert.equal(submit.mock.callCount(),1);assert.deepEqual(f.store.rooms.list(),[]);
+});
+
 test('Codex 首信的原生图片别名重试返回原回执，修改正文仍被拒绝',async t=>{
   const f=await setup(t),actor={...f.actor(f.origin,'原生图片首信'),turnId:'包含图片的回合'};
   const transcriptPath=path.join(f.home,'first-image.jsonl'),endpoint=f.store.endpoint(f.origin.id)!;
@@ -1224,14 +1331,18 @@ test('同宿主有多名成员时别名报告歧义，成员名和编号优先',
   assert.equal(f.store.rooms.deliveryFor(byId.message_id,two.id)!.addressed,true);
 });
 
-test('旧版规则等待方案恢复后新发信只完成旧草稿，不替换原文',async t=>{
+test('旧版规则等待方案恢复后新发信不能代提旧草稿，显式刷新原计划才提交',async t=>{
   const f=await setup(t,'codex',true);
   legacyFormationWait(t,(f.broker as unknown as {roomFormation:RoomFormationService}).roomFormation.formation,true);
   const first=await f.broker.dispatch('send',{actor:f.actor(f.origin,'old'),message:'旧草稿'}) as {plan:RoomFormationPlan};
   assert.equal(first.plan.reason_code,'rules_session_unverified');assert.equal(f.store.rooms.list().length,0);
   const second=await f.broker.dispatch('send',{actor:f.actor(f.origin,'new'),message:'这条新文不应被冒充已发'}) as {plan:RoomFormationPlan;pending_plan:boolean;pending_draft:boolean};
   assert.equal(second.pending_plan,true);assert.equal(second.pending_draft,true);
-  const messages=f.store.rooms.history(second.plan.receipt!.room_id);
+  assert.equal(second.plan.version,first.plan.version);assert.equal(second.plan.status,'pending');
+  assert.deepEqual(f.store.rooms.list(),[]);
+  const reviewed=await f.broker.dispatch('room.formation.refresh',{actor:f.actor(f.origin,'review'),
+    plan_id:first.plan.plan_id,version:first.plan.version}) as RoomFormationPlan;
+  const messages=f.store.rooms.history(reviewed.receipt!.room_id);
   assert.equal(messages.length,1);assert.equal(messages[0]!.body,'旧草稿');
 });
 

@@ -28,6 +28,8 @@ export function providerRetryInfo(config:any):Record<string,unknown>{
 }
 export interface TurnHealth {
   turnId:string;lastProgressAt:number;lastEventAt:number;state:'running'|'networkRetrying'|'silent'|'waitingTool'|'needsHuman'|'ready'|'failed';
+
+  turnSeq?:number;turnFloor?:number;terminal?:true;
   retry?:{message:string;attempt?:number;max?:number;since:number};tools:string[];observedProgressAt?:number;
   completion?:string;error?:string;
   source?:'native-hook'|'native-mod';
@@ -35,6 +37,7 @@ export interface TurnHealth {
   modelRequest?:ModelRequestStatus;
   imageRejection?:ImageAdmissionRejection;
   progressEvidence?:boolean;
+  toolWait?:{since:number;sleepUntil?:number};
   deliveryTurn?:DeliveryTurnEvidence;
   nativeStartedAt?:number;
   providerReset?:ResetEvidence;

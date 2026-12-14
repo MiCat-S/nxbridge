@@ -31,6 +31,8 @@ export interface FormationActivation {
   rejectionCode?:string;
   policyRejections?:number;
   verificationRound?:number;
+  verificationCode?:string;
+  policyReservation?:string;
   launchPark?:LaunchPark;
 }
 
@@ -179,19 +181,31 @@ export function updateFormationActivation(store:Store,peerId:string,entry:Format
   if(current?.planId!==entry.planId||current.membershipId!==entry.membershipId)return false;
   store.setSetting(key(peerId),{...current,state,nextAt,rejectionCode:entry.rejectionCode??current.rejectionCode,
     policyRejections:entry.policyRejections,verificationRound:state==='submitted'?entry.verificationRound:undefined,
+    verificationCode:state==='submitted'?entry.verificationCode:undefined,
+    policyReservation:state==='submitted'?entry.policyReservation:undefined,
     creationRuntimeId:state==='submitted'?creationRuntimeId??current.creationRuntimeId:undefined,
     creationBoot:state==='submitted'?(creationRuntimeId?creationBoot:current.creationBoot):undefined});return true;
 }
 
 export function recordFormationFailure(store:Store,peer:Peer,entry:FormationActivation,error:unknown,nextAt?:number):void{
   const code=String((error as {code?:unknown})?.code??'formation_launch_failed');
+  if(code==='claude_creation_exhausted')nextAt=waitingForRetry;
+
+  const diagnosticAt=(error as {diagnosticAt?:number})?.diagnosticAt;
+  if(code==='creation_evidence_missing'&&diagnosticAt&&diagnosticAt>Date.now()&&nextAt)nextAt=Math.min(nextAt,diagnosticAt);
   const blocked=entry.state!=='submitted'&&(code==='formation_origin_changed'||code==='formation_member_changed');
   const message=describeError(error).slice(0,1200);
   const verificationRound=entry.state==='submitted'&&nextAt?Math.min((entry.verificationRound??0)+1,verificationDelays.length-1):undefined;
   store.transaction(()=>{
-    if(!updateFormationActivation(store,peer.id,{...entry,verificationRound},blocked?'blocked':entry.state,nextAt))return;
+    const current=formationActivation(store,peer.id);
+
+    if(current?.state!==entry.state||current.nextAt!==entry.nextAt||current.creationRuntimeId!==entry.creationRuntimeId)return;
+    const policy=peer.host==='claude'?store.setting<{reservation?:string;sessionId:string;failure?:Peer['launchFailure']}>('ownedClaudePolicy:'+peer.id):undefined;
+    const failure=policy?.sessionId===peer.sessionId&&policy.failure?.code===code?policy.failure:undefined;
+    if(!updateFormationActivation(store,peer.id,{...entry,verificationRound,verificationCode:code,
+      policyReservation:failure?policy?.reservation:undefined},blocked?'blocked':entry.state,nextAt))return;
     if(peer.launchFailure?.code!==code||peer.launchFailure.message!==message)
-      store.updatePeer(peer.id,{...(blocked||!currentMemberEndpoint(store,peer)?{state:'offline'}:{}),launchFailure:{at:Date.now(),code,message,...claudeLaunchFacts(error)}});
+      store.updatePeer(peer.id,{...(blocked||!currentMemberEndpoint(store,peer)?{state:'offline'}:{}),launchFailure:failure??{at:Date.now(),code,message,...claudeLaunchFacts(error)}});
   });
 }
 

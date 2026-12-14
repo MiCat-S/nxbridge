@@ -29,6 +29,7 @@ interface Hooks {
   paused():boolean;enabled(id:string):boolean;afterPump():Promise<void>|undefined;
   autoRefresh():boolean;
   servingBuildId():string|undefined;
+  pendingUpgrade?():{createdAt:number}|undefined;
   inFlight(requestId:string):boolean;
   endpoint(peer:Peer):Endpoint|undefined;evidence(peer:Peer,record?:boolean):IntegrationEvidence;
   rulesSessionStartNeeded?(peer:Peer,endpoint:Endpoint):boolean;
@@ -420,7 +421,10 @@ export class CodexHooks {
   }
   guard(peer:Peer,endpoint:Endpoint):void{
     if(this.hooks.paused())throw new BridgeError('handoff_retry','协调器正在交接，未自动停止原会话；接班完成后继续。');
-    if(this.serviceOutdated())throw new BridgeError('service_outdated','新版入口已安装，但协调器尚未接班，未自动停止原会话；请运行 nxbridge update。');
+    if(this.serviceOutdated()){
+      if(this.hooks.pendingUpgrade?.())throw new BridgeError('handoff_retry',hookRefreshIssueMessage({state:'service_upgrading'},true));
+      throw new BridgeError('service_outdated','新版入口已安装，但协调器尚未接班，未自动停止原会话；请运行 nxbridge update。');
+    }
     if(this.recordErrors.length||this.attemptsUnavailable)throw new BridgeError('hooks_refresh_unavailable','自动刷新记录无法读取，已保留诊断记录，未自动停止原会话。');
     if(codexHookInstallPending(this.home))throw new BridgeError('setup_pending','插件和运行入口还在安装，未自动停止原会话；安装完成后会继续。');
     const configHome=endpoint.configHome??this.config.codexHome;
@@ -455,11 +459,11 @@ export class CodexHooks {
     const {runtimeId,pid,procStart}=target.endpoint;
     return JSON.stringify([runtimeId,pid,procStart]);
   }
-  runtimeIssues(ids?:readonly string[],human=false){
+  runtimeIssues(ids?:readonly string[],human=false,waitingFor?:()=>string|undefined){
     const peers=ids?[...new Set(ids)].flatMap(id=>{const peer=this.store.getPeer(id);return peer?[peer]:[];}):this.store.peers();
     const owned=peers.filter(peer=>peer.host==='codex'&&peer.owner==='nxbridge');
     if(!owned.length)return[];
-    const outdated=this.serviceOutdated();
+    const outdated=this.serviceOutdated(),upgrade=outdated?this.hooks.pendingUpgrade?.():undefined;
     return owned.flatMap(peer=>{
       const endpoint=this.hooks.endpoint(peer),attempt=[...this.attempts.values()].find(value=>value.peerId===peer.id&&value.sessionId===peer.sessionId&&value.held)??(endpoint?this.attempts.get(JSON.stringify(codexRuntimeRoute(endpoint))):undefined),configHome=attempt?.configHome??endpoint?.configHome??this.config.codexHome;
       const scope=this.store.cooperationFor(peer.id);
@@ -467,6 +471,7 @@ export class CodexHooks {
       if(!configHome||!attempt?.held&&(!endpoint||!this.stale(peer,endpoint,configHome)))return[];
       const restartIncomplete=peer.pauseReason==='restart_incomplete',exhausted=!restartIncomplete&&!attempt?.held&&this.maintenanceExhausted(attempt);
       const automatic=this.hooks.autoRefresh(),route=automaticRoute(endpoint),state:HookRefreshState=restartIncomplete||exhausted?'held':attempt?.held?(this.activeRuntime===attempt.source.runtimeId?(attempt.phase==='committing'?'waiting_idle':'restarting'):'held'):!automatic?'bootstrap_required':outdated?'service_outdated':route&&attempt?.blocked?'blocked':'waiting_idle';
+      const base={scope:'runtime' as const,code:'hooks_refresh_pending',peerId:peer.id,owner:'nxbridge' as const,config_home:configHome};
       const workBlocker=this.workBlocker(attempt);
       const saved=this.store.setting<ManagedIncident>(managedRecoveryKey(peer.id)),incident=saved?.sessionId===peer.sessionId&&saved.pairId===scope?.id&&
         (saved.membershipId===undefined||saved.membershipId===scope?.membershipId)&&!['ready','closed'].includes(saved.state)?saved:undefined;
@@ -478,10 +483,18 @@ export class CodexHooks {
       const command=exitOnly||!scope?undefined:state==='bootstrap_required'?'nxbridge bootstrap':state==='service_outdated'?'nxbridge update':state==='held'?(route?'nxbridge restart codex --member ':'nxbridge open codex --member ')+peer.id:state==='blocked'&&!workBlocker&&manualRetryCodes.has(attempt?.code??'')?'nxbridge restart codex --member '+peer.id:undefined;
       const reason=restartIncomplete?undefined:attempt?.error;
       const errorCode=restartIncomplete?'restart_incomplete':exhausted?'hooks_refresh_retry_limit':attempt?.code;
-      const message=hookRefreshIssueMessage({state,error_code:errorCode,exit_command:exit?.command,exit_scope:exit?.kind,
-        retry_command:command,blocker:attempt?.blocker,error:reason,work_blocker:workBlocker},human);
-      const since=attempt?attempt.startedAt:endpoint?this.markedSince(peer,endpoint,configHome):undefined;
-      return[{scope:'runtime' as const,code:'hooks_refresh_pending',peerId:peer.id,owner:'nxbridge' as const,config_home:configHome,state,...(since!==undefined?{since}:{}),...(command?{retry_command:command}:{}),...(exit?{exit_command:exit.command,exit_scope:exit.kind}:{}),message,...(workBlocker?{work_blocker:workBlocker}:{}),...(attempt?.held&&attempt.requestId?{request_id:attempt.requestId}:{}),...(attempt?.quarantined?{quarantined:true as const}:{}),...(attempt?.blocker?{blocker:{pid:attempt.blocker.pid,...(attempt.blocker.image?{image:attempt.blocker.image}:{})}}:{}),...(reason?{error:reason}:{}),...(errorCode?{error_code:errorCode}:{}),...(exhausted?{human_message:hookRefreshRetryLimitMessage(command??'',true)}:{}),...(attempt?.maintenanceResumeFailures?{maintenance_attempts:attempt.maintenanceResumeFailures}:{})}];
+      const upgrading=state==='service_outdated'?upgrade:undefined;
+      const name=upgrading?waitingFor?.():undefined;
+      const since=upgrading?.createdAt??(attempt?attempt.startedAt:endpoint?this.markedSince(peer,endpoint,configHome):undefined);
+      const fact={state:upgrading?'service_upgrading' as const:state,...(name?{waiting_for:name}:{}),
+        ...(!upgrading?{...(command?{retry_command:command}:{}),...(exit?{exit_command:exit.command,exit_scope:exit.kind}:{}),
+          ...(workBlocker?{work_blocker:workBlocker}:{}),...(attempt?.held&&attempt.requestId?{request_id:attempt.requestId}:{}),
+          ...(attempt?.quarantined?{quarantined:true as const}:{}),
+          ...(attempt?.blocker?{blocker:{pid:attempt.blocker.pid,...(attempt.blocker.image?{image:attempt.blocker.image}:{})}}:{}),
+          ...(reason?{error:reason}:{}),...(errorCode?{error_code:errorCode}:{}),
+          ...(exhausted?{human_message:hookRefreshRetryLimitMessage(command??'',true)}:{}),
+          ...(attempt?.maintenanceResumeFailures?{maintenance_attempts:attempt.maintenanceResumeFailures}:{})}:{})};
+      return[{...base,...fact,...(since!==undefined?{since}:{}),message:hookRefreshIssueMessage(fact,human)}];
     });
   }
   deliveryHold(id:string):'restart_in_progress'|'restart_incomplete'|undefined{

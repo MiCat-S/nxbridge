@@ -72,6 +72,7 @@ function setup(t:TestContext){
 
 test('最后一个持有者关闭后接受已核验的权限，重建协调器不追加提醒',async t=>{
   const f=setup(t),first=f.open();
+  assert.deepEqual([...f.choices().patrolIds()],[f.peer().id]);
   f.store.setSetting('codexForegroundWindows',[{endpoint:f.endpoint().address,sessionId:f.peer().sessionId,foreground:childState()}]);
   f.states.set(gate().pid,'dead');f.states.set(childState().pid,'unknown');
   f.setCurrent(f.policy('never',20));assert.equal(await f.close(),false);
@@ -82,7 +83,9 @@ test('最后一个持有者关闭后接受已核验的权限，重建协调器�
   const firstOffer=f.delivery.peek(f.pair.id,f.c.id)[0]!;
   assert.equal(firstOffer.wake,false);assert.equal(firstOffer.source,'takeover_permission_change');assert.ok(firstOffer.message.includes(first.id));
   f.delivery.prepare(f.pair.id,f.c.id,firstOffer.id);
-  f.reopenBroker();await f.choices().synchronize(f.peer().id);
+  f.reopenBroker();
+  assert.deepEqual([...f.choices().patrolIds()],[f.peer().id],'关窗后仍需发现持久的权限记录');
+  await f.choices().synchronize(f.peer().id);
   assert.equal(f.notices().length,0);assert.equal(f.choices().view(f.peer())?.state,'pending');
 });
 

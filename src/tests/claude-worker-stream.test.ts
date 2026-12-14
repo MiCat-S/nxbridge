@@ -11,7 +11,7 @@ import {writeConfiguration} from '../config/configuration.js';
 import {childCall,claudeChild,ensureClaudeChild,stopClaudeChild,type ClaudeChildRecord} from '../hosts/claude/claude-child.js';
 import {ClaudeAdapter,type ClaudeReleaseGeneration} from '../hosts/claude/adapter.js';
 import {saveClaudeBackground} from '../hosts/claude/claude-capability.js';
-import {NATIVE_RESUME_HANDBACK,nativeOwnership,saveNativeOwnership} from '../process/owned-native.js';
+import {NATIVE_RESUME_HANDBACK,nativeOwnership,saveNativeOwnership,type NativeOwnership} from '../process/owned-native.js';
 import {ensureHome} from '../ipc/home.js';
 import {liveProcess,processIdentity,type ProcessIdentity} from '../process/process.js';
 import {delay} from '../shared/time.js';
@@ -167,6 +167,47 @@ for(const action of ['create','wake'] as const)test(`已交还的原生回执让
   await adapter.release(peer);
   assert.equal(claudeChild(home,peer.id)?.phase,'released');
   assert.equal(await gone(active.native),true);
+});
+
+test('切换 worker 时拒绝未交还、创建预约和不属于原会话的回执',linux,async t=>{
+  const {home,config,configHome,peer}=await managedWorker(t),adapter=new ClaudeAdapter(config,home);
+  t.after(()=>adapter.close());
+  saveClaudeBackground(home,config,{available:false,checkedAt:Date.now()});
+  const receipt:NativeOwnership={version:1,id:'原生恢复回执',home,peerId:peer.id,configHome,sessionId:peer.sessionId,
+    phase:'failed',failure:NATIVE_RESUME_HANDBACK+'测试交接',handle:'fedcba98',createdAt:Date.now()};
+  const blocked:NativeOwnership[]=[
+    {...receipt,failure:'启动器退出'},
+    {...receipt,sessionId:'其他会话'},
+    {...receipt,submission:{stage:'prepared',attempt:1,cwd:peer.cwd}},
+    {...receipt,submission:{stage:'submitted',attempt:1,reservation:'新建预约',cwd:peer.cwd}},
+  ];
+  for(const value of blocked){
+    saveNativeOwnership(value);
+    await assert.rejects(adapter.create(peer),{code:'creation_evidence_missing'});
+    assert.deepEqual(nativeOwnership(home,peer.id),value);
+  }
+  saveNativeOwnership(receipt);
+  await assert.rejects(adapter.create({...peer,sessionId:null}),{code:'creation_evidence_missing'});
+  saveNativeOwnership({...receipt,phase:'unproven'});
+  await assert.rejects(adapter.create(peer),{code:'resume_identity_mismatch'});
+  assert.equal(claudeChild(home,peer.id),undefined);
+});
+
+test('worker 创建期间出现新的原生启动时保留新记录，未提交子进程',linux,async t=>{
+  const {home,config,configHome,peer}=await managedWorker(t),adapter=new ClaudeAdapter(config,home);
+  t.after(()=>adapter.close());
+  saveClaudeBackground(home,config,{available:false,checkedAt:Date.now()});
+  const receipt:NativeOwnership={version:1,id:'原生恢复回执',home,peerId:peer.id,configHome,sessionId:peer.sessionId,
+    phase:'failed',failure:NATIVE_RESUME_HANDBACK+'测试交接',handle:'fedcba98',createdAt:Date.now()};
+  const successor:NativeOwnership={version:1,id:'后继启动',home,peerId:peer.id,configHome,phase:'intent',createdAt:Date.now()};
+  const replace=()=>saveNativeOwnership(successor);
+  await assert.rejects(adapter.create(peer,replace),{code:'process_record_changed'});
+  assert.deepEqual(nativeOwnership(home,peer.id),successor);assert.equal(claudeChild(home,peer.id),undefined);
+  saveNativeOwnership({...receipt,submission:{stage:'submitted',attempt:1,cwd:peer.cwd,submittedAt:Date.now()}});
+  await assert.rejects(adapter.create(peer,undefined,'unknown',replace),{code:'process_record_changed'});
+  assert.deepEqual(nativeOwnership(home,peer.id),successor);
+  const failed=claudeChild(home,peer.id);
+  assert.equal(failed?.phase,'failed');assert.equal(failed.worker,undefined);
 });
 
 for(const copiedHistory of [false,true])test(`worker 恢复沿用交接目录（${copiedHistory?'另一个目录也有相同会话':'只有原目录有会话'}）`,linux,async t=>{

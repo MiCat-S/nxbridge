@@ -1,0 +1,1559 @@
+{
+  "specHash": "cfb360bdce7374ed5a8819ec3b75f010212d3ee6f05f3c2e7119a23377017e96",
+  "runs": {
+    "beforeSpawn": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "oldSubmit",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "oldReceipt",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "oldFailure",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "oldScan",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "A",
+          "inbox": true,
+          "late": false,
+          "phase": "receipt",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      }
+    ],
+    "detach": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "scan",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": true,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "attempt": 1,
+          "authority": false,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attempt": 1,
+          "authority": false,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "timeoutReceipt",
+        "state": {
+          "attempt": 1,
+          "authority": false,
+          "handle": "A",
+          "inbox": true,
+          "late": false,
+          "phase": "receipt",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "bind",
+        "state": {
+          "attempt": 1,
+          "authority": false,
+          "handle": "A",
+          "inbox": true,
+          "late": false,
+          "phase": "receipt",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      }
+    ],
+    "exhausted": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "preflightError",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "absent",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "neverSpawned",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "absent",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "absent",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "absent",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "absent",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "timeoutReceipt",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "A",
+          "inbox": true,
+          "late": true,
+          "phase": "receipt",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "otherReceipt",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "A",
+          "inbox": true,
+          "late": true,
+          "phase": "receipt",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "nonzero",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "A",
+          "inbox": true,
+          "late": true,
+          "phase": "receipt",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "A",
+          "inbox": true,
+          "late": true,
+          "phase": "receipt",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "bind",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "A",
+          "inbox": true,
+          "late": true,
+          "phase": "bound",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "otherReceipt",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "A",
+          "inbox": true,
+          "late": true,
+          "phase": "bound",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "neverSpawned",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "A",
+          "inbox": true,
+          "late": true,
+          "phase": "bound",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      }
+    ],
+    "noInbox": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "unknownDelivery",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": true
+        }
+      },
+      {
+        "event": "preflightError",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "absent",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": true
+        }
+      },
+      {
+        "event": "noInbox",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": true
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      },
+      {
+        "event": "scan",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "A",
+          "inbox": false,
+          "late": true,
+          "phase": "receipt",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      },
+      {
+        "event": "bind",
+        "state": {
+          "attempt": 2,
+          "authority": true,
+          "handle": "A",
+          "inbox": false,
+          "late": true,
+          "phase": "bound",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      }
+    ],
+    "replaced": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "scan",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": true,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "replaced",
+        "state": {
+          "attempt": 1,
+          "authority": false,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": false,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attempt": 1,
+          "authority": false,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": false,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "attempt": 1,
+          "authority": false,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": false,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "attempt": 1,
+          "authority": false,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": false,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      }
+    ],
+    "scan": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "scan",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": true,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "changed",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "scan",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": true,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "emptyList",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "scan",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": true,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "nameOnly",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "scan",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": true,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "scan",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": true,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "A",
+          "inbox": true,
+          "late": true,
+          "phase": "bound",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "otherReceipt",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "A",
+          "inbox": true,
+          "late": true,
+          "phase": "bound",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "A",
+          "inbox": true,
+          "late": true,
+          "phase": "bound",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      }
+    ],
+    "takeover": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "scan",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": true,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "attempt": 1,
+          "authority": false,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": false,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attempt": 1,
+          "authority": false,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": false,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "attempt": 1,
+          "authority": false,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": false,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "attempt": 1,
+          "authority": false,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": false,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      }
+    ],
+    "unknown": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": false,
+          "late": false,
+          "phase": "prepared",
+          "possible": 0,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": true
+        }
+      },
+      {
+        "event": "nonzero",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "launcherExit",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "emptyList",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": false,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": false,
+          "worker": false
+        }
+      },
+      {
+        "event": "unknownDelivery",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      },
+      {
+        "event": "ambiguousReceipt",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      },
+      {
+        "event": "nameOnly",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      },
+      {
+        "event": "neverSpawned",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "attempt": 1,
+          "authority": true,
+          "handle": "",
+          "inbox": true,
+          "late": true,
+          "phase": "submitted",
+          "possible": 1,
+          "retained": true,
+          "scan": false,
+          "unknown": true,
+          "worker": false
+        }
+      }
+    ]
+  }
+}

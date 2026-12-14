@@ -7,7 +7,7 @@ import {HOST_METADATA,HOSTS} from '../../shared/host-metadata.js';
 import type {Actor,Host} from '../../types.js';
 import type {Room} from '../../shared/room-model.js';
 import type {RoomFormationPlan,RoomFormationProfiles} from '../../shared/room-formation.js';
-import {blockedFormation,blockedFormationText,formationQuestions,formationReceiptText,formationStateText,priorFormationPrompt} from '../../integration/room-formation-view.js';
+import {shouldRefreshFormation,blockedFormationText,formationQuestions,formationReceiptText,formationStateText,priorFormationPrompt} from '../../integration/room-formation-view.js';
 import {confirmFormation,type FormationDisplay,type FormationOutcome} from '../../integration/room-formation-confirm.js';
 
 const usage=[
@@ -167,7 +167,7 @@ export async function runRoomCommand(args:RoomCommandArgs,{origin,call,terminal}
   let initial:FormationOutcome;
   if(args.planId){
     initial=await rpc<RoomFormationPlan>('room.formation.get',{plan_id:args.planId});
-    if(initial.status==='pending'&&(requested_profiles||blockedFormation(initial)))initial=await rpc<RoomFormationPlan>('room.formation.refresh',
+    if(shouldRefreshFormation(initial,requested_profiles))initial=await rpc<RoomFormationPlan>('room.formation.refresh',
       {plan_id:initial.plan_id,version:initial.version,...(requested_profiles?{requested_profiles}:{})});
   }else initial=await rpc<FormationOutcome>('room.formation.prepare',{mode:args.mode,...(requested_profiles?{requested_profiles}:{})});
   if(initial.status==='formation_current'){

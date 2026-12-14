@@ -1,186 +1,23 @@
 import assert from 'node:assert/strict';
-import {chmodSync,copyFileSync,existsSync,readFileSync,writeFileSync} from 'node:fs';
-import {setTimeout as delay} from 'node:timers/promises';
+import {chmodSync,copyFileSync,readFileSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
-import test,{type TestContext} from 'node:test';
+import test from 'node:test';
 import {Broker,type Adapters} from '../broker/coordinator.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {runAgyHook} from '../integration/hooks/agy-hook.js';
 import {AgyRuntimeRecords} from '../hosts/agy/runtime-record.js';
+import {detachedFormationLaunch,reserveFormationActivation} from '../broker/rooms/formation-activation.js';
+import type {RoomFormationHosts} from '../broker/rooms/formation-hosts.js';
 import {processIdentity} from '../process/process.js';
 import type {AgyOpenInput} from '../hosts/agy/contracts.js';
-import {openAgyStdio,type AgyStdio} from '../hosts/agy/stdio.js';
+import type {AgyStdio} from '../hosts/agy/stdio.js';
 import type {AgyRoomRuntime,AgyRoomStatus} from '../broker/rooms/agy-runtime.js';
 import {providerPauseFor,type AgyTurnFailure} from '../broker/rooms/agy-provider-state.js';
-import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {recommendedProfile} from '../broker/profiles/frozen-profile.js';
 import {formatStatus,formatGlobalStatus} from '../integration/mcp/presentation.js';
-import {Store} from '../storage/store.js';
-import type {BridgeConfig} from '../types.js';
 import {registration} from './support/registration.js';
 import {FakeAdapter} from './support/fake-adapter.js';
-import {temporaryDirectory} from './support/temporary.js';
-
-const source=String.raw`
-import {createInterface} from 'node:readline';
-import {spawn} from 'node:child_process';
-import {appendFileSync,existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
-import path from 'node:path';
-const [log,control]=process.argv.slice(2),sid='saved-field-session';
-const children=[];
-const keep=child=>{children.push(child);return child;};
-let model='gemini-a',promptId;
-const send=value=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...value})+'\n');
-const options=()=>[{id:'model',category:'model',type:'select',currentValue:model,options:[{value:'gemini-a',name:'A'},{value:'gemini-b',name:'B'}]},
-  {id:'thought_level',category:'thought_level',type:'select',currentValue:'high',options:[{value:'high',name:'High'}]}];
-const update=(sessionUpdate,fields)=>send({method:'session/update',params:{sessionId:sid,update:{sessionUpdate,...fields}}});
-let step=0;
-function transcript(row){
-  const root=path.join(process.env.HOME,'.gemini','antigravity-cli','brain',sid,'.system_generated','logs');
-  mkdirSync(root,{recursive:true});appendFileSync(path.join(root,'transcript.jsonl'),JSON.stringify({step_index:++step,...row})+'\n');
-}
-createInterface({input:process.stdin}).on('close',()=>{for(const child of children)child.stdin?.end();}).on('line',line=>{
-  const req=JSON.parse(line),reply=result=>send({id:req.id,result}),mode=JSON.parse(readFileSync(control,'utf8')).mode;
-  appendFileSync(log,JSON.stringify({method:req.method,params:req.params,id:req.id,result:req.result,pid:process.pid})+'\n');
-  if(req.method==='initialize'){reply({protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{resume:{},...(mode==='no-close'?{}:{close:{}})}}});return;}
-  if(['session/new','session/resume','session/load'].includes(req.method)){
-    if(mode==='auth-after-new'){process.stderr.write('Authentication required\n');process.exit(7);}
-    if(mode==='login-open'){send({id:req.id,error:{code:-32000,data:{authMethods:[{id:'oauth'}]}}});return;}
-    if(mode==='auth-open'||mode==='spend-open'){
-      send({id:req.id,error:{code:-32000,data:{status:mode==='auth-open'?'UNAUTHENTICATED':'INSUFFICIENT_QUOTA'}}});return;
-    }
-    if(mode==='missing-session'&&req.method!=='session/new'){send({id:req.id,error:{code:-32602}});return;}
-    reply({sessionId:sid,configOptions:options()});return;
-  }
-  if(req.method==='session/set_config_option'){
-    if(mode==='profile-lost')return;
-    if(mode==='profile-reject'){send({id:req.id,error:{code:-32602}});return;}
-    if(req.params.configId==='model')model=req.params.value;
-    reply({configOptions:options()});return;
-  }
-  if(req.method==='session/prompt'){
-    promptId=req.id;
-    if(mode==='busy'||mode==='no-close')return;
-    const texts=req.params.prompt.filter(block=>block.type==='text').map(block=>block.text),content=texts.join('\n');
-    if(mode==='notice-permissions'&&content.includes('group-health:')){
-      send({id:'notice-permission',method:'session/request_permission',params:{sessionId:sid,
-        toolCall:{toolCallId:'notice-tool',title:'尝试申请',status:'pending'},options:[{optionId:'allow',kind:'allow_once',name:'Allow'},{optionId:'reject',kind:'reject_once',name:'Reject'}]}});
-      send({id:'notice-form',method:'elicitation/create',params:{sessionId:sid,mode:'form',message:'尝试询问',
-        requestedSchema:{type:'object',properties:{value:{type:'string'}}}}});
-      return;
-    }
-    if(mode.startsWith('proof-'))transcript({type:'USER_INPUT',source:'USER_EXPLICIT',status:'DONE',content});
-    if(mode==='refusal'){reply({stopReason:'refusal'});return;}
-    if(mode==='invalid-stop'){reply({stopReason:'future'});return;}
-    if(['partial-rpc','partial-auth','partial-spend'].includes(mode))update('agent_message_chunk',{content:{type:'text',text:'partial'}});
-    if(['model404','generic404','provider503','permission','auth-turn','spend-turn','partial-rpc','partial-auth','partial-spend'].includes(mode)){
-      const status=mode==='provider503'?503:mode==='permission'?403:['auth-turn','partial-auth'].includes(mode)?401:['spend-turn','partial-spend'].includes(mode)?429:404;
-      send({id:req.id,error:{code:-32000,data:{error:{code:status,status:status===401?'UNAUTHENTICATED':['spend-turn','partial-spend'].includes(mode)?'INSUFFICIENT_QUOTA':
-        status===503?'UNAVAILABLE':status===403?'PERMISSION_DENIED':'NOT_FOUND',message:mode==='model404'?'models/'+model+' is not found':'endpoint failed'}}}});return;
-    }
-    if(mode.includes('partial'))update('agent_message_chunk',{content:{type:'text',text:'partial'}});
-    if(mode.includes('error')||mode.includes('recovered')){
-      transcript({type:'PLANNER_RESPONSE',source:'MODEL',status:'ERROR',error:'intermediate failure'});
-      transcript({type:'ERROR_MESSAGE',source:'SYSTEM',status:'DONE',error:JSON.stringify({error:{code:503,status:'UNAVAILABLE'}})});
-      if(mode.includes('recovered'))transcript({type:'PLANNER_RESPONSE',source:'MODEL',status:'DONE',tool_calls:[{id:'successful-tool'}]});
-      else transcript({type:'SYSTEM_MESSAGE',source:'SYSTEM',status:'DONE',content:'trailing housekeeping'});
-    }
-    if(mode==='model-update'){
-      model='gemini-b';update('config_option_update',{configOptions:options()});
-    }
-    if(mode==='tool-only')update('tool_call',{toolCallId:'tool',status:'completed'});
-    else if(!mode.includes('no-output')&&!mode.includes('error')&&!mode.includes('recovered'))update('agent_message_chunk',{content:{type:'text',text:'completed'}});
-    reply({stopReason:'end_turn'});return;
-  }
-  if(!req.method&&req.id==='notice-form'){
-    update('agent_message_chunk',{content:{type:'text',text:'received'}});
-    send({id:promptId,result:{stopReason:'end_turn'}});return;
-  }
-  if(req.method==='session/close'){
-    if(mode==='close-fail'){send({id:req.id,error:{code:-32601}});return;}
-    reply({});return;
-  }
-  if(req.method==='_finish'){
-    if(req.params.error==='model404'){
-      send({id:promptId,error:{code:-32000,data:{error:{code:404,status:'NOT_FOUND',message:'models/'+model+' is not found'}}}});reply({});return;
-    }
-    if(mode==='reply-error')transcript({type:'ERROR_MESSAGE',source:'SYSTEM',status:'DONE',error:JSON.stringify({error:{code:503,status:'UNAVAILABLE'}})});
-    else update('agent_message_chunk',{content:{type:'text',text:'completed later'}});
-    send({id:promptId,result:{stopReason:'end_turn'}});reply({});return;
-  }
-  if(req.method==='_hook'){
-    const dir=process.argv[process.argv.indexOf('--add-dir')+1],agents=path.join(dir,'.agents');
-    if(req.params.kind==='nested'){
-      // 完整继承真正 ACP 的启动参数和 bundle，先于真正宿主的首次钩子。
-      const nested=keep(spawn(process.execPath,process.argv.slice(1),{stdio:['pipe','pipe','ignore'],windowsHide:true}));
-      nested.stdout.once('data',chunk=>reply(JSON.parse(chunk.toString()).result));
-      nested.stdin.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'_hook',params:{kind:'direct'}})+'\n');return;
-    }
-    const command=process.platform==='win32'?'cmd':process.env.FIELD_HOOK_NODE;
-    const args=process.platform==='win32'?['/s','/c','.\\hook.cmd']:[path.join(agents,'hook.mjs')];
-    if(req.params.kind==='tool'){
-      const code='const {spawn}=require("node:child_process");const c=spawn('+JSON.stringify(command)+','+JSON.stringify(args)+
-        ',{cwd:'+JSON.stringify(agents)+',stdio:["pipe","pipe","ignore"],windowsHide:true});c.stdout.pipe(process.stdout);process.stdin.on("end",()=>c.stdin.end());process.stdin.resume();';
-      const child=keep(spawn(process.env.FIELD_HOOK_NODE,['-e',code],{stdio:['pipe','pipe','ignore'],windowsHide:true}));
-      child.stdout.once('data',chunk=>reply({pid:Number(chunk.toString().trim())}));return;
-    }
-    const child=keep(spawn(command,args,{cwd:agents,stdio:['pipe','pipe','ignore'],windowsHide:true}));
-    child.stdout.once('data',chunk=>reply({pid:Number(chunk.toString().trim())}));return;
-  }
-});
-`;
-
-async function until(condition:()=>boolean,timeout=6000):Promise<void>{
-  const deadline=Date.now()+timeout;
-  while(!condition()){if(Date.now()>deadline)assert.fail('等待隔离 ACP 条件超时');await delay(10);}
-}
-
-function fixture(t:TestContext,mode='ok',persisted=false){
-  const temp=temporaryDirectory(),home=temp.directory,log=path.join(home,'rpc.jsonl'),control=path.join(home,'control.json'),script=path.join(home,'acp.mjs');
-  writeFileSync(script,source,'utf8');writeFileSync(control,JSON.stringify({mode}),'utf8');
-  const store=new Store(persisted?path.join(home,'fixture.db'):':memory:'),wires:AgyStdio[]=[];
-  const adapter=new AgyAdapter(home,{},async input=>{const wire=await openAgyStdio(input);wires.push(wire);return wire;});
-  const config:BridgeConfig={...DEFAULT_CONFIG,implicit:'never',agyRooms:true,agyBinary:process.execPath,agyCommand:[process.execPath,script,log,control],
-    partnerProfiles:{agy:{source:'host'}}};
-  const originalOpen=adapter.openOwned.bind(adapter);
-  t.mock.method(adapter,'openOwned',(input:AgyOpenInput)=>originalOpen({...input,env:{...process.env,HOME:home,USERPROFILE:home,FIELD_HOOK_NODE:process.execPath}}));
-  const broker=new Broker(store,config,{agy:adapter,claude:new FakeAdapter(),codex:new FakeAdapter()} as unknown as Adapters,home);
-  const brokers=[broker];
-  const rules={MEMBER_RULES_REVISION:'mr:agy-field',composeMemberRules:()=> 'isolated AGY rules',familySection:()=>''};
-  broker.installRoomSupport(rules);
-  const sender=store.register(registration('codex','source',{cwd:home})),target=store.placeholder('agy',home),room=store.rooms.create([sender.id,target.id]);
-  broker.profiles.initialize(store.peer(target.id));
-  const services=(broker as unknown as {roomServices:{agy:AgyRoomRuntime;instructions:import('../broker/rooms/instructions.js').RoomInstructions}}).roomServices;
-  const runtime=services.agy;
-  const setMode=(next:string)=>writeFileSync(control,JSON.stringify({mode:next}),'utf8');
-  const messages=()=>existsSync(log)?readFileSync(log,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line) as {
-    method:string;params:Record<string,unknown>;pid:number;id?:string;result?:unknown}):[];
-  let number=0;
-  const send=()=>store.rooms.accept({roomId:room.id,expectedRevision:store.rooms.room(room.id)!.revision,senderId:sender.id,callId:'message-'+(++number),body:'任务 '+number,
-    addressees:[{peerId:target.id,replyRequired:true}]}).message;
-  const status=()=>runtime.status(room.id)!;
-  const start=async()=>{const message=send();await broker.pump();await until(()=>{
-    const state=store.rooms.deliveryFor(message.id,target.id)?.state;return state!=='accepted'&&state!=='sending'&&state!=='runtimeQueued'&&!!status()?.turnFailure
-      ||(state==='contextObserved'||state==='unknown')&&status()?.state==='ready'&&!status()?.turnFailure;
-  });return message;};
-  const due=()=>{const key='agyRoomStatus:'+target.id,current=store.setting<AgyRoomStatus>(key)!,pause=broker.providerPauses.ledger.member(target.id);
-    store.setSetting(key,{...current,nextAt:Date.now()-1});
-    if(pause)broker.providerPauses.ledger.setMember(target.id,{...pause,resumeAt:Date.now()-1});
-  };
-  const selector=()=>({actor:{host:'codex' as const,sessionId:sender.sessionId!,memberId:sender.id,callId:'profile-'+(++number)},target_member_id:target.id});
-  t.after(async()=>{try{for(const active of brokers.slice().reverse())await active.stop();}finally{store.close();await temp.cleanup();}});
-  return{temp,home,script,log,control,store,adapter,broker,brokers,config,sender,target,room,runtime,instructions:services.instructions,rules,setMode,messages,send,start,status,due,selector,wires};
-}
-
-async function restartFixture(t:TestContext,f:ReturnType<typeof fixture>){
-  await f.brokers.at(-1)!.stop();
-  const adapter=new AgyAdapter(f.home),open=adapter.openOwned.bind(adapter);
-  t.mock.method(adapter,'openOwned',(input:AgyOpenInput)=>open({...input,env:{...process.env,HOME:f.home,USERPROFILE:f.home}}));
-  const broker=new Broker(f.store,f.config,{agy:adapter,claude:new FakeAdapter(),codex:new FakeAdapter()} as unknown as Adapters,f.home);
-  broker.installRoomSupport(f.rules);f.brokers.push(broker);
-  const runtime=(broker as unknown as {roomServices:{agy:AgyRoomRuntime}}).roomServices.agy;
-  return{broker,runtime};
-}
+import {fixture,restartFixture,until} from './support/agy-field.js';
 
 test('房间真实故障提醒可唤醒空闲 AGY，原生表单和权限请求无法借此获得用户来源',async t=>{
   const f=fixture(t),first=await f.start();
@@ -388,18 +225,266 @@ test('AGY 繁忙时的用户 on 持久保存，协调器重启后只恢复原会
   assert.equal(f.store.rooms.deliveryFor(first.id,f.target.id)?.attempts,1);
 });
 
-test('AGY 提交创建后断流的认证诊断不能伪造原生拒绝，配置和 on 都不另建',async t=>{
+interface OpeningStep {
+  event:string;
+  state:{phase:string;member:string;sid:string;retried:boolean;sends:number;unknown:boolean};
+}
+const openingTraces=JSON.parse(readFileSync(new URL('../../verification/opening/traces.json',import.meta.url),'utf8')).runs as Record<string,OpeningStep[]>;
+
+for(const [name,trace] of Object.entries(openingTraces))test('Gemini 创建轨迹回放 '+name,async t=>{
+  const f=fixture(t,'controlled'),{store,room,target}=f;
+  let {runtime,adapter,broker}=f;
+
+  t.mock.method((runtime as unknown as {ports:{wake():void}}).ports,'wake',()=>{});
+  const member=store.rooms.membership(room.id,target.id)!,scope={roomId:room.id,memberId:target.id,membershipId:member.id};
+  const records=new AgyRuntimeRecords(f.home),record=()=>records.get(scope),wire=()=>f.wires.at(-1)!;
+  reserveFormationActivation(store,{planId:'隔离启动',roomId:room.id,member,peer:target,kind:'new',origin:f.selector().actor});
+  const restart=async()=>{
+    ({runtime,adapter,broker}=await restartFixture(t,f));
+    t.mock.method((runtime as unknown as {ports:{wake():void}}).ports,'wake',()=>{});
+  };
+  const calls=(method:string)=>f.messages().filter(row=>row.method===method);
+  const idle=()=>until(()=>runtime.handoffReady());
+  const replace=()=>records.set({...record()!,generation:'replacement'});
+  const open=adapter.openOwned.bind(adapter);
+  let staleAt:string|undefined,register:(()=>void)|undefined;
+  t.mock.method(adapter,'openOwned',async(input:AgyOpenInput)=>{
+    let checks=0;
+    const result=await open({...input,authorizeEmptyRetry:generation=>{
+      input.authorizeEmptyRetry!(generation);
+
+      checks++;
+      if(checks===1&&staleAt==='probing')queueMicrotask(replace);
+      if(checks===2&&staleAt==='dead')replace();
+    }});
+    await new Promise<void>(resolve=>{register=resolve;});
+    return result;
+  });
+  let submitted:ReturnType<typeof f.send>|undefined,creates=0,resumes=0,registered=false;
+  let finish:undefined|(()=>Promise<void>);
+  const retry=(incident_id:string)=>f.broker.dispatch('partner.recover',{...f.selector(),action:'retry',incident_id,reason:'核对无编号的创建故障'});
+  try{
+    for(const [index,{event,state}] of trace.entries()){
+      const from=trace[index-1]?.state,next=trace[index+1]?.event,why=name+' #'+index+' '+event;
+      if(event==='create'||event==='resume'||event==='retry'&&state.phase==='opening'){
+        if(event!=='create')f.due();
+        if(event==='resume')resumes++;else creates++;
+        runtime.poll();
+        await until(()=>calls('session/new').length===creates&&calls('session/resume').length===resumes);
+
+        if(trace.some(step=>step.event==='live'||step.event==='retire'&&step.state.sid!=='?')&&index===1){
+          finish=wire().close.bind(wire());
+          t.mock.method(wire(),'close',async()=>{wire().disconnect();throw Error('隔离进程等待退出');});
+        }
+      }else if(event==='prepare'){
+        f.setMode('wait-init');f.due();runtime.poll();
+        await until(()=>calls('initialize').length===2);
+        assert.equal(record()!.phase,'retrying',why);
+        assert.equal(f.status().preparingGeneration,record()!.generation,why);
+        assert.notEqual(f.status().openingGeneration,record()!.generation,why);
+      }else if(event==='unsaved'){
+        const files=(adapter as unknown as {records:AgyRuntimeRecords}).records,save=files.set.bind(files);
+        t.mock.method(files,'set',(value:Parameters<typeof save>[0])=>{
+          if(value.sessionId)throw Error('隔离回执落盘故障');
+          save(value);
+        });
+        await wire().notify('_answer',{});await idle();
+        assert.equal(store.setting<AgyRoomStatus>('agyRoomStatus:'+target.id)?.receivedSid,true,why);
+
+        for(const key of store.settingKeys('agyOpeningReceipt'))store.deleteSetting(key);
+        await restart();
+      }else if(event==='reply'||event==='reject'){
+        const disconnect=event==='reply'&&next==='lost';
+        await wire().notify('_answer',{reject:event==='reject',disconnect});
+        if(event==='reply'&&!disconnect&&state.member==='active'&&state.phase!=='stale')await until(()=>!!register);
+        else await idle();
+        if(event==='reject')assert.equal(f.status().code,'agy_rpc_-32602',why);
+        if(!registered)assert.equal(store.peer(target.id).sessionId,null,why);
+      }else if(event==='register'){
+        if(register){register();register=undefined;await idle();registered=state.phase==='registered';}
+        assert.equal(store.peer(target.id).sessionId,state.phase==='registered'?'saved-field-session':null,why);
+        if(state.phase==='registered')assert.equal(f.status().state,'ready',why);
+        if(state.phase==='stale')assert.equal(record()?.generation,'replacement',why);
+      }else if(event==='send'){
+        submitted??=f.send();runtime.poll();
+        if(state.phase==='sending')await until(()=>calls('session/prompt').length===1);
+        else await idle();
+      }else if(event==='lost'){
+        if(from?.phase==='preparing'){
+
+          const saved=record()!,key='agyRoomStatus:'+target.id,atCrash=store.setting<AgyRoomStatus>(key)!;
+          wire().disconnect();await idle();await restart();
+          records.set(saved);store.setSetting(key,atCrash);f.setMode('controlled');
+        }else{wire().disconnect();await idle();}
+        if(registered)await until(()=>runtime.status(room.id)?.state==='offline');
+        if(state.member==='active'&&from?.phase!=='preparing'){
+          assert.ok(runtime.status(room.id)!.nextAt!>Date.now(),why);
+          runtime.poll();await idle();
+        }
+      }else if(event==='probe'){
+        assert.ok(wire().closed,why);
+      }else if(event==='live'||event==='dead'){
+        if(event==='dead'&&finish){await finish();finish=undefined;}
+        assert.equal(await adapter.previousProcessState(scope),event==='live'?'alive':'dead',why);
+      }else if(event==='stale'){
+        staleAt=from!.phase;
+        if(!['probing','dead'].includes(staleAt))replace();
+      }else if(event==='detach'){
+        if(from?.phase==='opening')store.rooms.leave(room.id,target.id);
+        else store.rooms.archive(room.id);
+      }else if(event==='disable')store.updatePeer(target.id,{enabled:false});
+      else if(event==='retire'){
+        const hosts=(broker as unknown as {formationHosts:RoomFormationHosts}).formationHosts;
+        const inventory=await hosts.observe({peer:f.sender,room,attachable:[],previous:[{peer:target,membership:member}],
+          policy:{host:'agy',installed:true,enabled:true,canAttach:true,canCreate:true}});
+        assert.equal(!!detachedFormationLaunch(store,target.id),state.phase!=='retired',why);
+        if(state.sid==='?')assert.equal(inventory.reasonCode,'formation_launch_pending',why);
+      }else if(event==='retry'){
+        if(state.sid){
+          await assert.rejects(adapter.openOwned({scope,intent:'create',cwd:f.home,executable:process.execPath,env:{HOME:f.home}}),
+            {code:'agy_session_unverified'});
+        }else{
+          if(from?.phase!=='rejected'&&state.member==='active')f.due();
+          runtime.poll();await idle();
+          if(state.phase==='stale')assert.equal(record()?.generation,'replacement',why);
+          if(state.phase==='dead'&&state.retried){
+            assert.equal(runtime.status(room.id)?.retryIncidentId,record()?.generation,why);
+            assert.match(runtime.status(room.id)!.status_text!.en,/recover_partner/);
+          }
+        }
+      }else if(event==='obsolete')await assert.rejects(retry('outdated'),{code:'incident_changed'});
+      else if(event==='rearm'){
+        const id=record()!.generation;
+        if(next==='create')await retry(id);
+        else runtime.resumeDelivery(target.id);
+        assert.equal(f.status().rearmPending,true,why);
+        runtime.poll();await idle();
+        assert.equal(record()?.phase,'closed',why);
+        await assert.rejects(retry(id),{code:'incident_changed'});
+      }else assert.equal(event,'init',why);
+      assert.equal(calls('session/new').length,creates,why);
+      assert.equal(calls('session/resume').length,resumes,why);
+      assert.equal(calls('session/prompt').length,state.sends,why);
+      assert.equal(record()?.sessionId,state.sid==='A'?'saved-field-session':undefined,why);
+      assert.equal(!!record()?.emptyRetryUsed,state.retried,why);
+      if(submitted){
+        const copy=store.rooms.deliveryFor(submitted.id,target.id)!;
+        assert.equal(copy.attempts,state.sends,why);
+        assert.equal(copy.state==='unknown',state.unknown,why);
+      }
+      for(const row of calls('session/resume'))assert.equal(row.params.sessionId,'saved-field-session',why);
+    }
+    if(submitted&&trace.at(-1)?.state.unknown){
+      const original=store.rooms.deliveryFor(submitted.id,target.id)!;
+      f.setMode('ok');const fresh=f.send();runtime.poll();
+      await until(()=>store.rooms.deliveryFor(fresh.id,target.id)?.state==='contextObserved');
+      assert.equal(calls('session/prompt').length,2);
+      assert.deepEqual(store.rooms.deliveryFor(submitted.id,target.id),original);
+    }
+  }finally{register?.();await finish?.();}
+});
+
+test('AGY 数据库已登记补建代次但提交前写盘失败，重启后仍可提交这一次补建',async t=>{
+  const f=fixture(t,'auth-after-new',true),first=f.send();
+  const member=f.store.rooms.membership(f.room.id,f.target.id)!,scope={roomId:f.room.id,memberId:f.target.id,membershipId:member.id};
+  const records=(f.adapter as unknown as {records:AgyRuntimeRecords}).records,save=records.set.bind(records);
+  await f.broker.pump();await until(()=>f.status()?.code==='agy_login_required'&&f.runtime.handoffReady());
+  const initial=records.get(scope)!;
+  t.mock.method(records,'set',(record:Parameters<typeof save>[0])=>{
+    if(record.phase==='opening')throw Error('隔离写入补建提交阶段故障');
+    save(record);
+  });
+  f.due();await f.broker.pump();await until(()=>f.runtime.handoffReady());
+  const pending=records.get(scope)!;
+  assert.notEqual(pending.generation,initial.generation);
+  assert.equal(pending.phase,'retrying');assert.equal(f.status().openingGeneration,pending.generation);
+  assert.equal(f.status().preparingGeneration,undefined);assert.equal(pending.emptyRetryUsed,undefined);
+  assert.equal(f.messages().filter(row=>row.method==='session/new').length,1);
+  const {broker,runtime}=await restartFixture(t,f);
+  f.due();await broker.pump();await until(()=>records.get(scope)?.emptyRetryUsed===true&&runtime.handoffReady());
+  f.due();await broker.pump();await until(()=>!!runtime.status(f.room.id)?.retryIncidentId);
+  assert.equal(f.messages().filter(row=>row.method==='session/new').length,2);
+  assert.equal(f.store.rooms.deliveryFor(first.id,f.target.id)?.attempts,0);
+});
+
+test('AGY 提交创建后断流的认证诊断不能伪造原生拒绝，核验退出后只补建一次',async t=>{
   const f=fixture(t,'auth-after-new'),first=f.send();await f.broker.pump();
   await until(()=>f.status()?.turnFailure?.code==='agy_login_required');
   const membership=f.store.rooms.membership(f.room.id,f.target.id)!,scope={roomId:f.room.id,memberId:f.target.id,membershipId:membership.id};
   const record=new AgyRuntimeRecords(f.home).get(scope)!;
   assert.notEqual(record.phase,'closed');assert.equal(record.sessionId,undefined);
   assert.equal(f.store.rooms.deliveryFor(first.id,f.target.id)?.state,'accepted');
+  assert.equal(await f.adapter.previousProcessState(scope),'dead');
+  await f.broker.pump();assert.equal(f.messages().filter(row=>row.method==='session/new').length,1);
   f.setMode('ok');f.config.agyCommand=[...f.config.agyCommand!,'--changed'];f.runtime.launchInputsChanged();
-  await f.broker.pump();await until(()=>f.status().code==='agy_previous_unresolved');
-  f.runtime.resumeDelivery(f.target.id);await f.broker.pump();await until(()=>f.status().code==='agy_previous_unresolved');
+  await f.broker.pump();await until(()=>f.store.rooms.deliveryFor(first.id,f.target.id)?.state==='contextObserved');
+  assert.equal(f.messages().filter(row=>row.method==='session/new').length,2);
+  assert.equal(f.messages().filter(row=>row.method==='session/prompt').length,1);
+  assert.notEqual(new AgyRuntimeRecords(f.home).get(scope)?.generation,record.generation);
+});
+
+for(const restart of [false,true])test('AGY 创建 SID 连续写盘失败后'+(restart?'重启后只凭私有回执接回原会话':'恢复存储后只接回原会话'),async t=>{
+  const f=fixture(t,'ok',true),first=f.send();
+  const records=(f.adapter as unknown as {records:AgyRuntimeRecords}).records,save=records.set.bind(records);
+  const failure=t.mock.method(records,'set',(record:Parameters<AgyRuntimeRecords['set']>[0])=>{
+    if(record.sessionId)throw Error('隔离磁盘故障');
+    save(record);
+  });
+  await f.broker.pump();await until(()=>f.status()?.code==='agy_sid_unsaved'&&f.runtime.handoffReady());
+  assert.ok(f.status().receivedSid);assert.equal(f.store.peer(f.target.id).sessionId,null);
+  const keys=f.store.settingKeys('agyOpeningReceipt');
+  assert.equal(keys.length,1);assert.match(f.store.rawSetting(keys[0]!)!,/saved-field-session/);
+  const preview=await f.broker.dispatch('partner.recover',{...f.selector(),action:'preview'});
+  assert.doesNotMatch(JSON.stringify([preview,f.status(),f.store.events(),f.store.setting('agyRoomStatus:'+f.target.id)]),/saved-field-session/);
+  failure.mock.restore();
+  const {broker,runtime}=restart?await restartFixture(t,f):f;
+  f.due();await broker.pump();await until(()=>runtime.handoffReady());
+  const copy=f.store.rooms.deliveryFor(first.id,f.target.id)!;
+  assert.equal(copy.state,'contextObserved');
+  assert.equal(f.store.peer(f.target.id).sessionId,'saved-field-session');
+  assert.equal(runtime.status(f.room.id)?.receivedSid,undefined);
+  assert.equal(f.store.setting(keys[0]!),undefined);
+  assert.deepEqual(f.messages().filter(row=>row.method==='session/resume').map(row=>row.params.sessionId),['saved-field-session']);
   assert.equal(f.messages().filter(row=>row.method==='session/new').length,1);
-  assert.equal(new AgyRuntimeRecords(f.home).get(scope)?.generation,record.generation);
+});
+
+test('AGY 首建断流后跨协调器重启也只补建一次，过期恢复事件不能触碰替代代次',async t=>{
+  const f=fixture(t,'auth-after-new',true),first=f.send();
+  const member=f.store.rooms.membership(f.room.id,f.target.id)!,scope={roomId:f.room.id,memberId:f.target.id,membershipId:member.id};
+  const records=new AgyRuntimeRecords(f.home);
+  await f.broker.pump();await until(()=>f.status()?.code==='agy_login_required'&&f.runtime.handoffReady());
+  f.due();let next=await restartFixture(t,f);
+  await next.broker.pump();await until(()=>records.get(scope)?.emptyRetryUsed===true&&next.runtime.handoffReady());
+  const exhausted=records.get(scope)!;
+  next=await restartFixture(t,f);
+  f.due();await next.broker.pump();await until(()=>!!next.runtime.status(f.room.id)?.retryIncidentId);
+  assert.equal(next.runtime.status(f.room.id)?.retryIncidentId,exhausted.generation);
+  records.set({...exhausted,generation:'replacement'});
+  await assert.rejects(next.broker.dispatch('partner.recover',{...f.selector(),action:'retry',incident_id:exhausted.generation,
+    reason:'复核原创建故障'}),{code:'incident_changed'});
+  await next.broker.pump();await until(()=>next.runtime.handoffReady());
+  assert.equal(records.get(scope)?.generation,'replacement');
+  assert.equal(f.messages().filter(row=>row.method==='session/new').length,2);
+  assert.equal(f.store.rooms.deliveryFor(first.id,f.target.id)?.attempts,0);
+});
+
+test('AGY 无编号补建前拒绝已有投递历史和无法核实的进程身份',async t=>{
+  const f=fixture(t,'auth-after-new'),first=f.send();
+  const member=f.store.rooms.membership(f.room.id,f.target.id)!,scope={roomId:f.room.id,memberId:f.target.id,membershipId:member.id};
+  const records=new AgyRuntimeRecords(f.home);
+  await f.broker.pump();await until(()=>f.status()?.code==='agy_login_required'&&f.runtime.handoffReady());
+  const original=records.get(scope)!;
+  records.set({...original,process:{pid:0,startedAt:'unknown'}});
+  f.setMode('ok');f.due();await f.broker.pump();await until(()=>f.runtime.handoffReady());
+  assert.equal(f.status().code,'agy_previous_unresolved');
+  records.set(original);
+  const copy=f.store.rooms.deliveryFor(first.id,f.target.id)!;
+  assert.ok(f.store.rooms.claim(copy,'old-delivery'));
+  f.store.rooms.transition(copy,'contextObserved');
+  f.send();f.due();await f.broker.pump();await until(()=>f.runtime.handoffReady());
+  assert.equal(f.status().code,'agy_previous_unresolved');
+  assert.deepEqual(records.get(scope),original);
+  assert.equal(f.messages().filter(row=>row.method==='session/new').length,1);
 });
 
 test('AGY 原生明确认证拒绝慢速放行，外部登录完成后接续未提交原文',async t=>{

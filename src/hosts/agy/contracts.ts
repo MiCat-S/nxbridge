@@ -15,6 +15,12 @@ export interface AgyRoute extends AgyMemberScope {
   sessionId: string;
 }
 
+export interface AgyOpeningHolder extends AgyMemberScope {
+  generation:string;
+  process:OwnedIdentity;
+}
+export interface AgyOpeningReceipt extends AgyOpeningHolder {sessionId:string}
+
 export interface AgyWindow {
   gated:true;
   peer:Peer;
@@ -57,7 +63,16 @@ export interface AgyOpenInput {
   mcpServers?: readonly AgyStdioMcpServer[];
 
   authorize?: () => void;
-  beforeCreate?: () => void;
+
+  authorizeEmptyRetry?: (previousGeneration:string) => void;
+
+  prepareCreate?: (previousGeneration:string,generation:string) => void;
+  beforeCreate?: (generation:string) => void;
+
+  stageReceipt?: (receipt:AgyOpeningReceipt) => () => void;
+
+  recreate?:AgyOpeningHolder;
+  consumeRecreation?:()=>void;
   signal?:AbortSignal;
 }
 
@@ -141,6 +156,7 @@ export interface AgyNativeReplyInput {
 }
 
 export interface AgyRuntimeEvents {
+  generationClosed?(route:AgyRoute):void;
   toolActivity?(route:AgyRoute):void;
   stateChanged?(route: AgyRoute, state: AgyReadyState): void;
   profileObserved?(route:AgyRoute,profile:ModelProfile):void;
@@ -181,7 +197,12 @@ export interface AgyHostOps {
 
   reconnectReady?(route:AgyRoute):boolean;
 
-  rearmOwned?(scope:AgyMemberScope,authorize:()=>void,expectedSessionId?:string):Promise<boolean>;
+  rearmOwned?(scope:AgyMemberScope,authorize:()=>void,expectedSessionId?:string,emptyGeneration?:string):Promise<boolean>;
+  openingGeneration?(scope:AgyMemberScope):string|undefined;
+  restoreReceipt?(receipt:AgyOpeningReceipt):void;
+  emptyHolder?(scope:AgyMemberScope,closed:boolean):AgyOpeningHolder|undefined;
+  closeEmptyHolder?(holder:AgyOpeningHolder):boolean;
+  exhaustedOpening?(scope:AgyMemberScope):string|undefined;
   ownedSession(scope:AgyMemberScope):string|undefined;
   ownedTranscriptRoot?(scope:AgyMemberScope):AgyTranscriptRoot|undefined;
   ownedProcess(route:AgyRoute):AgyOwnedProcess|undefined;

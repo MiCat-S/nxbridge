@@ -6,6 +6,30 @@ import {emptyDeliveryCounts} from '../broker/health/contracts.js';
 
 const unknown=()=>({state:'unknown' as const,reasons:['receipt unverified'],checked_at:Date.now()});
 
+test('配对旧代次不再计入活跃摘要，重启保护和迟到回执仍读取原始尝试',t=>{
+  const {store,c,x}=fixture(t),pair=store.pair(c.id,x.id);
+  const message=store.accept(pair,c,'原文','past'),copy=store.rooms.deliveryFor(message.id,x.id)!;
+  assert.ok(store.rooms.claim(copy,'old'));
+  store.transition(message.id,'unknown');
+  store.rooms.recordClosedGeneration(copy.membershipId,x.id,'other');
+  assert.equal(store.pairPendingCount(pair.id),1);
+  store.rooms.recordClosedGeneration(copy.membershipId,x.id,'old');
+  assert.equal(store.pairPendingCount(pair.id),0);
+  assert.equal(store.deliveryCounts(pair.id,c.id,'active').unknown,0);
+  assert.equal(store.deliveryAdmissionCounts(pair.id,c.id).unknown,0);
+  assert.equal(store.incomingDeliveryCounts(x.id).unknown,0);
+  assert.deepEqual(store.unsettledDeliveryFacts(pair.id,c.id),[]);
+  assert.deepEqual(store.deliveryIssueFacts(pair.id,x.id),[]);
+  assert.equal(store.deliveryCounts(pair.id,c.id).unknown,1);
+  assert.equal(store.uncertain()[0]?.id,message.id);
+  store.transition(message.id,'accepted');
+  assert.ok(store.rooms.claim(copy,'old'));
+  store.transition(message.id,'unknown');
+  assert.equal(store.pairPendingCount(pair.id),1);
+  store.transition(message.id,'contextObserved');
+  assert.equal(store.message(message.id).state,'contextObserved');
+});
+
 test('反复故障只保留当前投递提醒、未决回执和独立来源',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),health=f.broker.deliveryHealth;
   const key='turnHealthDelivery:'+pair.id+':'+f.c.id;

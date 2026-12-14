@@ -1,6 +1,6 @@
 import {HOST_METADATA} from '../shared/host-metadata.js';
 import {formationRuleReasons} from '../shared/room-formation.js';
-import type {RoomFormationCandidate,RoomFormationMemberReceipt,RoomFormationPlan,RoomFormationReceipt,RoomFormationSlot} from '../shared/room-formation.js';
+import type {RoomFormationCandidate,RoomFormationMemberReceipt,RoomFormationPlan,RoomFormationProfiles,RoomFormationReceipt,RoomFormationSlot} from '../shared/room-formation.js';
 import {applyStatusVisibility} from '../shared/status-visibility.js';
 import type {AgyEnrollmentView,StatusProblem} from './room-copy.js';
 
@@ -48,6 +48,10 @@ function formationOption(slot:RoomFormationSlot,{key,kind,facts}:RoomFormationCa
 
 export const blockedFormation=(plan:RoomFormationPlan)=>plan.slots.some(slot=>slot.mode==='unavailable')||
   !!plan.reason_code&&plan.reason_code!=='formation_pending';
+
+
+export const shouldRefreshFormation=(plan:RoomFormationPlan,profiles?:RoomFormationProfiles)=>
+  plan.status==='pending'&&(!!profiles||blockedFormation(plan)||!plan.slots.some(slot=>slot.mode==='choose'));
 
 const holdText:Record<string,{zh:string;en:string}>={
   ...formationRuleReasons,

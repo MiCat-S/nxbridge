@@ -1,0 +1,1863 @@
+{
+  "specHash": "d9ae6de6bcad26f70fb7796d817f6e99b5c7056178b68e9e6f2456f5ad77b170",
+  "runs": {
+    "delayedAllocation": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "reading",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "paused",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "paused",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      }
+    ],
+    "delayedFailure": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "reading",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": true,
+          "proof": "failed",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "reload",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "failed",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "ready",
+          "pending": false,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      }
+    ],
+    "heartbeat": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "paused",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "human",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "latePaused",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "complete",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "completed",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "ready",
+          "pending": true,
+          "proof": "completed",
+          "seen": true,
+          "seq": 2
+        }
+      }
+    ],
+    "lateReady": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "paused",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "lateReady",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "paused",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 2
+        }
+      }
+    ],
+    "lostFailure": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "stepError",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "ready",
+          "pending": false,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "ready",
+          "pending": false,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      }
+    ],
+    "overlappingFailures": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "failed",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "lateReady",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "failed",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "ready",
+          "pending": true,
+          "proof": "failed",
+          "seen": true,
+          "seq": 2
+        }
+      }
+    ],
+    "pause": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "paused",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "paused",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "latePaused",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "paused",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "complete",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "paused",
+          "pending": true,
+          "proof": "completed",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "paused",
+          "pending": false,
+          "proof": "completed",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "paused",
+          "pending": false,
+          "proof": "completed",
+          "seen": true,
+          "seq": 2
+        }
+      }
+    ],
+    "recovery": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "registered",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "busy",
+          "pending": true,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "reload",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "busy",
+          "pending": false,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "oldEpoch",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "busy",
+          "pending": false,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "oldSession",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "busy",
+          "pending": false,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "ready",
+          "pending": false,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "ready",
+          "pending": false,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      }
+    ],
+    "registeredAbort": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "registeredAbort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "wrongProof",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "reload",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "busy",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "paused",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      }
+    ],
+    "reloadAbort": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "reload",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "paused",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      }
+    ],
+    "reloadBeforeRegister": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "reload",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "ready",
+          "pending": false,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      }
+    ],
+    "resume": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "human",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "latePaused",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      }
+    ],
+    "superseded": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "lateReady",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "blocked": true,
+          "closed": true,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": true,
+          "closed": true,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": true,
+          "closed": true,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      }
+    ],
+    "switch": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "reload",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      }
+    ],
+    "unseenBusy": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "lostStart",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "lostStart",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 2
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": true,
+          "proof": "failed",
+          "seen": false,
+          "seq": 2
+        }
+      },
+      {
+        "event": "legacyBusy",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "failed",
+          "seen": false,
+          "seq": 2
+        }
+      },
+      {
+        "event": "latePaused",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "failed",
+          "seen": false,
+          "seq": 2
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "failed",
+          "seen": false,
+          "seq": 2
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "failed",
+          "seen": false,
+          "seq": 2
+        }
+      }
+    ],
+    "unseenEnd": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "lostStart",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "blocked": true,
+          "closed": true,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "lateClosed",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "complete",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "completed",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "ready",
+          "pending": true,
+          "proof": "completed",
+          "seen": true,
+          "seq": 2
+        }
+      }
+    ],
+    "unseenPrompt": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "lostStart",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "legacyPrompt",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "reload",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": false,
+          "seq": 1
+        }
+      },
+      {
+        "event": "human",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 2
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "paused",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 2
+        }
+      }
+    ],
+    "unseenWait": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "failed",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "lostStart",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 2
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": false,
+          "seq": 2
+        }
+      },
+      {
+        "event": "legacyWait",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "needsHuman",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": false,
+          "seq": 2
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "needsHuman",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": false,
+          "seq": 2
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "needsHuman",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": false,
+          "seq": 2
+        }
+      }
+    ],
+    "unsequenced": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "legacyPrompt",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      }
+    ]
+  }
+}

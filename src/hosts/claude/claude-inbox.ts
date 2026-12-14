@@ -6,7 +6,7 @@ import {DeliveryError,BridgeError,describeError} from '../../shared/errors.js';
 import {type DeliveryResult,type Endpoint,type Peer} from '../../types.js';
 import {claudeHome} from '../../shared/local-paths.js';
 import {readJson} from '../../shared/files.js';
-import { liveProcess, matchesProcess, processIdentity } from '../../process/process.js';
+import { liveProcess, matchesProcess, processGeneration } from '../../process/process.js';
 import type { DeliveryMessage } from '../host-contract.js';
 import { memberDisplayName } from '../../shared/host-metadata.js';
 import { storageError, StorageBusyError, preSubmitError } from '../../storage/storage-errors.js';
@@ -67,7 +67,7 @@ export async function deliverClaudeInbox(peer:Peer,endpoint:Endpoint,message:Del
   try{
     const home=directory(),record=readJson<SessionRecord>(path.join(home,'sessions',`${endpoint.pid}.json`));
     if(record.sessionId!==peer.sessionId||(record.procStartFt??record.procStart??null)!==endpoint.procStart)throw new DeliveryError('stale_endpoint','Claude 会话或进程代次已改变，等待重新登记。');
-    const native=await processIdentity(endpoint.pid);
+    const native=await processGeneration(endpoint.pid);
 
     if(['Z','X'].includes(native.state??''))throw new DeliveryError('offline','Claude 会话已经退出。');
     if(!matchesProcess(record,native))throw new DeliveryError('stale_endpoint','Claude 会话或进程代次已改变，等待重新登记。');

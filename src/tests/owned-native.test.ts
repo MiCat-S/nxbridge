@@ -146,7 +146,11 @@ test('原生启动回执先于 PID 时持久绑定；前台、错误 handle 和�
   assert.equal(failNativeLaunch(intent,hostControlFailure('claude',[],{code:1,stdout:'backgrounded · abc00001 (idle — send a prompt to start)'})),false);
   assert.equal(failNativeLaunch(intent,hostControlFailure('claude',[],{code:1,killed:true})),false);
   assert.equal(failNativeLaunch(intent,Object.assign(new Error('缺少原生结果'),{exitCode:1})),false);
-  assert.equal(failNativeLaunch(intent,hostControlFailure('claude',[],{code:1,stdout:''})),true);assert.equal(nativeOwnership(home,peer.id)?.phase,'failed');saveNativeOwnership(intent);
+  assert.equal(failNativeLaunch(intent,hostControlFailure('claude',[],{code:1,stdout:''})),false);
+  assert.equal(nativeOwnership(home,peer.id)?.handle,'abc00001','非零退出不能撤销已确认的回执');
+  saveNativeOwnership(intent);
+  assert.equal(failNativeLaunch(intent,hostControlFailure('claude',[],{code:1,stdout:''})),false,'启动器非零退出不能排除后台已收件');
+  assert.equal(nativeOwnership(home,peer.id)?.phase,'intent');
   assert.throws(()=>nativeLaunchHandle('后台命令已返回，但没有可核验 handle'),{code:'claude_launch_unverified'});
   assert.equal(nativeLaunchHandle('backgrounded · abc00001 (idle — send a prompt to start)'),'abc00001');
   assert.equal(nativeLaunchHandle('backgrounded · abc00001\r\n  claude agents             list sessions\r\n  claude attach abc00001    open in this terminal\r\n'),'abc00001');

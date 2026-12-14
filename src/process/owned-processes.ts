@@ -60,19 +60,20 @@ export async function prepareProcessRegistry(home:string):Promise<void>{
   if(!work){work=privateDirectory(root);prepared.set(root,work);work.catch(()=>prepared.delete(root));}
   await work;stateDirectory(processRegistryDirectory(home),0o700);
 }
-export async function recordOwnedProcess(home:string,input:Omit<OwnedProcessRecord,'version'|'id'|'home'|'createdAt'|'scope'>):Promise<OwnedProcessRecord>{
+export async function recordOwnedProcess(home:string,input:Omit<OwnedProcessRecord,'version'|'id'|'home'|'createdAt'|'scope'>,beforeRecord?:()=>void):Promise<OwnedProcessRecord>{
   if(input.proof.kind==='spawn'&&input.identity.pid!==process.pid){
     const chain=await processAncestors(input.identity.pid,32);
     verifySpawnChain(input.identity,input.parent,chain);
   }
-  return persistOwnedProcess(home,input);
+  return persistOwnedProcess(home,input,undefined,beforeRecord);
 }
 function verifySpawnChain(identity:ProcessIdentity,parent:OwnedIdentity|undefined,chain:ProcessIdentity[]):void{
   if(chain[0]?.startedAt!==identity.startedAt||['Z','X'].includes(chain[0]?.state??''))throw new BridgeError('process_identity_unknown','新启动的进程身份不可核验，未登记为可回收进程。');
   if(!parent||!chain.some(value=>value.pid===parent.pid&&value.startedAt===parent.startedAt))throw new BridgeError('process_launch_unverified','无法核验该进程由本次启动创建，未登记为可回收进程。');
 }
-async function persistOwnedProcess(home:string,input:Omit<OwnedProcessRecord,'version'|'id'|'home'|'createdAt'|'scope'>,id=randomUUID()):Promise<OwnedProcessRecord>{
+async function persistOwnedProcess(home:string,input:Omit<OwnedProcessRecord,'version'|'id'|'home'|'createdAt'|'scope'>,id=randomUUID(),beforeRecord?:()=>void):Promise<OwnedProcessRecord>{
   await prepareProcessRegistry(home);
+  beforeRecord?.();
   const record:OwnedProcessRecord={...input,identity:{...input.identity,generationFormat},version:1,id,home:path.resolve(home),createdAt:Date.now(),bootTime:Date.now()-uptime()*1000,...(linuxBootId?{bootId:linuxBootId}:{}),...(process.env.NXBRIDGE_TEST_SCOPE?{scope:process.env.NXBRIDGE_TEST_SCOPE}:{})};
   if(input.windowsHolder)record.windowsHolder={...input.windowsHolder,generationFormat};
   if(record.posixGroup||record.windowsJob)record.completionFile??=filename(record)+'.done';

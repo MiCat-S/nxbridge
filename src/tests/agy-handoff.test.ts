@@ -56,7 +56,7 @@ async function setup(t:TestContext){
   const actions:string[]=[];
   const adapter={
     previousProcessState:async()=>{actions.push('probe');return previous;},
-    ownedSession:()=>peer.sessionId,
+    ownedSession:()=>peer.sessionId??undefined,
     openOwned:async():Promise<AgyOpenResult>=>{
       actions.push('open');
       return{route:{...scope,sessionId:peer.sessionId!,generation},state:'ready',permission:'bypass',

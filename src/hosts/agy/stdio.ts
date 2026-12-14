@@ -221,7 +221,9 @@ export class AgyStdio {
     if(!error&&['session/new','session/resume','session/load'].includes(call.method)){
       this.starting=false;this.stderrTail=Buffer.alloc(0);
     }
-    call.onResponse?.(message.result);
+
+    try{call.onResponse?.(message.result);}
+    catch(error){call.reject(error as Error);return;}
     if (error) call.reject(new AgyRpcError(error.code as number,error.data,error.message));
     else call.resolve(message.result);
   }

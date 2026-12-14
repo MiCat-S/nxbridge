@@ -41,6 +41,14 @@ for(const reason of ['form_shape_unsupported','window_form_unavailable'] as cons
   assert.equal((result as {reason:string}).reason,reason);
 });
 
+test('宿主直接返回 decline 不替用户拒绝原生问题，转由当前对话询问',async()=>{
+  const result=await resolveInlineQuestion({getClientCapabilities:()=>({elicitation:{}}),elicitInput:async()=>({action:'decline'})},
+    {request_id:'inline',inline_form:{lease:'lease',expires_at:Date.now()+10000,message:'选择',requested_schema:schema}},
+    async<T>(_method:string,params:Record<string,unknown>)=>{assert.equal(params.action,'cancel');return{status:'cancelled'} as T;},
+    {}) as {reason:string;message:string};
+  assert.equal(result.reason,'form_dismissed');assert.match(result.message,/plain text/);
+});
+
 test('新版 MCP 取消旧协调器的内联租约时省略不支持的原因字段，模型仍得到文字提问指引',async()=>{
   let submitted:Record<string,unknown>|undefined;
   const result=await resolveInlineQuestion({getClientCapabilities:()=>undefined,elicitInput:async()=>assert.fail('此窗口没有表单能力')},

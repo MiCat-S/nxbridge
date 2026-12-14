@@ -11,7 +11,7 @@ import {VERSION} from '../../version.js';
 import type {
   AgyCapabilities, AgyHostOps, AgyMemberScope, AgyNativeReplyInput, AgyNativeReplyReceipt, AgyNativeRequest,
   AgyHeldRecovery,AgyOpenInput, AgyOpenResult, AgyPromptInput, AgyPromptReceipt, AgyReadyState, AgyRoute, AgyRuntimeEvents,
-  AgyStopReason, AgyTranscriptRoot, AgyTurnProgress, AgyAcpHostIdentity,
+  AgyStopReason, AgyTranscriptRoot, AgyTurnProgress, AgyAcpHostIdentity,AgyOpeningHolder,AgyOpeningReceipt,
 } from './contracts.js';
 import {pinAgyTranscriptRoot,refreshPinnedTranscriptRoot} from './hook-bundle.js';
 import {activeModelInput, capabilitiesOf, configOptionsOf, contextUsage, decisionResult, knownSessionProfileOptions, modelProgress, offersCompact, permissionOptions, profileOptions, profileOptionsShape, sessionProfileOptions, stopReasonOf, toolActivity,
@@ -21,11 +21,16 @@ import {AgyRuntimeRecords, decodeTranscriptRoot, encodeTranscriptRoot, sameAgyHo
 import {AgyRpcError, openAgyStdio, rpcObject, type AgyInbound, type AgyRpcCall, type AgyStdio} from './stdio.js';
 import {pinAgyAcpHost} from './acp-host.js';
 import {assertAgyPluginEnabled} from './plugin.js';
+import {AGY_RECREATION_USED} from '../../shared/agy-launch-text.js';
 
 const CONTROL_MS = 30000;
 const COMPACT_MS = 180000;
 const stopCode = (error: unknown): string => error instanceof BridgeError ? error.code : 'agy_unconfirmed';
 const hold = (code: string, message: string) => new DeliveryError(code, message);
+const unsavedSid=()=>hold('agy_sid_unsaved','Gemini 已返回会话编号，但还没能保存。原会话保留，暂时不再新建。');
+const matchesOpening=(record:AgyRuntimeRecord,holder:AgyOpeningHolder)=>record.ownerMode==='acp'&&
+  record.generation===holder.generation&&!!holder.process?.startedAt&&record.process?.pid===holder.process.pid&&
+  record.process?.startedAt===holder.process.startedAt&&record.process.generationFormat===holder.process.generationFormat;
 function resolveOption(options:readonly AgyOption[],category:AgyOption['category'],value:string|number){
   const matches=options.filter(option=>option.category===category),option=matches[0];
   if(!option)return 'missing' as const;
@@ -113,6 +118,7 @@ type AgyLauncher = typeof openAgyStdio;
 export class AgyAdapter implements AgyHostOps {
   private readonly runtimes = new Map<string, Runtime>();
   private readonly openings = new Map<string, Promise<AgyOpenResult>>();
+  private readonly unsaved = new Map<string,{record:AgyRuntimeRecord;sessionId:string}>();
   private readonly records: AgyRuntimeRecords;
   private closed = false;
 
@@ -130,7 +136,69 @@ export class AgyAdapter implements AgyHostOps {
     this.events=events;
   }
 
-  ownedSession(scope:AgyMemberScope):string|undefined{return this.records.get(scope)?.sessionId;}
+
+  private flushReceipt(scope:AgyMemberScope):void{
+    const key=scopeKey(scope),pending=this.unsaved.get(key);
+    if(!pending)return;
+    try{
+      if(this.records.current(pending.record)){
+        this.records.set({...pending.record,sessionId:pending.sessionId,phase:'held',emptyRetryUsed:undefined,recreated:undefined});
+      }else{
+        const latest=this.records.get(scope);
+        if(!latest||!matchesOpening(latest,{...scope,generation:pending.record.generation,process:pending.record.process!})||
+          latest.sessionId!==pending.sessionId)
+          throw hold('agy_stale_route','Gemini 原会话回执已失去对应的持有者。');
+      }
+    }catch{throw unsavedSid();}
+    this.unsaved.delete(key);
+  }
+
+  restoreReceipt(receipt:AgyOpeningReceipt):void{
+    const key=scopeKey(receipt),record=this.records.get(receipt),pending=this.unsaved.get(key);
+    if(!record||!matchesOpening(record,receipt)||this.openings.has(key)||this.runtimes.has(key)||
+      record.sessionId&&record.sessionId!==receipt.sessionId||
+      pending&&(!matchesOpening(pending.record,receipt)||pending.sessionId!==receipt.sessionId))throw unsavedSid();
+    if(record.sessionId===receipt.sessionId){this.unsaved.delete(key);return;}
+    if(record.phase!=='opening'&&record.phase!=='held')throw unsavedSid();
+    this.unsaved.set(key,{record,sessionId:receipt.sessionId});
+    this.flushReceipt(receipt);
+  }
+
+
+  private emptyRecord(scope:AgyMemberScope,closed:boolean){
+    const key=scopeKey(scope);
+    if(this.openings.has(key)||this.runtimes.has(key)||this.unsaved.has(key))return;
+    const record=this.records.get(scope);
+    if(record?.ownerMode!=='acp'||record.sessionId||record.recreated||!record.process?.startedAt||
+      (closed?record.phase!=='closed':record.phase!=='opening'&&record.phase!=='held'))return;
+    return record;
+  }
+
+  emptyHolder(scope:AgyMemberScope,closed:boolean):AgyOpeningHolder|undefined{
+    const record=this.emptyRecord(scope,closed);
+    if(record)return{...record.scope,generation:record.generation,process:record.process!};
+  }
+
+  closeEmptyHolder(holder:AgyOpeningHolder):boolean{
+    const record=this.emptyRecord(holder,false);
+    if(!record||!matchesOpening(record,holder))return false;
+    this.records.set({...record,phase:'closed',emptyRetryUsed:undefined});
+    return true;
+  }
+
+  ownedSession(scope:AgyMemberScope):string|undefined{
+    this.flushReceipt(scope);
+    return this.records.get(scope)?.sessionId;
+  }
+
+  openingGeneration(scope:AgyMemberScope):string|undefined{return this.records.get(scope)?.generation;}
+
+  exhaustedOpening(scope:AgyMemberScope):string|undefined{
+    const key=scopeKey(scope);
+    if(this.openings.has(key)||this.unsaved.has(key))return;
+    const record=this.records.get(scope);
+    if(record?.emptyRetryUsed&&!record.recreated&&!record.sessionId&&record.phase!=='closed'&&record.ownerMode!=='foreground')return record.generation;
+  }
 
   ownedTranscriptRoot(scope:AgyMemberScope):AgyTranscriptRoot|undefined{
     const live=this.runtimes.get(scopeKey(scope));
@@ -150,9 +218,14 @@ export class AgyAdapter implements AgyHostOps {
   }
 
   async previousProcessState(scope:AgyMemberScope):Promise<'none'|'alive'|'dead'|'unknown'>{
+    const key=scopeKey(scope),live=this.runtimes.get(key);
+    if(this.openings.has(key))return 'unknown';
+    this.flushReceipt(scope);
     const record=this.records.get(scope);
     if(!record||record.phase==='closed'&&!record.process)return 'none';
-    return record.process?ownedProcessState(record.process):'unknown';
+    const state=record.process?.startedAt?await ownedProcessState(record.process):'unknown';
+
+    return state==='dead'&&live&&!live.wire.closed?'unknown':state;
   }
 
   private route(runtime: Runtime): AgyRoute | undefined {
@@ -160,8 +233,8 @@ export class AgyAdapter implements AgyHostOps {
     return sessionId ? {...scope, generation, sessionId} : undefined;
   }
 
-  private saveRuntime(runtime:Runtime, changes:Partial<Pick<AgyRuntimeRecord,'phase'|'recoveryUsed'|'extraRecoveryUsed'|'needsContextRecovery'|'transcriptRoot'>>):void {
-    if (this.runtimes.get(scopeKey(runtime.record.scope)) !== runtime) {
+  private saveRuntime(runtime:Runtime, changes:Partial<Pick<AgyRuntimeRecord,'phase'|'sessionId'|'emptyRetryUsed'|'recreated'|'recoveryUsed'|'extraRecoveryUsed'|'needsContextRecovery'|'transcriptRoot'>>):void {
+    if (this.runtimes.get(scopeKey(runtime.record.scope)) !== runtime||!this.records.current(runtime.record)) {
       throw hold('agy_stale_route', 'AGY 原生会话路由已失效。');
     }
     const record = {...runtime.record,...changes};
@@ -172,6 +245,11 @@ export class AgyAdapter implements AgyHostOps {
   private phase(runtime: Runtime, phase: AgyRuntimeRecord['phase'], recovery?:'consume'|'rearm'): void {
     this.saveRuntime(runtime,{phase,recoveryUsed:recovery==='consume'?true:recovery==='rearm'?undefined:runtime.record.recoveryUsed,
       ...(recovery==='rearm'?{extraRecoveryUsed:undefined}:{})});
+    if(phase==='closed')this.reportClosed(runtime.record);
+  }
+
+  private reportClosed({scope,generation,sessionId}:AgyRuntimeRecord):void{
+    if(sessionId)this.report(()=>this.events.generationClosed?.({...scope,generation,sessionId}));
   }
 
   private retire(runtime: Runtime): void {
@@ -256,6 +334,8 @@ export class AgyAdapter implements AgyHostOps {
       }
       return this.openResult(live);
     }
+    this.flushReceipt(scope);
+    const local = this.records.get(scope);
     let launchEnvironment=input.env;
     if(launchEnvironment===undefined&&process.platform==='win32'){
       try{launchEnvironment=await this.readWindowsEnvironment(this.home);}
@@ -263,14 +343,15 @@ export class AgyAdapter implements AgyHostOps {
       input.authorize?.();
       input.signal?.throwIfAborted();
     }
-    const local = this.records.get(scope);
     const historical = input.restoreFrom && !local?.sessionId ? this.records.get(input.restoreFrom) : undefined;
     if(input.restoreFrom && !local?.sessionId &&
       (!historical||historical.generation!==input.restoreFrom.generation||historical.sessionId!==input.restoreFrom.sessionId||
         scopeKey(input.restoreFrom)===key||input.restoreFrom.memberId!==scope.memberId)){
       throw hold('agy_session_unverified', 'AGY 的历史成员归属已改变，无法恢复原会话。');
     }
-    if(local&&local.phase!=='closed'&&!local.sessionId){
+    const empty=local&&local.phase!=='closed'&&!local.sessionId?local:undefined;
+    if(empty&&(!input.authorizeEmptyRetry||input.restoreFrom||empty.ownerMode==='foreground'||
+      !['starting','retrying','opening','held'].includes(empty.phase))){
       throw hold('agy_previous_unresolved', '上一次 AGY 会话操作结果未知，保留原有会话归属。');
     }
     const previous = historical ?? local;
@@ -283,7 +364,8 @@ export class AgyAdapter implements AgyHostOps {
       throw hold('agy_session_unverified', '无法核验请求恢复的原 AGY 会话。');
     }
     if (previous && (previous.phase !== 'closed'||previous.ownerMode==='foreground')) {
-      if (!previousId || !previous.process || await ownedProcessState(previous.process) !== 'dead') {
+      if(empty)input.authorizeEmptyRetry!(empty.generation);
+      if (!previous.process?.startedAt || await ownedProcessState(previous.process) !== 'dead') {
         throw hold('agy_previous_unresolved', '上一次 AGY 会话操作结果未知，保留原有会话归属。');
       }
     }
@@ -305,26 +387,35 @@ export class AgyAdapter implements AgyHostOps {
       throw hold('agy_open_conflict','Gemini 前台会话与后台启动目录不一致。');
     input.authorize?.();
     input.signal?.throwIfAborted();
-    if(previous){
-      const latest=this.records.get(previous.scope);
-      if(!sameAgyHolder(previous,latest)||latest.phase!==previous.phase)
-        throw hold('agy_previous_unresolved', '退出核验期间 AGY 原生进程已改变，未打开同一会话。');
-    }
+    if(empty)input.authorizeEmptyRetry!(empty.generation);
+    const localCurrent=()=>local?this.records.current(local):!this.records.get(scope);
+    if(!localCurrent()||historical&&!this.records.current(historical))
+      throw hold('agy_previous_unresolved', '退出核验期间 AGY 原生进程已改变，未打开同一会话。');
+    if(empty?.recreated&&(!input.recreate||empty.phase!=='retrying'))
+      throw hold('agy_recreation_used',AGY_RECREATION_USED.zh);
+    if(input.recreate&&(!local||previousId||!(local.phase==='closed'&&matchesOpening(local,input.recreate)||
+      local.phase==='retrying'&&local.recreated)))throw hold('agy_previous_unresolved','Gemini 已经换过会话，这次重新创建的申请不再适用。');
+    if(empty?.emptyRetryUsed)throw hold('agy_empty_retry_used','上一次创建 Gemini 会话未收到编号，自动重试也未成功。');
     if (this.closed) throw hold('agy_adapter_closed', 'AGY 适配器已关闭。');
     const nativeCwd=previous?.cwd??cwd;
     const launchChanged=!!previous&&JSON.stringify(previous.command??[previous.executable])!==JSON.stringify(command);
-    let record: AgyRuntimeRecord = {version: 1, ownerMode:'acp', scope, generation: randomUUID(), cwd:nativeCwd, executable, command, phase: 'starting', sessionId: previousId,
+    const retry=!!input.recreate||!!empty&&empty.phase!=='starting';
+    let record: AgyRuntimeRecord = {version: 1, ownerMode:'acp', scope, generation: randomUUID(), cwd:nativeCwd, executable, command, phase:retry?'retrying':'starting', sessionId: previousId,
+      recreated:input.recreate?true:undefined,
       recoveryUsed:previous?.recoveryUsed,extraRecoveryUsed:previous?.extraRecoveryUsed,needsContextRecovery:previous?.needsContextRecovery,
       transcriptRoot:encodeTranscriptRoot(launchTranscriptRoot)};
-    this.records.set(record);
+
+    if(!previousId&&local)input.prepareCreate?.(local.generation,record.generation);
     let wire: AgyStdio | undefined;
     let runtime: Runtime | undefined;
+    let creationReserved=false;
     let openSubmitted = false;
     const abort=()=>{if(wire)void wire.close().catch(()=>this.diagnostic('AGY 取消启动后的进程回收尚未确认。'));};
     input.signal?.addEventListener('abort',abort,{once:true});
     try {
       wire = await this.launch({executable, prefix:input.prefix, cwd:nativeCwd, env, home: this.home, addDirs: input.addDirs, authorize:input.authorize});
       const owned = await processIdentity(wire.child.pid!);
+      if(!localCurrent()||historical&&!this.records.current(historical))throw hold('agy_stale_route','启动期间 Gemini 的进程变了，这次结果没有采用。');
       record = {...record, process: {pid: owned.pid, startedAt: owned.startedAt,generationFormat:owned.generationFormat}};
       this.records.set(record);
       runtime = {record, wire, contextPreferences, transcriptRoot: launchTranscriptRoot, configuredBaseUrl: configuredBaseUrl(env), state: 'held', native: new Map(), options: [], enabled: true, closing: false, configuring: false,
@@ -348,10 +439,16 @@ export class AgyAdapter implements AgyHostOps {
       if (!method || (!previousId && !capabilities.resumeSession && !capabilities.loadSession)) {
         throw hold('agy_resume_unsupported', '当前 AGY 版本未协商到持久会话恢复能力。');
       }
-      this.phase(current, 'opening');
       input.authorize?.();
       input.signal?.throwIfAborted();
-      if(method==='session/new')input.beforeCreate?.();
+      if(empty)input.authorizeEmptyRetry!(empty.generation);
+      if(method==='session/new'){
+        if(!this.records.current(current.record))throw hold('agy_stale_route','提交创建前 Gemini 进程归属已改变。');
+        input.beforeCreate?.(record.generation);
+        creationReserved=true;
+      }
+      this.saveRuntime(current,{phase:'opening',emptyRetryUsed:retry?true:undefined});
+      if(input.recreate)input.consumeRecreation!();
       let openedSession:string|undefined;
       current.replaying=method==='session/load';
       const call = wire.request(method, {cwd:nativeCwd, mcpServers: input.mcpServers ?? [], ...(previousId ? {sessionId: previousId} : {})}, CONTROL_MS,result=>{
@@ -361,7 +458,24 @@ export class AgyAdapter implements AgyHostOps {
         if(response&&typeof sessionId==='string'&&sessionId&&
           (!previousId||response.sessionId===undefined||response.sessionId===previousId)){
           openedSession=sessionId;
-          current.record={...current.record,sessionId};
+
+          if(!previousId){
+            let committed:(()=>void)|undefined;
+            const receipt={...scope,generation:current.record.generation,process:current.record.process!,sessionId};
+            try{committed=input.stageReceipt?.(receipt);}
+            catch{this.diagnostic('无法暂存 Gemini 返回的会话编号，继续尝试保存到本机文件。');}
+            try{this.saveRuntime(current,{sessionId,emptyRetryUsed:undefined,recreated:undefined});}
+            catch(error){
+              if(stopCode(error)==='agy_stale_route')throw error;
+
+              current.closing=true;
+              this.unsaved.set(key,{record:current.record,sessionId});
+              this.flushReceipt(scope);
+              committed?.();
+              throw error;
+            }
+            committed?.();
+          }
           if(current.openingCommands?.sessionId===sessionId)current.compactOffered=current.openingCommands.compact;
           current.openingCommands=undefined;
         }
@@ -403,9 +517,23 @@ export class AgyAdapter implements AgyHostOps {
         catch { this.diagnostic('AGY 启动失败后的进程回收尚未确认。'); }
       }
       this.runtimes.delete(key);
-      if (stopped && (!openSubmitted || (error instanceof AgyRpcError&&(
-        [-32601,-32602].includes(error.rpcCode)||['agy_login_required','agy_quota'].includes(error.code))))) {
-        this.records.set(local ?? {...record, phase: 'closed'});
+      const current=runtime?.record??record;
+      if(this.unsaved.has(key))throw unsavedSid();
+      if(!stopped&&!runtime&&localCurrent()&&(!historical||this.records.current(historical))){
+
+        this.records.set(record);
+      }else if(!openSubmitted&&creationReserved){
+
+        if(current.phase==='opening'&&this.records.current(current))this.records.set(record);
+      }else if(stopped){
+        const rejected=error instanceof AgyRpcError&&([-32601,-32602].includes(error.rpcCode)||
+          ['agy_login_required','agy_quota'].includes(error.code));
+
+        const settled=!openSubmitted||rejected&&current.process?.startedAt&&await ownedProcessState(current.process)==='dead';
+        if(settled&&this.records.current(current)){
+          if(openSubmitted&&!previousId)this.records.set({...current,phase:current.emptyRetryUsed?'held':'closed'});
+          else this.records.set(local??{...record,phase:'closed'});
+        }
       }
       if(previousId&&launchChanged&&error instanceof AgyRpcError&&error.rpcCode===-32602)
         throw hold('agy_session_not_found_after_reconfig','AGY 新启动程序找不到原会话，未另建会话。');
@@ -418,7 +546,7 @@ export class AgyAdapter implements AgyHostOps {
   private onDisconnect(runtime: Runtime): Promise<void>|undefined {
     this.finishNative(runtime, 'disconnected');
     if (!runtime.closing) {
-      try { this.phase(runtime, 'held'); }
+      try { if(runtime.record.phase!=='starting'&&runtime.record.phase!=='retrying')this.phase(runtime, 'held'); }
       catch { this.diagnostic('AGY 断连状态未能写入持久记录。'); }
 
       return runtime.wire.close().then(() => this.retire(runtime), () => this.diagnostic('AGY 原生进程回收尚未确认。'))
@@ -857,23 +985,25 @@ export class AgyAdapter implements AgyHostOps {
       !runtime.native.size&&!runtime.backgroundTools.size;
   }
 
-  async rearmOwned(scope:AgyMemberScope,authorize:()=>void,expectedSessionId?:string):Promise<boolean>{
+  async rearmOwned(scope:AgyMemberScope,authorize:()=>void,expectedSessionId?:string,emptyGeneration?:string):Promise<boolean>{
+    this.flushReceipt(scope);
     const record=this.records.get(scope),runtime=this.runtimes.get(scopeKey(scope));
-    if(!record)return expectedSessionId===undefined;
-    if(record.sessionId!==expectedSessionId||!record.sessionId&&record.phase!=='closed')return false;
+    if(!record)return expectedSessionId===undefined&&!emptyGeneration;
+    if(record.sessionId!==expectedSessionId||!record.sessionId&&
+      (!emptyGeneration||this.exhaustedOpening(scope)!==emptyGeneration||runtime))return false;
     const route=runtime&&this.route(runtime);
     if(runtime&&(!route||!this.reconnectReady(route)))return false;
     authorize();
     if(runtime){this.phase(runtime,'held');runtime.closing=true;runtime.enabled=false;}
+    const held=runtime?.record??record;
     try{
 
       if(runtime)await runtime.wire.close();
-      if(record.phase!=='closed'&&(!record.process||await ownedProcessState(record.process)!=='dead'))return false;
+      if(record.phase!=='closed'&&(!record.process?.startedAt||await ownedProcessState(record.process)!=='dead'))return false;
       authorize();
-      const latest=this.records.get(scope);
-      if(latest?.generation!==record.generation||latest.sessionId!==record.sessionId||
-        latest.process?.pid!==record.process?.pid||latest.process?.startedAt!==record.process?.startedAt)return false;
-      this.records.set({...latest,phase:'closed',recoveryUsed:undefined,extraRecoveryUsed:undefined});
+      if(!this.records.current(held))return false;
+      this.records.set({...held,phase:'closed',emptyRetryUsed:undefined,recoveryUsed:undefined,extraRecoveryUsed:undefined});
+      this.reportClosed(held);
       return true;
     }finally{
       if(runtime){this.setState(runtime,'offline');this.retire(runtime);}

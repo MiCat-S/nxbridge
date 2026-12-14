@@ -11,21 +11,25 @@ export { parsePsProcess, PS_IDENTITY_FIELDS } from './posix/posix-process.js';
 
 const execute = promisify(execFile);
 const ps=()=>process.platform==='darwin'?'/bin/ps':'ps';
-export interface ProcessIdentity {
+
+export interface ProcessGeneration {
   pid: number;
   parentPid: number;
-  name: string;
   startedAt: string;
   generationFormat?:GenerationFormat;
   procStart?: string;
   procStartFt?: string;
-  image?: string;
-  launchImage?:string;
   state?: string;
 }
 
-export interface ProcessAncestry {
-  ancestors:ProcessIdentity[];
+export interface ProcessIdentity extends ProcessGeneration {
+  name: string;
+  image?: string;
+  launchImage?:string;
+}
+
+export interface ProcessAncestry<T extends ProcessGeneration=ProcessIdentity> {
+  ancestors:T[];
   complete:boolean;
   reason:string;
   source?:'native'|'proc'|'ps';
@@ -47,14 +51,16 @@ export async function nativeConfigHome(identity:ProcessIdentity,host:'codex'|'cl
     const value=get(host==='codex'?'CODEX_HOME':'CLAUDE_CONFIG_DIR'),userHome=get('HOME');
     configured=value&&path.isAbsolute(value)?value:!value&&userHome&&path.isAbsolute(userHome)?path.join(userHome,host==='codex'?'.codex':'.claude'):undefined;
   }catch{return;}
-  const current=await processIdentity(identity.pid);if(current.startedAt!==identity.startedAt)throw new BridgeError('process_identity_unknown','配置目录观察期间原生进程代次改变。');
+  const current=await processGeneration(identity.pid);if(current.startedAt!==identity.startedAt)throw new BridgeError('process_identity_unknown','配置目录观察期间原生进程代次改变。');
   return configured;
 }
 
-export async function processAncestry(pid:number,depth=1,timeout=10000):Promise<ProcessAncestry>{
+function observeAncestry(pid:number,depth:number,timeout:number,detail:'image'):Promise<ProcessAncestry>;
+function observeAncestry(pid:number,depth:number,timeout:number,detail:'generation'):Promise<ProcessAncestry<ProcessGeneration>>;
+async function observeAncestry(pid:number,depth:number,timeout:number,detail:'image'|'generation'):Promise<ProcessAncestry<ProcessGeneration>>{
   if(!Number.isSafeInteger(pid)||pid<=0||!Number.isSafeInteger(depth)||depth<=0)throw new BridgeError('process_identity_invalid','进程 PID 或祖先深度无效。');
   const deadline=performance.now()+timeout;
-  const value=process.platform==='win32'?await windowsAncestry(pid,depth,remainingTime(deadline,timeout)):await readPosixAncestry(pid,depth,deadline);
+  const value=process.platform==='win32'?await windowsAncestry(pid,depth,remainingTime(deadline,timeout)):await readPosixAncestry(pid,depth,deadline,undefined,detail);
   if(value.source==='proc'||value.source==='ps'){
     ancestryDiagnostics[value.source]++;
     if(!value.complete&&value.reason!=='depth')ancestryDiagnostics.unknown++;
@@ -63,19 +69,31 @@ export async function processAncestry(pid:number,depth=1,timeout=10000):Promise<
   if(!value.ancestors.length&&!value.complete)throw new BridgeError('process_identity_unknown','进程祖先身份不可核验（'+value.source+'/'+value.reason+'）。');
   return value;
 }
+export function processAncestry(pid:number,depth=1,timeout=10000):Promise<ProcessAncestry>{
+  return observeAncestry(pid,depth,timeout,'image');
+}
 export async function processAncestors(pid:number,depth=1,timeout=10000):Promise<ProcessIdentity[]>{
   return(await processAncestry(pid,depth,timeout)).ancestors;
+}
+export async function ancestorGenerations(pid:number,depth:number,timeout:number):Promise<ProcessGeneration[]>{
+  return(await observeAncestry(pid,depth,timeout,'generation')).ancestors;
+}
+
+function requireProcess<T extends ProcessGeneration>(result:T|undefined):T{
+  if(!result)throw new BridgeError('process_missing','会话进程已经结束。');
+  return result;
+}
+export async function processGeneration(pid:number,options:{deadline?:number}={}):Promise<ProcessGeneration>{
+
+  if(process.platform==='win32')return processIdentity(pid,options);
+  return requireProcess((await ancestorGenerations(pid,1,remainingTime(options.deadline,10000)))[0]);
 }
 
 let ownIdentity:Promise<ProcessIdentity>|undefined;
 export function processIdentity(pid:number):Promise<ProcessIdentity>;
 export function processIdentity(pid:number,options:{deadline?:number}):Promise<ProcessIdentity>;
 export async function processIdentity(pid:number,options?:{deadline?:number}):Promise<ProcessIdentity> {
-  const read=async()=>{
-    const result = (await processAncestors(pid,1,remainingTime(options?.deadline,10000)))[0];
-    if (!result) throw new BridgeError('process_missing', '会话进程已经结束。');
-    return result;
-  };
+  const read=async()=>requireProcess((await processAncestors(pid,1,remainingTime(options?.deadline,10000)))[0]);
 
   if(pid!==process.pid||options?.deadline!==undefined)return read();
   if(!ownIdentity){ownIdentity=read();void ownIdentity.catch(()=>{ownIdentity=undefined;});}
@@ -182,7 +200,7 @@ export async function claudeBackgroundHost(native:ProcessIdentity,sessionId?:str
   if(args.includes('--bg-pty-host')&&(!sessionId||args.some((arg,index)=>['--session-id','--resume'].includes(arg)&&args[index+1]===sessionId||['--session-id=','--resume='].some(flag=>arg===flag+sessionId))))return parent;
 }
 
-export function matchesProcess(record: { procStart?: string; procStartFt?: string }, process: ProcessIdentity): boolean {
+export function matchesProcess(record: { procStart?: string; procStartFt?: string }, process: ProcessGeneration): boolean {
   if (record.procStartFt !== undefined) return record.procStartFt === process.procStartFt;
 
   return record.procStart !== undefined && (record.procStart === process.procStart || record.procStart === process.procStartFt);
@@ -256,8 +274,9 @@ async function probeProcessesNow(records:ProbeIdentity[],timeout:number,deadline
       probeDiagnostics.nativeDurationMs+=performance.now()-began;
     }
   }else{
+    const until=Math.min(deadline??Infinity,performance.now()+timeout);
     await Promise.all(pids.map(async pid=>{
-      try{const identity=await processIdentity(pid,{deadline});if(['Z','X'].includes(identity.state??''))missing.add(pid);else identities.set(pid,{generation:identity.startedAt});}
+      try{const identity=await processGeneration(pid,{deadline:until});if(['Z','X'].includes(identity.state??''))missing.add(pid);else identities.set(pid,{generation:identity.startedAt});}
       catch(error){if((error as BridgeError).code==='process_missing')missing.add(pid);}
     }));
   }
@@ -345,7 +364,7 @@ export async function processArguments(found:ProcessIdentity,timeout=10000):Prom
     if(args.at(-1)==='')args.pop();
   }
   else return readDarwinProcessArguments(found,deadline);
-  if(!args.length||process.platform!=='win32'&&(await processAncestors(found.pid,1,remainingTime(deadline,2000)))[0]?.startedAt!==found.startedAt)throw new BridgeError('process_identity_unknown','原生进程身份在读取期间改变。');
+  if(!args.length||process.platform!=='win32'&&(await ancestorGenerations(found.pid,1,remainingTime(deadline,2000)))[0]?.startedAt!==found.startedAt)throw new BridgeError('process_identity_unknown','原生进程身份在读取期间改变。');
   return args;
 }
 export const codexArguments=processArguments;

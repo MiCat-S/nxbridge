@@ -64,7 +64,8 @@ export class RoomFormationService {
   }
 
   async prepare(actor:Actor,request:RoomFormationRequest={},draftRequestKey?:string):Promise<Prepared|Current>{
-    const replay=this.formation.replay(actor,request);if(replay)return this.finishAutomatic(actor,replay);
+    const replay=this.formation.replay(actor,request);
+    if(replay)return request.draft?replay:this.finishAutomatic(actor,replay);
     const peer=this.peer(actor);
     const recoveryChoice=actor.binding&&this.ports.recoveryChoice?.(peer);
     this.ports.assertRelationship?.(peer,{kind:request.draft&&!recoveryChoice?'establish':'inspect'});
@@ -82,6 +83,10 @@ export class RoomFormationService {
     catch(error){
       if(!(error instanceof BridgeError)||error.code!=='formation_pending')throw error;
       const prior=error as BridgeError&{formation_plan:RoomFormationPlan;draft_pending:boolean;retained?:boolean};
+      if(request.draft){
+        if(!prior.retained)this.formation.checkPreviousDraft(actor,prior.formation_plan);
+        return{...prior.formation_plan,pending_plan:true,...(prior.draft_pending?{pending_draft:true}:{})};
+      }
       const refreshed=prior.retained?prior.formation_plan:await this.formation.refresh(actor,prior.formation_plan,request.requestedProfiles);
       plan={...refreshed,pending_plan:true,...(prior.draft_pending?{pending_draft:true}:{})};
     }
@@ -97,7 +102,7 @@ export class RoomFormationService {
   }
 
   async firstSend(input:RoomSendRequest,draftRequestKey?:string){
-    const {actor,...draft}=input,plan=await this.prepare(actor,{draft},draftRequestKey);
+    const {actor,...draft}=input,plan=await this.prepare(actor,{mode:'form',draft},draftRequestKey);
     if(plan.status==='formation_current')throw new BridgeError('formation_changed','当前窗口已经加入房间，请查看状态后发送。');
     return{status:'formation_required',plan,...(plan.pending_plan?{pending_plan:true,reason_code:'formation_pending'}:{}),
       ...(plan.pending_draft?{pending_draft:true}:{})};
@@ -141,7 +146,8 @@ export class RoomFormationService {
       return this.formation.cancel(input.actor,input,input,input.reopen);
     }
     if(method==='room.formation.release'){
-      const input=leaseInput.parse(raw);return this.formation.release(input.actor,input);
+      const input=leaseInput.extend({unanswered:z.literal(true).optional()}).parse(raw);
+      return this.formation.release(input.actor,input,input.unanswered);
     }
     throw new BridgeError('unknown_method','未知的组队操作。');
   }

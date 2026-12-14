@@ -28,6 +28,7 @@ export interface CustodyAcquisition {
 
 export interface CustodySeal {
   updateId:string;
+  buildId?:string;
   signal:AbortSignal;
 
   commit():void;

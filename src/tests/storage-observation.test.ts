@@ -20,6 +20,26 @@ function setup(t:TestContext){
   return{store,c,x,pair,db};
 }
 
+test('巡检按当前状态取成员，改行、回滚和坏记录不会污染下一次忙碌或暂停观察',t=>{
+  const {store,c,x,db}=setup(t);
+  const past=store.placeholder('codex',c.cwd);
+  store.updatePeer(past.id,{state:'offline'});
+  store.updatePeer(c.id,{state:'busy'});store.updatePeer(x.id,{state:'paused'});
+  const ids=(state:'paused'|'busy')=>store.patrolPeers(state).map(peer=>peer.id);
+  assert.deepEqual(ids('paused'),[x.id]);assert.deepEqual(ids('busy'),[c.id]);
+  assert.throws(()=>store.transaction(()=>{
+    store.updatePeer(c.id,{state:'offline'});
+    assert.deepEqual(ids('busy'),[]);
+    throw Error('回滚');
+  }),/回滚/);
+  const damage=db.prepare("UPDATE peers SET data='{' WHERE id=?");
+  damage.run(past.id);
+  assert.deepEqual(ids('busy'),[c.id]);assert.deepEqual(ids('paused'),[x.id]);
+  assert.ok(store.faults.status().some(row=>row.stage==='record:peer:'+past.id));
+  store.updatePeer(x.id,{state:'ready'});
+  assert.deepEqual(ids('paused'),[]);
+});
+
 test('同步观察在零写入事务中复用行，直接 SQL、保存点回滚和成员变化立即失效',t=>{
   const {store,c,x,pair,db}=setup(t);
   assert.equal(db.prepare('PRAGMA auto_vacuum').get()?.auto_vacuum,2);

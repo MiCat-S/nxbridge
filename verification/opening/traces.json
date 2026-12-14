@@ -1,0 +1,1676 @@
+{
+  "specHash": "6419508f007c2d80184f1818ec9e21efae5f09dd1d8f99590267f6d9a8add9e8",
+  "runs": {
+    "budget": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "rearm",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      }
+    ],
+    "disable": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "member": "disabled",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "disabled",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      }
+    ],
+    "emptyRetry": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "live",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "member": "active",
+          "phase": "returned",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "member": "active",
+          "phase": "registered",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "member": "detached",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "member": "detached",
+          "phase": "returned",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "member": "detached",
+          "phase": "returned",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "detached",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "member": "detached",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "detached",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "detached",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "member": "detached",
+          "phase": "retired",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      }
+    ],
+    "leave": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "member": "detached",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "detached",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "detached",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "member": "detached",
+          "phase": "retired",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      }
+    ],
+    "preparingLeave": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "member": "active",
+          "phase": "preparing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "member": "detached",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "detached",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "detached",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "member": "detached",
+          "phase": "retired",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      }
+    ],
+    "preparing": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "member": "active",
+          "phase": "preparing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      }
+    ],
+    "reject": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "member": "active",
+          "phase": "rejected",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "active",
+          "phase": "rejected",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "obsolete",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": true,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "rearm",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "member": "active",
+          "phase": "returned",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "member": "active",
+          "phase": "registered",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      }
+    ],
+    "resume": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "member": "active",
+          "phase": "returned",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "member": "active",
+          "phase": "resuming",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "member": "active",
+          "phase": "returned",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "member": "active",
+          "phase": "registered",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      }
+    ],
+    "staleAfter": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      }
+    ],
+    "staleBefore": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      }
+    ],
+    "staleDuring": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      }
+    ],
+    "staleRegister": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "member": "active",
+          "phase": "returned",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      }
+    ],
+    "staleReply": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "member": "active",
+          "phase": "stale",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      }
+    ],
+    "unknown": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "member": "active",
+          "phase": "returned",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "member": "active",
+          "phase": "registered",
+          "retried": false,
+          "sends": 0,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "member": "active",
+          "phase": "sending",
+          "retried": false,
+          "sends": 1,
+          "sid": "A",
+          "unknown": false
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "member": "active",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 1,
+          "sid": "A",
+          "unknown": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "active",
+          "phase": "probing",
+          "retried": false,
+          "sends": 1,
+          "sid": "A",
+          "unknown": true
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "active",
+          "phase": "dead",
+          "retried": false,
+          "sends": 1,
+          "sid": "A",
+          "unknown": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "member": "active",
+          "phase": "resuming",
+          "retried": false,
+          "sends": 1,
+          "sid": "A",
+          "unknown": true
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "member": "active",
+          "phase": "returned",
+          "retried": false,
+          "sends": 1,
+          "sid": "A",
+          "unknown": true
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "member": "active",
+          "phase": "registered",
+          "retried": false,
+          "sends": 1,
+          "sid": "A",
+          "unknown": true
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "member": "active",
+          "phase": "registered",
+          "retried": false,
+          "sends": 1,
+          "sid": "A",
+          "unknown": true
+        }
+      }
+    ],
+    "unsaved": [
+      {
+        "event": "init",
+        "state": {
+          "member": "active",
+          "phase": "empty",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "member": "active",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "member": "detached",
+          "phase": "opening",
+          "retried": false,
+          "sends": 0,
+          "sid": "",
+          "unknown": false
+        }
+      },
+      {
+        "event": "unsaved",
+        "state": {
+          "member": "detached",
+          "phase": "disconnected",
+          "retried": false,
+          "sends": 0,
+          "sid": "?",
+          "unknown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "member": "detached",
+          "phase": "probing",
+          "retried": false,
+          "sends": 0,
+          "sid": "?",
+          "unknown": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "member": "detached",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "?",
+          "unknown": false
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "member": "detached",
+          "phase": "dead",
+          "retried": false,
+          "sends": 0,
+          "sid": "?",
+          "unknown": false
+        }
+      }
+    ]
+  }
+}

@@ -84,8 +84,7 @@ function candidateOption(slot,candidate,now){
 }
 
 
-const SHOWN=3;
-
+const SHOWN=2;
 const SKIP_OPTION={label:'这次先不组房间',description:'什么都不会改；之后发信时会再问你',cancel:true};
 export function formationQuestions(plan,now=Date.now()){
   const perHost=new Map();
@@ -94,7 +93,7 @@ export function formationQuestions(plan,now=Date.now()){
     const existing=slot.candidates.filter(candidate=>candidate.kind!=='new').sort((a,b)=>(b.facts?.last_active_at??0)-(a.facts?.last_active_at??0));
     const shown=existing.slice(0,fresh?SHOWN:SHOWN+1);
     const options=[...shown,...(fresh?[fresh]:[])].map(candidate=>({...candidateOption(slot,candidate,now),key:candidate.key}));
-    if(options.length<2)options.push({...SKIP_OPTION});
+    options.push({...SKIP_OPTION});
 
     const labels=new Map();
     for(const option of options){const count=(labels.get(option.label)??0)+1;labels.set(option.label,count);if(count>1)option.label+=` #${count}`;}
@@ -120,7 +119,6 @@ export function blockedSlots(plan){
 const nativeQuestion=({header,question,options})=>({header,question,options:options.map(({label,description})=>({label,description})),multiSelect:false});
 
 
-
 async function askSlots($,questions,expiresAt,prefix){
   const selections={};
   let pending=questions,misses={};
@@ -132,12 +130,14 @@ async function askSlots($,questions,expiresAt,prefix){
     let answers;
     try{answers=(await nativeForm($,shown.map(nativeQuestion),{timeoutMs}))?.result?.answers;}
     catch{return{release:'unanswered'};}
+    const choices=shown.map(question=>resolveAnswer(question,answers?.[question.question]));
+    if(choices.some(answer=>answer.cancel))return{cancel:'skipped'};
     const retry=[];misses={};
     for(const [index,question] of shown.entries()){
-      const answer=resolveAnswer(question,answers?.[question.question]);
+      const answer=choices[index];
       if(answer.key!==undefined)selections[question.slot_id]=answer.key;
       else if(answer.unmatched!==undefined&&round===0){misses[question.slot_id]=answer.unmatched;retry.push(pending[index]);}
-      else return{cancel:answer.cancel?'skipped':answer.unmatched!==undefined?'unmatched':'dismissed'};
+      else return{release:'unanswered'};
     }
     if(!retry.length)return{selections};
     pending=retry;
@@ -156,7 +156,8 @@ function settledFormation(value){
 export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,prefix,manage=false,invocation}={}){
   if(agentId)return{status:'subagent'};
   const context=await captureContext($),fields={context,invocation,...formationClientOptions()},refresh=id=>call($,FORMATION.ops.get,{plan_id:id,...fields});
-  const recover=(error,id,version)=>isCode(error,'expired')?refresh(id):call($,FORMATION.ops.refresh,{plan_id:id,version,...fields});
+
+  const recover=(error,id,version)=>invocation?.earlierPlan||isCode(error,'expired')?refresh(id):call($,FORMATION.ops.refresh,{plan_id:id,version,...fields});
 
   let current=plan,retried=false,waiting=false,lease,notReady;
 
@@ -203,6 +204,7 @@ export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,pr
 
       const stopped=stopOf(current);
       if(stopped)return stopped;
+      if(invocation?.earlierPlan&&!current.slots.some(slot=>slot.mode==='choose'))return{status:'changed'};
       if(formationQuestions(current).length&&!interactive)return{status:'no_user'};
       let form;
       try{form=await call($,FORMATION.ops.form,{plan_id:current.plan_id,version:current.version,...fields});}
@@ -222,6 +224,7 @@ export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,pr
       const freshStop=stopOf(fresh);
       if(freshStop)return await settleKnown(FORMATION.ops.release)??freshStop;
       const questions=formationQuestions(fresh);
+      if(invocation?.earlierPlan&&!questions.length)return await settleKnown(FORMATION.ops.release)??{status:'changed'};
       let answered={selections:{}};
       if(questions.length){
         if(inTurn&&!waiting){waiting=true;await call($,'state',{state:'needsHuman',context});}
@@ -236,7 +239,12 @@ export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,pr
         const settled=await settleKnown(FORMATION.ops.cancel);
         return settled?{...settled,...(settled.status==='cancelled'?{reason:answered.cancel}:{})}:{status:'failed',error:invocation?.error??Object.assign(Error('Room form settlement was not confirmed'),{uncertain:true}),uncertain:true};
       }
-      if(answered.release)return await settleKnown(FORMATION.ops.release)??{status:'released'};
+      if(answered.release){
+        lease.unanswered=true;
+        const released=await settle(FORMATION.ops.release);
+        if(released?.status==='expired')return{status:'closed',plan_status:'expired'};
+        return settledFormation(released)??{status:'released',terminal:released?.terminal_command};
+      }
       try{const result=await call($,FORMATION.ops.commit,{plan_id:form.plan_id,version:form.version,lease_id:form.lease_id,selections:answered.selections,...fields});
         lease=undefined;
         if(result?.disabled===true)return{status:'off'};
@@ -245,6 +253,10 @@ export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,pr
         const settled=settledFormation(result);if(settled)return settled;
         throw helperOutcomeError(Error('room formation helper returned no recognized receipt'));}
       catch(error){
+
+        if(error?.code==='formation_draft_rejected'&&error.uncertain===false){
+          lease=undefined;return{status:'failed',error,uncertain:false};
+        }
         if(isCode(error,'reshow')&&!retried){retried=true;const settled=await settleKnown(FORMATION.ops.release);if(settled)return settled;current=await recover(error,form.plan_id,form.version);continue;}
         if(isCode(error,'reshow'))return await settleKnown(FORMATION.ops.release)??{status:'changed'};
 
@@ -253,7 +265,7 @@ export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,pr
         if(isCode(error,'notReady')){
           const text=(typeof error.user_text==='string'&&error.user_text.trim()?error.user_text.trim():'选中的会话还没换上新规则').replace(/[。.]+$/,'');
           const settled=await settleKnown(FORMATION.ops.release);if(settled)return settled;
-          const refreshed=retried?undefined:await quietly(()=>call($,FORMATION.ops.refresh,{plan_id:form.plan_id,version:form.version,...fields}));
+          const refreshed=retried?undefined:await quietly(()=>recover(error,form.plan_id,form.version));
           if(!refreshed)return{status:'not_ready',user_text:text};
           retried=true;notReady=text;current=refreshed;continue;
         }
@@ -334,7 +346,8 @@ export function formationText(outcome,{draft=false,pending=false}={}){
   switch(outcome.status){
     case'committed':return receiptText(outcome.receipt,{draft,pending});
     case'cancelled':return pending==='plan'?'没有组房间，这次的新消息没有发出；下次发信时会再问你。':pending?'没有组房间，之前那条消息和这次的新消息都没有发出；下次发信时会再问你。':draft?'没有组房间，消息没有发出；下次发信时会再问你。':'没有组房间，什么都没有改；之后发信时会再问你。';
-    case'released':return`这次没选成（选择框超时或打不开）${draft&&pending!=='plan'?'，原来那条消息还保留着':''}。要接着组队，在输入框输入 /nxbridge room。`;
+    case'released':return '没收到你的选择，组房间计划先留着（10 分钟内有效）。'+(pending?'这次的新消息未发送，也未排队。':'')+
+      (outcome.terminal?'可在独立终端继续选择，运行 '+outcome.terminal:'可在输入框输入 /nxbridge room 重新打开。');
     case'current':return currentText(outcome);
     case'blocked':return outcome.plan_reason?.startsWith('rules_')?blockedPlanText({reason_code:outcome.plan_reason,reason_member:outcome.reason_member})+(draft?'消息没有发出。':''):
       `组队暂缓。${outcome.plan_reason?planReason(outcome.plan_reason):blockedText(outcome.slots)}${unsent}。`;
@@ -366,7 +379,9 @@ export function formationModel(outcome,{draft=false,pending=false}={}){
 
     case'cancelled':return draft?'room not formed (user cancelled); message not sent; next send asks again':'room not formed (user cancelled); nothing changed';
 
-    case'released':return'room not formed (form timed out or unavailable, not a user decline); user continues the original room plan via /nxbridge room; do not resend';
+    case'released':return outcome.terminal?
+      'Still no choice. Do not reopen automatically or resend. The user can continue in an independent terminal with '+outcome.terminal:
+      'No choice received. Ask in chat whether to reopen this plan once with choose_partner. Only the user may pick in the form. Do not resend.';
     case'current':return currentModel(outcome);
 
     case'blocked':return`room formation pending: ${outcome.plan_reason?outcome.plan_reason:outcome.slots.map(slot=>`${hostModel(slot.host)} unavailable (${slot.reason_code})`).join(', ')}${unsent}`+
@@ -397,11 +412,14 @@ export function formationModel(outcome,{draft=false,pending=false}={}){
 
 export async function formationSend($,response,{interactive=false,agentId,requestId,invocation}={}){
   invocation??=newInvocation('send',requestId);observeInvocation(invocation,'send',response);
-  const pending=response.pending_draft===true?'draft':response.pending_plan===true?'plan':false;
+  const pending=response.pending_draft===true?'draft':response.pending_plan===true||response.reason_code==='formation_pending'?'plan':false;
+  if(pending)invocation.earlierPlan=true;
   const suffix=requestId?'; request_id='+requestId:'';
   if(typeof response.plan?.plan_id!=='string'||!response.plan.plan_id.trim())
     return{success:false,message:'Send outcome unknown. No formation plan or committed message receipt was returned.'+suffix,display:'发送结果未确认'};
   const outcome=await formRoom($,response.plan,{interactive,inTurn:true,agentId,invocation,...(pending?{prefix:pending==='plan'?PLAN_SEND_PREFIX:PENDING_SEND_PREFIX}:{})});
+  if(outcome.status==='released')return{success:false,message:formationModel(outcome,{draft:true,pending})+'; plan_id='+invocation.planId,
+    display:formationText(outcome,{draft:true,pending})};
   const receipt=outcome.status==='committed'?outcome.receipt:undefined;
   const id=typeof receipt?.draft_message_id==='string'&&receipt.draft_message_id.trim()?receipt.draft_message_id:undefined;
 
@@ -445,7 +463,8 @@ export async function formationOpenCall($,e,next,interactive){
     const fields={context:await captureContext($),...formationClientOptions()};
     if(e.plan_id){
       plan=await call($,FORMATION.ops.get,{plan_id:e.plan_id,...fields});
-      if(plan.status==='pending'&&(profiles||stopOf(plan)))plan=await call($,FORMATION.ops.refresh,{plan_id:e.plan_id,version:plan.version,...fields,...(profiles?{requested_profiles:profiles}:{})});
+      if(plan.status==='pending'&&(profiles||stopOf(plan)||!plan.slots.some(slot=>slot.mode==='choose')))
+        plan=await call($,FORMATION.ops.refresh,{plan_id:e.plan_id,version:plan.version,...fields,...(profiles?{requested_profiles:profiles}:{})});
     }else plan=await call($,FORMATION.ops.prepare,{...fields,...(e.mode?{mode:e.mode}:{}),...(profiles?{requested_profiles:profiles}:{})});
   }
 

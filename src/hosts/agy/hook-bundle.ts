@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {closeSync,constants,existsSync,fstatSync,lstatSync,mkdirSync,openSync,readdirSync,readFileSync,readSync,realpathSync,rmdirSync,statSync,unlinkSync,writeFileSync,type BigIntStats} from 'node:fs';
 import path from 'node:path';
 import {StringDecoder} from 'node:string_decoder';
-import {agyPickupReceipt,type AgyPickup} from './pickup-receipt.js';
+import {agyPickupReceipt,type AgyPickup,type AgyPickupRejection} from './pickup-receipt.js';
 import type {AgyTranscriptRoot} from './contracts.js';
 
 export const AGY_HOOK_TOKEN_ENV='NXBRIDGE_AGY_HOOK_TOKEN';
@@ -278,6 +278,13 @@ export function refreshPinnedTranscriptRoot(pin:AgyTranscriptRoot):AgyTranscript
 }
 
 export type AgyTranscriptBatchKind='midturn'|'prompt'|'pickup';
+export const MAX_AGY_REJECTED_BATCHES=128;
+
+export interface AgyTranscriptRejection {
+  kind:AgyTranscriptBatchKind;
+  reason:AgyPickupRejection|'invalid_json'|'invalid_step'|'invalid_content'|'unexpected_type'|'unexpected_source'|'unexpected_status';
+  stepIndex?:number;
+}
 
 export interface VerifiedAgyMidturnBatch {
   batchId:string;
@@ -317,6 +324,8 @@ export interface AgyTranscriptCursor {
   };
 
   retainBatchIds?:ReadonlySet<string>;
+
+  rejections?:Map<string,AgyTranscriptRejection>;
 
   legacyFilter?:AgyLegacyPromptFilter;
   legacyMessages?:Map<string,VerifiedAgyLegacyPromptMessage[]>;
@@ -501,8 +510,65 @@ export function resolveSafeAgyTranscriptPath(
 
 function recordVerifiedBatch(cursor:AgyTranscriptCursor,batch:VerifiedAgyMidturnBatch):void{
   if(cursor.retainBatchIds&&!cursor.retainBatchIds.has(batch.batchId))return;
+  cursor.rejections?.delete(batch.batchId);
   const previous=cursor.batches.get(batch.batchId);
   if(!previous||batch.stepIndex<previous.stepIndex)cursor.batches.set(batch.batchId,batch);
+}
+
+function recordRejection(cursor:AgyTranscriptCursor,batchId:string,rejection:AgyTranscriptRejection):void{
+  const rejected=cursor.rejections;
+  if(!rejected||rejected.size>=MAX_AGY_REJECTED_BATCHES||!cursor.retainBatchIds?.has(batchId)||cursor.batches.has(batchId)||rejected.has(batchId))return;
+  rejected.set(batchId,rejection);
+}
+
+type AgyTranscriptRow={step_index?:unknown;type?:unknown;source?:unknown;content?:unknown;status?:unknown;error?:unknown};
+
+
+const rejectedMarker=/(?<!\\)"(?:(midturn_batch|prompt_batch)"|room_receipt"\s*:\s*\{\s*"id")\s*:\s*"([0-9a-f-]{36})"/g;
+function rejectedBatch(line:string,row?:AgyTranscriptRow):{batchId:string;kind:AgyTranscriptBatchKind}|undefined{
+  let packet:string;
+  if(!row){
+    const key=/(?<!\\)"content"\s*:\s*"/.exec(line);
+    if(!key)return;
+    const rest=line.slice(key.index+key[0].length),end=rest.search(/(?<!\\)"/);
+    packet=(end<0?rest:rest.slice(0,end)).replaceAll('\\"','"');
+  }else{
+    const {content}=row;
+    if(Array.isArray(content)&&content.length!==1)return;
+    const block=Array.isArray(content)?content[0]:content;
+    if(typeof block==='string')packet=block;
+    else if(typeof block?.text==='string')packet=block.text;
+    else{
+      const markers=[
+        {kind:'midturn' as const,batchId:block?.midturn_batch},
+        {kind:'prompt' as const,batchId:block?.prompt_batch},
+        {kind:'pickup' as const,batchId:block?.room_receipt?.id},
+      ].filter(entry=>typeof entry.batchId==='string');
+      return markers.length===1?markers[0]:undefined;
+    }
+  }
+  const markers=packet.matchAll(rejectedMarker);
+  const match=markers.next().value;
+  if(match&&markers.next().done)return{batchId:match[2]!,kind:match[1]==='midturn_batch'?'midturn':match[1]==='prompt_batch'?'prompt':'pickup'};
+}
+
+function rejectTranscriptLine(cursor:AgyTranscriptCursor,line:string,row?:AgyTranscriptRow):void{
+  if(!cursor.rejections||!cursor.retainBatchIds?.size)return;
+  const marker=rejectedBatch(line,row);
+  if(!marker)return;
+  const {batchId,kind}=marker;
+  if(!row)return recordRejection(cursor,batchId,{kind,reason:'invalid_json'});
+  const stepIndex=row.step_index;
+  if(typeof stepIndex!=='number'||!Number.isSafeInteger(stepIndex)||stepIndex<0)
+    return recordRejection(cursor,batchId,{kind,reason:'invalid_step'});
+  const typeOk=kind==='pickup'?row.type==='GENERIC'||row.type==='MCP_TOOL'||row.type==='CALL_MCP_TOOL':
+    kind==='prompt'?row.type==='USER_INPUT':row.type==='SYSTEM_MESSAGE';
+  const sourceOk=kind==='pickup'?row.source==='MODEL':kind==='prompt'?row.source==='USER_EXPLICIT':
+    row.source==='SYSTEM_SDK'||row.source==='SYSTEM';
+  const statusOk=kind==='prompt'||row.status==='DONE'||kind==='midturn'&&row.status===undefined;
+  const reason=typeof row.content!=='string'?'invalid_content':!typeOk?'unexpected_type':!sourceOk?'unexpected_source':
+    !statusOk?'unexpected_status':'malformed_packet';
+  recordRejection(cursor,batchId,{kind,reason,stepIndex});
 }
 
 function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkCompleteJson=false):boolean{
@@ -517,10 +583,15 @@ function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkComplet
     if(!checkCompleteJson)return true;
     try{JSON.parse(line);return true;}catch{return false;}
   }
-  let row:{step_index?:unknown;type?:unknown;source?:unknown;content?:unknown;status?:unknown;error?:unknown};
-  try{row=JSON.parse(line);}catch{return false;}
+  let row:AgyTranscriptRow;
+  try{row=JSON.parse(line);}catch{
+    if(!checkCompleteJson)rejectTranscriptLine(cursor,line);
+    return false;
+  }
   if(!row||typeof row!=='object')return true;
-  if(typeof row.step_index!=='number'||!Number.isSafeInteger(row.step_index)||row.step_index<0)return true;
+  if(typeof row.step_index!=='number'||!Number.isSafeInteger(row.step_index)||row.step_index<0){
+    rejectTranscriptLine(cursor,line,row);return true;
+  }
   if(cursor.trackTurnSteps){
     const steps=cursor.turnSteps??={};
     if(row.type==='ERROR_MESSAGE'&&row.source==='SYSTEM'&&typeof row.error==='string'||
@@ -531,19 +602,24 @@ function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkComplet
       steps.lastSuccessStep=Math.max(steps.lastSuccessStep??row.step_index,row.step_index);
     }
   }
-  if(typeof row.content!=='string')return true;
+  if(typeof row.content!=='string'){rejectTranscriptLine(cursor,line,row);return true;}
   if(hasPickup&&cursor.pickupSteps&&row.status==='DONE'&&row.source==='MODEL'&&
     (row.type==='GENERIC'||row.type==='MCP_TOOL'||row.type==='CALL_MCP_TOOL')){
-    const packet=agyPickupReceipt(row.content,row.step_index,cursor.pickupSteps);
+    const stepIndex=row.step_index;
+    let rejected=false;
+    const packet=agyPickupReceipt(row.content,stepIndex,cursor.pickupSteps,cursor.rejections?
+      (id,reason)=>{rejected=true;recordRejection(cursor,id,{kind:'pickup',reason,stepIndex});}:undefined);
     if(packet)recordVerifiedBatch(cursor,{...packet,stepIndex:row.step_index,kind:'pickup'});
+    else if(!rejected)rejectTranscriptLine(cursor,line,row);
     return true;
   }
 
   if(row.type==='SYSTEM_MESSAGE'&&(row.source==='SYSTEM_SDK'||row.source==='SYSTEM')){
-    if(row.status!==undefined&&row.status!=='DONE')return true;
+    if(row.status!==undefined&&row.status!=='DONE'){rejectTranscriptLine(cursor,line,row);return true;}
     if(cursor.rule&&row.content.includes(cursor.rule.text))cursor.rule.observed=true;
     const packet=extractMidturnPacket(row.content);
     if(packet)recordVerifiedBatch(cursor,{batchId:packet.batchId,stepIndex:row.step_index,shortIds:packet.shortIds,kind:'midturn'});
+    else rejectTranscriptLine(cursor,line,row);
     return true;
   }
   if(row.type==='USER_INPUT'&&row.source==='USER_EXPLICIT'){
@@ -564,6 +640,7 @@ function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkComplet
       }
     }
   }
+  rejectTranscriptLine(cursor,line,row);
   return true;
 }
 
@@ -624,6 +701,7 @@ export function initTranscriptCursorAtEnd(
     cursor.decoder=undefined;
     if(cursor.rule)delete cursor.rule.observed;
     cursor.batches.clear();
+    cursor.rejections?.clear();
     cursor.turnSteps=undefined;
     cursor.legacyMessages?.clear();
   }finally{
@@ -635,6 +713,7 @@ function syncCursorIdentity(cursor:AgyTranscriptCursor,file:string,stat:BigIntSt
   const size=Number(stat.size);
   if(cursor.file!==file||cursor.dev!==stat.dev||cursor.ino!==stat.ino||size<cursor.offset){
     cursor.batches.clear();
+    cursor.rejections?.clear();
     cursor.turnSteps=undefined;
     cursor.legacyMessages?.clear();
     cursor.file=file;

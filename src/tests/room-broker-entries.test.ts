@@ -62,6 +62,69 @@ function setup(t:TestContext,agyRooms=false){
   return{broker,store,c,x,y,actor,accept,home};
 }
 
+test('已确认后继代次只移除旧尝试的积压展示，保留旁观副本、原生核验和迟到欠答',t=>{
+  const f=setup(t),ledger=f.store.rooms,old='0a1b2c3d',next='4e5f6a7b';
+  const recipient=f.store.register(registration('agy','gemini',{state:'ready',endpoint:{
+    mode:'agy-acp',address:'agy-acp://fixture',epoch:old,pid:process.pid,procStart:'test',runtimeId:old,
+  }}));
+  const endpoint=f.store.endpoint(recipient.id)!;
+  const room=ledger.create([f.x.id,f.c.id,recipient.id]),sender=ledger.membership(room.id,f.x.id)!.id;
+  const send=(id:string,epoch:string,required=false)=>{
+    const message=ledger.accept({roomId:room.id,expectedRevision:room.revision,senderId:f.x.id,callId:id,body:id,
+      addressees:[{peerId:required?recipient.id:f.c.id,replyRequired:required}]}).message;
+    const copy=ledger.deliveryFor(message.id,recipient.id)!;
+    assert.ok(ledger.claim(copy,epoch));
+    return ledger.transition(copy,'unknown',{error:'agy_midturn_unconfirmed'})!;
+  };
+  const unknown=()=>f.store.incomingDeliveryCounts(recipient.id).unknown;
+  const facts=()=>ledger.outboundFacts(room.id,sender);
+  const passive=Array.from({length:4},(_,i)=>send('passive'+i,old));
+  const duty=send('required',old,true);
+  f.store.saveEndpoint({...endpoint,epoch:next,runtimeId:next});
+  const proof=send('proof',next);
+  assert.equal(unknown(),6);
+  assert.ok(ledger.transition(proof,'contextObserved',{expected:proof}));
+  assert.equal(unknown(),5);
+  f.store.deactivate(recipient.id,old);
+  f.store.recover();
+  assert.equal(unknown(),0);
+  assert.equal(facts().totals.some(row=>row.bucket==='unknown'),false);
+  assert.equal(facts().recent.some(row=>row.state==='unknown'),false);
+  assert.equal(facts().recent.filter(row=>row.peerId===f.c.id).length,5);
+  assert.equal(ledger.oldestOutgoing(room.id,sender,Date.now(),{[recipient.id]:true}),undefined);
+  for(const copy of [...passive,duty]){
+    assert.deepEqual(ledger.delivery(copy),copy);
+    assert.equal(ledger.claim(copy,next),false);
+    assert.equal(ledger.isRetiredUnknown(copy,recipient.sessionId),false);
+  }
+  const current=send('current',next,true);
+  assert.equal(unknown(),1);
+  assert.equal(ledger.oldestOutgoing(room.id,sender,Date.now(),{[recipient.id]:true})?.id,current.messageId);
+  assert.ok(ledger.transition(duty,'contextObserved',{expected:duty}));
+  assert.ok(facts().totals.some(row=>row.bucket==='awaiting_reply'&&row.peerId===recipient.id&&row.count===1));
+  assert.equal(unknown(),1);
+});
+
+test('非 AGY 代次切换需要后继确认，独立核验关闭只结算展示',t=>{
+  const f=setup(t),ledger=f.store.rooms,room=ledger.create([f.x.id,f.c.id]);
+  const send=(callId:string,epoch:string)=>{
+    const message=f.accept(room,f.x,f.c,callId,callId),copy=ledger.deliveryFor(message.id,f.c.id)!;
+    assert.ok(ledger.claim(copy,epoch));
+    return ledger.transition(copy,'unknown')!;
+  };
+  const previous=send('previous','old'),current=send('current',f.store.endpoint(f.c.id)!.epoch);
+  f.store.setSetting('roomPastDelivery:'+previous.messageId,42);
+  assert.equal(f.store.incomingDeliveryCounts(f.c.id).unknown,2);
+  assert.ok(ledger.transition(current,'contextObserved'));
+  assert.equal(f.store.incomingDeliveryCounts(f.c.id).unknown,0);
+  assert.deepEqual(ledger.delivery(previous),previous);
+  const last=send('last',current.epoch!);
+  ledger.recordVerifiedRetirement(last,{sessionId:f.c.sessionId!});
+  assert.equal(f.store.incomingDeliveryCounts(f.c.id).unknown,0);
+  assert.equal(ledger.isRetiredUnknown(last,f.c.sessionId),true);
+  assert.equal(ledger.delivery(last)?.state,'unknown');
+});
+
 test('房间发件状态按成员统计积压，限制最近原文数，且保留独立的回执与关联回复',async t=>{
   const f=setup(t), ledger=f.store.rooms;
   const gemini=f.store.register(registration('agy','gemini',{state:'ready',endpoint:{

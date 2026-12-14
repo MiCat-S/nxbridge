@@ -4,7 +4,7 @@ import path from 'node:path';
 import {RoomFormation,type RoomFormationActivationRecord,type RoomFormationHostPolicy,
   type RoomFormationInventoryRequest,type RoomFormationPorts} from '../broker/rooms/formation.js';
 import {formationActivation,formationCreationPermission,reserveFormationActivation,sourcePermission} from '../broker/rooms/formation-activation.js';
-import {BridgeError} from '../shared/errors.js';
+import {BridgeError,DeliveryError} from '../shared/errors.js';
 import {HOSTS} from '../shared/host-metadata.js';
 import type {RoomFormationChoice,RoomFormationPlan} from '../shared/room-formation.js';
 import {Store} from '../storage/store.js';
@@ -409,6 +409,19 @@ test('旧配对中的未知原文允许按 join 模式加入成员，未知原�
   assert.equal(f.store.rooms.deliveryFor(old.id,added.member_id!),undefined);
 });
 
+test('同一计划第二次未作答才给独立终端入口，重复释放或已被取代的租约不计数',async t=>{
+  const f=fixture(t),actor=f.actor('unanswered');
+  f.register('codex','offered');
+  const plan=await f.formation.prepare(actor);
+  const stale=await f.formation.claim(actor,plan,f.proof),first=await f.formation.claim(actor,plan,f.proof);
+  for(const form of [stale,first,first])assert.equal((await f.formation.release(actor,form,true)).terminal_command,undefined);
+  const second=await f.formation.claim(actor,plan,f.proof);
+  const released=await f.formation.release(actor,second,true);
+  assert.equal(released.status,'pending');
+  assert.equal(released.terminal_command,`nxbridge room form --member ${actor.memberId} --plan ${plan.plan_id}`);
+  assert.ok(!JSON.stringify(released).includes(second.lease_id));
+});
+
 test('表单释放、刷新、取消及源窗口换代不会泄露租约或改变成员',async t=>{
   const f=fixture(t),actor=f.actor('lease'),target=f.register('codex','offered');
   const plan=await f.formation.prepare(actor);
@@ -451,6 +464,37 @@ test('接受原草稿的事务失败会一起撤销成员、启动预留和回�
   assert.equal(f.reservations.length,0);assert.equal(f.formation.inspect(actor,plan.plan_id).status,'pending');
   f.ports.acceptDraft=accept;
   assert.equal((await f.formation.commitAutomatic(actor,plan)).draft_sent,true);
+});
+
+test('确定的草稿失败在保存点中撤销整个组队，过期调用不能重新提交',async t=>{
+  const f=fixture(t),actor=f.actor('invalid'),request={draft:{message:'提交期间失效'}};
+  const plan=await f.formation.prepare(actor,request),accept=f.ports.acceptDraft;
+  f.ports.acceptDraft=input=>{accept(input);throw new BridgeError('ref_missing','引用已过期。');};
+  await assert.rejects(f.formation.commitAutomatic(actor,plan),{code:'formation_draft_rejected',uncertain:false});
+  assert.equal(f.store.rooms.list().length,0);assert.equal(f.store.peers().length,1);
+  assert.equal(f.reservations.length,0);assert.equal(f.formation.replay(actor,request)?.status,'expired');
+  f.ports.acceptDraft=accept;
+  await assert.rejects(f.formation.commitAutomatic(actor,plan),{code:'formation_expired'});
+  const next=f.actor('replacement'),replacement=await f.formation.prepare(next,{draft:{message:'替代消息'}});
+  const receipt=await f.formation.commitAutomatic(next,replacement);
+  assert.deepEqual(f.store.rooms.history(receipt.room_id).map(message=>message.body),['替代消息']);
+});
+
+test('结果未明、图片采集中或其他阶段的错误均不能结束已保存的原调用',async t=>{
+  const f=fixture(t),actor=f.actor('uncertain'),request={draft:{message:'原稿'}};
+  const plan=await f.formation.prepare(actor,request);
+  const {reserve,acceptDraft}=f.ports;
+  f.ports.reserve=()=>{throw new BridgeError('ref_missing','与正文无关。');};
+  await assert.rejects(f.formation.commitAutomatic(actor,plan),{code:'ref_missing'});
+  f.ports.reserve=reserve;
+  f.ports.acceptDraft=()=>{throw new BridgeError('ref_pending','图片采集中。');};
+  await assert.rejects(f.formation.commitAutomatic(actor,plan),{code:'ref_pending'});
+  f.ports.acceptDraft=()=>{throw new DeliveryError('ref_missing','结果未明。',true);};
+  await assert.rejects(f.formation.commitAutomatic(actor,plan),{code:'ref_missing',uncertain:true});
+  assert.equal(f.formation.inspect(actor,plan.plan_id).status,'pending');
+  f.ports.acceptDraft=acceptDraft;
+  await assert.rejects(f.formation.prepare(f.actor('new'),{draft:{message:'新稿'}}),{code:'formation_pending'});
+  assert.deepEqual(f.store.rooms.list(),[]);
 });
 
 test('同一观察端点后面的原生进程换代会使当前表单失效',async t=>{

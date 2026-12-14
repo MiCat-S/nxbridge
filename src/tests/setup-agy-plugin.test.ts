@@ -91,10 +91,15 @@ test('Gemini 安装预演只读，更新保留停用状态，卸载清理插件�
   assert.doesNotMatch(hooks,/PLUGIN_ROOT|TOKEN/);
   assert.deepEqual(Object.keys(JSON.parse(hooks).nxbridge),['SessionStart','PreInvocation','PostInvocation','Stop']);
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(path.join(directory,'mcp_config.json'),'utf8')).mcpServers),['nxbridge_window']);
+  const skill=path.join(directory,'skills','partner');
+  assert.match(readFileSync(path.join(skill,'SKILL.md'),'utf8'),/references\/cli-ops\.md/);
+  const cli=path.join(skill,'references','cli-ops.md');
+  assert.deepEqual(readFileSync(cli),readFileSync(path.join(PACKAGE_ROOT,'publish','plugins','codex','skills','partner','references','cli-ops.md')));
   enabled=false;
-  writeFileSync(path.join(directory,'bridge.cjs'),'// 旧入口\n');
+  writeFileSync(cli,'旧版速查');
   const update:any=await setup({home:f.home},f.services);
   assert.equal(update.updates.find((item:any)=>item.host==='agy').enabled,false);
+  assert.match(readFileSync(cli,'utf8'),/nxbridge status/);
   assert.equal(readFileSync(path.join(directory,'hooks.json'),'utf8'),hooks);
   await setup({home:f.home},f.services);
   assert.equal(calls.filter(args=>args[0]==='install').length,2);
@@ -120,13 +125,32 @@ test('Gemini 清单遗漏损坏插件时只清理本次安装文件，保留额�
     return JSON.stringify(existsSync(directory)?[{name:'nxbridge',enabled:true,path:directory}]:[]);
   }};
   await installAgyPlugin(control,f.home,path.join(PACKAGE_ROOT,'publish'));
-  const unlisted={...control,run:async()=>'[]'},extra=path.join(directory,'extra');
+  const unlisted={...control,run:async()=>'[]'},extra=path.join(directory,'skills','partner','extra');
   writeFileSync(extra,'保留');
   await assert.rejects(uninstallAgyPlugin(unlisted,f.home),{code:'agy_plugin_conflict'});
   assert.equal(readFileSync(extra,'utf8'),'保留');
+  assert.ok(existsSync(path.join(directory,'bridge.cjs')));
   rmSync(extra);
   await uninstallAgyPlugin(unlisted,f.home);
   assert.equal(existsSync(directory),false);
+});
+
+test('旧发布可安装，带技能的发布缺少速查时拒绝确认已更新',async t=>{
+  const f=fixture(t),directory=path.join(f.directory,'plugin'),runtime=path.join(f.directory,'source');
+  const source=path.join(runtime,'plugins','agy');
+  mkdirSync(f.home,{recursive:true});
+  cpSync(path.join(PACKAGE_ROOT,'publish','plugins','agy'),source,{recursive:true});
+  rmSync(path.join(source,'skills'),{recursive:true});
+  const control={directory,version:'测试',run:async(args:string[])=>{
+    if(args[0]==='install'){
+      cpSync(args[1]!,directory,{recursive:true});
+      rmSync(path.join(directory,'skills','partner','references','cli-ops.md'),{force:true});
+    }
+    return JSON.stringify(existsSync(directory)?[{name:'nxbridge',enabled:true,path:directory}]:[]);
+  }};
+  assert.equal((await installAgyPlugin(control,f.home,runtime)).mode,'install');
+  assert.equal((await installAgyPlugin(control,f.home,runtime)).mode,'unchanged');
+  await assert.rejects(installAgyPlugin(control,f.home,path.join(PACKAGE_ROOT,'publish')),{code:'agy_plugin_unverified'});
 });
 
 test('Gemini 清单不可核验或同名目录属于其他安装时不覆盖、不卸载',async t=>{

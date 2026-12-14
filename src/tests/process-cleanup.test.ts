@@ -13,7 +13,7 @@ import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {type Endpoint} from '../types.js';
 import { temporaryDirectory } from './support/temporary.js';
 import { unknownContainerFixture } from './unknown-container-fixture.js';
-import { saveNativeOwnership,forgetNativeOwnership,nativeOwnership,type NativeOwnership } from '../process/owned-native.js';
+import { failNativeLaunch,saveNativeOwnership,forgetNativeOwnership,nativeOwnership,submitNativeLaunch,type NativeOwnership } from '../process/owned-native.js';
 import {CodexAdapter} from '../hosts/codex/adapter.js';
 import {Store} from '../storage/store.js';
 import {unregisteredCodex} from './support/unregistered-codex.js';
@@ -215,7 +215,7 @@ test('显式退役异步核验期间出现用户绑定、新进程或新运行�
   }
 });
 
-for(const phase of ['failed','intent'] as const)test('清理无对应进程的 Claude 启动记录：'+phase,{skip:phase==='intent'&&process.platform!=='linux'},async t=>{
+for(const phase of ['failed','intent'] as const)test('清理无对应进程的 Claude 启动记录时区分新建和恢复：'+phase,{skip:phase==='intent'&&process.platform!=='linux'},async t=>{
   const temp=temporaryDirectory(),home=temp.directory,peerId=randomUUID();
   t.after(temp.cleanup);
   const binding:NativeOwnership={version:1,id:randomUUID(),home,peerId,configHome:home,phase,createdAt:Date.now(),bootId:currentLinuxBootId()};
@@ -224,6 +224,40 @@ for(const phase of ['failed','intent'] as const)test('清理无对应进程的 C
     assert.equal((await pruneProcessOwnership(home)).pending,true);
     saveNativeOwnership({...binding,bootId:randomUUID()});
   }
+  const unknown=nativeOwnership(home,peerId,{includePreviousBoot:true});
+  for(const purge of [false,true]){
+    const retained=await pruneProcessOwnership(home,purge);
+    assert.equal(retained.pending,true);assert.match(retained.notes.join(' '),/启动结果尚未核验/);
+    assert.deepEqual(nativeOwnership(home,peerId,{includePreviousBoot:true}),unknown);
+  }
+  const resume={...binding,sessionId:randomUUID()};
+  saveNativeOwnership(resume);
+  if(phase==='intent'){
+    assert.equal((await pruneProcessOwnership(home)).pending,true);
+    saveNativeOwnership({...resume,bootId:randomUUID()});
+  }
   assert.equal((await pruneProcessOwnership(home)).pending,false);
   assert.equal(nativeOwnership(home,peerId,{includePreviousBoot:true}),undefined);
+});
+
+test('Claude 清理允许确证未提交的启动，同一编号提交后不得凭旧快照删除',async t=>{
+  const temp=temporaryDirectory(),home=temp.directory,peerId=randomUUID();
+  t.after(temp.cleanup);
+  const prepared:NativeOwnership={version:1,id:randomUUID(),home,peerId,configHome:home,phase:'intent',createdAt:Date.now(),
+    bootId:currentLinuxBootId(),submission:{stage:'prepared',attempt:1,reservation:randomUUID(),cwd:home}};
+  saveNativeOwnership(prepared);
+  assert.equal((await pruneProcessOwnership(home)).pending,false);
+  assert.equal(nativeOwnership(home,peerId),undefined);
+  const copy:NativeOwnership={...prepared,id:randomUUID(),submission:{stage:'prepared',attempt:1,cwd:home}};
+  saveNativeOwnership(copy);
+  assert.equal(failNativeLaunch(copy,Error('启动前取消'),true),true);
+  assert.equal((await pruneProcessOwnership(home)).pending,false);
+  assert.equal(nativeOwnership(home,peerId),undefined);
+  saveNativeOwnership(prepared);
+  submitNativeLaunch(prepared,process.execPath);
+  const submitted=nativeOwnership(home,peerId);
+  assert.equal(submitted?.submission?.stage,'submitted');
+  assert.throws(()=>forgetNativeOwnership(prepared),{code:'process_record_changed'});
+  assert.equal((await pruneProcessOwnership(home,true)).pending,true);
+  assert.deepEqual(nativeOwnership(home,peerId),submitted);
 });

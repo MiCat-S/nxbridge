@@ -134,7 +134,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   if(binding)registration.expectedBinding=binding;
   if(input.operation==='context-start'&&input.recovery_boundary!==undefined)registration.expectedContextRecovery=modContextRecoverySchema.parse(input.recovery_boundary);
   if(['reset','switch','fork','unknown'].includes(input.contextReason))registration.contextReason=input.contextReason;
-  const registered=await request<{binding?:Actor['binding'];owner?:'user'|'nxbridge'}>('register',{...registration,mod_operation:input.operation,
+  const registered=await request<{binding?:Actor['binding'];owner?:'user'|'nxbridge';turnFloor?:number}>('register',{...registration,mod_operation:input.operation,
     ...(registration.contextStart&&!input.agentId&&!input.via&&input.context_recovery_credential?{contextRecoveryCredential:input.context_recovery_credential}:{}),
     ...(input.mod_diagnostics?{mod_diagnostics:input.mod_diagnostics}:{}),...(input.mod_read_diagnostics?{mod_read_diagnostics:input.mod_read_diagnostics}:{}),...(input.question_diagnostics?{question_diagnostics:input.question_diagnostics}:{})});
 
@@ -170,6 +170,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
       return request('room.formation.'+operation,{actor:{...actor,formationCapability},plan_id:input.plan_id,
         ...(['form','commit'].includes(operation)?{version:input.version}:{}),
         ...(operation!=='form'?{lease_id:input.lease_id}:{}),...(operation==='commit'?{selections:input.selections}:{}),
+        ...(operation==='release'&&input.unanswered===true?{unanswered:true}:{}),
         ...(operation==='cancel'&&input.reopen===true?{reopen:true}:{}),source:'mod',credential:input.read_credential},{mutation:true,timeout:45000});
     }
     case'image-capture':return request('image.capture',{actor:{...actor,turnId:input.turn_id??actor.turnId},credential:input.read_credential,input:input.input??input},{mutation:true});
@@ -199,11 +200,11 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     case'status-human':return{text:formatStatus(await request('status',{actor}))};
     case'observe':return request('observe',{actor,message_id:input.message_id,message_ids:input.message_ids,room_receipt:input.room_receipt,
       credential:input.read_credential,turn_id:input.turn_id,item_id:input.item_id,receipt_token:input.receipt_token,state:input.state,admission:input.admission},{mutation:true});
-    case'state':return request('peer.state',{actor,state:input.state,model:input.model,effort:input.effort});
+    case'state':return request('peer.state',{actor,state:input.state,turnSeq:input.turnSeq,turnFloor:nativeHealth?.turnFloor,model:input.model,effort:input.effort});
     case'prompt':{
       const {human_origin,human_turn_id,human_input_at}=input;
       const human=human_origin!==undefined||human_turn_id!==undefined||human_input_at!==undefined?claudeHumanPromptSchema.parse({human_origin,human_turn_id,human_input_at}):{};
-      return request('peer.prompt',{actor,...human,composer_credential:input.composer_credential},{mutation:true});
+      return request('peer.prompt',{actor,...human,turnSeq:input.turnSeq,turnFloor:nativeHealth?.turnFloor,composer_credential:input.composer_credential},{mutation:true});
     }
     case'turn-stop-check':return request('peer.turn.stop',{actor,...stop},{mutation:true,timeout:1500,start:false});
     case'turn-completed':{
@@ -238,6 +239,8 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     readTransport=await request('mod.read.open',{actor,credential:input.read_credential},{start:false,timeout:2000});
   }catch{                        }
   const response=modResponse(input,value,{sessionId:identity.record.sessionId,binding:registered.binding});
-  return readTransport&&response&&typeof response==='object'?{...response,readTransport}:response;
+  if(!response||typeof response!=='object')return response;
+  const turnFloor='context'in response?registered.turnFloor:undefined;
+  return readTransport||turnFloor!==undefined?{...response,...(readTransport?{readTransport}:{}),...(turnFloor!==undefined?{turnFloor}:{})}:response;
 }
 

@@ -13,6 +13,23 @@ import { MOD_REVISION } from '../mod-revision.js';
 import { sameDirectory } from '../shared/files.js';
 
 const approval='plugin contents changed; hook approval required';
+
+test('维护初筛复用同一项目的同步读取，授权前和异步返回后独立核对',async t=>{
+  const home=temporary(t),trust=new CodexHookTrust(async()=>'trusted');
+  const first=path.join(home,'first'),second=path.join(home,'second');
+  for(const dir of [first,second]){
+    mkdirSync(dir);
+    assert.equal(await trust.check(home,dir),'trusted');
+  }
+  assert.equal(trust.screenMaintenance(home,first).trust,'trusted');
+  writeFileSync(path.join(first,'config.toml'),'# 项目配置已变更');
+  assert.equal(trust.screenMaintenance(home,second).trust,'trusted');
+  assert.equal(trust.snapshot(home,first).trust,'unknown');
+  assert.equal(trust.screenMaintenance(home,first).trust,'unknown','初筛不能恢复已撤销的信任');
+  writeFileSync(path.join(second,'config.toml'),'# 另一个项目已变更');
+  await Promise.resolve();
+  assert.equal(trust.screenMaintenance(home,second).trust,'unknown');
+});
 const nativeHook=(trustStatus:string)=>({pluginId:'nxbridge@nxbridge-local',enabled:true,trustStatus,currentHash:'sha256:current/sha256:script'});
 
 test('原生失败只从有限错误条目提取已知词、系统错误和退出码，额外线索不改判分类',()=>{

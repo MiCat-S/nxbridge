@@ -225,6 +225,13 @@ export class TakeoverPermissions {
       throw new BridgeError('permission_choice_changed','该权限选择已结算。');
     return changeView(choice);
   }
+
+  patrolIds():Set<string>{
+    const ids=new Set<string>();
+    for(const family of ['takeover','takeoverPermission'])
+      for(const name of this.store.settingKeys(family))ids.add(name.slice(family.length+1));
+    return ids;
+  }
   synchronize(id:string,compareOnly=false):Promise<void>{
     const current=this.running.get(id);if(current)return current;
     const peer=this.store.getPeer(id),state=peer&&this.state(peer);

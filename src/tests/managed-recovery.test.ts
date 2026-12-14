@@ -207,7 +207,8 @@ for(const state of ['offline','ready'] as const)test(`无 handle 的原生启动
   assert.equal(f.broker.managedRecovery.due(blocked),false);assert.equal(f.store.peer(peer.id).state,'unknown');
   assert.equal(members.recoveryStatus(f.store.peer(peer.id))?.state,expected);
   const step=members.recoveryStatus(f.store.peer(peer.id))?.user_step??'';
-  assert.ok(step.includes('nxbridge unpair --member '+peer.id));
+  assert.match(step,/要换一个能用的 Claude：先解除配对.*聊天记录保留.*再选一个新的 Claude 搭档/);
+  assert.ok(step.endsWith('命令：nxbridge unpair --member '+peer.id));
   assert.doesNotMatch(step,/\bnxbridge (?:status|doctor|pair)\b/);
   const before=JSON.stringify(blocked);now+=3600000;
   f.store.updatePeer(peer.id,{state:'ready'});
@@ -363,7 +364,7 @@ test('恢复步骤直接对用户说当前这一步，只写用到的目录、�
     [['claude_bypass_consent_required'],/确认无人审批模式.*claude --dangerously-skip-permissions/],
     [['claude_bypass_disabled'],/disableBypassPermissionsMode.*管理员/],
     [['claude_inbound_restricted'],/crossSessionInbound.*管理员/],
-    [['claude_policy_unverified'],/已创建.*等待自动核验/],
+    [['claude_policy_unverified'],/已经启动.*自动核对.*派活.*消息先存着/],
   ];
   for(const host of ['claude','codex'] as const){
     const peer={...(host==='claude'?f.c:f.x),cwd:`Q:/原工程/${host} workspace`},
@@ -433,7 +434,7 @@ test('未知启动结果覆盖陈旧前置失败，非阻塞状态清除用户�
   incident.state='blocked';incident.preconditionCode='codex_recycle_partner_unreachable';
   assert.equal(recoveryUserStep(f.store,f.x,incident),undefined,'缺少回收证据不能让用户用普通轮次恢复预览代替');
   for(const state of ['pending','recovering','ready','closed'] as const){incident.state=state;assert.equal(recoveryUserStep(f.store,f.x,incident),undefined);}
-  incident.state='exhausted';assert.match(recoveryUserStep(f.store,f.x,incident)!,/独立终端运行 nxbridge open codex --member/);
+  incident.state='exhausted';assert.match(recoveryUserStep(f.store,f.x,incident)!,/独立终端运行 nxbridge open codex --member .*（切到前台）/);
   incident.state='blocked';incident.preconditionCode='launch_profile_missing';incident.configHome='';delete incident.proof.executable;
   const missing=recoveryUserStep(f.store,f.x,incident)!;assert.match(missing,/原来的 codex 启动方式/);assert.doesNotMatch(missing,/undefined|~\//);
 });
@@ -621,12 +622,14 @@ test('三次冷恢复后再次掉线，延后第四次并持久显示后台重�
   const exhausted=new ManagedRecovery(f.store).get(f.c.id)!;
   assert.equal(exhausted.state,'exhausted');assert.equal(exhausted.attempts.length,3);assert.equal(recovery.due(exhausted),false);
   f.store.updatePeer(f.c.id,{owner:'nxbridge',state:'offline',launchFailure:{at:Date.now(),code:'recovery_exhausted',message:exhausted.error!}});
-  const status=await f.broker.dispatch('status',{}) as {peers:{id:string;recovery?:{state:string;error:string;user_step:string}}[]};
+  const status=await f.broker.dispatch('status',{}) as {peers:{id:string;recovery?:{state:string;error:string;user_step?:string;action?:string;incident_id:string}}[]};
   const view=status.peers.find(peer=>peer.id===f.c.id)?.recovery;
-  assert.ok(view);assert.equal(view.state,'exhausted');assert.match(view.error,/自动恢复已尝试三次/);assert.match(view.user_step,/独立终端运行 nxbridge open claude --member/);
+  assert.ok(view);assert.equal(view.state,'exhausted');assert.match(view.error,/自动恢复已尝试三次/);
+  assert.equal(view.user_step,undefined);assert.equal(view.action,'retry');assert.equal(view.incident_id,incident.id);
   const {formatGlobalStatus}=await import('../integration/mcp/presentation.js'),text=formatGlobalStatus(status);
-  assert.match(text,/后台 Claude 暂时没能恢复/);assert.match(text,/稍后会自动重试/);assert.ok(text.includes(view.user_step));
-  assert.equal(text.split('nxbridge open claude --member').length,2);assert.doesNotMatch(text,/启动失败/);
+  assert.match(text,/后台 Claude 暂时没能恢复/);assert.match(text,/稍后也会自动重试/);assert.doesNotMatch(text,/启动失败|nxbridge open/);
+  f.store.updatePeer(f.x.id,{state:'offline'});
+  assert.match(recoveryUserStep(f.store,f.c,exhausted)!,/独立终端运行 nxbridge open claude --member .*（切到前台）/);
 });
 
 for(const host of ['claude','codex'] as const)test(host+' 旧故障转低频恢复，保留额外请求、未知结果和每小时限额',t=>{

@@ -44,7 +44,7 @@ export function startProgress(context,turnId,nativeStart=true){
 }
 export function progress(context,turnId,kind,toolId,work=true){
   if(!context.nativeHealth)startProgress(context,turnId,false);
-  const value=context.nativeHealth;if(turnId&&value.turnId!==turnId)return;
+  const value=context.nativeHealth;if(value.terminal||turnId&&value.turnId!==turnId)return;
   const now=Date.now();value.lastEventAt=now;
   if(kind==='tool_start'&&toolId)value.tools=[...new Set([...value.tools,toolId])];
   if(kind==='tool_end'&&toolId)value.tools=value.tools.filter(id=>id!==toolId);
@@ -66,7 +66,7 @@ export function streamProgress(context,turnId,chunk){
   const event=chunk?.type==='stream_event'?chunk.event:chunk;
   if(chunk?.type==='system'&&chunk.subtype==='api_retry'){
     if(!context.nativeHealth)startProgress(context,turnId,false);
-    const value=context.nativeHealth;if(turnId&&value.turnId!==turnId)return;
+    const value=context.nativeHealth;if(value.terminal||turnId&&value.turnId!==turnId)return;
     value.lastEventAt=Date.now();value.state='networkRetrying';value.retry={message:'Claude 原生 API 重试',since:value.retry?.since??Date.now()};return;
   }
   if(['content_block_start','content_block_delta','assistant'].includes(event?.type))progress(context,turnId,'progress');

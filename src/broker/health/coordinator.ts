@@ -27,7 +27,8 @@ import {probeProcesses} from '../../process/process.js';
 import {DeliveryHealth,STALE_DELIVERY_AGE_MS,staleDeliveryText} from './delivery.js';
 import {noticeScope,roomNoticeScope,unsettledCount,type RuntimeAvailability,type RuntimeNotice} from './contracts.js';
 import {readCodexThread} from '../../hosts/codex/codex-evidence.js';
-import {readCodexPendingTools} from '../../hosts/codex/codex-pending-tools.js';
+import {readCodexPendingTools,type CodexPendingTools} from '../../hosts/codex/codex-pending-tools.js';
+import {QUIET_MS} from '../../shared/status-visibility.js';
 import {RuntimeIncidents,missingClaudeInboxModelText,missingCodexSocketModelText} from './runtime-incidents.js';
 import {SKIPPED} from '../fault-boundary.js';
 import {CommunicationTips} from '../delivery/communication-tips.js';
@@ -90,7 +91,7 @@ export class BrokerHealthCoordinator {
   private healthRequests=new Set<Promise<unknown>>();
   private healthCheckedAt=0;
   private turnHealthProbes=new Map<string,{key:string;at:number}>();
-  private pendingToolEvidence=new Map<string,{scope:string;tools:string[];complete:boolean}>();
+  private pendingToolEvidence=new Map<string,CodexPendingTools&{scope:string}>();
   private mcpCleanupChecks=new Map<string,Promise<void>>();
   private readonly groupNotices:GroupHealthNotices;
   constructor(private readonly environment:HealthEnvironment,private readonly services:HealthServices,private readonly hooks:HealthHooks){
@@ -123,8 +124,8 @@ export class BrokerHealthCoordinator {
     return value;
   });}
 
-  incidentNotes(ids:string[],viewerId?:string){
-    const notes:{incidentId?:string;text:string}[]=this.incidentViews(ids).filter(value=>value.state!=='recovering'&&value.code!=='reply_socket_conflict'&&value.code!=='delivery_unsettled').slice(0,3).map(value=>{
+  incidentNotes(ids:string[],viewerId?:string,incidents=this.incidentViews(ids)){
+    const notes:{incidentId?:string;text:string}[]=incidents.filter(value=>value.state!=='recovering'&&value.code!=='reply_socket_conflict'&&value.code!=='delivery_unsettled').slice(0,3).map(value=>{
       if(value.code==='claude_inbox_missing'||value.code==='codex_socket_target_missing'){
         const describe=value.code==='claude_inbox_missing'?missingClaudeInboxModelText:missingCodexSocketModelText;
         return{incidentId:value.id,text:describe(this.environment.store.peer(value.peerId),value.peerId===viewerId)};
@@ -385,7 +386,7 @@ export class BrokerHealthCoordinator {
       const current=store.pairFor(sender.id);
       if(!current||current.id!==pair.id||current.paused||this.noticeBlocked(current,store.peer(sender.id))||this.noticeScope(current,this.hooks.actor(actor))!==scope)return[];
       if(['paused','needsHuman','offline'].includes(store.peer(sender.id).state))return[];
-      this.services.deliveryHealth.observe(current,store.peer(sender.id),store.peer(partner.id),store.deliveryCounts(pair.id,sender.id),availability,true,scope);
+      this.services.deliveryHealth.observe(current,store.peer(sender.id),store.peer(partner.id),store.deliveryCounts(pair.id,sender.id,'active'),availability,true,scope);
       this.refreshNoticeConditions(current,'prepare_notices_after_probe');
 
       const selected=ids?ids.flatMap(id=>{const n=this.services.deliveryHealth.get(pair.id,sender.id,id);return n?[n]:[]}):this.services.deliveryHealth.peek(pair.id,sender.id);
@@ -485,9 +486,16 @@ export class BrokerHealthCoordinator {
 
   modelRequestHealth(peer:Peer,endpoint:Endpoint|undefined,health:TurnHealth|undefined):TurnHealth|undefined{
       const pending=this.pendingToolEvidence.get(peer.id);
-      if(health?.state==='silent'&&peer.host==='codex'){
-        const current=pending&&pending.scope===this.pendingToolScope(peer,endpoint,health);
-        health=current?{...health,tools:[...pending.tools],state:pending.tools.length?'waitingTool':'silent',progressEvidence:health.progressEvidence!==false&&pending.complete}:{...health,progressEvidence:false};
+      if(health&&peer.host==='codex'&&this.shouldCheckTools(health)){
+        if(pending?.scope===this.pendingToolScope(peer,endpoint,health)){
+          const tools=[...new Set([...health.tools,...pending.calls.map(call=>call.id)])];
+          const verified=health.progressEvidence!==false&&pending.complete;
+          const since=pending.calls.reduce((time,call)=>Math.max(time,call.at),health.lastProgressAt);
+          const sleepUntil=verified&&tools.length===1?pending.calls[0]?.sleepUntil:undefined;
+
+          health={...health,tools,state:tools.length?'waitingTool':health.state,progressEvidence:health.tools.length?health.progressEvidence:verified,
+            ...(tools.length?{toolWait:{since,...(sleepUntil===undefined?{}:{sleepUntil})}}:{})};
+        }else if(health.state==='silent')health={...health,progressEvidence:false};
       }
       if(!health||peer.host!=='codex'||!peer.sessionId||!endpoint?.configHome||!endpoint.pid)return health;
       const result=withModelRequest(health,this.modelRequests.read(endpoint.configHome,peer.sessionId,health.turnId,endpoint.pid));
@@ -498,6 +506,10 @@ export class BrokerHealthCoordinator {
       }
       return result;
     }
+
+  private shouldCheckTools(health:TurnHealth):boolean{
+      return (health.state==='running'||health.state==='silent'||health.state==='waitingTool')&&Date.now()-health.lastProgressAt>=QUIET_MS;
+  }
 
   private pendingToolScope(peer:Peer,endpoint:Endpoint|undefined,health:TurnHealth):string{
       return JSON.stringify([peer.sessionId,endpoint?.epoch,endpoint?.active,endpoint?.bindingEpoch,health.turnId,health.lastEventAt,health.lastProgressAt,health.state,health.tools,endpoint?.mode==='app-server'?this.services.health.revision(endpoint.address,peer.sessionId!):null]);
@@ -517,9 +529,9 @@ export class BrokerHealthCoordinator {
       const latest=endpoint.mode==='app-server'?this.services.health.get(endpoint.address,peer.sessionId!):this.services.foregroundHealth.get(current);
 
       if(latest&&this.pendingToolScope(current,currentEndpoint,latest)===scope){
-        this.pendingToolEvidence.delete(peer.id);this.pendingToolEvidence.set(peer.id,{scope,tools:evidence?.calls.map(call=>call.id)??[],complete:evidence?.complete===true});
+        this.pendingToolEvidence.delete(peer.id);this.pendingToolEvidence.set(peer.id,{scope,calls:evidence?.calls??[],complete:evidence?.complete===true});
         while(this.pendingToolEvidence.size>64)this.pendingToolEvidence.delete(this.pendingToolEvidence.keys().next().value!);
-      }else if(latest?.state==='silent')this.pendingToolEvidence.set(peer.id,{scope:this.pendingToolScope(current,currentEndpoint,latest),tools:[],complete:false});
+      }else if(latest?.state==='silent')this.pendingToolEvidence.set(peer.id,{scope:this.pendingToolScope(current,currentEndpoint,latest),calls:[],complete:false});
       return latest;
     }
 
@@ -558,7 +570,7 @@ export class BrokerHealthCoordinator {
       const latest=result.thread.turns?.at(-1);
       if(latest?.id===health?.turnId&&typeof latest?.completedAt==='number')this.hooks.providerPauses?.observeCodex(current,endpoint,latest);
 
-      if(health?.state==='silent')health=await this.probePendingTools(peer,endpoint,health,result.thread.path??endpoint.nativeSession?.transcriptPath);
+      if(health&&this.shouldCheckTools(health))health=await this.probePendingTools(peer,endpoint,health,result.thread.path??endpoint.nativeSession?.transcriptPath);
       return this.modelRequestHealth(peer,endpoint,health);
     }
 
@@ -655,7 +667,7 @@ export class BrokerHealthCoordinator {
         });
       });
       await Promise.allSettled(store.pairs().filter(pair=>!pair.paused).flatMap(pair=>[pair.codex,pair.claude].map(id=>({pair,id}))).map(({pair,id})=>this.hooks.pumpStage('delivery_health:'+id,async()=>{
-        const sender=store.peer(id),partner=store.peer(partnerOf(pair,id)),counts=store.deliveryCounts(pair.id,id);
+        const sender=store.peer(id),partner=store.peer(partnerOf(pair,id)),counts=store.deliveryCounts(pair.id,id,'active');
         if(this.hooks.startupPending?.(id))return;
         if(monitor)this.reconcileStaleDelivery(sender);
         if(!this.hooks.enabled(id)||!this.hooks.enabled(partner.id))return;
@@ -668,7 +680,7 @@ export class BrokerHealthCoordinator {
         };
         if(!await record(()=>{
           if(!current())return false;
-          this.services.deliveryHealth.observe(pair,sender,partner,store.deliveryCounts(pair.id,id),availability,monitor,scope);
+          this.services.deliveryHealth.observe(pair,sender,partner,store.deliveryCounts(pair.id,id,'active'),availability,monitor,scope);
           return true;
         })||!current())return;
         const endpoint=store.endpoint(sender.id);
@@ -702,7 +714,7 @@ export class BrokerHealthCoordinator {
       await this.refreshCodexPermission(peer,file);
       health=this.services.foregroundHealth.get(store.peer(peer.id));
     }
-    if(health?.state==='silent'&&this.claimTurnHealthProbe(peer,endpoint))await this.probePendingTools(peer,endpoint,health,file);
+    if(health&&this.shouldCheckTools(health)&&this.claimTurnHealthProbe(peer,endpoint))await this.probePendingTools(peer,endpoint,health,file);
   }
 
   private async checkRoomTurnHealth(peer:Peer):Promise<void>{

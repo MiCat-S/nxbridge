@@ -8,7 +8,8 @@ import {BridgeError} from '../../shared/errors.js';
 import type {OwnedIdentity} from '../../process/process-stop.js';
 import type {AgyMemberScope,AgyTranscriptRoot} from './contracts.js';
 
-type RuntimePhase = 'starting' | 'opening' | 'ready' | 'active' | 'held' | 'closed';
+
+type RuntimePhase = 'starting' | 'retrying' | 'opening' | 'ready' | 'active' | 'held' | 'closed';
 
 export interface StoredAgyTranscriptRoot {
   rawRoot: string;
@@ -52,6 +53,10 @@ export interface AgyRuntimeRecord {
   phase: RuntimePhase;
   sessionId?: string;
   process?: OwnedIdentity;
+
+  emptyRetryUsed?: true;
+
+  recreated?:true;
   recoveryUsed?: true;
 
   extraRecoveryUsed?: true;
@@ -88,11 +93,21 @@ export class AgyRuntimeRecords {
     }
     if (!record || record.version !== 1 || !record.scope || scopeKey(record.scope) !== scopeKey(scope) ||
       typeof record.generation!=='string'||!record.generation||typeof record.cwd!=='string'||typeof record.executable!=='string'||
+      record.sessionId!==undefined&&(typeof record.sessionId!=='string'||!record.sessionId)||
+      record.emptyRetryUsed!==undefined&&record.emptyRetryUsed!==true||
+      record.recreated!==undefined&&record.recreated!==true||
       record.ownerMode!==undefined&&record.ownerMode!=='acp'&&record.ownerMode!=='foreground'||
       record.ownerMode==='foreground'&&(!record.sessionId||!record.process?.pid||!record.process.startedAt||!decodeTranscriptRoot(record.transcriptRoot))) {
       throw new BridgeError('agy_record_unverified', 'AGY 托管会话的持久归属无法核验。');
     }
     return record;
+  }
+
+
+  current(record:AgyRuntimeRecord):boolean{
+    const latest=this.get(record.scope);
+    return sameAgyHolder(record,latest)&&latest.phase===record.phase&&latest.emptyRetryUsed===record.emptyRetryUsed&&
+      latest.recreated===record.recreated;
   }
 
 

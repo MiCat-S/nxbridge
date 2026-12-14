@@ -40,10 +40,11 @@ export function claudeForegroundWindow(peer:Peer,endpoint:Endpoint,verified?:Ses
 }
 
 
-export function assertClaudeUnwatched(configHome:string,sessionId:string,native:{pid:number;procStart:string}):void{
+export function assertClaudeUnwatched(configHome:string,sessionId:string,native:{pid:number;procStart:string}):SessionRecord{
   const unverified=()=>new BridgeError('claude_attachment_unverified','还没核实是否有人正接入这个后台 Claude，已保留原会话。');
   let record:SessionRecord;
   try{record=assertClaudeSession(configHome,sessionId,native);}
   catch(error){if((error as BridgeError).code==='claude_session_unverified')throw unverified();throw error;}
   if(!unwatched(record,native.pid))throw unverified();
+  return record;
 }

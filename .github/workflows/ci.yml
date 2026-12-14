@@ -21,6 +21,21 @@ env:
   DISABLE_AUTOUPDATER: '1'
 
 jobs:
+  models:
+    name: advisory / Quint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: npm install --prefix "$RUNNER_TEMP/quint" --no-audit --no-fund --ignore-scripts @informalsystems/quint@0.35.0
+      - run: QUINT_CLI="$RUNNER_TEMP/quint/node_modules/@informalsystems/quint/dist/src/cli.js" node tools/check-models.mjs
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15

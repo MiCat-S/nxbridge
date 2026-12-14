@@ -25,7 +25,8 @@ import {codexRoomHookFingerprint,codexRoomHookFrame} from '../../shared/codex-ro
 import {codexRoomHookPointer} from './pending-projection.js';
 import type {AgyTranscriptRoot} from '../../hosts/agy/contracts.js';
 import {agyPickupStep} from '../../hosts/agy/pickup-receipt.js';
-import {createTranscriptCursor,isAgyTranscriptCursorUnchanged,scanAgyTranscriptBatchesAsync,type AgyTranscriptBatchKind,type AgyTranscriptCursor} from '../../hosts/agy/hook-bundle.js';
+import {createTranscriptCursor,isAgyTranscriptCursorUnchanged,MAX_AGY_REJECTED_BATCHES,scanAgyTranscriptBatchesAsync,
+  type AgyTranscriptBatchKind,type AgyTranscriptCursor,type AgyTranscriptRejection} from '../../hosts/agy/hook-bundle.js';
 import {AGY_PROMPT_BATCH_CUTOFF_KEY} from '../../storage/settings.js';
 import {currentMemberEndpoint} from './member-facts.js';
 import {currentRoomReplyNotices,isRoomReplyOwed} from './reply-duties.js';
@@ -120,6 +121,18 @@ const claudeReceiptScope=(route:Route,binding:{key:string;epoch:string})=>JSON.s
   binding.key,binding.epoch,route.endpoint.epoch,route.endpoint.nativeSession?.transcriptPath,route.endpoint.configHome]);
 interface SavedClaudeReceiptFloor {scope:string;floor:ClaudeReceiptFloor}
 interface RoomReceiptIndex {anchor:string;membershipId:string}
+interface AgyReceiptSlot {
+  membershipId:string;
+  sessionId:string;
+  cursor:AgyTranscriptCursor;
+  lastStateKey?:string;
+  noCandidates?:boolean;
+  missingPaths?:string[];
+  missingSourceKey?:string;
+  reported:Map<string,Set<string>>;
+}
+type AgyReceiptRejection=AgyTranscriptRejection|{kind:AgyTranscriptBatchKind;reason:'kind_mismatch';stepIndex:number}|{reason:'session_changed'};
+const receiptUuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const matchesOrderedIds=(claims:readonly Attempt[],ids:readonly string[])=>
   ids.length===claims.length&&ids.every((id,index)=>{
     const expected=claims[index]!.id;
@@ -265,7 +278,7 @@ export class RoomRuntime {
   private draining=false;
   private readonly receiptReads=new Map<string,Promise<boolean>>();
   private readonly claudeCursors=new Map<string,{scope:string;cursor:ClaudeReceiptCursor;proofs:ClaudeReceiptFrame[]}>();
-  private readonly agyCursors=new Map<string,{membershipId:string;sessionId:string;cursor:AgyTranscriptCursor;lastStateKey?:string;noCandidates?:boolean;missingPaths?:string[]}>();
+  private readonly agyCursors=new Map<string,AgyReceiptSlot>();
 
   constructor(private store:Store,private claude:Pick<ClaudeAdapter,'deliver'>,private ports:RoomRuntimePorts){}
 
@@ -276,11 +289,13 @@ export class RoomRuntime {
       if(sessions.get(id)!==slot.sessionId||this.store.cooperationFor(id)?.membershipId!==slot.membershipId){
         this.agyCursors.delete(id);continue;
       }
-      if(slot.lastStateKey===undefined||this.store.rooms.unsettledSince(slot.membershipId)!==undefined)continue;
+      if(slot.lastStateKey===undefined&&slot.missingSourceKey===undefined||this.store.rooms.unsettledSince(slot.membershipId)!==undefined)continue;
 
       slot.cursor.batches.clear();
+      slot.cursor.rejections?.clear();
+      slot.reported.clear();
       slot.cursor.retainBatchIds=slot.cursor.legacyFilter=slot.cursor.legacyMessages=undefined;
-      slot.lastStateKey=slot.missingPaths=slot.noCandidates=undefined;
+      slot.lastStateKey=slot.missingPaths=slot.noCandidates=slot.missingSourceKey=undefined;
     }
   }
 
@@ -313,7 +328,8 @@ export class RoomRuntime {
       if(!wakes&&!direct&&!children||peer.host==='codex'&&this.ports.codexWakeBlocked?.(peer))continue;
       if(!route&&peer.owner==='nxbridge'&&this.ports.launchHeld?.(peer))continue;
       const retry=this.store.setting<{code:string;nextAt:number}>('roomDeliveryStatus:'+peerId);
-      if(route&&retry&&!peer.launchFailure&&(retry.code==='room_recovery_held'||claudeBypassPrerequisite(retry.code)))
+      if(route&&retry&&!peer.launchFailure&&(retry.code==='room_recovery_held'||claudeBypassPrerequisite(retry.code)||
+        retry.code==='claude_policy_unverified'||retry.code==='claude_inbound_restricted'))
         this.store.setSetting('roomDeliveryStatus:'+peerId,null);
       else if(retry&&retry.nextAt>Date.now())continue;
       const job=Promise.resolve().then(()=>this.deliver(peer,wakes)).catch(error=>this.failed(peer,error)).finally(()=>this.jobs.delete(peerId));
@@ -864,6 +880,35 @@ export class RoomRuntime {
     return current();
   }
 
+  private rejectedAgyReceipt(slot:AgyReceiptSlot,roomId:string,memberId:string,anchor:string,batch:BatchReceipt,rejection:AgyReceiptRejection):void{
+    const {membershipId,reported,cursor}=slot,expectedKind=batch.agyKind??'midturn';
+    const seen=reported.get(batch.id);
+    if(seen?.has(rejection.reason)||!seen&&reported.size>=MAX_AGY_REJECTED_BATCHES||!['pickup','prompt','midturn'].includes(expectedKind)||
+      ![roomId,memberId,batch.id].every(id=>receiptUuid.test(id)))return;
+
+    try{
+      const current=this.store.setting<Record<string,BatchReceipt>>(batchKey(anchor))?.[membershipId];
+      if(current?.id!==batch.id||current.sessionId!==batch.sessionId||current.transport!=='agy')return;
+      const unknown=current.claims.some(({id,claim})=>{
+        const copy=this.store.rooms.delivery({messageId:id,membershipId});
+        return copy?.eligibility==='ready'&&copy.state==='unknown'&&sameAttempt(copy,claim);
+      });
+      if(!unknown){
+        if(expectedKind!=='pickup'||!current.notices?.length)return;
+        const pending=this.ports.pendingNoticeReceipts?.(roomId,memberId);
+        if(!current.notices.some(id=>pending?.has(id)&&!current.observedNotices?.includes(id)))return;
+      }
+      const info={roomId,memberId,batchId:batch.id,expectedKind,reason:rejection.reason,
+        ...(batch.agyStep!==undefined&&Number.isSafeInteger(batch.agyStep)&&batch.agyStep>=0?{expectedStep:batch.agyStep}:{}),
+        ...(rejection.reason==='session_changed'?{}:{actualKind:rejection.kind,actualStep:rejection.stepIndex,
+          transcript:path.basename(cursor.file??'')==='transcript_full.jsonl'?'full':'standard'})};
+      this.store.warnAgyReceipt(info);
+      reported.set(batch.id,(seen??new Set<string>()).add(rejection.reason));
+    }catch{
+
+    }
+  }
+
   private async reconcileAgyMember(peer:Peer):Promise<boolean>{
     const sessionId=peer.sessionId;
     const member=this.store.cooperationFor(peer.id);
@@ -901,12 +946,12 @@ export class RoomRuntime {
       }
     }
     const source=this.ports.agyTranscript?.(currentPeer,membershipId);
-    if(!source){
+    const activePromptIds=this.ports.agyActivePromptIds?quickActiveIds:source?.activePromptIds;
+    const stateKey=stateKeyFor(unsettled,activePromptIds);
+    if(!source&&(cached?.missingSourceKey===stateKey||!notices?.size&&!unsettled.some(copy=>copy.state==='unknown'))){
       this.store.faults.recovered('room_receipts:'+peer.id);
       return stillCurrent();
     }
-    const activePromptIds=this.ports.agyActivePromptIds?quickActiveIds:source.activePromptIds;
-    const stateKey=stateKeyFor(unsettled,activePromptIds);
 
     const reconcilable=unsettled.filter(copy=>!(copy.state==='sending'&&activePromptIds?.has(copy.messageId)));
     if(!reconcilable.length&&!notices?.size){
@@ -915,19 +960,34 @@ export class RoomRuntime {
     }
     const unsettledById=new Map(unsettled.map(copy=>[copy.messageId,copy]));
     const reconcilableById=new Map(reconcilable.map(copy=>[copy.messageId,copy]));
-    const allBatches=this.store.roomBatches<BatchReceipt>(membershipId,'agy',true);
+    let allBatches:{anchor:string;batch:BatchReceipt}[];
+    try{allBatches=this.store.roomBatches<BatchReceipt>(membershipId,'agy',true);}catch(error){
+      if(source)throw error;
+
+      this.store.faults.recovered('room_receipts:'+peer.id);
+      return stillCurrent();
+    }
+    const slot:AgyReceiptSlot=cached??{membershipId,sessionId,cursor:createTranscriptCursor(),reported:new Map()};
+    if(!cached)this.agyCursors.set(peer.id,slot);
+    if(slot.reported.size){
+      const remaining=new Set(allBatches.map(({batch})=>batch.id));
+      for(const id of slot.reported.keys())if(!remaining.has(id))slot.reported.delete(id);
+    }
     const coveredByAnyBatch=new Set<string>();
     const retainBatchIds=new Set<string>();
     const candidateBatches:{anchor:string;batch:BatchReceipt}[]=[];
     for(const entry of allBatches){
       for(const {id} of entry.batch.claims)coveredByAnyBatch.add(id);
-      if(entry.batch.sessionId!==sessionId)continue;
       const pendingNotice=entry.batch.agyKind==='pickup'&&entry.batch.notices?.some(id=>notices?.has(id));
       const matchesUnsettled=pendingNotice||entry.batch.claims.some(({id,claim})=>{
         const copy=unsettledById.get(id);
         return !!copy&&copy.attempts===claim.attempts&&copy.epoch===claim.epoch;
       });
       if(!matchesUnsettled)continue;
+      if(entry.batch.sessionId!==sessionId){
+        this.rejectedAgyReceipt(slot,roomId,peer.id,entry.anchor,entry.batch,{reason:'session_changed'});
+        continue;
+      }
 
       retainBatchIds.add(entry.batch.id);
       const matchesReconcilable=pendingNotice||entry.batch.claims.some(({id,claim})=>{
@@ -936,6 +996,14 @@ export class RoomRuntime {
       });
       if(matchesReconcilable)candidateBatches.push(entry);
     }
+    slot.missingSourceKey=source?undefined:stateKey;
+    if(!source){
+      this.store.faults.recovered('room_receipts:'+peer.id);
+      return stillCurrent();
+    }
+    const {cursor}=slot;
+    cursor.rejections??=new Map();
+    for(const id of cursor.rejections.keys())if(!retainBatchIds.has(id))cursor.rejections.delete(id);
     const legacyCandidates:{copy:RoomDelivery;message:RoomMessage}[]=[];
     if(cutoff!==undefined){
       for(const copy of reconcilable){
@@ -945,8 +1013,6 @@ export class RoomRuntime {
         legacyCandidates.push({copy,message});
       }
     }
-    let slot=cached;
-    if(!slot){slot={membershipId,sessionId,cursor:createTranscriptCursor()};this.agyCursors.set(peer.id,slot);}
     if(!candidateBatches.length&&!legacyCandidates.length){
       slot.lastStateKey=stateKey;
       slot.noCandidates=true;
@@ -955,7 +1021,6 @@ export class RoomRuntime {
       return stillCurrent();
     }
     slot.noCandidates=false;
-    const {cursor}=slot;
     cursor.retainBatchIds=retainBatchIds;
     cursor.pickupSteps=new Map(candidateBatches.flatMap(({batch})=>batch.agyKind==='pickup'&&batch.agyStep!==undefined?
       [[batch.id,{step:batch.agyStep,messages:batch.claims.map(item=>item.id),notices:batch.notices}] as const]:[]));
@@ -982,8 +1047,19 @@ export class RoomRuntime {
     for(const {anchor,batch} of candidateBatches){
       const hit=cursor.batches.get(batch.id);
       const expectedKind=batch.agyKind??'midturn';
-      if(!hit||(hit.kind??'midturn')!==expectedKind||batch.agyStep!==undefined&&
-        (expectedKind==='pickup'?hit.stepIndex!==batch.agyStep:hit.stepIndex<batch.agyStep))continue;
+      if(!hit){
+        const rejection=cursor.rejections.get(batch.id);
+        if(rejection){
+          this.rejectedAgyReceipt(slot,roomId,peer.id,anchor,batch,rejection);
+          if(slot.reported.get(batch.id)?.has(rejection.reason))cursor.rejections.delete(batch.id);
+        }
+        continue;
+      }
+      const kind=hit.kind??'midturn',stepIndex=hit.stepIndex;
+      if(kind!==expectedKind||batch.agyStep!==undefined&&(expectedKind==='pickup'?stepIndex!==batch.agyStep:stepIndex<batch.agyStep)){
+        this.rejectedAgyReceipt(slot,roomId,peer.id,anchor,batch,{kind,stepIndex,reason:kind!==expectedKind?'kind_mismatch':'step_mismatch'});
+        continue;
+      }
       if(expectedKind==='prompt'&&freshActivePromptIds?.size&&batch.claims.some(({id})=>{
         if(!freshActivePromptIds.has(id))return false;
         return this.store.rooms.delivery({messageId:id,membershipId})?.state==='sending';
@@ -1001,6 +1077,8 @@ export class RoomRuntime {
           if(after&&message)observedNotifications.push({message,delivery:after});
         }
         if(allObserved)cursor.batches.delete(batch.id);
+      }else if(batch.claims.length&&!matchesOrderedIds(batch.claims,hit.shortIds)){
+        this.rejectedAgyReceipt(slot,roomId,peer.id,anchor,batch,{kind,stepIndex,reason:'ordered_ids'});
       }
     }
     if(legacyCandidates.length&&cursor.legacyMessages?.size){
@@ -1266,5 +1344,11 @@ export class RoomRuntime {
   }
 
   async stop():Promise<void>{this.stopped=true;await Promise.allSettled([...this.jobs.values(),...this.receiptReads.values()]);}
-  handoffReady():boolean{return this.jobs.size===0&&this.receiptReads.size===0;}
+  handoffReady(waiting?:Set<string>):boolean{
+    if(waiting){
+      for(const id of this.jobs.keys())waiting.add('room_delivery:'+id);
+      for(const id of this.receiptReads.keys())waiting.add('room_receipt:'+id);
+    }
+    return this.jobs.size===0&&this.receiptReads.size===0;
+  }
 }

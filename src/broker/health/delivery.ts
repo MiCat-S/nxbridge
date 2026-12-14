@@ -45,7 +45,7 @@ export class DeliveryHealth {
   }
   async reconcileAtStartup(store:Pick<Store,'faults'|'peer'|'deliveryCounts'|'unsettledDeliveryFacts'>,snapshot:ReturnType<Store['interruptedDeliverySnapshot']>):Promise<void>{
     for(const pair of snapshot.pairs)for(const id of [pair.codex,pair.claude])await store.faults.run('startup_delivery:'+id,()=>
-      this.restarted(pair,store.peer(id),store.deliveryCounts(pair.id,id),store.unsettledDeliveryFacts(pair.id,id),snapshot.sending.get(id)??0));
+      this.restarted(pair,store.peer(id),store.deliveryCounts(pair.id,id,'active'),store.unsettledDeliveryFacts(pair.id,id),snapshot.sending.get(id)??0));
   }
   reconcileStaleDelivery(cooperationId:string,senderId:string,scope:string,fact?:OutstandingDeliveryFact):void{
     const key=deliveryHealthKey(cooperationId,senderId),id=fact&&STALE_DELIVERY_NOTICE_PREFIX+fact.id;

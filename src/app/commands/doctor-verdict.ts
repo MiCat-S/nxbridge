@@ -9,8 +9,9 @@ import {hostLabel,type Host} from '../../types.js';
 import {launchFailureText,memberRecoveryHostingLines,recoveryAutoWait,recoveryOwnsLaunchStep,stripStatusSelfPointer,type StatusProblem} from '../../integration/room-copy.js';
 import {providerStatusCause} from '../../hosts/codex/codex-model-request.js';
 import {CLAUDE_BACKGROUND_NOTICE} from '../../hosts/claude/claude-capability.js';
+import {isClaudeCreationDiagnostic} from '../../shared/claude-launch-text.js';
 import type {OutageLedgerIssue} from '../../broker/broker-outage.js';
-import {visibleStatusProblems} from '../../shared/status-visibility.js';
+import {QUIET_MS,visibleStatusProblems} from '../../shared/status-visibility.js';
 
 const DIAGNOSTIC_EVIDENCE_TEXT={
   runtimeDriftStep:(buildId?:string)=>({
@@ -934,7 +935,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     for(const problem of visibleStatusProblems(problems)){
       if(!problem?.zh||!problem.en)continue;
       const member=members.find(value=>problem.member_id&&(value.id??value.member_id)===problem.member_id);
-      const name=member?`${member.name??hostLabel(member.host)}（ID ${problem.member_id}）`:problem.member_id;
+      const name=member?.name&&problem.zh.includes('「'+member.name+'」')?undefined:member?`${member.name??hostLabel(member.host)}（ID ${problem.member_id}）`:problem.member_id;
       addIssue({severity:problem.owner==='user'?'error':'info',area:'成员状态',code:'member_problem',
         zh:name?`${name}：${problem.zh}`:problem.zh,en:problem.en});
     }
@@ -945,15 +946,16 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     const refresh=peer.mod_reload_restart?.status_text;
     if(refresh?.zh){
       addIssue({severity:peer.mod_reload_restart.state==='failed'?'warning':'info',area:'成员状态',code:'claude_mod_restart',zh:refresh.zh,en:refresh.en});
-    }else if((code||peer.launchFailure?.message)&&!recoveryOwnsLaunchStep(peer.recovery)){
-      const paired=options.current?report.status?.paired:bridge?.pairs?.some((pair:any)=>pair.claude===id||pair.codex===id);
-      const copy=launchFailureText(code,roomId,{member_id:id,host:peer.host,launch_failure:peer.launch_failure??peer.launchFailure,
+    }else if((code||peer.launchFailure?.message)&&!recoveryOwnsLaunchStep(peer.recovery)&&
+      !(code==='claude_policy_unverified'&&Date.now()-(peer.launch_failure??peer.launchFailure).at<QUIET_MS)){
+      const paired=options.current?report.status?.room?.kind==='pair'||report.status?.paired:bridge?.pairs?.some((pair:any)=>pair.claude===id||pair.codex===id);
+      const copy=launchFailureText(code,roomId,{member_id:id,host:peer.host,name:peer.name,launch_failure:peer.launch_failure??peer.launchFailure,
         ...(paired&&!roomId?{exit:{kind:'pair' as const,command:`nxbridge unpair --member ${id}`}}:{})});
       const pending=['formation_origin_disabled','formation_activation_held','formation_permission_changed','claude_policy_unverified','session_unverified'].includes(code);
-      const authoritative=pending||['autonomous_policy_unavailable','claude_start_pending','claude_release_unresolved','process_identity_unknown','claude_background_unavailable','claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted'].includes(code);
+      const authoritative=pending||isClaudeCreationDiagnostic(code)||['autonomous_policy_unavailable','claude_start_pending','claude_release_unresolved','process_identity_unknown','claude_background_unavailable','claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted'].includes(code);
       const msg=authoritative?copy?.zh:peer.launchFailure?.message??copy?.zh;
       addIssue({severity:pending?'info':'error',area:'成员启动',code:code??'launch_failed',
-        zh:`${hostLabel(peer.host)}「${peer.name??id}」：${msg}`,
+        zh:peer.name&&msg?.includes('「'+peer.name+'」')?msg:`${hostLabel(peer.host)}「${peer.name??id}」：${msg}`,
         en:copy?.en??VERDICT_TEXT_TABLE.memberLaunchFailed(hostLabel(peer.host),String(peer.name??id),code??'unknown')});
     }
     for(const line of memberRecoveryHostingLines({...peer,hosting:undefined})){
@@ -969,7 +971,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
   };
   if(options.current){
     if(Array.isArray(report.problems))addProblems(report.problems,report.status?.members);
-    else for(const member of report.status?.members??[report.status?.self,report.status?.partner])showFallbackMember(member,report.status?.room?.id);
+    else for(const member of report.status?.members??[report.status?.self,report.status?.partner])showFallbackMember(member,report.status?.room?.kind==='pair'?undefined:report.status?.room?.id);
   }
   if(bridge){
     if(bridge.runtimeMatchesDisk===false){

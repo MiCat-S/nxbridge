@@ -4,6 +4,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {Broker,type Adapters} from '../broker/coordinator.js';
 import {reserveBrokerStartup} from '../broker/broker-startup.js';
+import {UpgradeFence} from '../broker/upgrade-fence.js';
 import type {ParkedCustody} from '../broker/broker-custody.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {Questions} from '../integration/mcp/questions.js';
@@ -104,6 +105,69 @@ test('交接预约与准备期间只暂缓过时协调器的模型提醒，状�
   assert.equal(broker.deliveryHealth.peek(pair.id,f.c.id).some(notice=>notice.factKey==='service_outdated'),false);
   offering=false;
   observe();observe();assert.equal(alertCount(),2);
+});
+
+test('已核验的升级跨交接重试保留同一时限，超时立即放行并保留原生转交门禁',async t=>{
+  const {broker,store,x,home}=fixture(t,()=>false,{entry:'old',generation:'before',buildId:'old',windowsIndependent:true});
+  const buildId='new',directory=path.join(home,'runtime',buildId),entry=path.join(directory,'nxbridge.mjs');
+  const owner=managedMarker(home),intent={buildId,createdAt:Date.now()-300000};
+  mkdirSync(directory,{recursive:true});mkdirSync(path.join(home,'bin'),{recursive:true});
+  writeFileSync(entry,'','utf8');
+  writeFileSync(path.join(directory,'.nxbridge-runtime.json'),JSON.stringify({owner}));
+  writeFileSync(path.join(directory,'publish.json'),JSON.stringify({owner:'nxbridge-publish-v1',buildId,version:'fixture',files:{'nxbridge.mjs':'test'},dependencies:{}}));
+  writeFileSync(path.join(home,'bin','runtime.json'),JSON.stringify({owner,buildId,directory,entry}));
+  writeFileSync(path.join(home,'setup-state.json'),JSON.stringify({brokerUpgradePending:intent}));
+  const peer=store.updatePeer(x.id,{owner:'nxbridge'}),endpoint={...store.endpoint(x.id)!,configHome:home};
+  store.saveEndpoint(endpoint);
+  broker.pairAnomalies.integration(peer,{hookError:'hooks refresh',hookRuntime:codexRuntimeRoute(endpoint),hookTrustIssue:'hooks_restart_required'});
+  let idle=false,now=0,paused=false;
+  const changes:boolean[]=[],rooms={handoffReady:()=>idle,drain:(value:boolean)=>{paused=value;changes.push(value);}};
+  const internal=broker as unknown as {roomServices:typeof rooms;upgradeFence:UpgradeFence;codexHooks:CodexHooks;
+    upgradeIdle():boolean;admitted:number;questionWaits:number;hookReceipts:Map<string,unknown>};
+  const {codexHooks}=internal;
+  const issue=codexHooks.runtimeIssues([peer.id])[0]!;
+  assert.equal(issue.state,'service_upgrading');assert.equal(issue.since,intent.createdAt);assert.equal(issue.retry_command,undefined);
+  assert.doesNotMatch(issue.message,/nxbridge update/);assert.throws(()=>codexHooks.guard(peer,endpoint),{code:'handoff_retry'});
+  internal.roomServices=rooms;
+  internal.upgradeFence=new UpgradeFence(home,{...rooms,handoffReady:()=>internal.upgradeIdle()},()=>intent,()=>assert.fail('已有交接请求'),()=>now);
+  const seal=(updateId:string,signal=new AbortController().signal)=>broker.sealForHandoff({updateId,signal,buildId,commit:()=>assert.ok(idle)});
+  const abort=new AbortController(),first=assert.rejects(seal('one',abort.signal),{code:'handoff_drain_interrupted'});
+  abort.abort();await first;assert.equal(paused,true);
+
+  idle=true;internal.admitted++;
+  const second=assert.rejects(seal('two'),{code:'handoff_busy'});
+  now+=120000;await second;assert.equal(paused,false);
+  internal.admitted--;idle=false;
+  changes.length=0;
+  await assert.rejects(seal('three'),{code:'handoff_busy'});assert.deepEqual(changes,[]);
+  await broker.dispatch('ping',{});
+  idle=true;
+  internal.admitted++;internal.upgradeFence.beforePoll();
+  await assert.rejects(seal('four'),{code:'handoff_busy'});assert.deepEqual(changes,[]);
+  internal.questionWaits++;assert.equal(internal.upgradeIdle(),true);
+  internal.hookReceipts.set('pending',{});
+  await assert.rejects(seal('five'),{code:'handoff_busy'});assert.deepEqual(changes,[]);
+  internal.hookReceipts.clear();internal.questionWaits--;internal.admitted--;
+  (await seal('six')).close();
+});
+
+test('旧入口接手已停派的房间后只有本次封存能放行，旧升级计时器不得抢先放行',async t=>{
+  const {broker,home}=fixture(t);
+  const changes:boolean[]=[],rooms={handoffReady:()=>false,drain:(value:boolean)=>changes.push(value)};
+  const internal=broker as unknown as {roomServices:typeof rooms;upgradeFence:UpgradeFence};
+  internal.roomServices=rooms;
+  const intent={buildId:'new',createdAt:1};
+  t.mock.timers.enable({apis:['setTimeout']});
+  const fence=internal.upgradeFence=new UpgradeFence(home,rooms,()=>undefined);
+  fence.begin(intent);
+  const abort=new AbortController();
+  const sealing=assert.rejects(broker.sealForHandoff({updateId:'legacy',signal:abort.signal,commit:()=>assert.fail()}),
+    {code:'handoff_drain_interrupted'});
+  t.mock.timers.tick(1000);
+  assert.deepEqual(changes,[true]);
+  abort.abort();t.mock.timers.tick(20);await sealing;
+  assert.deepEqual(changes,[true,false]);
+  t.mock.timers.reset();
 });
 
 test('交接进行时同步巡检阶段给身份查询留出 I/O，常态阶段不等待',async t=>{
@@ -489,7 +553,8 @@ test('补证期间 hook 立即回退，稍后的原生历史结算回执；早�
   const original=f.store.accept(f.pair,f.c,'hook 之前已提交','native-output');f.store.claim(original.id);
   const transcript=path.join(f.home,'native-hook-history.jsonl');
 
-  f.codex.reconcile=async peer=>(await readCodexHistory(transcript,peer.sessionId!)).receipts;
+  const historyRead=t.mock.method(f.codex,'reconcile',async (peer:typeof f.x)=>
+    (await readCodexHistory(transcript,peer.sessionId!)).receipts);
   holdNativeProbe(f,entered,resume);
   await ensureHome(f.home);
   const server=await listenBroker(f.home,(method,params)=>f.broker.dispatch(method,params));
@@ -497,6 +562,9 @@ test('补证期间 hook 立即回退，稍后的原生历史结算回执；早�
   await entered.wait;
   let queued:string|undefined;
   try{
+
+    await f.broker.pump();
+    assert.equal(historyRead.mock.callCount(),0);
     const at=new Date().toISOString(),history=[
       {type:'session_meta',payload:{id:f.x.sessionId}},
       {type:'event_msg',timestamp:at,payload:{type:'task_started',turn_id:'native-turn'}},
@@ -514,6 +582,7 @@ test('补证期间 hook 立即回退，稍后的原生历史结算回执；早�
     assert.deepEqual(JSON.parse(result.stdout),{});assert.equal(existsSync(transcript),true);assert.equal(f.store.message(original.id).state,'unknown');
     const saved:any=await f.broker.dispatch('send',{actor:{host:'claude',sessionId:'c',callId:'catchup-queue'},message:'补证期间新消息'});
     queued=saved.message_id;await f.broker.pump();
+    assert.equal(historyRead.mock.callCount(),0);
     assert.equal(f.store.message(queued!).attempts,0);assert.equal(f.codex.injected.length,0);assert.equal(f.codex.woken.length,0);
   }finally{
     resume.open();await start;await server.close();

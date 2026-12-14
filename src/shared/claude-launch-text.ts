@@ -1,4 +1,5 @@
 import type {Peer} from '../types.js';
+import type {RecoveryExit} from './recovery-exit.js';
 
 
 export const CLAUDE_LAUNCH_DIAGNOSTICS={
@@ -6,10 +7,10 @@ export const CLAUDE_LAUNCH_DIAGNOSTICS={
     en:'Background Claude could not start. As root, Claude allows unattended mode only with IS_SANDBOX=1, and the current environment sets IS_SANDBOX to another value. To add Claude, remove that setting, or open a Claude window with nxbridge enabled and select it when forming or growing the room.'},
   rootUnsupported:{zh:'后台 Claude 没能启动。Claude 不允许以 root 身份在无人审批模式下运行。要让 Claude 加入，请打开一个启用 nxbridge 的 Claude 窗口，在组队或加成员时选它。也可以改用普通 Linux 用户运行 nxbridge。',
     en:'Background Claude could not start. Claude refused to run as root without approval prompts. To add Claude, open an interactive Claude window with nxbridge enabled and select it when forming or growing the room, or run nxbridge as a regular Linux user.'},
-  missingHandle:{zh:'Claude 启动后台时没有返回能对上的会话编号，启动记录先留着。',
-    en:'Claude did not return a matching background session ID. The launch record was kept.'},
-  manualOutcomeUnknown:{zh:'上次手动审批后台的启动结果不明，未重复启动。',
-    en:'The previous manual-approval background launch outcome is unknown. No duplicate was started.'},
+  missingHandle:{zh:'Claude 启动后台时没返回能对上的会话编号；启动记录先留着，nxbridge 会继续核对，不会重复启动。',
+    en:'Claude did not return a matching background session ID. nxbridge kept the launch record and will keep checking without starting another session.'},
+  manualOutcomeUnknown:{zh:'上次需要你确认权限的那次后台启动结果不明，nxbridge 没有重复启动。',
+    en:'The outcome of the last background launch that needed your permission is unknown. nxbridge did not start another session.'},
   manualReplacementUnverified:{zh:'还没确认原来的后台已经退出、新的后台已经启动，所以先没恢复原会话。',
     en:'The original background exit and replacement start remain unverified. The original session was not resumed.'},
   manualCopyPending:{zh:'新开的后台还没确认身份，所以先没恢复原会话。',
@@ -19,16 +20,43 @@ export const CLAUDE_LAUNCH_DIAGNOSTICS={
   pending:{zh:'上次启动后台 Claude 的结果还在核对，核对完之前不会重复启动。',
     en:'Previous background Claude launch is still being verified; no duplicate start until then.'},
   unresolved:{zh:'上次启动后台 Claude 的结果一直没能确认。为免同一会话同时跑两份，nxbridge 不再自动重试，原来的记录保留。',
-    en:'The previous background Claude launch outcome is still unverified. nxbridge kept the record and stopped automatic retries to avoid a second copy.'},
+    en:'The previous background Claude launch is still unconfirmed. nxbridge kept the record and stopped automatic retries to avoid running the same session twice.'},
 };
 export function claudeRootDiagnostic(code?:string){
   if(code==='claude_bypass_root_env')return CLAUDE_LAUNCH_DIAGNOSTICS.rootEnvironment;
   if(code==='claude_bypass_root_unsupported')return CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported;
 }
 export const CLAUDE_UNRESOLVED_LAUNCH_NOTICE=CLAUDE_LAUNCH_DIAGNOSTICS.unresolved.zh;
+export const CLAUDE_POLICY_WAIT='后台 Claude 已经启动，正在自动核对它的权限和收信设置，核对好之前先不给它派活。发给它的消息先存着。';
+export const CLAUDE_CREATION_DIAGNOSTICS={
+  claude_creation_no_receipt:{
+    zh:'后台 Claude 启动 5 分钟了，还没收到它的启动确认，这台机器上也缺少能核对它的信息。要它做的事都留着，晚到的确认照样认，不会重复启动。',
+    en:'Five minutes have passed without confirmation that background Claude started. This machine lacks the information needed to verify the launch. nxbridge saved the work and will accept a late confirmation without starting another session.'},
+  claude_creation_unverified:{
+    zh:'后台 Claude 启动 5 分钟了，还没收到它的启动确认，也还没法从运行中的进程里认出是哪一个。要它做的事都留着，nxbridge 会继续核对，不会重复启动。',
+    en:'Five minutes have passed without confirmation that background Claude started. nxbridge cannot yet identify it among the running processes. It saved the work and will keep checking without starting another session.'},
+  claude_creation_exhausted:{
+    zh:'后台 Claude 连着两次没能启动起来（还没开始就中断了），已停止自动尝试，要它做的事先留着。',
+    en:'Both attempts were interrupted before background Claude started. Automatic attempts stopped. Work is saved.'},
+};
+export function isClaudeCreationDiagnostic(code?:string):code is keyof typeof CLAUDE_CREATION_DIAGNOSTICS{
+  return !!code&&Object.hasOwn(CLAUDE_CREATION_DIAGNOSTICS,code);
+}
 
 
-export function claudeLaunchGuidance(code:string|undefined,facts?:NonNullable<Peer['launchFailure']>['claude'],cwd?:string){
+export function claudeReplacementStep(code:'claude_release_unresolved'|'claude_creation_exhausted',exit:RecoveryExit){
+  const unresolved=code==='claude_release_unresolved',room=exit.kind==='room';
+  const lead=unresolved?'要换一个能用的 Claude：':'要换一个：';
+  const step=room?'先让'+(unresolved?'这个后台 Claude':'它')+'退出房间（还没送给它的消息会作废，聊天记录保留），再加一个新的 Claude 成员。':
+    '先解除配对（还没发出的消息会作废，聊天记录保留），再选一个新的 Claude 搭档。';
+  return{zh:lead+step+'命令：'+exit.command,
+    en:(room?'To replace it, remove this member from the room (unsent messages to it are dropped, history kept), then add a new Claude member.':
+      'To replace it, unpair (unsent messages are dropped, history kept), then choose a new Claude partner.')+' The user can run '+exit.command};
+}
+
+
+export function claudeLaunchGuidance(code:string|undefined,facts?:NonNullable<Peer['launchFailure']>['claude'],cwd?:string,name?:string){
+  if(isClaudeCreationDiagnostic(code))return CLAUDE_CREATION_DIAGNOSTICS[code];
   switch(code){
     case 'claude_background_unavailable':
       return{zh:`当前 Claude 启动命令无法控制后台会话。前台协作不受影响。要使用后台，请在${cwd?' '+cwd+' ':'原工作目录'}正常打开一次 Claude。`,
@@ -39,6 +67,9 @@ export function claudeLaunchGuidance(code:string|undefined,facts?:NonNullable<Pe
         en:'Background Claude needs one-time consent. Only the user may run claude --dangerously-skip-permissions with the selected configuration'+(home?' ('+home+')':'')+' and accept the prompt.'};
     }
     case 'claude_bypass_disabled':{
+      if(facts?.denied)return{
+        zh:'后台 Claude 的工具权限'+(facts.denied==='deny'?'拒绝了命令执行':'要求你确认命令执行')+'，发给它的消息先存着。请核对 Claude 的工具权限和免确认设置，组织策略请联系管理员。',
+        en:'Background Claude '+(facts.denied==='deny'?'denies':'requires approval for')+' shell commands. Messages are kept. The user or administrator must check tool permissions and unattended mode.'};
       const source=facts?.policySource,file=facts?.policyFile;
       const label=source?{policy:'组织',user:'用户',project:'项目',local:'项目本地'}[source]:undefined;
       const origin=source?{policy:'organization',user:'user',project:'project',local:'local project'}[source]:undefined;
@@ -53,8 +84,38 @@ export function claudeLaunchGuidance(code:string|undefined,facts?:NonNullable<Pe
           '请核对 Claude 的 '+setting+' 设置，直接接收需要 accept。组织策略只能由管理员调整。'),
         en:'Background Claude cannot receive messages directly ('+setting+(inbound?.source?', source '+inbound.source:'')+'). '+(managed?'Only the administrator':'Only the user or policy administrator')+' can allow direct inbound messages (accept).'};
     }
-    case 'claude_policy_unverified':
-      return{zh:'后台 Claude 已创建，权限和收信策略还没核实。任务未提交，等待自动核验。',
-        en:'Background Claude created. Permission and inbound policy verification pending. Nothing submitted. Wait for automatic verification.'};
+    case 'claude_policy_unverified':{
+      if(!facts?.missing)return{zh:CLAUDE_POLICY_WAIT,
+        en:'Background Claude created. Launch verification pending. Nothing submitted. Wait for automatic verification.'};
+      const member=name?'后台成员「'+name+'」':'后台 Claude';
+      const item={
+        mod:['nxbridge 插件是否已在它那边加载','nxbridge plugin registration'],
+        identity:['它的会话身份','session identity'],
+        permission:['免确认的权限设置','unattended permissions'],
+        inbound:['接收其他会话消息的设置','cross-session inbound policy'],
+      } as const;
+      const missing=[item[facts.missing],...(facts.alsoInbound?[item.inbound]:[])];
+      const awaiting=missing.map(row=>row[1]).join(' and ');
+      if(facts.recovery==='eligible')return{
+        zh:member+'启动后 30 多分钟仍没确认到启动设置，发给它的消息先存着。它现在空闲，其他成员可以在原会话里重启它一次（上下文保留），不需要你操作。',
+        en:'bg Claude: '+awaiting+' unverified 30+ min; idle. one-time idle restart via recover_partner action=preview; context + queued msgs kept; no user action.'};
+      if(facts.recovery){
+        const [reason,why]={
+          unsettled:['还有消息不确定它收到没有','delivery is unsettled'],
+          unverified:['还确认不了它是不是原会话、现在是否空闲','session identity or idle state is unverified'],
+          history:['还没法从会话记录确认能安全接回原会话','resumable session history is unverified'],
+          busy:['它还有工作或问题没处理完','work or questions remain active'],
+          permission:['还没核实允许它在后台运行的权限','background launch permission is unverified'],
+          used:['已经申请过一次重启，正在核对结果','a restart was already requested'],
+          attached:['还不能确认有没有人在使用这个窗口','the window may be in use'],
+          backoff:['上次恢复的结果还在核对，或还没到下次重试时间','recovery is pending or in backoff'],
+          held:['现在重启不够安全','a safe restart is unavailable'],
+        }[facts.recovery];
+        return{zh:member+'仍没确认到启动设置，暂不重启：'+reason+'。发给它的消息先存着。',
+          en:'Background Claude is waiting for '+awaiting+'. Restart held because '+why+'. Queued messages are kept.'};
+      }
+      return{zh:member+'已经启动，还没确认到'+missing.map(row=>row[0]).join('、')+'。nxbridge 正在自动核对，发给它的消息先存着。',
+        en:'Background Claude started. Waiting for '+awaiting+'. nxbridge checks automatically. Messages are kept.'};
+    }
   }
 }

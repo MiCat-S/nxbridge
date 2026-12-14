@@ -167,5 +167,6 @@ test('只有同格式有效代次不同才能证明 PID 复用，旧时间格式
   assert.equal(compareGeneration('Mon Jan  1 00:00:01 2001','darwin-lstart',mac,'darwin-lstart'),'dead');
   assert.equal(compareGeneration('Sun Feb 31 03:24:30 2026','darwin-lstart',mac,'darwin-lstart'),'unknown');
   const live=await processIdentity(process.pid);
+  assert.deepEqual(await probeProcesses([{pid:live.pid,procStart:live.startedAt,generationFormat}],0),['unknown']);
   assert.deepEqual(await probeProcesses([{pid:live.pid,procStart:live.startedAt,generationFormat}],1500,performance.now()-1),['unknown']);
 });

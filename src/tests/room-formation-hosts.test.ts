@@ -14,6 +14,7 @@ import {restorableOwnedPartner} from '../broker/pairing/pair-restore.js';
 import {AgyRuntimeRecords} from '../hosts/agy/runtime-record.js';
 import {processIdentity} from '../process/process.js';
 import {creationBootChanged,currentCreationBoot} from '../process/creation-boot.js';
+import {beginNativeLaunch,forgetNativeOwnership,nativeOwnership,saveNativeOwnership,submitNativeLaunch} from '../process/owned-native.js';
 import {BridgeError,DeliveryError} from '../shared/errors.js';
 import type {Host,ModelProfile,Peer,PermissionClass} from '../types.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
@@ -252,6 +253,66 @@ test('提交后缺少证据，每次到期只核验一次并重新计时',async 
     now+=delay-1;await pump();assert.equal(verify.mock.callCount(),count);
     now++;await pump();assert.equal(verify.mock.callCount(),count+1);
   }
+});
+
+test('Claude 缺少回执时启用五分钟诊断，迟到的同代回执仍能接回，待确认原文不重发',async t=>{
+  const f=setup(t),{peer,origin,room}=f.reserve('claude'),manager=lifecycle(f.broker);
+  const delivery=f.store.rooms.accept({roomId:room.id,senderId:origin.id,callId:'不确定',body:'已提交的消息',
+    expectedRevision:f.store.rooms.room(room.id)!.revision,addressees:[{peerId:peer.id,replyRequired:false}]}).deliveries[0]!;
+  assert.equal(f.store.rooms.claim(delivery,'old'),true);f.store.rooms.recoverRoomDeliveries();
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
+  const read=()=>nativeOwnership(f.home,peer.id)!;
+  t.after(()=>{if(read())forgetNativeOwnership(read());});
+  const create=t.mock.method(f.claude,'create',async(_peer:Peer,_guard:unknown,_permission:unknown,beforeCreate:(scope:{runtimeId:string})=>void,
+    authority:{reservation:string;guard:(id?:string)=>void})=>{
+    const intent=await beginNativeLaunch(f.home,peer,f.home,{...authority,executable:'fixture'});
+    beforeCreate({runtimeId:intent.id});authority.guard(intent.id);
+    submitNativeLaunch(intent,'fixture');throw new BridgeError('claude_launch_unverified','没有启动回执');
+  });
+  const poll=async()=>{f.hosts.poll();await f.hosts.drain();};
+  await poll();
+  const start=now,submitted=read(),key='ownedClaudePolicy:'+peer.id;
+  assert.equal(formationActivation(f.store,peer.id)?.creationRuntimeId,submitted.id);
+  now+=30_000;await poll();
+  assert.equal(f.store.peer(peer.id).launchFailure?.code,'creation_evidence_missing');
+  now+=120_000;await poll();
+  assert.equal(formationActivation(f.store,peer.id)?.nextAt,start+300_000);
+  now=start+300_000;await poll();
+  assert.equal(f.store.peer(peer.id).launchFailure?.code,'claude_creation_no_receipt');
+  assert.equal(create.mock.callCount(),1);assert.deepEqual(read(),submitted);
+  const sid=randomUUID(),target=await f.claude.discover(sid);
+  saveNativeOwnership({...submitted,handle:'abc00001'});
+  Object.assign(f.claude,{manualCopyRegistration:async()=>{
+    saveNativeOwnership({...read(),phase:'bound',sessionId:sid,native:{pid:target!.endpoint.pid!,startedAt:target!.endpoint.procStart!}});
+    return target;
+  }});
+  now+=600_000;await poll();
+  assert.equal(create.mock.callCount(),1);
+  assert.equal(f.store.peer(peer.id).sessionId,sid);assert.equal(formationActivation(f.store,peer.id),undefined);
+  assert.equal(f.store.setting<{reservation:string}>(key)?.reservation,submitted.submission?.reservation);
+  assert.equal(manager.ownedClaudeLaunchReady(f.store.peer(peer.id)),true);
+  assert.equal(f.store.rooms.delivery(delivery)?.state,'unknown');assert.equal(f.store.rooms.delivery(delivery)?.attempts,1);
+});
+
+test('Claude 已登记预约且确实尚未提交，恢复只认同代凭据，并保留曾尝试过的原文',async t=>{
+  const f=setup(t),{peer,origin,room}=f.reserve('claude'),entry=formationActivation(f.store,peer.id)!;
+  const send=(name:string)=>f.store.rooms.accept({roomId:room.id,senderId:origin.id,callId:name,body:name,
+    expectedRevision:f.store.rooms.room(room.id)!.revision,addressees:[{peerId:peer.id,replyRequired:false}]}).deliveries[0]!;
+  const first=send('新消息'),attempted=send('曾领取后退回队列'),unknown=send('结果不明');
+  assert.ok(f.store.rooms.claim(attempted,'old'));assert.ok(f.store.rooms.transition(attempted,'accepted'));
+  assert.ok(f.store.rooms.claim(unknown,'old'));f.store.rooms.recoverRoomDeliveries();
+  const reservation=randomUUID(),key='ownedClaudePolicy:'+peer.id;
+  const prepared=await beginNativeLaunch(f.home,peer,f.home,{reservation,guard:()=>{},executable:'fixture'});
+  t.after(()=>forgetNativeOwnership(prepared));
+  f.store.setSetting(key,{reservation,sessionId:null,inboundAccept:true,creationRuntimeId:prepared.id});
+  updateFormationActivation(f.store,peer.id,entry,'submitted',undefined,randomUUID());
+  await assert.rejects(f.prepareMember(peer),{code:'creation_evidence_missing'});
+  assert.equal(f.claude.created.length,0);
+  updateFormationActivation(f.store,peer.id,entry,'submitted',undefined,prepared.id);
+  await Promise.all([f.prepareMember(peer),f.prepareMember(peer)]);
+  assert.equal(f.claude.created.length,1);assert.equal(f.store.rooms.delivery(unknown)?.state,'unknown');
+  assert.equal(f.store.rooms.delivery(attempted)?.state,'held');assert.equal(f.store.rooms.delivery(first)?.attempts,0);
+  assert.equal(formationActivation(f.store,peer.id),undefined);
 });
 
 test('旧版原生策略拒绝预约只在未创建时退避续接，暂停和未知提交都不放行',async t=>{

@@ -147,19 +147,31 @@ export class RoomImages {
       retainedDraftRefs:selectionId?selectedRefs.filter(ref=>this.store.media.heldDraftAttachment(ref,selectionId)):undefined});
   }
 
+
+  validateFormationDraft(peer: Peer, actor: Actor, refs: readonly string[]): void {
+    this.requireCurrentPeer(peer);
+    const room = this.store.cooperationFor(peer.id);
+    this.resolveAttachments(peer, actor, refs, room?.membershipId ? {id:room.id,membershipId:room.membershipId} : undefined);
+  }
+
   attachments(context: RoomContext, actor: Actor, refs: readonly string[], prepared?: PreparedOwnImages | PreparedRoomImages): RoomAttachment[] {
     this.requireCurrent(context);
-    const scope = this.sourceScope(context.peer, actor);
-    if (prepared && (('membershipId' in prepared && prepared.membershipId !== context.member.id) || prepared.scope.peerId !== scope.peerId
+    return this.resolveAttachments(context.peer, actor, refs, {id:context.room.id,membershipId:context.member.id}, prepared);
+  }
+
+  private resolveAttachments(peer: Peer, actor: Actor, refs: readonly string[], room?: {id:string;membershipId:string},
+    prepared?: PreparedOwnImages | PreparedRoomImages): RoomAttachment[] {
+    const scope = this.sourceScope(peer, actor);
+    if (prepared && (('membershipId' in prepared && prepared.membershipId !== room?.membershipId) || prepared.scope.peerId !== scope.peerId
       || prepared.scope.sessionId !== scope.sessionId || prepared.scope.epoch !== scope.epoch
       || prepared.turnId !== actor.turnId)) throw staleMembership();
 
-    if (actor.host !== context.peer.host || actor.via || actor.sessionId !== context.peer.sessionId) throw unavailable();
+    if (actor.host !== peer.host || actor.via || actor.sessionId !== peer.sessionId) throw unavailable();
     const sourceTurnId = actor.turnId;
     const selectedRefs = [...new Set(refs.map(ref => {
       const alias = nativeImageAlias(ref);
       if (!alias) return prepared?.sourceRefs.get(ref) ?? ref;
-      if (context.peer.host !== 'claude' || actor.host !== 'claude' || !sourceTurnId || !scope.epoch) throw unavailable();
+      if (peer.host !== 'claude' || actor.host !== 'claude' || !sourceTurnId || !scope.epoch) throw unavailable();
       const origin = {originPeerId: scope.peerId, sourceSessionId: scope.sessionId, sourceEpoch: scope.epoch, sourceTurnId};
       const asset = this.store.media.byOrigin({...origin, sourceImageId: alias});
       if (asset) return asset.id;
@@ -167,7 +179,7 @@ export class RoomImages {
       throw unavailable();
     }))];
     if (selectedRefs.length > IMAGE_LIMITS.count) throw countLimit();
-    const authorizedForwardRefs = selectedRefs.filter(ref => this.store.rooms.visibleAttachment(context.room.id, context.member.id, ref));
+    const authorizedForwardRefs = room && selectedRefs.filter(ref => this.store.rooms.visibleAttachment(room.id, room.membershipId, ref));
     return this.snapshots.resolveForSend({actor: scope, selectedRefs, authorizedForwardRefs});
   }
 

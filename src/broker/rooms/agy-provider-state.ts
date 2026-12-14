@@ -5,6 +5,7 @@ export {providerPauseWaiting,type ProviderPause} from '../health/provider-pause.
 export interface AgyTurnFailure {
   code:string;
   httpStatus?:number;
+  upstreamStatus?:string;
   model?:string;
   profileSource?:ProfileSources['model'];
   partial:boolean;

@@ -8,6 +8,7 @@ import type { SessionProfile } from '../../hosts/codex/codex-session-profile.js'
 
 export const nativeHealthSchema=z.object({
   turnId:z.string().min(1).max(256),lastProgressAt:z.number().finite().nonnegative(),lastEventAt:z.number().finite().nonnegative(),
+  turnSeq:z.number().int().positive().optional(),turnFloor:z.number().int().nonnegative().optional(),terminal:z.literal(true).optional(),
   state:z.enum(['running','networkRetrying','silent','waitingTool','needsHuman','ready','failed']),tools:z.array(z.string().max(256)).max(64),
   observedProgressAt:z.number().finite().nonnegative().optional(),completion:z.string().max(256).optional(),error:z.string().max(1200).optional(),
   deliveryTurn:z.object({kind:z.enum(['starting','working','completed']),at:z.number().finite().nonnegative()}).optional(),

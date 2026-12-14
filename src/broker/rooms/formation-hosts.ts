@@ -3,7 +3,7 @@ import type {Store} from '../../storage/store.js';
 import type {BridgeConfig,Host,Peer} from '../../types.js';
 import type {RoomFormationReceipt} from '../../shared/room-formation.js';
 import type {AgyHostOps,AgyMemberScope} from '../../hosts/agy/contracts.js';
-import {AgyRuntimeRecords,sameAgyHolder,scopeKey,type AgyRuntimeRecord} from '../../hosts/agy/runtime-record.js';
+import {AgyRuntimeRecords,scopeKey,type AgyRuntimeRecord} from '../../hosts/agy/runtime-record.js';
 import {selectHostLaunch,assertLaunchPreconditions} from '../../hosts/host-launch.js';
 import {authorizeRoomDaemonWake} from '../../hosts/codex/daemon-wake.js';
 import {probeProcesses} from '../../process/process.js';
@@ -14,8 +14,9 @@ import {ownedPartnerRestoreState} from '../pairing/pair-restore.js';
 import {hasProfile,type PartnerProfiles} from '../profiles/partner-profile.js';
 import {resolveProfileDefaults} from '../profiles/frozen-profile.js';
 import {agyExecutable} from './agy-runtime.js';
+import {agyOpeningStatus,hasAgyReceipt,recreation,restoreAgyReceipt} from './agy-receipt.js';
 import {hostEnabled} from '../../config/host-enabled.js';
-import {finishDetachedFormationLaunch,formationActivation,nextFormationRetry,recordFormationFailure,reserveFormationActivation,scopedDetachedFormationLaunches,type FormationActivation}
+import {detachedFormationLaunch,finishDetachedFormationLaunch,formationActivation,nextFormationRetry,recordFormationFailure,reserveFormationActivation,scopedDetachedFormationLaunches,type FormationActivation}
   from './formation-activation.js';
 import type {RoomFormationActivationRecord,RoomFormationHostPolicy,RoomFormationInventory,RoomFormationInventoryRequest,
   RoomFormationObservedCandidate,RoomFormationPreviousMember,RoomFormationResumeOwnership} from './formation.js';
@@ -25,7 +26,7 @@ interface HostPorts {
   config:BridgeConfig;
   home:string;
   profiles:PartnerProfiles;
-  agy:Pick<AgyHostOps,'previousProcessState'>;
+  agy:Pick<AgyHostOps,'previousProcessState'|'restoreReceipt'|'openingGeneration'>&Partial<Pick<AgyHostOps,'ownedSession'>>;
   prepareMember(peer:Peer):Promise<void>;
   launchHeld(peer:Peer,activation:FormationActivation):boolean;
   activateAgy(peer:Peer):void;
@@ -82,12 +83,17 @@ export class RoomFormationHosts {
 
   private async settledAgyRecord(scope:AgyMemberScope):Promise<AgyRuntimeRecord|'unverified'|undefined>{
     try{
+      const {store,agy}=this.ports;
+      if(agyOpeningStatus(store,scope)?.receivedSid||hasAgyReceipt(store,scope)||recreation(store,scope)){
+        if(!restoreAgyReceipt(store,agy,scope))return'unverified';
+      }
       const record=this.records.get(scope);
-      if(!record||record.phase==='closed'&&!record.process)return record;
-      if(await this.ports.agy.previousProcessState(scope)!=='dead')return'unverified';
-      const current=this.records.get(scope);
-      if(!sameAgyHolder(record,current)||current.phase!==record.phase)return'unverified';
-      return current;
+      if(record&&(record.phase!=='closed'||record.process)){
+        if(await this.ports.agy.previousProcessState(scope)!=='dead'||!this.records.current(record))return'unverified';
+      }
+
+      if(agyOpeningStatus(store,scope)?.receivedSid||hasAgyReceipt(store,scope))return'unverified';
+      return record;
     }catch(error){if(error instanceof BridgeError||absent(error))return'unverified';throw error;}
   }
 
@@ -115,7 +121,13 @@ export class RoomFormationHosts {
     const [ownership]=await Promise.all([Promise.all(input.previous.map(value=>this.agyOwnership(value,settled))),
       ...scopedDetachedFormationLaunches(store,input.peer.id,'agy',input.room?.id).map(async({peer,entry})=>{
       const record=await settled({roomId:entry.roomId,membershipId:entry.membershipId,memberId:peer.id});
-      if(record&&record!=='unverified')finishDetachedFormationLaunch(store,peer.id,entry);
+      if(!record||record==='unverified')return;
+      const status=agyOpeningStatus(store,record.scope);
+      const preparing=(record.phase==='starting'||record.phase==='retrying')&&
+        status?.openingGeneration===entry.creationRuntimeId&&status?.preparingGeneration===record.generation;
+      if((record.sessionId||!entry.creationRuntimeId||entry.creationRuntimeId===record.generation||preparing)&&
+        detachedFormationLaunch(store,peer.id)?.creationRuntimeId===entry.creationRuntimeId&&
+        this.records.current(record))finishDetachedFormationLaunch(store,peer.id,entry);
     })]);
     return ownership;
   }
@@ -179,11 +191,13 @@ export class RoomFormationHosts {
 
   committed(_receipt:RoomFormationReceipt,_activations:RoomFormationActivationRecord[]):void{this.ports.wake();}
 
-  poll():void{
+  poll(only?:string):void{
     const {store,prepareMember,activateAgy,wake}=this.ports;
-    for(const room of store.rooms.activeGroups()){
+    const selected=only&&store.rooms.roomFor(only);
+    for(const room of only?selected?[selected]:[]:store.rooms.activeGroups()){
       if(room.paused)continue;
       for(const member of store.rooms.members(room.id)){
+        if(only&&member.peerId!==only)continue;
         const peer=store.getPeer(member.peerId);
         if(!peer||!memberEnabled(store,peer)||['paused','needsHuman'].includes(peer.state)||
           !hostEnabled(this.ports.config,peer.host)||this.ports.hostEnabled?.(peer.host)===false||this.starting.has(peer.id))continue;

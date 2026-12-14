@@ -172,7 +172,7 @@ class Offer {
     try{
       await startupReservationDeadline(this.home,this.startupToken,this.descriptor.updater);
       if(await probe(this.descriptor.updater,remainingTime(this.acquisitionDeadline,1500))!=='alive'||this.controller.signal.aborted||socket.destroyed)throw rejected();
-      const parked=await this.seal({updateId:this.descriptor.updateId,signal:this.controller.signal,commit:()=>{
+      const parked=await this.seal({updateId:this.descriptor.updateId,buildId:this.descriptor.buildId,signal:this.controller.signal,commit:()=>{
         this.checkOpen();remainingTime(this.acquisitionDeadline,CUSTODY_LIMIT_MS);
         if(this.controller.signal.aborted)throw rejected();
         this.committed=true;this.phase='sealing';

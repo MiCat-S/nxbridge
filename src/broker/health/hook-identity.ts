@@ -49,6 +49,10 @@ export class HookIdentityChecks {
     if(this.failures.size>256)this.failures.delete(this.failures.keys().next().value!);
   }
 
+  recent(scope:HookScope):boolean{
+    const record=this.failures.get(scopeKey(scope));
+    return !!record&&Date.now()-record.last<QUIET_MS;
+  }
   issue(scope:HookScope,peerId:string){
     const key=scopeKey(scope),record=this.failures.get(key);
     if(!record)return;

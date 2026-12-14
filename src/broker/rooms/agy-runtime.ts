@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import type {
   AgyHostOps,AgyMemberScope,AgyNativeDecision,AgyNativeRequest,AgyOpenResult,AgyPromptContent,AgyPromptReceipt,
-  AgyReadyState,AgyRecoveryBlock,AgyRoute,AgyRuntimeEvents,AgyStdioMcpServer,AgyTranscriptRoot,AgyTurnProgress,
+  AgyReadyState,AgyRecoveryBlock,AgyRoute,AgyRuntimeEvents,AgyStdioMcpServer,AgyTranscriptRoot,AgyTurnProgress,AgyOpeningHolder,
 } from '../../hosts/agy/contracts.js';
 import type {RoomReceiptToken} from '../../hosts/host-contract.js';
 import {scopeKey} from '../../hosts/agy/runtime-record.js';
@@ -35,6 +35,7 @@ import {agyStatusText} from '../../integration/room-copy.js';
 import {memberToolName} from './member-facts.js';
 import {recommendedProfile} from '../profiles/frozen-profile.js';
 import {AgyUserRequests,type AgyNativeUserPort,type AgyUserOrigin} from './agy-user-requests.js';
+import {agyOpeningStatus,agyStatusKey as statusKey,hasAgyReceipt,hasRecreation,recreation,restoreAgyReceipt,saveRecreation,stageAgyReceipt,type AgyRecreation} from './agy-receipt.js';
 import type {MemberRuleAdoption,MemberRuleDelivery} from './instructions.js';
 import {detachedFormationLaunch,finishFormationActivation,formationActivation,recordFormationFailure,updateFormationActivation,verifyFormationActivationOrigin,
   verifyFormationActivationTarget} from './formation-activation.js';
@@ -92,7 +93,13 @@ interface StoredAgyRoomStatus {
   failures?:number;
   recoveryPossible?:true;
   turnFailure?:AgyTurnFailure;
-  rearmRequest?:{sessionId:string|null};
+
+  openingGeneration?:string;
+
+  preparingGeneration?:string;
+
+  receivedSid?:true;
+  rearmRequest?:{sessionId:string|null;emptyGeneration?:string};
 
   since?:number|null;
   memberId:string;
@@ -182,14 +189,13 @@ type OriginResolution={kind:'none'}|{kind:'stale'}|{kind:'unique';origin:AgyUser
 const originKeyOf=(origin:AgyUserOrigin)=>[origin.peerId,origin.membershipId??'',origin.sessionId,origin.endpointEpoch,origin.bindingEpoch??''].join('\0');
 interface Member {room:Room;member:RoomMember;peer:Peer;scope:AgyMemberScope}
 type DeliveryClaim=RoomDelivery;
-const statusKey=(id:string)=>'agyRoomStatus:'+id;
 const gate=()=>new BridgeError('agy_room_changed','AGY 房间成员、配置或上下文已改变。');
 const claimChanged=()=>new BridgeError('agy_claim_changed','房间投递领取已改变。');
 const roomState:Record<AgyRoomStatus['state'],PeerState>={
   starting:'starting',disabled:'offline',offline:'offline',held:'unknown',busy:'busy',waiting_user:'needsHuman',ready:'ready'
 };
 const codeOf=(error:unknown)=>error instanceof BridgeError?error.code:'agy_unavailable';
-const permanentHold=new Set(['agy_previous_unresolved','agy_open_conflict','agy_session_unverified',
+const permanentHold=new Set(['agy_previous_unresolved','agy_open_conflict','agy_session_unverified','agy_sid_unsaved','agy_sid_memory',
   'agy_protocol_version','agy_resume_unsupported']);
 const sameRoute=(a:AgyRoute,b:AgyRoute)=>scopeKey(a)===scopeKey(b)&&a.generation===b.generation&&a.sessionId===b.sessionId;
 
@@ -203,6 +209,7 @@ export class AgyRoomRuntime {
   private readonly live=new Map<string,Live>();
   private readonly jobs=new Map<string,Promise<void>>();
   private readonly openings=new Map<string,AbortController>();
+  private readonly lostReceipts=new Map<string,{id:string;holder:AgyOpeningHolder}>();
   private readonly openingCounters=new Map<string,Live['counters']>();
   private nextPluginCheck=0;
   private readonly closes=new Map<string,Promise<boolean>>();
@@ -222,6 +229,10 @@ export class AgyRoomRuntime {
       route=>!!this.current(route),route=>!!this.current(route,true),(...args)=>this.answerNative(...args),
       (route,code)=>{const current=this.current(route);if(current)this.setStatus(current,'waiting_user',{code});});
     this.events={
+      generationClosed:route=>this.store.transaction(()=>{
+        this.store.deactivate(route.memberId,route.generation);
+        this.store.rooms.recordClosedGeneration(route.membershipId,route.memberId,route.generation);
+      }),
       toolActivity:route=>{
         const entry=this.live.get(route.roomId);
         if(entry&&sameRoute(route,entry.opened.route))entry.counters.acpUpdates++;
@@ -338,8 +349,25 @@ export class AgyRoomRuntime {
       midturnObserved,
     };
   }
-  handoffReady():boolean{
-    return !this.jobs.size&&!this.closes.size&&[...this.live.values()].every(entry=>entry.opened.state==='ready'||entry.opened.state==='offline');
+  handoffReady(waiting?:Set<string>):boolean{
+    let ready=!this.jobs.size&&!this.closes.size;
+    for(const entry of this.live.values()){
+      const state=entry.opened.state;
+      if(state==='ready'||state==='offline')continue;
+      ready=false;
+      waiting?.add('agy_'+state+':'+entry.opened.route.memberId);
+    }
+    if(waiting){
+      const memberId=(roomId:string)=>this.live.get(roomId)?.opened.route.memberId??
+        this.store.rooms.members(roomId).find(member=>this.store.getPeer(member.peerId)?.host==='agy')?.peerId;
+      for(const id of this.jobs.keys())waiting.add('agy_job:'+(memberId(id)??'opening'));
+      for(const id of this.closes.keys())waiting.add('agy_close:'+(memberId(id)??'closing'));
+    }
+    return ready;
+  }
+
+  handoffTurn(peerId:string):boolean{
+    return !!this.submittedPrompt(peerId,true);
   }
 
 
@@ -740,9 +768,106 @@ export class AgyRoomRuntime {
     return route.generation;
   }
 
+  private unbound(member:Member,legacy=false):boolean{
+    const {peer,scope}=member,activation=formationActivation(this.store,peer.id);
+    return peer.sessionId===null&&(legacy||!agyOpeningStatus(this.store,scope)?.receivedSid)&&!hasAgyReceipt(this.store,scope)&&
+      !this.store.bindings.current(peer.id)&&
+      (!activation||activation.kind==='new'&&!activation.ownership&&!activation.sessionId&&activation.state!=='blocked')&&
+      !detachedFormationLaunch(this.store,peer.id)&&!this.store.rooms.hasSubmittedWork(scope.roomId,scope.membershipId)&&
+      !this.store.rooms.leftMemberships(peer.id).some(old=>{
+        const prior={roomId:old.roomId,memberId:peer.id,membershipId:old.id};
+        return hasAgyReceipt(this.store,prior)||this.adapter.ownedSession(prior);
+      });
+  }
+
+  private mayRecreate(member:Member,permit?:AgyRecreation):boolean{
+    const {peer,scope,room}=member,caller=permit&&this.store.getPeer(permit.caller.id);
+    const recovery=this.store.setting<{state:string}>('managedRecovery:'+peer.id);
+    return !this.draining&&this.enabled(member)&&!room.paused&&!this.live.has(room.id)&&!this.closes.has(room.id)&&
+      !this.store.setting('takeover:'+peer.id)&&(!recovery||recovery.state==='closed')&&
+      !providerPauseWaiting(this.pauses.member(peer.id))&&!this.store.restartUnsettled(peer.id)&&
+      !this.store.questions(true).some(q=>q.from===peer.id||q.to===peer.id)&&
+      !this.store.setting<StoredAgyRoomStatus>(statusKey(peer.id))?.rearmRequest&&
+      (!permit||!!caller&&hostEnabled(this.config,caller.host)&&memberEnabled(this.store,caller)&&caller.sessionId===permit.caller.sessionId&&
+        this.store.rooms.membership(room.id,caller.id)?.id===permit.caller.membershipId)&&
+      isDeepStrictEqual(recreation(this.store,scope),permit)&&this.unbound(member,true);
+  }
+
+  private lostIncident(member:Member,status:StoredAgyRoomStatus){
+    const offer=this.lostReceipts.get(member.room.id);
+    if(!offer||!status.receivedSid||status.openingGeneration!==offer.holder.generation||this.jobs.has(member.room.id))return;
+    try{
+      if(this.mayRecreate(member)&&isDeepStrictEqual(this.adapter.emptyHolder?.(member.scope,false),offer.holder))return offer;
+    }catch(error){if(!(error instanceof BridgeError))throw error;}
+    this.lostReceipts.delete(member.room.id);
+  }
+
+
+  private async lostReceipt(member:Member,generation:string|undefined,permit:AgyRecreation|undefined):Promise<void>{
+    const {scope,room}=member;
+    this.lostReceipts.delete(room.id);
+    const hold=()=>this.setStatus(member,'held',{code:'agy_sid_lost',nextAt:Date.now()+30000});
+    const current=()=>this.adapter.emptyHolder?.(scope,false)??(permit?this.adapter.emptyHolder?.(scope,true):undefined);
+    const holder=current();
+    if(!holder||holder.generation!==generation||!this.mayRecreate(member,permit)||
+      permit&&(permit.state!=='pending'||!isDeepStrictEqual(permit.holder,holder)))return hold();
+    const dead=await this.adapter.previousProcessState(scope)==='dead';
+    member=this.requireWork(scope);
+    const status=agyOpeningStatus(this.store,scope),activation=formationActivation(this.store,scope.memberId);
+    if(!dead||status?.openingGeneration!==generation||!status.receivedSid||!isDeepStrictEqual(current(),holder)||
+      activation?.creationRuntimeId&&activation.creationRuntimeId!==generation||!this.mayRecreate(member,permit))return hold();
+    if(!permit){
+      this.lostReceipts.set(room.id,{holder,id:randomUUID()});
+      this.setStatus(member,'held',{code:'agy_sid_lost',turnFailure:undefined});return;
+    }
+
+    try{
+      if(!this.adapter.emptyHolder?.(scope,true)&&!this.adapter.closeEmptyHolder?.(holder))return hold();
+      this.store.transaction(()=>{
+        if(!isDeepStrictEqual(this.adapter.emptyHolder?.(scope,true),holder)||!this.mayRecreate(member,permit))throw gate();
+        saveRecreation(this.store,scope,{...permit,state:'armed'});
+        this.store.setSetting(statusKey(scope.memberId),{...status,receivedSid:undefined});
+        this.setStatus(member,'offline',{code:'agy_recreating',turnFailure:undefined,providerPause:undefined});
+      });
+    }catch(error){
+      if(error instanceof BridgeError)throw error;
+      throw new BridgeError('agy_previous_unresolved','暂时没法保存重新创建 Gemini 的核对结果，先不重建。');
+    }
+    this.ports.wake();
+  }
+
+  private emptyIncident(member:Member,status:StoredAgyRoomStatus):string|undefined{
+    const {scope,peer,room}=member;
+    if(this.draining||!this.enabled(member)||room.paused||this.jobs.has(room.id)||this.closes.has(room.id)||status.rearmRequest||
+      this.pauses.member(peer.id)||this.store.restartUnsettled(peer.id)||
+      this.store.questions(true).some(q=>q.from===peer.id||q.to===peer.id))return;
+    try{
+      const generation=this.adapter.exhaustedOpening?.(scope);
+      if(generation===status.openingGeneration&&this.unbound(member))return generation;
+    }catch(error){if(!(error instanceof BridgeError))throw error;}
+  }
+
   retryHeld(roomId:string,incidentId:string,callerId:string,reason:string):void{
     const route=this.live.get(roomId)?.opened.route;
-    if(!route||this.jobs.has(roomId)||this.retryIncident(route)!==incidentId)throw new BridgeError('incident_changed','Gemini 的恢复条件已改变。');
+    if(!route){
+      const status=this.status(roomId);
+      if(!status||status.retryIncidentId!==incidentId)throw new BridgeError('incident_changed','Gemini 的恢复条件已改变。');
+      const member=this.requireWork({roomId,memberId:status.memberId,membershipId:status.membershipId});
+      this.store.transaction(()=>{
+        if(status.code==='agy_sid_lost'){
+          const offer=this.lostReceipts.get(roomId),caller=this.store.peer(callerId);
+          const membership=this.store.rooms.membership(roomId,callerId);
+          if(!offer||offer.id!==incidentId||!membership||!memberEnabled(this.store,caller))throw gate();
+          saveRecreation(this.store,member.scope,{state:'pending',holder:offer.holder,
+            caller:{id:callerId,sessionId:caller.sessionId,membershipId:membership.id}});
+          this.setStatus(member,'held',{code:'agy_recreating'});
+          this.lostReceipts.delete(roomId);
+        }else this.setStatus(member,'held',{code:'agy_empty_retry_used',rearmRequest:{sessionId:null,emptyGeneration:incidentId}});
+        this.store.event('agy.recovery.requested',{memberId:member.peer.id,incidentId,callerId,reason});
+      });
+      this.ports.wake();return;
+    }
+    if(this.jobs.has(roomId)||this.retryIncident(route)!==incidentId)throw new BridgeError('incident_changed','Gemini 的恢复条件已改变。');
     this.store.event('agy.recovery.requested',{memberId:route.memberId,incidentId,callerId,reason});
 
     const job=this.run({roomId,memberId:route.memberId,membershipId:route.membershipId},false,true,incidentId).catch(error=>{
@@ -764,9 +889,19 @@ export class AgyRoomRuntime {
     const entry=this.live.get(roomId),route=entry?.opened.route;
     if(entry&&route&&scopeKey(route)===scopeKey(scope))current.toolActivity={generation:route.generation,...entry.counters};
     if(route&&current.code==='agy_recovery_already_used'&&!this.jobs.has(roomId))current.retryIncidentId=this.retryIncident(route);
+    if(!entry&&current.code==='agy_empty_retry_used'){
+      const target=this.find(scope);
+      if(target)current.retryIncidentId=this.emptyIncident(target,current);
+    }
+    if(!entry&&current.code==='agy_sid_lost'){
+      const target=this.find(scope);
+      if(target)current.retryIncidentId=this.lostIncident(target,current)?.id;
+    }
     const progress=route&&scopeKey(route)===scopeKey(scope)&&this.current(route,true)
       ?this.adapter.turnProgress(route):undefined;
-    const rearmPending=current.rearmRequest?.sessionId&&current.rearmRequest.sessionId===this.store.peer(member.peerId).sessionId?true:undefined;
+    const request=current.rearmRequest;
+    const rearmPending=current.code==='agy_recreating'||request&&request.sessionId===this.store.peer(member.peerId).sessionId&&
+      (request.sessionId||request.emptyGeneration&&request.emptyGeneration===current.openingGeneration)?true:undefined;
     const profileSource=this.profileSource(this.store.peer(member.peerId)),profilePending=this.ports.profilePending?.(this.store.peer(member.peerId))?true:undefined;
     const modelSelectionProtected=this.ports.modelSelectionProtected?.(this.store.peer(member.peerId))?true:undefined;
     const recommendedModel=recommendedProfile('agy').model;
@@ -791,14 +926,18 @@ export class AgyRoomRuntime {
     if(entry.completedAt!==undefined)return{kind:'completed',at:entry.completedAt};
   }
 
-  private setStatus(member:Member,state:AgyRoomStatus['state'],extra:Pick<AgyRoomStatus,'code'|'nextAt'|'failures'|'recoveryPossible'|'turnFailure'|'providerPause'|'rearmRequest'>={},continueRecovery=false):void{
+  private setStatus(member:Member,state:AgyRoomStatus['state'],extra:Pick<AgyRoomStatus,'code'|'nextAt'|'failures'|'recoveryPossible'|'turnFailure'|'providerPause'|'rearmRequest'|'openingGeneration'|'preparingGeneration'>={},continueRecovery=false):void{
     const previous=this.store.setting<StoredAgyRoomStatus>(statusKey(member.peer.id));
     const {providerPause:nextPause,...facts}=extra,priorPause=this.pauses.member(member.peer.id);
     const replacePause=state==='disabled'||Object.hasOwn(extra,'providerPause');
     const pause=replacePause?nextPause:priorPause;
     const retained=state!=='disabled'&&previous?.membershipId===member.member.id?
       {turnFailure:previous.turnFailure,rearmRequest:previous.rearmRequest}:{};
-    const value:StoredAgyRoomStatus={state,memberId:member.peer.id,membershipId:member.member.id,...retained,...facts};
+    const opening=previous?.membershipId===member.member.id&&previous.openingGeneration?
+      {openingGeneration:previous.openingGeneration,preparingGeneration:previous.preparingGeneration}:{};
+    const value:StoredAgyRoomStatus={state,memberId:member.peer.id,membershipId:member.member.id,...opening,...retained,...facts};
+    if(value.openingGeneration&&previous?.membershipId===member.member.id&&previous.receivedSid)
+      value.receivedSid=true;
     if((providerPauseWaiting(pause)||pause?.kind==='auth_required'&&!pause.released)&&(state==='ready'||state==='offline')){
       value.state='held';value.code??=value.turnFailure?.code??previous?.code;
     }
@@ -855,8 +994,12 @@ export class AgyRoomRuntime {
     const room=this.store.cooperationFor(peerId),membership=room?.kind==='room'&&this.store.rooms.membership(room.id,peerId);
     if(!room||!membership)return;
     const member=this.find({roomId:room.id,memberId:peerId,membershipId:membership.id});
-    if(member)this.setStatus(member,this.live.get(room.id)?.opened.state??'offline',{
-      turnFailure:undefined,providerPause:undefined,rearmRequest:member.peer.sessionId?{sessionId:member.peer.sessionId}:undefined});
+    if(member){
+      const sessionId=member.peer.sessionId,emptyGeneration=!sessionId&&this.adapter.exhaustedOpening?.(member.scope);
+      const rearmRequest=sessionId?{sessionId}:emptyGeneration&&this.status(room.id)?.openingGeneration===emptyGeneration&&this.unbound(member)?
+        {sessionId:null,emptyGeneration}:undefined;
+      this.setStatus(member,this.live.get(room.id)?.opened.state??'offline',{turnFailure:undefined,providerPause:undefined,rearmRequest});
+    }
     this.ports.wake();
   }
 
@@ -874,15 +1017,17 @@ export class AgyRoomRuntime {
     if(!pending)return;
     const authorize=()=>{
       const fresh=this.requireWork(member.scope);
-      if(fresh.peer.sessionId!==pending.sessionId||this.status(member.room.id)?.rearmRequest?.sessionId!==pending.sessionId)throw gate();
+      if(fresh.peer.sessionId!==pending.sessionId||!isDeepStrictEqual(this.status(member.room.id)?.rearmRequest,pending)||
+        pending.emptyGeneration&&!this.unbound(fresh))throw gate();
     };
 
-    if(!pending.sessionId||pending.sessionId!==member.peer.sessionId){
+    if(pending.sessionId!==member.peer.sessionId||!pending.sessionId&&(!pending.emptyGeneration||
+      this.adapter.exhaustedOpening?.(member.scope)!==pending.emptyGeneration||!this.unbound(member))){
       this.setStatus(member,entry?.opened.state??'offline',{rearmRequest:undefined});return;
     }
     if(entry&&(entry.active||entry.compacting||!this.reconnectReady(entry)))return;
     if(!this.adapter.rearmOwned)return;
-    const operation=this.adapter.rearmOwned(member.scope,authorize,pending.sessionId??undefined);
+    const operation=this.adapter.rearmOwned(member.scope,authorize,pending.sessionId??undefined,pending.emptyGeneration);
     if(entry)entry.resetting=operation;
     try{
       if(await operation){
@@ -950,6 +1095,7 @@ export class AgyRoomRuntime {
   poll():void{
     if(this.stopping)return;
     this.userRequests.sweep();
+    for(const [id,{holder}] of this.lostReceipts)if(!this.find(holder))this.lostReceipts.delete(id);
     let revision:string|undefined;
     if(this.live.size&&this.ports.pluginRevision&&performance.now()>=this.nextPluginCheck){
       this.nextPluginCheck=performance.now()+5000;
@@ -994,6 +1140,12 @@ export class AgyRoomRuntime {
           .finally(()=>{if(this.jobs.get(room.id)===job)this.jobs.delete(room.id);});
         this.jobs.set(room.id,job);continue;
       }
+      if(status?.code==='agy_empty_retry_used'&&status.openingGeneration){
+        if(status.retryIncidentId)continue;
+        try{if(this.adapter.exhaustedOpening?.(scope)===status.openingGeneration)continue;}
+        catch(error){this.failed(current,codeOf(error),'offline',undefined,undefined,'open');continue;}
+      }
+      if(status?.code==='agy_sid_lost'&&status.retryIncidentId||status?.code==='agy_recreation_used')continue;
       const configureOnly=providerPauseWaiting(status?.providerPause)&&!entry&&!!current.peer.sessionId&&this.ports.profilePending?.(current.peer)===true;
       if(providerPauseWaiting(status?.providerPause)&&!configureOnly)continue;
       if(entry?.pendingLaunchRecycle){
@@ -1016,7 +1168,8 @@ export class AgyRoomRuntime {
       const activation=formationActivation(this.store,current.peer.id);
       const notice=entry?.opened.state==='ready'&&!entry.active&&!entry.compacting&&current.peer.state==='ready'&&
         this.ports.wakeNotice?.(current.peer,IMAGE_LIMITS.textBytes,false);
-      if(activation?.state==='blocked'||!activation&&!configureOnly&&!reconnectOnly&&!notice&&!this.ports.wakeWork(this.pending(current)).length)continue;
+      const receipt=status?.receivedSid||status?.openingGeneration&&hasRecreation(this.store,scope);
+      if(activation?.state==='blocked'||!receipt&&!activation&&!configureOnly&&!reconnectOnly&&!notice&&!this.ports.wakeWork(this.pending(current)).length)continue;
 
       const job=Promise.resolve().then(()=>this.run(scope,configureOnly,reconnectOnly)).catch(error=>{
         const fresh=this.find(scope);
@@ -1038,6 +1191,12 @@ export class AgyRoomRuntime {
 
   private failed(member:Member,code:string,state:AgyRoomStatus['state']='offline',recoveryPossible?:true,failure?:AgyTurnFailure,phase?:AgyTurnFailure['phase']):void{
     if(code==='agy_room_changed'||code==='agy_claim_changed')return;
+    if(code==='agy_sid_unsaved'&&!hasAgyReceipt(this.store,member.scope)){
+
+      const submitted=agyOpeningStatus(this.store,member.scope);
+      if(submitted?.openingGeneration&&!submitted.receivedSid)this.store.setSetting(statusKey(member.peer.id),{...submitted,receivedSid:true});
+      code='agy_sid_memory';
+    }
     const {failures,delay}=this.backoff(member,code);
     const turnFailure=failure??{code,model:member.peer.model,profileSource:this.profileSource(member.peer),partial:false,...(phase?{phase}:{}),at:Date.now()};
     const prior=this.pauses.member(member.peer.id),providerPause=providerPauseFor(turnFailure,agyLaunchFingerprint(this.config,member.peer),prior);
@@ -1118,16 +1277,17 @@ export class AgyRoomRuntime {
 
   private async run(scope:AgyMemberScope,configureOnly=false,reconnectOnly=false,extraIncident?:string):Promise<void>{
     let member=this.requireWork(scope),entry=this.live.get(scope.roomId);
-    const expectedSession=reconnectOnly?member.peer.sessionId:undefined;
+    const expectedSession=member.peer.sessionId;
     const activation=formationActivation(this.store,scope.memberId),source=activation?.ownership;
     const authorize=()=>{
       const current=this.requireWork(scope);
-      if(reconnectOnly&&(!expectedSession||current.peer.sessionId!==expectedSession||this.adapter.ownedSession(scope)!==expectedSession))throw gate();
+      if(current.peer.sessionId!==expectedSession||reconnectOnly&&(!expectedSession||this.adapter.ownedSession(scope)!==expectedSession))throw gate();
       if(configureOnly&&!this.ports.profilePending?.(current.peer))throw gate();
       if(activation){
         verifyFormationActivationTarget(this.store,scope.memberId,activation);
         verifyFormationActivationOrigin(this.store,this.config,activation);
       }
+      return current;
     };
     if(configureOnly&&(!member.peer.sessionId||this.adapter.ownedSession(scope)!==member.peer.sessionId)){
       this.setStatus(member,'held',{code:'agy_previous_unresolved',nextAt:Date.now()+300000});return;
@@ -1162,6 +1322,10 @@ export class AgyRoomRuntime {
       }finally{delete held.resetting;}
     }
     if(!entry){
+      const prior=this.status(scope.roomId);
+      const observed=this.adapter.openingGeneration?.(scope);
+      const generation=prior?.preparingGeneration&&prior.preparingGeneration===observed?
+        observed:prior?.openingGeneration??activation?.creationRuntimeId??observed;
 
       const previous=new Map([...this.store.rooms.members(scope.roomId,true),...this.store.rooms.leftMemberships(scope.memberId)].map(old=>[old.id,old]));
       for(const old of previous.values()){
@@ -1170,17 +1334,43 @@ export class AgyRoomRuntime {
         if(state==='alive'||state==='unknown')throw new BridgeError('agy_previous_unresolved','先前的 AGY 房间进程仍待核验。');
       }
       member=this.requireWork(scope);
-      if(!activation&&!configureOnly&&!reconnectOnly&&!this.ports.wakeWork(this.pending(member)).length)return;
+      if(!activation&&!configureOnly&&!reconnectOnly&&!prior?.receivedSid&&!hasRecreation(this.store,scope)&&
+        !this.ports.wakeWork(this.pending(member)).length)return;
       authorize();
       const token=randomUUID(),abort=new AbortController();
       const counters={listed:0,verified:0,rejected:0,acpUpdates:0};
       const pluginRevision=this.ports.pluginRevision?.();
       let hookToken:string|undefined;
       let hookBundle:AgyLaunchHookBundle|undefined;
-      const sessionId=this.adapter.ownedSession(scope)??source?.sessionId;
-      if(!sessionId&&(member.peer.sessionId||detachedFormationLaunch(this.store,scope.memberId)))
+      const sessionId=restoreAgyReceipt(this.store,this.adapter,scope)??source?.sessionId;
+      const permit=recreation(this.store,scope);
+      const receipt=agyOpeningStatus(this.store,scope);
+      if(!sessionId&&receipt?.receivedSid)return this.lostReceipt(member,receipt.openingGeneration,permit);
+      const guardPermit=(current:Member)=>{
+        if(permit&&(permit.state!=='armed'||agyOpeningStatus(this.store,scope)?.receivedSid||!this.mayRecreate(current,permit)))
+          throw new BridgeError('agy_previous_unresolved','重新创建 Gemini 的条件变了，先不重建。');
+      };
+      if(permit){
+        guardPermit(member);
+        if(generation===permit.holder.generation){
+          if(await this.adapter.previousProcessState(scope)!=='dead'||
+            !isDeepStrictEqual(this.adapter.emptyHolder?.(scope,true),permit.holder))
+            throw new BridgeError('agy_previous_unresolved','还没确认 Gemini 原来的进程已经退出，先不重建。');
+          member=authorize();guardPermit(member);
+        }
+      }
+      if(!sessionId&&(!this.unbound(member)||activation?.state==='submitted'&&!generation||
+        generation!==this.adapter.openingGeneration?.(scope)))
         throw new BridgeError('agy_previous_unresolved','未能核实这个成员的原 Gemini 会话，请从组队入口核对原成员。');
-      this.setStatus(member,'starting',{failures:this.status(member.room.id)?.failures});
+      if(sessionId&&expectedSession&&expectedSession!==sessionId)throw new BridgeError('agy_session_unverified','Gemini 原会话与成员登记不一致。');
+      const authorizeEmptyRetry=(previousGeneration:string)=>{
+        const current=authorize();
+        guardPermit(current);
+        if(previousGeneration!==generation||!permit&&!this.unbound(current))
+          throw new BridgeError('agy_previous_unresolved','Gemini 原有创建归属或投递状态已改变。');
+        return current;
+      };
+      this.setStatus(member,'starting',{failures:prior?.failures});
       this.openings.set(scope.roomId,abort);
       this.openingCounters.set(token,counters);
       let opened:AgyOpenResult;
@@ -1196,7 +1386,26 @@ export class AgyRoomRuntime {
 
           ...(hookBundle?{addDirs:[hookBundle.dir],...(process.platform==='win32'?{extraEnv:{[AGY_HOOK_NODE_ENV]:hookBundle.node}}:{})}:{}),
           mcpServers:this.ports.mcpServers?.(scope,token),authorize,signal:abort.signal,
-          beforeCreate:activation&&(()=>{authorize();updateFormationActivation(this.store,scope.memberId,activation,'submitted');})});
+          ...(permit?{recreate:permit.holder,consumeRecreation:()=>this.store.transaction(()=>{
+            guardPermit(authorize());
+            saveRecreation(this.store,scope,undefined);
+          })}:{}),
+          authorizeEmptyRetry,
+          prepareCreate:(previousGeneration,preparingGeneration)=>this.store.transaction(()=>{
+            const current=authorizeEmptyRetry(previousGeneration);
+
+            if(activation?.state==='submitted'&&activation.creationRuntimeId!==previousGeneration&&
+              !updateFormationActivation(this.store,scope.memberId,activation,'submitted',undefined,previousGeneration))throw gate();
+            this.setStatus(current,'starting',{failures:prior?.failures,openingGeneration:previousGeneration,preparingGeneration});
+          }),
+          beforeCreate:openingGeneration=>this.store.transaction(()=>{
+            const current=authorize();
+            guardPermit(current);
+            if(!permit&&!this.unbound(current))throw new BridgeError('agy_previous_unresolved','这个 Gemini 成员已经接上了会话或接过任务，不能重新创建。');
+            if(activation&&!updateFormationActivation(this.store,scope.memberId,activation,'submitted',undefined,openingGeneration))throw gate();
+            this.setStatus(current,'starting',{failures:prior?.failures,openingGeneration,preparingGeneration:undefined});
+          }),
+          stageReceipt:receipt=>stageAgyReceipt(this.store,receipt)});
       }catch(error){
         if(hookBundle)removeAgyLaunchHookBundle(hookBundle);
         const current=this.find(scope);
@@ -1205,7 +1414,9 @@ export class AgyRoomRuntime {
           const code=cause?.code??codeOf(error),failure:AgyTurnFailure={...cause,code,
             model:cause?.model??current.peer.model,profileSource:this.profileSource(current.peer),partial:false,phase:'open',at:Date.now()};
           if(activation&&code.startsWith('formation_'))recordFormationFailure(this.store,current.peer,activation,error);
-          if(configureOnly){
+          if(code==='agy_empty_retry_used'||code==='agy_recreation_used'){
+            this.setStatus(current,'held',{code,openingGeneration:generation,turnFailure:undefined,providerPause:undefined});
+          }else if(configureOnly){
             const {failures,delay}=this.backoff(current,code);
 
             this.setStatus(current,'offline',{code,failures,nextAt:Date.now()+delay});
@@ -1218,14 +1429,15 @@ export class AgyRoomRuntime {
       try{
         this.store.transaction(()=>{
           member=this.requireWork(scope);
-          if(reconnectOnly&&member.peer.sessionId!==expectedSession)throw gate();
+          if(member.peer.sessionId!==expectedSession||this.adapter.openingGeneration&&
+            (this.adapter.openingGeneration(scope)!==opened.route.generation||this.adapter.ownedSession(scope)!==opened.route.sessionId))throw gate();
           if(activation)verifyFormationActivationTarget(this.store,scope.memberId,activation);
           if(scopeKey(opened.route)!==scopeKey(scope)||sessionId&&sessionId!==opened.route.sessionId)throw gate();
           this.store.updatePeer(member.peer.id,{sessionId:opened.route.sessionId,permission:opened.permission,
             ...(activation?{launchFailure:undefined}:{})});
           this.ports.registered?.(opened,this.store.peer(member.peer.id));
           const prior=this.status(scope.roomId),recoveredOpen=prior?.turnFailure?.phase==='open'||!prior?.turnFailure&&prior?.providerPause?.kind==='auth_required';
-          this.setStatus(member,opened.state,{...(opened.state==='held'?{code:'agy_idle_unverified'}:{}),
+          this.setStatus(member,opened.state,{openingGeneration:undefined,preparingGeneration:undefined,...(opened.state==='held'?{code:'agy_idle_unverified'}:{}),
             ...(recoveredOpen?{turnFailure:undefined,providerPause:undefined}:{})});
           if(activation)finishFormationActivation(this.store,member.peer.id,activation);
         });

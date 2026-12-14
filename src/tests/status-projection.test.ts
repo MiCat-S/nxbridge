@@ -11,6 +11,29 @@ import {BridgeError} from '../shared/errors.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 
+test('升级待办按登记时间静默五分钟，覆盖过时服务提示且只显示本房间提供的成员',()=>{
+  const since=1000,members=[{member_id:'c',name:'Codex',address:'codex',host:'codex',state:'ready',enabled:true}] as const;
+  const issue={peerId:'c',code:'hooks_refresh_pending',state:'service_upgrading',since};
+  const project=(elapsed:number,waiting_for?:string)=>projectStatus({members,upgrade:{since,waiting_for},integrationIssues:[issue]},since+elapsed);
+  assert.equal(project(299999).problems[0]?.quiet,true);
+  const {problems}=project(300000,'Gemini');
+  assert.equal(problems.length,1);assert.equal(problems[0]?.quiet,false);assert.equal(problems[0]?.owner,'auto');
+  assert.match(problems[0]!.zh,/等 Gemini 这一轮结束/);assert.match(problems[0]!.en,/Gemini's current turn/);
+  const generic=project(310000).problems[0]!;
+  assert.match(generic.zh,/其他会话/);assert.doesNotMatch(generic.zh+generic.en,/Gemini|nxbridge update/);
+});
+
+test('工具等待满五分钟显示预计结束时间，期限已过不继续预告，尚未结束不报死锁',()=>{
+  const start=1000000,member={member_id:'x',name:'Codex',address:'codex',host:'codex',state:'busy',enabled:true,
+    health:{state:'waitingTool',lastProgressAt:start,toolWait:{since:start,sleepUntil:start+3600000}}} as const;
+  const problem=(after:number)=>projectStatus({members:[member]},start+after).problems[0]!;
+  assert.equal(problem(299999).quiet,true);
+  const row=problem(300000);
+  assert.equal(row.quiet,false);assert.equal(row.owner,'auto');assert.match(row.zh,/预计.*期间新消息先存着，结束后送达/);
+  assert.match(row.en,/1970-01-01T01:16:40Z/);
+  assert.doesNotMatch(problem(3600000).zh,/预计|卡住/);
+});
+
 test('无错误码的配对启动失败显示脱敏原因和原成员重试命令，房间不套用配对步骤',()=>{
   const members=[{member_id:'x',name:'Codex',address:'codex',host:'codex',state:'offline',enabled:true,
     launchFailure:{message:'入口不可用 token=sample-secret',at:123}}] as const;

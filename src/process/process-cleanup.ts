@@ -5,7 +5,7 @@ import { CodexAdapter } from '../hosts/codex/adapter.js';
 import { ClaudeAdapter } from '../hosts/claude/adapter.js';
 import { ownedProcessState } from './process-stop.js';
 import { forgetOwnedProcess, ownedProcesses, ownedRecordState, predatesLinuxBoot, processRegistryDirectory, processRegistryRoot, releaseOwnedProcess, transferOwnedPeerToUser, retireDeadOwnedProcess, migrateRetiredCompletions, purgeableOrphanCompletion } from './owned-processes.js';
-import { forgetNativeOwnership, isNativeResumeObservation, nativeOwnershipRecords, saveNativeOwnership, type NativeOwnership } from './owned-native.js';
+import { forgetNativeOwnership, isNativeResumeObservation, nativeLaunchUnsubmitted, nativeOwnershipRecords, saveNativeOwnership, type NativeOwnership } from './owned-native.js';
 import { migrateLegacyOwnership } from './legacy-owned.js';
 import { managedRuntimes, managedRuntimeNativeState, removeManagedRuntime } from '../hosts/managed-runtimes.js';
 import {BridgeError,describeError} from '../shared/errors.js';
@@ -279,8 +279,10 @@ export async function pruneProcessOwnership(home:string,purge=false):Promise<{di
         block(`保留 Claude ${binding.peerId} 的启动归属：尚未通过原生清单核验预约已经停止。`);
         continue;
       }
-      if(detached&&(binding.releasedToUser&&purge||binding.phase==='failed'||binding.phase==='intent'&&predatesLinuxBoot(binding.bootId)))forgetNativeOwnership(binding);
-      else retain(`保留 Claude ${binding.peerId} 的启动归属：${binding.phase==='intent'?'启动结果尚未核验':'仍有对应进程或用户窗口'}。`,
+
+      const settledResume=!!binding.sessionId&&(binding.phase==='failed'||binding.phase==='intent'&&predatesLinuxBoot(binding.bootId));
+      if(detached&&(binding.releasedToUser?purge:settledResume||nativeLaunchUnsubmitted(binding)))forgetNativeOwnership(binding);
+      else retain(`保留 Claude ${binding.peerId} 的启动归属：${detached&&!binding.releasedToUser?'启动结果尚未核验':'仍有对应进程或用户窗口'}。`,
         binding.releasedToUser===true,'native-'+binding.peerId+'.json');
     }catch(error){block(`Claude ${binding.peerId} 的归属清理未完成：${describeError(error)}`);}
   }

@@ -1,5 +1,6 @@
 import type { FieldObservation } from './storage/observed-fields.js';
 import { HOST_METADATA, type Host } from './shared/host-metadata.js';
+import { BridgeError } from './shared/errors.js';
 export type { Host, PluginHost } from './shared/host-metadata.js';
 export interface ModelProfile {model?:string;effort?:string|number;serviceTier?:string}
 export type PartnerProfileSource='recommended'|'host'|'frozen';
@@ -79,7 +80,13 @@ export interface Peer {
   activityAt?: number;
   rootPeerId?: string;
   rootBinding?: {key:string;epoch:string};
-  launchFailure?: {at:number;code?:string;message:string;claude?:{configHome?:string;policySource?:'policy'|'user'|'project'|'local';policyFile?:string;inbound?:Pick<NativeInbound,'policy'|'source'>}};
+  launchFailure?: {at:number;code?:string;message:string;claude?:{
+    configHome?:string;policySource?:'policy'|'user'|'project'|'local';policyFile?:string;inbound?:Pick<NativeInbound,'policy'|'source'>;
+    missing?:'mod'|'permission'|'inbound'|'identity';
+    alsoInbound?:true;
+    denied?:'ask'|'deny';
+    recovery?:'eligible'|'unverified'|'unsettled'|'held'|'history'|'busy'|'permission'|'used'|'attached'|'backoff';
+  }};
   enabled?: boolean;
 }
 
@@ -127,6 +134,10 @@ export interface Endpoint {
   neutralRulesGap?:import('./shared/member-rule-capability.js').MemberRulesGap;
   imageReceiver?:import('./integration/mod/mod-protocol.js').NativeImageReceiver;
   nativeHealth?: import('./broker/health/turn-health.js').TurnHealth;
+
+  claudeTurnFloor?:number;
+
+  claudeTurnSettled?:number;
   pendingContext?: boolean;
 }
 
@@ -283,14 +294,21 @@ export const ownChildrenWakeId=(prompt:unknown):string|undefined=>typeof prompt=
 export const isEmbeddedWake=(prompt:unknown):boolean=>typeof prompt==='string'&&(pickupNotices.has(prompt)||prompt===HEALTH_WAKE_NOTICE||completionWakeId(prompt)!==undefined||ownChildrenWakeId(prompt)!==undefined);
 
 
-export function otherHost(host: Host): import('./shared/host-metadata.js').PluginHost {
+export function legacyPartnerHost(host:Host):import('./shared/host-metadata.js').PluginHost|undefined{
   switch(host){
     case 'claude':return 'codex';
     case 'codex':return 'claude';
-    case 'agy':throw new Error('AGY 使用多人房间，请指定房间成员。');
+    case 'agy':return;
   }
   const unsupported:never=host;
-  throw new Error(`宿主没有配对规则：${unsupported}`);
+  throw new BridgeError('invalid_pair',`宿主没有配对规则：${unsupported}`);
+}
+
+
+export function otherHost(host:Host){
+  const partner=legacyPartnerHost(host);
+  if(!partner)throw new BridgeError('invalid_pair','Gemini 使用多人房间，请通过组房间入口选择成员。');
+  return partner;
 }
 
 export function hostLabel(host: Host) { return HOST_METADATA[host].label; }

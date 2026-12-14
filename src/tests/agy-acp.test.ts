@@ -1045,7 +1045,8 @@ test('协调器结算回执失败不抹去原生已结束的证明',async t=>{
 });
 
 test('原生接线只有在工具完结后才能获准恢复，拒绝授权不会消耗机会',async t=>{
-  const f=fixture(t,['invalid-stop-active']),a=f.adapter(),{route}=await a.openOwned(f.input);
+  const closed:string[]=[];
+  const f=fixture(t,['invalid-stop-active'],{generationClosed:route=>closed.push(route.generation)}),a=f.adapter(),{route}=await a.openOwned(f.input);
   assert.deepEqual(await a.sendOwned(route,prompt([])),{state:'unknown',code:'agy_stop_unverified',producedOutput:true});
   assert.equal(a.heldRecovery(route),'agy_recovery_active_tools');
   assert.equal(await a.recoverHeld(route,()=>assert.fail('还有工具在运行')),false);
@@ -1054,7 +1055,9 @@ test('原生接线只有在工具完结后才能获准恢复，拒绝授权不�
   await until(()=>a.heldRecovery(route)==='available');
   await assert.rejects(a.recoverHeld(route,()=>{throw Error('房间已暂停');}),/房间已暂停/);
   assert.equal(a.heldRecovery(route),'available');
+  assert.deepEqual(closed,[]);
   assert.equal(await a.recoverHeld(route,()=>{}),true);
+  assert.deepEqual(closed,[route.generation]);
   assert.equal(f.count('session/close'),1);
 });
 
