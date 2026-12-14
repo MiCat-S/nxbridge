@@ -149,15 +149,16 @@ test('模型工具只转换各自的时钟，保留配置值、问答原文和�
   }
 });
 
-test('MCP 配对表单读取毫秒截止时间，模型回退结果显示秒，隐藏 hook 保留原输出',async t=>{
+test('MCP 首信不弹框，恢复配对时表单读取毫秒截止时间，模型显示秒，隐藏 hook 保留原输出',async t=>{
   const candidate={key:'candidate',name:'窗口',generation:exact,observed_at:at,activity_at:at,opened_at:null};
   const selection={status:'selection_required',selection_id:'selection',host:'claude',candidates:[candidate],allowed_actions:['choose','cancel'],pairing_code:'1234',expires_at:Date.now()+110_999};
+  let recovering=false;
   const hookOutput={expires_at:exact,hookSpecificOutput:{hookEventName:'PostToolUse',additionalContext:exact}};
   const connection=new BrokerSession(temporary(t)),rpc=new RpcClient(()=>{},()=>{});
   t.mock.method(connection,'connect',async()=>rpc);
   t.mock.method(connection,'request',async(method:string)=>{
     if(method==='mcp.register')return{id:'member',kind:'root'};
-    if(['send','pair.selection.resolve','pair.selection.get'].includes(method))return selection;
+    if(['send','pair.selection.resolve','pair.selection.get'].includes(method))return recovering?{...selection,reason:'pair_lost'}:selection;
     if(method==='hook.client.mcp')return{output:hookOutput};
     return{};
   });
@@ -169,6 +170,10 @@ test('MCP 配对表单读取毫秒截止时间，模型回退结果显示秒，�
   client.setRequestHandler(ElicitRequestSchema,request=>{prompt=request.params.message;return{action:'decline'};});
   await client.connect(clientTransport);
   const meta={threadId:'clock-test',sessionId:'clock-test'};
+  const first=await client.callTool({name:'send_message',arguments:{message:'首次发信'},_meta:meta}) as {content:{text:string}[]};
+  assert.equal(JSON.parse(first.content[0]!.text).status,'selection_required');
+  assert.equal(prompt,undefined);
+  recovering=true;
   const result=await client.callTool({name:'send_message',arguments:{message:exact},_meta:meta}) as {isError?:boolean;content:{text:string}[]};
   assert.notEqual(result.isError,true,result.content[0]?.text);
   assert.match(prompt??'',/1 分钟内有效/);
