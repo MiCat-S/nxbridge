@@ -7,13 +7,13 @@ interface SelectionView {status:string;reason?:string;selection_id:string;host:'
 type SelectionRpc=(method:string,params:Record<string,unknown>)=>Promise<any>;
 
 
-export async function elicitPartner(server:Pick<Server,'getClientCapabilities'|'elicitInput'>,initial:unknown,rpc:SelectionRpc,options?:RequestOptions):Promise<unknown>{
+export async function elicitPartner(server:Pick<Server,'getClientCapabilities'|'elicitInput'>,initial:unknown,rpc:SelectionRpc,options?:RequestOptions,fromSend=false):Promise<unknown>{
   const value=initial as SelectionView,capabilities=server.getClientCapabilities()?.elicitation;
   if(value?.reason==='lineage_choice'||value?.reason==='lineage_unverified')return initial;
   if(!['selection_required','launch_precondition','bootstrap_required'].includes(value?.status))return initial;
   let view=await rpc('pair.selection.resolve',{selection_id:value.selection_id}) as SelectionView;
   const inChat=()=>({...view,status:'pick_in_chat',message:'Partner choice could not be confirmed in the native form; draft kept, nothing changed/sent. Ask the user to choose in this conversation; commit only their explicit choice via select_partner using selection_id + key/action. Never choose yourself or resend the draft. Pairing code also works in the target window.'});
-  if(view.status!=='selection_required')return view;
+  if(view.status!=='selection_required'||fromSend&&view.reason!=='hosting'&&view.reason!=='pair_lost')return view;
   if(!capabilities||Object.keys(capabilities).length&&!capabilities.form)return inChat();
   for(let attempt=0;attempt<2;attempt++){
     const label=hostLabel(view.host),candidates=view.candidates,previous=candidates.filter(candidate=>candidate.former_partner&&candidate.owner==='nxbridge'),live=candidates.filter(candidate=>!previous.includes(candidate)),choices:{const:string;title:string;candidates?:PairCandidate[]}[]=[];

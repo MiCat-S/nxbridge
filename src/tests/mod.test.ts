@@ -1032,13 +1032,13 @@ test('Mod 结束调用延迟时先保留原生原因，新上下文登记失败�
   assert.equal(h.calls.filter(c=>c.operation==='register').at(-1).contextReason,undefined);
 });
 
-test('Mod 原生选择完成保留原发送，配对码已提交时不再提交选择或询问搭档',async()=>{
+test('Mod 遇到旧版待选结果只核对一次，配对码已提交时不再询问',async()=>{
   const h=await harness();await h.run('session.start',{isInteractive:true});
   h.response('send',{status:'selection_required',selection_id:'choice',pairing_code:'1234',expires_at:Date.now()+600000,candidates:[{key:'a',label:'窗口甲',description:'空闲'},{key:'b',label:'窗口乙',description:'忙碌'}],allowed_actions:['choose','create','cancel']});
   h.nativeResult((input:any)=>({result:{answers:{[input.questions[0].question]:'窗口甲'}}}));
-  h.response('selection-get',{status:'paired',message_id:'original',message:'paired via code in target window'});
+  h.response('selection-resolve',{status:'paired',message_id:'original',message:'paired via code in target window'});
   const result=await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'原始正文',tool_use_id:'draft'});
-  assert.equal(result.result.success,true);assert.match(result.result.message,/via code/);assert.equal(h.nativeCalls.length,1);
+  assert.equal(result.result.success,true);assert.match(result.result.message,/via code/);assert.equal(h.nativeCalls.length,0);
   assert.equal(h.calls.filter(c=>c.operation==='send').length,1);assert.equal(h.calls.some(c=>['selection-commit','create'].includes(c.operation)),false);
 });
 
@@ -1047,7 +1047,7 @@ test('配对时两边权限模式不同：选择框、配对码和换绑结果�
   const guide={state:'class_mismatch',receiver_class:'prompting',sender_class:'bypass'};
   h.response('send',{status:'selection_required',selection_id:'one',expires_at:Date.now()+600000,candidates:[{key:'a',label:'窗口甲',description:'空闲'}],allowed_actions:['choose','create','cancel']});
   h.nativeResult((input:any)=>({result:{answers:{[input.questions[0].question]:'现有窗口「窗口甲」'}}}));
-  h.response('selection-get',{status:'pending'});h.response('selection-commit',{status:'paired',partner_name:'窗口甲',message_id:'m1',message:'saved; queued',permission_guidance:guide});
+  h.response('selection-resolve',{status:'paired',partner_name:'窗口甲',message_id:'m1',message:'saved; queued',permission_guidance:guide});
   const sent=await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'正文',tool_use_id:'p1'});
   assert.match(sent.result.message,/tell user now: Codex replies to this window are held for user approval.*expire, never delivered.*run Codex without full-access mode/);
   assert.match(sent.result.display,/注意：Codex 是全部放行模式、本窗口不是，Codex 的消息会被拦下等你审核/);
@@ -1083,12 +1083,12 @@ test('状态栏按 delivery_admission 说明被拦下和已作废的消息：作
   await h.tick();assert.equal(h.statuses.at(-1),'你发给 Codex 的 1 条消息被拒收或过期，没有送达');
 });
 
-test('Mod 唯一已打开候选也先问：点名该窗口，可新建或暂不配对，选择后才提交',async()=>{
+test('Mod 手动配对唯一已打开候选也先问：点名该窗口，可新建或暂不配对，选择后才提交',async()=>{
   const h=await harness();await h.run('session.start',{isInteractive:true});
-  h.response('send',{status:'selection_required',selection_id:'one',expires_at:Date.now()+600000,candidates:[{key:'a',label:'窗口甲',description:'空闲'}],allowed_actions:['choose','create','cancel']});
+  h.response('pair-code',{status:'selection_required',selection_id:'one',expires_at:Date.now()+600000,candidates:[{key:'a',label:'窗口甲',description:'空闲'}],allowed_actions:['choose','create','cancel']});
   let asked:any;h.nativeResult((input:any)=>{asked=input.questions[0];return{result:{answers:{[asked.question]:'暂不配对'}}};});
   h.response('selection-get',{status:'pending'});h.response('selection-commit',{status:'selection_declined',message:'nothing sent'});
-  await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'正文',tool_use_id:'one-send'});
+  await h.run('tool.call',{tool:'mcp__nxbridge__choose_partner',tool_use_id:'one-send'});
   assert.match(asked.question,/已经开着一个还没配对的 Codex 窗口（窗口甲），要和它配对吗/);
   assert.deepEqual(asked.options.map((o:any)=>o.label),['现有窗口「窗口甲」','新建后台 Codex','暂不配对']);
   assert.equal(h.calls.find(c=>c.operation==='selection-commit')?.action,'cancel');
@@ -1104,15 +1104,15 @@ test('非交互待选结果交给模型时时间只到秒，key 和代次原样'
   assert.equal(shown.pair_lost.at,'2026-12-07T07:00:00Z');assert.equal(shown.pair_lost.replacement.next_at,Number.MAX_SAFE_INTEGER,'无法表示的时间原样保留');
 });
 
-test('Mod 选择框只选大类：多个现有窗口交给 AI 在对话里问用户，消息暂存不提交',async()=>{
+test('Mod 手动配对选择框只选大类：多个现有窗口交给 AI 在对话里问用户，消息暂存不提交',async()=>{
   const h=await harness();await h.run('session.start',{isInteractive:true});
-  h.response('send',{status:'selection_required',selection_id:'many',pairing_code:'4321',expires_at:Date.now()+570000,candidates:[{key:'a',label:'窗口甲',description:'空闲'},{key:'b',label:'窗口乙',description:'忙碌'}],allowed_actions:['choose','create','cancel']});
+  h.response('pair-code',{status:'selection_required',selection_id:'many',pairing_code:'4321',expires_at:Date.now()+570000,candidates:[{key:'a',label:'窗口甲',description:'空闲'},{key:'b',label:'窗口乙',description:'忙碌'}],allowed_actions:['choose','create','cancel']});
   let asked:any;h.nativeResult((input:any)=>{asked=input.questions[0];return{result:{answers:{[asked.question]:'现有窗口（2 个）'}}};});
   h.response('selection-get',{status:'pending'});
-  const result=await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'正文',tool_use_id:'many-send'});
+  const result=await h.run('tool.call',{tool:'mcp__nxbridge__choose_partner',tool_use_id:'many-send'});
   assert.deepEqual(asked.options.map((o:any)=>o.label),['现有窗口（2 个）','新建后台 Codex','暂不配对']);assert.doesNotMatch(JSON.stringify(asked.options),/窗口甲/);assert.match(asked.question,/2 个还没配对.*也可以在要配对的那个 Codex 窗口里输入 nxbridge pair 4321（9 分钟内有效）/);
-  assert.equal(result.result.success,false);assert.match(result.result.message,/ask user which one.*select_partner.*selection_id=many.*never pick yourself.*nxbridge pair 4321.*"key":"a","name":"窗口甲"/);assert.match(result.result.message,/valid ~9 min/,'剩余分钟向下取整');
-  assert.equal(result.result.display,'等你告诉 Claude 要配哪个 Codex 窗口');assert.equal(h.calls.some(c=>c.operation==='selection-commit'),false);
+  assert.match(result.result,/ask user which one.*select_partner.*selection_id=many.*never pick yourself.*nxbridge pair 4321.*"key":"a","name":"窗口甲"/);assert.match(result.result,/valid ~9 min/,'剩余分钟向下取整');
+  assert.equal(h.calls.some(c=>c.operation==='selection-commit'),false);
 });
 
 test('Mod 没有可选搭档且禁止新建时，命令和工具都跳过表单并保留配对码',async()=>{
@@ -1141,8 +1141,7 @@ test('Mod 发信无候选且只能用配对码时保留原始草稿',async()=>{
   h.response('send',{status:'selection_required',selection_id:'draft-code',pairing_code:'4321',expires_at:Date.now()+600000,candidates:[],allowed_actions:['choose','cancel']});
   const result=await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'原始正文',tool_use_id:'draft-code'});
   assert.equal(result.result.success,false);
-  assert.match(result.result.message,/not sent.*current configuration disables creating a background partner.*nxbridge pair 4321.*original message.*do not resend/);
-  assert.match(result.result.display,/没有可以配对的 Codex 窗口，当前配置也禁止新建后台搭档。.*nxbridge pair 4321/);
+  assert.equal(JSON.parse(result.result.message).pairing_code,'4321');
   assert.deepEqual(h.calls.filter(c=>c.operation==='send').map(c=>c.message),['原始正文']);
   assert.equal(h.nativeCalls.length,0);
   assert.ok(!h.calls.some(c=>['selection-commit','state'].includes(c.operation)));
@@ -1193,13 +1192,13 @@ for(const mode of ['previous','merged','lost'] as const)test('Mod 历史后台�
   const h=await harness();await h.run('session.start',{isInteractive:true});
   const history=[{key:'history-a',member_id:'history-a',owner:'nxbridge',former_partner:true,label:'历史甲'},{key:'history-b',member_id:'history-b',owner:'nxbridge',former_partner:true,label:'历史乙'}];
   const candidates=mode==='previous'?history:mode==='merged'?[{key:'live',member_id:'live',label:'运行窗口'},...history]:[...history,{key:'lost',member_id:'actual-lost',label:'丢失搭档',former_partner:true,restore_state:'resumable'}];
-  h.response('send',{status:'selection_required',selection_id:'history',expires_at:Date.now()+600000,candidates,allowed_actions:['choose','create','unpair','cancel'],...(mode==='merged'?{mode:'change',current_partner:{name:'当前'}}:{}),...(mode==='lost'?{reason:'pair_lost',pair_lost:{partner_id:'actual-lost',partner_name:'丢失搭档',restore_state:'resumable'}}:{})});
+  h.response('pair-code',{status:'selection_required',selection_id:'history',expires_at:Date.now()+600000,candidates,allowed_actions:['choose','create','unpair','cancel'],...(mode==='merged'?{mode:'change',current_partner:{name:'当前'}}:{}),...(mode==='lost'?{reason:'pair_lost',pair_lost:{partner_id:'actual-lost',partner_name:'丢失搭档',restore_state:'resumable'}}:{})});
   let asked:any;h.nativeResult((input:any)=>{asked=input.questions[0];assert.ok(asked.options.length<=4);if(mode==='lost')assert.equal(asked.options[0].label,'恢复原搭档「丢失搭档」');const selected=asked.options.find((option:any)=>option.label.includes('之前的后台'));assert.ok(selected);return{result:{answers:{[asked.question]:selected.label}}};});
   h.response('selection-get',{status:'pending'});
-  const result=await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'保留草稿',tool_use_id:'history-send'});
-  assert.ok(!h.calls.some(call=>call.operation==='selection-commit'));assert.match(result.result.message,/"key":"history-a".*"prev":true/);assert.match(result.result.message,/"key":"history-b"/);
-  if(mode==='merged')assert.match(result.result.message,/"key":"live"/);
-  if(mode==='lost')assert.doesNotMatch(result.result.message,/"key":"lost"/);
+  const result=await h.run('tool.call',{tool:'mcp__nxbridge__choose_partner',tool_use_id:'history-send'});
+  assert.ok(!h.calls.some(call=>call.operation==='selection-commit'));assert.match(result.result,/"key":"history-a".*"prev":true/);assert.match(result.result,/"key":"history-b"/);
+  if(mode==='merged')assert.match(result.result,/"key":"live"/);
+  if(mode==='lost')assert.doesNotMatch(result.result,/"key":"lost"/);
 });
 
 test('Mod 非全部放行模式：权限提醒按两端类别给一步操作，等审批点出 nxbridge open codex，新窗口提示先输入一句',async()=>{
@@ -2143,7 +2142,8 @@ test('后台支持组房间时，ListAgents 对还没组房间的窗口提示发
   const h=await harness();h.response('context-start',FORMATION_CAPS);await h.run('session.start',{isInteractive:true});
   h.response('status',{paired:false});
   const listing=(await h.run('tool.call',{tool:'ListAgents'},async()=>original)).result.listing;
-  assert.ok(listing.includes('first SendMessage to nxbridge:all forms a room w/ every enabled member host'));
+  assert.match(listing,/first SendMessage to nxbridge:all .*automatically.*new background member per enabled host, no user step/);
+  assert.doesNotMatch(listing,/user picks|native form/);
   assert.match(listing,/no room for this window yet/);
   assert.doesNotMatch(listing,/nxbridge:codex pairs on demand/);
   const legacy=await harness();legacy.response('context-start',{registered:true,owner:'user'});await legacy.run('session.start',{isInteractive:true});
@@ -5725,29 +5725,28 @@ async function formationHarness(plan:any){
   return h;
 }
 
-test('Mod 辅助程序的组房间后续失败保留原草稿或之前的计划，不把后续启动失败当作整条消息未发送',async()=>{
+test('Mod 首信遇到恢复或手动计划时只提示终端入口，不自动开启或提交表单',async()=>{
   for(const previous of [false,true]){
     const plan=formationPlan([codexSlot]),h=await formationHarness(plan);
-    h.response('send',{status:'formation_required',plan,...(previous?{pending_plan:true,pending_draft:true}:{})});
-    h.response('formation-form',()=>{throw Error('nxbridge: $.process.run(node) failed to start: ENOENT');});
+    h.response('send',{status:'formation_required',member_id:'member',plan,...(previous?{pending_plan:true,pending_draft:true}:{})});
     const result=(await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'当前消息',tool_use_id:'formation-original'})).result;
-    assert.equal(result.success,false);assert.match(result.message,/plan_id=plan.*original room plan.*do not resend/);assert.doesNotMatch(result.message,/nothing sent|retry once/);
-    assert.equal(result.display,previous?'这条消息没有发出，也没有存下来：之前的组队计划还没完成。要接着组队，在输入框输入 /nxbridge room。':'这条消息已经随原来的组队计划保存，没有丢；要接着组队，在输入框输入 /nxbridge room。');
-    assert.equal(h.calls.some(call=>call.operation==='formation-cancel'),false);
+    assert.equal(result.success,false);
+    assert.match(result.message,/nxbridge room form --member member --plan plan/);
+    assert.match(result.message,previous?/neither sent nor queued/:/saved.*Do not resend/);
+    assert.deepEqual(ops(h),[]);
+    assert.equal(h.nativeCalls.length,0);
   }
 });
 
-test('Mod 辅助程序组队表单放回保留原草稿，迟到取消或放回拿到提交回执时按实际回执返回',async()=>{
-  for(const mode of ['release-pending','release-committed','cancel-committed']){
-    const plan=formationPlan([codexSlot]),h=await formationHarness(plan);h.response('send',{status:'formation_required',plan});
-    if(mode.startsWith('release'))h.uiDirect(Error('native form unavailable'));
-    else h.nativeResult(answering((question:any)=>question.options.at(-1).label));
-    const committed={...plan,status:'committed',receipt:formationReceipt()};
-    h.response('formation-release',mode==='release-pending'?plan:committed);h.response('formation-cancel',committed);
-    const sent=(await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'原草稿',tool_use_id:'settle-'+mode})).result;
-    if(mode==='release-pending'){
-      assert.equal(sent.success,false);assert.match(sent.message,/plan_id=plan.*do not resend/);assert.doesNotMatch(sent.message,/next send asks again/);assert.equal(sent.display,'这条消息已经随原来的组队计划保存，没有丢；要接着组队，在输入框输入 /nxbridge room。');
-    }else{assert.equal(sent.success,true);assert.match(sent.message,/m1/);assert.doesNotMatch(sent.message,/not sent|cancelled/);}
+test('Mod 碰到旧版待选草稿仍不弹框，后台已提交则按回执返回',async()=>{
+  for(const committed of [false,true]){
+    const plan=formationPlan([codexSlot]),h=await formationHarness(plan);
+    h.response('send',{status:'formation_required',plan:committed?{...plan,status:'committed',receipt:formationReceipt()}:plan});
+    const sent=(await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'原草稿',tool_use_id:'settle'})).result;
+    assert.equal(sent.success,committed);
+    assert.match(sent.message,committed?/m1/:/Do not resend/);
+    assert.deepEqual(ops(h),[]);
+    assert.equal(h.nativeCalls.length,0);
   }
 });
 const answering=(pick:(question:any)=>string|undefined)=>(input:any)=>({result:{answers:Object.fromEntries(input.questions.map((q:any)=>[q.question,pick(q)]).filter(([,a]:any)=>a!==undefined))}});

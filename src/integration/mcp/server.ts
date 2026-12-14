@@ -275,9 +275,9 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         }
       }
       let value:unknown;
-      const legacyPicker=(initial:unknown)=>elicitPartner(server,initial,
+      const legacyPicker=(initial:unknown,fromSend=false)=>elicitPartner(server,initial,
         (method,params)=>brokerCall(method,{actor,...params},{mutation:['pair.selection.commit','pair.selection.resolve'].includes(method)}),
-        {signal:extra.signal,relatedRequestId:extra.requestId,timeout:600000});
+        {signal:extra.signal,relatedRequestId:extra.requestId,timeout:600000},fromSend);
       const formationRpc=async<T>(method:string,params:Record<string,unknown>)=>brokerCall<T>(method,
         {actor:(await roomCapabilities()).formation_queue?{...actor,formationCapability:2}:actor,...params},
         {mutation:method!=='room.formation.get',timeout:45000});
@@ -339,7 +339,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
           if(formWindow&&!resolutionOnly){
             const messageId=committedSendId(original);
             try{
-              const selected=formationNeeded(original)?await formationForm(original,true):host==='codex'?await legacyPicker(original):original;
+              const selected=formationNeeded(original)?await formationForm(original,true):host==='codex'?await legacyPicker(original,true):original;
               value=messageId&&committedSendId(selected)!==messageId?original:selected;
             }catch(error){
               if(!messageId)throw error;

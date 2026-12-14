@@ -11,7 +11,8 @@ import {roomAdminArgs,runRoomAdmin} from '../app/commands/room-command.js';
 import {RoomFormationHosts} from '../broker/rooms/formation-hosts.js';
 import {registerPendingCodex} from '../broker/pending-windows.js';
 import type {CodexHooks} from '../broker/lifecycle/codex-hooks.js';
-import type {RoomCoordinatorPorts} from '../broker/rooms/coordinator.js';
+import {References} from '../broker/delivery/references.js';
+import type {RoomCoordinatorPorts,RoomSendRequest} from '../broker/rooms/coordinator.js';
 import type {RoomFormationService} from '../broker/rooms/formation-service.js';
 import type {RoomFormationInventoryRequest} from '../broker/rooms/formation.js';
 import type {RoomServices} from '../broker/rooms/services.js';
@@ -102,6 +103,11 @@ async function setup(t:TestContext,originHost:'claude'|'codex'='codex',requireRu
   };
   t.after(async()=>{await closeBroker();await scratch.cleanup();});
   return{home,db,store,broker,config,origin,hosts,add,foregroundCodex,actor,proof,native,codex,agy,closeBroker};
+}
+
+// Exercise the explicit picker and pending plans saved by older versions, independent of first send.
+async function prepareDraft(f:Awaited<ReturnType<typeof setup>>,{actor,...draft}:RoomSendRequest){
+  return{plan:await f.broker.dispatch('room.formation.prepare',{actor,draft}) as RoomFormationPlan};
 }
 
 test('无采样水位时仍可组队，Codex 在状态中保留原会话恢复命令',async t=>{
@@ -246,6 +252,7 @@ for(const implicit of ['never','on-demand'] as const)test('核验到期后按当
   f.config.implicit=implicit;
   if(implicit==='on-demand')f.config.agyRooms=false;
   const live=await f.broker.dispatch('register',lineage.next) as Peer;
+  await assert.rejects(f.broker.dispatch('send',{actor:f.actor(live,'无效引用'),message:'nxref:agent:absent'}),{code:'ref_missing'});
   const old={actor:f.actor(live,'先等待原关系'),message:'原草稿'};
   const held=await f.broker.dispatch('send',old) as {status:string;proof_deadline:number};
   assert.equal(held.status,'lineage_held');
@@ -332,7 +339,7 @@ test('续接核验在五分钟内仅给模型事实，之后原生状态栏给�
   assert.match(choice.status_bar?.user??'',/Codex.*nxbridge room.*Claude.*\/nxbridge room.*Gemini/);
 });
 
-test('候选核验不完整时旧版和新版入口均保留选择，不自动创建',async t=>{
+test('候选核验不完整时旧版保留选择，新版首信不读候选直接创建后台',async t=>{
   const f=await setup(t,'claude'),target=f.foregroundCodex('暂时读不到的窗口');
   const resolver=(f.broker as unknown as {selectionResolver:{probeCandidate(peer:Peer):Promise<boolean>}}).selectionResolver;
   t.mock.method(resolver,'probeCandidate',async(peer:Peer)=>peer.id!==target.id);
@@ -342,12 +349,13 @@ test('候选核验不完整时旧版和新版入口均保留选择，不自动�
   await f.broker.dispatch('pair.selection.commit',{actor,selection_id:old.selection_id,action:'cancel'});
   assert.deepEqual(f.store.messages(),[]);
   assert.equal(f.codex.created.length,0);
-  t.mock.method(f.hosts,'observe',async()=>({complete:false,candidates:[],reasonCode:'inventory_unverified'}));
+  const observe=t.mock.method(f.hosts,'observe',async()=>({complete:false,candidates:[],reasonCode:'inventory_unverified'}));
   const send={actor:f.actor(f.origin,'新版组队候选探测'),message:'原草稿仍待处理'};
   const {plan}=await f.broker.dispatch('send',send) as {plan:RoomFormationPlan};
-  assert.ok(plan.slots.some(slot=>slot.reason_code==='inventory_unverified'));
-  const stored=f.store.roomFormationPlans.get(plan.plan_id) as {draft?:{message:string}}|undefined;
-  assert.equal(stored?.draft?.message,send.message);
+  assert.equal(observe.mock.callCount(),0);
+  assert.equal(plan.status,'committed');
+  assert.equal(f.store.cooperationFor(target.id),undefined);
+  assert.equal(f.store.rooms.message(plan.receipt!.draft_message_id!)!.body,send.message);
 });
 
 test('恢复旧配对时按原成员重新核验草稿地址、答复与广播',async t=>{
@@ -582,7 +590,7 @@ for(const timing of ['confirm','queued'] as const)test('已有首信草稿时不
   t.mock.method(formation.ports,'authorizeNative',()=>{});
   if(timing==='queued')legacyFormationWait(t,roomFormation.formation);
   const request={actor,message:'原发送意图'};
-  const {plan}=await f.broker.dispatch('send',request) as {plan:RoomFormationPlan};
+  const {plan}=await prepareDraft(f,request);
   const form=await f.broker.dispatch('room.formation.form',{actor,plan_id:plan.plan_id,version:plan.version,source:'mod'}) as RoomFormationForm;
   const selections=Object.fromEntries(plan.slots.filter(slot=>slot.mode==='choose').map(slot=>[slot.slot_id,slot.candidates.find(candidate=>candidate.kind==='attach')!.key]));
   const commit={actor,plan_id:plan.plan_id,version:plan.version,lease_id:form.lease_id,selections,source:'mod'};
@@ -621,7 +629,9 @@ for(const timing of ['confirm','queued'] as const)test('已有首信草稿时不
 
 test('旧入口原生创建回执超时后，新版首信和旧版重试都等待原身份登记',async t=>{
   const f=await setup(t,'claude'),old=await legacyLaunchTimeout(t,f);
-  const actor=f.actor(f.origin,'新版首信'),result=await f.broker.dispatch('send',{actor,message:'来自新版入口'}) as {plan:RoomFormationPlan};
+  const actor=f.actor(f.origin,'新版首信');
+  await assert.rejects(f.broker.dispatch('send',{actor,message:'来自新版入口'}),{code:'formation_launch_pending'});
+  const result=await prepareDraft(f,{actor,message:'来自新版入口'});
   assert.equal(result.plan.status,'pending');
   assert.equal(result.plan.reason_code,'formation_launch_pending');
   const choice={actor:f.actor(f.origin,'旧版重试'),selection_id:old.draft.selection_id};
@@ -1026,6 +1036,48 @@ test('调用原生创建后暂停房间并核实回收空线程，解除暂停�
   assert.equal(f.store.peer(id).sessionId,'after-unpause');
 });
 
+test('T3 非交互首信跳过同项目多个现有窗口，按默认配置只新建一个 Codex',async t=>{
+  const f=await setup(t,'claude');
+  f.config.agyRooms=false;
+  const endpoint=f.store.endpoint(f.origin.id)!;
+  f.store.saveEndpoint({...endpoint,nativeSession:{interactive:false}});
+  const windows=[f.foregroundCodex('first-window'),f.foregroundCodex('second-window')];
+  const actor={...f.actor(f.origin,'sdk'),formationCapability:2 as const};
+  const {plan}=await f.broker.dispatch('send',{actor,message:'直接发信'}) as {plan:RoomFormationPlan};
+  assert.equal(plan.status,'committed');
+  assert.deepEqual(plan.receipt!.members.map(member=>member.kind),['self','new']);
+  assert.equal(plan.receipt!.members[1]!.host,'codex');
+  for(const existing of windows)assert.equal(f.store.cooperationFor(existing.id),undefined);
+});
+
+test('已启用的宿主无法启动时说明原因和退出办法，其他成员也不预留',async t=>{
+  const f=await setup(t,'claude'),policies=f.hosts.policies(f.origin);
+  t.mock.method(f.hosts,'policies',()=>policies.map(policy=>policy.host==='agy'?
+    {...policy,canCreate:false,creationReasonCode:'creation_disabled'}:policy));
+  await assert.rejects(f.broker.dispatch('send',{actor:f.actor(f.origin,'unavailable'),message:'不能漏发'}),{
+    code:'creation_disabled',host:'agy',model_message:/Cannot start agy .*nxbridge config set hosts.agy.enabled false/});
+  assert.equal(f.store.peers().length,1);
+  assert.deepEqual(f.store.rooms.list(),[]);
+});
+
+test('首信引用失败时不留下成员、计划或消息，修正后只投递新消息和展开的正文',async t=>{
+  const f=await setup(t,'claude'),references=new References(f.store);
+  references.capture(f.origin,'cycle','nxref:agent:cycle');
+  for(const [key,code] of [['agent:absent','ref_missing'],['msg:absent','ref_missing'],['agent:cycle','ref_cycle']] as const){
+    const actor=f.actor(f.origin,key);
+    await assert.rejects(f.broker.dispatch('send',{actor,message:'nxref:'+key}),{code});
+    assert.equal(f.store.roomFormationPlans.draftByCall(f.origin.id,actor.sessionId,actor.binding?.epoch,actor.callId),undefined);
+    assert.equal(f.store.peers().length,1);
+    assert.deepEqual(f.store.rooms.list(),[]);
+    assert.deepEqual(f.store.messages(),[]);
+  }
+  references.capture(f.origin,'deliver','完成结果');
+  const {plan}=await f.broker.dispatch('send',{actor:f.actor(f.origin,'valid'),message:'nxref:agent:deliver'}) as {plan:RoomFormationPlan};
+  const messages=f.store.rooms.history(plan.receipt!.room_id);
+  assert.equal(messages.length,1);
+  assert.match(references.roomMessage(messages[0]!),/完成结果/);
+});
+
 for(const originHost of ['claude','codex'] as const)test(`${originHost} 首次发信直接组成平等房间，原文与启动预约一同持久化`,async t=>{
   const f=await setup(t,originHost),actor=f.actor(f.origin,'first');
   const sent=await f.broker.dispatch('send',{actor,message:'同一条原始任务'}) as {status:string;plan:RoomFormationPlan};
@@ -1066,9 +1118,9 @@ test('Codex 首信的原生图片别名重试返回原回执，修改正文仍�
   assert.deepEqual(f.store.rooms.history(receipt.room_id).map(item=>item.id),[message.id]);
 });
 
-for(const originHost of ['claude','codex'] as const)test(`${originHost} 只有一个已有窗口也必须原生确认，提交重试不会再发原文`,async t=>{
+for(const originHost of ['claude','codex'] as const)test(`${originHost} 手动选择时只有一个已有窗口也必须原生确认，提交重试不会再发原文`,async t=>{
   const f=await setup(t,originHost),target=f.add(originHost==='codex'?'claude':'codex','target'),actor=f.actor(f.origin,'choose');
-  const result=await f.broker.dispatch('send',{actor,message:'先选人再发信'}) as {plan:RoomFormationPlan};
+  const result=await prepareDraft(f,{actor,message:'先选人再发信'});
   assert.equal(result.plan.status,'pending');assert.equal(f.store.rooms.list().length,0);
   assert.equal(f.store.peers().length,2);
   assert.deepEqual(result.plan.slots.find(slot=>slot.host===target.host)!.candidates.map(candidate=>candidate.kind),['attach','new']);
@@ -1086,10 +1138,10 @@ for(const originHost of ['claude','codex'] as const)test(`${originHost} 只有�
   assert.equal('lease_id' in (await f.broker.dispatch('room.formation.get',{actor,plan_id:form.plan_id}) as object),false);
 });
 
-test('清单不完整时只提供明确新建，刷新后仍保留原选择和草稿',async t=>{
+test('手动选择时清单不完整只提供明确新建，刷新后仍保留原选择和草稿',async t=>{
   const f=await setup(t),actor=f.actor(f.origin,'blocked');
   t.mock.method(f.hosts,'observe',async()=>({complete:false,candidates:[],reasonCode:'inventory_unverified'}));
-  const result=await f.broker.dispatch('send',{actor,message:'必须保留的原文'}) as {plan:RoomFormationPlan};
+  const result=await prepareDraft(f,{actor,message:'必须保留的原文'});
   assert.equal(result.plan.reason_code,undefined);
   assert.ok(result.plan.slots.filter(slot=>slot.mode!=='self').every(slot=>slot.mode==='choose'&&slot.reason_code==='inventory_unverified'));
   assert.equal(f.store.rooms.list().length,0);
@@ -1145,7 +1197,7 @@ for(const [originHost,to,targetHost] of [
 for(const originHost of ['claude','codex'] as const)test(`选择已有窗口后，${originHost} 首信仍按宿主地址送到刚选中的成员`,async t=>{
   const f=await setup(t,originHost),target=f.add(originHost==='claude'?'codex':'claude','自定义成员名');
   const actor=f.actor(f.origin,'attached-host-address');
-  const {plan}=await f.broker.dispatch('send',{actor,to:target.host,message:'请已选成员处理',reply_expected:true}) as {plan:RoomFormationPlan};
+  const {plan}=await prepareDraft(f,{actor,to:target.host,message:'请已选成员处理',reply_expected:true});
   assert.equal(plan.status,'pending');assert.equal(f.store.rooms.list().length,0);
   const proof=f.proof(f.origin),form=await f.broker.dispatch('room.formation.form',{actor,plan_id:plan.plan_id,version:plan.version,...proof}) as RoomFormationForm;
   const slot=form.plan.slots.find(slot=>slot.host===target.host)!;
@@ -1181,7 +1233,8 @@ for(const unavailable of ['disabled','not-installed'] as const)test(`Codex ${una
 test('首信不能绑定只在某个待选窗口存在的地址，单独组队后可以按该成员名发信',async t=>{
   const f=await setup(t),target=f.add('claude','指定的窗口'),actor=f.actor(f.origin,'name-before-choice');
   await assert.rejects(f.broker.dispatch('send',{actor,to:target.name,message:'不能落入未确认的窗口'}),
-    {code:'formation_route_requires_choice'});
+    {code:'unknown_room_member'});
+  await assert.rejects(prepareDraft(f,{actor,to:target.name,message:'不能落入未确认的窗口'}),{code:'formation_route_requires_choice'});
   assert.deepEqual(f.store.rooms.list(),[]);
   const visible=await f.broker.dispatch('room.formation.prepare',{actor:f.actor(f.origin,'form-explicitly')}) as RoomFormationPlan;
   const form=await f.broker.dispatch('room.formation.form',{actor,plan_id:visible.plan_id,version:visible.version,source:'mcp'}) as RoomFormationForm;
@@ -1196,7 +1249,7 @@ test('首信不能绑定只在某个待选窗口存在的地址，单独组队�
 test('已等待选择的草稿在目标宿主关闭后结束，后续有效发信不会被旧地址拦住',async t=>{
   const f=await setup(t,'claude'),actor=f.actor(f.origin,'stale-draft');
   f.add('codex','已有 Codex 窗口');
-  const pending=await f.broker.dispatch('send',{actor,to:'codex',message:'只发给 Codex 的旧草稿'}) as {plan:RoomFormationPlan};
+  const pending=await prepareDraft(f,{actor,to:'codex',message:'只发给 Codex 的旧草稿'});
   assert.equal(pending.plan.status,'pending');
   f.broker.config.enabledHosts={codex:false};
   const expired=await f.broker.dispatch('room.formation.refresh',{actor,plan_id:pending.plan.plan_id,
@@ -1224,15 +1277,15 @@ test('同宿主有多名成员时别名报告歧义，成员名和编号优先',
   assert.equal(f.store.rooms.deliveryFor(byId.message_id,two.id)!.addressed,true);
 });
 
-test('旧版规则等待方案恢复后新发信只完成旧草稿，不替换原文',async t=>{
+test('新首信取代旧版遗留的未提交草稿，回执说明旧稿没有发送',async t=>{
   const f=await setup(t,'codex',true);
   legacyFormationWait(t,(f.broker as unknown as {roomFormation:RoomFormationService}).roomFormation.formation,true);
-  const first=await f.broker.dispatch('send',{actor:f.actor(f.origin,'old'),message:'旧草稿'}) as {plan:RoomFormationPlan};
+  const first=await prepareDraft(f,{actor:f.actor(f.origin,'old'),message:'旧草稿 nxref:agent:missing'});
   assert.equal(first.plan.reason_code,'rules_session_unverified');assert.equal(f.store.rooms.list().length,0);
-  const second=await f.broker.dispatch('send',{actor:f.actor(f.origin,'new'),message:'这条新文不应被冒充已发'}) as {plan:RoomFormationPlan;pending_plan:boolean;pending_draft:boolean};
-  assert.equal(second.pending_plan,true);assert.equal(second.pending_draft,true);
-  const messages=f.store.rooms.history(second.plan.receipt!.room_id);
-  assert.equal(messages.length,1);assert.equal(messages[0]!.body,'旧草稿');
+  const second=await f.broker.dispatch('send',{actor:f.actor(f.origin,'new'),message:'本次原文'}) as {plan:RoomFormationPlan};
+  assert.equal(second.plan.receipt!.superseded_draft_id,first.plan.plan_id);
+  assert.equal(f.store.roomFormationPlans.get(first.plan.plan_id)!.status,'expired');
+  assert.deepEqual(f.store.rooms.history(second.plan.receipt!.room_id).map(message=>message.body),['本次原文']);
 });
 
 test('旧版等待规则的首信在升级后只提交原草稿一次',async t=>{
@@ -1241,7 +1294,7 @@ test('旧版等待规则的首信在升级后只提交原草稿一次',async t=>
   legacyFormationWait(t,roomFormation.formation);
   const actor={...f.actor(f.origin,'queued-first'),formationCapability:2 as const};
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
-  const sent=await f.broker.dispatch('send',{actor,message:'原始首信'}) as {plan:RoomFormationPlan};
+  const sent=await prepareDraft(f,{actor,message:'原始首信'});
   assert.equal(sent.plan.status,'queued');assert.equal(sent.plan.draft_pending,true);
   const raw=f.broker.status(actor) as {self:{formation_plan:{status:string}}};
   assert.equal(raw.self.formation_plan.status,'queued');
@@ -1265,7 +1318,7 @@ test('默认组队入口可以重新处理被挡住的原草稿，后续首信�
   const {roomFormation}=f.broker as unknown as {roomFormation:RoomFormationService};
   legacyFormationWait(t,roomFormation.formation);
   const actor={...f.actor(f.origin,'original'),formationCapability:2 as const};
-  const first=await f.broker.dispatch('send',{actor,message:'原草稿'}) as {plan:RoomFormationPlan};
+  const first=await prepareDraft(f,{actor,message:'原草稿'});
   assert.equal(first.plan.status,'queued');
   f.config.enabledHosts={claude:false};roomFormation.poll(()=>true);await roomFormation.drain();
   const later=await f.broker.dispatch('send',{actor:{...actor,callId:'later'},message:'后来首信'}) as {plan:RoomFormationPlan;pending_plan:boolean;pending_draft:boolean};
@@ -1284,7 +1337,7 @@ for(const retained of ['queued','blocked'] as const)test(`建立了其他配对�
   const {roomFormation}=f.broker as unknown as {roomFormation:RoomFormationService};
   legacyFormationWait(t,roomFormation.formation);
   const actor={...f.actor(f.origin,'旧的排队计划'),formationCapability:2 as const};
-  const {plan}=await f.broker.dispatch('send',{actor,message:'旧计划的原文'}) as {plan:RoomFormationPlan};
+  const {plan}=await prepareDraft(f,{actor,message:'旧计划的原文'});
   assert.equal(plan.status,'queued');
 
   const claude=f.add('claude','已配对的 Claude'),pair=f.store.pair(claude.id,f.origin.id);
@@ -1348,7 +1401,7 @@ test('待确认的原生组房间计划阻止旧选择、配对码、命令行�
   };
   assert.match(selection.pairing_code,/^\d{4}$/);
   const actor=f.actor(f.origin,'原生计划'),draft='只允许保留这份原草稿';
-  const {plan}=await f.broker.dispatch('send',{actor,message:draft}) as {plan:RoomFormationPlan};
+  const {plan}=await prepareDraft(f,{actor,message:draft});
   const {credential}=f.proof(target),targetActor=f.actor(target,'从备选窗口操作',false);
   const key=selection.candidates.find(candidate=>candidate.member_id===target.id)!.key;
   for(const [method,params] of [
@@ -1411,7 +1464,7 @@ test('正在登记的 Codex 窗口占候选位置，核验后即使仅有一项�
   const identity={pid:process.pid,procStart:f.native.startedAt};
   const target=registerPendingCodex(f.store,{window:{...identity,host:'codex',configHome:f.home},cwd:f.home,bridge:identity});
   const actor=f.actor(f.origin,'等待窗口登记');
-  const {plan}=await f.broker.dispatch('send',{actor,message:'等待选中的窗口'} ) as {plan:RoomFormationPlan};
+  const {plan}=await prepareDraft(f,{actor,message:'等待选中的窗口'});
   assert.equal(plan.slots.find(slot=>slot.host==='codex')?.reason_code,'inventory_unverified');
   assert.deepEqual(f.store.rooms.list(),[]);
   assert.deepEqual(f.store.messages(),[]);
@@ -1646,9 +1699,8 @@ test('统一宿主开关显示实际默认值，兼容旧 Gemini 开关，配置
   assert.equal(configurationStatus(f.home).entries.find(entry=>entry.key==='hosts.agy.enabled')!.value,false);
   assert.equal(hostEnabled({...f.config,agyRooms:false,enabledHosts:{agy:true}},'agy'),true);
   f.broker.config.enabledHosts={codex:false,agy:false};
-  const result=await f.broker.dispatch('send',{actor:f.actor(f.origin,'disabled-hosts'),message:'不能偷偷新建'}) as {plan:RoomFormationPlan};
-  assert.deepEqual(result.plan.slots.map(slot=>slot.host),['claude']);
-  assert.equal(result.plan.reason_code,'formation_unavailable');assert.equal(f.store.peers().length,1);
+  await assert.rejects(f.broker.dispatch('send',{actor:f.actor(f.origin,'disabled-hosts'),message:'不能偷偷新建'}),{code:'formation_unavailable'});
+  assert.equal(f.store.peers().length,1);
 });
 
 test('Mod 组队请求保留原生凭据和同一版本，耗时入口使用统一原生调用预算',async t=>{
@@ -1670,7 +1722,7 @@ test('Mod 组队请求保留原生凭据和同一版本，耗时入口使用统�
   }
 });
 
-for(const originHost of ['claude','codex'] as const)test(`同一端点上只有实际支持组队表单的 ${originHost} 发信调用收到新计划`,async t=>{
+for(const originHost of ['claude','codex'] as const)test(`同一端点上 ${originHost} 新版首信另建后台，旧版调用仍走配对`,async t=>{
   const f=await setup(t,originHost),target=f.add(originHost==='claude'?'codex':'claude','legacy-target');
 
   const old=f.actor(f.origin,'old-caller',false);
@@ -1679,8 +1731,9 @@ for(const originHost of ['claude','codex'] as const)test(`同一端点上只有�
   assert.ok(a.selection_id);assert.equal(a.plan,undefined);
   assert.deepEqual(f.store.rooms.list(),[]);
   const next=await f.broker.dispatch('send',{actor:f.actor(f.origin,'modern-caller'),message:'新发信',to:target.host}) as {status:string;plan:RoomFormationPlan};
-  assert.equal(next.status,'formation_required');assert.equal(next.plan.status,'pending');
-  assert.deepEqual(next.plan.slots.find(slot=>slot.host===target.host)!.candidates.map(candidate=>candidate.kind),['attach','new']);
+  assert.equal(next.status,'formation_required');assert.equal(next.plan.status,'committed');
+  assert.equal(next.plan.receipt!.members.find(member=>member.host===target.host)!.kind,'new');
+  assert.equal(f.store.cooperationFor(target.id),undefined);
 });
 
 test('Codex 并列 App Server 第一次工具登记保留房间支持，本次发信仍可走新流程',async t=>{
@@ -1709,6 +1762,18 @@ test('Mod 只有收到新原生发信能力时才声明可处理组队结果',as
   assert.deepEqual(payloads.map(value=>(value as Actor).formationCapability),[undefined,1]);
 });
 
+test('Gemini 前台首信直接新建 Claude 和 Codex，不进入旧配对的启动核验',async t=>{
+  const f=await setup(t);
+  const agy=f.store.register(registration('agy','foreground',{cwd:f.home,state:'ready',endpoint:{
+    mode:'agy-foreground',address:'agy:foreground',epoch:'foreground',pid:process.pid,procStart:f.native.startedAt,
+    roomCapability:1,nativeSession:{interactive:true},configHome:f.home}}));
+  const actor={...f.actor(agy,'agy-send'),formationCapability:2 as const};
+  const {plan}=await f.broker.dispatch('send',{actor,message:'从 Gemini 发送'}) as {plan:RoomFormationPlan};
+  assert.equal(plan.status,'committed');
+  assert.deepEqual(plan.receipt!.members.filter(member=>member.kind==='new').map(member=>member.host).sort(),['claude','codex']);
+  assert.equal(f.store.cooperationFor(f.origin.id),undefined);
+});
+
 test('已离开房间的 AGY 不因发信能力提示而另开房间',async t=>{
   const f=await setup(t),agy=f.add('agy','detached-agy');
   await assert.rejects(f.broker.dispatch('send',{actor:f.actor(agy,'detached-send'),message:'不可另建房间'}),
@@ -1718,7 +1783,9 @@ test('已离开房间的 AGY 不因发信能力提示而另开房间',async t=>{
 
 test('禁止自动建后台时先等待用户明确选择新建，原生确认后仍能组成房间',async t=>{
   const f=await setup(t);f.broker.config.implicit='never';
-  const actor=f.actor(f.origin,'explicit-new'),initial=await f.broker.dispatch('send',{actor,message:'请先确认新建'}) as {plan:RoomFormationPlan};
+  const actor=f.actor(f.origin,'explicit-new');
+  await assert.rejects(f.broker.dispatch('send',{actor,message:'禁止自动新建'}),{code:'partner_missing'});
+  const initial=await prepareDraft(f,{actor,message:'请先确认新建'});
   assert.equal(initial.plan.status,'pending');assert.equal(f.store.peers().length,1);
   const choices=initial.plan.slots.filter(slot=>slot.mode!=='self');
   assert.ok(choices.every(slot=>slot.mode==='choose'&&slot.candidates.length===1&&slot.candidates[0]!.kind==='new'));
@@ -1733,7 +1800,7 @@ test('有房间协议但未采用当前规则的已有窗口可由用户确认�
   const f=await setup(t,'codex',true),target=f.add('claude','尚未采用规则'),actor=f.actor(f.origin,'rules-gate');
   const services=(f.broker as unknown as {roomServices:RoomServices}).roomServices;
   t.mock.method(services.instructions,'adopted',(peer:Peer)=>peer.id===f.origin.id);
-  const initial=await f.broker.dispatch('send',{actor,message:'选择窗口'}) as {plan:RoomFormationPlan};
+  const initial=await prepareDraft(f,{actor,message:'选择窗口'});
   const slot=initial.plan.slots.find(slot=>slot.host===target.host)!,candidate=slot.candidates.find(candidate=>candidate.kind==='attach')!;
   assert.equal(candidate.facts.rules_ready,false);
   const form=await f.broker.dispatch('room.formation.form',{actor,plan_id:initial.plan.plan_id,version:initial.plan.version,source:'mcp'}) as RoomFormationForm;

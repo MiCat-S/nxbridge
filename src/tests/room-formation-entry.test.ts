@@ -95,7 +95,7 @@ async function mcpFixture(t:TestContext,handler?:(request:ElicitRequest)=>Elicit
 
 const gemini={getClientCapabilities:()=>({elicitation:{form:{}}}),elicitInput:async()=>assert.fail('Gemini 不调用 MCP 表单')};
 
-test('Gemini 即使声明表单能力也只排队计划编号和版本，旧草稿期间的新消息不会排队',async()=>{
+test('Gemini 发信不弹表单也不排队选项，手动管理时才请求选择',async()=>{
   const calls:Call[]=[];
   const rpc:FormationRpc=async<T>(method:string,params:Record<string,unknown>)=>{
     calls.push({method,params});return{status:'typed_pending'} as T;
@@ -103,20 +103,20 @@ test('Gemini 即使声明表单能力也只排队计划编号和版本，旧草�
   const send=async(earlier:boolean)=>elicitRoomFormation(gemini,
     {status:'formation_required',plan,pending_plan:earlier,pending_draft:earlier},rpc,{},'member',true,true);
   const initial=await send(false);
-  assert.deepEqual(calls,[{method:'agy.foreground.formation',params:{plan_id:plan.plan_id,version:plan.version}}]);
+  assert.deepEqual(calls,[]);
   assert.equal(initial.status,'formation_required');
-  assert.ok('reason' in initial&&initial.reason==='typed_pending');
+  assert.ok('message' in initial);assert.match(initial.message,/room form --member member --plan plan/);
   assert.equal(sendOutcome(initial).send_outcome,'held');
-  assert.doesNotMatch(JSON.stringify(initial),/room form --member|attach-a|new-g|lease_id/);
+  assert.doesNotMatch(JSON.stringify(initial),/attach-a|new-g|lease_id/);
   const later=await send(true);
   assert.equal(sendOutcome(later).send_outcome,'rejected');
   assert.ok('message' in later);assert.match(later.message,/earlier draft stays pending.*neither sent nor queued/);
   const queued={...plan,status:'queued' as const,pending_plan:true,reason_code:'waiting_rules'};
   assert.equal((await elicitRoomFormation(gemini,queued,rpc,{},'member',true,true)).status,'queued');
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,0);
   const management=await elicitRoomFormation(gemini,queued,rpc,{},'member',false,true);
   assert.equal(management.status,'queued');assert.ok('reason' in management&&management.reason==='typed_pending');
-  assert.equal(calls.length,3);
+  assert.deepEqual(calls,[{method:'agy.foreground.formation',params:{plan_id:plan.plan_id,version:plan.version}}]);
 });
 
 test('Gemini 窗口无法显示才建议使用原计划的终端入口，已取消时不建议重开',async()=>{
@@ -132,7 +132,7 @@ test('Gemini 窗口无法显示才建议使用原计划的终端入口，已取�
   assert.equal(cancelled.status,'formation_cancelled');assert.doesNotMatch(JSON.stringify(cancelled),/room form --member/);
 });
 
-test('Codex 首次发信由一份原生表单收齐各宿主的选择，模型看不到租约',async t=>{
+test('Codex 手动选择由一份原生表单收齐各宿主的选择，模型看不到租约',async t=>{
   const requests:ElicitRequest[]=[];
   const f=await mcpFixture(t,request=>{requests.push(request);return{action:'accept',content:{claude:'attach-a',agy:'new-g',metadata:'扩展'}};});
   const tools=(await f.client.listTools()).tools;
@@ -140,10 +140,9 @@ test('Codex 首次发信由一份原生表单收齐各宿主的选择，模型�
   assert.deepEqual(Object.keys(choice.inputSchema.properties??{}),['mode','plan_id','profiles']);
   const forged=await f.invoke('choose_partner',{plan_id:'plan',lease_id:'private-lease-1',selections:{claude:'attach-a'}});
   assert.equal(forged.isError,true);assert.equal(requests.length,0);assert.deepEqual(f.methods(),[]);
-  const sent=await f.invoke();
+  const sent=await f.invoke('choose_partner',{});
   assert.equal(sent.isError,undefined);
   assert.equal(sent.value.status,'committed');assert.equal(sent.value.draft_message_id,'saved-original');assert.equal(sent.value.draft_sent,false);
-  assert.equal(sent.value.send_outcome,'accepted');assert.equal(sent.value.message_id,'saved-original');assert.equal(sent.value.persisted,true);
   assert.doesNotMatch(sent.text,/private-lease/);
   assert.equal(requests.length,1);
   const form=requests[0]!.params;
@@ -151,17 +150,17 @@ test('Codex 首次发信由一份原生表单收齐各宿主的选择，模型�
   if(form.mode!=='form')return assert.fail('应使用原生表单');
   assert.deepEqual(form.requestedSchema.required,['claude','agy']);
   assert.ok(Object.values(form.requestedSchema.properties).every(field=>!('default' in field)));
-  assert.deepEqual(f.methods(),['form','commit']);
+  assert.deepEqual(f.methods(),['prepare','form','commit']);
   assert.deepEqual(f.calls.find(call=>call.method==='room.formation.commit')?.params,{actor,source:'mcp',
     plan_id:'plan',version:1,lease_id:'private-lease-1',selections:{claude:'attach-a',agy:'new-g'}});
-  assert.equal(f.calls.filter(call=>call.method==='send').length,1);
+  assert.equal(f.calls.filter(call=>call.method==='send').length,0);
 });
 
 for(const action of ['cancel','decline'] as const)test(`Codex 用户表单返回 ${action} 时保留对应的草稿状态`,async t=>{
   const f=await mcpFixture(t,()=>({action}));
-  const result=await f.invoke();
+  const result=await f.invoke('choose_partner',{});
   assert.equal(result.value.status,action==='cancel'?'formation_required':'formation_cancelled');
-  assert.deepEqual(f.methods(),['form',action==='cancel'?'release':'cancel']);
+  assert.deepEqual(f.methods(),['prepare','form',action==='cancel'?'release':'cancel']);
   assert.doesNotMatch(result.text,/private-lease/);
 });
 
@@ -171,10 +170,10 @@ test('候选变化后只刷新一次，并要求用户再次确认新的候选�
     const tail=++shown===1?'':'-fresh';
     return{action:'accept',content:{claude:'attach-a'+tail,agy:'new-g'+tail}};
   },brokerFixture({changed:true}));
-  const result=await f.invoke();
+  const result=await f.invoke('choose_partner',{});
   assert.equal(result.value.status,'committed');
   assert.equal(shown,2);
-  assert.deepEqual(f.methods(),['form','commit','release','get','refresh','form','commit']);
+  assert.deepEqual(f.methods(),['prepare','form','commit','release','get','refresh','form','commit']);
   const commits=f.calls.filter(call=>call.method==='room.formation.commit');
   assert.equal(commits[1]?.params.lease_id,'private-lease-2');
   assert.deepEqual(commits[1]?.params.selections,{claude:'attach-a-fresh',agy:'new-g-fresh'});
@@ -182,8 +181,8 @@ test('候选变化后只刷新一次，并要求用户再次确认新的候选�
 
 test('另一份原生表单已经提交时只读取原回执，旧表单不会抢回租约',async t=>{
   const f=await mcpFixture(t,()=>({action:'accept',content:{claude:'attach-a',agy:'new-g'}}),brokerFixture({superseded:true}));
-  assert.equal((await f.invoke()).value.draft_message_id,'saved-original');
-  assert.deepEqual(f.methods(),['form','commit','release','get']);
+  assert.equal((await f.invoke('choose_partner',{})).value.draft_message_id,'saved-original');
+  assert.deepEqual(f.methods(),['prepare','form','commit','release','get']);
 });
 
 for(const repeats of [false,true])test(`等待新规则的候选仍可选，拒绝后只重新确认一次（再次拒绝：${repeats}）`,async t=>{
@@ -198,9 +197,9 @@ for(const repeats of [false,true])test(`等待新规则的候选仍可选，拒�
     return{action:'accept',content:shown===1?{claude:'attach-a',agy:'new-g'}:
       {claude:repeats?'attach-a-fresh':'new-a-fresh',agy:'new-g-fresh'}};
   },brokerFixture({initial:unready,notReady:repeats?2:1}));
-  const result=await f.invoke();
+  const result=await f.invoke('choose_partner',{});
   assert.equal(shown,2);
-  assert.deepEqual(f.methods(),['form','commit','release','get','refresh','form','commit',...(repeats?['release']:[])]);
+  assert.deepEqual(f.methods(),['prepare','form','commit','release','get','refresh','form','commit',...(repeats?['release']:[])]);
   assert.equal(result.value.status,repeats?'formation_required':'committed');
   if(repeats){
     assert.equal(result.value.reason,'candidate_not_ready');
@@ -209,40 +208,24 @@ for(const repeats of [false,true])test(`等待新规则的候选仍可选，拒�
   assert.doesNotMatch(result.text,/private-lease|userText|user_text/);
 });
 
-test('确认旧待发消息的房间时明确说明新消息从未入队',async t=>{
-  const f=await mcpFixture(t,request=>{
-    assert.match(request.params.message,/这条新消息没有发出，也没有排队/);
-    return{action:'accept',content:{claude:'attach-a',agy:'new-g'}};
-  },brokerFixture({pendingDraft:true}));
+test('Codex 首信已有回执时直接报告成功，不再打开用户表单',async t=>{
+  const f=await mcpFixture(t,()=>assert.fail('禁止弹框'),brokerFixture({initial:{...plan,status:'committed',receipt}}));
+  const sent=await f.invoke();
+  assert.equal(sent.value.send_outcome,'accepted');assert.equal(sent.value.message_id,'saved-original');assert.equal(sent.value.persisted,true);
+  assert.deepEqual(f.methods(),[]);
+});
+
+for(const pendingDraft of [true,false])test('旧计划未完成时不弹框，不把新消息算作已发或已排队，旧草稿：'+pendingDraft,async t=>{
+  const f=await mcpFixture(t,()=>assert.fail('禁止弹框'),brokerFixture({pendingPlan:true,pendingDraft}));
   const {value}=await f.invoke();
-  assert.equal(value.status,'formation_previous_draft');
+  assert.equal(value.status,'formation_required');
+  assert.equal(value.pending_plan,true);
+  assert.equal(!!value.pending_draft,pendingDraft);
   assert.equal(value.new_message_sent,false);assert.equal(value.new_message_queued,false);
-  assert.equal(value.receipt.draft_message_id,'saved-original');
   assert.equal(value.send_outcome,'rejected');assert.equal(value.message_id,undefined);assert.equal(value.persisted,false);
-  assert.match(value.message,/Earlier message saved-original/);
-  assert.equal(f.calls.filter(call=>call.method==='send').length,1);
-});
-
-test('先有手动组房间计划时，完成该计划不会把本次发信当成草稿保存',async t=>{
-  const f=await mcpFixture(t,request=>{
-    assert.match(request.params.message,/有一个组房间计划还在等确认.*这条消息没有发出，也没有排队/);
-    return{action:'accept',content:{claude:'attach-a',agy:'new-g'}};
-  },brokerFixture({pendingPlan:true}));
-  const {value}=await f.invoke();
-  assert.equal(value.status,'formation_previous_plan');
-  assert.equal(value.new_message_sent,false);assert.equal(value.new_message_queued,false);
-  assert.equal(value.receipt.draft_message_id,undefined);
-  assert.match(value.message,/Your latest message was neither sent nor queued. Send it again if still needed./);
-  assert.doesNotMatch(value.message,/Earlier message/);
-});
-
-test('关闭此前手动计划的表单仍说明本次发信没有排队',async t=>{
-  const f=await mcpFixture(t,()=>({action:'cancel'}),brokerFixture({pendingPlan:true}));
-  const {value}=await f.invoke();
-  assert.equal(value.pending_plan,true);assert.equal(value.pending_draft,undefined);
-  assert.match(value.message,/latest message was neither sent nor queued/);
-  assert.doesNotMatch(value.message,/earlier draft/);
-  assert.deepEqual(f.methods(),['form','release']);
+  assert.match(value.message,/nxbridge room form --member member --plan plan.*latest message was neither sent nor queued/);
+  assert.equal(value.message.includes('earlier draft'),pendingDraft);
+  assert.deepEqual(f.methods(),[]);
 });
 
 test('现代选择入口只传宿主设置，Codex 档位在 RPC 中映射为内部字段',async t=>{

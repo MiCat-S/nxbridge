@@ -1120,11 +1120,12 @@ export function register(on) {
       if(original?.disabled===true)return{result:{success:false,message:original.message??'nxbridge is off in this window; message not sent',display:'本窗口的 nxbridge 已关闭，消息未发送'}};
       if(resolved)return{result:{success:true,message:withTip(original.model_text,original),display:original.user_text}};
 
-      if(original?.status==='formation_required')return{result:await formationSend($,original,{interactive:interactive&&!e.agentId,agentId:e.agentId,requestId:e.tool_use_id,invocation:outcome})};
+      if(original?.status==='formation_required')return{result:await formationSend($,original,{agentId:e.agentId,requestId:e.tool_use_id,invocation:outcome})};
 
       if(original?.status==='sent'&&original.persisted===true&&acceptedMessageId)
         return{result:{success:true,message:withTip(roomSendText(original)??`saved for delivery; message_id=${acceptedMessageId}; do not resend`,original),display:'消息已保存，等待成员接收'}};
-      const selected = original&&await choosePartner($,original,interactive&&!e.agentId,true,true,outcome);
+      const existing=original?.reason==='hosting'||original?.reason==='pair_lost';
+      const selected = original&&await choosePartner($,original,existing&&interactive&&!e.agentId,true,true,outcome);
       acceptedMessageId??=receiptId(selected);
 
       const pairWarning = selected?.status==='paired' ? pairPermission(selected.permission_guidance) : undefined;

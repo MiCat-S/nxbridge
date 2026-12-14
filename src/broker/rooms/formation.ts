@@ -161,12 +161,16 @@ const observedKey=(value:RoomFormationObservedCandidate)=>{
   return JSON.stringify([value.kind,value.peerId,value.kind==='restore'?value.membershipId:null,
     ownership?[ownership.roomId,ownership.membershipId,ownership.memberId,ownership.sessionId,ownership.generation,ownership.sourceState]:null]);
 };
-const commitKey=(choice:RoomFormationChoice|RoomFormationPlanRef)=>JSON.stringify('selections' in choice?
+const commitKey=(choice?:RoomFormationChoice)=>JSON.stringify(choice?
   [choice.lease_id,Object.entries(choice.selections).sort(([a],[b])=>a.localeCompare(b))]:[]);
 const slotHold=(slots:readonly Slot[])=>slots.find(slot=>slot.view.mode==='unavailable')?.view.reason_code;
 const canCreate=(policy:RoomFormationHostPolicy,recoveryChoice?:string)=>policy.canCreate&&(!recoveryChoice||policy.canAutoCreate!==false);
 const invalidDraftRoutes=new Set(['unknown_room_member','ambiguous_room_member','invalid_room_route','room_addressee_required','formation_route_requires_choice']);
 const routeMember=({id,name,host,owner}:Peer):RoomRouteMember=>({id,name,host,owner});
+const selfSlot=(peer:Peer):Slot=>({view:{slot_id:peer.host,host:peer.host,mode:'self'},candidates:[]});
+const newMember=(peer:Peer,host:Host,profile:ModelProfile):Candidate=>({
+  view:{key:randomUUID(),kind:'new',facts:{name:host,owner:'nxbridge',cwd:peer.cwd,...profileFacts(profile)}},
+});
 
 
 export class RoomFormation {
@@ -300,7 +304,7 @@ export class RoomFormation {
           return{name:roomMemberName(target),sessionId:target.sessionId,appServer:endpoint.mode==='app-server'||endpoint.processKind==='app-server'||!!endpoint.daemon};
         })):undefined;
         const needsChoice=!!status_text||incomplete||!!held||!!recoveryChoice||candidates.length>0||policy.canAutoCreate===false||choiceHosts?.has(host)||this.hostLeft(room,host);
-        if(canCreate(policy,recoveryChoice)&&!attachOnly)candidates.push({view:{key:randomUUID(),kind:'new',facts:{name:host,owner:'nxbridge',cwd:peer.cwd,...profileFacts(requested_profile)}}});
+        if(canCreate(policy,recoveryChoice)&&!attachOnly)candidates.push(newMember(peer,host,requested_profile));
         if(!candidates.length&&status_text)return{view:{...base,mode:'unavailable',reason_code:attachOnly?'lineage_choice':'room_client_required',status_text},candidates};
         if(!candidates.length)return unavailable(attachOnly?'lineage_choice':
           recoveryChoice&&policy.canAutoCreate===false?'creation_disabled':policy.creationReasonCode??'creation_disabled');
@@ -313,7 +317,7 @@ export class RoomFormation {
     }));
     const selectable=attachOnly?slots.filter(slot=>slot.view.mode==='choose'):
       recoveryChoice?slots.filter(slot=>slot.view.reason_code!=='creation_disabled'):slots;
-    return[{view:{slot_id:peer.host,host:peer.host,mode:'self'},candidates:[]},...(selectable.length?selectable:slots)];
+    return[selfSlot(peer),...(selectable.length?selectable:slots)];
   }
 
   private target(peer:Peer,mode:Plan['mode']):Room|undefined{
@@ -454,6 +458,55 @@ export class RoomFormation {
     return plan&&this.view(plan,actor.formationCapability===2);
   }
 
+  // First sends never attach a window. Commit the roster, launch reservations and message in one transaction.
+  async sendToNewMembers(input:RoomSendRequest,draftRequestKey?:string):Promise<RoomFormationPlan&{pending_plan?:true;pending_draft?:true}>{
+    const {actor,...draft}=input,origin=this.origin(actor),affected=[origin.peer.id];
+    const defer=actor.formationCapability===2;
+    return this.ports.withRosterChange(affected,()=>this.store.transaction(()=>{
+      const current=this.origin(actor),{peer,scope}=current;
+      if(scope!==origin.scope)throw changed();
+      const callKey=planCallKey(current,actor),previous=this.recorded(callKey,{draft});
+      if(previous&&previous.status!=='pending')return this.view(previous,defer);
+      this.target(peer,'form');
+      this.ports.assertRelationship?.(peer,{kind:'establish'});
+      const retained=this.retainedPlan(current),pending=retained??this.scopedPending(current);
+      if(pending&&(retained||this.currentPending(pending)&&(!pending.draft||pending.recoveryChoice||
+        pending.leaseUntil!==undefined&&pending.leaseUntil>Date.now())))
+        return{...this.view(pending,defer),pending_plan:true as const,...(pending.draft?{pending_draft:true as const}:{})};
+      const policies=this.ports.policies(peer),slots=[selfSlot(peer)];
+      for(const policy of this.policies(peer,undefined,policies)){
+        const {host,defaultProfile={}}=policy;
+        if(policy.canAutoCreate===false){
+          const command='nxbridge room form --member '+peer.id;
+          throw Object.assign(new BridgeError('partner_missing','已关闭自动创建后台成员，消息未发送。请在独立终端运行 '+command+'。'),
+            {model_message:'Automatic creation is disabled. Nothing sent. The user can run '+command+' in an independent terminal.'});
+        }
+        const reason=this.ports.inventoryHold?.(peer,host)??(!policy.canCreate?policy.creationReasonCode??'creation_disabled':undefined);
+        if(reason){
+          const command='nxbridge config set hosts.'+host+'.enabled false';
+          const zh='无法启动后台 '+host+'（'+formationHoldText(reason,'zh')+'），消息未发送。请先处理该问题，或在独立终端运行 '+command+' 后重试。';
+          throw Object.assign(new BridgeError(reason,zh),{host,user_text:zh,
+            model_message:'Cannot start '+host+' ('+formationHoldText(reason,'en')+'). Nothing sent. Resolve this or have the user run '+command+' in an independent terminal to omit this host.'});
+        }
+        slots.push({view:{slot_id:host,host,mode:'auto_create',requested_profile:defaultProfile},
+          candidates:[newMember(peer,host,defaultProfile)]});
+      }
+      validateMessageText(input.message,!!input.image_refs?.length);
+      this.validateDraft(input,peer,undefined,slots);
+      const held=this.hold(peer,undefined,slots,defer,policies);
+      if(held)throw this.holdError(held);
+      const createdAt=Date.now();
+      const plan:Plan={id:previous?.id??randomUUID(),callKey,peerId:peer.id,createdAt,expiresAt:createdAt+PLAN_MS,status:'pending',
+        version:1,scope,origin:actor,mode:'form',fingerprint:requestFingerprint({draft},'form'),profiles:{},draft:input,draftRequestKey,slots};
+      if(pending&&pending.id!==plan.id){
+        pending.status='expired';pending.retiredAt=createdAt;this.store.roomFormationPlans.save(pending);
+      }
+      this.commitRoster(peer,undefined,plan,this.selection(plan),affected,actor,commitKey(),undefined,
+        pending?.draft&&pending.id!==plan.id?pending.id:undefined);
+      return this.view(plan,defer);
+    }));
+  }
+
   replayDraft(peer:Peer,input:RoomSendRequest){
     const {actor}=input;
     if(actor.via||actor.sessionId!==peer.sessionId)return;
@@ -470,7 +523,7 @@ export class RoomFormation {
     if(cooperation||plan.status==='cancelled'||plan.status==='expired')throw changed();
     const view=this.view(plan,actor.formationCapability===2);
     if(!plan.recoveryChoice&&view.status==='pending')view.reason_code='lineage_choice';
-    return{status:'formation_required',plan:view,pending_plan:true,pending_draft:true};
+    return{status:'formation_required',plan:view,pending_plan:true,pending_draft:true,member_id:peer.id};
   }
 
   async prepare(actor:Actor,request:RoomFormationRequest={},draftRequestKey?:string):Promise<RoomFormationPlan>{
@@ -741,7 +794,7 @@ export class RoomFormation {
   private finish(actor:Actor,ref:RoomFormationPlanRef,choice:RoomFormationChoice|undefined,proof:unknown,defer:false):Promise<RoomFormationReceipt>;
   private finish(actor:Actor,ref:RoomFormationPlanRef,choice:RoomFormationChoice|undefined,proof:unknown,defer:true,resumeAutomatic?:()=>boolean):Promise<RoomFormationCommit>;
   private async finish(actor:Actor,ref:RoomFormationPlanRef,choice:RoomFormationChoice|undefined,proof:unknown,defer:boolean,resumeAutomatic?:()=>boolean):Promise<RoomFormationCommit>{
-    const origin=this.origin(actor),key=commitKey(choice??ref);
+    const origin=this.origin(actor),key=commitKey(choice);
     const replay=(current:Origin)=>{
       const plan=this.load(current,ref.plan_id);
       if(!plan.receipt&&!(defer&&plan.intent&&['queued','blocked','cancelled'].includes(plan.status)))return;
@@ -787,6 +840,8 @@ export class RoomFormation {
       return Object.assign(new BridgeError(hold.code,zh),{user_text:zh,model_message:en});
     }
     if(hold.code==='formation_launch_pending')return pendingLaunch(room);
+    if(hold.code==='formation_unavailable')return Object.assign(new BridgeError(hold.code,'没有已安装并启用的其他宿主，消息未发送。请先安装或启用搭档。'),
+      {model_message:'No other installed host is enabled. Nothing sent. Install or enable a partner host first.'});
     if(hold.code==='inventory_unverified'){
       const zh=formationHoldText(hold.code,'zh'),en=formationHoldText(hold.code,'en');
       return Object.assign(new BridgeError(hold.code,zh),{user_text:zh,model_message:en});
@@ -917,7 +972,7 @@ export class RoomFormation {
   }
 
   private commitRoster(origin:Peer,target:Room|undefined,fresh:Plan,selected:ReturnType<RoomFormation['selection']>,
-    affected:string[],actor:Actor,key:string,restoredPermission?:PermissionClass):RoomFormationReceipt{
+    affected:string[],actor:Actor,key:string,restoredPermission?:PermissionClass,supersededDraftId?:string):RoomFormationReceipt{
       const elected=selected.map(({slot,candidate})=>({slot,candidate,peer:candidate.observed?this.store.peer(candidate.observed.peerId):
         this.store.placeholder(slot.view.host,origin.cwd,roomMemberName({host:slot.view.host}))}));
       let formed=target??this.store.rooms.create([origin.id,...elected.map(item=>item.peer.id)]);
@@ -948,6 +1003,7 @@ export class RoomFormation {
       });
       const submitted=fresh.draft&&this.ports.acceptDraft(fresh.draft);
       const receipt:RoomFormationReceipt={plan_id:fresh.id,version:fresh.version,status:'committed',room_id:formed.id,members,
+        ...(supersededDraftId?{superseded_draft_id:supersededDraftId}:{}),
         draft_sent:!!submitted,...(submitted?{draft_message_id:submitted.message_id}:{})};
       fresh.status='committed';fresh.retiredAt=Date.now();fresh.receipt=receipt;fresh.commitKey=key;
       delete fresh.reasonCode;delete fresh.reasonMember;delete fresh.statusText;delete fresh.leaseId;delete fresh.leaseUntil;

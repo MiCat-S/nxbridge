@@ -82,6 +82,7 @@ export class RoomFormationService {
     catch(error){
       if(!(error instanceof BridgeError)||error.code!=='formation_pending')throw error;
       const prior=error as BridgeError&{formation_plan:RoomFormationPlan;draft_pending:boolean;retained?:boolean};
+      if(request.draft)return{...prior.formation_plan,pending_plan:true,...(prior.draft_pending?{pending_draft:true}:{})};
       const refreshed=prior.retained?prior.formation_plan:await this.formation.refresh(actor,prior.formation_plan,request.requestedProfiles);
       plan={...refreshed,pending_plan:true,...(prior.draft_pending?{pending_draft:true}:{})};
     }
@@ -97,9 +98,13 @@ export class RoomFormationService {
   }
 
   async firstSend(input:RoomSendRequest,draftRequestKey?:string){
-    const {actor,...draft}=input,plan=await this.prepare(actor,{draft},draftRequestKey);
+    const {actor,...draft}=input,peer=this.peer(actor);
+    const recovery=actor.binding&&this.ports.recoveryChoice?.(peer);
+    if(!recovery)await this.ports.hosts.observeAgyLaunches(peer);
+    const plan=recovery?await this.prepare(actor,{draft},draftRequestKey):await this.formation.sendToNewMembers(input,draftRequestKey);
     if(plan.status==='formation_current')throw new BridgeError('formation_changed','当前窗口已经加入房间，请查看状态后发送。');
-    return{status:'formation_required',plan,...(plan.pending_plan?{pending_plan:true,reason_code:'formation_pending'}:{}),
+    return{status:'formation_required',plan,...(plan.status==='pending'?{member_id:peer.id}:{}),
+      ...(plan.pending_plan?{pending_plan:true,reason_code:'formation_pending'}:{}),
       ...(plan.pending_draft?{pending_draft:true}:{})};
   }
 

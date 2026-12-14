@@ -130,5 +130,6 @@ export function formationReceiptText(receipt:RoomFormationReceipt):string{
 export function formationReceiptModel(receipt:RoomFormationReceipt,earlier=false):string{
   const members=receipt.members.map(member=>`${member.name} (${member.host}, ${kindModel[member.kind]}${member.kind==='self'?'':', '+member.activation})`);
   const draft=receipt.draft_message_id?`${earlier?'Earlier message':'Message'} ${receipt.draft_message_id} saved for delivery (native receipt pending).`:'';
-  return 'Room formed: '+members.join(', ')+'.'+(draft?' '+draft:'');
+  return 'Room formed: '+members.join(', ')+'.'+(draft?' '+draft:'')+
+    (receipt.superseded_draft_id?' Previous draft '+receipt.superseded_draft_id+' discarded without sending.':'');
 }

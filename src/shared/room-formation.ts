@@ -104,6 +104,7 @@ export interface RoomFormationReceipt extends RoomFormationPlanRef {
 
   draft_sent:boolean;
   draft_message_id?:string;
+  superseded_draft_id?:string;
 }
 
 export type RoomFormationCommit=RoomFormationReceipt|RoomFormationPlan;

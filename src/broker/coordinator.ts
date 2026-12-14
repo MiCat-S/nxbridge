@@ -1505,7 +1505,7 @@ export class Broker {
         throw new BridgeError('formation_human_required','需要由当前窗口的用户在原生表单中确认组队。');
       },
       withRosterChange:(ids,work)=>this.changePair(async()=>work(),'room-formation',ids),
-      admissionHold:(peer,hosts)=>hosts.includes(otherHost(peer.host))&&this.implicitLaunchHeld(peer,true)?'formation_launch_pending':undefined,
+      admissionHold:(peer,hosts)=>peer.host!=='agy'&&hosts.includes(otherHost(peer.host))&&this.implicitLaunchHeld(peer,true)?'formation_launch_pending':undefined,
       inventoryHold:(peer,host,room)=>formationLaunchPending(this.store,peer.id,host,room?.id)?'formation_launch_pending':undefined,
       assertRelationship:(peer,operation)=>this.windowRecovery.assertRelationship(peer,operation),
       blocksAutomaticRelationship:peer=>this.windowRecovery.blocksAutomaticRelationship(peer),
@@ -2832,6 +2832,8 @@ export class Broker {
       if(!this.windowRecovery.blocksAutomaticRelationship(peer))return;
 
       if(submittedTarget())return;
+      // Recovery can retain a draft without taking the normal send snapshot. Reject bad references now.
+      this.references.expand(peer,draft.message);
       const manualChoice=!automaticSelection&&!!this.windowRecovery.recoveryChoice(peer)&&!!draft.actor.binding&&!draft.actor.via;
       if(offerFormation&&manualChoice&&!this.store.selections.hasDraft(peer,draft.actor))return;
       const selected=roomImageSelection(draft.message,draft.image_refs);

@@ -4,6 +4,14 @@ import { elicitPartner } from '../broker/pairing/pair-elicitation.js';
 import { fixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
 
+test('旧配对入口核对首信后不打开用户表单',async t=>{
+  const f=fixture(t,{compatibilityWake:'strict'}),actor={host:'codex' as const,sessionId:f.x.sessionId!,callId:'no-picker'};
+  const initial=await f.broker.dispatch('send',{actor,message:'保留旧草稿'});
+  const server={getClientCapabilities:()=>({elicitation:{form:{}}}),elicitInput:async()=>assert.fail('首信不应触发表单')};
+  const result=await elicitPartner(server,initial,(method,params)=>f.broker.dispatch(method,{actor,...params}),{},true) as {status:string};
+  assert.equal(result.status,'selection_required');assert.equal(f.store.messages().length,0);
+});
+
 for(const action of ['cancel','decline','invalid','error','unsupported'] as const)test('未呈现的原生配对表单保留草稿并转对话确认：'+action,async t=>{
   const f=fixture(t,{compatibilityWake:'strict'}),actor={host:'codex' as const,sessionId:f.x.sessionId!,callId:'auto-'+action};
   const initial=await f.broker.dispatch('send',{actor,message:'保留此草稿'}) as any,calls:string[]=[];

@@ -53,7 +53,7 @@ export async function elicitRoomFormation(server:Pick<Server,'getClientCapabilit
   const earlier=fromSend&&pendingPlan;
   const draftPrompt=pendingPlan?priorFormationPrompt(pendingDraft,fromSend):'';
 
-  const display:FormationDisplay|undefined=!agyForeground&&supportsMcpForm(server)?async(plan,expiresAt,retryNotice)=>{
+  const display:FormationDisplay|undefined=!fromSend&&!agyForeground&&supportsMcpForm(server)?async(plan,expiresAt,retryNotice)=>{
     const timeout=expiresAt-Date.now();
     if(timeout<=0||options.signal?.aborted)return{action:'dismiss'};
     const questions=formationQuestions(plan);
@@ -87,7 +87,7 @@ export async function elicitRoomFormation(server:Pick<Server,'getClientCapabilit
   const prior={...(pendingPlan?{pending_plan:true}:{}),...(pendingDraft?{pending_draft:true}:{}),
     ...(earlier?{new_message_sent:false,new_message_queued:false}:{})};
   let typed:'typed_pending'|'unavailable'|undefined;
-  if(agyForeground&&!options.signal?.aborted&&(reason==='unavailable'&&plan.slots.some(slot=>slot.mode==='choose')||
+  if(!fromSend&&agyForeground&&!options.signal?.aborted&&(reason==='unavailable'&&plan.slots.some(slot=>slot.mode==='choose')||
       manage&&(plan.status==='queued'||plan.status==='blocked'))){
     const {plan_id,version}=plan;
     try{
@@ -104,7 +104,7 @@ export async function elicitRoomFormation(server:Pick<Server,'getClientCapabilit
   }
 
   const {slots:_slots,...summary}=plan;
-  const visible=agyForeground?summary:plan;
+  const visible=agyForeground||fromSend?summary:plan;
   const draftState=(pendingDraft?' The earlier draft stays pending.':'')+(earlier?skipped:fromSend?' The draft has not been sent.':'');
   if(typed){
     const message=typed==='typed_pending'?
@@ -122,7 +122,9 @@ export async function elicitRoomFormation(server:Pick<Server,'getClientCapabilit
   if(plan.status==='cancelled')return{status:'formation_cancelled',plan:visible,message:'The user declined room formation.'+
     (earlier&&pendingDraft?' The earlier draft was cancelled.':fromSend&&!earlier?' The draft was not sent.':'')+skipped};
   if(plan.status==='expired')return{status:'formation_expired',plan:visible,message:'The room plan expired. A fresh send creates a new plan.'+skipped};
-  const message=reason==='unavailable'&&agyForeground?'The room plan remains pending.':
+  const message=fromSend&&plan.status==='pending'?
+    `Room formation is pending. The user can review the plan in an independent terminal with \`${terminal}\`.`:
+    reason==='unavailable'&&agyForeground?'The room plan remains pending.':
     reason==='unavailable'?`This window cannot show the native form. The user can confirm the same plan in an independent terminal with \`${terminal}\`.`:
     reason==='blocked'?plan.slots.find(slot=>slot.mode==='unavailable'&&slot.status_text)?.status_text?.en??state??`Room formation is pending. ${formationHoldText(plan.reason_code??plan.slots.find(slot=>slot.reason_code)?.reason_code,'en')}.`:
     reason==='candidate_not_ready'?errors.formation_candidate_not_ready:

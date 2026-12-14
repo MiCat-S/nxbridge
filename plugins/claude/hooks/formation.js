@@ -320,7 +320,8 @@ function memberModel(member){
 export function receiptModel(receipt,{draft=false,pending=false}={}){
   const earlier=pending==='plan'?'':receipt.draft_sent?`your EARLIER pending message${receipt.draft_message_id?' '+receipt.draft_message_id:''} was saved for delivery; `:receipt.draft_message_id?`your EARLIER pending message ${receipt.draft_message_id} saved, not sent yet; `:'';
   const tail=pending?earlier+'THIS message was not sent or queued: resend it if still needed':receipt.draft_sent?`your message${receipt.draft_message_id?' '+receipt.draft_message_id:''} saved for delivery`:receipt.draft_message_id?`your message ${receipt.draft_message_id} saved, not sent yet; do not resend`:draft?'your message not sent; resend if still needed':'';
-  return'room formed: '+receipt.members.map(memberModel).join(', ')+(tail?'; '+tail:'');
+  return'room formed: '+receipt.members.map(memberModel).join(', ')+(tail?'; '+tail:'')+
+    (receipt.superseded_draft_id?'. Previous draft '+receipt.superseded_draft_id+' discarded without sending.':'');
 }
 
 export const currentText=outcome=>'已在房间里：'+outcome.members.map(member=>memberText(member,{activation:false})).join('、')+'。';
@@ -401,6 +402,15 @@ export async function formationSend($,response,{interactive=false,agentId,reques
   const suffix=requestId?'; request_id='+requestId:'';
   if(typeof response.plan?.plan_id!=='string'||!response.plan.plan_id.trim())
     return{success:false,message:'Send outcome unknown. No formation plan or committed message receipt was returned.'+suffix,display:'发送结果未确认'};
+  if(response.plan.status==='pending'&&!interactive&&!agentId){
+    const command=response.member_id?`nxbridge room form --member ${response.member_id} --plan ${response.plan.plan_id}`:'/nxbridge room';
+    const step=response.member_id?'in an independent terminal':'in the Claude input box';
+    return{success:false,message:`Room plan_id=${response.plan.plan_id} pending. `+
+      (pending?'Your latest message was neither sent nor queued. ':'The draft was saved with this plan. Do not resend. ')+
+      `The user can review the plan ${step} with ${command}.`,
+      display:(pending?'上次的组队计划还没完成，这条消息未发送，也未排队。':'消息已随组队计划保存，尚未发送。')+
+        (response.member_id?'请在独立终端运行 ':'请在 Claude 输入框输入 ')+command};
+  }
   const outcome=await formRoom($,response.plan,{interactive,inTurn:true,agentId,invocation,...(pending?{prefix:pending==='plan'?PLAN_SEND_PREFIX:PENDING_SEND_PREFIX}:{})});
   const receipt=outcome.status==='committed'?outcome.receipt:undefined;
   const id=typeof receipt?.draft_message_id==='string'&&receipt.draft_message_id.trim()?receipt.draft_message_id:undefined;

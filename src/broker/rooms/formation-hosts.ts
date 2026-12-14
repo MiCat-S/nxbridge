@@ -105,15 +105,15 @@ export class RoomFormationHosts {
     return{...scope,generation:record.generation,sessionId:record.sessionId,sourceState:record.phase==='closed'?'closed':'dead'};
   }
 
-  private async observeAgy(input:RoomFormationInventoryRequest){
+  async observeAgyLaunches(peer:Peer,previous:readonly RoomFormationPreviousMember[]=[],roomId?:string){
     const {store}=this.ports;
     const checks=new Map<string,ReturnType<SettledAgyRecord>>();
     const settled:SettledAgyRecord=scope=>{
       const key=scopeKey(scope),existing=checks.get(key);if(existing)return existing;
       const check=this.settledAgyRecord(scope);checks.set(key,check);return check;
     };
-    const [ownership]=await Promise.all([Promise.all(input.previous.map(value=>this.agyOwnership(value,settled))),
-      ...scopedDetachedFormationLaunches(store,input.peer.id,'agy',input.room?.id).map(async({peer,entry})=>{
+    const [ownership]=await Promise.all([Promise.all(previous.map(value=>this.agyOwnership(value,settled))),
+      ...scopedDetachedFormationLaunches(store,peer.id,'agy',roomId).map(async({peer,entry})=>{
       const record=await settled({roomId:entry.roomId,membershipId:entry.membershipId,memberId:peer.id});
       if(record&&record!=='unverified')finishDetachedFormationLaunch(store,peer.id,entry);
     })]);
@@ -136,7 +136,7 @@ export class RoomFormationHosts {
     }));
     const [states,agy]=await Promise.all([
       probeProcesses(identified.map(value=>value.identity)),
-      policy.host==='agy'?this.observeAgy(input):[],
+      policy.host==='agy'?this.observeAgyLaunches(input.peer,input.previous,input.room?.id):[],
       Promise.all(waiting),
     ]);
     for(const [index,{peer}] of identified.entries()){
