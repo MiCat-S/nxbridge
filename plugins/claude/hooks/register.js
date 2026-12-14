@@ -1052,7 +1052,7 @@ export function register(on) {
         : inRoom ? undefined
         : status.window_recovery&&typeof status.notice==='string' ? status.notice
         : status.pair_lost ? lostModelLine(status.pair_lost)
-        : formationSupport()===true ? "no room for this window yet (other windows' rooms not shown); first SendMessage to nxbridge:all forms a room w/ every enabled member host (user picks sessions in a native form)"
+        : formationSupport()===true ? "no room for this window yet (other windows' rooms not shown); first SendMessage to nxbridge:all forms a room automatically: a new background member per enabled host, no user step"
         : `codex peer: none for this window (pairs of other windows not shown); first SendMessage to ${ADDRESS} pairs on demand`;
 
       const members=projection?projection.lines.filter(item=>typeof item==='string'&&item):rosterLines(roster);
