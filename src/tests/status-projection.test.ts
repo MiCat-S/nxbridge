@@ -95,6 +95,10 @@ for(const host of ['agy','codex','claude'] as const)test('全局状态排除已�
   assert.equal(saved.departed,true);assert.equal(saved.state,'unknown');
   assert.equal(left.problems.some((p:any)=>p.member_id===member.id),false);
   assert.equal(store.peer(member.id).state,'ready');
+
+  store.updatePeer(member.id,{state:'offline'});
+  const retired=status().peers.find((p:any)=>p.id===member.id);assert.equal(retired.state,'offline');assert.equal(retired.departed,true);
+  store.updatePeer(member.id,{state:'ready'});
   const other=store.register(registration('codex','independent'));
   const next=store.rooms.create([other.id,member.id]);
   const rejoined=status();

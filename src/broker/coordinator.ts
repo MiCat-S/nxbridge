@@ -4118,7 +4118,8 @@ export class Broker {
       const peers=rawPeers.map(peer=>{
         const view=withHealth(peer);
 
-        return this.store.departedBackground(peer)?{...view,departed:true,state:'unknown' as const,partner_profile:undefined,
+
+        return this.store.departedBackground(peer)?{...view,departed:true,state:view.state==='offline'?'offline' as const:'unknown' as const,partner_profile:undefined,
           permission_change:undefined,transport_migration:undefined}:view;
       }),byId=new Map(peers.map(peer=>[peer.id,peer]));
       const roomIds=new Set<string>();
