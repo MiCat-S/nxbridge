@@ -1,5 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -343,9 +344,11 @@ test('房间忙碌、停用、暂停、消息尚未投递或等待答复时保�
   assert.equal(store.rooms.room(room.id)?.archived, true);
 });
 
-for (const state of ['deferred', 'held', 'unknown'] as const) {
+for (const state of ['deferred', 'held'] as const) {
   test(`房间 ${state} 消息仍有待处理工作，T3 完成状态不会丢弃它`, async t => {
     const {broker, store, source, partner, room} = t3RoomFixture(t);
+    store.deactivate(source.id);
+    store.updatePeer(source.id, {state: 'offline'});
     const accepted = store.rooms.accept({roomId: room.id, senderId: source.id, expectedRevision: room.revision,
       callId: state, body: state, addressees: state === 'deferred' ? [] : [{peerId: partner.id, replyRequired: false}],
       ...(state === 'deferred' ? {topic: {id: 'deferred-topic'},
@@ -364,6 +367,126 @@ for (const state of ['deferred', 'held', 'unknown'] as const) {
     assert.deepEqual(poll.calls(), []);
   });
 }
+
+test('投递结果不明只在 T3 窗口离线时放行，查询中重新上线会保留房间', async t => {
+  const {broker, store, source, partner, room, send, codex} = t3RoomFixture(t);
+  const sent = send('已尝试交给 Codex', true);
+  const copy = store.rooms.deliveryFor(sent.message.id, partner.id)!;
+  assert.ok(store.rooms.claim(copy, null));
+  store.rooms.transition(copy, 'unknown');
+  for (const delivery of sent.deliveries) if (delivery.peerId !== partner.id) store.rooms.transition(delivery, 'contextObserved');
+  let reopen = true;
+  const poll = monitor(t, broker, async () => {
+    if (reopen) store.updatePeer(source.id, {state: 'ready'});
+    return 'settled';
+  });
+  await broker.t3AutoUnpair.sweep();
+  assert.deepEqual(poll.calls(), []);
+  store.deactivate(source.id);
+  store.updatePeer(source.id, {state: 'offline'});
+  poll.advance();
+  await broker.t3AutoUnpair.sweep();
+  assert.equal(store.rooms.room(room.id)?.archived, false);
+  reopen = false;
+  store.updatePeer(source.id, {state: 'offline'});
+  poll.advance();
+  await broker.t3AutoUnpair.sweep();
+  assert.deepEqual(poll.calls(), ['t3-room', 't3-room']);
+  assert.equal(store.rooms.room(room.id)?.archived, true);
+  assert.equal(store.rooms.delivery(copy)?.state, 'unknown');
+  assert.equal(codex.delivered.length, 0);
+});
+
+for (const host of ['agy', 'codex'] as const) {
+  test(`T3 窗口仍在线且房间空闲时，关闭宿主 ${host} 不影响原有退出规则`, async t => {
+    const {broker, store, source, room} = t3RoomFixture(t);
+    broker.config.enabledHosts = {[host]: false};
+    assert.equal(store.peer(source.id).state, 'ready');
+    monitor(t, broker, async () => 'settled');
+    await broker.t3AutoUnpair.sweep();
+    assert.equal(store.rooms.room(room.id)?.archived, true);
+  });
+}
+
+for (const disabled of ['member', 'host'] as const) {
+  test(`T3 离线后跳过停用的后台 Gemini 自己的队列和欠答，停用方式 ${disabled}`, async t => {
+    const {broker, store, source, partner, agy, room} = t3RoomFixture(t);
+    const sendTo = (peerId: string, callId: string) => {
+      const accepted = store.rooms.accept({roomId: room.id, senderId: source.id, expectedRevision: room.revision,
+        callId, body: callId, addressees: [{peerId, replyRequired: true}]});
+      for (const delivery of accepted.deliveries) if (delivery.peerId !== peerId) store.rooms.transition(delivery, 'contextObserved');
+      return store.rooms.deliveryFor(accepted.message.id, peerId)!;
+    };
+    const queued = sendTo(agy.id, '排队');
+    store.rooms.transition(sendTo(agy.id, '等待 Gemini 回复'), 'contextObserved');
+    assert.equal(store.rooms.replyDuties({owingMemberId: agy.id}).length, 1);
+    if (disabled === 'member') store.updatePeer(agy.id, {enabled: false});
+    else broker.config.enabledHosts = {agy: false};
+    const poll = monitor(t, broker, async () => 'archived');
+    const stays = async () => {
+      await broker.t3AutoUnpair.sweep();
+      assert.deepEqual(poll.calls(), []);
+      assert.equal(store.rooms.room(room.id)?.archived, false);
+      poll.advance();
+    };
+    await stays();
+    store.deactivate(source.id);
+    store.updatePeer(source.id, {state: 'offline'});
+    store.updatePeer(agy.id, {owner: 'user'});
+    await stays();
+    store.updatePeer(agy.id, {owner: 'nxbridge', state: 'busy'});
+    await stays();
+    store.updatePeer(agy.id, {state: 'ready'});
+    const endpoint = store.endpoint(agy.id)!;
+    store.saveEndpoint({...endpoint, pid: process.pid});
+    await stays();
+    store.saveEndpoint(endpoint);
+    const job = sendTo(partner.id, '等待 Codex 接收');
+    await stays();
+    store.rooms.transition(job, 'contextObserved');
+    await stays();
+    const reply = broker.enableRooms().send({actor: {host: partner.host, sessionId: partner.sessionId!, callId: 'reply'},
+      to: source.id, message: '已完成', in_reply_to: job.messageId});
+    await stays();
+    for (const copy of reply.deliveries) store.rooms.transition(copy, 'contextObserved');
+    await broker.t3AutoUnpair.sweep();
+    assert.deepEqual(poll.calls(), ['t3-room']);
+    assert.equal(store.rooms.room(room.id)?.archived, true);
+    assert.equal(store.rooms.delivery(queued)?.eligibility, 'cancelled');
+  });
+}
+
+test('T3 离线后仅放行已确认原进程退出的本窗口 Claude 队列，按每次投递的端点核对', async t => {
+  const {broker, store, source, partner, room} = t3RoomFixture(t);
+  const original = store.endpoint(source.id)!;
+  const queued = store.rooms.accept({roomId: room.id, senderId: partner.id, expectedRevision: room.revision,
+    callId: 'queued', body: '已排入原进程', addressees: [{peerId: source.id, replyRequired: false}]});
+  const epoch = 'old-claude-inbox';
+  for (const copy of queued.deliveries) {
+    if (copy.peerId !== source.id) store.rooms.transition(copy, 'contextObserved');
+    else {
+      assert.ok(store.rooms.claim(copy, epoch));
+      store.rooms.transition(copy, 'runtimeQueued');
+    }
+  }
+  store.deactivate(source.id);
+  store.updatePeer(source.id, {state: 'offline'});
+  const poll = monitor(t, broker, async () => 'settled');
+  await broker.t3AutoUnpair.sweep();
+  assert.deepEqual(poll.calls(), []);
+  const old = {...original, epoch, active: false, seenAt: original.seenAt - 1};
+  store.saveEndpoint(old);
+  poll.advance();
+  await broker.t3AutoUnpair.sweep();
+  assert.deepEqual(poll.calls(), []);
+  const exited = spawnSync(process.execPath, ['-e', '']);
+  assert.equal(exited.status, 0);
+  store.saveEndpoint({...old, pid: exited.pid});
+  poll.advance();
+  await broker.t3AutoUnpair.sweep();
+  assert.deepEqual(poll.calls(), ['t3-room']);
+  assert.equal(store.rooms.room(room.id)?.archived, true);
+});
 
 for (const change of ['message', 'membership', 'session', 'config', 'roster'] as const) {
   test(`T3 查询返回期间房间 ${change} 已变化，旧结果保留当前成员`, async t => {

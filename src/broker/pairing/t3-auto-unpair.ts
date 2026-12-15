@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { hostEnabled } from '../../config/host-enabled.js';
 import { readT3ThreadCompletion, type T3ThreadCompletion } from '../../hosts/t3-code.js';
+import { liveProcess } from '../../process/process.js';
 import type { Store } from '../../storage/store.js';
 import type { BridgeConfig, Peer } from '../../types.js';
 import type { Room } from '../../shared/room-model.js';
@@ -17,7 +19,7 @@ export interface T3Completion {
 interface Dependencies {
   paused: () => boolean;
   changing: (peerId: string) => boolean;
-  busy: (peer: Peer) => boolean;
+  busy: (peer: Peer, checkProcess: boolean) => boolean;
   change: (room: Room, work: () => Promise<void>) => Promise<void>;
   complete: (room: Room, completion: T3Completion) => void;
 }
@@ -46,16 +48,33 @@ export class T3AutoUnpair {
   }
 
   private idle(room: Room, members: Peer[], completingPeerId: string): boolean {
-    if (members.some(peer => !memberEnabled(this.store, peer) || this.deps.busy(peer)) ||
-      this.store.pendingQuestionsInRoom(room.id).some(question => question.status !== 'needs_user' ||
+    const source = members.find(peer => peer.id === completingPeerId)!;
+    const offline = room.kind === 'room' && source.state === 'offline';
+    const disabledGemini = new Set<string>();
+    for (const peer of members) {
+      const enabled = memberEnabled(this.store, peer);
+      const skipGemini = offline && peer.host === 'agy' && peer.owner === 'nxbridge' && (!enabled || !hostEnabled(this.config, peer.host));
+      if (!enabled && !skipGemini || this.deps.busy(peer, skipGemini)) return false;
+      if (skipGemini) disabledGemini.add(peer.id);
+    }
+    if (this.store.pendingQuestionsInRoom(room.id).some(question => question.status !== 'needs_user' ||
         // A held question resumes at the user's next turn; a needs_user result without routing is already final.
         !!question.userRouting && question.expiresAt > this.now())) return false;
-    if (room.kind === 'room') return !room.paused && !members.some(peer => peer.state === 'paused' || peer.pauseReason === 'interrupted') &&
-      !this.store.rooms.hasUnsettledDeliveries(room.id, completingPeerId) &&
-      !members.some(peer => this.store.rooms.replyDuties({owingMemberId: peer.id}).length ||
-        this.store.partnerRestartUnsettled(room.id, peer.id));
-    return members.every(peer => !this.store.hasQueuedMessages(room.id, peer.id) &&
+    if (room.kind === 'pair') return members.every(peer => !this.store.hasQueuedMessages(room.id, peer.id) &&
       !this.store.partnerRestartUnsettled(room.id, peer.id) && !this.store.expectedReplyFacts(room.id, peer.id).length);
+    if (room.paused || members.some(peer => peer.state === 'paused' || peer.pauseReason === 'interrupted')) return false;
+    // Room deliveries already include the attempted copies checked by partnerRestartUnsettled.
+    for (const delivery of this.store.rooms.unsettledForT3(room.id, source.id)) {
+      if (disabledGemini.has(delivery.peerId) || offline && delivery.state === 'unknown') continue;
+      if (offline && source.host === 'claude' && delivery.peerId === source.id && delivery.state === 'runtimeQueued') {
+        // The queue lived in the process that received this copy, possibly an older window.
+        const endpoint = this.store.endpoints(source.id).find(value => value.epoch === delivery.epoch);
+        const pid = endpoint?.native?.pid ?? endpoint?.pid;
+        if (pid && !liveProcess(pid)) continue;
+      }
+      return false;
+    }
+    return !members.some(peer => !disabledGemini.has(peer.id) && this.store.rooms.replyDuties({owingMemberId: peer.id}).length);
   }
 
   private members(room: Room): Peer[] { return this.store.cooperationMembers(room.id).map(id => this.store.peer(id)); }

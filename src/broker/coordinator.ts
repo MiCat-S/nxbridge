@@ -401,7 +401,7 @@ export class Broker {
     this.t3AutoUnpair = new T3AutoUnpair(store, config, home, {
       paused: () => this.producersPaused,
       changing: id => this.changingMembers.has(id),
-      busy: peer => this.t3PeerBusy(peer),
+      busy: (peer, checkProcess) => this.t3PeerBusy(peer, checkProcess),
       change: (room, work) => this.changePair(work, room.id, this.store.cooperationMembers(room.id)),
       complete: (room, completion) => {
         if (room.kind === 'pair') { this.unpair(this.store.pairById(room.id)!, completion); return; }
@@ -6635,7 +6635,7 @@ export class Broker {
   }
 
 
-  private t3PeerBusy(peer: Peer): boolean {
+  private t3PeerBusy(peer: Peer, checkProcess: boolean): boolean {
     const id = peer.id;
     if (['busy', 'needsHuman', 'starting', 'unknown'].includes(peer.state) || this.startupBlocked(id) ||
       this.memberLifecycle.isPreparing(id) || this.memberLifecycle.isRestarting(id) || this.memberLifecycle.isRetiring(id) ||
@@ -6646,11 +6646,11 @@ export class Broker {
     const endpoint = this.store.endpoint(id), binding = this.store.bindings.current(id);
     if (endpoint?.pendingContext || binding?.transitioning && peer.state !== 'offline' ||
       peer.sessionId && this.store.selections.pending(id, peer.sessionId)) return true;
-    if (peer.owner === 'nxbridge' && peer.state === 'offline') {
+    if (peer.owner === 'nxbridge' && (peer.state === 'offline' || checkProcess)) {
       // A lost app-server connection also sets offline, even if its native turn is still running.
       const last = endpoint ?? this.store.endpoints(id).sort((a, b) => b.seenAt - a.seenAt)[0];
       const pid = last?.native?.pid ?? last?.pid;
-      if (last && (!pid || liveProcess(pid))) return true;
+      if (last && (pid ? liveProcess(pid) : peer.state === 'offline')) return true;
     }
     const health = endpoint && this.runtimeHealth.peerHealth(peer);
     return !!(health && (!['ready', 'failed'].includes(health.state) || health.tools.length) ||
