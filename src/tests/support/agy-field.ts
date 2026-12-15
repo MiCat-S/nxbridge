@@ -36,6 +36,7 @@ function transcript(row){
 createInterface({input:process.stdin}).on('close',()=>{for(const child of children)child.stdin?.end();}).on('line',line=>{
   const req=JSON.parse(line),reply=result=>send({id:req.id,result}),mode=JSON.parse(readFileSync(control,'utf8')).mode;
   appendFileSync(log,JSON.stringify({method:req.method,params:req.params,id:req.id,result:req.result,pid:process.pid})+'\n');
+  if(req.method==='_launchOptions')return reply({args:process.argv.slice(4),fixture:process.env.AGY_FIXTURE});
   if(req.method==='initialize'&&mode==='wait-init')return;
   if(req.method==='initialize'){reply({protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{resume:{},...(mode==='no-close'?{}:{close:{}})}}});return;}
   if(['session/new','session/resume','session/load'].includes(req.method)){

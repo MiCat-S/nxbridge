@@ -1,4 +1,5 @@
 import {claudeRootDiagnostic} from '../shared/claude-launch-text.js';
+import {launchEntryFacts} from '../shared/launch-entry.js';
 import type {NativeInbound} from '../types.js';
 import {CLAUDE_RESUME_FLAG_HOLD} from './claude/claude-resume.js';
 
@@ -17,7 +18,7 @@ export const LAUNCH_VERSION_PROBE_TEXT={
 };
 
 
-const entryFailures=new Set(['profile_version_unsupported','launch_version_unreadable','launch_image_ambiguous','launch_profile_missing','launch_command_missing','launch_command_invalid','invalid_config']);
+const entryFailures=new Set(['profile_version_unsupported','launch_version_unreadable','launch_image_ambiguous','launch_profile_missing','launch_command_missing','launch_command_invalid','cli_shim','invalid_config']);
 const unavailableHistory=new Set(['session_not_found','resume_not_found','rollout_not_found']);
 export const isHistoryUnavailable=(code:string|undefined)=>unavailableHistory.has(code??'');
 const otherDeterministicFailures=new Set(['launch_provenance_missing','original_home_changed','cwd_mismatch',...unavailableHistory,'session_ambiguous','session_invalid','bootstrap_policy_unsupported','dedicated_mode_unsupported','workspace_untrusted','trust_required','restart_config_probe_unsupported',CLAUDE_RESUME_FLAG_HOLD]);
@@ -44,6 +45,7 @@ export function claudeLaunchFacts(error:unknown){
   }
   return {};
 }
+export const launchFailureFacts=(error:unknown)=>({...claudeLaunchFacts(error),...launchEntryFacts(error)});
 export function localClaudePrerequisite(error:unknown){
   const detail=error as {code?:string;claudeConfigHome?:string;claudeProfileId?:string}|undefined;
   if(detail?.code&&claudeBypassPrerequisite(detail.code)&&(claudeRootDiagnostic(detail.code)||detail.claudeConfigHome))

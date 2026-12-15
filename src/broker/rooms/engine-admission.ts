@@ -25,7 +25,7 @@ export class RoomEngineAdmission {
       if(this.store.rooms.promotionHold(room.id))continue;
       try{
         const current=this.store.rooms.adoptPair(room.id,room.revision);
-        this.store.event('room.engine.adopted',{roomId:room.id,rulesRevision:this.instructions.revision});
+        this.store.event('room.engine.adopted',{roomId:room.id,rulesRevision:this.instructions.revision},members.map(peer=>peer.id));
         adopted.push(current);
       }catch(error){
 

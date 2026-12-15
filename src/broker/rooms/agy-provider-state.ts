@@ -4,6 +4,7 @@ export {providerPauseWaiting,type ProviderPause} from '../health/provider-pause.
 
 export interface AgyTurnFailure {
   code:string;
+  entry?:import('../../shared/launch-entry.js').LaunchEntryIssue;
   httpStatus?:number;
   upstreamStatus?:string;
   model?:string;

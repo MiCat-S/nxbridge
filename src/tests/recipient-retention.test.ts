@@ -80,13 +80,66 @@ for(const state of ['held','runtimeQueued'] as const)test('迟到的原生'+stat
   assert.equal(resolveRoomReceiptByToken(store,token.id,target.membershipId),undefined);
 });
 
-test('纯通知在原批次确认后释放令牌，即使健康记录尚未更新',t=>{
+test('在途权限核对独立保留原发起和目标资格，已接纳记录不续期',t=>{
+  const {store,sender,recipient}=fixture(t),rooms=store.rooms,room=rooms.create([sender.id,recipient.id]);
+  const subject={roomId:room.id,membershipId:rooms.membership(room.id,sender.id)!.id};
+  const requester={pairId:room.id,id:recipient.id,membershipId:rooms.membership(room.id,recipient.id)!.id};
+  const key='takeoverPermission:'+sender.id,accepted={final:{offset:100}};
+  store.setSetting(key,{accepted,inFlight:{choice:{subject,requester},intent:{at:Date.now()}}});
+  for(const id of [sender.id,recipient.id]){
+    rooms.leave(room.id,id);rooms.join(room.id,id);rooms.leave(room.id,id);
+  }
+  const now=Date.now()+60_000;
+  store.maintain(policy,now);
+  assert.deepEqual(rooms.leftMemberships(sender.id).map(m=>m.id),[subject.membershipId]);
+  assert.deepEqual(rooms.leftMemberships(recipient.id).map(m=>m.id),[requester.membershipId]);
+  store.setSetting(key,{accepted});store.maintain(policy,now);
+  assert.deepEqual(rooms.members(room.id,true),[]);assert.deepEqual(store.setting(key),{accepted});
+});
+
+test('Gemini 持有端和命令分别保留原资格与精确批次，失效尝试不占用历史',t=>{
+  const {store,sender}=fixture(t),rooms=store.rooms,peer=store.register(registration('agy','held'));
+  const room=rooms.create([sender.id,peer.id]),membershipId=rooms.membership(room.id,peer.id)!.id;
+  const scope={roomId:room.id,membershipId,memberId:peer.id},generation=randomUUID(),route={...scope,generation,sessionId:peer.sessionId};
+  const send=(callId:string)=>{
+    const copy=rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:sender.id,body:callId,callId,addressees:[]}).deliveries[0]!;
+    assert.ok(rooms.claim(copy,generation));return rooms.delivery(copy)!;
+  };
+  const initial=send('initial'),old=send('old');
+  const holder='agyCustody:'+generation,command='agyPromptCommand:'+generation;
+  store.setSetting(holder,{version:1,host:{scope,generation}});
+  store.setSetting(command,{route,active:{initialClaims:[initial,{...old,attempts:old.attempts+1}]}});
+  rooms.archive(room.id);
+  const now=Date.now()+60_000;
+  store.maintain(policy,now);
+  assert.equal(rooms.delivery(initial)?.state,'unknown');assert.equal(rooms.delivery(old),undefined);
+  store.setSetting(command,{route,committed:true});store.maintain(policy,now);
+  assert.equal(rooms.delivery(initial),undefined);assert.ok(rooms.room(room.id));
+  store.deleteSetting(holder);store.deleteSetting(command);store.maintain(policy,now);
+  assert.equal(rooms.room(room.id),undefined);
+});
+
+test('只剩曾离房的标记时，旧后台保持离房状态，普通历史和可恢复候选可独立回收',t=>{
+  const {store,sender,recipient}=fixture(t),peer=store.updatePeer(sender.id,{owner:'nxbridge'});
+  const pair=store.pair(recipient.id,sender.id);
+  store.unpair(pair.id);store.maintain(policy,Date.now()+60_000);
+  assert.equal(store.hasPairHistory(peer.id),false);
+  assert.equal(store.departedBackground(peer),true);
+  assert.deepEqual(store.previousRoomMembers(recipient.id),[]);
+  store.deactivate(peer.id);store.updatePeer(peer.id,{state:'offline'});
+  store.maintain(policy,Date.now()+60_000);
+  assert.equal(store.getPeer(peer.id),undefined);assert.equal(store.setting('formerMember:'+peer.id),undefined);
+});
+
+for(const submissionOpen of [false,true])test('纯通知在原批次确认后释放令牌，即使健康记录尚未更新，提交仍在进行：'+submissionOpen,t=>{
   const {store,sender,recipient}=fixture(t),ledger=store.rooms,room=ledger.create([sender.id,recipient.id]);
   const membershipId=ledger.membership(room.id,recipient.id)!.id,token={id:randomUUID(),anchor:'notice'};
   const target={membershipId,transport:'claude' as const,epoch:'source',sessionId:recipient.sessionId!};
-  store.setSetting(deliveryHealthKey(room.id,recipient.id),{notices:[{id:token.anchor,admitted:true,state:'unknown'}]});
+  const claimedAt=Date.now();
+  store.setSetting(deliveryHealthKey(room.id,recipient.id),{notices:[{id:token.anchor,admitted:true,state:'unknown',claimedAt,submissionOpen}]});
   claimRoomBatch(store,target,[],token,[token.anchor]);
-  const now=Date.now()+60000;
+
+  const now=claimedAt+(submissionOpen?60000:policy.historyMaxAgeMs);
   store.maintain(policy,now);
   assert.deepEqual(resolveRoomReceiptByToken(store,token.id,membershipId),token);
   const key='roomBatch:'+token.anchor,batch=store.setting<Record<string,object>>(key)![membershipId];
@@ -165,31 +218,34 @@ test('只有未决原尝试的有效审批记录延长离房后的保留期',t=>
   const messages=['live','stale','invalid','wrongSender','wrongSession','retry','settled'].map(callId=>{
     const message=store.accept(pair,sender,callId,callId);
     const copy=ledger.deliveryFor(message.id,recipient.id)!;
-    assert.ok(ledger.claim(copy,'lease'));
+    const original=store.claimPair(message.id);
+    assert.ok(original);
     assert.ok(ledger.transition(copy,'unknown'));
     const source=callId==='wrongSender'?recipient:sender;
     const target=callId==='wrongSession'?{...recipient,sessionId:'other'}:recipient;
-    const scope=callId==='invalid'?'失效的范围':noticeScope(pair,source,target,undefined,callId==='stale'?'other':'lease');
-    store.setSetting('claudeApproval:'+message.id,{receivedAt:Date.now(),durationVerified:true,scope,noticeIds:[]});
+    const scope=callId==='invalid'?'失效的范围':noticeScope(pair,source,target,undefined,callId==='stale'?'other':original.epoch!);
+    const approval={receivedAt:Date.now(),durationVerified:true,scope,noticeIds:[]};
     if(callId==='retry'){
       t.mock.timers.tick(1);
       store.retryPair(message.id);
-      assert.ok(ledger.claim(copy,'lease'));
+      assert.ok(store.claimPair(message.id));
       assert.ok(ledger.transition(copy,'unknown'));
     }
     if(callId==='settled')ledger.transition(copy,'contextObserved');
-    return copy;
+    return {copy,approval};
   });
   ledger.join(pair.id,store.register(registration('codex','third')).id);
+
+  for(const {copy,approval} of messages)store.setSetting('claudeApproval:'+copy.messageId,approval);
   ledger.leave(pair.id,recipient.id);
   const now=Date.now()+60000;
   store.maintain(policy,now);
-  const live=messages[0]!;
+  const live=messages[0]!.copy;
   assert.equal(ledger.delivery(live)?.state,'unknown');
-  for(const copy of messages.slice(1))assert.equal(ledger.delivery(copy),undefined);
+  for(const {copy} of messages.slice(1))assert.equal(ledger.delivery(copy),undefined);
   ledger.transition(live,'contextObserved');
   store.maintain(policy,now);
-  for(const copy of messages)assert.equal(store.setting('claudeApproval:'+copy.messageId),undefined);
+  for(const {copy} of messages)assert.equal(store.setting('claudeApproval:'+copy.messageId),undefined);
 });
 
 for(const close of [true,false])test('只保护待核验的旧端点，'+(close?'精确关闭':'原生结算')+'后释放',t=>{

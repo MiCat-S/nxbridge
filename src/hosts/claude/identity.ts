@@ -73,9 +73,10 @@ export async function claudeIdentity(expected?:string,options:{pid?:number;home?
   throw new BridgeError('claude_identity_missing','无法从官方会话登记核验当前 Claude 进程。');
 }
 
-export function claudeRegistration(identity:{record:SessionRecord;pid:number},address:string,questionSupport?:boolean,execution?:{configHome:string;ownedLaunch?:RegisterInput['ownedLaunch']},configHome=execution?.configHome??claudeHome()):RegisterInput{
+export function claudeRegistration(identity:{record:SessionRecord;pid:number},address:string,questionSupport?:boolean,execution?:{configHome:string;configHomeExplicit?:boolean;ownedLaunch?:RegisterInput['ownedLaunch']},configHome=execution?.configHome??claudeHome()):RegisterInput{
   const {record,pid}=identity;
+  const configHomeExplicit=execution?execution.configHomeExplicit:!!process.env.CLAUDE_CONFIG_DIR;
   const peerId=process.env.NXBRIDGE_MANAGED_PEER,marker=process.env.NXBRIDGE_OWNED_LAUNCH;
   const ownedLaunch=execution?execution.ownedLaunch:peerId&&marker?.startsWith('claude:')?{peerId,launchId:marker.slice(7)}:undefined;
-  return{host:'claude',sessionId:record.sessionId,cwd:record.cwd,name:record.name??'Claude',kind:'root',...(ownedLaunch?{ownedLaunch}:{}),endpoint:{mode:'claude-inbox',address,pid,configHome,procStart:record.procStartFt??record.procStart??null,epoch:`${pid}:${record.procStartFt??record.procStart??address}:${address}`,...(questionSupport===undefined?{}:{questionSupport})}};
+  return{host:'claude',sessionId:record.sessionId,cwd:record.cwd,name:record.name??'Claude',kind:'root',...(ownedLaunch?{ownedLaunch}:{}),endpoint:{mode:'claude-inbox',address,pid,configHome,...(configHomeExplicit===undefined?{}:{configHomeExplicit}),procStart:record.procStartFt??record.procStart??null,epoch:`${pid}:${record.procStartFt??record.procStart??address}:${address}`,...(questionSupport===undefined?{}:{questionSupport})}};
 }

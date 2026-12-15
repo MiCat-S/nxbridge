@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { mkdirSync, writeFileSync, symlinkSync, realpathSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync, symlinkSync, realpathSync, rmSync } from 'node:fs';
 import { temporary } from './support/temporary.js';
 import { codexPackageEnvironment } from '../hosts/codex/codex-package.js';
 import { selectHostLaunch } from '../hosts/host-launch.js';
@@ -13,6 +13,7 @@ function fixture(directory:string,triple='x86_64-unknown-linux-musl',platform='l
   file(path.join(root,'package.json'),JSON.stringify({name:'@openai/codex'}));
   const dependency=path.join(hoisted?directory:root,'node_modules/@openai/codex-'+platform);file(path.join(dependency,'package.json'),JSON.stringify({name:'@openai/codex-'+platform}));
   const binary=file(path.join(dependency,'vendor',triple,'bin',platform.startsWith('win32')?'codex.exe':'codex'));
+  chmodSync(binary,0o700);
   return{root:realpathSync.native(root),script,binary};
 }
 const inherited={CODEX_MANAGED_PACKAGE_ROOT:'旧包',CODEX_MANAGED_BY_NPM:'1',CODEX_MANAGED_BY_BUN:'1',CODEX_MANAGED_BY_PNPM:'1',CODEX_MANAGED_BY_VITE_PLUS:'1',USER_TOKEN:'保留的凭据'};

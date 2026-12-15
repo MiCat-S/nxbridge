@@ -462,6 +462,24 @@ function bridge(t:TestContext,legacy=false){
   f.codex.observe=async()=>{};return{...f,pair,endpoint,first,second};
 }
 
+test('大量子会话分批观察，为同一原生连接上的控制请求留出空间，排队中撤销的端点不再读取',async t=>{
+  const f=bridge(t),children=Array.from({length:24},(_,index)=>{
+    const id='child-'+index;
+    return f.store.register(registration('codex',id,{kind:'subagent',parentId:'x',endpoint:{...f.endpoint,epoch:id}}));
+  });
+  let active=0,peak=0;
+  const seen=new Set<string>(),last=children.at(-1)!;
+  f.codex.observe=async peer=>{
+    seen.add(peer.id);peak=Math.max(peak,++active);
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    if(seen.size<children.length)f.store.deactivate(last.id);
+    active--;
+  };
+  await (f.broker as any).refreshCodexSubagents(f.x,f.endpoint);
+  assert.ok(peak>1&&peak<16);assert.equal(seen.size,children.length+1);
+  assert.ok(!seen.has(last.id));assert.equal(f.store.faults.status().length,0);
+});
+
 for(const partner of [false,true])test((partner?'搭档':'普通')+'重启接受自有空闲子代理，停止时只停用原宿主代次',async t=>{
   const f=bridge(t),input=partner?{actor:{host:'claude',sessionId:'c',callId:'restart'},partner:true}:{};
   f.store.updatePeer(f.first.id,{state:'paused'});

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import {effectReader,functionalDeliveryAt} from '../../storage/effect-scope.js';
 
 import {displayTimestamp} from '../../shared/time.js';
 import {BridgeError} from '../../shared/errors.js';
@@ -447,7 +448,9 @@ export class PairAnomalies {
     const {pause,health}=this.providerFacts(peer,observed);
     refreshHealth(this.store,apply=>{
       const eligible=!pair.paused&&!['paused','needsHuman','offline','starting'].includes(peer.state);
-      const binding=this.store.bindings.current(peer.id),peerScope=JSON.stringify([peer.sessionId,binding?.epoch]),scope=JSON.stringify([pair.id,peerScope]);
+      const binding=this.store.bindings.current(peer.id),effect=effectReader(this.store,pair.id,peer.id).capture();
+      if(!effect||this.store.pairFor(peer.id)?.id!==pair.id||this.store.getPeer(peer.id)?.sessionId!==peer.sessionId)return;
+      const scope=JSON.stringify(effect);
       const key='pairIssues:'+peer.id,previous=this.store.setting<Incidents>(key),recipient=partnerOf(pair,peer.id),partner=this.store.peer(recipient),partnerBinding=this.store.bindings.current(recipient),endpoint=this.storedEndpoint(peer),now=Date.now();
       const integration=this.currentEvidence(peer,this.scope(peer,endpoint)),direct=this.store.setting<{scope?:string;continuation?:{anchor:string;attempts:number;uncertain?:boolean;error?:string}}>('codexDirect:'+peer.id),lastMessage=syncReminder?this.store.lastMessageFacts(pair.id,peer.id):undefined,messages=eligible?this.store.deliveryIssueFacts(pair.id,peer.id):[];
       const deliveryHold=this.deliveryHold?.(peer);
@@ -477,7 +480,7 @@ export class PairAnomalies {
 
       const needsDependency=eligible&&value.issues.some(issue=>dependencyTimed(issue)||issue.terminal&&terminalIssue(issue.kind));
       const dependencySince=needsDependency?this.store.deliveryDependencySince(pair.id,peer.id):undefined;
-      const contact=dependencySince!==undefined?Math.max((syncReminder?lastMessage:this.store.lastMessageFacts(pair.id,peer.id))?.createdAt??0,this.store.setting<number>('functionalDelivery:'+peer.id)??0):0;
+      const contact=dependencySince!==undefined?Math.max((syncReminder?lastMessage:this.store.lastMessageFacts(pair.id,peer.id))?.createdAt??0,functionalDeliveryAt(this.store,peer.id,recipient)??0):0;
       const tier=(issue:PairIssue)=>issueTier(issue,peer,now,health,{dependencySince,contact,expected,daemon:!!endpoint?.daemon});
       const receiptFailed=receipt?.sessionId===peer.sessionId&&receipt.diagnostic.consecutive>0&&(receipt.reportedAt??receipt.diagnostic.last_error.at)>=(integration.modSeenAt??0);
 
@@ -529,5 +532,11 @@ export class PairAnomalies {
       if(JSON.stringify(previous)!==JSON.stringify(value))apply(()=>this.store.setSetting(key,value));
     });
   }
-  issues(peerId:string):PairIssue[]{return this.store.setting<Incidents>('pairIssues:'+peerId)?.issues.filter(issue=>issue.kind!=='hooks_idle_hint')??[];}
+  issues(peerId:string):PairIssue[]{
+    const saved=this.store.setting<Incidents>('pairIssues:'+peerId),pair=saved&&this.store.pairFor(peerId);
+    if(!saved||!pair)return[];
+
+    if(saved.scope!==undefined&&saved.scope!==JSON.stringify(effectReader(this.store,pair.id,peerId).capture()))return[];
+    return saved.issues.filter(issue=>issue.kind!=='hooks_idle_hint');
+  }
 }

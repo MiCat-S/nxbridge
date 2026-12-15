@@ -330,8 +330,8 @@ export class AgyStdio {
   }
 }
 
-export async function openAgyStdio(launch: {executable: string; prefix?:readonly string[]; cwd: string; env: NodeJS.ProcessEnv; home: string; addDirs?: readonly string[]; authorize?:()=>void}): Promise<AgyStdio> {
-  const args = [...(launch.prefix??[]),'acp', '--dangerously-skip-permissions', ...(launch.addDirs ?? []).flatMap(dir => ['--add-dir', dir])];
+export async function openAgyStdio(launch: {executable: string; prefix?:readonly string[]; args?:readonly string[]; cwd: string; env: NodeJS.ProcessEnv; home: string; addDirs?: readonly string[]; authorize?:()=>void}): Promise<AgyStdio> {
+  const args = [...(launch.prefix??[]),'acp', '--dangerously-skip-permissions', ...(launch.addDirs ?? []).flatMap(dir => ['--add-dir', dir]), ...(launch.args??[])];
   const child = await spawnContainedCommand(launch.executable, args, {
     role:'agy',
     cwd: launch.cwd, env: prependWindowsSystem32(launch.env), home: launch.home, beforeSpawn:launch.authorize, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,

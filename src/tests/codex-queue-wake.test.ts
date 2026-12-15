@@ -162,12 +162,13 @@ test('嵌入式入队仅调用原生队列接口，复用原启动记录并回�
     assert.equal(launch?.cwd,peer.cwd);
     assert.equal(launch?.env.CODEX_HOME,f.configHome);
     assert.equal(launch?.env.QUEUE_PROFILE_FIXTURE,'原会话');
+    assert.equal(launch?.env.QUEUE_CUSTOM,'自定义环境');
     assert.equal(launch?.env.NXBRIDGE_CODEX_REMOTE_TOKEN,undefined);
     order.push('隔离控制');
     const rpc=new RpcClient(message=>{wire.push(message);order.push('入队');rpc.receive({id:message.id,result:confirmation(message.params)});},()=>{order.push('关闭');});
     return rpc;
   };
-  const receipt=await queueCodexWake(f.home,{...DEFAULT_CONFIG,codexHome:path.join(f.home,'other'),codexCommand:['错误入口']},peer,endpoint,
+  const receipt=await queueCodexWake(f.home,{...DEFAULT_CONFIG,codexHome:path.join(f.home,'other'),codexCommand:['错误入口'],codexArgs:['--add-dir','会话参数'],codexEnv:{QUEUE_CUSTOM:'自定义环境'}},peer,endpoint,
     {...options,message:WAKE_NOTICE,beforeSubmit:()=>{order.push('当前授权');}},f.io);
   assert.equal(receipt.clientUserMessageId,clientUserMessageId);
   assert.deepEqual(wire.map(({method,params})=>({method,params})),[{method:'thread/queue/add',params:{threadId:peer.sessionId,input:[{type:'text',text:WAKE_NOTICE}],clientUserMessageId}}]);

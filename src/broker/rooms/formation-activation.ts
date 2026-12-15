@@ -10,7 +10,7 @@ import {currentMemberEndpoint} from './member-facts.js';
 import {formationActivationKey as key} from '../../storage/settings.js';
 import type {CreationBoot} from '../../process/creation-boot.js';
 import type {LaunchPark} from '../../hosts/launch-park.js';
-import {claudeLaunchFacts} from '../../hosts/launch-failure.js';
+import {launchFailureFacts} from '../../hosts/launch-failure.js';
 
 interface ActivationOrigin {peerId:string;membershipId:string;sessionId?:string|null}
 
@@ -25,6 +25,8 @@ export interface FormationActivation {
   permission:PermissionClass;
   ownership?:RoomFormationActivationRecord['ownership'];
   state:'pending'|'submitted'|'blocked';
+
+  submissionTracked?:true;
   creationRuntimeId?:string;
   creationBoot?:CreationBoot;
   nextAt?:number;
@@ -73,7 +75,7 @@ export function reserveFormationActivation(store:Store,record:RoomFormationActiv
   store.setSetting(key(record.peer.id),{planId:record.planId,roomId:record.roomId,membershipId:record.member.id,
     sessionId:record.peer.sessionId,kind:record.kind,
     source:{peerId:source.id,membershipId:room.membershipId,sessionId:source.sessionId},permission:record.sourcePermission??sourcePermission(store,source),
-    ownership:record.ownership,state:'pending'} satisfies FormationActivation);
+    ownership:record.ownership,state:'pending',...(record.peer.host==='agy'&&record.kind==='new'?{submissionTracked:true as const}:{})} satisfies FormationActivation);
 }
 
 export function formationActivation(store:Store,peerId:string,room:CooperationMembership|undefined=store.cooperationFor(peerId)):FormationActivation|undefined{
@@ -115,8 +117,14 @@ export function formationLaunchPending(store:Store,originId:string,host:Host,roo
 }
 
 export function finishDetachedFormationLaunch(store:Store,peerId:string,entry:FormationActivation):void{
-  const current=detachedFormationLaunch(store,peerId);
-  if(current?.planId===entry.planId&&current.membershipId===entry.membershipId)store.setSetting(key(peerId),null);
+  store.transaction(()=>{
+    const current=detachedFormationLaunch(store,peerId);
+    if(current?.planId!==entry.planId||current.membershipId!==entry.membershipId)return;
+    store.rooms.recordSettlement(current.membershipId);
+    const source=activationSource(current);
+    if(source)store.rooms.recordSettlement(source.membershipId);
+    store.setSetting(key(peerId),null);
+  });
 }
 
 const waitingForRetry=Number.MAX_SAFE_INTEGER;
@@ -205,7 +213,7 @@ export function recordFormationFailure(store:Store,peer:Peer,entry:FormationActi
     if(!updateFormationActivation(store,peer.id,{...entry,verificationRound,verificationCode:code,
       policyReservation:failure?policy?.reservation:undefined},blocked?'blocked':entry.state,nextAt))return;
     if(peer.launchFailure?.code!==code||peer.launchFailure.message!==message)
-      store.updatePeer(peer.id,{...(blocked||!currentMemberEndpoint(store,peer)?{state:'offline'}:{}),launchFailure:failure??{at:Date.now(),code,message,...claudeLaunchFacts(error)}});
+      store.updatePeer(peer.id,{...(blocked||!currentMemberEndpoint(store,peer)?{state:'offline'}:{}),launchFailure:failure??{at:Date.now(),code,message,...launchFailureFacts(error)}});
   });
 }
 

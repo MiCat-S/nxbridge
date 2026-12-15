@@ -118,7 +118,7 @@ export class CodexRecycleControl {
     const fields={peerName:peer.name,peerHost:'codex' as const,loss,old,trigger:copyTrigger(stage.trigger)};
     for(const owner of this.recipients(pair,peer)){
       delivery.cancelKind(pair.id,owner.id,(pair.kind==='room'?'room:':'')+'codex_recycle_decision:'+peer.id);
-      this.publish(pair,owner,{id:incident.id+':authority-lost',source:'managed_recovery',kind:'codex_recycle_authority_lost:'+peer.id,
+      this.publish(pair,owner,{subjectId:peer.id,id:incident.id+':authority-lost',source:'managed_recovery',kind:'codex_recycle_authority_lost:'+peer.id,
         incidentId:incident.id,state:'pending',wake:false,tier:3,consumesNoticeCredit:false,factKey:incident.id,message:recycleAuthorityLostNotice(fields)});
       store.setSetting('codexRecycleUserLine:'+owner.id,{incidentId:incident.id,pairId:pair.id,line:stuckUserLine('authority_lost',fields)});
     }
@@ -379,7 +379,7 @@ export class CodexRecycleControl {
       notify:(current,basis,ledger)=>{
         const {decision}=basis;
         cancelDecisions(decision.noticeId);
-        for(const owner of recipients())this.publish(pair,owner,{id:decision.noticeId,source:'managed_recovery',kind:'codex_recycle_decision:'+peer.id,incidentId:current.id,
+        for(const owner of recipients())this.publish(pair,owner,{subjectId:peer.id,id:decision.noticeId,source:'managed_recovery',kind:'codex_recycle_decision:'+peer.id,incidentId:current.id,
           state:'pending',wake:true,tier:4,factKey:codexRecycleNoticeKey(current.id,basis),
           message:stuckNotice({peerName:peer.name,peerHost:'codex',...recipient(owner),trigger:copyTrigger(trigger),since:decision.since,
             ...copyWork(decision.work),held:ledger.held.length,
@@ -392,7 +392,7 @@ export class CodexRecycleControl {
         const held=readLedger().held.length;
         for(const owner of recipients()){
           const wake=!!store.endpoint(owner.id)&&owner.state==='ready';
-          this.publish(pair,owner,{id:'recycle-lapsed:'+createHash('sha256').update(fact).digest('hex').slice(0,32),
+          this.publish(pair,owner,{subjectId:peer.id,id:'recycle-lapsed:'+createHash('sha256').update(fact).digest('hex').slice(0,32),
             source:'managed_recovery',kind:'codex_recycle_acceptance_lapsed:'+peer.id,incidentId:current.id,
             state:'pending',wake,tier:wake?4:3,factKey:fact,...(!wake?{wakeWhenIdle:true as const}:{}),
             message:recycleAcceptanceLapsedNotice({peerName:peer.name,peerHost:'codex',revision,held})});
@@ -424,7 +424,7 @@ export class CodexRecycleControl {
         for(const owner of recipients()){
           const wake=actionable&&owner.state==='ready';
           const visible=pair.kind==='room'?uncertain.filter(row=>row.senderId===owner.id).map(row=>row.id):unknown;
-          this.publish(pair,owner,{id:ready.attempt.id+':result',source:'managed_recovery',kind:'codex_recycle_result:'+peer.id,
+          this.publish(pair,owner,{subjectId:peer.id,id:ready.attempt.id+':result',source:'managed_recovery',kind:'codex_recycle_result:'+peer.id,
             incidentId:current.id,state:'pending',wake,tier:wake?4:3,factKey:ready.attempt.id,affectedMessageIds:visible,
             ...(actionable&&!wake?{wakeWhenIdle:true as const}:{}),
             ...(!actionable?{consumesNoticeCredit:false as const}:{}),
@@ -472,7 +472,7 @@ export class CodexRecycleControl {
           recycleCleanupBlockedNotice({...common,leftover:stage.leftover||undefined,userStep:recycleCleanupUserStep(stage.cleanupProcesses)}):stage.paused?.phase==='stop_requested'?
           recycleOldUnknownNotice({...common,reason:stage.reason,userStep:recycleOldUnknownUserStep(stage.paused.attempt.old.pid,stage.paused.attempt.old.procStart)}):
           recycleHeldNotice({...common,stage:copyStage(stage),reason:stage.reason,userStep:recoveryUserStep(store,peer,result.incident,false)});
-        this.publish(pair,owner,{id,source:'managed_recovery',kind:'codex_recycle_held:'+peer.id,incidentId:result.incident.id,
+        this.publish(pair,owner,{subjectId:peer.id,id,source:'managed_recovery',kind:'codex_recycle_held:'+peer.id,incidentId:result.incident.id,
           state:'pending',wake,tier:wake?4:3,factKey:fact,...(!wake?{wakeWhenIdle:true as const}:{}),
           message});
       }

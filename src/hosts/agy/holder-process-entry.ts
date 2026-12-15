@@ -14,7 +14,7 @@ const settings=z.object({
   broker:brokerSchema,token:z.string().regex(/^[0-9a-f]{64}$/),
   launch:z.object({
     executable:z.string().refine(path.isAbsolute),prefix:z.array(z.string()).optional(),cwd:z.string().refine(path.isAbsolute),
-    env:z.record(z.string(),z.string()),addDirs:z.array(z.string()).optional(),
+    env:z.record(z.string(),z.string()),addDirs:z.array(z.string()).optional(),args:z.array(z.string()).optional(),
   }),
 });
 

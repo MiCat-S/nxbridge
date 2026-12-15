@@ -5,7 +5,7 @@ import test,{type TestContext} from 'node:test';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {hasAgyAcpArguments} from '../hosts/agy/acp-host.js';
 import type {AgyPromptReceipt,AgyRuntimeEvents} from '../hosts/agy/contracts.js';
-import {AgyRuntimeRecords} from '../hosts/agy/runtime-record.js';
+import {AgyRuntimeRecords,agyCommandKey} from '../hosts/agy/runtime-record.js';
 import {AgyRpcError,classifyAgyProviderError} from '../hosts/agy/stdio.js';
 import {createTranscriptCursor,initTranscriptCursorAtEnd,pinAgyTranscriptRoot,scanAgyTranscriptBatchesAsync} from '../hosts/agy/hook-bundle.js';
 import {sessionProfileOptions} from '../hosts/agy/protocol.js';
@@ -146,7 +146,8 @@ test('AGY 启动命令前缀实际传入原生进程，配置更新同时报告�
   assert.equal(f.adapter.modelProfile(peer).model,'model-b');
   assert.deepEqual(observed.at(-1),{model:'model-b',effort:undefined});
   const record=new AgyRuntimeRecords(f.home).get(f.input.scope)!;
-  assert.deepEqual(record.command,[process.execPath,...f.input.prefix]);
+  assert.equal(record.launchKey,agyCommandKey(f.input));
+  assert.doesNotMatch(JSON.stringify(record),/fake-acp\.mjs|requests\.jsonl/);
   assert.equal(f.requests().filter(request=>request.method==='session/new').length,1);
   await f.adapter.closeOwned(route);
 });

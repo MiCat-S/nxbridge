@@ -5,10 +5,11 @@ import { managedMarker } from '../../install/installation.js';
 import { currentLinuxBootId } from '../../process/owned-processes.js';
 import { ownedProcessState } from '../../process/process-stop.js';
 import { BridgeError } from '../../shared/errors.js';
-import { atomicJson, readJson, sameDirectory } from '../../shared/files.js';
+import { atomicJson, directoryKey, readJson, sameDirectory } from '../../shared/files.js';
 import { stateDirectory } from '../../storage/state-directory.js';
 import {runtimeFor,type ManagedRuntime} from '../managed-runtimes.js';
 import type {CodexRuntimeRoute} from './codex-lineage.js';
+import {requireCodexHome,sameCodexLogin} from './codex-launch.js';
 import {restartProfileUnreadableStatus} from './codex-hook-text.js';
 import { assertRestartProfileCurrent, planCodexResume, requireExactRestartProfile, verifyRestartProfileCurrent, type SessionProfile, type SessionProfileReadOptions } from './codex-session-profile.js';
 import {acceptedTakeoverProfile,restartTakeoverEvidence} from './codex-takeover-permission.js';
@@ -16,7 +17,7 @@ import type {AcceptedTakeoverPermission,TakeoverPermissionEvidence} from '../tak
 
 type RestartGeneration={sourceId:string;pid:number;procStart:string;bootId?:string;generationFormat?:ManagedRuntime['generationFormat']};
 interface RestartProfile extends RestartGeneration {
-  version:1;owner:string;peerId:string;configHome:string;profile:SessionProfile;recycle?:true;
+  version:1;owner:string;peerId:string;configHome:string;configHomeExplicit?:boolean;configHomeKey?:string;profile:SessionProfile;recycle?:true;
   stopSource?:RestartGeneration;
 }
 export const codexRestartProfilePath=(home:string,peerId:string)=>path.join(home,'run','codex-restart-'+createHash('sha256').update(peerId).digest('hex')+'.json');
@@ -36,6 +37,8 @@ function readRestartProfile(home:string,peerId:string):RestartProfile|undefined{
       Number.isSafeInteger(item.pid)&&item.pid>0&&typeof item.procStart==='string'&&item.procStart;
     const profile=value?.profile;
     if(value?.version!==1||value.owner!==managedMarker(home)||value.peerId!==peerId||typeof value.configHome!=='string'||!value.configHome||
+      value.configHomeExplicit!==undefined&&typeof value.configHomeExplicit!=='boolean'||
+      value.configHomeKey!==undefined&&(typeof value.configHomeKey!=='string'||!path.isAbsolute(value.configHomeKey))||
       !source(value)||value.stopSource!==undefined&&!source(value.stopSource)||typeof profile?.sessionId!=='string'||!profile.sessionId||
       profile.verified!==true||profile.complete!==true||!profile.settings||typeof profile.settings!=='object'||Array.isArray(profile.settings)||
       (!profile.live&&value.recycle!==true))throw new DamagedRestartProfile(value?.version===1&&value.owner===managedMarker(home)&&value.peerId===peerId||!value);
@@ -69,17 +72,29 @@ export function codexRestartPending(home:string,peerId:string,sessionId:string):
 export function codexRestartSourceId(home:string,peerId:string,sessionId:string):string|undefined{
   const previous=readRestartProfile(home,peerId);return previous?.profile.sessionId===sessionId?previous.sourceId:undefined;
 }
+
+export function pendingCodexRestartLogin(home:string,peerId:string,sessionId:string):{configHome:string;configHomeExplicit:boolean}|undefined{
+  const previous=readRestartProfile(home,peerId);
+  if(previous?.profile.sessionId!==sessionId)return;
+  requireCodexHome(previous.configHome,previous.configHomeKey);
+
+  if(previous.configHomeExplicit!==undefined||previous.configHomeKey===undefined)
+    return{configHome:previous.configHome,configHomeExplicit:previous.configHomeExplicit??true};
+}
 export function pendingCodexRestartSource(home:string,peerId:string,sessionId:string,source:RestartSource):boolean{
   const match=matchingRestartSource(home,peerId,sessionId,source);return !!match&&sameSource(latestStopSource(match.profile),source);
 }
 
 
-export async function intactCodexRestartSource(home:string,peerId:string,sessionId:string,source:CodexRuntimeRoute):Promise<boolean>{
+export async function intactCodexRestartSource(home:string,peerId:string,sessionId:string,source:CodexRuntimeRoute,identityMigration=false):Promise<boolean>{
   if(!source.runtimeId||!source.pid||!source.procStart)return false;
   const intact=()=>{
     const runtime=runtimeFor(home,{id:source.runtimeId,endpoint:source.address})?.value;
+
+    const check=runtime?.sessionVerification;
+    if(check&&(!identityMigration||check.restartSourceId!==undefined||check.sessionId!==sessionId||check.profile.sessionId!==sessionId))return false;
     return!!runtime&&runtime.owner===managedMarker(home)&&runtime.kind==='owned'&&runtime.state==='ready'&&runtime.peerId===peerId&&runtime.sessionId===sessionId
-      &&runtime.pid===source.pid&&runtime.procStart===source.procStart&&!runtime.sessionVerification&&!readRestartProfile(home,peerId);
+      &&runtime.pid===source.pid&&runtime.procStart===source.procStart&&!readRestartProfile(home,peerId);
   };
   if(!intact()||await ownedProcessState({pid:source.pid,startedAt:source.procStart})!=='alive')return false;
   return intact();
@@ -117,9 +132,11 @@ export function prepareRestartProfile(home:string,runtime:ManagedRuntime,profile
   if(runtime.kind!=='owned'&&!(options.legacy&&runtime.kind==='legacy')||!runtime.peerId||!runtime.configHome||!runtime.pid||!runtime.procStart
     ||runtime.sessionId&&runtime.sessionId!==profile.sessionId)
     throw new BridgeError('restart_profile_unverified','无法精确保存原会话的实时权限及运行设置，未自动停止原进程。');
-  const value:RestartProfile={version:1,owner:managedMarker(home),peerId:runtime.peerId,configHome:runtime.configHome,
+  const value:RestartProfile={version:1,owner:managedMarker(home),peerId:runtime.peerId,configHome:runtime.configHome,configHomeExplicit:runtime.configHomeExplicit,
+    configHomeKey:runtime.configHomeKey??directoryKey(runtime.configHome),
     sourceId:runtime.id,pid:runtime.pid,procStart:runtime.procStart,generationFormat:runtime.generationFormat,bootId:runtime.bootId??currentLinuxBootId(),profile,...(options.recycle?{recycle:true as const}:{})};
   return()=>{
+    requireCodexHome(value.configHome,value.configHomeKey);
     const previous=readRestartProfile(home,value.peerId);
     let next=value;
     if(previous?.profile.sessionId===profile.sessionId&&!sameSource(previous,{runtimeId:runtime.id,pid:runtime.pid,procStart:runtime.procStart})){
@@ -129,7 +146,7 @@ export function prepareRestartProfile(home:string,runtime:ManagedRuntime,profile
         latest.sessionId===runtime.sessionId&&latest.pid===runtime.pid&&latest.procStart===runtime.procStart&&
         latest.configHome&&sameDirectory(latest.configHome,runtime.configHome!)?latest.sessionVerification:undefined);
       const bound=verification?.sessionId===profile.sessionId&&verification.restartSourceId===previous.sourceId;
-      if(!sameDirectory(previous.configHome,value.configHome)||!bound&&!sameSource(latestStopSource(previous),{runtimeId:runtime.id,pid:runtime.pid,procStart:runtime.procStart}))
+      if(!sameCodexLogin(previous,value.configHome,value.configHomeExplicit)||!bound&&!sameSource(latestStopSource(previous),{runtimeId:runtime.id,pid:runtime.pid,procStart:runtime.procStart}))
         throw new BridgeError('restart_profile_unverified','原会话上一次自动重启的配置尚未核验，未自动停止当前进程。');
       assertRestartProfileCurrent(bound?verification!.profile:previous.profile,profile,{exact:true});
 
@@ -139,11 +156,11 @@ export function prepareRestartProfile(home:string,runtime:ManagedRuntime,profile
   };
 }
 
-export async function pendingRestartVerification(home:string,peerId:string,sessionId:string,configHome:string,accepted?:AcceptedTakeoverPermission,options:SessionProfileReadOptions&{source?:RestartSource;readCurrent?:()=>Promise<SessionProfile|undefined>;exact?:true}={}):Promise<ManagedRuntime['sessionVerification']>{
+export async function pendingRestartVerification(home:string,peerId:string,sessionId:string,configHome:string,accepted?:AcceptedTakeoverPermission,options:SessionProfileReadOptions&{configHomeExplicit?:boolean;source?:RestartSource;readCurrent?:()=>Promise<SessionProfile|undefined>;exact?:true}={}):Promise<ManagedRuntime['sessionVerification']>{
   const previous=readRestartProfile(home,peerId);
   if(!previous||previous.profile.sessionId!==sessionId)return;
-  if(!sameDirectory(previous.configHome,configHome))
-    throw new BridgeError('original_home_changed','自动重启的配置记录属于原 Codex 配置目录，未在另一目录恢复。');
+  if(!sameCodexLogin(previous,configHome,options.configHomeExplicit))
+    throw new BridgeError('original_home_changed','自动重启时需要沿用原 Codex 配置目录及 CODEX_HOME 设置方式，未切换登录。');
   const boot=currentLinuxBootId();
   const stopped=latestStopSource(previous),surviving=options.source&&sameSource(stopped,options.source);
   if(!surviving&&(!stopped.bootId||!boot||stopped.bootId===boot)&&await ownedProcessState({pid:stopped.pid,startedAt:stopped.procStart,generationFormat:stopped.generationFormat})!=='dead')
@@ -169,6 +186,6 @@ export function completeRestartProfile(home:string,runtime:ManagedRuntime):void{
     return;
   }
   if(!previous||previous.sourceId!==verification.restartSourceId||previous.profile.sessionId!==verification.sessionId
-    ||previous.sourceId===runtime.id||latestStopSource(previous).sourceId===runtime.id||!sameDirectory(previous.configHome,runtime.configHome))return;
+    ||previous.sourceId===runtime.id||latestStopSource(previous).sourceId===runtime.id||!sameCodexLogin(previous,runtime.configHome,runtime.configHomeExplicit))return;
   unlinkSync(filename);
 }

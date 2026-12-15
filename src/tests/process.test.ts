@@ -22,8 +22,14 @@ test('专用端点选择按原生角色与精确参数，支持程序别名且�
   for(const options of [['--listen',address],['--listen='+address]])
     assert.deepEqual(codexStartupArguments(['codex','app-server',...options]),{appServer:true,appServerListener:address});
   for(const args of [['codex','app-server','--listen',address,'--listen=stdio://'],
-    ['codex','-p','--listen='+address,'app-server'],['codex','app-server','--','--listen='+address]])
+    ['codex','-p','--listen='+address,'app-server'],['codex','app-server','--','--listen='+address]]){
     assert.deepEqual(codexStartupArguments(args),{appServer:true});
+    assert.equal(codexDedicatedEndpointArguments(args,address),false);
+  }
+  assert.equal(codexDedicatedEndpointArguments(['codex','--add-dir','app-server','exec','--listen',address],address),false);
+  assert.ok(codexDedicatedEndpointArguments(['codex','--add-dir','另一目录','app-server','--listen',address],address));
+  assert.ok(codexDedicatedEndpointArguments(['codex','--color','never','--no-daemon','app-server','--listen',address],address));
+  assert.equal(codexDedicatedEndpointArguments(['codex','--color','app-server','--listen',address],address),false);
 });
 
 test('Darwin 参数按内核边界读取，并区分退出、换代和查询失败',async()=>{

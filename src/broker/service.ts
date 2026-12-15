@@ -5,7 +5,6 @@ import {createHostAdapters} from './host-adapters.js';
 import {BridgeError,describeError} from '../shared/errors.js';
 import {bridgeHome,ipcAddress} from '../shared/local-paths.js';
 import {ensureHome,removeDanglingCodexSockets} from '../ipc/home.js';
-import {loadConfig} from '../config/load.js';
 import {ConfigurationReload} from '../config/config-reload.js';
 import {installationEnabled,listenServiceBroker,serviceOrigin,requireBrokerUpgradeComplete,type ServiceOrigin} from '../ipc/ipc.js';
 import {neutralEnvironmentAsync} from '../process/environment.js';
@@ -197,7 +196,9 @@ async function serveOwnedBroker(home:string,writer:BrokerOwner,origin:ServiceOri
 
     checkWriter();
     store=Store.openBroker(path.join(home,'nxbridge.db'));
-    const configurationReload=new ConfigurationReload(home),config=loadConfig(home);
+    await store.prepareMemberships(checkWriter);
+    if(closing)return displaced;
+    const configurationReload=new ConfigurationReload(home),config=configurationReload.load();
     const removedSockets=removeDanglingCodexSockets(home);if(removedSockets.length)store.event('socket.dangling.cleaned',{paths:removedSockets});
     if(closing)return displaced;
     const windowsIndependent=process.platform!=='win32'||ownedProcesses(home).records.some(value=>value.role==='broker'&&value.windowsIndependent&&value.identity.pid===process.pid&&value.identity.startedAt===ownership!.identity.startedAt);

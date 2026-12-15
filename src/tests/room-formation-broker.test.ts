@@ -1264,7 +1264,11 @@ for(const originHost of ['claude','codex'] as const)test(`选择已有窗口后�
 for(const unavailable of ['disabled','not-installed'] as const)test(`Codex ${unavailable} 时提前拒绝不成立的首信并允许下一条有效消息组队`,async t=>{
   const f=await setup(t,'claude');
   if(unavailable==='disabled')f.broker.config.enabledHosts={codex:false};
-  else f.broker.config.codexBinary=path.join(f.home,'missing-explicit-codex');
+  else{
+    const policies=f.hosts.policies(f.origin);
+    Object.assign(policies.find(policy=>policy.host==='codex')!,{installed:false,canCreate:false});
+    t.mock.method(f.hosts,'policies',()=>policies);
+  }
   const errors=[
     {to:'nxbridge:codex',code:'unknown_room_member'},
     {to:'目标不存在',code:'unknown_room_member'},
@@ -1283,6 +1287,41 @@ for(const unavailable of ['disabled','not-installed'] as const)test(`Codex ${una
   assert.deepEqual(f.store.rooms.deliveries(history[0]!.id).map(copy=>[f.store.peer(copy.peerId).host,f.store.peer(copy.peerId).name,copy.addressed,copy.replyRequired]),[['agy','Gemini',true,true]]);
   assert.equal(result.plan.receipt!.members.find(member=>member.host==='agy')?.name,'Gemini');
   assert.deepEqual(result.plan.slots.map(slot=>slot.host),['claude','agy']);
+});
+
+for(const action of ['修正路径','停用宿主'] as const)test('明确指定不存在的程序时保留原稿，'+action+'后显式接续才发送',async t=>{
+  const f=await setup(t,'claude'),actor={...f.actor(f.origin,'首信'),formationCapability:2 as const};
+  const filename=path.join(f.home,'config.toml'),missing=path.join(f.home,'missing-codex');
+  await writeFile(filename,'[hosts.codex]\nbinary = '+JSON.stringify(missing)+'\n');
+  f.broker.config.codexBinary=missing;
+  const to=action==='修正路径'?'codex':'all';
+  const {plan}=await f.broker.dispatch('send',{actor,to,message:'保留原始收件人'}) as {plan:RoomFormationPlan};
+  const slot=plan.slots.find(slot=>slot.host==='codex')!;
+  assert.equal(plan.status,'pending');assert.equal(slot.mode,'unavailable');
+  assert.match(slot.status_text!.zh,/hosts\.codex\.binary.*config\.toml 第 2 行.*改好后再选一次.*hosts\.codex\.enabled false/);
+  if(action==='修正路径'){
+    await writeFile(filename,'[hosts.codex]\nbinary = '+JSON.stringify(process.execPath)+'\n');
+    f.broker.config.codexBinary=process.execPath;
+  }else f.broker.config.enabledHosts={codex:false};
+  const {roomFormation}=f.broker as unknown as {roomFormation:RoomFormationService};
+  roomFormation.poll(()=>true);await roomFormation.drain();
+  assert.deepEqual(f.store.rooms.list(),[]);
+  const refreshed=await f.broker.dispatch('room.formation.refresh',{actor,plan_id:plan.plan_id,version:plan.version}) as RoomFormationPlan;
+  const history=f.store.rooms.history(refreshed.receipt!.room_id);
+  assert.deepEqual(history.map(message=>message.body),['保留原始收件人']);
+  const targets=f.store.rooms.deliveries(history[0]!.id).filter(copy=>copy.addressed);
+  assert.deepEqual(targets.map(copy=>f.store.peer(copy.peerId).host),[to==='all'?'agy':'codex']);
+});
+
+test('扩员时唯一缺少的宿主配置了失效命令，仍显示修复入口',async t=>{
+  const f=await setup(t,'claude'),gemini=f.add('agy','已有 Gemini');
+  f.store.rooms.create([f.origin.id,gemini.id]);
+  f.broker.config.codexCommand=[path.join(f.home,'missing-command')];
+  const plan=await f.broker.dispatch('room.formation.prepare',{actor:f.actor(f.origin,'扩员'),mode:'grow'}) as RoomFormationPlan;
+  assert.equal(plan.status,'pending');
+  const slot=plan.slots.find(slot=>slot.host==='codex')!;
+  assert.equal(slot.mode,'unavailable');assert.match(slot.status_text!.zh,/hosts\.codex\.command/);
+  assert.equal(f.store.peers().length,2);
 });
 
 test('首信不能绑定只在某个待选窗口存在的地址，单独组队后可以按该成员名发信',async t=>{

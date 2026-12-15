@@ -2,6 +2,7 @@ import {copyFileSync,lstatSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rm
 import path from 'node:path';
 import type {BridgeConfig} from '../types.js';
 import {inspectAgyHost} from '../hosts/agy/launch.js';
+import {launchEnvironment} from '../hosts/launch-env.js';
 import {agyPluginCommand,agyPluginDirectory,readAgyPlugin,type AgyPluginRun} from '../hosts/agy/plugin.js';
 import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {BridgeError} from '../shared/errors.js';
@@ -11,10 +12,10 @@ import {windowsDirectoryBusy} from '../process/windows/windows-hook-identity.js'
 export interface AgyPluginControl {run:AgyPluginRun;directory:string;version:string;previouslyInstalled?:boolean;busy?:()=>Promise<boolean>}
 
 export async function nativeAgyPlugin(config:BridgeConfig,controlHome:string):Promise<AgyPluginControl|undefined>{
-  const cwd=process.cwd(),host=await inspectAgyHost({...config,agyCommand:undefined},controlHome,cwd);
+  const cwd=process.cwd(),host=await inspectAgyHost(config,controlHome,cwd,undefined,'plugin');
   if(host.state!=='available')return;
-  const directory=agyPluginDirectory(process.env);
-  return{run:agyPluginCommand(host.executable,controlHome,cwd),directory,version:host.version,
+  const env=launchEnvironment('agy',config,process.env),directory=agyPluginDirectory(env);
+  return{run:agyPluginCommand(host.executable,controlHome,cwd,env),directory,version:host.version,
     ...(process.platform==='win32'?{busy:()=>windowsDirectoryBusy(controlHome,directory)}:{})};
 }
 

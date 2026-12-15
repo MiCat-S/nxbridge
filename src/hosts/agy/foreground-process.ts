@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {processAncestors,processArguments,type ProcessIdentity} from '../../process/process.js';
 import {remainingTime} from '../../shared/time-budget.js';
+import {directoryKey} from '../../shared/files.js';
 import {CLI_PATH} from '../../shared/package-location.js';
 import {windowsTool} from '../../shared/windows-tools.js';
 import {matchesExecutableImage,matchesOfficialHookShell} from './hook-bundle.js';
@@ -56,7 +57,7 @@ function matchesEntry(argv:string[],kind:Entry,configHome:string,runtime=false):
 }
 
 
-export async function verifyAgyForegroundProcess(kind:Entry,pid:number,procStart:string|undefined,expectedImage:string,
+export async function verifyAgyForegroundProcess(kind:Entry,pid:number,procStart:string|undefined,expectedImage:string|((image:string)=>string|undefined),
   configHome:string,deadline?:number,reader:AgyProcessReader=os){
   const limit=()=>remainingTime(deadline,10000);
   const chain=await reader.ancestors(pid,4,limit());
@@ -68,14 +69,16 @@ export async function verifyAgyForegroundProcess(kind:Entry,pid:number,procStart
   const shell=kind==='hook'&&parent&&shellImage(parent)?parent:undefined;
   if(kind==='hook'&&process.platform==='win32'&&!shell)return;
   const host=chain[1+Number(!!launcher)+Number(!!shell)];
-  if(!host||!matchesExecutableImage(host.image,expectedImage))return;
+  if(!host?.image||!path.isAbsolute(host.image))return;
+  const image=typeof expectedImage==='string'?expectedImage:expectedImage(directoryKey(host.image));
+  if(!image||!matchesExecutableImage(host.image,image))return;
   const [childArgs,launcherArgs,shellArgs,hostArgs]=await Promise.all([
     reader.argv(child,limit()),launcher&&reader.argv(launcher,limit()),shell&&reader.argv(shell,limit()),reader.argv(host,limit()),
   ]);
   if(!matchesEntry(childArgs,kind,configHome,!!launcher)||launcherArgs&&!matchesEntry(launcherArgs,kind,configHome)||
     shell&&(!shellArgs||!officialShell(shell,shellArgs)))return;
   const mode=agyProcessMode(hostArgs);
-  if(mode==='interactive'||mode==='headless')return{host,child,interactive:mode==='interactive'};
+  if(mode==='interactive'||mode==='headless')return{host,child,image,interactive:mode==='interactive'};
 }
 
 

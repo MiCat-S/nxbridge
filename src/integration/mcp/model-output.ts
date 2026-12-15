@@ -215,7 +215,8 @@ export function modelStatus(status:any):Record<string,unknown>{
     ...(status.images?{images:status.images}:{}),...(status.questions?.length?{questions:modelQuestions(status.questions,status.self_member_id,
       status.members?.find((member:any)=>member.member_id===status.self_member_id)?.host)}:{}),
     ...(status.notes?.length?{notes:status.notes}:{})};
-  if(status.identityIssues?.length)status={...status,integrationIssues:[...(status.integrationIssues??[]),...status.identityIssues]};
+  if(status.identityIssues?.length)status={...status,integrationIssues:[...(status.integrationIssues??[]),
+    ...status.identityIssues.filter((entry:{peerId:string;code:string})=>!status.integrationIssues?.some((issue:{peerId?:string;code:string})=>issue.peerId===entry.peerId&&issue.code===entry.code))]};
   const visible=(p:any)=>p?{...p,...(p.native_issue?.kind==='tool_failed'?{native_issue:undefined}:{}),...(p.health?.nativeIssue?.kind==='tool_failed'?{health:{...p.health,nativeIssue:undefined}}:{})}:p;
   status={...status,self:visible(status.self),partner:visible(status.partner)};
 

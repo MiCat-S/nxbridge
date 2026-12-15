@@ -130,7 +130,7 @@ export function takeoverPermissionStatus(view:View,partner:TakeoverPermissionPar
   switch(view.state){
     case'pending':return view.restore_available===false
       ?'你在接手窗口里改了后台 '+host+' 的'+userFields(view)+'，现在按新设置运行；'+unavailable(view.restore_unavailable_reason).user+'，要改回请在 Codex 里自己设置'
-      :'权限改动待你决定：你在接手窗口里改了后台 '+host+' 的'+userFields(view)+'，现在按新设置运行；要改回原来的，跟 AI 说一声';
+      :'你在接手窗口里改了后台 '+host+' 的'+userFields(view)+'，现在按新设置运行；要改回原来的，跟 AI 说一声';
     case'restore_pending':return '权限改回已排队：后台 '+host+' 空闲时改回原设置';
     case'restoring':return '正在把后台 '+host+' 的权限改回原设置并核对';
     case'restored':return '后台 '+host+' 的权限已改回原设置'+(view.correction?'（之前报的失败已更正）':'');

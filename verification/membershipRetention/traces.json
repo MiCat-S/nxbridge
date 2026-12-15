@@ -1,0 +1,1159 @@
+{
+  "specHash": "1724e5ba916c197e44c86fd254ce0d9cf2106f2f9f64311676c5f4579aac8f60",
+  "runs": {
+    "activation": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "launch",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": true,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": true,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": true,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "depart",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": true,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": true,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": true,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": true,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": true,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": true,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "launchEnd",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": true,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": true,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": true,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "reconcile",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "removed",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      }
+    ],
+    "holder": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": true
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": true
+        }
+      },
+      {
+        "event": "depart",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": true
+        }
+      },
+      {
+        "event": "missingFile",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": true
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": true
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": true
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": false
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": false
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "removed",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "removed",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      }
+    ],
+    "lateQueue": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "ordinary",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": true,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "depart",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": true,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": true,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "lateQueue",
+        "state": {
+          "aged": false,
+          "delivery": true,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": true,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": true,
+          "delivery": true,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "settle",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "removed",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      }
+    ],
+    "live": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "delivery",
+        "state": {
+          "aged": false,
+          "delivery": true,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "settle",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "depart",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "removed",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "lateProof",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "removed",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      }
+    ],
+    "ordinary": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "ordinary",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": true,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "depart",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": true,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": true,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "removed",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      }
+    ],
+    "queued": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "delivery",
+        "state": {
+          "aged": false,
+          "delivery": true,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "question",
+        "state": {
+          "aged": false,
+          "delivery": true,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": true,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "depart",
+        "state": {
+          "aged": false,
+          "delivery": true,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": true,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "aged": false,
+          "delivery": true,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": true,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": true,
+          "delivery": true,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "newMembership",
+        "state": {
+          "aged": true,
+          "delivery": true,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "wrongIdentity",
+        "state": {
+          "aged": true,
+          "delivery": true,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "lateProof",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": true,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": true,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": true,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": true,
+          "launch": false,
+          "ordinary": false,
+          "phase": "removed",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      }
+    ],
+    "restore": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": false
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": true
+        }
+      },
+      {
+        "event": "depart",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": true
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": true
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": true
+        }
+      },
+      {
+        "event": "newMembership",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "occupied",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": true
+        }
+      },
+      {
+        "event": "restorePair",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "occupied",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": true
+        }
+      },
+      {
+        "event": "free",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": true,
+          "takeover": true
+        }
+      },
+      {
+        "event": "restorePair",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": true
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "live",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "depart",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "restorePair",
+        "state": {
+          "aged": false,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "left",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "aged": true,
+          "delivery": false,
+          "late": false,
+          "launch": false,
+          "ordinary": false,
+          "phase": "removed",
+          "question": false,
+          "receipt": false,
+          "restore": false,
+          "takeover": false
+        }
+      }
+    ]
+  }
+}

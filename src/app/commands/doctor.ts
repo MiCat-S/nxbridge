@@ -6,6 +6,7 @@ import {loadConfig} from '../../config/load.js';
 import {DEFAULT_CONFIG} from '../../config/defaults.js';
 import {hostEnabled} from '../../config/host-enabled.js';
 import {runCli} from '../../process/host-command.js';
+import {launchEnvironment} from '../../hosts/launch-env.js';
 import { brokerCall } from '../../ipc/ipc.js';
 import { configClient } from '../../hosts/codex/stdio-codex.js';
 import {describeError} from '../../shared/errors.js';
@@ -61,7 +62,7 @@ export function doctorRoomRoster(rooms:unknown):DoctorRoomRoster[]|undefined{
 export function doctorGeminiInUse(config:ReturnType<typeof loadConfig>,rooms:DoctorRoomRoster[]|undefined):boolean|undefined{
   if(!hostEnabled(config,'agy'))return false;
   const source=config.partnerProfiles?.agy?.source;
-  if(config.enabledHosts?.agy===true||config.agyBinary||config.agyCommand?.length||source&&source!=='recommended')return true;
+  if(config.enabledHosts?.agy===true||config.agyBinary||config.agyCommand?.length||config.agyArgs?.length||Object.keys(config.agyEnv??{}).length||source&&source!=='recommended')return true;
   return rooms?.some(room=>room.members.some(member=>member.host==='agy'&&member.enabled!==false));
 }
 type GeminiDiagnostic=AgyHostDiagnostic&{enabled:boolean;plugin?:AgyPluginState|'unverified';
@@ -73,7 +74,7 @@ export async function diagnoseGeminiHost(config:ReturnType<typeof loadConfig>,ho
   const member=rooms?.some(room=>room.members.some(value=>value.host==='agy'))===true;
   const host=enabled||member?await inspect(config,home,cwd,execute):{state:'disabled' as const};
   if(host.state!=='available')return {...host,enabled};
-  const env=prependWindowsSystem32(process.env);
+  const base=launchEnvironment('agy',config,process.env),env=prependWindowsSystem32(base);
 
   const [plugin,login]=await Promise.all([
     inspectAgyPlugin(host.executable,home,cwd,env,execute).catch(()=>'unverified' as const),
@@ -81,7 +82,7 @@ export async function diagnoseGeminiHost(config:ReturnType<typeof loadConfig>,ho
       .then(()=>'signed_in' as const,error=>error?.code===1&&!/unknown (?:flag|option)|not (?:defined|supported)/i.test(error.stderr??'')
         ?'signed_out' as const:'unverified' as const),
   ]);
-  return {...host,enabled,plugin,login,...(process.platform==='win32'?{cmdPathUnsafe:env!==process.env}:{})};
+  return {...host,enabled,plugin,login,...(process.platform==='win32'?{cmdPathUnsafe:env!==base}:{})};
 }
 const outageLedgerReport=(home:string)=>{
   const outageLedgerIssue=inspectBrokerOutageLedger(home);
@@ -269,7 +270,7 @@ export async function diagnose(
     ['codexCapabilities',()=>diagnoseCodexCapabilities(config,home,cwd)],
   ];
   const pending=probes.map(([,run])=>run());
-  const background=section(()=>probeClaudeBackground(args=>runCli('claude',args,{config,home})));
+  const background=section(()=>probeClaudeBackground(args=>runCli('claude',args,{config,home}),config));
   const checks=await Promise.allSettled(pending);
   checks.forEach((r,i)=>{result[probes[i]![0]]=r.status==='fulfilled'?r.value:{error:describeError(r.reason)};});
   const bridge=result.bridge as {rooms?:DoctorRoomRoster[]}|undefined;

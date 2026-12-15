@@ -5,6 +5,7 @@ import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {RoomRuntime,type RoomRuntimePorts} from '../broker/rooms/runtime.js';
+import {identityHold,type CodexIdentities} from '../broker/lifecycle/codex-identity.js';
 import {roomInboxReceipt} from '../broker/rooms/presentation.js';
 import type {RoomServices} from '../broker/rooms/services.js';
 import {RoomPassiveWake,roomWakeWork} from '../broker/rooms/wake-policy.js';
@@ -79,6 +80,106 @@ function brokerRuntime(f:ReturnType<typeof setup>):RoomRuntime{
   f.broker.installRoomSupport();
   return (f.broker as unknown as {roomServices:RoomServices}).roomServices.runtime;
 }
+
+test('房间健康空闲不重复握手，实际注入失败立即阻挡，旧握手不能放行原文或合成轮次',async t=>{
+  const f=setup(t),id=f.x.id,endpoint={...f.endpoint(id),address:loopbackAddress};
+  f.store.saveEndpoint(endpoint);recordLoopback(f,true);
+  const runtime=brokerRuntime(f),peer=f.store.peer(id);
+  const broker=f.broker as unknown as {checkCodexIdentities():Promise<void>;identities:CodexIdentities};
+  await broker.checkCodexIdentities();await broker.checkCodexIdentities();
+  assert.equal(f.codex.connected.filter(address=>address===endpoint.address).length,1);
+  const prior=broker.identities.begin(peer,endpoint)!;
+  const oldOrigin=deferred<void>();
+  t.mock.method(f.broker.turnEnds,'origin',async()=>{await oldOrigin.promise;return undefined;});
+  const origin=f.broker.adapters.codex.turnOrigin!(peer,'children');
+  const message=f.send(f.c,'identity-injection');
+  const fail=new DeliveryError('codex_identity_conflict','旧连接身份');
+  let rejected=true;
+  Object.assign(f.codex,{...f.transport,inject:async(...args:Parameters<typeof f.transport.inject>)=>{
+    if(rejected)throw fail;
+    return f.transport.inject(...args);
+  }});
+  runtime.poll({only:id});await settle(runtime);
+  broker.identities.verified(prior);
+  assert.equal(identityHold(f.store,peer)?.code,fail.code);
+  oldOrigin.resolve();await assert.rejects(origin,{code:'wake_unavailable'});
+  assert.equal(f.store.setting('roomDeliveryStatus:'+id),undefined);
+  assert.equal(f.delivery(message.id).state,'accepted');
+  rejected=false;
+  runtime.poll({only:id});await settle(runtime);
+  assert.equal(f.wires.length,0);
+  await broker.checkCodexIdentities();
+  assert.equal(identityHold(f.store,peer),undefined);
+  runtime.poll({only:id});await settle(runtime);
+  assert.equal(f.wires.length,1);assert.equal(f.delivery(message.id).state,'contextObserved');
+});
+
+test('房间用户窗口断线后只读重连，原代次重连成功后忽略断线前的错误',async t=>{
+  const f=setup(t),id=f.x.id,endpoint={...f.endpoint(id),address:'unix://user-observer'};
+  f.store.saveEndpoint(endpoint);
+  const peer=f.store.updatePeer(id,{owner:'user'}),member=lifecycle(f.broker);
+  const broker=f.broker as unknown as {checkCodexIdentities():Promise<void>;identities:CodexIdentities};
+  const conflict=new DeliveryError('codex_identity_conflict','原连接身份异常');
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  await broker.checkCodexIdentities();
+  const old=broker.identities.watch(peer,endpoint)!;
+  f.codex.emit('disconnected',endpoint.address);
+  assert.equal(f.store.endpoint(id),undefined);
+  let reads=0;
+  f.codex.connect=async address=>{
+    assert.equal(address,endpoint.address);
+    if(++reads===1)throw conflict;
+    return{request:async()=>({})};
+  };
+  const reconnect=()=>member.recover(f.store.peer(id));
+  assert.equal(await reconnect(),false);assert.equal(identityHold(f.store,peer)?.code,conflict.code);
+  assert.equal(await reconnect(),false);assert.equal(reads,1);
+  t.mock.timers.tick(30001);
+  assert.equal(await reconnect(),true);
+  assert.equal(f.store.endpoint(id)?.active,true);
+  old(conflict);
+  assert.equal(identityHold(f.store,peer),undefined);
+  await broker.checkCodexIdentities();
+  assert.equal(reads,2);
+  assert.deepEqual(f.codex.attached,[]);assert.deepEqual(f.codex.woken,[]);
+});
+
+test('房间原生注入尚在进行时身份巡检不能迁移后台',async t=>{
+  const f=setup(t),id=f.x.id,runtime=brokerRuntime(f),started=deferred<void>(),finish=deferred<void>();
+  const endpoint={...f.endpoint(id),address:'unix://room-inject'};
+  f.store.saveEndpoint(endpoint);
+  const peer=f.store.updatePeer(id,{owner:'nxbridge'});
+  saveManagedRuntime(f.broker.home,{id:randomUUID(),owner:managedMarker(f.broker.home),peerId:id,kind:'owned',state:'ready',
+    sessionId:peer.sessionId!,endpoint:endpoint.address,pid:endpoint.pid!,procStart:endpoint.procStart!,createdAt:Date.now()});
+  let restarts=0;
+  Object.assign(f.codex,{...f.transport,inject:async()=>{started.resolve();await finish.promise;},
+    restart:async()=>{restarts++;},connect:async(address:string)=>{
+      if(address===endpoint.address)throw new DeliveryError('codex_identity_conflict','旧连接身份');
+      return{request:async()=>({})};
+    }});
+  f.send(f.c,'in-flight');
+  runtime.poll({only:id});
+  try{
+    await started.promise;
+    await (f.broker as unknown as {checkCodexIdentities():Promise<void>}).checkCodexIdentities();
+    assert.match(identityHold(f.store,peer)!.message,/还有消息没确认是否送到/);
+    assert.equal(restarts,0);
+  }finally{finish.resolve();await settle(runtime);}
+});
+
+for(const change of ['rejoin','replace','ambiguous'] as const)test('房间投递迟到的身份失败不能污染当前路由 '+change,async t=>{
+  const f=setup(t),runtime=brokerRuntime(f),id=f.x.id,endpoint=f.endpoint(id),started=deferred<void>(),finish=deferred<void>();
+  f.send(f.c,'old-request');
+  f.codex.injectionState=async()=>{started.resolve();await finish.promise;throw new DeliveryError(change==='ambiguous'?'attach_failed':'codex_identity_changed','旧连接');};
+  runtime.poll({only:id});await started.promise;
+  if(change==='rejoin'){
+    f.store.rooms.leave(f.room.id,id);f.store.rooms.join(f.room.id,id);
+  }else f.store.saveEndpoint({...endpoint,epoch:change==='ambiguous'?'second':endpoint.epoch,procStart:'next'});
+  finish.resolve();await settle(runtime);
+  if(change==='ambiguous'){runtime.poll({only:id});await settle(runtime);}
+  assert.equal(f.store.setting('roomDeliveryStatus:'+id),undefined);
+  assert.equal(f.store.setting('codexIdentity:'+id),undefined);
+});
 
 test('房间历史核验只延后对应成员，完成时只补查仍在原房间的成员',async t=>{
   const f=setup(t),runtime=brokerRuntime(f),slow=deferred<void>(),started=deferred<void>();
@@ -383,6 +484,19 @@ for(const scenario of ['prefix-gap','historical-gap','latest-gap','tail-gap','ta
   assert.equal(f.delivery(message.id).state,'unknown');
   assert.equal(f.delivery(message.id).attempts,1);
   assert.deepEqual(f.wires,[]);
+});
+
+test('冲突端点单独报告并保留待投递原文，不阻挡其他成员，恢复后清除诊断',async t=>{
+  const f=setup(t),next={...f.endpoint(f.x.id),epoch:'overlap',address:'unix://overlap'};
+  f.store.saveEndpoint(next);
+  const held=f.send(f.c,'held'),sibling=f.send(f.c,'other',f.y);
+  f.runtime.poll();await settle(f.runtime);
+  const conflict=()=>f.store.faults.status().find(row=>row.stage==='room_endpoint:'+f.x.id);
+  assert.match(conflict()?.error??'',/多个窗口里连着 nxbridge/);
+  assert.equal(f.delivery(held.id).attempts,0);assert.equal(f.delivery(sibling.id,f.y).attempts,1);
+  f.store.deactivate(f.x.id,next.epoch);
+  f.runtime.poll();await settle(f.runtime);
+  assert.equal(conflict(),undefined);assert.equal(f.delivery(held.id).attempts,1);
 });
 
 test('重绑端点使历史定位有歧义时，原生结束轮次仍处理欠答并保留未知原文',async t=>{

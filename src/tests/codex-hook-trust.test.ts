@@ -260,7 +260,10 @@ test('配置目录别名共享检查，项目链接保留原生上级配置作�
   const checking=checks.check(homeAlias,cwd);assert.equal(checks.check(home,cwd),checking);assert.equal(await checking,'trusted');
   if(process.platform==='win32')assert.equal(await checks.check(homeAlias.toUpperCase(),cwd),'trusted');
   assert.equal(await checks.check(homeAlias,cwdAlias),'unknown');assert.equal(checks.current(home,cwd),'trusted');assert.equal(checks.current(home,cwdAlias),'unknown');
-  assert.equal(await checks.check(path.join(home,'missing'),cwd),'unknown');assert.deepEqual(reads,[[home,cwd],[home,cwdAlias]]);
+  assert.equal(await checks.check(path.join(home,'missing'),cwd),'unknown');assert.deepEqual(reads,[[homeAlias,cwd],[homeAlias,cwdAlias]]);
+  checks.launchChanged();
+  assert.equal(checks.current(homeAlias,cwd),'unknown');
+  assert.equal(await checks.check(home,cwd),'trusted');assert.deepEqual(reads.at(-1),[home,cwd]);
 });
 
 test('控制面不可读时保留未知诊断，后续检查仍可恢复',async t=>{

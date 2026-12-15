@@ -73,10 +73,9 @@ export class RoomFormationService {
     if(waiting){const {plan,...prior}=waiting;return{...plan,...prior};}
     await this.ports.syncInventory(peer);
     const current=this.peer(actor),room=this.store.rooms.roomFor(current.id),mode=request.mode??(room?'grow':'form');
-    if(room&&mode==='grow'){
+    if(room&&mode==='grow'&&!this.formation.missingHosts(current,room).length){
       const members=this.store.rooms.members(room.id).map(member=>this.store.peer(member.peerId));
-      const missing=this.ports.hosts.policies(current).some(policy=>policy.installed&&policy.enabled&&!members.some(member=>member.host===policy.host));
-      if(!missing)return{status:'formation_current',room_id:room.id,members:members.map(member=>({member_id:member.id,host:member.host,name:roomMemberName(member)}))};
+      return{status:'formation_current',room_id:room.id,members:members.map(member=>({member_id:member.id,host:member.host,name:roomMemberName(member)}))};
     }
     let plan:Prepared;
     try{plan=await this.formation.prepare(actor,request,draftRequestKey);}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,statSync} from 'node:fs';
 import path from 'node:path';
 import type {DatabaseSync} from 'node:sqlite';
 import {Broker,type Adapters} from '../broker/coordinator.js';
@@ -8,7 +8,8 @@ import {claimRoomBatch} from '../broker/rooms/runtime.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {captureCodexHookRefresh,publishCodexHookRefresh} from '../hosts/codex/codex-hook-refresh.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
-import {saveManagedRuntime} from '../hosts/managed-runtimes.js';
+import {launchProfilesFile,profileState,recordManagedSessionLaunch} from '../hosts/launch-profiles.js';
+import {managedRuntimes,runtimeFor,saveManagedRuntime} from '../hosts/managed-runtimes.js';
 import {managedMarker} from '../install/installation.js';
 import {processIdentity} from '../process/process.js';
 import {atomicJson} from '../shared/files.js';
@@ -16,6 +17,7 @@ import {Store} from '../storage/store.js';
 import {FakeAdapter} from '../tests/support/fake-adapter.js';
 import {registration} from '../tests/support/registration.js';
 import type {Endpoint,Pair,Peer} from '../types.js';
+import {seedLaunchProfiles} from './io.js';
 
 const shapes={
   win:{peers:294,members:53,managed:24,pairs:14,groups:5,endpoints:50,unknown:280},
@@ -66,12 +68,10 @@ export function coordinator(home:string,store:Store,trusted:boolean){
   return{broker,codex,claude,trustReads:()=>reads,pending:()=>internals.workPending};
 }
 
-export async function seed(home:string,store:Store,platform:keyof typeof shapes,peers=shapes[platform].peers){
-  const shape={...shapes[platform],peers},native=await processIdentity(process.pid);
+async function registrar(home:string,store:Store){
+  const native=await processIdentity(process.pid);
   const db=(store as unknown as {db:DatabaseSync}).db;
   assert.equal(db.prepare('PRAGMA synchronous').get()!.synchronous,2);
-  const pairs:Pair[]=[],unknown:string[]=[];
-  const groups=Array.from({length:shape.groups},()=>[] as string[]);
   mkdirSync(path.join(home,'plugins','cache','nxbridge-local','nxbridge','local'),{recursive:true});
   let serial=0;
   function register(host:Peer['host'],parent?:Peer){
@@ -84,14 +84,21 @@ export async function seed(home:string,store:Store,platform:keyof typeof shapes,
     }
     return store.register(input);
   }
-  function managed(stale=false){
+  function managed(stale=false,executable?:string){
     const peer=register('codex'),id=randomUUID(),endpoint=store.endpoint(peer.id)!;
     store.updatePeer(peer.id,{owner:'nxbridge',state:stale?'busy':'ready'});
     store.saveEndpoint({...endpoint,runtimeId:id});
     saveManagedRuntime(home,{id,kind:'owned',owner:managedMarker(home),state:'ready',peerId:peer.id,
-      sessionId:peer.sessionId!,endpoint:endpoint.address,pid:process.pid,procStart:native.startedAt,configHome:home,createdAt:Date.now(),dedicated:true});
+      sessionId:peer.sessionId!,endpoint:endpoint.address,pid:process.pid,procStart:native.startedAt,configHome:home,createdAt:Date.now(),dedicated:true,executable});
     return peer;
   }
+  return{register,managed,db};
+}
+
+export async function seed(home:string,store:Store,platform:keyof typeof shapes,peers=shapes[platform].peers){
+  const shape={...shapes[platform],peers},{register,managed,db}=await registrar(home,store);
+  const pairs:Pair[]=[],unknown:string[]=[];
+  const groups=Array.from({length:shape.groups},()=>[] as string[]);
   store.transaction(()=>{
 
     const busy=managed(true);
@@ -141,4 +148,68 @@ export async function seed(home:string,store:Store,platform:keyof typeof shapes,
   db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   const bytes=Number(db.prepare('PRAGMA page_count').get()!.page_count)*Number(db.prepare('PRAGMA page_size').get()!.page_size);
   return{shape,pairs,unknown,bytes};
+}
+
+
+export async function seedLive(home:string,store:Store){
+  const {register,managed,db}=await registrar(home,store);
+  const pending=[12,13,2,9,1,1],offline:string[]=[],pollers:string[]=[],turns:string[]=[];
+  store.transaction(()=>{
+    for(let i=0;i<14;i++){
+      const claude=register('claude'),codex=managed(),pair=store.pair(claude.id,codex.id);
+
+      store.saveEndpoint({...store.endpoint(codex.id)!,roomCapability:undefined});
+      for(let j=0;j<3;j++){
+        const message=store.accept(pair,codex,'历史正文','history-'+j);
+        store.transition(message.id,'contextObserved','已有回执');
+      }
+      if(i>=12)pollers.push(claude.id);
+      if(i<pending.length){
+
+        store.transition(store.accept(pair,codex,'暂存正文','held').id,'held','等待用户决定');
+        for(let j=0;j<pending[i]!;j++)store.accept(pair,codex,'等待重新上线','pending-'+j);
+        store.deactivate(claude.id);
+        store.updatePeer(claude.id,{enabled:false,state:'offline'});
+        offline.push(claude.id);
+      }
+    }
+    for(let i=0;i<5;i++){
+      const claude=register('claude'),codex=managed(false,path.join(home,'no-host')),agy=store.placeholder('agy',home);
+      store.updatePeer(agy.id,{enabled:false,state:'offline',sessionId:'agy-'+i});
+      store.rooms.create([claude.id,codex.id,agy.id]);
+      if(i<4)pollers.push(claude.id);
+      if(i<2)turns.push(codex.id);
+    }
+    for(let i=0;i<5;i++)managed();
+    for(let i=0;i<34;i++)saveManagedRuntime(home,{id:randomUUID(),kind:'owned',owner:managedMarker(home),
+      state:'failed',nativeExited:true,endpoint:'unix://retired-'+i,createdAt:Date.now()-86400000});
+    const count=375-store.peers().length,extra=709-store.endpoints().length-2*count;
+    for(let i=0;i<count;i++){
+      const peer=store.placeholder(i%2?'codex':'claude',home);
+      store.updatePeer(peer.id,{owner:'user',sessionId:'past-'+i,state:'offline'});
+      for(let j=0;j<(i<extra?3:2);j++)store.saveEndpoint({peerId:peer.id,epoch:'past-'+j,address:'unix://past-'+i,
+        mode:peer.host==='codex'?'app-server':'claude-inbox',pid:null,procStart:null,active:false,seenAt:Date.now()-86400000});
+    }
+  });
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  const runtimes=managedRuntimes(home);
+  seedLaunchProfiles(home,'live');
+  const busy=turns.map(id=>{
+    const threadId=store.peer(id).sessionId!,runtime=runtimeFor(home,{peerId:id},runtimes)!.value;
+    recordManagedSessionLaunch(home,threadId,home,runtime);
+    return{id,threadId,turnId:'turn-'+threadId,runtime};
+  });
+  const profiles=profileState(home);
+  const shape={peers:store.peers().length,endpoints:store.endpoints().length,pairs:store.pairs().length,
+    rooms:store.rooms.list().filter(room=>room.kind==='room').length,messages:store.messages().length,
+    runtimes:runtimes.length,exited:runtimes.filter(row=>row.value.nativeExited).length,
+    profiles:profiles.profiles.length,observations:profiles.observations?.length};
+  assert.deepEqual(shape,{peers:375,endpoints:709,pairs:14,rooms:5,messages:86,runtimes:58,exited:34,profiles:68,observations:605});
+  const checkQueue=()=>{
+    assert.equal(store.pairs().length,shape.pairs);
+    assert.deepEqual(offline.map(id=>store.pendingCount(id)),pending);
+    assert.equal(store.pendingRecipients().length,offline.length);
+    assert.equal(store.messages().filter(row=>row.state==='held').length,offline.length);
+  };
+  return{shape:{...shape,profileBytes:statSync(launchProfilesFile(home)).size,pending},pollers,busy,checkQueue};
 }

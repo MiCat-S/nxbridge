@@ -10,7 +10,7 @@ import { readJson, sameDirectory } from '../../shared/files.js';
 import {readJsonAfterWrite} from '../../shared/file-observation.js';
 import { HEALTH_WAKE_NOTICE, OWN_CHILDREN_WAKE_NOTICE, roomWakeNotice, wakeNotice, type BridgeConfig, type Endpoint, type Peer } from '../../types.js';
 import { sameHostImage, selectHostLaunch, type HostLaunch } from '../host-launch.js';
-import { profileState } from '../launch-profiles.js';
+import { profileMatchesLogin, profileState } from '../launch-profiles.js';
 import { managedRuntimeNativeState, runtimeFor } from '../managed-runtimes.js';
 import { verifyDedicatedCodex } from './codex-isolation.js';
 import { configClient } from './stdio-codex.js';
@@ -98,9 +98,9 @@ export async function queueCodexWake(home:string,config:BridgeConfig,peer:Peer,e
   };
   const launchOriginal=()=>{
     const state=profileState(home);
-    const profile=[...(state.observations??[]),...state.profiles].find(value=>value.host==='codex'&&value.sourceSession===sessionId&&value.sourcePid===pid&&value.sourceGeneration===procStart&&sameDirectory(value.configHome,configHome)&&sameHostImage(value.exe,image,'codex'));
+    const profile=[...(state.observations??[]),...state.profiles].find(value=>value.host==='codex'&&value.sourceSession===sessionId&&value.sourcePid===pid&&value.sourceGeneration===procStart&&profileMatchesLogin(value,configHome,endpoint.configHomeExplicit)&&sameHostImage(value.exe,image,'codex'));
 
-    const launch=selectHostLaunch('codex',{...config,codexHome:undefined,codexBinary:undefined,codexCommand:undefined},{home,cwd:peer.cwd,sessionId,configHome,executable:image,record:profile,unobserved:!profile},state);
+    const launch=selectHostLaunch('codex',{...config,codexHome:undefined,codexBinary:undefined,codexCommand:undefined},{home,cwd:peer.cwd,configHome,configHomeExplicit:endpoint.configHomeExplicit,executable:image,record:profile,unobserved:!profile},state);
     launch.executable={command:image,prefix:[]};
     for(const name of Object.keys(launch.env))if(name.toUpperCase()==='NXBRIDGE_CODEX_REMOTE_TOKEN')delete launch.env[name];
     return launch;

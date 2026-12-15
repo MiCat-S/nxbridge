@@ -16,27 +16,30 @@ type LegacyRestore =
   | {kind:'queued';requester:Recipient}
   | {kind:'checking';requester?:Recipient;intent:TakeoverRestoreIntent;reported?:NoticeRef};
 interface Choice {
+  subject?:{kind?:'room'|'pair';roomId:string;membershipId:string};
   id:string;original:TakeoverPermissionEvidence;final:TakeoverPermissionEvidence;state:TakeoverPermissionState;
   unavailable?:TakeoverRestoreUnavailable;offers?:NoticeRef[];requestPair?:string;attempt?:number;
   requester?:Recipient;requestMembership?:string|null;
   error?:string;errorPhase?:TakeoverPermissionView['error_phase'];actual?:TakeoverPermissionEvidence;correction?:true;
 
-  restore?:LegacyRestore;submitAt?:number;submitOffset?:number;requestedPairId?:string;noticed?:true;
+  restore?:LegacyRestore;submitAt?:number;submitOffset?:number;requestedPairId?:string;noticed?:true;detached?:true;
 }
 interface InFlight {
   choice:Choice;
   intent:TakeoverRestoreIntent;
   reported?:NoticeRef|NoticeRef[];
   openedDuringCheck?:true;
+  detached?:true;
   probe?:{generation:string;attempts:number;preflightFailures?:number;nextAt:number};
 }
 interface PermissionState {
   sessionId:string;
-  closing?:{id:string;opened:TakeoverPermissionEvidence};
+  closing?:{id:string;opened:TakeoverPermissionEvidence;subject?:Choice['subject'];detached?:true};
   choice?:Choice;
   inFlight?:InFlight;
   carry?:Choice;
   carryOriginal?:TakeoverPermissionEvidence;
+  carrySubject?:Choice['subject'];
   accepted?:AcceptedTakeoverPermission;
 }
 interface PermissionHost {
@@ -78,9 +81,11 @@ function migrate(state:PermissionState):PermissionState{
     const intent=legacy?.kind==='checking'?legacy.intent:choice.submitOffset===undefined?undefined:
       {at:choice.submitAt??0,before:{...choice.final,offset:choice.submitOffset}};
     if(requestPair)choice.requestPair=requestPair;
+    if(legacy?.requester?.membershipId)choice.requester=legacy.requester;
     delete choice.restore;delete choice.requestedPairId;delete choice.submitAt;delete choice.submitOffset;
     if(intent&&!state.inFlight){
-      state.inFlight={choice,intent,...(legacy?.kind==='checking'&&legacy.reported?{reported:legacy.reported}:{})};
+      state.inFlight={choice,intent,detached:choice.detached,...(legacy?.kind==='checking'&&legacy.reported?{reported:legacy.reported}:{})};
+      delete choice.detached;
       delete state[slot];
     }
   }
@@ -114,7 +119,7 @@ export class TakeoverPermissions {
   private current(id:string):PermissionState|undefined{const peer=this.store.getPeer(id);return peer&&this.state(peer);}
   private save(peer:Peer,state:PermissionState):void{this.store.setSetting(key(peer.id),state);}
   view(peer:Peer):TakeoverPermissionView|undefined{
-    const state=this.state(peer),choice=state?.choice??state?.inFlight?.choice;
+    const state=this.state(peer),choice=state?.choice??(state?.inFlight?.detached?undefined:state?.inFlight?.choice);
     if(choice)return changeView(choice,state?.inFlight);
   }
   holdsDelivery(id:string):boolean{return !!this.current(id)?.inFlight;}
@@ -136,7 +141,10 @@ export class TakeoverPermissions {
     if(state.inFlight)state.inFlight.openedDuringCheck=true;
     if(!this.tracked(lease,peer)){if(state.inFlight)this.save(peer,state);return;}
     if(state.closing){
-      state.carryOriginal??=state.carry?.original??state.closing.opened;
+      if(!state.closing.detached&&!state.carryOriginal){
+        state.carryOriginal=state.carry?.original??state.closing.opened;
+        state.carrySubject=state.carry?.subject??state.closing.subject;
+      }
       delete state.closing;
     }
     if(pending(state.choice)){
@@ -150,7 +158,12 @@ export class TakeoverPermissions {
   returned(lease:Takeover,peer:Peer):void{
     if(!this.tracked(lease,peer))return;
     const state=this.state(peer)??{sessionId:lease.sessionId};
-    this.save(peer,{...state,closing:{id:lease.id,opened:lease.permissionBaseline!}});
+    const room=this.store.cooperationFor(peer.id);
+
+    const kind=lease.cooperationKind??(lease.membershipId&&room?.id===lease.pairId&&!room.legacyMember?room.kind:'pair');
+    const subject=lease.membershipId?{kind,roomId:lease.pairId,membershipId:lease.membershipId}:undefined;
+    const detached=kind==='pair'?room?.kind==='room':room?.id!==lease.pairId||room.membershipId!==lease.membershipId;
+    this.save(peer,{...state,closing:{id:lease.id,opened:lease.permissionBaseline!,subject,...(detached?{detached:true}:{})}});
   }
   private recipients(peer:Peer):Recipient[]{
     const room=this.store.cooperationFor(peer.id);if(!room)return[];
@@ -205,7 +218,7 @@ export class TakeoverPermissions {
     const recipients=this.recipients(peer);
     const requester=caller?recipients.find(recipient=>recipient.id===caller.id&&recipient.sessionId===caller.sessionId):
       recipients.length===1?recipients[0]:undefined;
-    if(state?.inFlight?.choice.id===id&&action==='restore')return changeView(state.inFlight.choice,state.inFlight);
+    if(state?.inFlight?.choice.id===id&&!state.inFlight.detached&&action==='restore')return changeView(state.inFlight.choice,state.inFlight);
     if(!state||!choice||choice.id!==id||!requester||this.lifecycle.active(peer.id)||state.closing)
       throw new BridgeError('permission_choice_changed','权限选择已改变，请重新查看搭档设置。');
     if(action==='restore'&&choice.unavailable)throw new BridgeError(choice.unavailable,'无法精确恢复原权限。');
@@ -256,6 +269,7 @@ export class TakeoverPermissions {
   }
   private returnRequestToChoice(peer:Peer,id:string):boolean{
     const state=this.current(peer.id),choice=state?.choice;
+    if(state&&choice?.id===id&&choice.state==='pending'){this.offer(peer,state,choice);return true;}
     if(!state||choice?.id!==id||choice.state!=='restore_pending'||this.requestCurrent(peer,choice))return false;
     this.store.transaction(()=>{
       choice.state='pending';delete choice.requestPair;delete choice.requester;delete choice.requestMembership;
@@ -282,7 +296,7 @@ export class TakeoverPermissions {
     state.accepted=previous.length&&sameTakeoverScope(opened,final)?{previous,final}:undefined;
   }
   private async close(peer:Peer,state:PermissionState,host:PermissionHost):Promise<PermissionState|undefined>{
-    const {id,opened}=state.closing!;
+    const {id,opened,subject}=state.closing!;
     let final:TakeoverPermissionEvidence;
     try{final=await host.observe(peer,opened);}catch{return;}
     const current=this.current(peer.id);
@@ -292,13 +306,17 @@ export class TakeoverPermissions {
       this.recordAccepted(peer,current,opened,final);
       const reusable=previous?.state==='pending'&&sameSnapshot(previous.final,final)&&!sameTakeoverPermission(original.policy,final.policy);
       if(previous&&!reusable)this.cancelOffers(peer,previous);
-      if(sameTakeoverPermission(original.policy,final.policy)){
+      if(current.closing?.detached){
+
+        if(subject)this.store.rooms.recordSettlement(subject.membershipId);
+        current.choice=undefined;
+      }else if(sameTakeoverPermission(original.policy,final.policy)){
         if(previous)current.choice=undefined;
       }else{
-        current.choice={id:reusable?previous.id:id,original,final,state:'pending',unavailable:host.unavailable(original,final),
+        current.choice={id:reusable?previous.id:id,original,final,state:'pending',subject,unavailable:host.unavailable(original,final),
           ...(reusable?{offers:previous.offers,noticed:previous.noticed}:{})};
       }
-      delete current.carry;delete current.carryOriginal;delete current.closing;
+      delete current.carry;delete current.carryOriginal;delete current.carrySubject;delete current.closing;
       if(current.choice?.state==='pending')this.offer(peer,current,current.choice);
       this.save(peer,current);
     });
@@ -310,7 +328,7 @@ export class TakeoverPermissions {
     const reports=reportRefs(flight),previous=reports.at(-1);
     const firstReport=choice.state!=='failed'||choice.error!=='restore_unconfirmed';
     choice.state='failed';choice.error='restore_unconfirmed';choice.errorPhase='after_write';
-    const recipient=this.resultRecipient(peer,undefined,flight.choice.requester);
+    const recipient=flight.detached?undefined:this.resultRecipient(peer,undefined,flight.choice.requester);
     if(recipient){
       const id=resultNoticeId(choice,flight);
       const exhausted=exhaustedProbe(choice,flight);
@@ -346,9 +364,14 @@ export class TakeoverPermissions {
       if(reports.length)choice.attempt=(choice.attempt??1)+1;
       if(flight){
         delete state.inFlight;
-        state.choice??=choice;
+        if(!flight.detached)state.choice??=choice;
+        else{
+          const member=choice.subject?.membershipId??choice.requestMembership;
+          if(member)this.store.rooms.recordSettlement(member);
+          if(choice.requester?.membershipId)this.store.rooms.recordSettlement(choice.requester.membershipId);
+        }
       }
-      this.notifyResult(peer,choice,!!flight);
+      if(!flight?.detached)this.notifyResult(peer,choice,!!flight);
       if(flight&&code==='restore_not_applied'&&state.choice===choice&&!this.requestCurrent(peer,choice)){
 
         choice.state='pending';choice.attempt=(choice.attempt??1)+1;
@@ -403,10 +426,13 @@ export class TakeoverPermissions {
     const liveGeneration=endpoint&&(host.probeGeneration?host.probeGeneration(peer,endpoint):endpoint.epoch);
     const generation=liveGeneration??(endpoint&&'route:'+endpoint.epoch);
     const probe=flight.probe?.generation===generation?flight.probe:undefined;
-    const readOnly=!opening&&(probe?.attempts??0)>=PROBE_BACKOFF_MS.length;
+    const readOnly=!!latest.inFlight.detached||!opening&&(probe?.attempts??0)>=PROBE_BACKOFF_MS.length;
     if(endpoint&&pair&&!pair.paused&&this.lifecycle.authorized(peer,endpoint,pair)&&generation
       &&(opening||(probe?.nextAt??0)<=Date.now())){
-      const guard=this.routeGuard(peer,endpoint,pair,()=>!!current());
+      const guard=this.routeGuard(peer,endpoint,pair,()=>{
+        const active=current()?.inFlight;
+        return !!active&&(readOnly||!active.detached);
+      });
       let release:(()=>void)|undefined,submitted=false;
       const attempts=probe?.attempts??0;
       const retry=(count:number,preflightFailures:number,after:number)=>{
@@ -460,8 +486,9 @@ export class TakeoverPermissions {
     let flight:InFlight|undefined,release:(()=>void)|undefined;
     const guard=this.routeGuard(peer,endpoint,pair,()=>{
       const current=this.current(peer.id),latest=current?.choice;
-      return flight?current?.inFlight?.choice.id===choice.id:
-        latest?.id===choice.id&&latest.state==='restore_pending'&&this.requestCurrent(peer,latest);
+      return flight?current?.inFlight?.choice.id===choice.id&&!current.inFlight.detached:
+        latest?.id===choice.id&&latest.state==='restore_pending'&&
+        (!choice.requester||sameRecipient(choice.requester,latest.requester))&&this.requestCurrent(peer,latest);
     },choice.requester);
     try{
       release=this.lifecycle.occupy(peer.id);

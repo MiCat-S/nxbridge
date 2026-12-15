@@ -1,4 +1,5 @@
 import {type Pair,type Peer} from '../../types.js';
+import type {EffectScope,EffectStorage} from '../../storage/effect-scope.js';
 import type {HostRuntimeProbe} from '../../hosts/host-contract.js';
 import type {IncidentLayer,CauseClass,IncidentAction,IncidentStatus} from './runtime-incidents.js';
 export interface RuntimeAvailability extends HostRuntimeProbe {resourceEvidence?:string;incident?:IncidentStatus;functionalSuccessAt?:number}
@@ -9,12 +10,15 @@ export interface RuntimeNotice {id:string;message:string;tier?:0|1|2|3|4;layer?:
 export interface RuntimeNotice {wakeWhenIdle?:true;wakeComponentIds?:string[];consumesNoticeCredit?:false;reportedTo?:string[];recipientSessionId?:string;subjectSession?:{id:string;sessionId:string};retainUntilReconciled?:true}
 export interface RuntimeNotice {waitingOnFailure?:boolean}
 export interface RuntimeNotice {roomCompletionTurn?:string}
-export interface HealthStorage {
+export interface RuntimeNotice {
+  subjectId?:string;effect?:EffectScope;
+  attemptId?:string;attempts?:number;submissionOpen?:true;
+}
+export interface HealthStorage extends EffectStorage {
   setting<T>(key:string):T|undefined;
   setSetting(key:string,value:unknown):void;
   transaction<T>(work:()=>T):T;
   event(type:string,data:unknown):void;
-  getPeer?(id:string):Peer|undefined;
   deliveryDependencySince?(pairId:string,recipientId:string):number|undefined;
 }
 export const deliveryHealthKey=(pairId:string,senderId:string)=>`turnHealthDelivery:${pairId}:${senderId}`;

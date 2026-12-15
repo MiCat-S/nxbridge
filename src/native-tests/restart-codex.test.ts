@@ -7,7 +7,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {appendFileSync,existsSync,mkdirSync,readdirSync,readFileSync,rmdirSync,unlinkSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {createRequire} from 'node:module';
+import {nativeCodexBinary} from './codex-binary-fixture.js';
 import { pathToFileURL } from 'node:url';
 import { readModelBody } from './model-http-fixture.js';
 import { CodexAdapter, connectAppServer, threadRegistration } from '../hosts/codex/adapter.js';
@@ -36,7 +36,6 @@ import { collectCodexRecycleEvidence } from '../hosts/codex/codex-recycle.js';
 import { codexServerVersion } from '../hosts/codex/codex-client-identity.js';
 import type { CodexRestartTiming } from '../hosts/codex/codex-restart-timing.js';
 import { launchProfilesFile, profileState, recordManagedSessionLaunch, type LaunchProfile } from '../hosts/launch-profiles.js';
-import { resolveCli } from '../process/host-command.js';
 
 test('Windows 原生停止助手超过绝对期限时保留同代次隔离子进程',{skip:process.platform!=='win32'},async t=>{
   const temp=temporaryDirectory();
@@ -60,11 +59,6 @@ for(const sample of [false,true,'idle'] as const)test(sample==='idle'?'真实空
   const env={NXBRIDGE_HOME:home,CODEX_HOME:codexhome,CLAUDE_CONFIG_DIR:path.join(temp.directory,'claude'),OPENAI_API_KEY:'nxbridge-local-restart-test'};
   const restoreEnvironment=overrideEnvironment(env);
   const pinned=process.env.NXBRIDGE_TEST_CODEX_BINARY;
-  const windows=process.platform==='win32',arch=process.arch==='arm64'?'aarch64':'x86_64';
-  const triple=arch+(windows?'-pc-windows-msvc':'-unknown-linux-musl');
-
-  const direct=clean&&pinned&&/\.js$/.test(pinned)?path.join(path.dirname(createRequire(path.resolve(pinned)).resolve(
-    `@openai/codex-${process.platform}-${process.arch}/package.json`)),'vendor',triple,'bin',windows?'codex.exe':'codex'):undefined;
   const config={...DEFAULT_CONFIG,...(!clean?{codexHome:codexhome,...(pinned?{codexBinary:pinned}:{})}:{})};
   const codex=new CodexAdapter(config,home),store=new Store(':memory:'),broker=new Broker(store,config,{codex,claude:new FakeAdapter()} as unknown as Adapters,home);
   const requests:any[]=[],pids=new Set<number>(),addresses=new Set<string>();let release!:()=>void,releaseDelivery=()=>{};
@@ -123,7 +117,7 @@ await server.connect(new StdioServerTransport());
   writeFileSync(path.join(codexhome,'config.toml'),permissions(configText('gpt-6.1-sol','xhigh')),'utf8');
   await ensureHome(home);
   if(clean){
-    const executable=resolveCli('codex',direct??pinned).command;
+    const executable=nativeCodexBinary(pinned);
     recordManagedSessionLaunch(home,'previous-generation',temp.directory,{id:'previous-runtime',owner:'nxbridge',kind:'owned',state:'ready',
       dedicated:true,endpoint:'previous-endpoint',createdAt:1,pid:1,procStart:'previous-generation',configHome:codexhome,executable});
   }

@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {BridgeError} from '../../shared/errors.js';
+import {BridgeError,legacyPairExitError} from '../../shared/errors.js';
 import type {
   Room,RoomAcceptance,RoomAddressee,RoomAttachment,RoomDelivery,RoomDeliveryKey,RoomIntent,RoomMember,RoomMemberFacts,RoomMemberView,RoomMessage,RoomTopicPlan
 } from '../../shared/room-model.js';
@@ -240,6 +240,7 @@ export class RoomCoordinator {
         ...(this.ports.hostEnabled?{host_enabled:hostEnabled}:{}),
         ...(failure?{launch_failure:{code:failure.code??'launch_failed',at:failure.at,
           ...(nextAt?{next_at:nextAt}:{}),
+          ...(failure.entry?{entry:failure.entry}:{}),
           ...(failure.claude?{claude:failure.claude}:{})}}:{}),
         ...this.memberFacts(current),address,reply_syntax:viewerHost==='claude'?`nxbridge:${address}#<id8>`:`to=${address}, in_reply_to=<message_id>`};
     });
@@ -497,6 +498,12 @@ export class RoomCoordinator {
     this.ports.rosterChanged?.(room,ids);
   }
 
+  adopted(room:Room):void{
+    const ids=this.store.cooperationMembers(room.id);
+    for(const id of ids)this.store.selections.invalidate(id);
+    this.ports.rosterChanged?.(room,ids);
+  }
+
   async roster(change:RoomRosterChange,actor:Actor|undefined,proof:unknown):Promise<Room>{
     await this.ports.authorizeRoster(change,actor,proof);
     const ledger=this.store.rooms,room=change.action==='create'?undefined:ledger.room(change.roomId);
@@ -519,10 +526,10 @@ export class RoomCoordinator {
           next=ledger.create(ids);break;
         case'join':ledger.join(change.roomId,change.peerId,change.revision);next=ledger.room(change.roomId)!;break;
         case'leave':
-          if(room!.kind!=='room')throw new BridgeError('legacy_pair','当前配对使用原有解除入口。');
+          if(room!.kind!=='room')throw legacyPairExitError(change.roomId);
           ledger.leave(change.roomId,change.peerId,change.revision);next=ledger.room(change.roomId)!;break;
         case'archive':
-          if(room!.kind!=='room')throw new BridgeError('legacy_pair','当前配对使用原有解除入口。');
+          if(room!.kind!=='room')throw legacyPairExitError(change.roomId);
           next=ledger.archive(change.roomId);break;
         default:
           ledger.setPaused(change.roomId,change.action==='pause');next=ledger.room(change.roomId)!;

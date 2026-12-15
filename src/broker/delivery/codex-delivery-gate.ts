@@ -2,6 +2,7 @@ import type {Store} from '../../storage/store.js';
 import {recoveryExit} from '../../shared/recovery-exit.js';
 import type {Endpoint,Peer} from '../../types.js';
 import {hostingHold} from '../recovery/session-hosting.js';
+import {identityHold} from '../lifecycle/codex-identity.js';
 import {codexDeliveryHoldText,type CodexDeliveryHoldCode} from './codex-delivery-hold-text.js';
 
 export interface CodexDeliveryHold {code:CodexDeliveryHoldCode;status:string;model:string;reason?:string}
@@ -38,6 +39,7 @@ export class CodexDeliveryGate {
     if(current.sessionId!==peer.sessionId||expectedPairId&&membership.id!==expectedPairId||
       expectedEndpoint&&(!endpoint||endpoint.epoch!==expectedEndpoint.epoch||endpoint.address!==expectedEndpoint.address||endpoint.bindingEpoch!==expectedEndpoint.bindingEpoch))
       return held('context_transition');
+    if(identityHold(this.store,current,endpoint,membership))return held('identity_unverified');
     const activation=this.hooks.activationHold(peer.id);if(activation)return held(activation);
     const hosting=hostingHold(this.store,current);if(hosting)return held(hosting);
     if(!endpoint?.active)return subscription()??held('runtime_unavailable');

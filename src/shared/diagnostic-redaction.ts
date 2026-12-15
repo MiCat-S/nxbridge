@@ -6,7 +6,7 @@ const FIELD=/\b([a-z][\w.-]{0,95})(["']?[ \t]*[:=][ \t]*)("(?:[^"\\\r\n]|\\.)*"|
 const BEARER=/\b(Bearer)[ \t]+[a-z\d._~+/=-]+/gi;
 const API_KEY_ERROR=/(\b(?:api[ -]key|access token) (?:provided|used)[ \t]*:[ \t]*)[^\s,;"']+/gi;
 const credentialName=(name:string)=>CREDENTIAL.test(name.replace(/([a-z\d])([A-Z])/g,'$1_$2').toLowerCase().replaceAll('-','_'));
-const privateConfig=(name:string)=>name.split(/[.[\]"']/).some(part=>credentialName(part)||/^(?:env|(?:http|env_http)[-_]headers|headers|settings)$/i.test(part));
+const privateConfig=(name:string)=>name.split(/[.[\]"']/).some(part=>credentialName(part.trim())||/^(?:env|(?:http|env_http)[-_]headers|headers|settings)$/i.test(part.trim()));
 type Remember=(value:string)=>void;
 const privateQuery=(name:string)=>credentialName(name)||/^key$|(?:^|[-_])sig(?:nature)?$/i.test(name);
 
@@ -76,7 +76,10 @@ export function redactCommand(args:readonly string[],remember?:Remember):string[
     }
     if(arg.startsWith('-H')&&arg.length>2){const value=arg.slice(arg[2]==='='?3:2);return arg.slice(0,arg.length-value.length)+hide(value);}
     if(arg==='-c'||arg==='--config'){next='config';return arg;}
-    if(arg.startsWith('-c='))return '-c='+config(arg.slice(3));
+    if(arg.startsWith('-c')&&arg.length>2){
+      const start=arg[2]==='='?3:2;
+      return arg.slice(0,start)+config(arg.slice(start));
+    }
     if(arg.startsWith('--config='))return '--config='+config(arg.slice(9));
     if(/(?:^|[\\/])env(?:\.exe)?$/i.test(arg)){env=true;return arg;}
     const assignment=/^([a-z_]\w*)=/i.exec(arg);
@@ -89,7 +92,7 @@ export function redactCommand(args:readonly string[],remember?:Remember):string[
 }
 
 
-export function commandDiagnostics(args:readonly string[],env:NodeJS.ProcessEnv){
+export function commandDiagnostics(args:readonly string[],env:NodeJS.ProcessEnv,privateKeys:readonly string[]=[]){
   const values=new Set<string>();
   const remember=(value:string)=>{
     if(value.length<4||value===HIDDEN||values.has(value))return;
@@ -100,15 +103,26 @@ export function commandDiagnostics(args:readonly string[],env:NodeJS.ProcessEnv)
     while(pending.length){const part=pending.pop();if(typeof part==='string'&&part.length>=4&&part!==HIDDEN)values.add(part);else if(part&&typeof part==='object')for(const nested of Object.values(part))pending.push(nested);}
   };
   const command=redactCommand(args,remember);
+  const keyName=(key:string)=>process.platform==='win32'?key.toUpperCase():key;
+  const configured=new Set(privateKeys.map(keyName)),shortValues=new Set<string>();
   for(const [key,value] of Object.entries(env))if(value){
+    if(configured.has(keyName(key))){
+      if(value.length<4)shortValues.add(value);else remember(value);
+    }
     if(credentialName(key))remember(value);
     else if(/(?:^|_)headers?$/i.test(key)){remember(value);redactDiagnosticText(value,remember);}
     else if(value.includes('://'))value.replace(URL_TEXT,match=>redactUrl(match,remember));
   }
   const ordered=[...values].sort((a,b)=>b.length-a.length);
+
+  const word=String.raw`[^\s"'=:,;[\]{}()]`;
+  const short=shortValues.size?new RegExp('(?<!'+word+')(?:'+[...shortValues]
+    .sort((a,b)=>b.length-a.length).map(secret=>secret.replace(/[.*+?^$()|[\]{}\\]/g,'\\$&')).join('|')+')(?!'+word+')','g'):undefined;
   const text=(value:string)=>{
     let clean=redactDiagnosticText(value);
     for(const secret of ordered)clean=clean.replaceAll(secret,HIDDEN);
+
+    if(short)clean=clean.replace(short,HIDDEN);
     return clean;
   };
   return {command:command.map(text),text};
@@ -121,7 +135,7 @@ export function redactDiagnosticView<T>(value:T):T{
       if(key==='body')return item;
       return /(?:error|failure|details?|stderr|stdout|message|reason)$/i.test(key)?redactDiagnosticText(item):item.includes('://')?item.replace(URL_TEXT,match=>redactUrl(match)):item;
     }
-    if(Array.isArray(item))return key==='command'&&item.every(row=>typeof row==='string')?redactCommand(item):item.map(row=>visit(row,key));
+    if(Array.isArray(item))return (key==='command'||key==='sessionArgs')&&item.every(row=>typeof row==='string')?redactCommand(item):item.map(row=>visit(row,key));
     if(item&&typeof item==='object'&&(Object.getPrototypeOf(item)===Object.prototype||Object.getPrototypeOf(item)===null))return Object.fromEntries(Object.entries(item).map(([field,entry])=>[field,visit(entry,field)]));
     return item;
   };

@@ -585,7 +585,11 @@ export function register(on) {
         turn.completed=Date.now();
         turn.stopPending=turn.stop=undefined;
         progress(context,turn.id,'failed');
-        const detail=e.error_details??e.error;
+
+        const login=e.api_error_status===401?401:e.api_error_status==null&&e.error==='authentication_failed'?'authentication_failed':undefined;
+        const eventTurn=e.turn_id??e.turnId;
+        if(login&&!e.agentId&&(eventTurn==null||eventTurn===turn.id)&&context.nativeHealth?.turnId===turn.id)context.nativeHealth.loginRejection=login;
+        const detail=login===401?'HTTP 401':login??e.error_details??e.error;
         if(typeof detail==='string'&&context.nativeHealth?.turnId===turn.id)context.nativeHealth.error=detail.slice(0,1200);
 
         if((e.error==='rate_limit'||e.error==='billing_error')&&context.nativeHealth?.turnId===turn.id)context.nativeHealth.providerFailureKind=e.error;

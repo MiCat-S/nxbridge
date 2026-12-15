@@ -723,6 +723,7 @@ test('审批或身份拒绝不借队列绕过；最后入队边界重新核验�
   for(const code of ['pending_approval','session_changed','codex_identity_conflict'])await t.test(code,async sub=>{
     const f=setup(sub);await f.child();(f.codex as any).wakeSubagents=async()=>{throw new DeliveryError(code,'拒绝');};
     await f.signal();assert.equal(f.counts().queued,0);
+    assert.equal(f.broker.identities.issue(f.x.id)?.code,code==='codex_identity_conflict'?code:undefined);
   });
   const f=setup(t);await f.child();(f.codex as any).wakeSubagents=async()=>{throw new DeliveryError('attach_failed','离线');};
   (f.codex as any).queueWake=async(_p:any,_e:any,authorize:()=>Promise<void>)=>{f.store.setPaused(true,f.pair.id);await authorize();assert.fail('暂停后不能入队');};
@@ -731,6 +732,29 @@ test('审批或身份拒绝不借队列绕过；最后入队边界重新核验�
   (noIdle.codex as any).wakeSubagents=async()=>{throw new DeliveryError('-32601','不支持');};
   (noIdle.codex as any).queueWakeReady=async()=>false;
   await noIdle.signal();assert.equal(noIdle.counts().queued,0);assert.equal(noIdle.ledger.pending(noIdle.peer()),true);
+});
+
+test('子代理唤醒已排队后发现连接身份变化，核验前不启动、不消费完成结果',async t=>{
+  const f=setup(t);await f.child();await f.signal();
+  const identities=f.broker.identities;
+  identities.watch(f.peer(),f.endpoint())(new BridgeError('codex_identity_changed','连接代次变化'));
+  assert.deepEqual(await f.prompt(),{continue:false});
+  assert.equal(f.ledger.available(f.peer()),true);
+  await f.broker.checkCodexIdentities();
+  assert.match((await f.prompt()).hookSpecificOutput.additionalContext,/own_subagents_completed/);
+});
+
+for(const uncertain of [false,true])test('子代理身份失败只撤回明确未提交的唤醒预约，结果未知='+uncertain,async t=>{
+  const f=setup(t);await f.child();
+  const submit=t.mock.method(f.broker.adapters.codex,'wakeSubagents',async()=>{throw new DeliveryError('codex_identity_changed','身份改变',uncertain);});
+  await f.signal();
+  assert.equal(f.broker.identities.issue(f.x.id)?.code,'codex_identity_changed');
+  assert.equal(!!f.broker.codexWake.pending(f.x.id),uncertain);
+  assert.equal(f.ledger.available(f.peer()),true);
+  submit.mock.restore();
+  await f.broker.checkCodexIdentities();
+  await f.signal();
+  assert.deepEqual(f.counts(),{native:Number(!uncertain),queued:0});
 });
 
 test('完成受阻出现在状态和 Claude 的一次被动通知中，恢复后旧提示撤销',async t=>{

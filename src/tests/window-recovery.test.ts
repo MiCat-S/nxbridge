@@ -7,9 +7,10 @@ import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {type Actor,type Host} from '../types.js';
 import { fixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
-import { temporaryDirectory } from './support/temporary.js';
+import { temporaryAlias,temporaryDirectory } from './support/temporary.js';
 import { pairLoss } from '../broker/pairing/pair-loss.js';
-import { normalizedHome } from '../integration/hooks/session-bindings.js';
+import { normalizedHome,windowKey } from '../integration/hooks/session-bindings.js';
+import {registerSchema} from '../broker/requests/contracts.js';
 import { writeHosting } from '../broker/recovery/session-hosting.js';
 import { registerPendingCodex } from '../broker/pending-windows.js';
 
@@ -20,7 +21,7 @@ for(const archived of [false,true])test(`新窗口跨配置目录在应用内恢
   const provisional=await recovery.register(window('claude','new-conversation',20,'slot-017'));
   const resumed=await recovery.register({...window('claude','original-conversation',20,'slot-017'),contextStart:true,contextReason:'switch'});
   assert.equal(resumed.id,c.id);assert.equal(store.peers().some(peer=>peer.id===provisional.id),false);
-  assert.equal(store.bindings.current(c.id)!.configHome,normalizedHome(path.resolve('/isolated','slot-017','claude')));assert.equal(store.resolve(actor(store,c.id))?.id,c.id);
+  assert.equal(store.bindings.current(c.id)!.configHome,path.resolve('/isolated','slot-017','claude'));assert.equal(store.resolve(actor(store,c.id))?.id,c.id);
   if(archived){
     assert.equal(pairLoss(store,resumed)?.pair_id,pair.id);const result=await broker.dispatch('send',{actor:actor(store,resumed.id),message:'先恢复原搭档'}) as any;
     assert.equal(result.reason,'pair_lost');assert.equal(codex.created.length,0);assert.equal(store.messages().length,0);
@@ -34,6 +35,20 @@ function actor(store:Store,id:string,callId='send'):Actor{
   const peer=store.peer(id),binding=store.bindings.current(id)!;
   return{host:peer.host,memberId:id,sessionId:peer.sessionId!,callId,binding:{key:binding.key,epoch:binding.epoch}};
 }
+
+test('Claude 同一租约保留显式登录路径，旧登记缺项时不覆盖，物理目录仍对应原窗口',t=>{
+  const store=new Store(':memory:');t.after(()=>store.close());
+  const alias=temporaryAlias(t),input=window('claude','original',process.pid);
+  input.endpoint.configHome=alias;input.endpoint.configHomeExplicit=true;
+  const peer=store.register(registerSchema.parse(input)),binding=store.bindings.current(peer.id)!;
+  assert.equal(binding.configHome,alias);
+  assert.equal(binding.configHomeExplicit,true);
+  assert.equal(binding.key,windowKey({...binding,configHome:normalizedHome(alias)}));
+  store.register({...input,endpoint:{...input.endpoint,configHome:normalizedHome(alias),configHomeExplicit:undefined}});
+  assert.equal(store.bindings.current(peer.id)?.epoch,binding.epoch);
+  assert.equal(store.endpoint(peer.id)?.configHome,alias);
+  assert.equal(store.bindings.context(peer.id,binding.epoch)?.configHome,alias);
+});
 
 test('归属核验只在同次内部调用中复用，外部登记标记和 Claude 登记均不能跳过',async t=>{
   const {broker,store}=fixture(t);let checked=0;
@@ -61,7 +76,7 @@ for(const host of ['claude'] as Host[])test(host+' 崩溃后跨配置目录恢�
   const reply=store.accept(pair,restored,'继续原任务','reply',seen.id);assert.equal(reply.inReplyTo,seen.id);assert.equal(store.message(seen.id).state,'responded');
   assert.equal(store.rooms.deliveryFor(seen.id,restored.id)?.replyMessageId,reply.id);
   assert.equal(store.endpoints(original.id).filter(e=>e.active).length,1,'PID 复用不能留下旧前台端点');
-  assert.equal(store.bindings.current(original.id)?.configHome,path.resolve('/isolated/replacement',host).toLowerCase());
+  assert.equal(store.bindings.current(original.id)?.configHome,path.resolve('/isolated/replacement',host));
   assert.equal(store.peers().length,2);assert.equal(store.pairs().length,1);
 });
 

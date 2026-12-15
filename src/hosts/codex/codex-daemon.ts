@@ -6,6 +6,7 @@ import {codexThreadIdle} from './codex-thread-state.js';
 import { readCodexThread } from './codex-evidence.js';
 import { injectCodexPickup, codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
 import {CodexSubmissions} from './codex-submissions.js';
+import {isCodexIdentityError} from './codex-client-identity.js';
 import type {CodexFunctionOutput,CodexInjectionGuard} from '../host-contract.js';
 import { closeHostedWindow } from '../../broker/recovery/session-hosting.js';
 import { codexIsManagedDaemon, generationFormat, liveProcess, probeProcesses, processIdentity } from '../../process/process.js';
@@ -21,13 +22,19 @@ import type { CodexTurnCause, CodexTurnOriginProvider } from './codex-turn-origi
 import type { Store } from '../../storage/store.js';
 import type { Endpoint, PermissionClass } from '../../types.js';
 import { codexParent, codexSubagent } from './codex-lineage.js';
-import { captureDaemonLaunch } from '../launch-profiles.js';
+import { captureDaemonLaunch, sameLiteralPath } from '../launch-profiles.js';
 import { selectHostLaunch } from '../host-launch.js';
 import {readJsonAfterWrite} from '../../shared/file-observation.js';
 import {readJson,sameDirectory} from '../../shared/files.js';
 
-export interface DaemonDomain {configHome:string;pid:number;procStart:string;address:string}
+export interface DaemonDomain {configHome:string;configHomeExplicit?:boolean;pid:number;procStart:string;address:string}
 type Connection=DaemonDomain&{rpc:RpcClient;at:number;revision:number;threads:CodexThread[]};
+
+function threadDomain(domain:DaemonDomain,endpoint:Endpoint|undefined):DaemonDomain{
+  if(!endpoint?.configHome)return domain;
+  const {address,pid,procStart}=domain;
+  return{address,pid,procStart,configHome:endpoint.configHome,configHomeExplicit:endpoint.configHomeExplicit};
+}
 const parent=codexParent;
 const interactive=(thread:CodexThread)=>!thread.ephemeral&&!codexSubagent(thread)&&['cli','vscode'].includes(thread.source);
 const sameHome=(endpoint:Endpoint,home:string)=>!!endpoint.daemon&&!!endpoint.configHome&&normalizedHome(endpoint.configHome)===normalizedHome(home);
@@ -60,7 +67,7 @@ export function daemonRegistration(thread:CodexThread,domain:DaemonDomain,rootSe
   const flags=thread.status?.activeFlags??[],parentId=parent(thread);
   return{host:'codex',sessionId:thread.id,cwd:thread.cwd,name:thread.name??'Codex',kind:codexSubagent(thread)?'subagent':thread.forkedFromId?'fork':'root',parentId:parentId??thread.forkedFromId??undefined,
     model:thread.model,effort:thread.reasoningEffort,state:thread.status?.type==='notLoaded'?'offline':flags.some(value=>/approval|input/i.test(value))?'needsHuman':thread.status?.type==='active'?'busy':'ready',
-    endpoint:{mode:'embedded',address:domain.address,epoch:JSON.stringify(['daemon',domain.configHome,domain.pid,domain.procStart,thread.id]),pid:domain.pid,procStart:domain.procStart,generationFormat,configHome:domain.configHome,processKind:'app-server',...(thread.path?{nativeSession:{transcriptPath:thread.path}}:{}),
+    endpoint:{mode:'embedded',address:domain.address,epoch:JSON.stringify(['daemon',normalizedHome(domain.configHome),domain.pid,domain.procStart,thread.id]),pid:domain.pid,procStart:domain.procStart,generationFormat,configHome:domain.configHome,configHomeExplicit:domain.configHomeExplicit,processKind:'app-server',...(thread.path?{nativeSession:{transcriptPath:thread.path}}:{}),
       daemon:{address:domain.address,...(rootSessionId?{rootSessionId}:{}),...(thread.forkedFromId?{forkedFromId:thread.forkedFromId}:{})}}};
 }
 
@@ -119,11 +126,17 @@ export class CodexDaemons {
     if(!endpoint)return false;const scope=this.wakeScope(peer,endpoint),checked=this.wakeChecks.get(peer.id);
     return !!scope&&checked?.scope===scope&&checked.ready===true&&Date.now()-checked.at<2000;
   }
-  wakeMayAdvance(peer:Peer,endpoint:Endpoint):boolean{
+  wakeMayAdvance(peer:Peer,endpoint:Endpoint,recheck?:(at:number)=>void):boolean{
     const scope=this.wakeScope(peer,endpoint),checked=this.wakeChecks.get(peer.id);
-    return !!scope&&(checked?.scope!==scope||checked.ready===true||checked.ready===false&&Date.now()-checked.at>=WAKE_RECHECK_MS);
+    if(!scope)return false;
+    if(checked?.scope!==scope||checked.ready===true||checked.ready===false&&Date.now()-checked.at>=WAKE_RECHECK_MS)return true;
+    recheck?.(checked.ready===false?checked.at+WAKE_RECHECK_MS:0);
+    return false;
   }
-  async wakeReady(peer:Peer,endpoint:Endpoint):Promise<boolean>{
+  async verifyIdentity(peer:Peer,endpoint:Endpoint):Promise<void>{
+    await this.readTarget(peer,endpoint,{acceptObservation:()=>false});
+  }
+  async wakeReady(peer:Peer,endpoint:Endpoint,onIdentity?:(error:BridgeError)=>void):Promise<boolean>{
     const scope=this.wakeScope(peer,endpoint);if(!scope)return false;
     const check:WakeCheck={scope,at:Date.now()},current=()=>this.wakeChecks.get(peer.id)===check;
     this.wakeChecks.set(peer.id,check);
@@ -131,20 +144,24 @@ export class CodexDaemons {
     try{
       const {thread}=await this.readTarget(peer,endpoint,{acceptObservation:current});
       idle=thread.status?.type==='idle'&&this.wakeScope(peer,endpoint)===scope;
-    }catch{                        }
+    }catch(error){
+      if(current()&&isCodexIdentityError(error))onIdentity?.(error);
+    }
 
     if(!current())return false;
     check.at=Date.now();check.ready=idle;return idle;
   }
 
-  async queueWakeReady(peer:Peer,endpoint:Endpoint):Promise<boolean>{
+  async queueWakeReady(peer:Peer,endpoint:Endpoint,onIdentity?:(error:BridgeError)=>void):Promise<boolean>{
     const scope=this.wakeScope(peer,endpoint);if(!scope)return false;
-    try{const {thread}=await this.readTarget(peer,endpoint,{connectedOnly:true});return thread.status?.type==='idle'&&this.wakeScope(peer,endpoint)===scope;}catch{return false;}
+    try{const {thread}=await this.readTarget(peer,endpoint,{connectedOnly:true});return thread.status?.type==='idle'&&this.wakeScope(peer,endpoint)===scope;}
+    catch(error){if(isCodexIdentityError(error))onIdentity?.(error);return false;}
   }
   private async readTarget(peer:Peer,endpoint:Endpoint,{turns,connectedOnly,acceptObservation}:{turns?:Pick<CodexInjectionReadOptions,'turnIds'|'newDelivery'>;connectedOnly?:boolean;acceptObservation?:()=>boolean}={}){
     if(this.closed||!endpoint.daemon||!endpoint.configHome||!endpoint.pid||!endpoint.procStart||!peer.sessionId)throw new DeliveryError('daemon_wake_unavailable','目标共享 daemon 路由不完整。');
-    const connection=connectedOnly?this.clients.get(normalizedHome(endpoint.configHome)):await this.connection(normalizedHome(endpoint.configHome),{pid:endpoint.pid,procStart:endpoint.procStart});
-    if(!connection||connection.rpc.closed||connection.pid!==endpoint.pid||connection.procStart!==endpoint.procStart||connection.address!==endpoint.daemon.address)throw new DeliveryError('daemon_identity_changed','共享 daemon 的原生路由已经改变。');
+    const connection=connectedOnly?this.clients.get(normalizedHome(endpoint.configHome)):await this.connection(endpoint.configHome,{pid:endpoint.pid,procStart:endpoint.procStart},endpoint.configHomeExplicit);
+    if(!connection||connection.rpc.closed)throw new DeliveryError('daemon_wake_unavailable','共享 daemon 暂未连接。');
+    if(connection.pid!==endpoint.pid||connection.procStart!==endpoint.procStart||connection.address!==endpoint.daemon.address)throw new DeliveryError('daemon_identity_changed','共享 daemon 的原生路由已经改变。');
     const thread=turns?await readCodexThread(connection.rpc,peer.sessionId,turns):(await connection.rpc.request('thread/read',{threadId:peer.sessionId,includeTurns:false},{timeout:5000})).thread as CodexThread;
     if(thread?.id!==peer.sessionId||!interactive(thread)||thread.status?.type==='notLoaded'||this.endedThreads.has(this.threadKey(connection,peer.sessionId)))throw new DeliveryError('daemon_thread_ended','原生主会话已卸载或不再可投递。');
     const permission=await persistedCodexPermission(thread.path,peer.sessionId);
@@ -208,7 +225,10 @@ export class CodexDaemons {
   private threadKey(domain:Pick<DaemonDomain,'configHome'|'pid'|'procStart'>,id:string):string{return JSON.stringify([normalizedHome(domain.configHome),domain.pid,domain.procStart,id]);}
   private async endDead(configHome:string,current?:DaemonDomain):Promise<void>{
     if(this.closed)return;
-    const endpoints=this.store.endpoints().filter(endpoint=>this.store.peer(endpoint.peerId).enabled!==false&&sameHome(endpoint,configHome)&&this.store.bindings.current(endpoint.peerId)?.epoch===endpoint.bindingEpoch&&(!current||endpoint.pid!==current.pid||endpoint.procStart!==current.procStart));
+
+    const endpoints=this.store.withObservation(()=>this.store.readSnapshot(()=>this.store.endpoints().filter(endpoint=>
+      !!endpoint.daemon&&(!current||endpoint.pid!==current.pid||endpoint.procStart!==current.procStart)&&sameHome(endpoint,configHome)&&
+      this.store.peer(endpoint.peerId).enabled!==false&&this.store.bindings.current(endpoint.peerId)?.epoch===endpoint.bindingEpoch)));
     const states=await probeProcesses(endpoints.map(endpoint=>({pid:endpoint.pid!,procStart:endpoint.procStart!,generationFormat:endpoint.generationFormat})));
     if(this.closed)return;
     for(let index=0;index<endpoints.length;index++)if(states[index]==='dead'){
@@ -221,30 +241,33 @@ export class CodexDaemons {
       });
     }
   }
-  async scan(configHome:string,expected?:{pid:number;procStart:string},fresh=false):Promise<Connection|undefined>{
+  async scan(configHome:string,expected?:{pid:number;procStart:string},fresh=false,configHomeExplicit?:boolean):Promise<Connection|undefined>{
     const key=normalizedHome(configHome),pending=this.scans.get(key);
 
-    if(fresh&&pending&&!pending.fresh){await pending.work;return this.scan(configHome,expected,true);}
+    if(fresh&&pending&&!pending.fresh){await pending.work;return this.scan(configHome,expected,true,configHomeExplicit);}
     let work=pending?.work;
-    if(!work){const scanning=this.scanInner(key,fresh).finally(()=>{if(this.scans.get(key)?.work===scanning)this.scans.delete(key);});work=scanning;this.scans.set(key,{work,fresh});}
+    if(!work){const scanning=this.scanInner(configHome,fresh,configHomeExplicit).finally(()=>{if(this.scans.get(key)?.work===scanning)this.scans.delete(key);});work=scanning;this.scans.set(key,{work,fresh});}
     const connection=await work;
     if(connection&&expected&&(connection.pid!==expected.pid||connection.procStart!==expected.procStart))throw new BridgeError('daemon_identity_changed','扫描与调用的 daemon 代次不符。');
 
     if(connection&&fresh&&(!connection.at||connection.rpc.closed||this.clients.get(key)!==connection))throw new BridgeError('daemon_snapshot_changed','线程列表核验期间发生变化，当前持有者状态未知。');
     return connection;
   }
-  private connection(configHome:string,expected?:{pid:number;procStart:string}):Promise<Connection|undefined>{
-    let opening=this.openings.get(configHome);
+
+  private connection(configHome:string,expected?:{pid:number;procStart:string},configHomeExplicit?:boolean):Promise<Connection|undefined>{
+    const key=normalizedHome(configHome);
+    let opening=this.openings.get(key);
     if(!opening){
-      const work=this.connectInner(configHome).finally(()=>{if(this.openings.get(configHome)===work)this.openings.delete(configHome);});
-      opening=work;this.openings.set(configHome,work);
+      const work=this.connectInner(key,path.resolve(configHome),configHomeExplicit).finally(()=>{if(this.openings.get(key)===work)this.openings.delete(key);});
+      opening=work;this.openings.set(key,work);
     }
     return opening.then(connection=>{
+      if(connection&&(normalizedHome(connection.configHome)!==key||normalizedHome(configHome)!==key))throw new BridgeError('daemon_identity_changed','共享 daemon 的目录链接已改变，未复用原连接。');
       if(connection&&expected&&(connection.pid!==expected.pid||connection.procStart!==expected.procStart))throw new BridgeError('daemon_identity_changed','调用与当前 daemon 的进程代次不符。');
       return connection;
     });
   }
-  private async connectInner(configHome:string):Promise<Connection|undefined>{
+  private async connectInner(configHome:string,loginHome:string,configHomeExplicit?:boolean):Promise<Connection|undefined>{
     if(this.closed)return;
     let connection=this.clients.get(configHome);
     const file=path.join(configHome,'app-server-daemon','daemon.pid'),observed=await readDaemonPid(file,!!connection&&!connection.rpc.closed);
@@ -258,26 +281,26 @@ export class CodexDaemons {
     }
 
 
-    if(!connection||connection.pid!==pid||connection.rpc.closed){
+    if(!connection||connection.pid!==pid||connection.rpc.closed||normalizedHome(connection.configHome)!==configHome){
       let native:Awaited<ReturnType<typeof processIdentity>>;
       try{native=await processIdentity(pid);}catch(error){if((error as BridgeError).code==='process_missing'){this.negative.set(configHome,stamp);await this.endDead(configHome);return;}throw error;}
       if(!await codexIsManagedDaemon(native)){this.negative.set(configHome,stamp);await this.endDead(configHome);throw new BridgeError('daemon_identity_changed','官方 PID 文件已陈旧，该进程不是共享 daemon。');}
       if(this.closed)return;
       if(!native.image)throw new BridgeError('daemon_identity_changed','共享 daemon 的程序映像无法核验。');
-      const launch=selectHostLaunch('codex',this.config,{home:this.home,configHome,executable:native.image,unobserved:true});
 
+      const launch=selectHostLaunch('codex',{...this.config,codexBinary:undefined,codexCommand:undefined,codexHome:undefined},
+        {home:this.home,configHome:loginHome,configHomeExplicit,executable:native.image,unobserved:true});
       launch.executable={command:native.image,prefix:[]};
-      launch.configHome=configHome;launch.env.CODEX_HOME=configHome;
       const value=JSON.parse(await runCli('codex',['app-server','daemon','version'],{launch,timeout:5000}));
       if(value.status!=='running'||typeof value.socketPath!=='string')return;
       if((await readDaemonPid(file,true))?.pid!==pid||(await processIdentity(pid)).startedAt!==native.startedAt)throw new BridgeError('daemon_identity_changed','daemon 在连接核验期间改变，未登记旧路由。');
-      const address='unix://'+value.socketPath,rpc=await connectAppServer(address,{...this.config,codexHome:configHome},undefined,this.home,{readOnly:true,signal:this.lifetime.signal});
-      return this.activateConnection(connection,{configHome,pid,procStart:native.startedAt,address,rpc,at:0,revision:0,threads:[]},native);
+      const address='unix://'+value.socketPath,rpc=await connectAppServer(address,this.config,undefined,this.home,{readOnly:true,signal:this.lifetime.signal,launch});
+      return this.activateConnection(connection,{configHome:loginHome,configHomeExplicit:launch.configHomeExplicit,pid,procStart:native.startedAt,address,rpc,at:0,revision:0,threads:[]},native,configHome);
     }
     return connection;
   }
 
-  private async activateConnection(previous:Connection|undefined,next:Connection,native:Awaited<ReturnType<typeof processIdentity>>):Promise<Connection|undefined>{
+  private async activateConnection(previous:Connection|undefined,next:Connection,native:Awaited<ReturnType<typeof processIdentity>>,key=normalizedHome(next.configHome)):Promise<Connection|undefined>{
     try{
       if(this.closed)return;
       const file=path.join(next.configHome,'app-server-daemon','daemon.pid'),observed=await readDaemonPid(file,true);
@@ -288,15 +311,15 @@ export class CodexDaemons {
       if(this.closed)return;
       let publishedPid:unknown;
       try{publishedPid=readJson<{pid?:unknown}|null>(file)?.pid;}catch(error){if(error instanceof SyntaxError)throw incompleteDaemonPid();throw error;}
-      if(next.rpc.closed||current.startedAt!==native.startedAt||current.image!==native.image||publishedPid!==next.pid)throw changed();
-      this.clients.set(next.configHome,next);this.negative.delete(next.configHome);
+      if(next.rpc.closed||current.startedAt!==native.startedAt||current.image!==native.image||publishedPid!==next.pid||normalizedHome(next.configHome)!==key)throw changed();
+      this.clients.set(key,next);this.negative.delete(key);
       previous?.rpc.close();return next;
     }finally{
-      if(this.clients.get(next.configHome)!==next)next.rpc.close();
+      if(this.clients.get(key)!==next)next.rpc.close();
     }
   }
-  private async scanInner(configHome:string,fresh:boolean):Promise<Connection|undefined>{
-    const connection=await this.connection(configHome);if(!connection)return;
+  private async scanInner(loginHome:string,fresh:boolean,configHomeExplicit?:boolean):Promise<Connection|undefined>{
+    const configHome=normalizedHome(loginHome),connection=await this.connection(loginHome,undefined,configHomeExplicit);if(!connection)return;
     if(!fresh&&Date.now()-connection.at<2000)return connection;
     const threads:CodexThread[]=[],rpc=connection.rpc,revision=connection.revision,observedBefore=new Map(connection.threads.map(thread=>[thread.id,thread]));
     const seenCursors=new Set<string>(),listed=new Set<string>(),deadline=performance.now()+SNAPSHOT_TIMEOUT_MS;
@@ -342,10 +365,12 @@ export class CodexDaemons {
     if(connection.revision!==revision){connection.at=0;return connection;}
     connection.threads=threads;connection.at=Date.now();await this.endDead(configHome,connection);return connection;
   }
-  async registration(configHome:string,runtime:{pid:number;procStart:string},sessionId:string,contextStart=false):Promise<RegisterInput>{
+  async registration(configHome:string,runtime:{pid:number;procStart:string},sessionId:string,contextStart=false,configHomeExplicit?:boolean):Promise<RegisterInput>{
     if(this.store.peersForSession('codex',sessionId).some(peer=>peer.enabled===false))throw new BridgeError('member_disabled','该 Codex 成员的 nxbridge 已关闭。');
 
-    const connection=await this.connection(normalizedHome(configHome),runtime);if(!connection)throw new BridgeError('daemon_unavailable','未找到当前配置目录的共享 daemon。');
+    const connection=await this.connection(configHome,runtime,configHomeExplicit);if(!connection)throw new BridgeError('daemon_unavailable','未找到当前配置目录的共享 daemon。');
+    const domain:DaemonDomain={address:connection.address,pid:connection.pid,procStart:connection.procStart,configHome:path.resolve(configHome),
+      configHomeExplicit:configHomeExplicit??(sameLiteralPath(connection.configHome,configHome)?connection.configHomeExplicit:undefined)};
     const check:RegistrationCheck={keys:new Set(),ended:false};
     this.registrations.add(check);
     try{
@@ -367,15 +392,16 @@ export class CodexDaemons {
       for(const thread of chain){const index=connection.threads.findIndex(value=>value.id===thread.id);if(index<0)connection.threads.push(thread);else connection.threads[index]=thread;}
       for(const thread of chain.slice(0,-1)){
         validate();
-        await this.register(daemonRegistration(thread,connection,chain[0].id));
+        await this.register(daemonRegistration(thread,domain,chain[0].id));
       }
       validate();
-      return daemonRegistration(chain.at(-1)!,connection,chain[0].id);
+      return daemonRegistration(chain.at(-1)!,domain,chain[0].id);
     }finally{this.registrations.delete(check);}
   }
   async sync():Promise<void>{
-    const homes=new Set([this.config.codexHome??codexHome(),...this.store.endpoints().filter(endpoint=>endpoint.daemon).map(endpoint=>endpoint.configHome)].filter((value):value is string=>!!value));
-    await Promise.all([...homes].map(async configHome=>{try{await this.scan(configHome);}catch(error){if(this.closed)return;const failure=describeError(error);if(this.failures.get(configHome)!==failure){this.failures.set(configHome,failure);this.store.event('daemon.discovery.failed',{configHome,error:failure});}}}));
+    const homes=new Map<string,boolean|undefined>([[this.config.codexHome??codexHome(),!!(this.config.codexHome||process.env.CODEX_HOME)]]);
+    for(const endpoint of this.store.endpoints())if(endpoint.daemon&&endpoint.configHome&&!homes.has(endpoint.configHome))homes.set(endpoint.configHome,endpoint.configHomeExplicit);
+    await Promise.all([...homes].map(async([configHome,explicit])=>{try{await this.scan(configHome,undefined,false,explicit);}catch(error){if(this.closed)return;const failure=describeError(error);if(this.failures.get(configHome)!==failure){this.failures.set(configHome,failure);this.store.event('daemon.discovery.failed',{configHome,error:failure});}}}));
   }
 
   async applySnapshot(domain:DaemonDomain,threads:CodexThread[],revision?:number):Promise<void>{
@@ -389,10 +415,10 @@ export class CodexDaemons {
       await this.store.faults.run('daemon_thread:'+thread.id,async()=>{
       if(this.store.peersForSession('codex',thread.id).some(peer=>peer.enabled===false))return;
       if(!current())return;
-      const before=previous.get(thread.id),input=daemonRegistration(thread,domain),prior=before?daemonRegistration(before,domain):undefined;
-      if(old.length&&!old.some(endpoint=>this.store.peer(endpoint.peerId).sessionId===thread.id))observeDaemonContext(this.store,{sessionId:thread.id,cwd:thread.cwd},domain);
-      if(!prior||JSON.stringify(prior)!==JSON.stringify(input)||!old.some(endpoint=>this.store.peer(endpoint.peerId).sessionId===thread.id)){
-        const retained=old.find(endpoint=>this.store.peer(endpoint.peerId).sessionId===thread.id);
+      const retained=old.find(endpoint=>this.store.peer(endpoint.peerId).sessionId===thread.id),login=threadDomain(domain,retained);
+      const before=previous.get(thread.id),input=daemonRegistration(thread,login),prior=before?daemonRegistration(before,login):undefined;
+      if(old.length&&!retained)observeDaemonContext(this.store,{sessionId:thread.id,cwd:thread.cwd},domain);
+      if(!prior||JSON.stringify(prior)!==JSON.stringify(input)||!retained){
 
         if(retained&&this.store.bindings.current(retained.peerId)?.transitioning)return;
         const peer=await this.register(input);
@@ -414,7 +440,7 @@ export class CodexDaemons {
       if(!current())return;
       const endpoint=old.find(endpoint=>this.store.peer(endpoint.peerId).sessionId===thread.id),peer=endpoint?this.store.peer(endpoint.peerId):undefined,binding=peer?this.store.bindings.current(peer.id):undefined,room=peer?this.store.cooperationFor(peer.id):undefined;
       if(!peer||!endpoint||!binding?.transitioning||binding.transitionReason!=='unknown'||!room||room.paused||!daemonWakeAuthorized(this.store,room,peer)||daemonContextChanged(this.store,peer,endpoint)||['paused','needsHuman'].includes(peer.state)||peer.enabled===false||!endpoint.active)continue;
-      await this.register(daemonRegistration(thread,domain));
+      await this.register(daemonRegistration(thread,threadDomain(domain,endpoint)));
       if(!current())return;
       this.store.event('daemon.context.reopened',{peerId:peer.id,sessionId:thread.id});
     }
@@ -452,7 +478,7 @@ export class CodexDaemons {
       const forks=roots.filter(thread=>descendant(thread,peer.sessionId!));
       const membership=this.store.cooperationFor(peer.id);
       if(membership&&forks.length===1){
-        const next=forks[0]!,input=daemonRegistration(next,domain),candidates=this.store.peersForSession('codex',next.id);
+        const next=forks[0]!,candidates=this.store.peersForSession('codex',next.id);
         const successors=candidates.flatMap(candidate=>{
           const binding=this.store.bindings.current(candidate.id);
           if(binding?.sessionId!==next.id||binding.transitioning)return [];
@@ -462,7 +488,7 @@ export class CodexDaemons {
         const otherHolder=this.store.endpoints(peer.id).some(route=>route.active&&(!route.daemon||!sameGeneration(route,domain))&&
           (route.bindingEpoch===undefined||route.bindingEpoch===before.epoch));
         if(successor&&!otherHolder&&!this.store.hasPairHistory(successor.peerId)&&sameDirectory(peer.cwd,next.cwd)){
-          const observed=successor.codexPermissionObservation;
+          const input=daemonRegistration(next,threadDomain(domain,successor)),observed=successor.codexPermissionObservation;
           const evidence=observed?(observed.context===codexEvidenceContext(next.id,successor)?observed.value:undefined):successor.codexPermission??successor.daemon;
           this.store.transaction(()=>{
             this.store.deactivate(peer.id);
@@ -518,7 +544,7 @@ export class CodexDaemons {
   close():void{this.closed=true;this.submissions.pause();this.lifetime.abort();for(const connection of this.clients.values())connection.rpc.close();this.clients.clear();this.wakeChecks.clear();}
   async reconcile(peer:Peer,endpoint:Endpoint,options:{since?:number}={}):Promise<CodexContextReceipt[]>{
     if(this.store.peer(peer.id).enabled===false)return[];
-    if(!endpoint.configHome)return[];const connection=await this.scan(endpoint.configHome);if(!connection||connection.pid!==endpoint.pid||connection.procStart!==endpoint.procStart)return[];
+    if(!endpoint.configHome)return[];const connection=await this.scan(endpoint.configHome,undefined,false,endpoint.configHomeExplicit);if(!connection||connection.pid!==endpoint.pid||connection.procStart!==endpoint.procStart)return[];
     const thread=await readCodexThread(connection.rpc,peer.sessionId!);
     const history=await readCodexHistory(thread.path,peer.sessionId!,options.since===undefined?{tail:true}:{since:options.since});
     if(this.closed)return[];

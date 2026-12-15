@@ -28,7 +28,7 @@ import { processIdentity } from '../process/process.js';
 import { Takeovers } from '../broker/recovery/takeover.js';
 import { selectSessionLaunch } from '../hosts/session-launch.js';
 import { launchProfileSource, launchProfilesFile, type LaunchProfile } from '../hosts/launch-profiles.js';
-import { atomicJson } from '../shared/files.js';
+import { atomicJson,directoryKey } from '../shared/files.js';
 
 const row=(type:string,payload:unknown)=>JSON.stringify({type,payload})+'\n';
 
@@ -77,6 +77,18 @@ test('替代进程就绪即保存实际选用的来源，旧格式证明和重�
   const events=f.store.events(0,1000).filter(value=>value.type==='launch.profile_fallback');
   assert.equal(events.length,1);assert.deepEqual(events[0]?.data,event);
   assert.doesNotMatch(JSON.stringify(runtimeFor(home,{id})?.value),/隔离凭据/);
+});
+
+test('接手改用实际路径不能绕过同会话已保存的目录归属',async t=>{
+  const home=temporary(t),store=new Store(':memory:');t.after(()=>store.close());
+  const old=path.join(home,'原目录'),next=path.join(home,'新目录'),link=path.join(home,'链接');
+  mkdirSync(old);mkdirSync(next);symlinkSync(next,link,process.platform==='win32'?'junction':'dir');
+  const c=store.register(registration('claude','c')),x=store.register(registration('codex','x'));store.pair(c.id,x.id);
+  const key='managedLaunchProof:'+x.id,proof={sessionId:x.sessionId,configHome:link,configHomeKey:directoryKey(old)};
+  store.setSetting(key,proof);
+  const transfers=new SessionTransfers(store,DEFAULT_CONFIG,home,{holder:async()=> 'dead',prepare:async()=>assert.fail('目录归属已变化'),stop:async()=>{},enabled:()=>{}});
+  await assert.rejects(transfers.adopt(x,{home:next}),{code:'original_home_changed'});
+  assert.deepEqual(store.setting(key),proof);assert.equal(store.peer(x.id).owner,'user');
 });
 
 test('接手的历史不存在时立即报告原会话缺失，不启动后台或等待文件凭空出现',async t=>{
@@ -893,7 +905,7 @@ test('npm 的 JavaScript 入口更新会刷新专用能力缓存和恢复预检�
 
 test('原生启动入口是符号链接时，所指程序更新会刷新恢复预检指纹',{skip:process.platform==='win32'},t=>{
   const home=temporary(t),file=path.join(home,'program'),link=path.join(home,'codex');
-  writeFileSync(file,'原程序','utf8');symlinkSync(file,link);
+  writeFileSync(file,'原程序',{encoding:'utf8',mode:0o755});symlinkSync(file,link);
   const launch=selectHostLaunch('codex',{...DEFAULT_CONFIG,codexBinary:link},{home,configHome:home,cwd:home});
   const before=restoreBootstrapKey(launch);
   assert.ok(before);

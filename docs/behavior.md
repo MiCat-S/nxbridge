@@ -524,12 +524,13 @@ nxbridge 只做机械检查，提醒写明“这不是判断，如果是有意�
 
 ### 启动方式的选择
 
-nxbridge 在后台启动 Codex 或 Claude 时，尽量和你平时打开它们的方式保持一致。你自己打开窗口时，nxbridge 会记下这个窗口实际运行的程序、配置目录和环境变量；后台启动时照这份记录来。Gemini（`agy`）设了 `hosts.agy.command` 就用它，否则设了 `hosts.agy.binary` 只用它（找不到时报 `agy_unavailable`），都没设才查 PATH，再查默认安装位置（Windows `%LOCALAPPDATA%\agy\bin\agy.exe`，其他系统 `~/.local/bin/agy`）。Claude 和 Codex 按以下顺序决定用哪种方式：
+nxbridge 在后台启动 Codex 或 Claude 时，尽量和你平时打开它们的方式保持一致。你自己打开窗口时，nxbridge 会记下这个窗口实际运行的程序、配置目录和环境变量；后台启动时照这份记录来。Gemini（`agy`）设了 `hosts.agy.command` 就用它，否则设了 `hosts.agy.binary` 只用它（找不到时报 `agy_unavailable`），都没设时，先用你自己打开 Gemini 窗口时核验过的那个 `agy`（nxbridge 不直接执行记录下来的路径，它要能在 PATH 或默认安装位置里重新找到），再查 PATH，最后查默认安装位置（Windows `%LOCALAPPDATA%\agy\bin\agy.exe`，其他系统 `~/.local/bin/agy`）。安装插件、查登录状态和查版本这类操作只交给核验过的原生 `agy` 程序，不经过 `hosts.agy.command` 的前缀，也不带 `hosts.agy.args`；`command` 是 wrapper 时，可以同时设 `hosts.agy.binary` 指明原生程序。Claude 和 Codex 按以下顺序决定用哪种方式：
 
-1. 你用 setup 指定的启动命令，或指定的程序加配置目录。
-2. 本组配对中窗口的记录。
-3. 自动选择：先确定最近使用的“程序 + 配置目录”组合，再在这个组合里优先选同一项目目录的记录；没有的话，用该组合最近的一份，并注明它来自哪个目录。另一套安装的记录即使目录相同也不会被选中。记录里的程序已经不在时，先换成同一安装渠道的新版本（见下文第 3 条）；换不了就跳过这份记录，改用同一配置目录里其他还能用的记录。
-4. 都没有时，使用系统保存的环境变量和 PATH，并明确提示；记录里的配置目录仍然沿用。记录里的配置目录都已不在时，不会自动改用默认目录（那可能是另一个账号或另一套设置），而是提示你恢复目录或指定配置目录。这一条只在 Windows 上有保证；Linux / macOS 改为继承当前环境、去掉会话专用变量；Linux 已在 WSL 验收，macOS 尚未验收。
+1. 你用 setup 或 `config` 指定的启动命令，或指定的程序加配置目录。
+2. 自动选择：先按配对窗口、同一项目目录、其他仍存在的项目目录的顺序找一份参照记录，由它确定用哪个配置目录（按实际文件夹算）。同一个配置目录既有终端安装（Homebrew、npm、官方安装脚本等）的记录，又有编辑器扩展或桌面端的记录时：终端在最近那份记录之前一周内用过，就用终端的记录；终端记录比它早一周以上，就用最近那份。选中的记录连同它的程序、环境变量和配置目录写法一起使用，并注明它来自哪个目录。同一份登录、同一安装渠道里有版本更新的记录时，改用版本较新的那份；编辑器扩展或桌面端自带的程序版本再新，也不会顶替终端安装的程序。记录里的程序已经不在时，先换成同一安装渠道的新版本（见下文第 3 条）；换不了就改用同一份登录、同一安装渠道里其他还能用的记录。
+3. 都没有时，使用系统保存的环境变量和 PATH，并明确提示；记录里的配置目录仍然沿用。记录里的配置目录都已不在时，不会自动改用默认目录（那可能是另一个账号或另一套设置），而是提示你恢复目录或指定配置目录。这一条只在 Windows 上有保证；Linux / macOS 改为继承当前环境、去掉会话专用变量；Linux 已在 WSL 验收，macOS 尚未验收。
+
+配置目录按记录里的原样写法使用，不会把符号链接换成它指向的真实目录；你打开那个窗口时没有设置 `CLAUDE_CONFIG_DIR` / `CODEX_HOME`，后台启动时也不设置，设置了就按原写法设置。这样后台用的是和那个窗口同一份登录：macOS 上 Claude 按这个写法区分登录，同一个文件夹换一种写法就是另一份登录。指定了 `hosts.<宿主>.home` 时，新建成员总是按你写的原样设置；接着跑已有的会话时，仍用那个会话原来的写法。
 
 接着跑已有的会话时（转到后台、重启、崩溃恢复、临时接管、后台 Claude 恢复），用另一套更严格的选择，同一套逻辑供这些路径共用：
 
@@ -537,7 +538,7 @@ nxbridge 在后台启动 Codex 或 Claude 时，尽量和你平时打开它们�
 2. 这个会话自己留下的记录：打开它的窗口实际运行的程序。走共用 daemon 的窗口记下的是那个 daemon 进程的程序和版本（连接核验时按进程号和启动代次记录）。
 3. 记录里的程序被更新或清理掉时，只换成同一安装渠道自己的正式入口：Homebrew 的固定入口、Codex daemon 安装目录里的当前版本、VS Code 扩展的当前版本、Claude 桌面端自带的版本目录（Windows 是 `claude-code/<版本>/claude.exe`，要带 `.verified` 标记；macOS 是 `claude-code/<版本>/<哈希>/claude.app/Contents/MacOS/claude`；版本不低于原记录，且确实是本机格式的可执行程序）。不换成 PATH 上或其他应用里的程序。
    - 桌面端同一版本下有多份程序时，先核验它们报出的版本和架构一致，再固定选一份（原记录那份还在就选它）；不一致时报 `launch_image_ambiguous` 并停下等待，不按文件名或修改时间猜。指定了 `hosts.claude.binary` 或启动命令时不做这项选择。
-4. 只有这个会话完全没有记录时，才用同一配置目录里其他窗口的记录，先选同一项目目录的；用了会在状态里注明程序和版本。
+4. 只有这个会话完全没有记录时，才用同一配置目录里其他窗口的记录，先选同一项目目录的，而且只在同一份登录、同一安装渠道的记录之间比较版本；用了会在状态里注明程序和版本。
 
 每个候选都先运行 `--version`，版本不能低于会话文件里记录的写入版本（Codex 的 rollout `cli_version`）。都不合格时报 `profile_version_unsupported`（有版本可比）或 `launch_profile_missing`，列出检查过的程序、版本和原因，并给出修法。
 
@@ -546,7 +547,7 @@ nxbridge 在后台启动 Codex 或 Claude 时，尽量和你平时打开它们�
 新建后台成员（不是接着已有会话）时：
 
 - 你固定的启动命令或程序、配对时选定的入口优先。
-- 否则在同一配置目录的记录里，按选用时重新运行 `--version` 得到的版本选较新的；记录里的版本只用于先显示。
+- 否则在同一份登录（配置目录写法和是否设置了配置目录变量都相同）、同一安装渠道（终端安装、Codex daemon、桌面端、编辑器扩展）的记录里选版本较新的：Codex 按选用时重新运行 `--version` 得到的版本比较，记录里的版本只用于先显示；Claude 按记录里的版本比较。
 - 共用 daemon 的记录只取程序，不带它的环境变量；带版本号的 daemon 路径换成同一渠道的当前入口。
 - `nxbridge status --json` 的 `launches.selections.codex.selectionReason` 写明选了哪里的程序（如 ChatGPT 应用自带、Homebrew、daemon）、检测到的版本和配置目录。不想用它时，用 `config` 固定程序。
 
@@ -1026,8 +1027,10 @@ max_references = 1024
 | `collaboration.compatibility_wake` | `strict` 不通过 user turn 唤醒 embedded 会话 | 敏感 |
 | `collaboration.subagent_send` | `deny` 要求所有外部通信由主会话完成；Codex 子代理不论此项都不能对外通信 | 敏感 |
 | `collaboration.completion_wake_limit` | 旧式两方配对中，每次用户输入之后“后台做完一轮”里 nxbridge 自己出手（后台结束时拦一次、前台结束时拦一次、叫醒前台）的最多次数，默认 4；0 关闭出手，状态照常显示 | 敏感 |
-| `hosts.{codex,claude}.command / binary / home` | Claude、Codex 的启动命令、程序路径、配置目录 | 敏感 |
-| `hosts.agy.command / binary` | Gemini（`agy`）的启动命令（优先于 `binary`）、程序完整路径 | 敏感 |
+| `hosts.{claude,codex,agy}.command / binary` | 启动命令（字符串数组，第一项是程序，后面是调用时带的前缀参数，启动会话时优先于 `binary`；`agy` 的插件、登录和版本检查以及 nxbridge 核对、回收它自己启动的后台 Claude 时只用核验过的原生程序，`command` 是 wrapper 时用 `binary` 指明它）、程序完整路径 | 敏感 |
+| `hosts.{claude,codex,agy}.args` | 只在启动后台会话时追加的参数，最多 64 个；不能包含 nxbridge 自己管理的参数；写了会报配置错误，并指出是哪一个参数 | 敏感 |
+| `hosts.{claude,codex,agy}.env` | 启动时额外设置的环境变量（字符串到字符串的表，`config.toml` 里的表整张替换命令保存的表）；不能设置主目录、配置目录和 `NXBRIDGE_` 开头的变量；AI 读取时只显示变量名 | 敏感 |
+| `hosts.{claude,codex}.home` | 配置目录（`CLAUDE_CONFIG_DIR` / `CODEX_HOME`），开头的 `~` 展开，其余按原样传给程序 | 敏感 |
 | `hosts.codex.endpoint / auth_token_env` | 现有 App Server 地址；认证 token 所在的环境变量名（只存名字，不存值） | 敏感 |
 | `partners.{claude,codex,agy}.model / effort` | 新建后台成员用的模型和推理强度，写明时优先于 `profile_source` 的默认值 | 敏感 |
 | `partners.codex.service_tier` | 新建后台 Codex 用的服务档位：Codex 的档位名（`standard`、`fast`，或 Codex 提供的其他档位如 `ultrafast`，原样转给 Codex），写明时优先于 `profile_source` 的默认值 | 敏感 |
@@ -1045,15 +1048,17 @@ nxbridge config list
 nxbridge config get retention.max_references
 nxbridge config set retention.max_references 2048
 nxbridge config set hosts.claude.command '["my-wrapper","launch","claude"]'
+nxbridge config set hosts.claude.args '["--add-dir","/Users/me/shared-docs"]'
+nxbridge config set hosts.claude.env '{"HTTPS_PROXY":"http://127.0.0.1:7890"}'
 nxbridge config unset retention.max_references
 ```
 
-- 数字和命令数组用 JSON 写法，普通字符串直接写。
+- 数字、命令和参数数组、环境变量表用 JSON 写法，普通字符串直接写。
 - `unset` 会恢复默认值，或你在 `config.toml` 里写的值。
 - 某一项已经写在 `config.toml` 里时，`set` / `unset` 会拒绝修改，并告诉你它在哪个文件第几行，避免出现“改了却没生效”。
-- `config list`、`status`、`doctor` 会显示每项的实际值和来源。
+- `config list`、`status`、`doctor` 会显示每项的实际值和来源；`hosts.*.env` 只显示变量名，不显示值。
 - nxbridge 正在运行时，`set` / `unset` 保存后会通知协调器立即读取新配置，不用再运行 `nxbridge reload`；协调器没在运行时会如实说明。
-- 直接编辑 `config.toml`（以及 `config.managed.toml`）也一样：协调器约每秒只看一次文件属性，发现变化就重新读取，不用运行 `nxbridge reload`。文件写了一半或格式有误时继续用上一份有效配置，错误记为 `configuration.reload.failed` 事件，`nxbridge status --json` 的 `configurationReload` 也会显示；改好后自动生效。
+- 直接编辑 `config.toml`（以及 `config.managed.toml`）也一样：协调器约每秒只看一次文件属性，发现变化就重新读取，不用运行 `nxbridge reload`。文件写了一半或格式有误时，继续用上一份有效配置（协调器重启后也一样；还从没成功读取过时，只跳过出错的项，其余照常生效）。`nxbridge status` 会显示一行提示，写明文件、第几行和哪一项，同时记为 `configuration.reload.failed` 事件，`nxbridge status --json` 的 `configurationReload` 也有。改好之前，`set` / `unset` 会被拒绝；改好后自动生效。
 - 启动方式相关的设置只对之后的启动生效；因配置问题停下等待的后台会立即重新核验。
 
 ### 在 Claude、Codex 或前台 `agy` 里修改

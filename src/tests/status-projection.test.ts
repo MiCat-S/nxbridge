@@ -87,8 +87,10 @@ for(const host of ['agy','codex','claude'] as const)test('全局状态排除已�
   const room=store.rooms.create([x.id,c.id,member.id]);
   broker.profiles.set(member,{model:'missing'});
   broker.profiles.failed(member,new BridgeError('-32602','rejected'));
-  store.rooms.leave(room.id,member.id,room.revision);
   const status=()=>broker.status() as any;
+  const showsProfileFailure=(name:string)=>status().problems.some((p:any)=>p.member_id===member.id&&p.zh.includes(name));
+  assert.equal(showsProfileFailure('missing'),true);
+  store.rooms.leave(room.id,member.id,room.revision);
   const left=status(),saved=left.peers.find((p:any)=>p.id===member.id);
   assert.equal(saved.departed,true);assert.equal(saved.state,'unknown');
   assert.equal(left.problems.some((p:any)=>p.member_id===member.id),false);
@@ -97,7 +99,10 @@ for(const host of ['agy','codex','claude'] as const)test('全局状态排除已�
   const next=store.rooms.create([other.id,member.id]);
   const rejoined=status();
   assert.equal(rejoined.peers.find((p:any)=>p.id===member.id).state,'ready');
-  assert.ok(rejoined.problems.some((p:any)=>p.member_id===member.id&&p.zh.includes('missing')));
+  assert.equal(showsProfileFailure('missing'),false,'新房间不继承旧资格的设置失败');
+  broker.profiles.set(member,{model:'new-choice'});
+  broker.profiles.failed(member,new BridgeError('-32602','rejected'));
+  assert.equal(showsProfileFailure('new-choice'),true);
   store.rooms.leave(next.id,other.id,next.revision);
   assert.equal(status().peers.find((p:any)=>p.id===other.id).departed,undefined);
 });

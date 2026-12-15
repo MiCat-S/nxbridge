@@ -773,19 +773,62 @@ nxbridge config set hosts.claude.sdk_user_prompt true
 - 打开后，脚本或其他工具通过 SDK 运行的 Claude（比如 `claude -p`）发出的输入，也会被当成你本人的输入。确实需要时再打开。
 - 这是敏感设置：模型只能提出改动，要你本人确认。
 
-### 指定后台启动用的命令
+### 指定后台启动用的程序和参数
 
-装了多个 Claude、Codex 或 `agy`，或者平时通过 wrapper 启动它们时，可以指定后台启动用的命令（`agy` 可用 `nxbridge config set hosts.agy.binary <路径>` 或 `hosts.agy.command` 指定），例如：
+nxbridge 默认照你平时打开窗口的方式启动后台成员（见下一节）。想自己指定时，写在 `~/.nxbridge/config.toml` 里，或者在 AI 工具之外的终端用 `nxbridge config set` 设置。下表里的 `<宿主>` 是 `claude`、`codex` 或 `agy`：
 
-```sh
-nxbridge setup --claude-command <命令> --claude-command-arg <参数>
+| 配置项 | 作用 |
+| --- | --- |
+| `hosts.<宿主>.binary` | 程序的完整路径。 |
+| `hosts.<宿主>.command` | 启动命令：第一项是程序，后面是每次都加在前面的参数，适合 wrapper。启动会话和大多数调用都会带上它，设了就优先于 `binary`。例外：`agy` 的插件、登录和版本检查，以及 nxbridge 核对、回收它自己启动的后台 Claude 时，只交给核验过的原生程序，不经过 wrapper；`command` 是 wrapper 时，可以同时设 `binary` 指明原生程序在哪。 |
+| `hosts.<宿主>.args` | 只在启动后台会话时追加的参数，最多 64 个；查版本、管理插件这类调用不带。 |
+| `hosts.<宿主>.env` | 启动时额外设置的环境变量。 |
+| `hosts.<宿主>.home` | 配置目录，也就是 `CLAUDE_CONFIG_DIR` / `CODEX_HOME`；只有 `claude` 和 `codex` 有这一项。 |
+
+路径开头的 `~` 会展开成你的主目录，其余部分原样保留（包括末尾的 `/`），不会把符号链接换成它指向的真实目录。`home` 要写完整路径或以 `~` 开头，相对路径会被拒绝；目录必须已经存在，写错时后台成员会停下并提示，不会新建一个空目录。这一点在 macOS 上很重要：Claude 按配置目录的写法区分登录，`~/.claude` 和指向它的 `~/.claude-work` 虽然是同一个文件夹，却是两份登录。平时没设置 `CLAUDE_CONFIG_DIR` 的话，不要把 `home` 设成默认的 `~/.claude`，那样在 macOS 上会变成另一份登录；不设 `home` 就会沿用你平时的方式。已经在跑的后台会话继续用它原来的写法，新设置只对之后新建的成员生效。
+
+例如在 `config.toml` 里：
+
+```toml
+[hosts.claude]
+binary = "/opt/homebrew/bin/claude"
+home = "~/.claude-work"
+args = ["--add-dir", "/Users/me/shared-docs"]
+
+[hosts.claude.env]
+HTTPS_PROXY = "http://127.0.0.1:7890"
 ```
 
-参数逐个写，例如平时用 `mywrapper launch claude` 启动 Claude：
+同样的设置用命令写：
+
+```sh
+nxbridge config set hosts.claude.binary /opt/homebrew/bin/claude
+nxbridge config set hosts.claude.home '~/.claude-work'
+nxbridge config set hosts.claude.args '["--add-dir","/Users/me/shared-docs"]'
+nxbridge config set hosts.claude.env '{"HTTPS_PROXY":"http://127.0.0.1:7890"}'
+```
+
+在 Windows PowerShell 5.1 里，单引号里的双引号要写成 `\"`，例如 `nxbridge config set hosts.claude.env '{\"HTTPS_PROXY\":\"http://127.0.0.1:7890\"}'`；也可以直接编辑 `config.toml`。值里有空格（比如 `C:\Program Files` 下的路径）时，这种写法仍会被拆开，请直接编辑 `config.toml`。
+
+平时通过 wrapper 启动时用 `command`，例如平时用 `mywrapper launch claude` 启动 Claude：
+
+```sh
+nxbridge config set hosts.claude.command '["mywrapper","launch","claude"]'
+```
+
+也可以在 `setup` 时指定，参数逐个写：
 
 ```sh
 nxbridge setup --claude-command mywrapper --claude-command-arg launch --claude-command-arg claude
 ```
+
+使用时要注意：
+
+- `args` 里不能放 nxbridge 自己管理的参数，比如 Claude 的 `--resume`、`--permission-mode`，Codex 的 `--sandbox`、`-p` / `--profile`、改审批、权限或 profile 的 `-c`，`agy` 的 `--add-dir`。模型和推理强度请用 `partners.<宿主>.model` / `effort`。写了会报配置错误，并指出是哪一个参数。
+- `env` 按整张表算：`config.toml` 里写了 `[hosts.<宿主>.env]`，就整张替换 `nxbridge config set` 保存的那张，不会合并。主目录和配置目录相关的变量（`HOME`、`USERPROFILE`、`HOMEDRIVE`、`HOMEPATH`、`PWD`、`CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`AGY_HOME`）、nxbridge 按所选程序自动设置的 `CODEX_MANAGED_PACKAGE_ROOT` 和 `CODEX_MANAGED_BY_` 开头的变量，以及 `NXBRIDGE_` 开头的变量不能写在这里，配置目录请用 `home`。Windows 上变量名不区分大小写，同一个名字只能写一次。
+- `agy` 没有 `home`：Gemini 的数据目录固定在你的主目录下，nxbridge 不改它。
+- 这些都是敏感设置：AI 只能提出改动，要你本人确认，确认时会显示完整的命令、参数和环境变量。AI 读取配置时只看得到环境变量的名字，看不到值；`nxbridge config list` / `get` 也只显示名字，要看值请打开 `config.toml`（用命令设置的保存在同一目录的 `config.managed.toml`）。会影响程序加载的变量（比如 `PATH`、`NODE_OPTIONS`、`LD_PRELOAD`、`DYLD_` 开头的变量），不论写在 `env` 里还是 Claude 参数 `--settings` 的 `env` 里，AI 都不能提议新增、修改或删除，只能你自己在终端设置或编辑 `config.toml`；表里已有的这类变量保持不变时，不影响 AI 提议改别的变量。
+- 指定的程序找不到或不能用时，nxbridge 不会悄悄换用别的程序或别的登录，`nxbridge status` 和 `nxbridge doctor` 会写明是哪一项、怎么改。已有的后台成员在改好后会自动重新核验；新建成员时失败的，改好后再选一次。`config.toml` 写错时，nxbridge 继续用上一份有效配置（之后重启也一样；还从没成功读取过的话，只跳过写错的部分，其余设置照常生效），`nxbridge status` 会写明哪个文件、第几行、哪一项有误；改正之前，`nxbridge config set` / `unset` 和 AI 提议的改动都会先被拒绝；改正后自动生效。
 
 有的 wrapper 不允许 Claude 在后台单独运行：
 
@@ -794,10 +837,13 @@ nxbridge setup --claude-command mywrapper --claude-command-arg launch --claude-c
 
 ### 后台启动用的环境记录
 
-为了让后台启动的 Claude 或 Codex 和你平时打开的一样，你正常打开窗口时，nxbridge 会把程序位置、配置目录、工作目录和环境变量记录到 `~/.nxbridge/launch-profiles.json`，后台启动时照此启动；用的是哪一份记录，会在输出里说明。
+为了让后台启动的 Claude 或 Codex 和你平时打开的一样，你正常打开窗口时，nxbridge 会把程序位置、配置目录、工作目录和环境变量记录到 `~/.nxbridge/launch-profiles.json`，后台启动时照此启动；用的是哪一份记录，可以在 `nxbridge status --json` 的 `launches` 里看到。
 
 - 环境变量里可能有 API 密钥之类的敏感值。这个文件只留在本机，不会发给模型，也不会上传；它所在的 `~/.nxbridge` 目录只有你本人能访问。
-- 不想用记录下来的环境，可以用上面的 `setup` 参数指定启动命令。
+- 配置目录按你当时的写法记录，也记下你有没有设置 `CLAUDE_CONFIG_DIR` / `CODEX_HOME`。后台启动时原样沿用，没设置的也不设置，这样用的是同一份登录。
+- 同一个配置目录既在终端里用过、又在 VS Code 或桌面端里用过时，一周内用过终端就优先照终端的方式启动；编辑器或桌面端自带的程序版本再新，也不会顶替你在终端装的程序。
+- Gemini（`agy`）只记下你打开 Gemini 窗口时核验过的程序位置，不记环境变量，后台启动时优先用它。
+- 不想用记录下来的方式，可以按上一节指定程序、参数和配置目录。
 - `uninstall --purge` 会把它一起删除。
 
 ### 本机代理

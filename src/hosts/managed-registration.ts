@@ -15,7 +15,7 @@ import {addManagedConflict,clearManagedConflict,clearManagedRuntimeConflict,type
 type ThreadIdentity={id:string;parentThreadId?:string|null;source?:any;threadSource?:string;status?:{type:string}};
 export type ManagedThreadLookup=(runtime:ManagedRuntime,sessionId:string)=>Promise<ThreadIdentity|undefined>;
 function sameRuntime(a:ManagedRuntime,b:ManagedRuntime|undefined):boolean{
-  return !!b&&a.id===b.id&&a.kind===b.kind&&a.peerId===b.peerId&&a.endpoint===b.endpoint&&a.pid===b.pid&&a.procStart===b.procStart&&a.configHome===b.configHome&&a.sessionId===b.sessionId&&a.state===b.state;
+  return !!b&&a.id===b.id&&a.kind===b.kind&&a.peerId===b.peerId&&a.endpoint===b.endpoint&&a.pid===b.pid&&a.procStart===b.procStart&&a.configHome===b.configHome&&a.configHomeExplicit===b.configHomeExplicit&&a.configHomeKey===b.configHomeKey&&a.sessionId===b.sessionId&&a.state===b.state;
 }
 
 async function nativeRelation(peer:Peer,runtime:ManagedRuntime,thread:ThreadIdentity,read:ManagedThreadLookup):Promise<'descendant'|'foreign'|'unverified'>{
@@ -87,7 +87,8 @@ export async function managedCodexRegistration(store:Store,home:string,input:Reg
     }
   }
   const canonical={pid:runtime.pid??native.pid,procStart:runtime.procStart??native.startedAt,...(runtime.generationFormat?{generationFormat:runtime.generationFormat}:{})};
-  input.endpoint={...input.endpoint,mode:'app-server',address:runtime.endpoint,epoch:runtime.endpoint,configHome:runtime.configHome??input.endpoint.configHome,processKind:'app-server',runtimeId:runtime.id,...canonical,native:canonical,
+  input.endpoint={...input.endpoint,mode:'app-server',address:runtime.endpoint,epoch:runtime.endpoint,configHome:runtime.configHome??input.endpoint.configHome,
+    configHomeExplicit:runtime.configHome?runtime.configHomeExplicit:input.endpoint.configHomeExplicit,processKind:'app-server',runtimeId:runtime.id,...canonical,native:canonical,
     ...(runtime.kind==='owned'&&runtime.peerId&&runtime.sessionId===input.sessionId?{managedSessionId:input.sessionId}:{})};
   if(!runtime.peerId)return;
   const peer=store.peer(runtime.peerId),record=hostingRecord(store,peer);

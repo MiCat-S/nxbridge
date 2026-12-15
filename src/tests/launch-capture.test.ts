@@ -32,6 +32,34 @@ test('普通 RPC 复用启动首选缓存，配对和成员归属改变仍刷新
   store.unpair(c2.id);store.updatePeer(x.id,{sessionId:'next'});await (broker as any).syncLaunchPreferences();assert.deepEqual(profileState(home).preferred,{codex:'next'});
 });
 
+for(const host of ['claude','codex'] as const)test('长期开启的用户窗口只给同一会话和进程代次的当前模板按日续期：'+host,async t=>{
+  const day=86400000,old=Date.now()-8*day;
+  const home=temporary(t),store=new Store(':memory:'),broker=new Broker(store,{...DEFAULT_CONFIG,implicit:'never'},{codex:new FakeAdapter(),claude:new FakeAdapter()} as any,home);
+  t.after(async()=>{await broker.stop();store.close();});
+  const input=registration(host,'active',{cwd:home,endpoint:{mode:host==='claude'?'claude-inbox':'embedded',address:'window',epoch:'window',pid:process.pid,procStart:'current',configHome:home}});
+  const register=()=>broker.dispatch(host==='claude'?'register':'mcp.register',input);
+  const filename=path.join(home,'launch-profiles.json');
+  const profile={id:'shared',host,exe:process.execPath,configHome:home,cwd:home,version:'1',env:{LANG:'zh_CN'},sourceSession:'active',
+    sourcePid:process.pid,sourceGeneration:'current',capturedAt:old,dropped:[]};
+  const replaced={...profile,sourceSession:'another'};
+  const save=(current:typeof profile,observed:typeof profile)=>atomicJson(filename,{version:1,preferred:{},profiles:[current],observations:[observed]});
+  save(replaced,profile);
+  await register();
+  assert.equal(profileState(home).profiles[0]?.capturedAt,old);
+  const previous={...profile,sourceGeneration:'previous'};
+  save(previous,previous);
+  await register();
+  assert.equal(profileState(home).profiles[0]?.capturedAt,old);
+  save(profile,profile);
+  const before=Date.now();
+  await register();
+  const state=profileState(home),fresh=state.profiles[0]!.capturedAt;
+  assert.ok(fresh>=before);
+  assert.deepEqual(state.observations,[{...profile,capturedAt:fresh}]);
+  await register();
+  assert.deepEqual(profileState(home).profiles,[{...profile,capturedAt:fresh}]);
+});
+
 test('私有主目录保存并逐字重放启动环境，选用记录的公开诊断不回显凭据',async t=>{
   const home=path.join(temporary(t),'private-profiles'),file=path.join(home,'launch-profiles.json');
   await ensureHome(home);

@@ -9,8 +9,9 @@ function setting(env: NodeJS.ProcessEnv, name: string): string | undefined {
   return Object.entries(env).find(([key]) => key.toUpperCase() === name)?.[1];
 }
 
+const overrideFormat=/^(\d+(?:\.\d+)?|\.\d+)([kKmM%]?)$/;
 function overrideTokens(value: string | undefined, capacity: number): number | undefined {
-  const match = /^(\d+(?:\.\d+)?|\.\d+)([kKmM%]?)$/.exec(value?.trim() ?? '');
+  const match = overrideFormat.exec(value?.trim() ?? '');
   if (!match || (!match[2] && match[1]!.includes('.'))) return;
   const amount = Number(match[1]), suffix = match[2]!.toLowerCase();
   const multiplier = suffix === '%' ? capacity / 100 : suffix === 'k' ? 1000 : suffix === 'm' ? 1000000 : 1;
@@ -21,9 +22,11 @@ function overrideTokens(value: string | undefined, capacity: number): number | u
 
 export function agyContextPreferences(env: NodeJS.ProcessEnv) {
   const directory = setting(env, process.platform === 'win32' ? 'USERPROFILE' : 'HOME') || homedir();
+  const threshold=setting(env,'AGY_CLI_AUTO_COMPACT_OVERRIDE')?.trim();
   return {
     settingsFile: path.join(directory, '.gemini', 'antigravity-cli', 'settings.json'),
-    override: setting(env, 'AGY_CLI_AUTO_COMPACT_OVERRIDE'),
+
+    override: threshold&&overrideFormat.test(threshold)?threshold:undefined,
   };
 }
 

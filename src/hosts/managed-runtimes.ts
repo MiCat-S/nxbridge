@@ -47,9 +47,13 @@ export function provedManagedSessionLaunch(peerId:string|undefined,sessionId:str
 }
 
 export function managedSessionLaunchAffinity(peerId:string|undefined,sessionId:string|undefined,prior:ManagedRuntime|undefined,affinity?:LaunchProfileAffinity):LaunchProfileAffinity{
-  if(prior&&provedManagedSessionLaunch(peerId,sessionId,prior))
-    return {executable:prior.executable,profileId:prior.profileId,profileSource:prior.profileSource};
-  return {executable:affinity?.executable??prior?.executable,profileId:affinity?.profileId??prior?.profileId,profileSource:affinity?.profileSource};
+
+  const confirmed=prior&&provedManagedSessionLaunch(peerId,sessionId,prior)?prior:affinity;
+  const legacy=!confirmed&&prior&&prior.peerId===peerId&&prior.sessionId===sessionId&&(prior.state==='ready'||prior.launchReady)?prior:undefined;
+  const source=confirmed??legacy;
+  return {executable:source?.executable,profileId:source?.profileId,profileSource:confirmed?.profileSource,
+    ...(source?.configHomeExplicit===undefined?{}:{configHomeExplicit:source.configHomeExplicit}),
+    ...(source?.configHomeKey?{configHomeKey:source.configHomeKey}:{})};
 }
 
 function preserveRuntimeReadiness(runtime:ManagedRuntime):ManagedRuntime{
@@ -193,13 +197,13 @@ export function managedRuntimes(home:string):RuntimeRecord[]{
   return structuredClone(records);
 }
 
-export function managedLaunchRuntime(home:string,pid:number,procStart:string):Pick<ManagedRuntime,'id'|'executable'>|undefined{
+export function managedLaunchRuntime(home:string,pid:number,procStart:string):Pick<ManagedRuntime,'id'|'executable'|'configHome'|'configHomeExplicit'>|undefined{
   let match:ManagedRuntime|undefined;
   for(const {value} of runtimeSnapshot(home))if(value.pid===pid&&value.procStart===procStart){
     if(match)throw new BridgeError('runtime_ambiguous','该原生进程有多个托管记录，未记录启动环境。');
     match=value;
   }
-  return match&&{id:match.id,executable:match.executable};
+  return match&&{id:match.id,executable:match.executable,configHome:match.configHome,configHomeExplicit:match.configHomeExplicit};
 }
 function matchesSelector(value:ManagedRuntime,selector:RuntimeSelector):boolean{
   return (selector.peerId===undefined||value.peerId===selector.peerId)&&(selector.endpoint===undefined||value.endpoint===selector.endpoint)&&(selector.id===undefined||value.id===selector.id);

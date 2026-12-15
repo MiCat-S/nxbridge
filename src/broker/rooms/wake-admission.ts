@@ -1,3 +1,4 @@
+import {effectReader} from '../../storage/effect-scope.js';
 import type {Store} from '../../storage/store.js';
 import type {RoomWakeGrant as HostWakeGrant} from '../../hosts/host-contract.js';
 import type {RoomPendingActivity} from '../../storage/rooms.js';
@@ -26,7 +27,8 @@ export class RoomWakeAdmission {
     const room=this.store.cooperationFor(peer.id),current=this.store.getPeer(peer.id);
     if(!current||current.sessionId!==peer.sessionId||room?.kind!=='room'||!room.membershipId)return;
     const ledger=this.store.setting<{notices:RuntimeNotice[]}>(deliveryHealthKey(room.id,peer.id));
-    const notices=ledger?.notices.filter(n=>n.roomCompletionTurn&&isRoomReplyOwed(n)&&
+    const reader=effectReader(this.store,room.id,peer.id);
+    const notices=ledger?.notices.filter(n=>n.roomCompletionTurn&&isRoomReplyOwed(n)&&reader.status(n.effect)==='ready'&&
       (ids.includes(n.id)||!!n.batchId&&ids.includes(n.batchId)));
     if(!notices?.length)return;
     const endpoint=currentMemberEndpoint(this.store,current);

@@ -17,7 +17,7 @@ import {atomicJson} from '../shared/files.js';
 import {generationFormat,processIdentity} from '../process/process.js';
 import {differentGeneration} from './support/process-generation.js';
 import {randomUUID} from 'node:crypto';
-import {mkdirSync,unlinkSync} from 'node:fs';
+import {mkdirSync,unlinkSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -38,6 +38,7 @@ const memory=()=>{const values=new Map<string,unknown>();return{setting:<T>(key:
 const REV='a'.repeat(16),NEXT='b'.repeat(16);
 const fixtureNative=await processIdentity(process.pid);
 const fixtureHandle='476ab5e1';
+const fixtureLaunch={executable:'原 Claude',profileId:'原启动配置',configHomeExplicit:false,profileSource:{sessionId:'原窗口',kind:'captured'}} as const;
 const evidence=(since:number)=>({scope:'窗口代次',since});
 
 function backgroundFixture(t:Parameters<typeof fixture>[0],mode:'room'|'pair'='pair',sessionId?:string){
@@ -60,7 +61,7 @@ function backgroundFixture(t:Parameters<typeof fixture>[0],mode:'room'|'pair'='p
     publishNative(ep);
     saveNativeOwnership({version:1,id,home:broker.home,peerId:peer.id,configHome:broker.home,
       phase:'bound',createdAt:Date.now(),sessionId:peer.sessionId!,handle:fixtureHandle,native:{pid:ep.pid!,startedAt:ep.procStart!,generationFormat:ep.generationFormat},
-      executable:'原 Claude',profileId:'原启动配置'});
+      ...fixtureLaunch});
   };
   bind(saved);
   const profile={model:'已核验模型',effort:'high'} as const;
@@ -154,7 +155,9 @@ test('三成员房间通过正常消息泵等待忙碌、子代理、定时任�
   await f.pump();
   assert.equal(f.stops.length,1);assert.equal(f.starts.length,1);
   assert.equal(f.starts[0]?.peer.sessionId,peer.sessionId);
-  assert.deepEqual(f.starts[0]?.affinity,{configHome:broker.home,executable:'原 Claude',profileId:'原启动配置',modelProfile:f.profile,ownedAutonomous:false});
+  assert.deepEqual(f.starts[0]?.affinity,{configHome:broker.home,...fixtureLaunch,modelProfile:f.profile,ownedAutonomous:false});
+  const saved=store.setting<typeof fixtureLaunch>('managedLaunchProof:'+peer.id);
+  assert.equal(saved?.configHomeExplicit,false);assert.deepEqual(saved?.profileSource,fixtureLaunch.profileSource);
   assert.equal(store.cooperationFor(peer.id)?.id,group.id);
   assert.equal(f.state()?.state,'verifying','同会话重新登记以后，只有当前 Mod 到达才能算更新完成');
   const room=await broker.dispatch('room.status',{actor:f.actor(f.x,'查看进度')}) as {lines:string[]};
@@ -300,6 +303,7 @@ test('已知会分叉的自定义 Claude 参数暂停更新，入口改变后自
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const f=backgroundFixture(t),life=lifecycle(f.broker),endpoint=f.store.endpoint(f.peer.id)!;
   const exe=path.join(f.broker.home,process.platform==='win32'?'claude.exe':'claude');
+  writeFileSync(exe,'隔离入口，不执行',{mode:0o700});
   f.broker.config.claudeCommand=[exe,'--disable-slash-commands'];
   let preflights=0;
   f.adapter.preflightRestart=async()=>{
@@ -811,7 +815,7 @@ test('启动回执保留确切 handle 时只读认领，确切失败记录立即
   for(const result of ['handle','late_handle','failed'] as const){
     const f=backgroundFixture(t),launchId=randomUUID(),discover=f.adapter.discover.bind(f.adapter);
     const proof={version:1 as const,id:launchId,home:f.broker.home,peerId:f.peer.id,configHome:f.broker.home,sessionId:f.peer.sessionId!,
-      phase:'intent' as const,createdAt:Date.now(),executable:'原 Claude',profileId:'原启动配置'};
+      phase:'intent' as const,createdAt:Date.now(),...fixtureLaunch};
     f.adapter.wake=async(peer,_endpoint,_signal,claim,affinity)=>{
       saveNativeOwnership(proof);await claim?.();f.starts.push({peer,affinity});
       if(result==='handle')saveNativeOwnership({...proof,handle:'可认领的精确回执'});
@@ -853,7 +857,7 @@ test('已保存 handle 持续不在原生清单时保留未知事故并只读复
   const f=backgroundFixture(t,'room'),launchId=randomUUID();
   f.adapter.wake=async(peer,_endpoint,_signal,claim,affinity)=>{
     saveNativeOwnership({version:1,id:launchId,home:f.broker.home,peerId:peer.id,configHome:f.broker.home,
-      sessionId:peer.sessionId!,phase:'intent',handle:fixtureHandle,createdAt:Date.now(),executable:'原 Claude',profileId:'原启动配置'});
+      sessionId:peer.sessionId!,phase:'intent',handle:fixtureHandle,createdAt:Date.now(),...fixtureLaunch});
     await claim?.();f.starts.push({peer,affinity});
     throw new BridgeError('timeout','等待启动结果超时');
   };
@@ -1324,7 +1328,7 @@ test('已提交的同一 Linux worker 明确失败后沿用普通恢复额度',a
     await claim?.(undefined,launchId);f.starts.push({peer,affinity});
     const filename=claudeChildFile(f.broker.home,peer.id);mkdirSync(path.dirname(filename),{recursive:true});
     atomicJson(filename,{version:1,launchId,peerId:peer.id,sessionId:peer.sessionId,
-      configHome:f.broker.home,cwd:peer.cwd,address:'测试 worker',phase:'failed',hasSession:true,updatedAt:Date.now(),executable:'原 Claude',profileId:'原启动配置'});
+      configHome:f.broker.home,cwd:peer.cwd,address:'测试 worker',phase:'failed',hasSession:true,updatedAt:Date.now(),...fixtureLaunch});
     throw new BridgeError('claude_child_failed','原生 worker 明确失败');
   };
   await f.giveOutcome('unavailable');await f.pump();await f.pump();
@@ -1348,7 +1352,7 @@ test('明确启动失败后，三成员房间按原有恢复额度接回原会�
       return;
     }
     const proof={version:1 as const,id:randomUUID(),home:f.broker.home,peerId:f.peer.id,configHome:f.broker.home,
-      sessionId:f.peer.sessionId!,phase:'intent' as const,createdAt:Date.now(),executable:'原 Claude',profileId:'原启动配置'};
+      sessionId:f.peer.sessionId!,phase:'intent' as const,createdAt:Date.now(),...fixtureLaunch};
     saveNativeOwnership(proof);
     await wake(...args);
     saveNativeOwnership({...proof,phase:'failed',failure:'明确的启动拒绝'});
@@ -1437,7 +1441,7 @@ test('未知启动的确切代次随后确认已退出时移交恢复，公开�
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const f=backgroundFixture(t,'room'),wake=f.seedLaunch,hostText='外部 SDK 原文不应出现在恢复界面';
   const proof={version:1 as const,id:randomUUID(),home:f.broker.home,peerId:f.peer.id,configHome:f.broker.home,
-    sessionId:f.peer.sessionId!,phase:'intent' as const,createdAt:Date.now(),executable:'原 Claude',profileId:'原启动配置'};
+    sessionId:f.peer.sessionId!,phase:'intent' as const,createdAt:Date.now(),...fixtureLaunch};
   f.adapter.wake=async(...args)=>{
     if(f.starts.length)throw new BridgeError('session_not_found',hostText);
     saveNativeOwnership(proof);

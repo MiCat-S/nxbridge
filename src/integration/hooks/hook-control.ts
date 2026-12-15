@@ -22,8 +22,8 @@ import {claudeFallbackRpcName,claudeFallbackTool} from '../../hosts/claude/mcp-a
 import {codexHookContextBudget,hookMemberCommand} from './hook-output.js';
 
 export interface HookExecution {
-  home?:string;configHome?:string;startedAt?:number;deadline?:number;
-  claude?:{identity:Awaited<ReturnType<typeof claudeIdentity>>;address?:string;configHome:string;ownedLaunch?:{peerId:string;launchId:string}};
+  home?:string;configHome?:string;configHomeExplicit?:boolean;startedAt?:number;deadline?:number;
+  claude?:{identity:Awaited<ReturnType<typeof claudeIdentity>>;address?:string;configHome:string;configHomeExplicit?:boolean;ownedLaunch?:{peerId:string;launchId:string}};
   runtime?:Awaited<ReturnType<typeof codexProcessIdentity>>;identityMs?:number;elapsedMs?:number;
   mcpNamespace?:'claude'|'nxbridge';
   mcpForm?:boolean;
@@ -91,7 +91,7 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   if((!runtime.appServer||runtime.managedDaemon)&&['SessionStart','UserPromptSubmit','PostToolUse'].includes(input.hook_event_name)&&!input.agent_id&&!input.agent_transcript_path){
     const approval=input.permission_mode?{approval:codexHookApproval(input.permission_mode)}:{};
     const nativeSession=typeof input.transcript_path==='string'&&input.transcript_path?{transcriptPath:input.transcript_path}:undefined;
-    const registered=await brokerCall<{binding?:Actor['binding']}>('mcp.register',{host:'codex',sessionId:input.session_id,context_key:input.context_key,cwd:input.cwd??process.cwd(),name:'Codex',kind:'root',boundaryStartedAt:startedAt,contextStart:input.hook_event_name==='SessionStart',contextReason:input.source==='resume'?'switch':input.source==='fork'?'fork':input.hook_event_name==='SessionStart'&&input.source==='startup'?'reset':'unknown',permission:'unknown',endpoint:{mode:'embedded',address:'',epoch:`embedded:${runtime.pid}:${runtime.procStart}:${input.session_id}`,pid:runtime.pid,procStart:runtime.procStart,configHome,nativeSession,codexPermission:approval,mcpNamespace:execution.mcpNamespace,...(execution.mcpForm===undefined?{}:{mcpForm:execution.mcpForm}),...(runtime.managedDaemon?{daemon:{address:'',...approval},processKind:'app-server'}:{})}},{start:input.hook_event_name==='SessionStart',timeout:input.hook_event_name==='SessionStart'?8000:2000});
+    const registered=await brokerCall<{binding?:Actor['binding']}>('mcp.register',{host:'codex',sessionId:input.session_id,context_key:input.context_key,cwd:input.cwd??process.cwd(),name:'Codex',kind:'root',boundaryStartedAt:startedAt,contextStart:input.hook_event_name==='SessionStart',contextReason:input.source==='resume'?'switch':input.source==='fork'?'fork':input.hook_event_name==='SessionStart'&&input.source==='startup'?'reset':'unknown',permission:'unknown',endpoint:{mode:'embedded',address:'',epoch:`embedded:${runtime.pid}:${runtime.procStart}:${input.session_id}`,pid:runtime.pid,procStart:runtime.procStart,configHome,configHomeExplicit:execution.configHome===undefined?!!process.env.CODEX_HOME:execution.configHomeExplicit,nativeSession,codexPermission:approval,mcpNamespace:execution.mcpNamespace,...(execution.mcpForm===undefined?{}:{mcpForm:execution.mcpForm}),...(runtime.managedDaemon?{daemon:{address:'',...approval},processKind:'app-server'}:{})}},{start:input.hook_event_name==='SessionStart',timeout:input.hook_event_name==='SessionStart'?8000:2000});
     input.actor={host:'codex',sessionId:input.session_id,callId:randomUUID(),...(registered.binding?{binding:registered.binding}:{})};
   }
   }catch(error){
@@ -134,7 +134,7 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   if(writtenRule)acknowledgments.push(()=>brokerCall('hook.client.ack',{receipt:ruleOutput.receipt},{start:false,mutation:true,timeout:1000}));
   if(notices.length){
 
-    acknowledgments.push(async()=>{for(const notice of notices)await acknowledgeRuntimeNotice(home,'codex',input.session_id,runtime,notice.id,'unknown','hook output written; native admission unconfirmed',input.context_key,Math.max(0,Math.min(3000,(deadline??Infinity)-performance.now())));});
+    acknowledgments.push(async()=>{for(const notice of notices)await acknowledgeRuntimeNotice(home,'codex',input.session_id,runtime,notice.id,'unknown','hook output written; native admission unconfirmed',input.context_key,Math.max(0,Math.min(3000,(deadline??Infinity)-performance.now())),undefined,notice.attemptId);});
   }
   if(acknowledgments.length)provided(async()=>{await Promise.all(acknowledgments.map(ack=>ack()));});
   if(writtenRule||notices.length)return{...output,hookSpecificOutput:{...original,hookEventName:input.hook_event_name,additionalContext:writtenRule?withRules:context}};

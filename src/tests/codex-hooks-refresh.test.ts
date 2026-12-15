@@ -610,7 +610,9 @@ for(const group of [false,true])test('正常卸载的离线后台在当前协作
   f.ready(true);f.progress();await f.sweep();assert.equal(f.calls.length,1);
   f.mark();f.store.updatePeer(f.x.id,{state:'offline'});
   const room=f.store.cooperationFor(f.x.id)!;
-  f.store.rooms.leave(room.id,f.x.id);await f.sweep();
+  if(group)f.store.rooms.leave(room.id,f.x.id);
+  else f.store.unpair(room.id);
+  await f.sweep();
   assert.equal(f.calls.length,1);assert.deepEqual(f.controller.runtimeIssues([f.x.id]),[]);
 });
 

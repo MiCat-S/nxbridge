@@ -1,3 +1,4 @@
+import {launchEntryFacts,launchEntryText,type LaunchEntryIssue} from '../../shared/launch-entry.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type {HealthStorage} from '../health/contracts.js';
@@ -33,7 +34,7 @@ export interface ManagedIncident {
   membershipId?:string|null;
   openedAt:number;updatedAt:number;state:'pending'|'recovering'|'ready'|'blocked'|'exhausted'|'unknown'|'closed';preconditionCode?:string;
   proof:RecoveryProof;attempts:Attempt[];nextAt:number;precondition?:string;error?:string;
-  launchPark?:LaunchPark;changedFields?:string[];
+  launchPark?:LaunchPark;changedFields?:string[];entry?:LaunchEntryIssue;
   noticeId:string;wakeAdmitted?:boolean;noticeAdmitted?:boolean;notice?:RecoveryNotice;
 
   ownedModRefreshProjection?:true;
@@ -123,6 +124,7 @@ export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'
     return unknownRecoveryUserStep(sid,recoveryExitFor(store,incident.peerId,incident),human);
   }
   if(sessionObservationPending(incident.preconditionCode))return;
+  if(incident.entry&&incident.state==='blocked'&&incident.launchPark?.code===incident.preconditionCode)return launchEntryText(incident.entry,'room')[human?'zh':'en'];
   const facts=peer.launchFailure?.code===incident.preconditionCode?peer.launchFailure?.claude:undefined;
   const guidance=claudeRootDiagnostic(incident.preconditionCode)??claudeLaunchGuidance(incident.preconditionCode,facts??{configHome:incident.configHome},peer.cwd);
   if(guidance)return human?guidance.zh:guidance.en;
@@ -390,7 +392,7 @@ export class ManagedRecovery {
     current.nextAt=park?Number.MAX_SAFE_INTEGER:preconditionRecheckAt(preconditionCode,previous,current.nextAt,this.now());
     current.state='blocked';current.precondition=describeError(error).slice(0,1200);current.preconditionCode=preconditionCode;
     current.changedFields=preconditionCode==='restart_profile_changed'?(error as {changedFields?:string[]}).changedFields:undefined;
-    current.error=current.precondition;current.launchPark=park;
+    current.error=current.precondition;current.launchPark=park;current.entry=launchEntryFacts(error).entry;
     this.stable.delete(value.peerId);this.save(current,value);
   }
   rearm(value:ManagedIncident):void{
@@ -400,10 +402,14 @@ export class ManagedRecovery {
     if(current.state==='blocked')current.state='pending';
     this.save(current,value);
   }
-  due(value:ManagedIncident):boolean{
+  due(value:ManagedIncident,recheck?:(at:number)=>void):boolean{
     const current=this.current(value);
     if(!current||blocksOrdinary(current)||current.launchPark||current.preconditionCode==='claude_release_unresolved'||current.state==='recovering')return false;
-    if(current.state==='exhausted')return Math.max(current.nextAt,slowLaunchAt(current))<=this.now();
+    if(current.state==='exhausted'){
+      const at=Math.max(current.nextAt,slowLaunchAt(current));
+      recheck?.(at);
+      return at<=this.now();
+    }
 
     const history=waitingForHistory(current);
     if(history)this.reconcile(current);
@@ -411,6 +417,7 @@ export class ManagedRecovery {
     this.clocks.set(value.peerId,{incidentId:current.id,wall,mono});
     const limit=history?SLOW_RECOVERY_MS:120000;
     if(prior?.incidentId===current.id&&Math.abs((wall-prior.wall)-(mono-prior.mono))>10000&&current.nextAt>wall+limit){current.nextAt=wall+limit;this.save(current,value);}
+    recheck?.(current.nextAt);
     return current.nextAt<=wall;
   }
 

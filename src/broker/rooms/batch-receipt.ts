@@ -1,4 +1,5 @@
 import type {Store} from '../../storage/store.js';
+import {effectReader,type EffectScope} from '../../storage/effect-scope.js';
 import type {Endpoint,Message,Peer} from '../../types.js';
 import type {RoomDelivery} from '../../shared/room-model.js';
 import type {CodexClaim} from '../../hosts/codex/codex-direct.js';
@@ -10,9 +11,10 @@ import {DeliveryError} from '../../shared/errors.js';
 import {SHORT_MESSAGE_ID_MIN} from '../../shared/message-ids.js';
 import {memberEnabled} from '../member-control.js';
 
-export type Attempt={id:string;claim:CodexClaim};
+export type Attempt={id:string;claim:CodexClaim;effect?:EffectScope};
 export interface BatchReceipt {
   id:string;epoch:string;sessionId:string;transport:'codex'|'claude'|'agy';claims:Attempt[];notices?:string[];observedNotices?:string[];
+  noticeAttempts?:Record<string,string>;
   bindingEpoch?:string;
   claudePickup?:true;
   hook?:CodexHookBatch;
@@ -25,6 +27,7 @@ export type CodexHookBoundary={turnId:string;toolUseId:string;carrier:'mcp'|'com
 export interface CodexHookBatch extends CodexHookBoundary {fingerprint:string;observed?:true}
 export interface RoomBatchTarget {
   membershipId:string;sessionId:string;epoch:string;transport:BatchReceipt['transport'];bindingEpoch?:string;agyKind?:AgyTranscriptBatchKind;
+  noticeAttempts?:Record<string,string>;
   agyStep?:number;
   agyPromptId?:string;
   claudePickup?:true;
@@ -78,17 +81,28 @@ export function resolveRoomReceiptByToken(store:Store,tokenId:string,membershipI
   if(batch?.claims.length)return token;
 }
 
-export function saveRoomBatch(store:Store,target:RoomBatchTarget,token:RoomReceiptToken,claims:readonly Attempt[],notices:readonly string[]=[],hook?:CodexHookBatch):void{
+export function saveRoomBatch(store:Store,target:RoomBatchTarget,token:RoomReceiptToken,claims:readonly Attempt[],notices:readonly string[]=[],hook?:CodexHookBatch):Attempt[]{
   const key=batchKey(token.anchor),saved=store.setting<Record<string,BatchReceipt>>(key)??{};
   const previousId=saved[target.membershipId]?.id;
   if(previousId&&previousId!==token.id)store.deleteSetting(receiptIndexKey(previousId));
-  saved[target.membershipId]={id:token.id,epoch:target.epoch,sessionId:target.sessionId,transport:target.transport,claims:[...claims],
+
+  let reader:ReturnType<typeof effectReader>|undefined;
+  const issued=claims.map(item=>{
+    const source=store.rooms.claimParticipants(item.id,target.membershipId);
+    if(!source)return item;
+    reader??=effectReader(store,source.roomId,source.peerId);
+    const effect=reader.capture(source.senderId);
+    return effect?{...item,effect}:item;
+  });
+  saved[target.membershipId]={id:token.id,epoch:target.epoch,sessionId:target.sessionId,transport:target.transport,claims:issued,
+    ...(notices.length&&target.noticeAttempts?{noticeAttempts:target.noticeAttempts}:{}),
     ...(target.bindingEpoch?{bindingEpoch:target.bindingEpoch}:{}),...(target.claudePickup?{claudePickup:true}:{}),
     ...(target.agyStep!==undefined?{agyStep:target.agyStep}:{}),
     ...(target.agyPromptId?{agyPromptId:target.agyPromptId}:{}),
     ...(target.agyKind&&target.agyKind!=='midturn'?{agyKind:target.agyKind}:{}),...(notices.length?{notices:[...notices]}:{}),...(hook?{hook}:{})};
   store.setSetting(key,saved);
   if(target.transport==='claude')store.setSetting(receiptIndexKey(token.id),{anchor:token.anchor,membershipId:target.membershipId} satisfies RoomReceiptIndex);
+  return issued;
 }
 
 
@@ -136,8 +150,7 @@ export function claimRoomBatch(
       if(delivery.membershipId!==target.membershipId||!store.rooms.claim(delivery,target.epoch,delivery.attempts))throw closeClaim();
       return{id:delivery.messageId,claim:{attempts:delivery.attempts+1,epoch:target.epoch}};
     });
-    saveRoomBatch(store,target,token,claims,notices,hook);
-    return claims;
+    return saveRoomBatch(store,target,token,claims,notices,hook);
   });
 }
 
@@ -206,7 +219,8 @@ export function verifiedNativeReceipt(store:Store,peer:Peer,roomId:string,member
 export interface PinnedCodexClaim extends Attempt {membershipId:string;token:RoomReceiptToken}
 
 
-export function observeDetachedReceipt(store:Store,peer:Peer,receipt:NativeRoomReceipt,context:NativeRoomContext,evidence:string,origin?:PinnedCodexClaim):void{
+export function observeDetachedReceipt(store:Store,peer:Peer,receipt:NativeRoomReceipt,context:NativeRoomContext,evidence:string,
+  origin?:PinnedCodexClaim,observedNotice?:(roomId:string,id:string,attemptId:string)=>void):void{
   const token=receipt.roomReceipt;
   if(!token||context.stage||context.hookFrame)return;
   if(origin&&(peer.host!=='codex'||!context.durable||context.currentTask||receipt.messageId!==origin.id||
@@ -218,8 +232,9 @@ export function observeDetachedReceipt(store:Store,peer:Peer,receipt:NativeRoomR
     .find(([,batch])=>batch?.id===token.id)?.[0];
   if(!membershipId)return;
   const original=store.rooms.delivery({messageId:token.anchor,membershipId});
-  if(original?.peerId!==peer.id||store.rooms.membership(original.roomId,peer.id)?.id===membershipId)return;
-  const checked=verifiedNativeReceipt(store,peer,original.roomId,membershipId,receipt,
+  const owner=original??(observedNotice&&!origin?store.rooms.originalMember(membershipId):undefined);
+  if(owner?.peerId!==peer.id||store.rooms.membership(owner.roomId,peer.id)?.id===membershipId)return;
+  const checked=verifiedNativeReceipt(store,peer,owner.roomId,membershipId,receipt,
     peer.host==='claude'?{...context,strictBatch:true}:context);
   if(!checked)return;
   const {batch}=checked;
@@ -232,8 +247,14 @@ export function observeDetachedReceipt(store:Store,peer:Peer,receipt:NativeRoomR
     return copy?.eligibility==='ready'&&claim.epoch===batch.epoch&&sameAttempt(copy,claim)&&
       (pinnedCodex||copy.state==='held'||copy.state==='runtimeQueued'||append&&(copy.state==='unknown'||copy.state==='refused'));
   });
-  if(candidates.length)store.transaction(()=>{
+  const notices=observedNotice&&!origin?checked.notices.filter(id=>batch.noticeAttempts?.[id]&&!batch.observedNotices?.includes(id)):[];
+  if(candidates.length||notices.length)store.transaction(()=>{
     for(const {id,claim} of candidates)store.rooms.transition({messageId:id,membershipId},'contextObserved',{expected:claim,evidence});
+    if(notices.length){
+      for(const id of notices)observedNotice!(owner.roomId,id,batch.noticeAttempts![id]!);
+      batch.observedNotices=[...batch.observedNotices??[],...notices];
+      store.setSetting(checked.key,checked.saved);
+    }
   });
 }
 
@@ -246,10 +267,10 @@ export function observeBatchClaims(
   observed?:string[],
 ):boolean{
   let proved=false;
-  for(const {id,claim} of claims){
+  for(const {id,claim,effect} of claims){
     const key={messageId:id,membershipId},copy=store.rooms.delivery(key);
     if(!copy||copy.eligibility!=='ready'||!sameAttempt(copy,claim)||copy.state==='accepted'||copy.state==='expired')continue;
-    if(copy.state===state||store.rooms.transition(key,state,{expected:claim,evidence})){
+    if(copy.state===state||store.rooms.transition(key,state,{expected:claim,evidence,effect})){
       proved=true;observed?.push(id);
     }
   }

@@ -95,7 +95,7 @@ const agyTools=[...MESSAGE_TOOLS.filter(tool=>['send_message','status','receive_
   RECOVER_PARTNER_TOOL,MEMBER_CONTROL_TOOL,agyAskTool,agyAnswerTool,CHECKPOINT_TOOL];
 
 const agyValue={anyOf:[{type:'string'},{type:'number'},{type:'boolean'},
-  {type:'array',items:{anyOf:[{type:'string'},{type:'number'}]}}]};
+  {type:'array',items:{anyOf:[{type:'string'},{type:'number'}]}},{type:'object',additionalProperties:{type:'string'}}]};
 const configFields=CONFIGURATION_TOOL.inputSchema.properties;
 const agyConfig={...CONFIGURATION_TOOL,inputSchema:{...CONFIGURATION_TOOL.inputSchema,properties:{...configFields,
   value:agyValue,edits:{...configFields.edits,items:{...configFields.edits.items,properties:{...configFields.edits.items.properties,value:agyValue}}}}}};
@@ -114,7 +114,7 @@ export function codexIdentity(meta:Record<string,unknown>,cwd=process.cwd(),runt
   const evidence=codexMetadataEvidence(details),permission=classifyCodexPermission(evidence);
   const turnId=typeof meta.turnId==='string'?meta.turnId:typeof details.turn_id==='string'?details.turn_id:undefined;
   const roomSupport={roomCapability:1 as const};
-  return{actor:{host:'codex',sessionId:threadId,callId:typeof meta.callId==='string'?meta.callId:randomUUID(),...(sessionId&&threadId!==sessionId?{via:threadId}:{}),...(turnId?{turnId}:{})},registration:{host:'codex',sessionId:threadId,cwd,name:'Codex',kind:threadId===sessionId?'root':'unknown',permission,replyContract:1,endpoint:{mode:'embedded',address:'',epoch:`embedded:${runtime.pid}:${runtime.procStart}:${threadId}`,pid:runtime.pid,procStart:runtime.procStart,configHome:codexHome(),processKind:runtime.appServer?'app-server':'foreground',codexPermission:evidence,...roomSupport,...(runtime.managedDaemon?{daemon:{address:'',...evidence}}:{})}}};
+  return{actor:{host:'codex',sessionId:threadId,callId:typeof meta.callId==='string'?meta.callId:randomUUID(),...(sessionId&&threadId!==sessionId?{via:threadId}:{}),...(turnId?{turnId}:{})},registration:{host:'codex',sessionId:threadId,cwd,name:'Codex',kind:threadId===sessionId?'root':'unknown',permission,replyContract:1,endpoint:{mode:'embedded',address:'',epoch:`embedded:${runtime.pid}:${runtime.procStart}:${threadId}`,pid:runtime.pid,procStart:runtime.procStart,configHome:codexHome(),configHomeExplicit:!!process.env.CODEX_HOME,processKind:runtime.appServer?'app-server':'foreground',codexPermission:evidence,...roomSupport,...(runtime.managedDaemon?{daemon:{address:'',...evidence}}:{})}}};
 }
 
 
@@ -168,7 +168,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
       const native=await nativeIdentity();
       localContext={host,...native,sessionId:native.resumeSessionId,configHome:codexHome()};
       if(disabledMember(bridgeHome(),localContext)){locallyDisabled=true;startupRegistered=true;return;}
-      if(!native.appServer)await brokerCall('window.pending',{mcpNamespace:codexNamespace,window:{host:'codex',configHome:codexHome(),pid:native.pid,procStart:native.procStart},cwd:process.cwd(),...(native.resumeSessionId?{sessionId:native.resumeSessionId}:{}),bridge:await bridgeIdentity(),...(initialized?{roomCapability:1,mcpForm:supportsMcpForm(server)}:{})},{mutation:true});
+      if(!native.appServer)await brokerCall('window.pending',{mcpNamespace:codexNamespace,window:{host:'codex',configHome:codexHome(),configHomeExplicit:!!process.env.CODEX_HOME,pid:native.pid,procStart:native.procStart},cwd:process.cwd(),...(native.resumeSessionId?{sessionId:native.resumeSessionId}:{}),bridge:await bridgeIdentity(),...(initialized?{roomCapability:1,mcpForm:supportsMcpForm(server)}:{})},{mutation:true});
       startupRegistered=true;
     }catch(error){process.stderr.write('nxbridge 启动窗口登记：'+(error instanceof Error?error.message:String(error))+'\n');}
   })().finally(()=>{starting=undefined;});

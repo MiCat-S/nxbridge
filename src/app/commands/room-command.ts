@@ -1,7 +1,7 @@
 import {createInterface} from 'node:readline/promises';
 import {stdin,stdout} from 'node:process';
 import {brokerCall} from '../../ipc/ipc.js';
-import {BridgeError} from '../../shared/errors.js';
+import {BridgeError,legacyPairExitError} from '../../shared/errors.js';
 import {externalTerminalOrigin,type TerminalOrigin} from '../../hosts/user-origin.js';
 import {HOST_METADATA,HOSTS} from '../../shared/host-metadata.js';
 import type {Actor,Host} from '../../types.js';
@@ -92,7 +92,7 @@ export async function runRoomAdmin(args:RoomAdminArgs,terminal_origin:TerminalOr
     const current=room??legacy;
     if(!current)throw new BridgeError('room_missing','找不到当前房间。请用 nxbridge status --json 查看房间 ID。');
     if(!room&&legacy&&(args.action==='leave'||args.action==='archive'))
-      throw new BridgeError('legacy_pair',`此房间仍使用旧版配对。请运行 nxbridge unpair --pair ${legacy.id} 解除配对。`);
+      throw legacyPairExitError(legacy.id);
     if(args.revision!==undefined&&current.revision!==undefined&&args.revision!==current.revision)
       throw new BridgeError('room_membership_changed','房间版本已经改变，请查看当前成员后重新执行命令。');
     const revision=args.revision??current.revision;

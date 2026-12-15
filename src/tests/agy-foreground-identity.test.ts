@@ -1,6 +1,6 @@
 import test,{type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdirSync,writeFileSync} from 'node:fs';
+import {mkdirSync,realpathSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
@@ -14,6 +14,8 @@ import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {observedMemberFacts} from '../broker/rooms/member-facts.js';
 import {currentUserMembership,observedUserOrigin} from '../broker/rooms/native-user.js';
 import {agyProcessMode,type AgyProcessReader} from '../hosts/agy/foreground-process.js';
+import {agyLaunch} from '../hosts/agy/launch.js';
+import {preferredAgyImage} from '../hosts/agy/native-installation.js';
 import {runAgyHook} from '../integration/hooks/agy-hook.js';
 import {serveMcp} from '../integration/mcp/server.js';
 import {BrokerSession} from '../ipc/ipc.js';
@@ -34,10 +36,10 @@ const denied={code:'agy_mcp_unverified'};
 
 
 async function fixture(t:TestContext,shared?:Store){
-  const home=temporary(t),store=shared??new Store(':memory:'),configHome=path.join(home,'app');
+  const home=temporary(t),store=shared??new Store(':memory:'),configHome=path.join(home,'.gemini','antigravity-cli');
   if(!shared)t.after(()=>store.close());
   const executable=path.join(home,windows?'agy.exe':'agy');
-  writeFileSync(executable,'');
+  writeFileSync(executable,'',{mode:0o755});
   const config={agyBinary:executable} as BridgeConfig;
   const host={image:executable,pid:process.pid+1,parentPid:0,startedAt:'host',name:'agy'};
   const shell={image:windows?windowsTool('cmd.exe'):'/bin/sh',pid:902,parentPid:host.pid,startedAt:'shell',name:windows?'cmd.exe':'sh'};
@@ -55,7 +57,7 @@ async function fixture(t:TestContext,shared?:Store){
   };
   let holder:'alive'|'dead'|'unknown'='alive';
   const bindings=new AgyForegroundBindings(store,config,home,new Takeovers(store),()=>undefined,async()=>{},async()=>[holder]);
-  const broker=()=>new AgyForeground(store,config,input=>bindings.register(input),configHome,reader);
+  const broker=()=>new AgyForeground(store,config,(input,deadline,_root,image)=>bindings.register(input,deadline,image),configHome,reader);
   const foreground=broker();
   const session=(id:string)=>{
     const artifacts=path.join(configHome,'brain',id),logs=path.join(artifacts,'.system_generated','logs');
@@ -71,9 +73,31 @@ async function fixture(t:TestContext,shared?:Store){
       'antigravity.google/artifacts_dir':artifacts,progressToken:call.progress_token};
     return{event,pre,call,meta,transcript};
   };
-  return{store,home,host,args,session,reader,foreground,broker,bindings,
+  return{store,home,host,args,session,reader,foreground,broker,bindings,config,
     previous:(state:typeof holder)=>{holder=state;}};
 }
+
+test('前台 Gemini 可使用另一份已发现的安装，未登记的同名程序和钩子自报不能改变选择',async t=>{
+  const {host,config,home,foreground,session}=await fixture(t);
+  const other=path.join(home,'另一个安装'),untrusted=path.join(home,'任意同名程序');
+  for(const dir of [other,untrusted]){
+    mkdirSync(dir);
+    writeFileSync(path.join(dir,path.basename(host.image)),'',{mode:0o755});
+  }
+  delete config.agyBinary;
+  config.agyEnv={PATH:[other,home].join(path.delimiter)};
+  const local={HOME:home,USERPROFILE:home},first=agyLaunch(config);
+  assert.equal(first.executable,realpathSync.native(path.join(other,path.basename(host.image))));
+  const original=host.image,request=session('installed').event('SessionStart',{image:first.executable});
+  host.image=path.join(untrusted,path.basename(original));
+  await assert.rejects(foreground.hook(request),denied);
+  assert.equal(preferredAgyImage(home,local),undefined);
+  host.image=original;
+  assert.ok(await foreground.hook(request));
+  const preferred=preferredAgyImage(home,local);
+  assert.equal(preferred,realpathSync.native(original));
+  assert.equal(agyLaunch(config,home,preferred).executable,preferred);
+});
 
 test('Gemini 只在入房后持久化前台归属，原代次退出前不能抢占，禁用后不能恢复',async t=>{
   const {store,home,host,session,foreground,bindings,previous}=await fixture(t);
@@ -87,6 +111,7 @@ test('Gemini 只在入房后持久化前台归属，原代次退出前不能抢�
   assert.equal(records.get(scope),undefined);
   bindings.record(peer);
   assert.equal(records.get(scope)?.ownerMode,'foreground');
+  assert.equal(records.get(scope)?.executable,realpathSync.native(host.image));
   host.startedAt='reused';
   for(const state of ['alive','unknown'] as const){
     previous(state);

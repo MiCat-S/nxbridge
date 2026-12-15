@@ -17,8 +17,8 @@ export function commitCodexLaunchProof(store:Store,peer:Peer,runtime:ManagedRunt
   const decisionKey='managedLaunchSourceReported:'+peer.id;
   const previous=store.setting<{sessionId?:string;runtimeId?:string;profileSourceReported?:LaunchProfileDecision}>(key);
   const reported=store.setting<{sessionId:string;runtimeId:string;decision:LaunchProfileDecision}>(decisionKey);
-  const {id,endpoint,pid,procStart,configHome,executable,profileId,profileSource,version,profileSourceDecision}=runtime;
-  const proof={sessionId:peer.sessionId,runtimeId:id,endpoint,pid,procStart,configHome,executable,profileId,profileSource,version};
+  const {id,endpoint,pid,procStart,configHome,configHomeExplicit,configHomeKey,executable,profileId,profileSource,version,profileSourceDecision}=runtime;
+  const proof={sessionId:peer.sessionId,runtimeId:id,endpoint,pid,procStart,configHome,configHomeExplicit,configHomeKey,executable,profileId,profileSource,version};
   const decision=profileSourceDecision&&{sessionId:peer.sessionId,runtimeId:id,decision:profileSourceDecision};
   const report=decision&&(reported?.sessionId!==decision.sessionId||reported.runtimeId!==decision.runtimeId||reported.decision!==decision.decision);
   if(JSON.stringify(previous)===JSON.stringify(proof)&&!report)return;

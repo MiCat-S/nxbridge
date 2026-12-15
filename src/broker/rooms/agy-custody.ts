@@ -39,6 +39,7 @@ export interface AgyPromptCommand {
   commandId:number;
   origin?:AgyPromptOrigin;
   noticeId?:string;
+  noticeAttemptId?:string;
   rules?:MemberRuleDelivery;
   active?:ActiveSnapshot;
   grant?:WakeReservation;

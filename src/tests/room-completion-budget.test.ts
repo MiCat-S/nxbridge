@@ -131,6 +131,15 @@ test('尚未触发提醒的房间经配置重载先关闭再提额，仍要等�
   assert.equal(broker.turnEnds.roomBudget.admit(room,'fresh',scope(store,c),c.id),undefined);
 });
 
+test('房间巡检可补做尚未落盘的降额，不在只读事务中嵌套写锁',async t=>{
+  const {broker,store,c,x}=fixture(t,{completionWakeLimit:4});
+  const room=store.rooms.create([x.id,c.id]).id;
+  broker.turnEnds.roomBudget.initialize(room);
+  broker.config.completionWakeLimit=0;
+  await (broker as unknown as {pumpRooms():Promise<void>}).pumpRooms();
+  assert.equal(store.setting<{limit:number}>('roomCompletionBudget:'+room)?.limit,0);
+});
+
 test('只有成员、代次和轮次匹配的完整无动作回执才能退款',t=>{
   const f=setup(t),{c,x,room,store}=f,target=scope(store,c);
   const finish=(peer:Peer,turnId:string,stats:TurnEndStats,interventions?:{id:string;inert:boolean}[])=>

@@ -676,6 +676,24 @@ test('AGY 换启动程序后找不到原会话会暂停，绝不转成新建',as
   assert.equal(f.store.peer(f.target.id).sessionId,sid);assert.equal(f.messages().filter(row=>row.method==='session/new').length,1);
 });
 
+test('AGY 以新的后台参数重连时沿用 SID，环境变更能解除原配置的认证暂停',async t=>{
+  const f=fixture(t);await f.start();
+  const sid=f.store.peer(f.target.id).sessionId;
+  f.setMode('auth-open');
+  f.config.agyArgs=['--log-file','配置更新后的文件'];f.runtime.launchInputsChanged();
+  const next=f.send();await until(()=>f.runtime.handoffReady());await f.broker.pump();
+  await until(()=>f.status().providerPause?.kind==='auth_required');
+  f.setMode('ok');f.config.agyEnv={AGY_FIXTURE:'已更新的环境'};f.runtime.launchInputsChanged();
+  await f.broker.pump();await until(()=>f.store.rooms.deliveryFor(next.id,f.target.id)?.state==='contextObserved');
+  const launch=await f.wires.at(-1)!.request('_launchOptions',{}).response as {args:string[];fixture:string};
+  assert.deepEqual(launch.args.slice(-2),f.config.agyArgs);
+  assert.equal(launch.fixture,f.config.agyEnv.AGY_FIXTURE);
+  assert.doesNotMatch(JSON.stringify(f.status()),/配置更新后的文件|已更新的环境/);
+  assert.equal(f.store.peer(f.target.id).sessionId,sid);
+  assert.equal(f.messages().filter(row=>row.method==='session/new').length,1);
+  assert.equal(f.status().providerPause,undefined);
+});
+
 test('三个成员的房间同步显示 Claude 与 Codex 的原生失败健康事实',async t=>{
   const f=fixture(t),claude=f.store.register(registration('claude','claude-source',{cwd:f.home}));
   f.store.rooms.join(f.room.id,claude.id);

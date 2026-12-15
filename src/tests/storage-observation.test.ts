@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type {DatabaseSync} from 'node:sqlite';
 import test,{type TestContext} from 'node:test';
 import {Store} from '../storage/store.js';
-import {statement} from '../storage/sql-statements.js';
+import {observedRows,statement} from '../storage/sql-statements.js';
 import {registration} from './support/registration.js';
 import {DeliveryHealth} from '../broker/health/delivery.js';
 import {IdleNotices} from '../broker/health/idle-notices.js';
@@ -12,8 +12,8 @@ import {claimRoomBatch,observeRoomBatch,type BatchReceipt} from '../broker/rooms
 import {MOD_REVISION} from '../mod-revision.js';
 import {emptyDeliveryCounts} from '../broker/health/contracts.js';
 
-function setup(t:TestContext){
-  const store=Store.openBroker(':memory:');
+function setup(t:TestContext,legacy=false){
+  const store=legacy?Store.openLegacyFixture(':memory:'):Store.openBroker(':memory:');
   t.after(()=>store.close());
   const c=store.register(registration('claude','c')),x=store.register(registration('codex','x')),pair=store.pair(c.id,x.id);
   const db=(store as unknown as {db:DatabaseSync}).db;
@@ -73,6 +73,88 @@ test('同步观察在零写入事务中复用行，直接 SQL、保存点回滚�
     assert.equal(store.pairs()[0]!.paused,true);
     assert.equal(store.pairFor(x.id)?.paused,true);
     assert.equal(store.cooperationFor(c.id)?.paused,true);
+  });
+});
+
+test('单个成员更新保留其他成员的行、空结果和配对，修改过的集合立即重读',t=>{
+  const {store,c,x,pair,db}=setup(t);
+  store.withObservation(()=>{
+    store.peer(x.id);store.endpoints(x.id);store.activeEndpoints(x.id);store.bindings.current(x.id);
+    store.setting('missing');store.pairFor(x.id);store.cooperationFor(x.id);store.pairs();
+    store.peers();store.activeEndpoints();store.bindings.all();store.questions(true);
+  });
+  store.updatePeer(c.id,{name:'更新'});
+  store.deactivate(c.id);
+  store.bindings.activate({host:'claude',configHome:c.cwd,pid:process.pid,procStart:'test'},c.id,c.sessionId!,'test');
+  db.prepare(`INSERT INTO questions(id,pair_id,actor_key,status,expires_at,data) VALUES('q',?,'a','pending',1,'{"id":"q"}')`).run(pair.id);
+  store.withObservation(()=>{
+    for(const key of ['peer:'+x.id,'endpoints:'+x.id,'activeEndpoints:'+x.id,'binding:'+x.id,'setting:missing','pairFor:'+x.id,'cooperationFor:'+x.id,'pairs'])
+      observedRows(db,key,()=>assert.fail('不应重读 '+key));
+    assert.equal(store.peers().find(p=>p.id===c.id)?.name,'更新');
+    assert.deepEqual(store.activeEndpoints().map(e=>e.peerId),[x.id]);
+    assert.equal(store.bindings.all()[0]?.peerId,c.id);
+    assert.equal(store.questions(true)[0]?.id,'q');
+  });
+});
+
+test('端点换成员和窗口换键撤销新旧查询，REPLACE 也撤销由活动成员唯一索引删除的窗口',t=>{
+  const {store,c,x,db}=setup(t);
+  const original=store.bindings.activate({host:'claude',configHome:c.cwd,pid:process.pid,procStart:'test'},c.id,c.sessionId!,'test');
+  const counts=()=>[c.id,x.id].map(id=>[store.endpoints(id).length,store.activeEndpoints(id).length]);
+  store.withObservation(()=>{
+    assert.deepEqual(counts(),[[1,1],[1,1]]);
+    db.prepare("UPDATE endpoints SET peer_id=?,data=json_set(data,'$.peerId',?) WHERE peer_id=? RETURNING epoch").all(x.id,x.id,c.id);
+    assert.deepEqual(counts(),[[0,0],[2,2]]);
+    assert.equal(store.bindings.get(original.key)?.peerId,c.id);
+    assert.equal(store.bindings.current(c.id)?.key,original.key);
+    const next={...original,key:'新窗口'};
+    assert.equal(store.bindings.get(next.key),undefined);
+    db.prepare('REPLACE INTO window_bindings(key,peer_id,active,data) VALUES(?,?,1,?)').run(next.key,c.id,JSON.stringify(next));
+    assert.equal(store.bindings.get(original.key),undefined);
+    assert.equal(store.bindings.get(next.key)?.peerId,c.id);
+    assert.equal(store.bindings.current(c.id)?.key,next.key);
+    const moved={...next,key:'窗口\0尾',peerId:x.id};
+    assert.equal(store.bindings.get(moved.key),undefined);
+    assert.equal(store.bindings.current(x.id),undefined);
+    db.prepare('UPDATE window_bindings SET key=?,peer_id=?,data=? WHERE key=?').run(moved.key,x.id,JSON.stringify(moved),next.key);
+    assert.equal(store.bindings.get(next.key),undefined);
+    assert.equal(store.bindings.get(moved.key)?.peerId,x.id);
+    assert.equal(store.bindings.current(c.id),undefined);
+    assert.equal(store.bindings.current(x.id)?.key,moved.key);
+  });
+});
+
+test('配对双方都依赖宿主和房间成员，保存点回滚与级联删除后无残留',t=>{
+  const {store,c,x,pair,db}=setup(t),y=store.register(registration('codex','y'));
+  store.transaction(()=>{
+    assert.deepEqual(store.pairs(),[pair]);assert.deepEqual(store.pairFor(x.id),pair);
+    const host=db.prepare('UPDATE peers SET host=? WHERE id=?');
+    host.run('codex',c.id);
+    assert.deepEqual(store.pairs(),[]);assert.equal(store.pairFor(x.id),undefined);
+    host.run('claude',c.id);
+    assert.deepEqual(store.pairFor(c.id),pair);assert.deepEqual(store.pairFor(x.id),pair);
+    assert.equal(store.cooperationFor(x.id)?.id,pair.id);assert.equal(store.cooperationFor(y.id),undefined);
+    assert.throws(()=>store.transaction(()=>{
+      db.prepare('UPDATE room_members SET peer_id=? WHERE peer_id=?').run(y.id,x.id);
+      assert.equal(store.pairFor(c.id)?.codex,y.id);assert.equal(store.pairFor(x.id),undefined);
+      assert.equal(store.cooperationFor(x.id),undefined);assert.equal(store.cooperationFor(y.id)?.id,pair.id);
+      throw Error('撤销换人');
+    }),/撤销换人/);
+    assert.deepEqual(store.pairs(),[pair]);assert.deepEqual(store.pairFor(c.id),pair);
+    assert.equal(store.cooperationFor(x.id)?.id,pair.id);assert.equal(store.cooperationFor(y.id),undefined);
+    db.prepare('DELETE FROM rooms WHERE id=?').run(pair.id);
+    assert.deepEqual(store.pairs(),[]);assert.equal(store.pairFor(c.id),undefined);assert.equal(store.cooperationFor(x.id),undefined);
+  });
+});
+
+test('旧账本配对替换时重新读取新旧双方和列表',t=>{
+  const {store,c,x,pair,db}=setup(t,true),y=store.register(registration('codex','y'));
+  store.withObservation(()=>{
+    assert.deepEqual(store.pairs(),[pair]);assert.deepEqual(store.pairFor(c.id),pair);
+    assert.deepEqual(store.pairFor(x.id),pair);assert.equal(store.pairFor(y.id),undefined);
+    db.prepare("REPLACE INTO pairs(id,claude,codex,created_at) VALUES('new',?,?,1)").run(c.id,y.id);
+    assert.equal(store.pairFor(x.id),undefined);assert.equal(store.pairFor(y.id)?.claude,c.id);
+    assert.equal(store.pairFor(c.id)?.codex,y.id);assert.deepEqual(store.pairs().map(p=>p.id),['new']);
   });
 });
 

@@ -6,7 +6,7 @@ import type {Endpoint,Peer} from '../../types.js';
 import {pinAgyTranscriptRoot} from './hook-bundle.js';
 import {BridgeError} from '../../shared/errors.js';
 import type {OwnedIdentity} from '../../process/process-stop.js';
-import type {AgyClosedRoute,AgyMemberScope,AgyTranscriptRoot} from './contracts.js';
+import type {AgyClosedRoute,AgyMemberScope,AgyOpenInput,AgyTranscriptRoot} from './contracts.js';
 
 
 type RuntimePhase = 'starting' | 'retrying' | 'opening' | 'ready' | 'active' | 'held' | 'closed';
@@ -51,7 +51,8 @@ export interface AgyRuntimeRecord {
   bindingEpoch?: string;
   cwd: string;
   executable: string;
-  command?:readonly string[];
+
+  launchKey?:string;
   phase: RuntimePhase;
   sessionId?: string;
   process?: OwnedIdentity;
@@ -67,6 +68,15 @@ export interface AgyRuntimeRecord {
 }
 
 export const scopeKey = (scope: AgyMemberScope): string => JSON.stringify([scope.roomId, scope.memberId, scope.membershipId]);
+
+
+export function agyCommandKey(input:Pick<AgyOpenInput,'executable'|'prefix'|'args'|'expectedNativeImage'>,optionsKey?:string):string{
+  const parts:unknown[]=[input.executable,input.prefix??[]];
+  if(input.expectedNativeImage&&input.expectedNativeImage!==input.executable)parts.push({image:input.expectedNativeImage});
+  if(optionsKey)parts.push({options:optionsKey});
+  else if(input.args?.length)parts.push({args:input.args});
+  return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+}
 
 export function closedAgyRoute(record:AgyRuntimeRecord):AgyClosedRoute|undefined{
   const {scope,phase,sessionId,generation,ownerMode,process,bindingEpoch}=record;
@@ -115,7 +125,10 @@ export class AgyRuntimeRecords {
       record.ownerMode==='foreground'&&(!record.sessionId||!record.process?.pid||!record.process.startedAt||!decodeTranscriptRoot(record.transcriptRoot))) {
       throw new BridgeError('agy_record_unverified', 'AGY 托管会话的持久归属无法核验。');
     }
-    return record;
+
+    const {command,...current}=record as AgyRuntimeRecord&{command?:string[]};
+    if(!current.launchKey&&Array.isArray(command))current.launchKey=agyCommandKey({executable:record.executable,prefix:command.slice(1)});
+    return current;
   }
 
 
@@ -141,11 +154,12 @@ export class AgyRuntimeRecords {
       throw new BridgeError('agy_record_unverified','Gemini 的会话目录已改变。');
     const record:AgyRuntimeRecord={
       ...(previous?.sessionId===peer.sessionId?previous:undefined),
-      version:1,ownerMode:'foreground',scope,generation:endpoint.epoch,cwd:peer.cwd,executable:previous?.executable??'',
+      version:1,ownerMode:'foreground',scope,generation:endpoint.epoch,cwd:peer.cwd,
+      executable:(previous?.sessionId===peer.sessionId&&previous.executable)||endpoint.nativeSession?.agyImage||'',
       phase:'active',sessionId:peer.sessionId,bindingEpoch:endpoint.bindingEpoch,transcriptRoot:encodeTranscriptRoot(root),
       process:{pid:endpoint.pid,startedAt:endpoint.procStart,generationFormat:endpoint.generationFormat},
     };
-    if(previous?.phase==='active'&&sameAgyHolder(record,previous)&&
+    if(previous?.phase==='active'&&previous.executable===record.executable&&sameAgyHolder(record,previous)&&
       previous.transcriptRoot?.dev===record.transcriptRoot?.dev&&previous.transcriptRoot?.ino===record.transcriptRoot?.ino)return previous;
     const closed=previous&&closedAgyRoute(previous);
     if(closed)replay?.(closed);

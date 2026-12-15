@@ -1,0 +1,601 @@
+{
+  "specHash": "e38ef87d7b4224706595f20105115d4ddae8cc9d7be2124a81c1589c3912f0e8",
+  "runs": {
+    "context": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "sending",
+          "room": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "queued",
+          "room": false
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "queued",
+          "room": false
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "aged": false,
+          "choice": "cancelled",
+          "joined": false,
+          "proof": "queued",
+          "room": false
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "aged": false,
+          "choice": "cancelled",
+          "joined": false,
+          "proof": "retired",
+          "room": false
+        }
+      },
+      {
+        "event": "advance",
+        "state": {
+          "aged": false,
+          "choice": "cancelled",
+          "joined": false,
+          "proof": "retired",
+          "room": false
+        }
+      }
+    ],
+    "deadline": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "sending",
+          "room": false
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "held",
+          "room": false
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "held",
+          "room": false
+        }
+      },
+      {
+        "event": "clock",
+        "state": {
+          "aged": true,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "held",
+          "room": false
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "aged": true,
+          "choice": "expired",
+          "joined": false,
+          "proof": "held",
+          "room": false
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "aged": true,
+          "choice": "expired",
+          "joined": false,
+          "proof": "observed",
+          "room": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "aged": true,
+          "choice": "expired",
+          "joined": false,
+          "proof": "observed",
+          "room": false
+        }
+      },
+      {
+        "event": "advance",
+        "state": {
+          "aged": true,
+          "choice": "expired",
+          "joined": false,
+          "proof": "observed",
+          "room": false
+        }
+      }
+    ],
+    "elapsed": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "sending",
+          "room": false
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "aged": false,
+          "choice": "expired",
+          "joined": false,
+          "proof": "sending",
+          "room": false
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "aged": false,
+          "choice": "expired",
+          "joined": false,
+          "proof": "observed",
+          "room": false
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "aged": false,
+          "choice": "expired",
+          "joined": false,
+          "proof": "observed",
+          "room": false
+        }
+      },
+      {
+        "event": "advance",
+        "state": {
+          "aged": false,
+          "choice": "expired",
+          "joined": false,
+          "proof": "observed",
+          "room": false
+        }
+      }
+    ],
+    "lateQueue": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "sending",
+          "room": false
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "sending",
+          "room": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "unknown",
+          "room": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "queued",
+          "room": false
+        }
+      },
+      {
+        "event": "advance",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "queued",
+          "room": false
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "observed",
+          "room": false
+        }
+      },
+      {
+        "event": "advance",
+        "state": {
+          "aged": false,
+          "choice": "done",
+          "joined": true,
+          "proof": "observed",
+          "room": true
+        }
+      }
+    ],
+    "missing": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "sending",
+          "room": false
+        }
+      },
+      {
+        "event": "unattributed",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "unattributed",
+          "room": false
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "unattributed",
+          "room": false
+        }
+      },
+      {
+        "event": "advance",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "unattributed",
+          "room": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "unattributed",
+          "room": false
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "observed",
+          "room": false
+        }
+      },
+      {
+        "event": "advance",
+        "state": {
+          "aged": false,
+          "choice": "done",
+          "joined": true,
+          "proof": "observed",
+          "room": true
+        }
+      }
+    ],
+    "picked": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "sending",
+          "room": false
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "sending",
+          "room": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "unknown",
+          "room": false
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "unknown",
+          "room": false
+        }
+      },
+      {
+        "event": "advance",
+        "state": {
+          "aged": false,
+          "choice": "done",
+          "joined": true,
+          "proof": "unknown",
+          "room": true
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "aged": false,
+          "choice": "done",
+          "joined": true,
+          "proof": "observed",
+          "room": true
+        }
+      }
+    ],
+    "retired": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "sending",
+          "room": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "unknown",
+          "room": false
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "retired",
+          "room": false
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "held",
+          "room": false
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "held",
+          "room": false
+        }
+      },
+      {
+        "event": "advance",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "held",
+          "room": false
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "observed",
+          "room": false
+        }
+      },
+      {
+        "event": "advance",
+        "state": {
+          "aged": false,
+          "choice": "done",
+          "joined": true,
+          "proof": "observed",
+          "room": true
+        }
+      }
+    ],
+    "waiting": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "choice": "none",
+          "joined": false,
+          "proof": "sending",
+          "room": false
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "sending",
+          "room": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "aged": false,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "queued",
+          "room": false
+        }
+      },
+      {
+        "event": "clock",
+        "state": {
+          "aged": true,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "queued",
+          "room": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "aged": true,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "queued",
+          "room": false
+        }
+      },
+      {
+        "event": "wrongReceipt",
+        "state": {
+          "aged": true,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "queued",
+          "room": false
+        }
+      },
+      {
+        "event": "advance",
+        "state": {
+          "aged": true,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "queued",
+          "room": false
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "aged": true,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "observed",
+          "room": false
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "aged": true,
+          "choice": "waiting",
+          "joined": false,
+          "proof": "observed",
+          "room": true
+        }
+      },
+      {
+        "event": "advance",
+        "state": {
+          "aged": true,
+          "choice": "done",
+          "joined": true,
+          "proof": "observed",
+          "room": true
+        }
+      },
+      {
+        "event": "advance",
+        "state": {
+          "aged": true,
+          "choice": "done",
+          "joined": true,
+          "proof": "observed",
+          "room": true
+        }
+      }
+    ]
+  }
+}

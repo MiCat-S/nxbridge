@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {agyContextPreferences} from '../../hosts/agy/context-policy.js';
 import {agyLaunch} from '../../hosts/agy/launch.js';
+import {launchEnvironment} from '../../hosts/launch-env.js';
 import {assertAgyPluginEnabled} from '../../hosts/agy/plugin.js';
 import {AgyRuntimeRecords,closedAgyRoute,decodeTranscriptRoot,sameAgyHolder} from '../../hosts/agy/runtime-record.js';
 import {recordClosedAgyGeneration} from '../rooms/agy-closure.js';
@@ -32,16 +33,17 @@ export async function openAgyWindow(peer:Peer,controller:Takeover['controller'],
     throw new BridgeError('session_missing','只能打开已有原会话的 Gemini 后台成员。');
   if(!controller||(await probe([controller]))[0]!=='alive')
     throw new BridgeError('process_identity_unknown','无法核验 Gemini 窗口的启动进程。');
-  const launch=agyLaunch(config),scope={memberId:peer.id,roomId:membership.id,membershipId:membership.membershipId};
+  const scope={memberId:peer.id,roomId:membership.id,membershipId:membership.membershipId};
   const records=new AgyRuntimeRecords(home),record=records.get(scope);
   if(!record?.process||record.sessionId!==peer.sessionId||!sameDirectory(record.cwd,peer.cwd))
     throw new BridgeError('agy_session_unverified','无法确认 Gemini 后台原会话的归属。');
+  const select=()=>agyLaunch(config,home,config.agyCommand?undefined:record.executable||undefined),launch=select();
   const configHome=decodeTranscriptRoot(record.transcriptRoot)?.realRoot??path.dirname(agyContextPreferences(process.env).settingsFile);
   const guard=(lease?:Takeover)=>{
     authorize();
     const current=store.peer(peer.id),holder=records.get(scope);
     if(current.owner!=='nxbridge'||current.sessionId!==peer.sessionId||!store.membershipMatches(peer.id,membership)||
-      takeovers.get(peer.id)?.id!==lease?.id||!sameAgyHolder(record,holder)||launch.launchKey!==agyLaunch(config).launchKey)
+      takeovers.get(peer.id)?.id!==lease?.id||!sameAgyHolder(record,holder)||launch.launchKey!==select().launchKey)
       throw new BridgeError('session_changed','Gemini 的会话、启动配置或房间已改变，未打开另一窗口。');
     return holder;
   };
@@ -54,7 +56,7 @@ export async function openAgyWindow(peer:Peer,controller:Takeover['controller'],
       throw new BridgeError('user_terminal_required',`没有接手：${command} 需要在交互终端里直接运行，不能经由其他脚本转发。后台 Gemini 没有受影响。请在新的终端窗口里直接运行：${command} --member ${peer.id}${interrupt?' --interrupt':''}`);
     }
   }
-  await checkPlugin(launch,home,peer.cwd,true);
+  await checkPlugin(launch,home,peer.cwd,true,launchEnvironment('agy',config,process.env));
   guard();
   const lease=takeovers.begin(peer,store.endpoint(peer.id),undefined,controller,undefined,undefined,{configHome,release,gated:true,group,...(launch.customLaunch?{wrapper:true}:{})});
   try{
@@ -70,7 +72,8 @@ export async function openAgyWindow(peer:Peer,controller:Takeover['controller'],
       if(peer.state!=='paused')store.updatePeer(peer.id,{state:'offline'});
       takeovers.readyAgy(lease);
     });
-    return{peer:store.peer(peer.id),leaseId:lease.id,configHome,launchKey:launch.launchKey,gated:true};
+    return{peer:store.peer(peer.id),leaseId:lease.id,configHome,launchKey:launch.launchKey,gated:true,
+      ...(launch.expectedNativeImage?{nativeImage:launch.expectedNativeImage}:{})};
   }catch(error){
     await takeovers.returned(peer.id,lease.id,'not_started');
     throw error;

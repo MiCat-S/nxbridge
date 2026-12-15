@@ -3,10 +3,13 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import {BridgeError} from '../shared/errors.js';
+import {codexOptionsWithValues} from '../shared/codex-options.js';
+export {codexOptionsWithValues};
 import { readWindowsHookIdentity, readWindowsProcessArguments, readWindowsProcessGenerations, readWindowsJobMembers, readWindowsAncestors, windowsIdentitySession } from './windows/windows-hook-identity.js';
 import { remainingTime } from '../shared/time-budget.js';
 import { normalizePsStart,parsePsProcess,PS_IDENTITY_FIELDS,psEnvironment,readLinuxProcess,readPosixAncestry,selectLinuxProcesses } from './posix/posix-process.js';
 import {readDarwinArguments} from './posix/darwin-native.js';
+import {claudeBinaryImage,claudeNodeImage,claudeNpmEntry} from './claude-entry.js';
 export { parsePsProcess, PS_IDENTITY_FIELDS } from './posix/posix-process.js';
 
 const execute = promisify(execFile);
@@ -145,6 +148,15 @@ export async function processDescendants(root:Pick<ProcessIdentity,'pid'|'starte
 
 export async function nativeDescendant(rootPid:number,host:'codex'|'claude',startedAt:number,endpoint?:string,container?:ProcessContainer):Promise<ProcessIdentity>{
   let rows:ProcessIdentity[];
+  const named=new RegExp('^'+host+'(?:\\.exe)?$','i');
+  const matches=async(value:ProcessIdentity)=>{
+    if(endpoint)return codexDedicatedEndpointArguments(await codexArguments(value),endpoint);
+
+    if(named.test(value.name))return true;
+    if(host!=='claude'||!value.image)return false;
+    if(claudeBinaryImage(value.image))return true;
+    return claudeNodeImage(value.image)&&!!claudeNpmEntry(await processArguments(value));
+  };
   const minimum=process.platform==='win32'?BigInt(startedAt-2000)*10000n+116444736000000000n:undefined;
   {
 
@@ -154,24 +166,23 @@ export async function nativeDescendant(rootPid:number,host:'codex'|'claude',star
       if(root&&container&&root.startedAt!==container.identity.startedAt)throw new BridgeError('launch_owner_unverified','启动入口代次已改变，未沿用原容器。');
 
       if(root&&!['Z','X'].includes(root.state??'')&&(!minimum||BigInt(root.startedAt)>=minimum)&&
-        (endpoint?codexDedicatedEndpointArguments(await codexArguments(root),endpoint):new RegExp('^'+host+'(?:\\.exe)?$','i').test(root.name)))return root;
+        await matches(root))return root;
       rows=[...(root?[root]:[]),...await processDescendants(container?.identity??root!,container)];
     }
     catch(error){if((error as BridgeError).code==='process_missing')throw new BridgeError('launch_owner_unverified','启动进程已退出，无法确认唯一一个原生宿主。');throw error;}
   }
   const byPid=new Map(rows.map(value=>[value.pid,value]));
   const descendants=rows.filter(value=>{
-    if(['Z','X'].includes(value.state??''))return false;
-    if((!endpoint&&!new RegExp('^'+host+'(?:\\.exe)?$','i').test(value.name))||minimum&&BigInt(value.startedAt)<minimum)return false;
+    if(host==='claude'&&value.pid===rootPid||['Z','X'].includes(value.state??''))return false;
+    if(minimum&&BigInt(value.startedAt)<minimum)return false;
     if(container?.windowsJob||container?.posixGroup)return true;
     let current=value;const seen=new Set<number>();
     while(!seen.has(current.pid)){if(current.pid===rootPid||current.parentPid===rootPid)return true;seen.add(current.pid);const parent=byPid.get(current.parentPid);if(!parent)return false;current=parent;}return false;
   });
   const candidates:ProcessIdentity[]=[];
   for(const value of descendants){
-    if(!endpoint){candidates.push(value);continue;}
     try{
-      if(codexDedicatedEndpointArguments(await codexArguments(value),endpoint))candidates.push(value);
+      if(await matches(value))candidates.push(value);
     }catch(error){if((error as BridgeError).code!=='process_missing'&&!['ENOENT','ESRCH'].includes((error as NodeJS.ErrnoException).code??''))throw error;}
   }
 
@@ -191,10 +202,15 @@ export function selectNativeHost(candidates:ProcessIdentity[],rows:ProcessIdenti
   return roots[0]!;
 }
 
-export async function claudeBackgroundHost(native:ProcessIdentity,sessionId?:string,deadline?:number):Promise<ProcessIdentity|undefined>{
+export async function claudeBackgroundHost(native:ProcessIdentity,sessionId?:string,deadline?:number,nativeScript?:string):Promise<ProcessIdentity|undefined>{
   if(sessionId&&!/^[a-f0-9-]{36}$/i.test(sessionId))return;
-  const parent=(await processAncestors(native.pid,2,remainingTime(deadline,10000)))[1];if(!parent||!/^claude(?:\.exe)?$/i.test(parent.name))return;
-  const args=await codexArguments(parent,remainingTime(deadline,10000));
+  const [current,parent]=await processAncestors(native.pid,2,remainingTime(deadline,10000));
+  if(!parent||current?.startedAt!==native.startedAt||parent.pid!==native.parentPid)return;
+  const node=claudeNodeImage(parent.image);
+  if(!node&&!/^claude(?:\.exe)?$/i.test(parent.name)&&!(parent.image&&claudeBinaryImage(parent.image)))return;
+  const args=await processArguments(parent,remainingTime(deadline,10000));
+  const script=node?claudeNpmEntry(args):undefined;
+  if(node&&!script||nativeScript&&script!==nativeScript)return;
 
 
   if(args.includes('--bg-pty-host')&&(!sessionId||args.some((arg,index)=>['--session-id','--resume'].includes(arg)&&args[index+1]===sessionId||['--session-id=','--resume='].some(flag=>arg===flag+sessionId))))return parent;
@@ -303,7 +319,6 @@ export function windowsArguments(line:string):string[]{
   }
   if(started)args.push(value);return args;
 }
-const codexOptionsWithValues=new Set(['-c','--config','--profile','-p','--enable','--disable','-C','--cd','--model','-m','--sandbox','-s','--ask-for-approval','-a']);
 function codexCommandIndex(args:string[]):number{
   for(let i=1;i<args.length;i++){
     const arg=args[i]!;if(arg==='--')break;
@@ -316,7 +331,7 @@ export function codexAppServerArguments(args:string[]):boolean{
   return args[codexCommandIndex(args)]==='app-server';
 }
 export function codexDedicatedEndpointArguments(args:string[],endpoint:string):boolean{
-  return codexAppServerArguments(args)&&args.some((arg,index)=>arg==='--listen'&&args[index+1]===endpoint||arg==='--listen='+endpoint);
+  return codexStartupArguments(args).appServerListener===endpoint;
 }
 export function codexStartupArguments(args:string[]):{appServer:boolean;appServerListener?:string;resumeSessionId?:string}{
   const commandIndex=codexCommandIndex(args),appServer=args[commandIndex]==='app-server';

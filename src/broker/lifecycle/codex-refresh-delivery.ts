@@ -8,7 +8,8 @@ import {uncertainContinuation,type CodexDirectDelivery} from '../../hosts/codex/
 import {codexWakeScope,type CodexWakeSignals} from '../../hosts/codex/codex-wake.js';
 import {injectionSourceId,pairCallId} from '../../hosts/codex/pair-call.js';
 import {verifyWakeTurn} from '../../hosts/codex/codex-runtime-work.js';
-import type {BatchReceipt} from '../rooms/batch-receipt.js';
+import {readVerifiedRoomBatch,type BatchReceipt} from '../rooms/batch-receipt.js';
+import type {DeliveryHealth} from '../health/delivery.js';
 
 type Reservation=ReturnType<CodexDirectDelivery['restartReservation']>;
 type Wakes=ReturnType<CodexWakeSignals['refreshReservations']>;
@@ -22,7 +23,7 @@ export function priorWakeScope(peer:Peer,endpoint:Endpoint,member:CooperationMem
 function directRisk(record:NonNullable<Reservation>['value']|undefined){
   if(!record||!record.attempts.length&&!record.continuation)return;
 
-  const attempts=record.attempts.map(({id,callId,notice,roomReceipt,expected,at})=>({id,callId,notice,roomReceipt,expected,at}));
+  const attempts=record.attempts.map(({id,callId,notice,noticeAttempt,roomReceipt,expected,at})=>({id,callId,notice,noticeAttempt,roomReceipt,expected,at}));
   const item=record.continuation;
   const continuation=item?{anchor:item.anchor,attempts:item.attempts,uncertain:uncertainContinuation(item),
     at:item.at,notice:item.notice,baseline:item.baseline,sources:item.sources,imageScopes:item.imageScopes}:undefined;
@@ -36,6 +37,7 @@ export interface RefreshRisk {
   peerId:string;sessionId:string;member:CooperationMembership;
   copies:PairAttempt[];direct?:NonNullable<Reservation>['value'];wakes:Wakes;missingWakeScopes?:string[];
   sources:ReturnType<Store['refreshSources']>;
+  notices?:NonNullable<ReturnType<DeliveryHealth['noticeProof']>>[];
 }
 interface Ports {
   direct:CodexDirectDelivery;wake:CodexWakeSignals;
@@ -44,6 +46,7 @@ interface Ports {
   wakeScope(peer:Peer,endpoint:Endpoint):string|undefined;
   wakeSettled(peer:Peer,wake:Wakes[number]):boolean;
   pendingNotice(peer:Peer):boolean;
+  notices?:Pick<DeliveryHealth,'noticeProof'|'submissionOpen'>;
   history(peer:Peer,thread:CodexThread,guard:()=>void,tail:ConfirmCodexTailTurn|undefined,copies:Map<string,PairAttempt>):Promise<Set<string>>;
 }
 const held=(message:string):never=>{throw new BridgeError('delivery_unsettled',message+'，未自动重启。');};
@@ -73,7 +76,7 @@ export class CodexRefreshDelivery {
   }
 
 
-  risk(family:readonly Peer[]):RefreshRisk[]|undefined{
+  risk(family:readonly Peer[],identity?:Endpoint):RefreshRisk[]|undefined{
     const risks:RefreshRisk[]=[];
     for(const peer of family){
       if(this.inFlight(peer)||this.ports.children(peer)||this.ports.pendingNotice(peer)||this.store.questions(true).some(q=>q.from===peer.id||q.to===peer.id))return;
@@ -83,20 +86,46 @@ export class CodexRefreshDelivery {
       const member=this.store.cooperationFor(peer.id),sessionId=peer.sessionId,continuation=direct?.continuation;
       if(!sessionId||!member?.membershipId||copies.some(copy=>copy.state!=='unknown')||
         continuation&&!uncertainContinuation(continuation)||wakes.some(wake=>!wake.attempts))return;
-      const ids=new Set(copies.map(copy=>copy.id));
-      if(direct?.attempts.some(item=>item.notice||!ids.has(item.id)))return;
-      if(continuation){
-        if(continuation.sources){for(const source of continuation.sources)if(!source.notice)ids.add(source.id);}
-        else if(!continuation.notice)ids.add(injectionSourceId(continuation.anchor));
+      const notices:NonNullable<RefreshRisk['notices']>=[];
+      if(identity&&(this.ports.notices?.submissionOpen(member.id,peer.id)||direct&&!this.ports.direct.restartReservation(peer,identity,member)?.matches||
+        wakes.some(wake=>wake.scope!==this.ports.wakeScope(peer,identity))))return;
+      for(const item of direct?.attempts??[]){
+        if(!item.notice){
+          const copy=copies.find(value=>value.id===item.id);
+          if(!copy||identity&&(copy.attempts!==item.expected?.attempts||copy.epoch!==item.expected.epoch))return;
+          continue;
+        }
+        if(!identity||!item.noticeAttempt)return;
+        const notice=this.ports.notices?.noticeProof(member.id,peer.id,item.id,item.noticeAttempt);
+        if(!notice)return;
+        if(member.kind==='room'){
+          const token=item.roomReceipt;
+          if(!token||item.callId!=='nxbridge-room-'+token.id)return;
+          const batch=readVerifiedRoomBatch(this.store,{membershipId:member.membershipId,sessionId,epoch:identity.epoch,transport:'codex'},token);
+          if(batch?.noticeAttempts?.[item.id]!==item.noticeAttempt||batch.observedNotices?.includes(item.id))return;
+        }else if(item.roomReceipt||item.callId!==pairCallId(item.id,notice.ordinal))return;
+        notices.push(notice);
       }
-      for(const wake of wakes)ids.add(wake.anchor);
-      const ranges=wakes.flatMap(wake=>wake.through===undefined?[]:[{after:wake.after??0,through:wake.through}]);
-      const sources=this.store.refreshSources(member.membershipId,[...ids],ranges);
+      if(identity&&!notices.length&&!continuation&&!wakes.length)return;
+      const sources=this.sources(member.membershipId,wakes,continuation,notices,identity?[]:copies);
 
       const missingWakeScopes=wakes.length?this.missingWakeScopes(peer,this.store.endpoint(peer.id),member,wakes):undefined;
-      risks.push({peerId:peer.id,sessionId,member,copies,...(direct?{direct}:{}),wakes,...(missingWakeScopes?{missingWakeScopes}:{}),sources});
+      risks.push({peerId:peer.id,sessionId,member,copies,...(direct?{direct}:{}),wakes,...(notices.length?{notices}:{}),...(missingWakeScopes?{missingWakeScopes}:{}),sources});
     }
     return risks.length?risks:undefined;
+  }
+
+  private sources(membershipId:string,wakes:Wakes,continuation:NonNullable<RefreshRisk['direct']>['continuation'],
+    notices:NonNullable<RefreshRisk['notices']>,copies:PairAttempt[]=[]){
+    const ids=new Set(copies.map(copy=>copy.id));
+    if(continuation){
+      if(continuation.sources){for(const source of continuation.sources)if(!source.notice)ids.add(source.id);}
+      else if(!continuation.notice)ids.add(injectionSourceId(continuation.anchor));
+    }
+    for(const notice of notices)for(const id of notice.messages)ids.add(id);
+    for(const wake of wakes)ids.add(wake.anchor);
+    const ranges=wakes.flatMap(wake=>wake.through===undefined?[]:[{after:wake.after??0,through:wake.through}]);
+    return this.store.refreshSources(membershipId,[...ids],ranges);
   }
 
   private inFlight(peer:Peer):boolean{
@@ -104,14 +133,48 @@ export class CodexRefreshDelivery {
   }
 
 
+  retireIdentity(risk:RefreshRisk,notify:(peerId:string,ids:string[])=>void){
+    const {peerId,member,direct}=risk;
+    const wakes=this.ports.wake.refreshReservations(peerId),record=this.ports.direct.status(peerId),live=directRisk(record);
+    const approved=directRisk(direct);
+    if(wakes.some(wake=>!risk.wakes.some(old=>isDeepStrictEqual(old,wake)))||
+      live&&(live.scope!==approved?.scope||live.attempts.some(item=>!approved.attempts.some(old=>isDeepStrictEqual(old,item)))||
+      live.continuation&&!isDeepStrictEqual(live.continuation,approved.continuation)))return;
+    const notices:NonNullable<RefreshRisk['notices']>=[];
+    for(const notice of risk.notices??[]){
+      if(!live?.attempts.some(item=>item.noticeAttempt===notice.attemptId&&item.id===notice.id))continue;
+      const proof=this.ports.notices?.noticeProof(member.id,peerId,notice.id,notice.attemptId,true);
+      if(!proof||!isDeepStrictEqual(proof,{...notice,state:proof.state}))return;
+      if(proof.state==='unknown')notices.push(notice);
+    }
+    if(record&&live){
+      record.attempts=record.attempts.filter(item=>!item.notice);
+      delete record.continuation;
+      this.store.setSetting('codexDirect:'+peerId,record.attempts.length||record.parked?.length?record:null);
+    }
+    this.ports.wake.retireUnconfirmed(peerId,wakes);
+    const sources=this.sources(member.membershipId!,wakes,live?.continuation,notices)
+      .filter(source=>risk.sources.some(old=>old.id===source.id&&old.peerId===source.peerId&&old.membershipId===source.membershipId));
+    this.notify([{member,sources}],notify);
+    return {wakes:wakes.map(wake=>wake.anchor),continuation:!!live?.continuation,notices:notices.map(n=>n.id)};
+  }
+
+
   retire(risks:RefreshRisk[],notify:(peerId:string,ids:string[])=>void):void{
-    const senders=new Map<string,Set<string>>();
+    const retired:Pick<RefreshRisk,'member'|'sources'>[]=[];
     for(const {peerId,sessionId,member,copies,direct,wakes,sources} of risks){
       const peer=this.store.getPeer(peerId);
       if(!peer||peer.sessionId!==sessionId||!this.store.membershipMatches(peerId,member))continue;
       this.store.acceptRefreshCopies(peer,member.membershipId!,copies);
       if(direct&&isDeepStrictEqual(directRisk(this.ports.direct.status(peerId)),directRisk(direct)))this.store.setSetting('codexDirect:'+peerId,null);
       if(wakes.length)this.ports.wake.retireUnconfirmed(peerId,wakes);
+      retired.push({member,sources});
+    }
+    this.notify(retired,notify);
+  }
+  private notify(retired:Pick<RefreshRisk,'member'|'sources'>[],notify:(peerId:string,ids:string[])=>void){
+    const senders=new Map<string,Set<string>>();
+    for(const {member,sources} of retired){
       for(const source of sources){
         const current=this.store.cooperationFor(source.peerId);
         if(current?.id!==member.id||current.membershipId!==source.membershipId)continue;

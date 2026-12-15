@@ -28,9 +28,11 @@ export function hookContextMatches(key:string,sessionId:string,native:{pid:numbe
 
 export function registrationWindow(input: RegisterInput): WindowIdentity | undefined {
   const e = input.endpoint;
-  if(e.daemon&&input.kind!=='subagent'&&input.kind!=='unknown'&&e.pid&&e.procStart&&e.configHome)return{host:input.host,configHome:normalizedHome(e.configHome),pid:e.pid,procStart:e.procStart,threadId:e.daemon.rootSessionId??input.sessionId};
-  if (input.kind === 'subagent' || input.kind === 'unknown' || e.mode === 'app-server' || e.mode==='agy-acp' || e.processKind==='app-server' || !e.pid || !e.procStart || !e.configHome) return undefined;
-  return { host: input.host, configHome: normalizedHome(e.configHome), pid: e.pid, procStart: e.procStart };
+  if (input.kind === 'subagent' || input.kind === 'unknown' || !e.pid || !e.procStart || !e.configHome) return;
+  if (!e.daemon && (e.mode === 'app-server' || e.mode==='agy-acp' || e.processKind==='app-server')) return;
+  return {host:input.host,configHome:path.resolve(e.configHome),pid:e.pid,procStart:e.procStart,
+    ...(e.configHomeExplicit===undefined?{}:{configHomeExplicit:e.configHomeExplicit}),
+    ...(e.daemon?{threadId:e.daemon.rootSessionId??input.sessionId}:{})};
 }
 
 export class SessionBindings {
@@ -73,6 +75,17 @@ export class SessionBindings {
     statement(this.db,'INSERT INTO window_bindings(key,peer_id,active,data) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET peer_id=excluded.peer_id,active=excluded.active,data=excluded.data').run(binding.key, binding.peerId, Number(binding.active), JSON.stringify(binding));
     if(binding.host==='codex')this.onCodexChange?.(binding.peerId);
   }
+
+  renew(binding:SessionBinding,identity:WindowIdentity):SessionBinding{
+    if(identity.configHomeExplicit!==undefined){
+      if(binding.configHome!==identity.configHome)
+        statement(this.db,'UPDATE session_lineage SET config_home=? WHERE peer_id=? AND epoch=?').run(identity.configHome,binding.peerId,binding.epoch);
+      binding.configHome=identity.configHome;
+      binding.configHomeExplicit=identity.configHomeExplicit;
+    }
+    this.save(binding);
+    return binding;
+  }
   activate(identity: WindowIdentity, peerId: string, sessionId: string, reason: string, contextStartFloorAt=0,
     recovery?:{startedAt:number;endedAt?:number},codexRegistrationAt?:number): SessionBinding {
     const now=Date.now(),binding: SessionBinding = { ...identity, key: windowKey(identity), peerId, sessionId, epoch: randomUUID(), active: true, transitioning: false, observedAt:now,activatedAt:now,
@@ -84,7 +97,7 @@ export class SessionBindings {
     if(!this.get(binding.key))binding.firstInWindow=true;
     if (previous && previous.key !== binding.key) this.save({ ...previous, active: false });
     this.save(binding);
-    statement(this.db,'INSERT INTO session_lineage(peer_id,host,config_home,session_id,epoch,reason,observed_at) VALUES(?,?,?,?,?,?,?)').run(peerId, identity.host, normalizedHome(identity.configHome), sessionId, binding.epoch, reason, binding.observedAt);
+    statement(this.db,'INSERT INTO session_lineage(peer_id,host,config_home,session_id,epoch,reason,observed_at) VALUES(?,?,?,?,?,?,?)').run(peerId, identity.host, path.resolve(identity.configHome), sessionId, binding.epoch, reason, binding.observedAt);
     return binding;
   }
   known(peerId: string, sessionId: string): boolean { return !!statement(this.db,'SELECT 1 FROM session_lineage WHERE peer_id=? AND session_id=? LIMIT 1').get(peerId, sessionId); }
@@ -104,6 +117,16 @@ export class SessionBindings {
   }
   lineage(peerId: string): {sessionId:string;epoch:string;reason:string;observedAt:number}[] {
     return statement(this.db,'SELECT session_id,epoch,reason,observed_at FROM session_lineage WHERE peer_id=? ORDER BY observed_at,rowid').all(peerId).map(r => ({sessionId:r.session_id as string,epoch:r.epoch as string,reason:r.reason as string,observedAt:Number(r.observed_at)}));
+  }
+
+  continuesSession(peerId:string,sessionId:string,epoch:string,current:string|null):boolean{
+    return !!statement(this.db,`SELECT 1 FROM session_lineage origin
+      WHERE origin.peer_id=? AND origin.session_id=? AND origin.epoch=?
+        AND (? IS NULL OR EXISTS(SELECT 1 FROM session_lineage next
+          WHERE next.peer_id=origin.peer_id AND next.epoch=? AND next.rowid>origin.rowid))
+        AND NOT EXISTS(SELECT 1 FROM session_lineage other
+          WHERE other.peer_id=origin.peer_id AND other.rowid>origin.rowid AND other.session_id<>origin.session_id)`)
+      .get(peerId,sessionId,epoch,current,current);
   }
   context(peerId:string,epoch:string):{sessionId:string;configHome:string}|undefined{
     const row=statement(this.db,'SELECT session_id,config_home FROM session_lineage WHERE peer_id=? AND epoch=?').get(peerId,epoch);

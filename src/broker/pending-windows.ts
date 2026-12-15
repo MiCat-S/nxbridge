@@ -20,7 +20,7 @@ export function registerPendingCodex(store:Store,input:PendingCodexWindow):Peer{
       if(endpoint){observe(endpoint);return peer;}
     }
     const peer:Peer=store.savePeer({id:randomUUID(),host:'codex',sessionId:input.sessionId??null,cwd:input.cwd,name:'Codex',kind:'root',parentId:null,owner:'user',state:'ready',permission:'unknown',updatedAt:Date.now()});
-    const endpoint:Endpoint={peerId:peer.id,epoch:'pending:'+key,mode:'embedded',address:'',pid:input.window.pid,procStart:input.window.procStart,configHome:input.window.configHome,bridge:input.bridge,...capabilities,pendingContext:true,processKind:'foreground',active:true,seenAt:Date.now()};
+    const endpoint:Endpoint={peerId:peer.id,epoch:'pending:'+key,mode:'embedded',address:'',pid:input.window.pid,procStart:input.window.procStart,configHome:input.window.configHome,configHomeExplicit:input.window.configHomeExplicit,bridge:input.bridge,...capabilities,pendingContext:true,processKind:'foreground',active:true,seenAt:Date.now()};
     store.saveEndpoint(endpoint);
     store.setSetting('pendingCodex:'+key,{peerId:peer.id,...(input.sessionId?{proposedSessionId:input.sessionId}:{}),confirmed:false});
     store.event('peer.registered',{peerId:peer.id,host:'codex',name:peer.name,pendingContext:true});return peer;

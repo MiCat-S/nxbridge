@@ -60,6 +60,7 @@ function finishAgyReceipt(store:Store,scope:AgyMemberScope,generation:string,rec
     if(saved)store.deleteSetting(receiptKey(scope));
     if(status.receivedSid)store.setSetting(agyStatusKey(scope.memberId),{...status,receivedSid:undefined});
     if(recreation(store,scope))saveRecreation(store,scope,undefined);
+    store.rooms.recordSettlement(scope.membershipId);
   });
 }
 

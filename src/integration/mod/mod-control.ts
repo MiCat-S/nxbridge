@@ -32,7 +32,7 @@ function switchParams(input:any){
   return{target,target_member_id,host:z.enum(['claude','codex','agy']).optional().parse(input.host),enabled,user_requested:true as const,...(human?{origin:'composer' as const,composer_credential:input.composer_credential}:{})};
 }
 
-export interface ModExecution {home:string;configHome:string;identity:Awaited<ReturnType<typeof claudeIdentity>>;request:typeof brokerCall}
+export interface ModExecution {home:string;configHome:string;configHomeExplicit?:boolean;identity:Awaited<ReturnType<typeof claudeIdentity>>;request:typeof brokerCall}
 
 export function claudeModConfigHome(cwd:unknown):string{
   const override=process.env.CLAUDE_CONFIG_DIR;
@@ -68,7 +68,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     const credential=await openModReadReceipt(home,configHome,identity,input.mod_revision);
     return{credential,...(readModReadReceipt(home,credential).composer?{composer:true}:{})};
   }
-  const registration=claudeRegistration(identity,z.string().min(1).parse(input.inbox),true,execution?{configHome}:undefined,configHome);
+  const registration=claudeRegistration(identity,z.string().min(1).parse(input.inbox),true,execution?{configHome,configHomeExplicit:execution.configHomeExplicit}:undefined,configHome);
   const disabled=disabledMember(home,{host:'claude',sessionId:identity.record.sessionId,pid:identity.pid,procStart:registration.endpoint.procStart??undefined,configHome});
   if(disabled){
     if(!OFF_ALLOWED.includes(input.operation))return offValue(input.operation);
@@ -144,7 +144,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     return{notices,...(deferred?{deferred:true}:{})};
   }
   if(input.operation==='monitor-ack'){
-    await acknowledgeRuntimeNotice(home,'claude',identity.record.sessionId,native,z.string().parse(input.notice_id),z.enum(['submitted','denied','unknown','not_submitted']).parse(input.state),typeof input.error==='string'?input.error:undefined,undefined,undefined,binding);return{recorded:true};
+    await acknowledgeRuntimeNotice(home,'claude',identity.record.sessionId,native,z.string().parse(input.notice_id),z.enum(['submitted','denied','unknown','not_submitted']).parse(input.state),typeof input.error==='string'?input.error:undefined,undefined,undefined,binding,typeof input.attempt_id==='string'?input.attempt_id:undefined);return{recorded:true};
   }
   registration.contextStart=input.operation==='context-start'||input.contextStart===true;
   if(registration.contextStart)registration.boundaryStartedAt=z.number().finite().optional().parse(input.boundary_started_at)??performance.timeOrigin;

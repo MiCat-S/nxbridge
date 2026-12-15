@@ -36,6 +36,8 @@ export interface AgyWindow {
   leaseId:string;
   configHome:string;
   launchKey:string;
+
+  nativeImage?:string;
 }
 
 export interface AgyCapabilities {
@@ -63,10 +65,14 @@ export interface AgyOpenInput {
   cwd: string;
   executable: string;
   prefix?:readonly string[];
+
+  args?:readonly string[];
+  launchKey?:string;
   customLaunch?:boolean;
 
   expectedNativeImage?:string;
   env?: NodeJS.ProcessEnv;
+  configureEnvironment?:(base:NodeJS.ProcessEnv)=>NodeJS.ProcessEnv;
   extraEnv?: Readonly<Record<string, string>>;
   addDirs?: readonly string[];
   mcpServers?: readonly AgyStdioMcpServer[];
@@ -223,6 +229,8 @@ export interface AgyHostOps {
   closeEmptyHolder?(holder:AgyOpeningHolder):boolean;
   exhaustedOpening?(scope:AgyMemberScope):string|undefined;
   ownedSession(scope:AgyMemberScope):string|undefined;
+
+  ownedExecutable?(scope:AgyMemberScope):string|undefined;
   ownedTranscriptRoot?(scope:AgyMemberScope):AgyTranscriptRoot|undefined;
   ownedProcess(route:AgyRoute):AgyOwnedProcess|undefined;
   previousProcessState(scope:AgyMemberScope):Promise<'none'|'alive'|'dead'|'unknown'>;

@@ -3722,7 +3722,7 @@ test('状态栏：接手窗口开着时的模型变更说明等窗口关掉，�
 
 test('状态栏：接手窗口权限改动待决定只在最后显示，不盖住暂缓和离线说明',async()=>{
   const h=await harness();await h.run('session.start',{});
-  const pending={change_id:'c-1',state:'pending',changed_fields:[],status_text:'权限改动待你决定：你在接手窗口里改了后台 Codex 的审批方式 on-request → never，现在按新设置运行；要改回原来的，跟 AI 说一声'};
+  const pending={change_id:'c-1',state:'pending',changed_fields:[],status_text:'你在接手窗口里改了后台 Codex 的审批方式 on-request → never，现在按新设置运行；要改回原来的，跟 AI 说一声'};
   const show=async(partner:any)=>{h.response('status',{paired:true,self:{state:'ready'},partner:{state:'ready',...partner},integrationIssues:[]});await h.tick();return h.statuses.at(-1);};
   assert.equal(await show({permission_change:pending}),pending.status_text);
   const delivery_hold={code:'permission_restore_unverified',status:'权限改回请求已发出，正在核对是否生效，核对完再送',model:'held'};

@@ -32,15 +32,21 @@ export function sameUserOrigin(a:UserWindowOrigin,b:UserWindowOrigin):boolean{
     a.bindingEpoch===b.bindingEpoch&&a.membershipId===b.membershipId;
 }
 
-export function currentUserMembership(store:Store,origin:UserWindowOrigin,roomId:string,allowRoomPause=false):string|undefined{
+function matchingWindow(store:Store,origin:UserWindowOrigin,roomId:string,allowRoomPause:boolean){
   const peer=store.getPeer(origin.peerId),room=store.cooperationFor(origin.peerId);
   if(!peer||peer.owner!=='user'||!['root','fork'].includes(peer.kind)||peer.sessionId!==origin.sessionId||
-    peer.state==='offline'||peer.state==='paused'||!memberEnabled(store,peer)||room?.id!==roomId||room.paused&&!allowRoomPause)return;
+    peer.state==='offline'||peer.state==='paused'||room?.id!==roomId||room.paused&&!allowRoomPause)return;
   const endpoint=currentMemberEndpoint(store,peer);
   if(peer.host==='agy'&&(endpoint?.mode!=='agy-foreground'||!endpoint.bindingEpoch||endpoint.nativeSession?.interactive!==true))return;
   if(!endpoint||endpoint.epoch!==origin.endpointEpoch||endpoint.bindingEpoch!==origin.bindingEpoch||
     origin.membershipId!==undefined&&origin.membershipId!==room.membershipId)return;
-  return room.membershipId??(room.kind==='pair'?room.id:undefined);
+  const membershipId=room.membershipId??(room.kind==='pair'?room.id:undefined);
+  if(membershipId)return{membershipId,enabled:memberEnabled(store,peer)};
+}
+
+export function currentUserMembership(store:Store,origin:UserWindowOrigin,roomId:string,allowRoomPause=false):string|undefined{
+  const window=matchingWindow(store,origin,roomId,allowRoomPause);
+  return window?.enabled?window.membershipId:undefined;
 }
 
 export function observedUserOrigin(store:Store,peerId:string,roomId:string):UserWindowOrigin|undefined{
@@ -163,7 +169,7 @@ export class NativeRoomUser implements AgyNativeUserPort {
     return new Promise(resolve=>{
       const approval=input.approvalPresentation,id=input.questionPresentation?.requestId??approval?.requestId??randomUUID();
       if(this.pending.has(id))throw new BridgeError('native_request_claimed','此原生请求已在处理。');
-      const finish=(value:AgyNativeDecision|undefined)=>{
+      const end=(value:AgyNativeDecision|undefined)=>{
         if(this.pending.get(id)!==entry)return;
         this.pending.delete(id);
         clearTimeout(timer);
@@ -172,6 +178,9 @@ export class NativeRoomUser implements AgyNativeUserPort {
         if(this.ended&&!(approval&&(this.closed||input.signal.reason==='detached')))
           this.store.afterCommit('room_native_request_end',()=>this.ended!(input.origin,id,input.request.route.roomId));
       };
+
+      const finish=(value:AgyNativeDecision|undefined)=>input.questionPresentation?.claimState?
+        this.store.afterCommit('question_native_end',()=>end(value)):end(value);
       const cancel=()=>finish(undefined);
 
       const timer=approval?undefined:setTimeout(cancel,remaining);
@@ -187,13 +196,18 @@ export class NativeRoomUser implements AgyNativeUserPort {
     return currentUserMembership(this.store,origin,roomId);
   }
 
-  private current(entry:Pending,now:number):boolean{
-    return !entry.signal.aborted&&entry.expiresAt>now&&(!entry.approvalPresentation||entry.approvalPresentation.current())&&
-      this.currentMembership(entry.origin,entry.request.route.roomId)===entry.membershipId;
+  private state(entry:Pending,now:number){
+    if(entry.signal.aborted||entry.expiresAt<=now||entry.approvalPresentation&&!entry.approvalPresentation.current())return 'ended';
+    const window=matchingWindow(this.store,entry.origin,entry.request.route.roomId,!!entry.questionPresentation);
+    if(window?.membershipId!==entry.membershipId)return 'ended';
+
+    if(!window.enabled)return entry.questionPresentation?.claimState?'disabled':'ended';
+    return 'active';
   }
 
   private active(entry:Pending,now:number):boolean{
-    if(this.current(entry,now))return true;
+    const state=this.state(entry,now);
+    if(state!=='ended')return state==='active';
 
     if(entry.approvalPresentation&&!entry.approvalPresentation.current())entry.approvalPresentation.detached();
     entry.finish(undefined);
@@ -207,22 +221,33 @@ export class NativeRoomUser implements AgyNativeUserPort {
     return entry;
   }
 
+
+  private claimState(entry:Pending){
+    return entry.questionPresentation?.claimState?.()??{
+      canClaim:!entry.questionPresentation||!this.store.cooperationFor(entry.origin.peerId)?.paused,lease:entry.lease};
+  }
+
   private leased(actor:Actor,id:string,lease:string):Pending{
     const now=Date.now(),entry=this.get(actor,id,now);
-    if(entry.lease?.id!==lease||entry.lease.expiresAt<=now)throw expired();
+    const current=this.claimState(entry).lease;
+    if(current?.id!==lease||current.expiresAt<=now)throw expired();
     return entry;
   }
 
   claim(actor:Actor,id:string){
     const now=Date.now(),entry=this.get(actor,id,now);
-    if(entry.lease&&entry.lease.expiresAt>now)throw new BridgeError('native_request_claimed','此原生请求已在用户表单中处理。');
+    const pausedRoom=entry.questionPresentation?this.store.cooperationFor(entry.origin.peerId):undefined;
+    if(pausedRoom?.paused)throw new BridgeError('paused','房间已暂停。在独立终端运行 nxbridge room resume --room '+pausedRoom.id+' 恢复后再回答。');
+    const state=this.claimState(entry);
+    if(!state.canClaim)throw expired();
+    if(state.lease&&state.lease.expiresAt>now)throw new BridgeError('native_request_claimed','此原生请求已在用户表单中处理。');
 
     const expiresAt=Math.min(entry.expiresAt,now+FORM_LEASE_MS),lease=randomUUID();
     const issued={id:lease,expiresAt};
     entry.questionPresentation?.leaseChanged?.(issued);
     entry.approvalPresentation?.leaseChanged(issued);
     if(entry.approvalPresentation)this.store.afterCommit('agy_native_lease',()=>{entry.lease=issued;});
-    else entry.lease=issued;
+    else if(!entry.questionPresentation?.claimState)entry.lease=issued;
     const {request}=entry,member=this.store.getPeer(request.route.memberId),base={request_id:id,lease,expires_at:expiresAt,
       feedback_scope:entry.membershipId,label:member?roomMemberName(member):'Gemini'};
     if(request.kind==='permission'){
@@ -253,7 +278,7 @@ export class NativeRoomUser implements AgyNativeUserPort {
   release(actor:Actor,id:string,lease:string,reason?:'unrenderable'):{pending:boolean}{
     const entry=this.get(actor,id,Date.now());
 
-    if(entry.lease?.id!==lease)throw expired();
+    if(this.claimState(entry).lease?.id!==lease)throw expired();
     if(reason==='unrenderable'&&entry.request.kind==='form'&&entry.settle){
       const decision={kind:'form',action:'cancel',unrenderable:true} as const;
       entry.settle(decision);
@@ -270,22 +295,24 @@ export class NativeRoomUser implements AgyNativeUserPort {
       }
     };
     if(entry.approvalPresentation)this.store.afterCommit('agy_native_release',released);
-    else released();
+    else if(!entry.questionPresentation?.claimState)released();
     return{pending:true};
   }
 
   private requestStatus(entry:Pending,now:number){
+    const {canClaim,lease}=this.claimState(entry);
+    if(!canClaim)return;
     const member=this.store.getPeer(entry.request.route.memberId);
     return{request_id:entry.id,kind:entry.request.kind,label:member?roomMemberName(member):'Gemini',expires_at:entry.expiresAt,
-      claimed:!!entry.lease&&entry.lease.expiresAt>now,...(entry.nativeFormRequired?{native_form_required:true}:{}),
+      claimed:!!lease&&lease.expiresAt>now,...(entry.nativeFormRequired?{native_form_required:true}:{}),
       ...(entry.questionPresentation?.toolOnly?{tool_only:true}:{})};
   }
 
 
   snapshot(peerId:string){
     const now=Date.now();
-    return[...this.pending.values()].filter(entry=>entry.origin.peerId===peerId&&this.current(entry,now))
-      .map(entry=>this.requestStatus(entry,now));
+    return[...this.pending.values()].filter(entry=>entry.origin.peerId===peerId&&this.state(entry,now)==='active')
+      .flatMap(entry=>this.requestStatus(entry,now)??[]);
   }
 
   hasPending(peerId:string):boolean{
@@ -296,7 +323,7 @@ export class NativeRoomUser implements AgyNativeUserPort {
   status(peerId:string){
     const now=Date.now();
     return[...this.pending.values()].filter(entry=>entry.origin.peerId===peerId&&this.active(entry,now))
-      .map(entry=>this.requestStatus(entry,now));
+      .flatMap(entry=>this.requestStatus(entry,now)??[]);
   }
 
   close():void{

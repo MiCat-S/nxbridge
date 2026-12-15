@@ -128,6 +128,30 @@ test('卸载会拦住已开始但尚未启动服务的旧心跳，显式 service
   await within(once(child,'exit'),15000,()=> '被禁用的服务未退出');assert.equal(child.exitCode,0,logs);assert.equal(logs,'');
 });
 
+test('首次启动预检和独立协调器容忍启动配置笔误，修正后同一实例恢复',async t=>{
+  if(!await requireIndependentWindows(t))return;
+  const temporary=temporaryDirectory(),home=temporary.directory,file=path.join(home,'config.toml');
+  let pid:number|undefined;
+  t.after(async()=>{
+    if(pid&&liveProcess(pid)){
+      await brokerCall('shutdown',{releaseOwned:false},{home,start:false});
+      await within((async()=>{while(liveProcess(pid!))await delay(30);})(),4000,()=> '隔离协调器未退出');
+    }
+    await temporary.cleanup();
+  });
+  writeFileSync(file,'[hosts.agy]\nargs=["--conversation=不能显示"]\n[collaboration]\ncompatibility_wake="strict"\n');
+  pid=(await brokerCall('ping',{}, {home})).pid;
+  const status=await brokerCall('status',{}, {home,start:false});
+  assert.equal(status.capabilities.compatibilityWake,'strict');
+  assert.equal(status.problems.filter((problem:{code:string})=>problem.code==='config_error').length,1);
+  assert.match(status.capabilities.configurationReload.error,/config\.toml 第 2 行.*hosts\.agy\.args.*--conversation/);
+  assert.doesNotMatch(JSON.stringify(status),/不能显示/);
+  writeFileSync(file,'[hosts.agy]\nargs=[]\n');
+  await brokerCall('reload',{}, {home,start:false,mutation:true});
+  assert.equal((await brokerCall('status',{}, {home,start:false})).capabilities.configurationReload.error,undefined);
+  assert.equal((await brokerCall('ping',{}, {home,start:false})).pid,pid);
+});
+
 test('多个客户端竞争启动同一协调器时只保留一个实例，正常竞争和 SQLite 提示不写日志',async t=>{
   if(!await requireIndependentWindows(t))return;
   const temporary=temporaryDirectory(),home=temporary.directory;let pid:number|undefined;

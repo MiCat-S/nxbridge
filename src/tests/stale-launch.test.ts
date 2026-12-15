@@ -22,7 +22,7 @@ function desktop(home:string,version:string,hash:string,cpu=0x0100000c){
 
 test('失效默认记录只尝试同 home 记录，回到 PATH 时保留原 home 且不继承旧环境',t=>{
   const home=temporary(t),native=path.join(home,'native'),other=path.join(home,'other'),project=path.join(home,'other-project');for(const file of [native,other,project])mkdirSync(file);
-  const valid=path.join(home,'valid'),fallback=path.join(home,process.platform==='win32'?'claude.exe':'claude');writeFileSync(valid,'隔离入口');writeFileSync(fallback,'隔离 PATH 入口');
+  const valid=path.join(home,'valid'),fallback=path.join(home,process.platform==='win32'?'claude.exe':'claude');writeFileSync(valid,'隔离入口',{mode:0o700});writeFileSync(fallback,'隔离 PATH 入口',{mode:0o700});
   const missing=record(native,path.join(home,'gone'),{cwd:home,capturedAt:3}),available=record(native,valid,{cwd:home,capturedAt:1}),foreign=record(other,process.execPath,{cwd:project,capturedAt:4,version:'99.0.0 (Claude Code)'});
   for(const value of [missing,available,foreign])saveUserProfile(home,value);
   const options={home,cwd:home,baseline:{PATH:home},current:{}};

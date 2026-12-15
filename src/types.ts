@@ -2,6 +2,8 @@ import type { FieldObservation } from './storage/observed-fields.js';
 import { HOST_METADATA, type Host } from './shared/host-metadata.js';
 import { BridgeError } from './shared/errors.js';
 export type { Host, PluginHost } from './shared/host-metadata.js';
+export interface LaunchProfileSource {sessionId:string;kind:'captured'|'daemon'|'managed'|'owned'}
+export interface LaunchProfileAffinity {executable?:string;profileId?:string;profileSource?:LaunchProfileSource;configHomeExplicit?:boolean;configHomeKey?:string}
 export interface ModelProfile {model?:string;effort?:string|number;serviceTier?:string}
 export type PartnerProfileSource='recommended'|'host'|'frozen';
 export type PeerState = 'ready' | 'busy' | 'needsHuman' | 'offline' | 'unknown' | 'paused' | 'starting';
@@ -20,6 +22,7 @@ export type ContextChangeReason = 'reset' | 'switch' | 'fork' | 'unknown';
 export interface WindowIdentity {
   host: Host;
   configHome: string;
+  configHomeExplicit?: boolean;
   pid: number;
   procStart: string;
   threadId?: string;
@@ -80,7 +83,7 @@ export interface Peer {
   activityAt?: number;
   rootPeerId?: string;
   rootBinding?: {key:string;epoch:string};
-  launchFailure?: {at:number;code?:string;message:string;claude?:{
+  launchFailure?: {at:number;code?:string;message:string;entry?:import('./shared/launch-entry.js').LaunchEntryIssue;claude?:{
     configHome?:string;policySource?:'policy'|'user'|'project'|'local';policyFile?:string;inbound?:Pick<NativeInbound,'policy'|'source'>;
     missing?:'mod'|'permission'|'inbound'|'identity';
     alsoInbound?:true;
@@ -92,7 +95,7 @@ export interface Peer {
 
 export interface CodexPermissionEvidence {sandbox?:string;approval?:PermissionClass;autoReview?:boolean}
 export interface Endpoint {
-  nativeSession?:{transcriptPath?:string;interactive?:boolean;userSurface?:'composer'|'desktop'|'vscode'};
+  nativeSession?:{transcriptPath?:string;interactive?:boolean;userSurface?:'composer'|'desktop'|'vscode';agyImage?:string};
   modelObservation?:{sessionId:string;model:string|null;observedAt?:number};
   managedSessionId?:string;
   codexPermissionObservation?:FieldObservation<CodexPermissionEvidence>;
@@ -109,6 +112,8 @@ export interface Endpoint {
   mcpNamespace?: 'nxbridge'|'claude';
   mcpForm?: boolean;
   configHome?: string;
+
+  configHomeExplicit?: boolean;
   launchProfileId?: string;
   generationFormat?:import('./process/process.js').GenerationFormat;
   native?: {pid:number;procStart:string;generationFormat?:import('./process/process.js').GenerationFormat};
@@ -237,6 +242,12 @@ export interface BridgeConfig {
   claudeHome?: string;
   codexCommand?: string[];
   claudeCommand?: string[];
+  codexArgs?: string[];
+  claudeArgs?: string[];
+  agyArgs?: string[];
+  codexEnv?: Record<string,string>;
+  claudeEnv?: Record<string,string>;
+  agyEnv?: Record<string,string>;
   agyRooms?: boolean;
   enabledHosts?: Partial<Record<Host,boolean>>;
   claudeSdkUserPrompt?: boolean;

@@ -67,8 +67,15 @@ test('宿主候选区分已安装、明确缺失和启动入口未核实',t=>{
   f.config.claudeBinary=f.home;
   const policies=Object.fromEntries(f.hosts.policies(f.x).map(policy=>[policy.host,policy]));
   assert.equal(policies.agy!.installed,false);
+  assert.equal(policies.agy!.canCreate,false);
+  assert.match(policies.agy!.creationIssue!.zh,/hosts\.agy\.binary.*missing/);
   assert.equal(policies.claude!.installed,true);
   assert.equal(policies.claude!.canCreate,false);
+  assert.match(policies.claude!.creationIssue!.zh,/hosts\.claude\.binary/);
+  f.config.agyCommand=[path.join(f.home,'wrapper'),'--token','禁止回显'];
+  const command=f.hosts.policies(f.x).find(policy=>policy.host==='agy')!;
+  assert.match(command.creationIssue!.zh,/hosts\.agy\.command.*wrapper/);
+  assert.doesNotMatch(JSON.stringify(command),/禁止回显|hosts\.agy\.binary/);
   f.config.agyRooms=false;
   assert.equal(f.hosts.policies(f.c).find(policy=>policy.host==='agy')!.enabled,false);
 });

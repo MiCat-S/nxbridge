@@ -40,6 +40,8 @@ test('同一事实的并发消费者只领取一批，未知提交跨实例继�
   const results=await Promise.all(['first','second'].map(id=>Promise.resolve().then(()=>new DeliveryHealth(f.store).prepare(pair.id,f.c.id,id))));
   assert.equal(results.filter(Boolean).length,1);assert.equal(results.find(Boolean)!.message,'一份提醒');
   const restarted=new DeliveryHealth(f.store);assert.deepEqual(restarted.take(pair.id,f.c.id),[]);
+  restarted.restartNotices(pair.id,f.c.id);
+  assert.deepEqual(restarted.take(pair.id,f.c.id),[]);
   restarted.enqueue(pair.id,f.c.id,{id:'after-restart',kind:'fault',factKey:'one-fact',message:'不能重放',state:'pending'});
   assert.equal(restarted.get(pair.id,f.c.id,'after-restart'),undefined);
   restarted.enqueue(pair.id,f.c.id,{id:'new-fact',kind:'other',factKey:'other',message:'后续通知',state:'pending'});

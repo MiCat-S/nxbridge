@@ -5,6 +5,8 @@ import {promisify} from 'node:util';
 import {assertNativeSnapshot,assertNativeSupervisorRegistration,nativeOwnershipRecords,rememberNativeProcesses,saveNativeOwnership,validNativeHandle,type NativeOwnership} from '../../process/owned-native.js';
 import {currentLinuxBootId,ownedProcesses,ownedRecordMatchesGeneration,recordOwnedProcess} from '../../process/owned-processes.js';
 import {generationFormat,matchesProcess,processAncestors,processArguments,type ProcessIdentity} from '../../process/process.js';
+import {claudeNodeImage,claudeNpmEntry} from '../../process/claude-entry.js';
+import {isStandaloneClaudeImage} from '../host-image.js';
 import {readJson,sameDirectory} from '../../shared/files.js';
 import {BridgeError} from '../../shared/errors.js';
 import {checkPrivateSocketDirectory,persistentSocketLocation} from '../../shared/local-paths.js';
@@ -100,14 +102,25 @@ export async function corroborateCreation(intent:NativeOwnership,guard:(claim?:C
     const [native,pty,manager]=await source.chain(pid,3,remainingTime(deadline,5000));
     if(!native||!pty||!manager||native.pid!==pid||!matchesProcess(record,native)||
       native.parentPid!==pty.pid||pty.parentPid!==manager.pid||manager.pid!==supervisor.pid||
-      manager.startedAt!==supervisor.startedAt||manager.image!==supervisor.image||
-      [native,pty,manager].some(row=>!row.startedAt||!row.image||!sameDirectory(row.image,executable)||
-        !/^claude$/i.test(row.name)||['Z','X'].includes(row.state??'')))return;
-    if(!(await source.args(pty,remainingTime(deadline,2000))).includes('--bg-pty-host'))return;
+      manager.startedAt!==supervisor.startedAt||!manager.image||manager.image!==supervisor.image||
+      [native,pty,manager].some(row=>!row.startedAt||!row.image||!sameDirectory(row.image,manager.image!)||['Z','X'].includes(row.state??'')))return;
+    const node=claudeNodeImage(manager.image);
+    if(!node&&(!sameDirectory(manager.image,executable)||
+      [native,pty,manager].some(row=>!/^claude$/i.test(row.name)&&!isStandaloneClaudeImage(row.image!))))return;
+    const args=(row:ProcessIdentity)=>source.args(row,remainingTime(deadline,2000));
+    const ptyArgs=await args(pty);
+    if(!ptyArgs.includes('--bg-pty-host'))return;
+    let nativeScript:string|undefined;
+    if(node){
+
+      nativeScript=claudeNpmEntry(ptyArgs);
+      if(!nativeScript||!sameDirectory(nativeScript,executable)||claudeNpmEntry(await args(native))!==nativeScript||
+        claudeNpmEntry(await args(manager))!==nativeScript)return;
+    }
     const identity=({pid,startedAt}:ProcessIdentity)=>({pid,startedAt});
     const claim={sessionId:agent.sessionId,pid,startedAt:native.startedAt,address};
     const binding:NativeOwnership={...intent,phase:'bound',handle:agent.id,sessionId:agent.sessionId,
-      native:{...identity(native),generationFormat},nativeImage:native.image,supervisor:identity(supervisor)};
+      native:{...identity(native),generationFormat},nativeImage:native.image,...(nativeScript?{nativeScript}:{}),supervisor:identity(supervisor)};
     return {binding,claim,supervisor,pty,native,agent,socket,record};
   };
   current();
@@ -142,7 +155,7 @@ export async function corroborateCreation(intent:NativeOwnership,guard:(claim?:C
   await rememberNativeProcesses(binding,native,pty,()=>{remainingTime(deadline,Infinity);guard(claim);},source.record);
   const final=checkedSession();
   if(!final)return;
-  const registration=claudeRegistration({record:final,pid:claim.pid},address,undefined,{configHome});
+  const registration=claudeRegistration({record:final,pid:claim.pid},address,undefined,{configHome,configHomeExplicit:intent.configHomeExplicit});
   current(claim,binding);
   return{...registration,state:inventoryState(agent)};
 }

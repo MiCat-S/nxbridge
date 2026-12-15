@@ -16,6 +16,7 @@ import { FETCH_BLOCKED_PORTS, ModReadServer, type ModReadTransport } from '../in
 import { MOD_RELOAD_STABLE_MS, type ReloadAction, type ReloadUpdate } from '../integration/mod/mod-reload.js';
 import {QUIET_MS} from '../shared/status-visibility.js';
 import { MOD_REVISION } from '../mod-revision.js';
+import { VERSION } from '../version.js';
 import { acknowledgeRuntimeNotice } from '../broker/health/runtime-monitor.js';
 import { Store } from '../storage/store.js';
 import { Broker, type Adapters } from '../broker/coordinator.js';
@@ -525,8 +526,8 @@ test('同一份房间状态每个成员只取一次事实，单项诊断故障�
   const agy=new AgyAdapter(home,{},async()=>{throw Error('此夹具不会启动原生后台。');});
   const broker=new Broker(store,DEFAULT_CONFIG,{codex,claude,agy} as unknown as Adapters,home);
   t.after(async()=>{await broker.stop();store.close();await temp.cleanup();});
-  const a=await window(home,configHome,await processIdentity(process.pid));
-  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'inbox',epoch:'e',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true}}));
+  const a=await window(home,configHome,await processIdentity(process.pid),MOD_REVISION);
+  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'inbox',epoch:'e',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true,modVersion:VERSION,modRevision:MOD_REVISION}}));
   const x=store.register(registration('codex','remote',{cwd:configHome})),y=store.register(registration('codex','other',{cwd:configHome}));
   store.rooms.create([c.id,x.id,y.id]);broker.installRoomSupport();
   const binding=store.bindings.current(c.id)!,actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
@@ -551,7 +552,25 @@ test('同一份房间状态每个成员只取一次事实，单项诊断故障�
   assert.ok(full.incidents.some((i:any)=>i.peerId===x.id));
   assert.ok(!initial.incidents.some((i:any)=>i.peerId===x.id),'快速读取的原始事故仍只属于当前窗口');
   broken.mock.restore();
+  const issues=t.mock.method(port,'integrationIssues',port.integrationIssues.bind(broker));
+  const db=(store as unknown as {db:import('node:sqlite').DatabaseSync}).db,exec=t.mock.method(db,'exec',db.exec.bind(db));
+  const writes=()=>exec.mock.calls.filter(call=>/^BEGIN IMMEDIATE/i.test(call.arguments[0])).length;
+  store.deleteSetting('integration:'+x.id);
+  const changes=()=>db.prepare('SELECT total_changes() AS n').get()!.n;
+  const baseline=changes();
   assert.equal((await fast()).members.find((m:any)=>m.member_id===y.id).diagnosticUnavailable,undefined);
+  assert.equal(issues.mock.calls.length,1);
+  assert.deepEqual(new Set(issues.mock.calls[0]!.arguments[0]),new Set([c.id,x.id,y.id]));
+  assert.equal((await send(transport,request(transport,'monitor'))).status,200);
+  assert.equal(writes(),0,'平稳的房间状态和监测都只读');
+  assert.equal(changes(),baseline,'缺少其他成员的接入记录也不自动提交写入');
+  const room=store.cooperationFor(c.id)!;
+  port.deliveryHealth.enqueue(room.id,c.id,{kind:'room:member_facts',id:'facts:gone',state:'pending',message:'离开前的成员',scope:port.roomNoticeScope(c)});
+  assert.equal(port.deliveryHealth.get(room.id,c.id,'facts:gone').state,'pending');
+  const before=writes();
+  assert.equal((await send(transport,request(transport,'monitor'))).status,200);
+  assert.equal(writes(),before+1);
+  assert.equal(port.deliveryHealth.recordedNotice(room.id,c.id,'facts:gone').state,'denied','成员离开后仍结算通知');
 });
 
 test('Mod 快速读取与完整 status 的成员事实同源，状态栏读取的字段两条路径一致',async t=>{

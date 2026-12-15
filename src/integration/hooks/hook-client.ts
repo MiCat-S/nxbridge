@@ -67,7 +67,7 @@ export async function hookClient(host:Host,input:any,provided:(ack:()=>Promise<v
   const peerId=process.env.NXBRIDGE_MANAGED_PEER,marker=process.env.NXBRIDGE_OWNED_LAUNCH;
   const wireInput=host==='claude'&&input.hook_event_name==='PreToolUse'&&typeof input.tool_name==='string'?
     {...input,tool_name:claudeFallbackRpcName(input.tool_name)}:input;
-  try{reply=await request(home,host==='claude'?'hook.client.claude':'hook.client',{hook_pid:process.pid,config_home:host==='claude'?claudeHome():codexHome(),cwd:process.cwd(),started_at:startedAt,elapsed_ms:performance.now(),input:wireInput,...(host==='claude'?{messaging_socket:process.env.CLAUDE_CODE_MESSAGING_SOCKET||undefined,owned_launch:peerId&&marker?.startsWith('claude:')?{peerId,launchId:marker.slice(7)}:undefined}:{})},timeout());}
+  try{reply=await request(home,host==='claude'?'hook.client.claude':'hook.client',{hook_pid:process.pid,config_home:host==='claude'?claudeHome():codexHome(),cwd:process.cwd(),started_at:startedAt,elapsed_ms:performance.now(),input:wireInput,...(host==='claude'?{config_home_explicit:!!process.env.CLAUDE_CONFIG_DIR,messaging_socket:process.env.CLAUDE_CODE_MESSAGING_SOCKET||undefined,owned_launch:peerId&&marker?.startsWith('claude:')?{peerId,launchId:marker.slice(7)}:undefined}:{config_home_explicit:!!process.env.CODEX_HOME})},timeout());}
   catch(error){
     const detail=error as {hookUnsubmitted?:boolean;code?:string};
     if(detail.hookUnsubmitted||['unknown_method','-32601','starting','hook_identity_unavailable'].includes(detail.code??'')||host==='claude'&&['process_identity_unknown','native_identity_unavailable'].includes(detail.code??''))return fallback();

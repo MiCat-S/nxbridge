@@ -104,7 +104,7 @@ export class TurnEndCoordinator {
     this.startupCurrent=current;
     for(const peer of this.store.peers())if(peer.host==='codex'&&peer.owner==='nxbridge'&&this.fact(peer)?.state==='completed')
       this.startupChecks.set(peer.id,{since:Date.now(),nextCheck:0});
-    for(const pair of this.store.pairs())this.refresh(pair);
+    for(const pair of this.store.pairs())this.store.faults.sync('startup_completion:'+pair.codex,()=>this.refresh(pair));
   }
   startupStatus(ids?:readonly string[],now=Date.now()){
     return [...this.startupChecks].filter(([id])=>!ids||ids.includes(id)).map(([memberId,{since}])=>{

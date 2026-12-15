@@ -854,17 +854,23 @@ for(const hiddenFirst of [true,false])test(`原生请求隐藏在${hiddenFirst?'
 
 test('旧上下文和没有活动请求的残留通知先撤销，新上下文的终止事实可独立领取',t=>{
   const f=setup(t),agy=f.store.placeholder('agy',f.c.cwd),room=f.store.rooms.create([f.c.id,f.x.id,agy.id]);
+  const health=f.broker.deliveryHealth;
   const internal=f.broker as unknown as {enqueueRoomNotice(peerId:string,id:string,message:string,kind:string,wake?:boolean):void;
     roomNotices(peer:Peer):RuntimeNotice[];prepareRoomNotice(peer:Peer,id:string):RuntimeNotice|undefined};
   internal.enqueueRoomNotice(f.c.id,'old','old context fact','delivery_terminal');
+  assert.equal(health.noticeState(room.id,f.c.id,'old'),'pending');
   const endpoint=f.store.endpoint(f.c.id)!;
   f.store.deactivate(f.c.id);
   f.store.saveEndpoint({...endpoint,epoch:'new-context',active:true});
+  assert.equal(health.noticeState(room.id,f.c.id,'old'),'denied');
+  assert.deepEqual(health.peek(room.id,f.c.id),[]);
   internal.enqueueRoomNotice(f.c.id,'orphan','request from a previous broker','native_user');
+  assert.equal(health.noticeState(room.id,f.c.id,'old'),undefined,'入队时回收已失效且从未准入的草稿');
   internal.enqueueRoomNotice(f.c.id,'fresh','current context fact','delivery_terminal');
+  assert.equal(health.noticeState(room.id,f.c.id,'orphan'),'pending');
   const offered=internal.roomNotices(f.c);
   assert.deepEqual(offered[0]?.componentIds,['fresh']);
-  for(const id of ['old','orphan'])assert.equal(f.broker.deliveryHealth.noticeState(room.id,f.c.id,id),'denied');
+  assert.equal(health.noticeState(room.id,f.c.id,'orphan'),'denied');
   assert.equal(internal.prepareRoomNotice(f.c,'fresh')?.message,'current context fact');
 });
 

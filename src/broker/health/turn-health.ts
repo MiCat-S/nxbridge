@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import {codexBridgeTool} from '../../shared/codex-tool-name.js';
 import type { RpcMessage } from '../../ipc/rpc.js';
-import {codexImageRejection, type ModelRequestStatus} from '../../hosts/codex/codex-model-request.js';
+import {codexImageRejection,codexLoginRejection,type ModelRequestStatus} from '../../hosts/codex/codex-model-request.js';
+import type {Endpoint} from '../../types.js';
 import type {ImageAdmissionRejection} from '../../shared/image-admission.js';
 import { redactDiagnosticText } from '../../shared/diagnostic-redaction.js';
 import type {ResetEvidence} from '../../hosts/provider-reset-signals.js';
@@ -9,6 +10,8 @@ import type {ResetEvidence} from '../../hosts/provider-reset-signals.js';
 const nativeError=(value:unknown,limit:number)=>typeof value==='string'?redactDiagnosticText(value).slice(0,limit):undefined;
 
 export const SILENCE_MS=10*60*1000,RECENT_PROGRESS_MS=30000;
+export type LoginRejection=401|'authentication_failed';
+type RuntimeIdentity=Pick<Endpoint,'runtimeId'|'pid'|'procStart'>;
 export interface DeliveryTurnEvidence {kind:'starting'|'working'|'completed';at:number}
 export interface NativeHumanRequest {id:string;method:string;itemId?:string}
 export interface NativeIssue {kind:'tool_failed'|'approval_denied'|'sandbox_denied';turn_id:string;item_id?:string;tool?:string;exit_code?:number;message?:string;at:number}
@@ -30,8 +33,9 @@ export interface TurnHealth {
   turnId:string;lastProgressAt:number;lastEventAt:number;state:'running'|'networkRetrying'|'silent'|'waitingTool'|'needsHuman'|'ready'|'failed';
 
   turnSeq?:number;turnFloor?:number;terminal?:true;
-  retry?:{message:string;attempt?:number;max?:number;since:number};tools:string[];observedProgressAt?:number;
+  retry?:{message:string;attempt?:number;max?:number;since:number;loginRejection?:LoginRejection};tools:string[];observedProgressAt?:number;
   completion?:string;error?:string;
+  loginRejection?:LoginRejection;
   source?:'native-hook'|'native-mod';
   humanRequests?:NativeHumanRequest[];nativeIssue?:NativeIssue;
   modelRequest?:ModelRequestStatus;
@@ -63,14 +67,25 @@ function turnFingerprint(turn:any,items:any[]):string{
 }
 const nativeWorkItem=(item:any)=>item&&typeof item.type==='string'&&!['userMessage','contextCompaction'].includes(item.type)&&
   !incoming(item)&&!/(^|[_.:])receive_messages$/.test(String(item.name??item.tool??''));
+const loginError=(value:LoginRejection)=>value===401?'HTTP 401':value;
+function observeTurnError(value:TurnHealth,error:any,scoped=true):void{
+
+  const login=scoped&&value.state==='failed'?(error==null?value.loginRejection:codexLoginRejection(error)):undefined;
+  if(login)value.loginRejection=login;else delete value.loginRejection;
+  value.error=login?loginError(login):nativeError(error?.message,1200);
+}
 export class TurnHealthTracker {
   private turns=new Map<string,{health:TurnHealth;fingerprint?:string;latestFingerprint?:string;revision:number;nativeStarted?:boolean;
-    delivery?:{lease:object;evidence:DeliveryTurnEvidence}}>();
+    loginRuntime?:RuntimeIdentity;delivery?:{lease:object;evidence:DeliveryTurnEvidence}}>();
   private sequence=0;
   constructor(private now=Date.now){}
   key(address:string,id:string):string{return address+'|'+id;}
   revision(address:string,id:string):number{return this.turns.get(this.key(address,id))?.revision??0;}
   hasSnapshot(address:string,id:string):boolean{const tracked=this.turns.get(this.key(address,id));return tracked?.fingerprint!==undefined||tracked?.latestFingerprint!==undefined;}
+  loginRuntime(address:string,id:string,turnId:string):RuntimeIdentity|undefined{
+    const tracked=this.turns.get(this.key(address,id));
+    if(tracked?.health.turnId===turnId)return tracked.loginRuntime;
+  }
   deliveryTurn(address:string,id:string,lease:object):DeliveryTurnEvidence|undefined{
     const tracked=this.turns.get(this.key(address,id));
     if(tracked?.delivery?.lease!==lease)return;
@@ -88,7 +103,7 @@ export class TurnHealthTracker {
   }
   forget(address:string):void{for(const key of this.turns.keys())if(key.startsWith(address+'|'))this.turns.delete(key);}
   prune(retained:ReadonlySet<string>,before:number):void{for(const[key,value]of this.turns)if(!retained.has(key)&&value.health.lastEventAt<before)this.turns.delete(key);}
-  observe(address:string,message:RpcMessage,lease?:object):void{
+  observe(address:string,message:RpcMessage,lease?:object,runtime?:RuntimeIdentity):void{
     const p=message.params??{},id=p.threadId;if(typeof id!=='string')return;
     const key=this.key(address,id),now=this.now(),turnId=p.turnId??p.turn?.id,method=message.method??'';
     let value=this.turns.get(key)?.health;
@@ -114,7 +129,10 @@ export class TurnHealthTracker {
     }
     if(method==='error'&&p.willRetry===true){
       const text=String(p.error?.message??p.message??'native retry'),match=/(?:reconnect|retry)\D*(\d+)\s*\/\s*(\d+)/i.exec(text);
-      value.retry={message:redactDiagnosticText(text).slice(0,1200),since:value.retry?.since??now,...(match?{attempt:Number(match[1]),max:Number(match[2])}:{})};return;
+      const login=turnId===value.turnId?codexLoginRejection(p.error):undefined;
+      this.turns.get(key)!.loginRuntime=login?runtime:undefined;
+      value.retry={message:login?loginError(login):redactDiagnosticText(text).slice(0,1200),since:value.retry?.since??now,
+        ...(login?{loginRejection:login}:{}),...(match?{attempt:Number(match[1]),max:Number(match[2])}:{})};return;
     }
     if(method==='thread/status/changed'){
       if((p.status?.activeFlags??[]).some((flag:string)=>/approval|input/i.test(flag))){value.state='needsHuman';if(!value.humanRequests?.length)value.humanRequests=[{id:'native-status',method:'thread/status/changed',...(value.tools.length===1?{itemId:value.tools[0]}:{})}];}
@@ -127,7 +145,9 @@ export class TurnHealthTracker {
       if(nativeLease&&p.turn?.status==='completed'&&tracked.delivery?.lease===nativeLease&&tracked.delivery.evidence.kind!=='completed')
         tracked.delivery={lease:nativeLease,evidence:{kind:'completed',at:now}};
       else if(p.turn?.status!=='completed')delete tracked.delivery;
-      value.state=p.turn?.status==='failed'?'failed':'ready';value.completion=p.turn?.status;value.error=nativeError(p.turn?.error?.message,1200);value.imageRejection=value.state==='failed'?codexImageRejection(p.turn?.error):undefined;value.observedProgressAt=now;delete value.retry;delete value.humanRequests;value.tools=[];return;
+      value.state=p.turn?.status==='failed'?'failed':'ready';value.completion=p.turn?.status;
+      observeTurnError(value,p.turn?.error,p.turn?.id===value.turnId);tracked.loginRuntime=value.loginRejection?runtime:undefined;
+      value.imageRejection=value.state==='failed'?codexImageRejection(p.turn?.error):undefined;value.observedProgressAt=now;delete value.retry;delete value.humanRequests;value.tools=[];return;
     }
 
     if((method==='item/started'||method==='item/completed')&&!incoming(p.item)){
@@ -186,7 +206,8 @@ export class TurnHealthTracker {
     const issue=items.map((item:any)=>nativeToolIssue(item,turn.id,now)).filter(Boolean).at(-1);
     if(issue){if(!value.nativeIssue||value.nativeIssue.item_id!==issue.item_id||value.nativeIssue.kind!==issue.kind||value.nativeIssue.exit_code!==issue.exit_code)value.nativeIssue=issue;}else if(value.nativeIssue&&items.some((item:any)=>item.id===value.nativeIssue!.item_id&&item.status!=='inProgress'))delete value.nativeIssue;
     value.state=turn.status==='failed'?'failed':inactive?'ready':waiting?'needsHuman':turn.status!=='inProgress'?'ready':'running';
-    value.completion=inactive&&turn.status==='inProgress'?'inactive':turn.status;value.error=nativeError(turn.error?.message,1200);
+    value.completion=inactive&&turn.status==='inProgress'?'inactive':turn.status;observeTurnError(value,turn.error);
+    if(!value.loginRejection&&!value.retry?.loginRejection)delete tracked.loginRuntime;
     value.imageRejection=value.state==='failed'?(codexImageRejection(turn.error)??value.imageRejection):undefined;
     if(['ready','failed'].includes(value.state)){value.tools=[];delete value.retry;delete value.humanRequests;}
     return this.get(address,thread.id);

@@ -10,16 +10,23 @@ import {temporary} from './support/temporary.js';
 
 test('直接 Claude 启动参数拒绝会分叉的选项，保留不透明启动器和分隔符',t=>{
   const home=temporary(t),binary=path.join(home,process.platform==='win32'?'claude.exe':'claude');
-  const direct=(...options:string[])=>selectHostLaunch('claude',{...DEFAULT_CONFIG,claudeHome:home,claudeCommand:[binary,...options]},{home,cwd:home});
+  writeFileSync(binary,'',{mode:0o755});
+  const isolated={home,cwd:home,current:{},baseline:{}};
+  const direct=(...options:string[])=>selectHostLaunch('claude',{...DEFAULT_CONFIG,claudeHome:home,claudeCommand:[binary,...options]},isolated);
   for(const [option,value] of [['--disable-slash-commands',undefined],['--fork-session',undefined],['--permission-mode','default'],['--messaging-socket-path','inbox.sock']] as const){
     assert.throws(()=>assertClaudeResumeOptions(direct(option,...value?[value]:[])),{code:CLAUDE_RESUME_FLAG_HOLD,message:option});
     if(value)assert.throws(()=>assertClaudeResumeOptions(direct(option+'='+value)),{code:CLAUDE_RESUME_FLAG_HOLD,message:option});
     assert.doesNotThrow(()=>assertClaudeResumeOptions(direct('--',option)));
   }
   const npm=path.join(home,'node_modules','@anthropic-ai','claude-code','cli.js');
-  const command=(entry:string)=>selectHostLaunch('claude',{...DEFAULT_CONFIG,claudeHome:home,claudeCommand:[entry,'--disable-slash-commands']},{home,cwd:home});
+  mkdirSync(path.dirname(npm),{recursive:true});writeFileSync(npm,'');writeFileSync(path.join(home,'wrapper.mjs'),'');
+  const command=(entry:string)=>selectHostLaunch('claude',{...DEFAULT_CONFIG,claudeHome:home,claudeCommand:[entry,'--disable-slash-commands']},isolated);
   assert.throws(()=>assertClaudeResumeOptions(command(npm)),{code:CLAUDE_RESUME_FLAG_HOLD});
-  assert.doesNotThrow(()=>assertClaudeResumeOptions(command(path.join(home,'wrapper.mjs'))));
+  const viaNode=selectHostLaunch('claude',{...DEFAULT_CONFIG,claudeHome:home,claudeCommand:[process.execPath,'--',npm,'--fork-session']},isolated);
+  assert.throws(()=>assertClaudeResumeOptions(viaNode),{code:CLAUDE_RESUME_FLAG_HOLD});
+  const wrapper=command(path.join(home,'wrapper.mjs'));
+  assert.doesNotThrow(()=>assertClaudeResumeOptions(wrapper));
+  assert.doesNotThrow(()=>assertClaudeResumeOptions(wrapper,process.execPath));
   for(const option of ['--dangerously-skip-permissions','--allow-dangerously-skip-permissions'])
     assert.doesNotThrow(()=>assertClaudeResumeOptions(direct(option)));
 });

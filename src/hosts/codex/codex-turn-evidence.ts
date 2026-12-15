@@ -472,7 +472,11 @@ function accept(cursor:Cursor,frame:Extract<RolloutFrame,{kind:'line'}>,sessionI
   if(!p||typeof p.type!=='string')return;
   const at=typeof row.timestamp==='string'?Date.parse(row.timestamp):NaN;
   if(row.type==='event_msg'){
-    if(cursor.targets&&p.thread_id!==undefined&&p.thread_id!==sessionId)return;
+
+    if(p.thread_id!==undefined&&p.thread_id!==sessionId){
+      if(!id(p.thread_id))resetEvidence(cursor);
+      return;
+    }
 
     if(p.type==='turn_aborted'&&id(p.turn_id)&&Number.isFinite(at))return resetEvidence(cursor,[p.turn_id]);
 
@@ -482,7 +486,7 @@ function accept(cursor:Cursor,frame:Extract<RolloutFrame,{kind:'line'}>,sessionI
     if(startEvents.has(p.type)){
       if(!Number.isFinite(at))return resetEvidence(cursor);
       start(cursor,p,at);
-      if(cursor.active&&(p.thread_id===undefined||p.thread_id===sessionId)){
+      if(cursor.active){
         const previous=cursor.latestStart,turnId=cursor.active.turnId;
         cursor.latestStart={turnId,at,...(previous&&previous.turnId!==turnId&&previous.at<=at?{previousAt:previous.at}:{})};
       }

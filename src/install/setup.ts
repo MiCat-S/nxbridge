@@ -450,7 +450,7 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
   for(const file of state.managedFiles??[])if(existsSync(file.file)&&readFileSync(file.file,'utf8')!==file.content)throw new BridgeError('managed_file_modified',`${file.file} 被改动过，未覆盖；确认不需要这些改动后删除该文件，再重新执行 setup。`);
   const inventories=await Promise.all((['claude','codex'] as const).map(async host=>{
     const version=versions.find(value=>value.host===host)!.version;
-    const readInventory=async(args:string[])=>{let raw:string|undefined;try{raw=await services.run(host,args);const result=items(raw);if(!Array.isArray(result))throw Error('返回内容不是清单数组');return result;}catch(error){const launch=selectedLaunches?.[host];throw preflightFailure(host,args.join(' '),raw===undefined?error:hostControlFailure(host,[...(launch?.executable.prefix??[]),...args],{code:0,stdout:raw,detail:describeError(error)},launch?.env));}};
+    const readInventory=async(args:string[])=>{let raw:string|undefined;try{raw=await services.run(host,args);const result=items(raw);if(!Array.isArray(result))throw Error('返回内容不是清单数组');return result;}catch(error){const launch=selectedLaunches?.[host];throw preflightFailure(host,args.join(' '),raw===undefined?error:hostControlFailure(host,[...(launch?.executable.prefix??[]),...args],{code:0,stdout:raw,detail:describeError(error)},launch?.env,launch?.envKeys));}};
     const marketplaces=await readInventory(['plugin','marketplace','list','--json']),plugins=await readInventory(pluginInventoryArgs(host));
     if(host==='claude'&&!input.claudeDirectory&&!installationConfig.claudeHome&&!chooseUserProfile(home,'claude',process.cwd()).profile){const installed=plugins.find(value=>ownedPlugin(value)&&typeof value.installPath==='string');if(installed)services.claudeDirectory=path.resolve(installed.installPath,'../../../../..');else if(config.claudeCommand)throw new BridgeError('launch_home_unknown','还不能确认自定义 Claude 命令使用的配置目录；请用它正常打开一次 Claude 窗口让 nxbridge 记录，或用 --claude-home 指定。');}
     const existing=marketplaces.find(value=>value.name===MARKETPLACE);
@@ -460,7 +460,7 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
     }
     return{host,version:version.trim(),marketplace:!!existing,installed:pluginPresent(plugins),plugins:plugins.filter(ownedPlugin)};
   }));
-  const background=await probeClaudeBackground(args=>services.run('claude',args));
+  const background=await probeClaudeBackground(args=>services.run('claude',args),installationConfig);
   const namespacePolicyNote='Codex 策略限制了直接工具命名，保留原配置，由原生 MCP 策略决定工具名称。';
   let direct=requirements?.featureRequirements?.non_prefixed_mcp_tool_names!==false&&effective.features?.code_mode_only_strict_3p_tools!==true&&current.features?.code_mode_only_strict_3p_tools!==true;
   if(!direct)preflightNotes.push(namespacePolicyNote);

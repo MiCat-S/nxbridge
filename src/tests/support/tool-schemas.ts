@@ -53,8 +53,8 @@ export function assertRegisteredToolSchemas(tools: readonly { name: string; inpu
       }
     }
     if (tool.name !== 'config') continue;
-    const samples = ['on-demand', 'notify', 'allow-verified', 'recommended', 'NXBRIDGE_TOKEN', '文本',
-      0, 1, -0.5, true, false, [], [100, 200], ['node', '--argument', '']];
+    const samples = ['on-demand', 'notify', 'allow-verified', 'recommended', 'NXBRIDGE_TOKEN', '文本', '~/native-home',
+      0, 1, -0.5, true, false, [], [100, 200], ['node', '--argument', ''], ['--verbose'], {}, {HTTPS_PROXY:'http://proxy.invalid'}];
     for (const { key, schema } of CONFIG_FIELDS) {
       const values = samples.filter(value => schema.safeParse(value).success);
       assert.ok(values.length, '需要为配置项 ' + key + ' 补充有效值示例');

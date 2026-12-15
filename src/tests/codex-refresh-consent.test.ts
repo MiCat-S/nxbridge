@@ -13,9 +13,15 @@ import {harness,attachRefreshBroker,activeRefreshEndpoint} from './support/codex
 import {withExternalTerminal} from './support/external-terminal.js';
 import {modelTraces} from './support/model-traces.js';
 
-async function consentFixture(t:TestContext){
+async function consentFixture(t:TestContext,inRoom=false){
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
-  const f=harness(t),id=f.x.id,room=f.store.cooperationFor(id)!,peer=f.store.peer(id);
+  const f=harness(t),id=f.x.id;
+
+  if(inRoom){
+    const pair=f.store.pairFor(id)!;
+    f.store.rooms.adoptPair(pair.id,f.store.rooms.room(pair.id)!.revision);
+  }
+  const room=f.store.cooperationFor(id)!,peer=f.store.peer(id);
   const ep=await activeRefreshEndpoint(f);
   const broker=f.broker as any,production=broker.codexHooks.hooks;
   let epoch=0,queued=false,stops=0;
@@ -86,7 +92,8 @@ for(const missingFirst of [false,true])test('旧唤醒缺原端点时停止轮�
 
 interface Frame {phase:string;kind:string;hard:boolean;notice:number}
 for(const [name,frames] of modelTraces<Frame>('refreshConsent'))test('Quint 用户确认未决刷新 '+name,async t=>{
-  const {f,ep,room,peer,id,wake,direct,send,issue,observe,token,checkQueue,queue,epoch,stops}=await consentFixture(t);
+  const inRoom=frames.some(({event})=>event==='join'||event==='leaveA');
+  const {f,ep,room,peer,id,wake,direct,send,issue,observe,token,checkQueue,queue,epoch,stops}=await consentFixture(t,inRoom);
   const scope=codexWakeScope(peer,ep,room),unknown:string[]=[];
   let request='',oldRequest='',shown='',oldToken='',hard=false,stopped=false,notified=0;
   let second:Peer|undefined,backlog:string|undefined;
@@ -188,8 +195,17 @@ for(const [name,frames] of modelTraces<Frame>('refreshConsent'))test('Quint 用�
         else{await assert.rejects(submit);if(request)abort();}
         break;
       }
-      case'join':f.store.rooms.leave(room.id,id);f.store.rooms.join(room.id,id);break;
-      case'leaveA':f.store.rooms.leave(room.id,f.c.id);f.store.rooms.join(room.id,f.c.id);break;
+      case'join':case'leaveA':{
+        const target=event==='join'?id:f.c.id;
+        const old=f.store.rooms.leave(room.id,target)!,current=f.store.rooms.join(room.id,target);
+        assert.notEqual(current.id,old.id);
+        if(target===id){
+          assert.deepEqual(f.store.refreshCopies(peer),[]);
+          assert.equal(issue()?.unconfirmed,undefined);
+          if(shown)assert.throws(()=>f.controller.consent(id,shown),stale);
+        }
+        break;
+      }
       case'lost':
         f.controller.finishConsent(request,new BridgeError('restart_incomplete','连接关闭'));
         assert.equal(f.controller.deliveryHold(id),'restart_incomplete');break;
@@ -225,7 +241,11 @@ for(const [name,frames] of modelTraces<Frame>('refreshConsent'))test('Quint 用�
     assert.equal(stops(),0,'自动路径永远不能代替用户接受');
     if(hard)assert.ok(!stopped);
   }
-  for(const message of unknown)assert.ok(['unknown','held'].includes(f.store.rooms.deliveries(message).find(copy=>copy.peerId===id)!.state));
+  for(const messageId of unknown){
+    const original=f.store.rooms.delivery({messageId,membershipId:room.membershipId!})!;
+    assert.equal(original.peerId,id);
+    assert.ok(['unknown','held'].includes(original.state));
+  }
   if(backlog){
     assert.equal(f.store.message(backlog).state,'accepted');assert.equal(f.store.message(backlog).attempts,0);
     assert.equal(f.store.setting(direct)??null,null);

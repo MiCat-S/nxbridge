@@ -1,4 +1,5 @@
 import {stageDiagnosis} from '../../shared/stage-diagnosis.js';
+import {launchEntryText} from '../../shared/launch-entry.js';
 import {upgradePendingNotice} from '../../ipc/broker-upgrade-retry.js';
 
 
@@ -676,7 +677,9 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
   }
   if(!options.current){
     const gemini=report.geminiHost;
-    if(gemini?.state==='unverified'){
+    if(gemini?.state==='unverified'&&gemini.reason==='configured_entry_invalid'&&gemini.entry){
+      addIssue({severity:'warning',area:'Gemini',code:'agy_unavailable',...launchEntryText(gemini.entry,'doctor')});
+    }else if(gemini?.state==='unverified'){
       const copy=gemini.reason==='roster_unavailable'?DIAGNOSTIC_EVIDENCE_TEXT.geminiRosterUnavailable:DIAGNOSTIC_EVIDENCE_TEXT.geminiVersionUnverified;
       unchecked.push({section:'gemini',...copy});
     }else if(gemini?.state==='not_installed'){
@@ -701,7 +704,10 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
   }
 
 
-  if(typeof report.configError==='string'&&report.configError.trim()){
+  if(report.configuration?.problem?.code==='config_error'){
+    const {zh,en}=report.configuration.problem;
+    addIssue({severity:'error',area:'配置',code:'config_error',zh,en});
+  }else if(typeof report.configError==='string'&&report.configError.trim()){
     const msg=clipText(report.configError);
     addIssue({severity:'error',area:'配置',code:'config_error',zh:`配置文件读取失败：${msg}`,en:VERDICT_TEXT_TABLE.configLoadFailed(msg),step_zh:'按上面写的文件和位置改正配置并保存；保存后 nxbridge 会自动读取新配置。',step_en:VERDICT_TEXT_TABLE.stepFixConfig});
   }
@@ -799,6 +805,10 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     if(report.launches.selections&&typeof report.launches.selections==='object'){
       for(const [host,sel] of Object.entries<any>(report.launches.selections)){
         if(sel&&typeof sel.error==='string'&&sel.error.trim()){
+          if(sel.entry){
+            addIssue({severity:'error',area:'启动入口',code:`launch_selection_${host}`,...launchEntryText(sel.entry,'doctor')});
+            continue;
+          }
           const label=hostLabel(host as Host);
           const msg=clipText(sel.error,200);
           addIssue({severity:'error',area:'启动入口',code:`launch_selection_${host}`,zh:`${label} 启动入口检查失败：${msg}`,en:VERDICT_TEXT_TABLE.launchSelectionError(label,clipText(sel.error,160)),step_zh:`检查 ${label} 是否可正常运行 --version，或在独立终端运行 nxbridge config set hosts.${host}.binary <程序完整路径> 指定可用入口。`,step_en:VERDICT_TEXT_TABLE.stepFixLaunchEntry(host)});
@@ -998,7 +1008,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       }
       for(const inc of bridge.capabilities?.incidents??[]){
         if(inc?.userText){
-          addIssue({severity:inc.action?.owner==='user'?'error':'warning',area:'传输事故',code:String(inc.code??'incident'),zh:clipText(inc.userText,200),en:VERDICT_TEXT_TABLE.transportIncident(String(inc.code??'incident'),clipText(inc.message??inc.userText,160)),...(inc.action?.owner==='user'&&inc.action.text?{step_zh:stripStatusSelfPointer(inc.action.text)}:undefined)});
+          addIssue({severity:inc.action?.owner==='user'?'error':'warning',area:'传输事故',code:String(inc.code??'incident'),zh:inc.action?.text===inc.userText?inc.userText:clipText(inc.userText,200),en:VERDICT_TEXT_TABLE.transportIncident(String(inc.code??'incident'),clipText(inc.message??inc.userText,160)),...(inc.action?.owner==='user'&&inc.action.text&&inc.action.text!==inc.userText?{step_zh:stripStatusSelfPointer(inc.action.text)}:undefined)});
         }
       }
       for(const peer of bridge.peers??[]){
@@ -1007,7 +1017,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       }
     }
     for(const idIssue of bridge.capabilities?.identityIssues??[]){
-        if(idIssue?.message)addIssue({severity:'error',area:'Codex 身份',code:'codex_identity',zh:clipText(idIssue.message,200),en:VERDICT_TEXT_TABLE.codexIdentityIssue(clipText(idIssue.message,160))});
+        if(idIssue?.message)addIssue({severity:'error',area:'Codex 身份',code:'codex_identity',zh:idIssue.human_message??idIssue.message,en:VERDICT_TEXT_TABLE.codexIdentityIssue(idIssue.model_message??idIssue.message)});
       }
       for(const dup of bridge.capabilities?.runtime_duplicates??[]){
         const preview=bridge.runtimePreviews?.find((value:any)=>value?.peer_id===dup.member_id&&value.preview===true&&Array.isArray(value.runtimes));
@@ -1104,7 +1114,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
           ...(info.status==='older-than-tested'&&tested?{
             step_zh:`把 ${label} 升级到 nxbridge 测试过的版本（${tested}）或更新的版本。`,
             step_en:VERDICT_TEXT_TABLE.stepUpgradeHost(label,Array.isArray(info.testedVersions)?info.testedVersions.join(', '):''),
-          }:info.status==='older-than-tested'?{}:fixEntry),
+          }:info.status==='older-than-tested'||sel?.entry||host==='agy'&&report.geminiHost?.entry?{}:fixEntry),
         });
       }
     }

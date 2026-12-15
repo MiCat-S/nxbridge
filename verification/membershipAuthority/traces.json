@@ -1,0 +1,776 @@
+{
+  "specHash": "459f67e96d5645e49bc43b14dae7f812bd5da9c62fdb42b57b9275ad0e5b85bc",
+  "runs": {
+    "archive": [
+      {
+        "event": "init",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "pairIssue",
+        "state": {
+          "frozen": false,
+          "issue": "pair",
+          "kind": "pair",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "joinThird",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "groupIssue",
+        "state": {
+          "frozen": false,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "frozen": true,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "frozen": true,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "frozen": false,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "archived",
+          "off": false,
+          "proof": "none",
+          "seat": "empty"
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "archived",
+          "off": false,
+          "proof": "none",
+          "seat": "empty"
+        }
+      },
+      {
+        "event": "pick",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "archived",
+          "off": false,
+          "proof": "none",
+          "seat": "empty"
+        }
+      },
+      {
+        "event": "otherRoom",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "none",
+          "seat": "new"
+        }
+      },
+      {
+        "event": "groupIssue",
+        "state": {
+          "frozen": false,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "none",
+          "seat": "new"
+        }
+      },
+      {
+        "event": "otherRoom",
+        "state": {
+          "frozen": false,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "none",
+          "seat": "new"
+        }
+      }
+    ],
+    "departure": [
+      {
+        "event": "init",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "sending",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "unknown",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "joinThird",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "unknown",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "groupIssue",
+        "state": {
+          "frozen": false,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "unknown",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "staleRevision",
+        "state": {
+          "frozen": false,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "unknown",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "frozen": false,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "unknown",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "unknown",
+          "seat": "empty"
+        }
+      },
+      {
+        "event": "autoPick",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "unknown",
+          "seat": "empty"
+        }
+      },
+      {
+        "event": "pick",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "unknown",
+          "seat": "new"
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "unknown",
+          "seat": "new"
+        }
+      },
+      {
+        "event": "wrongProof",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "unknown",
+          "seat": "new"
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "observed",
+          "seat": "new"
+        }
+      },
+      {
+        "event": "groupIssue",
+        "state": {
+          "frozen": false,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "observed",
+          "seat": "new"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "frozen": false,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "observed",
+          "seat": "new"
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "observed",
+          "seat": "empty"
+        }
+      },
+      {
+        "event": "pick",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "observed",
+          "seat": "new"
+        }
+      }
+    ],
+    "off": [
+      {
+        "event": "init",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "sending",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": true,
+          "proof": "sending",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": true,
+          "proof": "sending",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "unpair",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "restorable",
+          "off": true,
+          "proof": "sending",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "restorable",
+          "off": true,
+          "proof": "sending",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": true,
+          "proof": "sending",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "unknown",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "observed",
+          "seat": "original"
+        }
+      }
+    ],
+    "recover": [
+      {
+        "event": "init",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "pairIssue",
+        "state": {
+          "frozen": false,
+          "issue": "pair",
+          "kind": "pair",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "frozen": false,
+          "issue": "pair",
+          "kind": "pair",
+          "off": false,
+          "proof": "sending",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "frozen": false,
+          "issue": "pair",
+          "kind": "pair",
+          "off": false,
+          "proof": "unknown",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "sessionChange",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "unknown",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "observed",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "autoPromote",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "observed",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "groupIssue",
+        "state": {
+          "frozen": false,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "observed",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "sessionChange",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "observed",
+          "seat": "original"
+        }
+      }
+    ],
+    "restore": [
+      {
+        "event": "init",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "pairIssue",
+        "state": {
+          "frozen": false,
+          "issue": "pair",
+          "kind": "pair",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "unpair",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "restorable",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "restorable",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "pairIssue",
+        "state": {
+          "frozen": false,
+          "issue": "pair",
+          "kind": "pair",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "unpair",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "restorable",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "otherRoom",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "none",
+          "seat": "new"
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "none",
+          "seat": "new"
+        }
+      }
+    ],
+    "upgrade": [
+      {
+        "event": "init",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "pair",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "pairIssue",
+        "state": {
+          "frozen": false,
+          "issue": "pair",
+          "kind": "pair",
+          "off": false,
+          "proof": "none",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "frozen": false,
+          "issue": "pair",
+          "kind": "pair",
+          "off": false,
+          "proof": "sending",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "autoPromote",
+        "state": {
+          "frozen": false,
+          "issue": "pair",
+          "kind": "pair",
+          "off": false,
+          "proof": "sending",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "joinThird",
+        "state": {
+          "frozen": false,
+          "issue": "pair",
+          "kind": "pair",
+          "off": false,
+          "proof": "sending",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "frozen": false,
+          "issue": "pair",
+          "kind": "pair",
+          "off": false,
+          "proof": "unknown",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "autoPromote",
+        "state": {
+          "frozen": false,
+          "issue": "pair",
+          "kind": "pair",
+          "off": false,
+          "proof": "unknown",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "frozen": false,
+          "issue": "pair",
+          "kind": "pair",
+          "off": false,
+          "proof": "retired",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "autoPromote",
+        "state": {
+          "frozen": false,
+          "issue": "none",
+          "kind": "room",
+          "off": false,
+          "proof": "retired",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "groupIssue",
+        "state": {
+          "frozen": false,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "retired",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "frozen": false,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "observed",
+          "seat": "original"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "frozen": false,
+          "issue": "room",
+          "kind": "room",
+          "off": false,
+          "proof": "observed",
+          "seat": "original"
+        }
+      }
+    ]
+  }
+}

@@ -36,7 +36,8 @@ test('Claude 回执按失败证据判定，诊断只保留已知原因和 HTTP �
   for(const [index,{message,error}] of cases.entries()){
     const uuid='result-'+index;
     health.observe({type:'result',uuid,...message,result:'私有信息',errors:['私有信息']});
-    assert.deepEqual(health.get(),{turnId:uuid,state:'failed',completion:'failed',error,lastProgressAt:1000,lastEventAt:1000,observedProgressAt:1000,tools:[]});
+    assert.deepEqual(health.get(),{turnId:uuid,state:'failed',completion:'failed',error,lastProgressAt:1000,lastEventAt:1000,observedProgressAt:1000,tools:[],
+      ...(message.api_error_status===401?{loginRejection:401}:{})});
   }
   health.observe({type:'result',subtype:'success',is_error:false});
   assert.equal(health.get()?.state,'ready');assert.equal(health.get()?.completion,'success');assert.equal(health.get()?.error,undefined);

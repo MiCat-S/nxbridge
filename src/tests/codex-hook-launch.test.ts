@@ -21,7 +21,7 @@ test('同批 hooks 检查按项目选终端，只读一次启动记录和重复�
   fs.writeFileSync(exe,'测试入口');
   const profiles=Array.from({length:16},(_,index)=>{
     const id='project-'+index,cwd=path.join(home,id);fs.mkdirSync(cwd);
-    return profile(configHome,cwd,id,{exe});
+    return profile(configHome,cwd,id,{exe,capturedAt:8*24*60*60*1000});
   });
   const old=profile(configHome,home,'旧窗口',{version:'0.9.0',exe:obsolete});
   const state={version:1,profiles:[...profiles,old],preferred:{}};
@@ -48,20 +48,24 @@ test('同批 hooks 检查按项目选终端，只读一次启动记录和重复�
   assert.equal(selectCodexHookLaunch(config,temporary(t),last.cwd).env.TERM,undefined);
 });
 
-test('项目与配置目录别名仍命中同一来源，只升级到同配置可用的版本，下一批重新探测缺失入口',async t=>{
+test('项目别名可命中原窗口，升级只使用同一登录的用户模板，下一批重新探测缺失入口',async t=>{
   const home=temporary(t),configHome=temporaryAlias(t),cwd=temporaryAlias(t);
   const config={...DEFAULT_CONFIG,codexBinary:process.execPath,codexHome:configHome};
   const project=fs.realpathSync.native(cwd),actual=fs.realpathSync.native(configHome);
   const exe=path.join(home,'更新入口');
-  const profiles=[profile(temporary(t),home,'其他配置',{version:'99.0.0',capturedAt:3}),profile(configHome,project,'原项目')];
+  const profiles=[
+    profile(temporary(t),home,'其他配置',{version:'99.0.0',capturedAt:3}),profile(configHome,project,'原项目'),
+    profile(configHome,home,'同登录新版',{version:'1.1.0'}),profile(configHome,home,'同登录更新中',{version:'1.2.0',exe}),
+    profile(actual,home,'同目录其他登录',{version:'4.0.0'}),
+  ];
   const observations=[
-    profile(actual,home,'新版',{version:'2.0.0',kind:'managed'}),
-    profile(actual,home,'更新中',{version:'3.0.0',kind:'daemon',exe}),
+    profile(configHome,home,'托管后台',{version:'2.0.0',kind:'managed'}),
+    profile(actual,home,'共享服务',{version:'3.0.0',kind:'daemon',exe}),
   ];
   fs.writeFileSync(launchProfilesFile(home),JSON.stringify({version:1,preferred:{},profiles,observations}));
   const launch=selectCodexHookLaunch(config,home,cwd);
-  assert.equal(launch.env.TERM,'新版');assert.equal(launch.cwd,cwd);assert.equal(launch.configHome,configHome);
+  assert.equal(launch.env.TERM,'同登录新版');assert.equal(launch.cwd,cwd);assert.equal(launch.configHome,configHome);
   fs.writeFileSync(exe,'更新完成');
   await Promise.resolve();
-  assert.equal(selectCodexHookLaunch(config,home,cwd).env.TERM,'更新中');
+  assert.equal(selectCodexHookLaunch(config,home,cwd).env.TERM,'同登录更新中');
 });

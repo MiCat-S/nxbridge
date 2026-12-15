@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
 import { CodexAdapter, type CodexThread } from '../hosts/codex/adapter.js';
 import type { RpcClient, RpcRequestOptions } from '../ipc/rpc.js';
-import { DeliveryError } from '../shared/errors.js';
+import { BridgeError, DeliveryError } from '../shared/errors.js';
 import { HEALTH_WAKE_NOTICE, type Endpoint, type Peer } from '../types.js';
 import { temporary } from './support/temporary.js';
 
@@ -39,6 +39,20 @@ test('仅已加载空闲父线程收到完成信号并返回原生轮次',async 
   assert.equal(await f.wake(async()=>{assert.deepEqual(f.calls,['thread/read']);return true;}),'实际接收唤醒的轮次');
   assert.deepEqual(f.calls,['thread/read','turn/start']);
   assert.equal(f.adapter.hasSubscription(f.peer,f.endpoint),true);
+});
+
+test('唤醒握手的身份拒绝标明尚未提交，保留上游已报告的不确定结果',async t=>{
+  const f=fixture(t);
+  t.mock.method(f.adapter as any,'completionNative',async()=>{});
+  const rejected=async()=>{throw new BridgeError('codex_identity_conflict','连接身份冲突');};
+  t.mock.method(f.adapter,'connect',rejected);
+  t.mock.method(f.adapter as any,'attachThread',rejected);
+  const expected={code:'codex_identity_conflict',uncertain:false,phase:'prepare'};
+  await assert.rejects(f.wake(),expected);
+  await assert.rejects(f.adapter.wake(f.peer,f.endpoint),expected);
+  t.mock.method(f.adapter,'connect',async()=>{throw new DeliveryError('codex_identity_changed','结果未知',true);});
+  await assert.rejects(f.wake(),{code:'codex_identity_changed',uncertain:true});
+  assert.deepEqual(f.calls,[]);
 });
 
 test('托管父线程缺少当前订阅时不读取或授权唤醒，旧路由没有 runtimeId 也不能例外',async t=>{

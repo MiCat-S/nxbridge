@@ -3,12 +3,33 @@ import {BridgeError} from '../shared/errors.js';
 
 interface Location {start:number;key:string[]}
 const decode=(text:string)=>parse(text,{integersAsBigInt:'asNeeded'});
-export function parseConfiguration(text:string,filename:string):Record<string,unknown>{
-  try{return decode(text.replace(/^\ufeff/,'')) as Record<string,unknown>;}
+export function parseConfiguration(text:string,filename:string,report?:(location:string,key:string[])=>void):Record<string,unknown>{
+  let source=text.replace(/^\ufeff/,'');
+  for(;;)try{return decode(source) as Record<string,unknown>;}
   catch(error){
-    const value=error as {line?:number;column?:number};
+    const {line=1,column=1}=error as {line?:number;column?:number};
 
-    throw new BridgeError('invalid_config',`${filename}:${value.line??1}:${value.column??1}：TOML 格式无效；原文件未修改。`);
+    if(!report)throw new BridgeError('invalid_config',filename+':'+line+':'+column+'：TOML 格式无效。原文件未修改。');
+    const lines=source.split(/\r?\n/);
+
+    let start=Math.min(lines.length,line)-1;
+    while(start>0)try{decode(lines.slice(0,start).join('\n'));break;}catch{start--;}
+    const declaration=lines[start]!.trim(),table=declaration.startsWith('[');
+    let key:string[]=[];
+    if(!table)try{
+      const prefix=lines.slice(0,start).join('\n')+'\n__nxbridge_location__=true\n';
+      const context=locations(prefix).at(-1)?.key.slice(0,-1)??[];
+      const lhs=declaration.split('=',1)[0]!;
+      key=[...context,...(leaves(decode(lhs+'=true'))[0]??[])];
+    }catch{                     }
+    report(filename+':'+(start+1)+':'+(start===line-1?column:1),key);
+
+    let end=start+1;
+    if(table)while(end<lines.length&&!lines[end]!.trimStart().startsWith('['))end++;
+    else if(/"""|'''/.test(lines.slice(start,line).join('\n')))end=lines.length;
+    const remaining=lines.fill('',start,end).join('\n');
+    if(remaining===source)return{};
+    source=remaining;
   }
 }
 function leaves(value:unknown,prefix:string[]=[]):string[][]{

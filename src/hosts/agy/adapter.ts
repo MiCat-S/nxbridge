@@ -3,7 +3,7 @@ import path from 'node:path';
 import {probeBrokerOwner} from '../../ipc/broker-owner.js';
 import {ownedProcessState} from '../../process/process-stop.js';
 import {processIdentity} from '../../process/process.js';
-import {neutralEnvironmentAsync} from '../../process/environment.js';
+import {neutralEnvironment,neutralEnvironmentAsync} from '../../process/environment.js';
 import {BridgeError, DeliveryError} from '../../shared/errors.js';
 import {sameDirectory} from '../../shared/files.js';
 import type {Endpoint, ModelProfile, Peer} from '../../types.js';
@@ -19,7 +19,7 @@ import {pinAgyTranscriptRoot,refreshPinnedTranscriptRoot} from './hook-bundle.js
 import {activeModelInput, capabilitiesOf, configOptionsOf, contextUsage, decisionResult, knownSessionProfileOptions, modelProgress, offersCompact, permissionOptions, profileOptions, profileOptionsShape, sessionProfileOptions, stopReasonOf, toolActivity,
   type AgyOption} from './protocol.js';
 import {AGY_CONTEXT_TARGET, agyContextAllowsCompaction, agyContextPreferences} from './context-policy.js';
-import {AgyRuntimeRecords, closedAgyRoute, decodeTranscriptRoot, encodeTranscriptRoot, sameAgyHolder, scopeKey, type AgyRuntimeRecord} from './runtime-record.js';
+import {AgyRuntimeRecords, agyCommandKey, closedAgyRoute, decodeTranscriptRoot, encodeTranscriptRoot, sameAgyHolder, scopeKey, type AgyRuntimeRecord} from './runtime-record.js';
 import {AgyRpcError, openAgyStdio, rpcObject, type AgyInbound, type AgyRpcCall} from './stdio.js';
 import {AgyAdapterCustody,detached,issueNative,unverified} from './adapter-custody.js';
 import {attachHolder,launchHolder,recoveredRuntime,verifyCommand} from './adapter-holder.js';
@@ -152,6 +152,11 @@ export class AgyAdapter implements AgyHostOps {
   ownedSession(scope:AgyMemberScope):string|undefined{
     this.flushReceipt(scope);
     return this.records.get(scope)?.sessionId;
+  }
+
+  ownedExecutable(scope:AgyMemberScope):string|undefined{
+    const record=this.runtimes.get(scopeKey(scope))?.record??this.records.get(scope);
+    return record?.sessionId&&record.executable||undefined;
   }
 
   openingGeneration(scope:AgyMemberScope):string|undefined{return this.records.get(scope)?.generation;}
@@ -298,13 +303,13 @@ export class AgyAdapter implements AgyHostOps {
       if(custody&&(!custody.current()||this.attaching.get(key)!==token||this.closed))throw detached();
     };
     check();
-    const command=[executable,...(input.prefix??[])];
+    const launchKey=input.launchKey??agyCommandKey(input);
     if (!path.isAbsolute(cwd) || !path.isAbsolute(executable)) throw hold('agy_launch_path', 'AGY 启动程序与工作目录须使用绝对路径。');
     input.authorize?.();
     input.signal?.throwIfAborted();
     const live = this.runtimes.get(key);
     if (live && !live.wire.closed) {
-      if (!live.capabilities || live.closing || !sameDirectory(live.record.cwd,cwd) || JSON.stringify(live.record.command??[live.record.executable])!==JSON.stringify(command)
+      if (!live.capabilities || live.closing || !sameDirectory(live.record.cwd,cwd) || (live.record.launchKey??agyCommandKey(live.record))!==launchKey
         || (expectedSessionId !== undefined && live.record.sessionId !== expectedSessionId)) {
         throw hold('agy_open_conflict', '当前 AGY 托管会话与所请求的启动范围不一致。');
       }
@@ -347,7 +352,8 @@ export class AgyAdapter implements AgyHostOps {
       }
     }
 
-    const env:NodeJS.ProcessEnv={...(launchEnvironment??process.env),...(input.extraEnv??{})};
+    const base=launchEnvironment??neutralEnvironment({NXBRIDGE_HOME:this.home}).env;
+    const env:NodeJS.ProcessEnv={...(input.configureEnvironment?.(base)??base),...(input.extraEnv??{})};
 
     for(const key of Object.keys(env))
       if(/^NXBRIDGE_AGY_(GLOBAL_PLUGIN|MCP_TOKEN|MCP_SCOPE|HOOK_TOKEN|ACP_INLINE)$/i.test(key))delete env[key];
@@ -387,9 +393,9 @@ export class AgyAdapter implements AgyHostOps {
     if(empty?.emptyRetryUsed)throw hold('agy_empty_retry_used','上一次创建 Gemini 会话未收到编号，自动重试也未成功。');
     if (this.closed) throw hold('agy_adapter_closed', 'AGY 适配器已关闭。');
     const nativeCwd=previous?.cwd??cwd;
-    const launchChanged=!!previous&&JSON.stringify(previous.command??[previous.executable])!==JSON.stringify(command);
+    const launchChanged=!!previous&&(previous.launchKey??agyCommandKey(previous))!==launchKey;
     const retry=!!input.recreate||!!empty&&empty.phase!=='starting';
-    let record: AgyRuntimeRecord = {version: 1, ownerMode:'acp', scope, generation: randomUUID(), cwd:nativeCwd, executable, command, phase:retry?'retrying':'starting', sessionId: previousId,
+    let record: AgyRuntimeRecord = {version: 1, ownerMode:'acp', scope, generation: randomUUID(), cwd:nativeCwd, executable, launchKey, phase:retry?'retrying':'starting', sessionId: previousId,
       recreated:input.recreate?true:undefined,
       recoveryUsed:previous?.recoveryUsed,extraRecoveryUsed:previous?.extraRecoveryUsed,needsContextRecovery:previous?.needsContextRecovery,
       transcriptRoot:encodeTranscriptRoot(launchTranscriptRoot)};
@@ -405,7 +411,7 @@ export class AgyAdapter implements AgyHostOps {
     };
     input.signal?.addEventListener('abort',abort,{once:true});
     try {
-      const launch={executable,prefix:input.prefix,cwd:nativeCwd,env,home:this.home,addDirs:input.addDirs,authorize:()=>{
+      const launch={executable,prefix:input.prefix,args:input.args,cwd:nativeCwd,env,home:this.home,addDirs:input.addDirs,authorize:()=>{
         check();input.authorize?.();
       }};
       check();

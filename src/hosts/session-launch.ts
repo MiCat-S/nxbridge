@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { globSync, openSync, readSync, closeSync, statSync, realpathSync } from 'node:fs';
-import { selectHostLaunch, sameHostImage, launchSource, launchStatus, launchMetadata, launchDiagnostics, launchEnvironmentProfile, type HostLaunch, type HostLaunchOptions } from './host-launch.js';
-import { currentLaunchProfileSource, latestLaunchObservations, launchProfileSource, launchSourceObservations, profileState, sameLaunchProfileSource, type LaunchProfile } from './launch-profiles.js';
+import { selectHostLaunch, matchesLaunchExecutable, launchSource, launchStatus, launchMetadata, launchDiagnostics, launchEnvironmentProfile, type HostLaunch, type HostLaunchOptions } from './host-launch.js';
+import { restoreLogin, latestLaunchObservations, launchProfileSource, launchSourceObservations, profileHomeExplicit, profileState, sameLaunchProfileSource, sameProfileLogin, sameProfileChannel, type LaunchProfile } from './launch-profiles.js';
 import { profileVersionSupported } from './host-version.js';
 import { readSessionProfile, sessionFile } from './codex/codex-session-profile.js';
 import {bridgeHome} from '../shared/local-paths.js';
@@ -11,7 +11,8 @@ import {BridgeError} from '../shared/errors.js';
 import {type BridgeConfig,type Host} from '../types.js';
 import { deterministicEntryFailure } from './launch-failure.js';
 import { timeCodexRestart } from './codex/codex-restart-timing.js';
-import { redactDiagnosticText } from '../shared/diagnostic-redaction.js';
+import { checkConfiguredHome,launchSelectionFailure } from './launch-entry-error.js';
+import { LaunchEntryError } from '../shared/launch-entry.js';
 import {HOST_METADATA} from '../shared/host-metadata.js';
 
 export interface LaunchCandidate {executable:string;version?:string;source:string;reason?:string;code?:string}
@@ -19,6 +20,11 @@ const failureText:Record<string,string>={launch_version_unreadable:'启动程序
 const versions=new Map<string,Promise<string>>();
 export function executableStamp(file:string):unknown[]{
   try{const stat=statSync(file);return[file,realpathSync(file),stat.size,stat.mtimeMs];}catch{return[file,'missing'];}
+}
+
+export function launchPrefixFiles(prefix:readonly string[],cwd:string):string[]{
+  return prefix.filter(value=>!value.startsWith('-')&&(path.isAbsolute(value)||/^(?:\.\.?[\\/])|\.[cm]?js$/i.test(value)))
+    .map(value=>path.isAbsolute(value)?value:path.resolve(cwd,value));
 }
 export function sessionEvidenceFile(host:Host,home:string,id:string):string|undefined{
   if(host==='codex')return sessionFile(home,id);
@@ -35,14 +41,17 @@ export async function sessionWriterVersion(host:Host,home:string,id:string):Prom
   finally{if(fd!==undefined)closeSync(fd);}
 }
 async function versionOf(launch:HostLaunch):Promise<string>{
-  const key=JSON.stringify([launch.host,launch.executable,executableStamp(launch.executable.command),...launch.executable.prefix.slice(0,1).map(executableStamp)]);
+  const key=JSON.stringify([launch.host,launch.executable,launch.configHome,launch.configHomeExplicit,launch.envKeys?.map(name=>[name,launch.env[name]]),
+    executableStamp(launch.executable.command),...launchPrefixFiles(launch.executable.prefix,launch.cwd).map(executableStamp)]);
   let work=versions.get(key);if(!work){work=runCli(launch.host,['--version'],{launch,timeout:8000}).then(value=>value.trim());versions.set(key,work);void work.catch(()=>versions.delete(key));if(versions.size>128)versions.delete(versions.keys().next().value!);}return work;
 }
 
 export async function selectNewSessionLaunch(host:Host,config:BridgeConfig,options:HostLaunchOptions={},probe=versionOf):Promise<HostLaunch>{
   const state=profileState(options.home??bridgeHome()),initial=selectHostLaunch(host,config,options,state);
-  if(host!=='codex'||options.sessionId||options.executable||options.profileId||options.profileSource||['command','pin','paired-profile'].includes(initial.method))return initial;
-  const records=[...(initial.profile?[initial.profile]:[]),...state.profiles,...latestLaunchObservations(state).filter(record=>!!record.kind)].filter(record=>record.host===host&&sameDirectory(record.configHome,initial.configHome));
+  const login=initial.profile;
+  if(host!=='codex'||!login||options.sessionId||options.executable||options.profileId||options.profileSource||initial.method==='paired-profile')return initial;
+
+  const records=[login,...state.profiles.filter(record=>record!==login&&!record.kind&&!record.owned&&sameProfileLogin(record,login)&&sameProfileChannel(record,login))];
   const candidates:HostLaunch[]=[],seen=new Set<string>();
   for(const record of records)try{const launch=selectHostLaunch(host,config,{...options,record,configHome:initial.configHome},state),key=JSON.stringify(launch.executable);if(!seen.has(key)){seen.add(key);candidates.push(launch);}}catch{                                }
   if(!candidates.length)return initial;
@@ -53,39 +62,48 @@ export async function selectNewSessionLaunch(host:Host,config:BridgeConfig,optio
     initial.notes.push('同一配置目录内的入口没有返回可比较的版本，沿用已选定的 Codex 程序和环境。');
     return initial;
   }
-  chosen.selectionReason='同配置目录中按启动前重新核验的版本选择较新入口：'+launchSource(chosen.executable.command,chosen.profile?.kind)+'（'+chosen.version+'）；配置目录 '+chosen.configHome+'。';
+  chosen.notes.unshift(...initial.notes);
+  chosen.selectionReason='同一登录和安装渠道中按启动前重新核验的版本选择较新入口：'+launchSource(chosen.executable.command,chosen.profile?.kind)+'（'+launchDiagnostics(chosen).text(chosen.version!)+'）；配置目录 '+chosen.configHome+'。';
   return chosen;
 }
 export async function verifiedLaunchStatus(home:string,config:BridgeConfig,cwd=process.cwd()){
   const status=launchStatus(home,config,cwd);
-  try{status.selections.codex=launchMetadata(await selectNewSessionLaunch('codex',config,{home,cwd}));}catch(error){status.selections.codex={error:redactDiagnosticText(error instanceof Error?error.message:String(error))};}
+  try{status.selections.codex=launchMetadata(await selectNewSessionLaunch('codex',config,{home,cwd}));}catch(error){status.selections.codex=launchSelectionFailure(error);}
   return status;
 }
 
 export async function selectSessionLaunch(host:Host,config:BridgeConfig,options:HostLaunchOptions={},dependencies:{version?:(launch:HostLaunch)=>Promise<string>;writer?:string}={}):Promise<HostLaunch>{
   if(host==='agy')throw new BridgeError('room_host_required','AGY 使用房间 ACP 连接，不采用双人配对的恢复入口。');
   if(!options.sessionId)return selectNewSessionLaunch(host,config,options,dependencies.version??versionOf);
-  const home=options.home??bridgeHome(),state=profileState(home),source=currentLaunchProfileSource(state,host,options.profileSource,options.configHome);
-  const originalHome=options.configHome??source?.configHome;
-  const all=[...latestLaunchObservations(state),...state.profiles].filter(value=>value.host===host&&(!originalHome||sameDirectory(value.configHome,originalHome)));
+  const home=options.home??bridgeHome(),state=profileState(home);
+  const restored=restoreLogin(state,host,options),{source}=restored;
+  const records=[...latestLaunchObservations(state),...state.profiles].filter(restored.matches);
+  const bound=options.profileId?records.find(value=>value.id===options.profileId):undefined;
+  const login=source??bound??records.find(value=>value.sourceSession===options.sessionId);
+  const originalHome=options.configHome??login?.configHome,configHomeExplicit=restored.explicit??(login?profileHomeExplicit(login):undefined);
+  const all=login?records.filter(value=>sameProfileLogin(value,login)):records;
   const {binaryKey,commandKey,homeKey}=HOST_METADATA[host];
-  const pinned=!!(config[commandKey]||config[binaryKey]),exact=all.filter(value=>value.sourceSession===options.sessionId),bound=options.profileId?all.find(value=>value.id===options.profileId):undefined;
-  const preferred=source&&(!options.executable||sameHostImage(source.exe,options.executable,host))?{record:source,executable:options.executable,source:'原启动证明'}:undefined;
-  const boundEntry=bound&&(!source||!options.executable||sameHostImage(bound.exe,options.executable,host))?bound:undefined;
+  const pinned=!!(config[commandKey]||config[binaryKey]),exact=all.filter(value=>value.sourceSession===options.sessionId);
+  const matches=(record:LaunchProfile)=>!options.executable||matchesLaunchExecutable(record,options.executable,options.profileId);
+  const preferred=source&&matches(source)?{record:source,executable:options.executable,source:'原启动证明'}:undefined;
+  const boundEntry=bound&&matches(bound)&&all.includes(bound)?bound:undefined;
   const candidates:{record?:LaunchProfile;executable?:string;source:string}[]=pinned?[{source:'显式配置'}]:[
     ...(preferred?[preferred]:[]),
-    ...(options.executable?[{record:boundEntry??exact.find(value=>sameHostImage(value.exe,options.executable!,host)),executable:options.executable,source:'原启动证明'}]:[]),
-    ...exact.filter(value=>!options.executable||sameHostImage(value.exe,options.executable,host)).sort((a,b)=>b.capturedAt-a.capturedAt).map(record=>({record,source:record.kind==='daemon'?'本会话 daemon':record.kind==='managed'?'本会话托管后台':'本会话窗口'})),
-    ...(!options.executable&&!exact.length?(bound?[bound]:all.filter(value=>!value.kind)).sort((a,b)=>Number(sameDirectory(b.cwd,options.cwd??process.cwd()))-Number(sameDirectory(a.cwd,options.cwd??process.cwd()))||b.capturedAt-a.capturedAt).map(record=>({record,source:'同配置目录的兼容记录'})):[])
+    ...(options.executable?[{record:boundEntry??exact.find(matches),executable:options.executable,source:'原启动证明'}]:[]),
+    ...exact.filter(matches).sort((a,b)=>b.capturedAt-a.capturedAt).map(record=>({record,source:record.kind==='daemon'?'本会话 daemon':record.kind==='managed'?'本会话托管后台':'本会话窗口'})),
+    ...(!options.executable&&!exact.length?(boundEntry?[boundEntry]:all.filter(value=>!value.kind&&!value.owned)).sort((a,b)=>Number(sameDirectory(b.cwd,options.cwd??process.cwd()))-Number(sameDirectory(a.cwd,options.cwd??process.cwd()))||b.capturedAt-a.capturedAt).map(record=>({record,source:'同配置目录的兼容记录'})):[])
   ];
 
   if(!candidates.length&&!originalHome)candidates.push({source:'默认启动入口'});
+  if(!candidates.length&&config[homeKey])checkConfiguredHome(host,home,config,config[homeKey]);
   const checked:LaunchCandidate[]=[],seen=new Set<string>();
   let writer=dependencies.writer;
   for(const candidate of candidates){
     let launch:HostLaunch|undefined;
     try{
-      launch=selectHostLaunch(host,config,{...options,configHome:originalHome,...candidate,record:candidate.record,profileId:candidate.record?.id,unobserved:!candidate.record,executable:candidate.executable??candidate.record?.exe},state);
+      const record=candidate.record;
+      launch=selectHostLaunch(host,config,{...options,configHome:originalHome,configHomeExplicit:configHomeExplicit??(record&&profileHomeExplicit(record)),
+        record,profileId:record?.id??options.profileId,unobserved:!record,executable:candidate.executable??record?.exe},state);
       const environmentProfile=launchEnvironmentProfile(launch);
       const key=JSON.stringify([launch.executable,source?environmentProfile?.id:candidate.record?.id]);if(seen.has(key))continue;seen.add(key);
       writer??=await timeCodexRestart('launch_writer_version',()=>sessionWriterVersion(host,originalHome??config[homeKey]??launch!.configHome,options.sessionId!));
@@ -105,15 +123,16 @@ export async function selectSessionLaunch(host:Host,config:BridgeConfig,options:
         const chosen=launchProfileSource(environmentProfile);
         if(options.profileSource&&!sameLaunchProfileSource(options.profileSource,chosen))launch.profileSourceDecision='fallback';
         else if(!options.profileSource&&options.profileId&&launch.profile?.id===options.profileId&&[...launchSourceObservations(state),...state.profiles].some(record=>
-          record.host===host&&record.id===options.profileId&&sameDirectory(record.configHome,launch!.configHome)
-          &&!sameLaunchProfileSource(launchProfileSource(record),chosen)&&sameHostImage(record.exe,launch!.executable.command,host)))
+          record.id===options.profileId&&environmentProfile&&sameProfileLogin(record,environmentProfile)
+          &&!sameLaunchProfileSource(launchProfileSource(record),chosen)&&matchesLaunchExecutable(record,launch!.executable.command,options.profileId)))
           launch.profileSourceDecision='legacy_ambiguous';
       }
       if(candidate.source==='同配置目录的兼容记录')launch.notes.push('原会话没有独立启动记录，使用同配置目录中已核验兼容的 '+entry.executable+'（'+displayVersion+'）。');
       return launch;
     }catch(error){
       const code=(error as {code?:string}).code;
-      if(code==='original_home_changed'||code&&/^(?:session_|rollout_|resume_)/.test(code))throw error;
+      if(code==='original_home_changed'||code==='launch_provenance_missing'||code&&/^(?:session_|rollout_|resume_)/.test(code))throw error;
+      if(error instanceof LaunchEntryError)throw error;
       checked.push({executable:launch?.executable.command??candidate.executable??candidate.record?.exe??'显式配置',source:candidate.source,reason:code&&failureText[code]||'版本或入口无法核验',...(code?{code}:{})});
 
       if(source&&(candidate===preferred||launch&&launchEnvironmentProfile(launch)===source)&&!deterministicEntryFailure(code))break;

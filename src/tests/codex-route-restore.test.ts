@@ -4,6 +4,8 @@ import test from 'node:test';
 import {managedMarker} from '../install/installation.js';
 import {runtimeFor,saveManagedRuntime} from '../hosts/managed-runtimes.js';
 import {BridgeError,RuntimeRecoveryHold} from '../shared/errors.js';
+import {identityHold,type CodexIdentities} from '../broker/lifecycle/codex-identity.js';
+import {codexWakeScope} from '../hosts/codex/codex-wake.js';
 import type {Message} from '../types.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
 import {modelTraces} from './support/model-traces.js';
@@ -14,6 +16,100 @@ function barrier(){
   const wait=new Promise<void>(resolve=>open=resolve);
   return {wait,open};
 }
+
+for(const gate of ['profile','restarting','busy'] as const)test('启动身份冲突遇到互斥或忙碌仍挂起，来信消失后只读核验 '+gate,async t=>{
+  const {broker,store,c,x,codex}=fixture(t),id=x.id,pair=store.pair(c.id,id),endpoint=store.endpoint(id)!;
+  const peer=store.updatePeer(id,{owner:'nxbridge',state:'ready'}),member=lifecycle(broker);
+  saveManagedRuntime(broker.home,{id:randomUUID(),owner:managedMarker(broker.home),peerId:id,kind:'owned',state:'ready',
+    sessionId:peer.sessionId!,endpoint:endpoint.address,pid:endpoint.pid!,procStart:endpoint.procStart!,createdAt:Date.now()});
+  const route=broker as unknown as {restoreOwnedCodexRoutes(ids:string[],reason:'startup'):Promise<void>;checkCodexIdentities():Promise<void>};
+  const mail=store.accept(pair,c,'只在有来信时恢复','startup'),conflict=new BridgeError('codex_identity_conflict','旧连接身份');
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  let release:(()=>void)|undefined,attaches=0,restarts=0,reads=0;
+  codex.hasSubscription=()=>false;
+  codex.attach=async()=>{
+    attaches++;
+    if(gate==='profile')release=member.beginProfileChange(id);
+    if(gate==='restarting')release=member.beginRestart(id);
+    throw conflict;
+  };
+  Object.assign(codex,{restart:async()=>{restarts++;throw new BridgeError('session_busy','正在工作');}});
+  try{await route.restoreOwnedCodexRoutes([id],'startup');}finally{release?.();}
+  const held=identityHold(store,peer);
+  assert.equal(held?.code,conflict.code);
+  assert.equal(member.retryPending(id),true);
+  assert.deepEqual(store.faults.status(),[]);
+  assert.ok(store.claim(mail.id));store.transition(mail.id,'unknown');
+  codex.connect=async()=>{if(++reads===1)throw conflict;return{request:async()=>({})};};
+  t.mock.timers.tick(30001);await route.checkCodexIdentities();
+  assert.equal(identityHold(store,peer)?.since,held!.since);
+  t.mock.timers.tick(30001);await route.checkCodexIdentities();
+  assert.equal(identityHold(store,peer),undefined);
+  await route.checkCodexIdentities();
+  assert.equal(attaches,1);assert.equal(reads,2);assert.equal(restarts,Number(gate==='busy'));
+  assert.equal(store.message(mail.id).state,'unknown');
+});
+
+test('重登记后旧身份与普通投递退避不能拦截新路由的订阅修复',async t=>{
+  const {broker,store,c,x,codex}=fixture(t),id=x.id,old=store.endpoint(id)!,member=lifecycle(broker);
+  store.pair(c.id,id);store.updatePeer(id,{owner:'nxbridge',state:'ready'});
+  codex.connect=async()=>{throw new BridgeError('codex_identity_unknown','旧路由待核验');};
+  await (broker as unknown as {checkCodexIdentities():Promise<void>}).checkCodexIdentities();
+  assert.ok(identityHold(store,store.peer(id)));
+  member.delayRetry(id,30000);
+  const next={...old,procStart:'新代次'};
+  store.saveEndpoint(next);
+  let repaired:string|undefined;
+  Object.assign(codex,{reconcileOwnedRoute:async({endpoint}:{endpoint:typeof next})=>{repaired=endpoint.procStart;}});
+  await (member as unknown as {recoverPairedPeer(id:string,pending:boolean):Promise<unknown>}).recoverPairedPeer(id,true);
+  assert.equal(repaired,next.procStart);
+});
+
+for(const pending of ['wake','continuation','notice'] as const)test('身份迁移停止前出现新的未决请求时保留原进程和预约 '+pending,async t=>{
+  const {broker,store,c,x,codex}=fixture(t),id=x.id,pair=store.pair(c.id,id),endpoint=store.endpoint(id)!;
+  const peer=store.updatePeer(id,{owner:'nxbridge',state:'ready'});
+  saveManagedRuntime(broker.home,{id:randomUUID(),owner:managedMarker(broker.home),peerId:id,kind:'owned',state:'ready',
+    sessionId:peer.sessionId!,endpoint:endpoint.address,pid:endpoint.pid!,procStart:endpoint.procStart!,createdAt:Date.now()});
+  const key=(pending==='wake'?'codexWake:':'codexDirect:')+id;
+  const scope=JSON.stringify([pair.id,JSON.stringify([peer.sessionId,endpoint.epoch])]);
+  const request={anchor:'request',at:Date.now(),attempts:1};
+  const reservation=pending==='wake'?{...request,scope:codexWakeScope(peer,endpoint,pair)}:
+    pending==='continuation'?{scope,attempts:[],continuation:{...request,uncertain:true}}:
+    {scope,attempts:[{id:request.anchor,callId:'call',notice:true}]};
+  let stopped=false;
+  codex.connect=async()=>{throw new BridgeError('codex_identity_conflict','原身份不符');};
+  Object.assign(codex,{restart:async(_peer:unknown,_endpoint:unknown,guard:()=>void)=>{
+    store.setSetting(key,reservation);
+    guard();stopped=true;
+  }});
+  await (broker as unknown as {checkCodexIdentities():Promise<void>}).checkCodexIdentities();
+  assert.equal(stopped,false);assert.deepEqual(store.setting(key),reservation);
+  assert.match(identityHold(store,peer)!.message,/还没确认是否送到/);
+  assert.deepEqual(store.faults.status(),[]);
+});
+
+test('启动修复遇到活动端点冲突时保留原阻挡，绝不选择其中一个核验',async t=>{
+  const {broker,store,c,x,codex}=fixture(t),id=x.id,endpoint=store.endpoint(id)!;
+  const route=broker as unknown as {identities:CodexIdentities;checkCodexIdentities():Promise<void>};
+  store.pair(c.id,id);
+  const peer=store.updatePeer(id,{owner:'nxbridge',state:'ready'});
+  const check=route.identities.begin(peer,endpoint)!;
+  const hold=route.identities.hold(check,'codex_identity_conflict','原路由');
+  assert.ok(hold);
+  store.saveEndpoint({...endpoint,epoch:'另一个活动端点'});
+  Object.assign(broker,{hookIdentity:{prepare:async()=>{},close(){}}});
+  await broker.start();
+  assert.ok(store.faults.status().some(fault=>fault.stage==='startup_completion:'+id));
+  await route.checkCodexIdentities();
+  assert.equal(route.identities.current(check),false);
+  assert.equal(identityHold(store,peer),undefined);
+  assert.deepEqual(codex.connected,[]);
+  store.deactivate(id,'另一个活动端点');
+  assert.deepEqual(identityHold(store,peer),hold);
+  await route.checkCodexIdentities();
+  assert.deepEqual(codex.connected,[endpoint.address]);
+  assert.equal(identityHold(store,peer),undefined);
+});
 
 interface RouteState {gen:string;phase:string;mail:string;wake:boolean;paused:boolean}
 for(const [name,frames] of modelTraces<RouteState>('routeRestore'))test('Quint 托管收件恢复 '+name,async t=>{
@@ -139,7 +235,7 @@ for(const currentIssue of [false,true])for(const success of [false,true])test('�
     if(success)return{endpoint:source.address,pid:next.pid,oldPid:1,runtimeId:randomUUID(),procStart:'other'};
     throw new BridgeError('restart_incomplete','旧会话失败');
   }});
-  await assert.rejects((broker as any).migrateCodexIdentity(store.peer(id),source,new BridgeError('codex_identity_conflict','原身份')));
+  await assert.rejects((broker as any).identityFailure(store.peer(id),source,new BridgeError('codex_identity_conflict','原身份')));
   assert.ok(started);assert.equal(store.peer(id).state,'ready');assert.equal(member.retryPending(id),currentIssue);
   assert.deepEqual(store.setting(key),currentIssue?issue:undefined);
   assert.deepEqual(store.endpoint(id),next);

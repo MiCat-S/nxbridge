@@ -7,6 +7,7 @@ import { Store } from '../storage/store.js';
 import { References } from '../broker/delivery/references.js';
 import {DEFAULT_RETENTION} from '../config/defaults.js';
 import {loadConfig} from '../config/load.js';
+import {readConfiguration,runtimeConfiguration} from '../config/configuration.js';
 import { rotateLog } from '../storage/logs.js';
 import { fixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
@@ -226,7 +227,13 @@ test('旧数据库迁移保留引用，配置只合并默认值，轮转保留�
   writeFileSync(configFile,JSON.stringify({retention:{maxReferences:19,maxReferenceBytes:1024,logMaxBytes:2048}}),'utf8');
   const overridden=loadConfig(home).retention!;assert.equal(overridden.maxReferences,19);assert.equal(overridden.maxReferenceBytes,1024);assert.equal(overridden.logMaxBytes,2048);
   writeFileSync(configFile,JSON.stringify({retention:{logBackups:0}}),'utf8');assert.equal(loadConfig(home).retention?.logBackups,0);
-  writeFileSync(configFile,JSON.stringify({retention:{logBackups:-1}}),'utf8');assert.throws(()=>loadConfig(home),/retention/);
+  writeFileSync(configFile,JSON.stringify({retention:{maxEvents:42,logBackups:-1}}),'utf8');
+  assert.throws(()=>readConfiguration(home),/retention\.log_backups/);
+  const fallback=runtimeConfiguration(home);
+  assert.match(fallback.problem!.zh,/config\.json.*retention\.log_backups/);
+  assert.equal(fallback.fallback,'valid-fields');
+  assert.equal(fallback.config.retention?.maxEvents,42);
+  assert.equal(loadConfig(home).retention?.logBackups,DEFAULT_RETENTION.logBackups);
   const log=path.join(home,'broker.log');
   for(const text of ['第一代','第二代','第三代']){writeFileSync(log,text,'utf8');assert.equal(rotateLog(log,1,2),true);}
   assert.equal(readFileSync(log+'.1','utf8'),'第三代');assert.equal(readFileSync(log+'.2','utf8'),'第二代');assert.equal(existsSync(log+'.3'),false);

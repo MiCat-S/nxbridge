@@ -5,7 +5,7 @@ import fs, { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { codexRestartPending, codexRestartProfilePath, codexRestartSourceId, completeRestartProfile, exitedRestartProfileSource, pendingCodexRestartSource, pendingRestartVerification, prepareRestartProfile, stoppedCodexRestartSource } from '../hosts/codex/codex-restart-profile.js';
+import { codexRestartPending, codexRestartProfilePath, codexRestartSourceId, completeRestartProfile, exitedRestartProfileSource, pendingCodexRestartLogin, pendingCodexRestartSource, pendingRestartVerification, prepareRestartProfile, stoppedCodexRestartSource } from '../hosts/codex/codex-restart-profile.js';
 import { CodexAdapter } from '../hosts/codex/adapter.js';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
 import { readSessionProfile, resumeSession, snapshotLiveSession, verifyResumedSession, requireExactRestartProfile, persistedServiceTier, verifyRestartProfileCurrent, verifyCodexResumeAck, readAppliedSessionSettings, planCodexResume, sandboxCandidate, type SessionProfile } from '../hosts/codex/codex-session-profile.js';
@@ -17,7 +17,7 @@ import { processIdentity } from '../process/process.js';
 import { rememberOwnedChild, releaseOwnedProcess } from '../process/owned-processes.js';
 import { BridgeError } from '../shared/errors.js';
 import type {Endpoint,Peer} from '../types.js';
-import { temporary } from './support/temporary.js';
+import { temporary, temporaryAlias } from './support/temporary.js';
 
 const permission={type:'managed',file_system:{type:'restricted',entries:[{path:{type:'special',value:{kind:'root'}},access:'read'}]},network:'restricted'};
 const settings={model:'fixture-model',reasoningEffort:'high',serviceTier:'fast',permissionProfile:permission,approvalPolicy:'on-request',approvalsReviewer:'user',cwd:process.cwd()};
@@ -207,6 +207,26 @@ test('轮换后大小和修改时间相同，精确文件编号仍使旧权限�
     assert.equal(persistedProfile.meta.id,id);
     await assert.rejects(verifyRestartProfileCurrent(baseline,{exact:true,current:actual}),{code:'restart_profile_changed'});
   }finally{mockStat.mock.restore();mockFstat.mock.restore();syncBuiltinESMExports();}
+});
+
+test('停止后从重启档案找回目录拼写和显式设置，物理同目录的不同登录不能接续',async t=>{
+  const home=temporary(t),peerId=randomUUID(),sessionId=randomUUID(),alias=temporaryAlias(t);
+  const source:ManagedRuntime={id:randomUUID(),peerId,sessionId,configHome:alias,configHomeExplicit:true,owner:managedMarker(home),
+    kind:'owned',state:'ready',endpoint:'unix://original',pid:1,procStart:'原代次',createdAt:1};
+  prepareRestartProfile(home,source,snapshot(sessionId))();
+  assert.deepEqual(pendingCodexRestartLogin(home,peerId,sessionId),{configHome:alias,configHomeExplicit:true});
+  assert.equal(pendingCodexRestartLogin(home,peerId,randomUUID()),undefined);
+  await assert.rejects(pendingRestartVerification(home,peerId,sessionId,alias,undefined,{configHomeExplicit:false}),{code:'original_home_changed'});
+  await assert.rejects(pendingRestartVerification(home,peerId,sessionId,fs.realpathSync.native(alias),undefined,{configHomeExplicit:true}),{code:'original_home_changed'});
+  const file=codexRestartProfilePath(home,peerId),before=fs.readFileSync(file,'utf8');
+  const old=JSON.parse(before);delete old.configHomeExplicit;delete old.configHomeKey;
+  fs.writeFileSync(file,JSON.stringify(old));
+  assert.deepEqual(pendingCodexRestartLogin(home,peerId,sessionId),{configHome:alias,configHomeExplicit:true});
+  fs.writeFileSync(file,before);
+  fs.unlinkSync(alias);
+  fs.symlinkSync(temporary(t),alias,process.platform==='win32'?'junction':'dir');
+  assert.throws(()=>pendingCodexRestartLogin(home,peerId,sessionId),{code:'original_home_changed'});
+  await assert.rejects(pendingRestartVerification(home,peerId,sessionId,alias,undefined,{configHomeExplicit:true}),{code:'original_home_changed'});
 });
 
 test('旧 Codex 账本移除后仍核验原代次、恢复原权限并在替代代次核验后结清',async t=>{

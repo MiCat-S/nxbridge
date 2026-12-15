@@ -1,4 +1,6 @@
 import {randomUUID} from 'node:crypto';
+import {currentMemberStamp,effectEndpoint,effectReader,functionalDeliveryAt} from '../../storage/effect-scope.js';
+import {memberEnabled} from '../member-control.js';
 import {modStaleNotice} from '../../integration/mod/mod-reload.js';
 import {MOD_REVISION} from '../../mod-revision.js';
 import type {MessageFacts,Store} from '../../storage/store.js';
@@ -36,14 +38,19 @@ export function currentTerminalNotices(store:Store,peer:Peer,roomId:string,membe
   const notices=store.setting<{notices:RuntimeNotice[]}>(deliveryHealthKey(roomId,peer.id))?.notices;
   const result=new Map<string,{subject:Peer;body:string;failed:boolean}>();
   if(!notices||peer.state!=='ready')return result;
-  const scope=roomNoticeScope(roomId,membershipId,peer,store.endpoint(peer.id)?.epoch,store.bindings.current(peer.id)?.epoch);
+  const binding=store.bindings.current(peer.id),endpoint=effectEndpoint(store,peer,binding);
+  if(endpoint===null)return result;
+  const scope=roomNoticeScope(roomId,membershipId,peer,endpoint?.epoch,binding?.epoch);
+  const reader=effectReader(store,roomId,peer.id);
   for(const notice of notices){
-    if(!terminalWake(notice)||notice.scope!==scope||!notice.subjectSession||!isGroupHealthWake(notice.kind))continue;
+    if(!terminalWake(notice)||notice.scope!==scope||!notice.subjectSession||!isGroupHealthWake(notice.kind)||
+      notice.effect?.subjectId!==notice.subjectSession.id||reader.status(notice.effect)!=='ready')continue;
     if(admittedId?notice.id!==admittedId||notice.batchId!==admittedId:notice.admitted||notice.state!=='pending')continue;
     const subject=store.getPeer(notice.subjectSession.id);
     if(!subject||subject.sessionId!==notice.subjectSession.sessionId||!/^[-0-9a-f]{36}$/i.test(subject.id)||subject.state==='busy')continue;
     const current=store.setting<GroupFacts>(keyFor(subject));
-    if(current?.groupId!==roomId||!current.notices.some(row=>row.id===notice.id&&row.target===peer.id&&row.scope===scope&&row.fact===notice.factKey))continue;
+    if(current?.groupId!==roomId||current.scope!==notice.effect.subject||
+      !current.notices.some(row=>row.id===notice.id&&row.target===peer.id&&row.scope===scope&&row.fact===notice.factKey))continue;
     const failed=notice.kind!.endsWith(':turn_failed');
     const reason=failed?'its turn failed':notice.kind!.endsWith(':pickup_exhausted')?'automatic wake attempts ran out':'automatic continuation failed';
     result.set(notice.id,{subject,failed,body:'nxbridge: member '+subject.id+' stopped because '+reason+'. Check nxbridge status for details. Decide whether to take over or message it. Do not resend earlier messages.'});
@@ -54,7 +61,12 @@ export function currentTerminalNotices(store:Store,peer:Peer,roomId:string,membe
 export class GroupHealthNotices {
   constructor(private store:Store,private delivery:DeliveryHealth){}
 
-  issues(peer:Peer):PairIssue[]{return this.store.setting<GroupFacts>(keyFor(peer))?.issues.filter(issue=>issue.kind!=='hooks_idle_hint')??[];}
+  issues(peer:Peer):PairIssue[]{
+    const saved=this.store.setting<GroupFacts>(keyFor(peer));
+    if(!saved)return[];
+    const scope=currentMemberStamp(this.store,peer,this.store.cooperationFor(peer.id),this.store.bindings.current(peer.id));
+    return scope!==null&&saved.scope===scope?saved.issues.filter(issue=>issue.kind!=='hooks_idle_hint'):[];
+  }
 
   clear(groupId:string,subject:Peer):void{
     refreshHealth(this.store,apply=>{
@@ -97,9 +109,8 @@ export class GroupHealthNotices {
       }
     }
     if(issues.some(dependencyTimed)){
-      const success=this.store.setting<number>('functionalDelivery:'+subject.id)??0;
       for(const [member,row] of work)if(row.dependencySince!==undefined)
-        row.contact=Math.max(success,this.store.roomLastContact(id,subject.id,member)??0);
+        row.contact=Math.max(functionalDeliveryAt(this.store,subject.id,member)??0,this.store.roomLastContact(id,subject.id,member)??0);
     }
     return work;
   }
@@ -146,7 +157,11 @@ export class GroupHealthNotices {
   private project(input:GroupObservation,now:number,apply:ApplyChange):void{
     const {id,kind,subject,health,pause}=input;
     const key=keyFor(subject),previous=this.store.setting<GroupFacts>(key);
-    const scope=JSON.stringify([id,input.membershipId,subject.sessionId,this.store.bindings.current(subject.id)?.epoch]);
+    const member=this.store.cooperationFor(subject.id);
+    if(member?.id!==id||member.kind!==kind||input.membershipId!==undefined&&member.membershipId!==input.membershipId||
+      this.store.getPeer(subject.id)?.sessionId!==subject.sessionId)return;
+    const scope=currentMemberStamp(this.store,subject,member,this.store.bindings.current(subject.id));
+    if(scope===null)return;
     const prior=previous?.scope===scope?previous:undefined;
     const recent=(prior?.gone??[]).filter(old=>now-old.goneAt<FLAP_MS);
     const issues:PairIssue[]=input.issues.map(issue=>{
@@ -202,13 +217,16 @@ export class GroupHealthNotices {
       }
       apply(()=>{
         this.delivery.enqueue(id,member,{id:noticeId,source:'pair_anomaly',state:'pending',scope:target.scope,
-          kind:prefix+issue.kind,issueKey:subject.id+':'+issue.kind,factKey:fact,message,tier,wake,subjectSession,...terminal,
+          kind:prefix+issue.kind,issueKey:subject.id+':'+issue.kind,factKey:fact,message,tier,wake,subjectId:subject.id,subjectSession,...terminal,
           ...(issue.kind==='provider_pause'?{retainUntilReconciled:true}:{})});
         this.store.event('health.group.alert',{groupId:id,memberId:subject.id,recipient:member,kind:issue.kind,fact},[subject.id,member]);
       });
     }
     for(const before of previous?.notices??[]){
       if(notices.some(current=>current.id===before.id))continue;
+      if(prior&&this.store.cooperationFor(before.target)?.id===id&&!memberEnabled(this.store,this.store.peer(before.target))){
+        notices.push(before);continue;
+      }
       const stillHeld=prior&&!pause&&before.held&&targets.some(dest=>dest.peer.id===before.target&&dest.scope===before.scope)&&
         work.get(before.target)?.messages.some(m=>m.state==='accepted');
       if(stillHeld&&before.kind==='provider_resumed'){notices.push(before);continue;}
@@ -217,7 +235,7 @@ export class GroupHealthNotices {
         const resumed={...before,id:before.id+':resumed',kind:'provider_resumed'};
         notices.push(resumed);
         apply(()=>this.delivery.enqueue(id,before.target,{id:resumed.id,source:'pair_anomaly',state:'pending',tier:3,
-          kind:prefix+resumed.kind,scope:before.scope,phase:'recovery',subjectSession,
+          kind:prefix+resumed.kind,scope:before.scope,phase:'recovery',subjectId:subject.id,subjectSession,
           message:`nxbridge runtime monitor. ${subject.name} (${subject.host}) is eligible for queued delivery again. No resend is needed.`}));
       }
     }

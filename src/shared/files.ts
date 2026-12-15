@@ -21,5 +21,5 @@ export function directoryKey(value:string):string {
 }
 
 export function sameDirectory(a: string, b: string): boolean {
-  return directoryKey(a) === directoryKey(b);
+  return a === b || directoryKey(a) === directoryKey(b);
 }

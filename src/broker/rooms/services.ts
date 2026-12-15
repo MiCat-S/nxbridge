@@ -59,7 +59,7 @@ export interface RoomServicePorts extends Omit<RoomRuntimePorts,'renderCodex'>,P
   pauses?:ProviderPauses;
   pauseChanged?():void;
   memberViews?(roomId:string):readonly RoomMemberView[];
-  replyOwed?(waitingMemberId:string,id:string,message:string,completionTurn?:string):void;
+  replyOwed?(waitingMemberId:string,id:string,message:string,completionTurn?:string,subjectId?:string):void;
   recoveryFacts?(route:AgyRoute):string|undefined;
 }
 
@@ -137,7 +137,7 @@ export class RoomServices {
       syncTip:ports.syncTip,usage:ports.usage,compacted:ports.compacted,
       wakeWork:ports.wakeWork,wake:ports.wake,
       prepareWorkNotice:ports.prepareWorkNotice,workNoticeOutcome:ports.noticeOutcome,wakeNotice:ports.wakeNotice,
-      pauses:ports.pauses,pauseChanged:ports.pauseChanged,quotaUsage:peer=>readAgyUsage(config,home,peer.cwd),
+      pauses:ports.pauses,pauseChanged:ports.pauseChanged,quotaUsage:(peer,image)=>readAgyUsage(config,home,peer.cwd,image),
       prepareProfile:ports.prepareProfile,
       profileSource:ports.profileSource,
       modelObserved:ports.modelObserved,modelSelectionProtected:ports.modelSelectionProtected,

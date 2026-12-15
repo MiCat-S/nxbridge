@@ -24,7 +24,8 @@ module recipientDelivery {
     if (s.phase == "removed") s
     else if (e == "archive" or (e == "leave" and not(detached.contains(s.member)))) {
       val lost = if (sending) settle(s,"unknown")
-        else if (s.phase == "accepted" and s.attempt == 0) settle(s,"cancelled") else s
+        // 原生明确未提交后退回待发的副本也随资格撤销，保留原尝试编号。
+        else if (s.phase == "accepted") settle(s,"cancelled") else s
       lost.with("member",if (e == "archive") "archived" else "left")
     }
     // collect 表示已经达到历史清理条件且没有其他成员、原生队列或引用保留这封原文。
@@ -58,6 +59,12 @@ module recipientDelivery {
     val t = advance(s,e)
     all {
       (e == "claim") implies (if (eligible(s)) t.phase == "sending" else t == s),
+      Set("leave","archive").contains(e) implies all {
+        t.attempt == s.attempt and t.past == s.past,
+        if (s.phase == "accepted") t.phase == "cancelled" and not(blocking(t))
+        else if (s.phase == "sending") t.phase == "unknown" else t.phase == s.phase,
+      },
+      (s.phase == "cancelled" and e != "collect") implies t.phase == "cancelled",
       s.past implies (not(pending(s)) and retiring.contains(s.phase) and not(eligible(s)) and blocking(s)),
       (s.phase != "accepted" and t.phase == "accepted") implies (s.phase == "sending" and Set("unsent","cancelClosed").contains(e)),
       t.attempt >= s.attempt,
@@ -129,7 +136,9 @@ module recipientDelivery {
   run retentionReplayTest = init.then(take("claim")).then(take("closed")).then(take("restart")).then(take("collect"))
     .then(take("leave")).then(take("trim")).then(take("referenced")).then(take("collect"))
   run abandonedReplayTest = init.then(take("claim")).then(take("unsent")).then(take("proof"))
-    .then(take("leave")).then(take("claim")).then(take("collect"))
+    .then(take("claim")).then(take("unsent")).then(take("leave")).then(take("claim")).then(take("collect"))
+  run returnedArchiveReplayTest = init.then(take("claim")).then(take("unsent")).then(take("claim"))
+    .then(take("unsent")).then(take("archive")).then(take("proof")).then(take("claim")).then(take("collect"))
   run cancelledReplayTest = init.then(take("archive")).then(take("read")).then(take("claim")).then(take("collect"))
   run approvalReplayTest = init.then(take("claim")).then(take("closed")).then(take("held"))
     .then(take("deadline")).then(take("proof"))

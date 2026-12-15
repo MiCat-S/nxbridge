@@ -3,6 +3,7 @@
 
 
 
+import {launchEntryText,type LaunchEntryIssue} from '../shared/launch-entry.js';
 import type {AgyRecoveryBlock,AgyTurnProgress} from '../hosts/agy/contracts.js';
 import type {ProviderPause} from '../broker/rooms/agy-provider-state.js';
 import type {ProfileSources} from '../broker/profiles/frozen-profile.js';
@@ -320,7 +321,7 @@ export function roomErrorText(code:string,params:RoomErrorParams={}):RoomErrorTe
 
 
 
-export interface AgyFailureFacts {code:string;httpStatus?:number;upstreamStatus?:string;model?:string;profileSource?:ProfileSources['model'];partial:boolean;at?:number;phase?:'open'|'turn';authNeedsLogin?:true}
+export interface AgyFailureFacts {code:string;entry?:LaunchEntryIssue;httpStatus?:number;upstreamStatus?:string;model?:string;profileSource?:ProfileSources['model'];partial:boolean;at?:number;phase?:'open'|'turn';authNeedsLogin?:true}
 
 export interface AgyStatusInput {state:string;code?:string;nextAt?:number;now:number;member?:string;host?:Host;recoveryPossible?:true;retryIncidentId?:string;progress?:AgyTurnProgress;
   turnFailure?:AgyFailureFacts;providerPause?:ProviderPause;recommendedModel?:string;memberId?:string;rearmPending?:boolean;modelSelectionProtected?:boolean}
@@ -486,6 +487,7 @@ export function agyStatusText({state,code,nextAt,now,member='Gemini',host='agy',
 
   const failure=turnFailure&&(!code||code===turnFailure.code)?turnFailure:undefined;
   if(failure&&(state==='held'||state==='offline'||state==='ready')){
+    if(failure.entry)return launchEntryText(failure.entry,'room');
 
     const pause=providerPause&&(failure.at===undefined||providerPause.observedAt===failure.at)?providerPause:undefined;
 
@@ -806,6 +808,7 @@ export function pairLaunchFailureText(code:string,command:string,detail?:string,
 
 export function launchFailureText(code:string|undefined,roomId?:string,member?:Pick<MemberView,'member_id'|'host'|'name'|'launch_failure'>&{exit?:RecoveryExit}):{en:string;zh:string}|undefined{
   if(!code)return undefined;
+  if(member?.launch_failure?.entry)return launchEntryText(member.launch_failure.entry,roomId?'room':undefined);
   const guidance=claudeLaunchGuidance(code,member?.launch_failure?.claude,undefined,member?.name);
   if(guidance&&code!=='claude_creation_exhausted'){
     if(code!=='claude_bypass_consent_required')return guidance;

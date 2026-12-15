@@ -56,6 +56,6 @@ export interface NativeUserInput {
   request:NativeUserRequestContent&{route:{roomId:string;memberId:string;membershipId?:string;generation?:string;sessionId?:string};requestKey?:string;origin?:unknown};
   expiresAt:number;
   signal:AbortSignal;
-  questionPresentation?:{requestId:string;toolOnly?:true;leaseChanged?:(lease?:NativeFormLease)=>void};
+  questionPresentation?:{requestId:string;toolOnly?:true;claimState?():{canClaim:boolean;lease?:NativeFormLease};leaseChanged?:(lease?:NativeFormLease)=>void};
   approvalPresentation?:NativeApprovalPresentation;
 }

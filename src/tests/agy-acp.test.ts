@@ -22,6 +22,7 @@ import {processIdentity} from '../process/process.js';
 import {processStartWallClock} from '../process/process-wall-time.js';
 import {hookBudget} from '../shared/time-budget.js';
 import {Store} from '../storage/store.js';
+import {memberStamp} from '../storage/effect-scope.js';
 import {deliveryHealthKey,roomNoticeScope,type RuntimeNotice} from '../broker/health/contracts.js';
 import {DeliveryHealth,STALE_DELIVERY_AGE_MS} from '../broker/health/delivery.js';
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
@@ -397,7 +398,9 @@ function fixture(t: TestContext, modes: string[], events?: AgyRuntimeEvents, per
   }
   const adapter = () => new FixtureAdapter(home, events, async input => {
     launchInputs.push({cwd:input.cwd,env:input.env,addDirs:input.addDirs});
-    const childEnv=prependWindowsSystem32({...process.env,...input.env});
+
+    const overridden=new Set(Object.keys(input.env??{}).map(key=>process.platform==='win32'?key.toUpperCase():key));
+    const childEnv=prependWindowsSystem32({...Object.fromEntries(Object.entries(process.env).filter(([key])=>!overridden.has(process.platform==='win32'?key.toUpperCase():key))),...input.env});
     const child = spawn(process.execPath, ['--input-type=module', '-e', fakeAgent, log, modes.shift() ?? 'normal', input.addDirs?.[0] ?? ''], {
       cwd: input.cwd, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     });
@@ -2001,6 +2004,12 @@ test('H5 --add-dir 专用 PreInvocation 钩子目录、条件 System32 置顶与
   const childPid=await spawnFreshHook();
 
 
+
+  const effect={
+    subjectId:p.c.id,
+    subject:memberStamp(p.c,f.store.cooperationFor(p.c.id),undefined,f.store.endpoint(p.c.id)),
+    recipient:memberStamp(f.store.peer(agy.peerId),f.store.cooperationFor(agy.peerId),undefined,undefined),
+  };
   const preOut=await runAgyHook(JSON.stringify({
     hookEventName:'PreInvocation',conversationId:sessionId,invocationNum:1,initialNumSteps:3,transcriptPath,
   }),{
@@ -2044,7 +2053,7 @@ test('H5 --add-dir 专用 PreInvocation 钩子目录、条件 System32 置顶与
     transport:'agy',
     agyStep:3,
     agyPromptId:prompt.id,
-    claims:[{id:mid1.id,claim:{attempts:1,epoch:openedRoute!.generation}}],
+    claims:[{id:mid1.id,claim:{attempts:1,epoch:openedRoute!.generation},effect}],
   });
 
 

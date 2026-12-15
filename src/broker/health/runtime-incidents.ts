@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {hostLabel,type Endpoint,type Host,type Peer} from '../../types.js';
 import {claudeLaunchFacts} from '../../hosts/launch-failure.js';
+import {LaunchEntryError,launchEntryText} from '../../shared/launch-entry.js';
 import {claudeLaunchGuidance} from '../../shared/claude-launch-text.js';
 import {describeError} from '../../shared/errors.js';
+import {memberStamp} from '../../storage/effect-scope.js';
 import type {HealthStorage} from './contracts.js';
 
 export type IncidentLayer='native'|'transport'|'protocol'|'delivery'|'receipt'|'task'|'integration';
@@ -28,7 +30,7 @@ export function missingCodexSocketModelText(peer:Peer,self=false):string{
 }
 const delays=[1000,2000,4000,8000,15000,30000,60000];
 const key=(id:string)=>'runtimeIncident:'+id;
-const scope=(peer:Peer,endpoint?:Endpoint)=>JSON.stringify([peer.sessionId,endpoint?.runtimeId??endpoint?.native?.procStart??endpoint?.procStart??endpoint?.epoch]);
+const stable=(value:Incident,now:number)=>value.successAt!==undefined&&value.successAt>=value.lastFailureAt&&now-value.successAt>=30000;
 
 type Cause=Pick<IncidentStatus,'code'|'layer'|'causeClass'|'userText'>&{message?:string;action:IncidentAction};
 export function faultCause(error:unknown,host?:Host,endpoint?:Endpoint):Cause{
@@ -37,6 +39,10 @@ export function faultCause(error:unknown,host?:Host,endpoint?:Endpoint):Cause{
   const blocked=(causeClass:'auth'|'human'|'configuration',userText:string,text:string,model:string):Cause=>({
     code,layer:causeClass==='auth'?'protocol':'integration',causeClass,userText,message:model,action:{owner:'user',text},
   });
+  if(error instanceof LaunchEntryError){
+    const copy=launchEntryText(error.entry,'room');
+    return blocked('configuration',copy.zh,copy.zh,copy.en);
+  }
   const guidance=claudeLaunchGuidance(code,claudeLaunchFacts(error).claude??{configHome:endpoint?.configHome,inbound:endpoint?.nativeInbound});
   if(guidance){
     if(code==='claude_policy_unverified')return{code,layer:'integration',causeClass:'unknown',userText:guidance.zh,message:guidance.en,action:{owner:'runtime',text:guidance.en}};
@@ -78,39 +84,50 @@ export function faultCause(error:unknown,host?:Host,endpoint?:Endpoint):Cause{
 
 export class RuntimeIncidents {
   constructor(private storage:HealthStorage,private now=Date.now){}
-  current(peer:Peer,endpoint?:Endpoint):IncidentStatus|undefined{
-    const value=this.storage.setting<Incident>(key(peer.id));if(!value||value.closed||value.scope!==scope(peer,endpoint))return;
-    if(value.successAt&&this.now()-value.successAt>=30000&&value.successAt>=value.lastFailureAt){value.closed=true;this.storage.setSetting(key(peer.id),value);return;}
-    const {scope:_scope,successAt:_successAt,closed:_closed,...status}=value;return status;
+  scope(peer:Peer,endpoint?:Endpoint):string{
+    return memberStamp(peer,this.storage.cooperationFor?.(peer.id),this.storage.bindings?.current(peer.id),endpoint);
   }
-  canAttempt(peer:Peer,endpoint?:Endpoint):boolean{
+  current(peer:Peer,endpoint?:Endpoint):IncidentStatus|undefined{
+    const value=this.storage.setting<Incident>(key(peer.id));if(!value||value.closed||value.scope!==this.scope(peer,endpoint))return;
+    if(stable(value,this.now())){value.closed=true;this.storage.setSetting(key(peer.id),value);return;}
+    const {scope:_scope,successAt,closed:_closed,...status}=value;
+
+    if(successAt!==undefined)status.since=successAt;
+    return status;
+  }
+  canAttempt(peer:Peer,endpoint?:Endpoint,recheck?:(at:number)=>void):boolean{
     const value=this.current(peer,endpoint);if(!value)return true;
 
     if(['claude_inbox_missing','codex_socket_target_missing'].includes(value.code))return true;
 
     if(peer.host==='claude'&&peer.owner==='nxbridge'&&
       ['claude_bypass_disabled','claude_inbound_restricted','claude_policy_unverified'].includes(value.code))return true;
-    return value.state==='recovering'||(value.retryAt??Infinity)<=this.now();
+    if(value.state==='recovering'||(value.retryAt??Infinity)<=this.now())return true;
+    if(value.retryAt!==undefined)recheck?.(value.retryAt);
+    return false;
   }
   failed(peer:Peer,endpoint:Endpoint|undefined,error:unknown,messageIds:string[]=[]):IncidentStatus{
-    const before=this.storage.setting<Incident>(key(peer.id)),identity=scope(peer,endpoint),cause=faultCause(error,peer.host,endpoint),same=before&&!before.closed&&before.scope===identity;
+    const before=this.storage.setting<Incident>(key(peer.id)),identity=this.scope(peer,endpoint),now=this.now(),cause=faultCause(error,peer.host,endpoint),same=before&&!before.closed&&before.scope===identity&&!stable(before,now);
     if(cause.code==='claude_inbox_missing'){
       Object.assign(cause,{layer:'transport',causeClass:'configuration',userText:peer.owner==='nxbridge'?'后台 Claude 接收消息的连接文件不见了（可能被系统清理删掉），正在空闲时自动重启恢复':'本窗口接收消息的连接文件不见了（可能被系统清理删掉），收不到 Codex 的消息，会话本身正常',action:peer.owner==='nxbridge'?{owner:'runtime',text:'在安全空闲点自动恢复同一会话；待发消息保留，结果不明的发送不重放。'}:{owner:'user',text:`空闲时退出本窗口，在原目录加 --resume ${peer.sessionId} 重新打开，积压的消息会自动补发`}});
-      if(same&&before.code===cause.code&&!before.successAt)return this.current(peer,endpoint)!;
+      if(same&&before.code===cause.code&&before.successAt===undefined)return this.current(peer,endpoint)!;
     }
     if(cause.code==='codex_socket_target_missing'){
       Object.assign(cause,{layer:'transport',causeClass:'configuration',userText:peer.owner==='nxbridge'?'后台 Codex 接收消息的连接文件不见了（可能被系统清理删掉），正在空闲时自动重启恢复':'这个 Codex 窗口接收消息的连接文件不见了（可能被系统清理删掉），消息发不进去，会话本身正常',action:peer.owner==='nxbridge'?{owner:'runtime',text:'只在核验原连接和全部工作空闲后恢复同一会话；待发消息保留，结果不明的发送不重放。'}:{owner:'user',text:`空闲时退出这个 Codex 窗口，在原目录用原来的方式重新打开原会话（codex --no-daemon resume ${peer.sessionId}），积压的消息会自动补发`}});
-      if(same&&before.code===cause.code&&!before.successAt)return this.current(peer,endpoint)!;
+      if(same&&before.code===cause.code&&before.successAt===undefined)return this.current(peer,endpoint)!;
     }
-    const attempts=(same?before.attempts:0)+1,since=same?before.since:this.now();
-    const value:Incident={id:same?before.id:randomUUID(),peerId:peer.id,scope:identity,...cause,state:['transient','unknown'].includes(cause.causeClass)?'observing':'blocked',since,lastFailureAt:this.now(),attempts,
+    const attempts=(same?before.attempts:0)+1,since=same?before.since:now;
+    const value:Incident={id:same?before.id:randomUUID(),peerId:peer.id,scope:identity,...cause,state:['transient','unknown'].includes(cause.causeClass)?'observing':'blocked',since,lastFailureAt:now,attempts,
       message:cause.message??(cause.code==='reply_socket_conflict'?describeError(error):'Partner operation has not succeeded ('+cause.code+').'),affectedMessageIds:messageIds.slice(0,3)};
-    value.retryAt=this.now()+(value.state==='observing'?delays[Math.min(attempts-1,delays.length-1)]!:900000);
+    value.retryAt=now+(value.state==='observing'?delays[Math.min(attempts-1,delays.length-1)]!:900000);
     this.storage.setSetting(key(peer.id),value);this.storage.event('runtime.incident.failed',{peerId:peer.id,incidentId:value.id,layer:value.layer,causeClass:value.causeClass,code:value.code,attempts,retryAt:value.retryAt});return value;
   }
   succeeded(peer:Peer,endpoint?:Endpoint):void{
-    const value=this.storage.setting<Incident>(key(peer.id));if(!value||value.closed||value.scope!==scope(peer,endpoint))return;
-    value.successAt??=this.now();value.state='recovering';value.userText='搭档投递已恢复，正在观察稳定性。';
+    const value=this.storage.setting<Incident>(key(peer.id));if(!value||value.closed||value.scope!==this.scope(peer,endpoint))return;
+    const now=this.now();
+    if(stable(value,now)){value.closed=true;this.storage.setSetting(key(peer.id),value);return;}
+    if(value.successAt!==undefined||now<value.lastFailureAt)return;
+    value.successAt=now;value.state='recovering';value.userText='搭档投递已恢复，正在观察稳定性。';
     value.message='Delivery recovered. Observing stability.';delete value.action;delete value.retryAt;this.storage.setSetting(key(peer.id),value);
   }
   list(peers:{peer:Peer;endpoint?:Endpoint}[]):IncidentStatus[]{return peers.flatMap(({peer,endpoint})=>{const value=this.current(peer,endpoint);return value?[value]:[];});}

@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {RpcClient} from '../ipc/rpc.js';
 import {CodexOwnedRoutes} from '../hosts/codex/codex-owned-routes.js';
 import {Takeovers} from '../broker/recovery/takeover.js';
+import {identityHold} from '../broker/lifecycle/codex-identity.js';
 import {CodexForegroundWindows} from '../hosts/codex/codex-foreground.js';
 import {saveManagedRuntime} from '../hosts/managed-runtimes.js';
 import {managedMarker} from '../install/installation.js';
@@ -11,7 +12,7 @@ import {processIdentity} from '../process/process.js';
 import {codexDeliveryHoldText} from '../broker/delivery/codex-delivery-hold-text.js';
 import {hostingRecord,writeHosting} from '../broker/recovery/session-hosting.js';
 import {formatGlobalStatus} from '../integration/mcp/presentation.js';
-import {RuntimeRecoveryHold} from '../shared/errors.js';
+import {BridgeError,RuntimeRecoveryHold} from '../shared/errors.js';
 import {type Peer,type Endpoint} from '../types.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
@@ -137,6 +138,18 @@ for(const boundary of ['ledger','event','patrol','inflight','register','handoff'
   }
   await f.wake();await f.wake();
   assert.equal(f.store.message(message.id).state,'contextObserved');assert.equal(f.codex.injected.length,1);assert.equal(f.codex.woken.length,1);
+});
+
+test('接管期间修复订阅失败保留原路由的身份阻挡，不停止接管中的后台',async t=>{
+  const f=await setup(t),lease=f.lease();
+  f.routes.revoke(f.endpoint().address,f.peer().sessionId!);
+  const conflict=new BridgeError('codex_identity_conflict','接管窗口身份冲突');
+  f.codex.attachFailure=conflict;
+  await lifecycle(f.broker).schedulePairedRecovery(f.x.id,true);
+  assert.equal(identityHold(f.store,f.peer())?.code,conflict.code);
+  assert.equal(f.takeovers.get(f.x.id)?.id,lease.id);
+  assert.equal(f.codex.attached.length,1);
+  assert.deepEqual(f.store.faults.status(),[]);
 });
 
 test('接管期间丢失订阅时仅修复原连接，完整准备及重启和接班认领仍被拦住',async t=>{

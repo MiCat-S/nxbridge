@@ -556,6 +556,35 @@ for(const self of [true,false])test(`无成员通知的普通表单中断后沿�
   assert.equal(f.store.rooms.history(f.room.id).filter(row=>row.callId==='question-result:'+saved.id).length,self?0:1);
 });
 
+test('旧配对的成员问题已由用户领取，停用期间重启后仍可在原窗口交回原表单',async t=>{
+  const {broker,store,c,x}=fixture(t,{agyRooms:true});
+  broker.adapters.agy=new AgyAdapter(broker.home,{},async()=>assert.fail('测试不启动原生模型'));
+  store.updatePeer(x.id,{owner:'nxbridge'});
+  store.saveEndpoint({...store.endpoint(c.id)!,questionSupport:true,modRevision:MOD_REVISION,nativeSession:{interactive:true}});
+  t.mock.method((broker as unknown as {modReads:{composer():boolean}}).modReads,'composer',()=>true);
+  broker.installRoomSupport();
+  const pair=store.pair(c.id,x.id),origin=observedUserOrigin(store,c.id,pair.id)!;
+  const actor:Actor={host:c.host,sessionId:c.sessionId!,callId:'pair-respond'};
+  const binding=store.bindings.current(c.id);
+  if(binding)actor.binding={key:binding.key,epoch:binding.epoch};
+  const made=broker.questions.create(pair,x,{host:x.host,sessionId:x.sessionId!,callId:'pair-ask'},
+    {questions,task_user:{kind:'unique',origin}});
+  const id=String(made.request_id);
+  broker.questions.answer(c,actor,{request_id:id,action:'needs_user'});
+  await setImmediate();
+  const before=store.question(id),request_id=before.userRouting!.lease;
+  assert.equal(before.userAudience,undefined);
+  const {lease}=await broker.dispatch('native-user.claim',{actor,request_id}) as {lease:string};
+  store.updatePeer(x.id,{enabled:false});
+  broker.questions.stopWaiters();broker.questions.recoverAfterStart();
+  const held=store.question(id);
+  assert.equal(held.userRouting?.reason,'native_form_interrupted');
+  assert.equal(held.claimedForm?.id,lease);assert.equal(held.expiresAt,before.expiresAt);
+  store.updatePeer(x.id,{enabled:true});broker.questions.sweep();
+  assert.deepEqual(await broker.dispatch('native-user.answer',{actor,request_id,lease,action:'accept',content:{choice:'乙'}}),{applied:true});
+  assert.deepEqual(store.question(id).answers?.choice?.answers,['乙']);
+});
+
 test('旧配对的能力挂起问题没有原通知也会把原生答案送回提问方',async t=>{
   const f=fixture(t,{agyRooms:true});
   f.broker.adapters.agy=new AgyAdapter(f.broker.home,{},async()=>{throw Error('本夹具不启动原生模型');});

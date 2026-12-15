@@ -77,6 +77,28 @@ test('批次后项明确未提交时，先前已注入的消息仍立即核对�
   assert.equal(f.codex.continuations.length,1);assert.equal(f.codex.injected.length,1);
 });
 
+for(const phase of ['inject','read','continue'] as const)test('批次身份拒绝按实际提交边界结算，只补证已写出且缺少回执的原文 '+phase,async t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id)!;
+  const messages=['first','second'].map(id=>f.store.accept(pair,f.c,id,id));
+  const failure=new DeliveryError('codex_identity_conflict','连接身份改变');
+  const inject=f.codex.inject.bind(f.codex),read=f.codex.injectionState.bind(f.codex);
+  f.codex.inject=async(...args)=>{
+    if(phase==='inject'&&f.codex.injected.length)throw failure;
+    return inject(...args);
+  };
+  f.codex.injectionState=async(...args)=>{
+    if(phase==='read'&&f.codex.injected.length)throw failure;
+    return read(...args);
+  };
+  f.codex.continueInjected=async()=>{assert.equal(phase,'continue');throw failure;};
+  const direct=new CodexDirectDelivery(f.store,f.codex);
+  await assert.rejects(direct.deliver(f.x,endpoint,messages,async m=>JSON.stringify({messages:[{message_id:m.id}]}),()=>true,
+    receipt=>f.store.transition(receipt.messageId,'contextObserved')),{code:failure.code});
+  assert.deepEqual(messages.map(m=>f.store.message(m.id).state),phase==='inject'?['unknown','accepted']:
+    phase==='read'?['unknown','unknown']:['contextObserved','contextObserved']);
+  assert.equal(f.codex.injected.length,phase==='inject'?1:2);
+});
+
 test('真实 Codex 注入在订阅准备失败时保留消息，已发出注入后断线才标记未知',async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id)!,message=f.store.accept(pair,f.c,'投递仍待确认','wire-evidence');
   const adapter=new CodexAdapter(DEFAULT_CONFIG,temporary(t));t.after(()=>adapter.close());

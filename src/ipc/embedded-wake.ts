@@ -36,10 +36,17 @@ export class EmbeddedWakeSignals {
   private active=new Set<string>();
   constructor(private store:Store,private read=readWakeQueue){}
   private key(peerId:string):string{return'embeddedWake:'+peerId;}
-  private canCheck(previous:OutstandingWake|undefined,scope:string):boolean{
-    return previous?.scope!==scope||Date.now()>=Math.max(previous.at+WAKE_SPACING_MS,(previous.checkedAt??0)+QUEUE_RECHECK_MS);
+  private canCheck(previous:OutstandingWake|undefined,scope:string,recheck?:(at:number)=>void):boolean{
+    if(previous?.scope!==scope)return true;
+    const at=Math.max(previous.at+WAKE_SPACING_MS,(previous.checkedAt??0)+QUEUE_RECHECK_MS);
+    if(Date.now()>=at)return true;
+    recheck?.(at);
+    return false;
   }
-  ready(peerId:string,scope:string):boolean{return !this.active.has(peerId)&&this.canCheck(this.store.setting(this.key(peerId)),scope);}
+  ready(peerId:string,scope:string,recheck?:(at:number)=>void):boolean{
+    if(this.active.has(peerId)){recheck?.(0);return false;}
+    return this.canCheck(this.store.setting(this.key(peerId)),scope,recheck);
+  }
   consumed(peerId:string,roomScope?:string):void{
     const key=this.key(peerId);
     if(roomScope===undefined){this.store.setSetting(key,null);return;}

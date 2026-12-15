@@ -29,6 +29,7 @@ type WorkerStatus=ClaudeChildRecord&{outputDropped?:{count:number;at:number}};
 const nativeSource=String.raw`
 const fs=require('node:fs'),path=require('node:path'),readline=require('node:readline');
 const args=process.argv.slice(2),value=flag=>{const at=args.indexOf(flag);return at<0?undefined:args[at+1];};
+if(process.env.FIXTURE_ARGUMENTS)fs.appendFileSync(process.env.FIXTURE_ARGUMENTS,JSON.stringify(args)+'\n');
 if(args.includes('--version'))process.stdout.write('2.1.328 (Claude Code)\n');
 else if(args.includes('--nxbridge-capability-probe')){process.stderr.write("error: unknown option '--nxbridge-capability-probe'\n");process.exitCode=1;}
 else{
@@ -121,6 +122,28 @@ test('真实 Claude worker 采用原生回读，支持宿主强度并保留实�
   f.next('missing-profile-model');assert.deepEqual(await childCall(f.home,active,'profile.get'),{effort:'max'});
   await assert.rejects(childCall(f.home,active,'profile',{effort:'host-rejected'}),{code:'claude_control_rejected'});
   await stopClaudeChild(f.home,claudeChild(f.home,f.peer.id)!);
+});
+
+test('托管 Claude 仅在 -p 会话应用一次附加参数，命令前缀和成员设置按层合并',linux,async t=>{
+  const f=await managedWorker(t,true),trace=path.join(f.configHome,'arguments.jsonl');
+  const claudeCommand=[...f.config.claudeCommand,'--settings','{"command":true,"merged":"前缀"}'];
+  const claudeArgs=['--add-dir',f.home,'--settings','{"merged":"会话","model":"自定义"}'];
+  const claudeEnv={FIXTURE_ARGUMENTS:trace};
+  writeConfiguration(f.home,[{key:'hosts.claude.command',value:claudeCommand},{key:'hosts.claude.args',value:claudeArgs},
+    {key:'hosts.claude.env',value:claudeEnv}],'setup');
+  const active=await ensureClaudeChild(f.home,{...f.config,claudeCommand,claudeArgs,claudeEnv},f.peer,undefined,undefined,undefined,{modelProfile:{model:'成员选择'}});
+  try{
+    const calls=readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line) as string[]);
+    const sessions=calls.filter(args=>args.includes('-p'));
+    assert.equal(sessions.length,1);assert.ok(calls.length>1);
+    for(const args of calls)assert.equal(args.filter(arg=>arg==='--add-dir').length,args.includes('-p')?1:0);
+    const args=sessions[0]!;
+    assert.equal(args.filter(arg=>arg==='--settings').length,1);
+    assert.deepEqual(JSON.parse(args[args.indexOf('--settings')+1]!),{command:true,merged:'会话',model:'成员选择'});
+    assert.equal(active.configHomeExplicit,true);assert.equal(active.registration?.endpoint.configHomeExplicit,true);
+    assert.equal(active.executable,claudeCommand[1]);
+    assert.ok(!JSON.stringify(active).includes(trace));
+  }finally{await stopClaudeChild(f.home,active);}
 });
 
 test('恢复包装器改写原生配置目录时，不认领其中同一会话的登记',linux,async t=>{

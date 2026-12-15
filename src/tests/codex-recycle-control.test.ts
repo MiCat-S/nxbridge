@@ -263,11 +263,16 @@ test('关闭成功事故后仍按原替代代次结清临时配置，不重发�
   f.failProfileCleanup(true);await f.control.advance(f.peer);
   const ready=f.recovery.get(f.peer.id)!;assert.ok(ready.recycle?.phase==='ready'&&ready.recycle.finalized);
   assert.deepEqual(f.finalized,[]);
+  const id=ready.recycle.attempt.id+':result';
+  assert.deepEqual(f.notices('result').map(n=>n.id),[id]);
+  const publish=t.mock.method(f.delivery,'enqueue');
   f.store.unpair(f.pair.id);f.control.reconcileAuthority(f.peer);
   assert.equal(f.recovery.get(f.peer.id)?.state,'closed');
   f.failProfileCleanup(false);f.control.reconcileFinishedProfile(f.peer.id);
   assert.deepEqual(f.finalized,[[f.peer.id,f.peer.sessionId,f.fresh,f.old.runtimeId]]);
-  assert.equal(f.notices('result').length,1);
+  assert.equal(publish.mock.callCount(),0,'清理配置不重复发布回收结果');
+  assert.equal(f.delivery.noticeState(f.pair.id,f.sender.id,id),'denied');
+  assert.deepEqual(f.notices('result'),[],'解除配对后原结果不再可领取');
 });
 
 for(const outcome of ['return','throw','launch'] as const)test(`停止信号前原生取证暂不可用时保持静默并退避：${outcome}`,async t=>{

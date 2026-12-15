@@ -15,7 +15,8 @@ function windowProfile(home:string,id:string):LaunchProfile{
     env:{TERM:id},sourceSession:id,sourcePid:123,sourceGeneration:'一',capturedAt:1,dropped:[]};
 }
 
-test('启动记录同步读取共用不可变内容，同大小替换、跨等待和写入前重新读取',async t=>{
+test('启动记录跨巡检核对代次，共用不可变内容，同大小替换、超时和写入前重新读取',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
   const home=temporary(t),file=launchProfilesFile(home),time=new Date('2026-10-01T00:00:00Z');
   const publish=(id:string)=>{
     atomicJson(file,{version:1,profiles:[windowProfile(home,id)],preferred:{}});
@@ -33,6 +34,9 @@ test('启动记录同步读取共用不可变内容，同大小替换、跨等�
   assert.equal(profileState(home).profiles[0]?.env.TERM,'乙');
   assert.equal(count(),2);
   await Promise.resolve();
+  assert.equal(profileState(home).profiles[0]?.env.TERM,'乙');
+  assert.equal(count(),2);
+  t.mock.timers.tick(15000);
   assert.equal(profileState(home).profiles[0]?.env.TERM,'乙');
   assert.equal(count(),3);
   setPreferredProfiles(home,{codex:'乙'});

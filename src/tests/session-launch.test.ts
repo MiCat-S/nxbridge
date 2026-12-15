@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import {mkdirSync,writeFileSync} from 'node:fs';
+import {mkdirSync,symlinkSync,writeFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import { temporary } from './support/temporary.js';
 import {profileState,captureDaemonLaunch,captureUserLaunch,latestLaunchObservations,launchProfileSource,launchSourceObservations,launchProfilesFile,recordManagedSessionLaunch,type LaunchProfile} from '../hosts/launch-profiles.js';
@@ -35,10 +35,44 @@ import {restoreBootstrapKey} from '../hosts/codex/codex-isolation.js';
 import type {Endpoint, Peer} from '../types.js';
 
 function record(root:string,name:string,version:string,session='other',at=1):LaunchProfile{
-  const exe=path.join(root,name);writeFileSync(exe,'隔离入口','utf8');
+  const exe=path.join(root,name);writeFileSync(exe,'隔离入口',{mode:0o700});
   return{id:name,host:'codex',exe,version,configHome:root,cwd:root,env:{PATH:'',TERM:'原终端'},sourceSession:session,sourcePid:2,sourceGeneration:'2',capturedAt:at,dropped:[]};
 }
 const version=async(launch:any)=>launch.profile?.version??'codex-cli 0.167.1';
+
+test('新建只复核同登录、同渠道的终端程序，接续尊重原登录和目录拼写',async t=>{
+  const home=temporary(t),original=record(home,'codex','0.167.1','终端',2),alias=path.join(temporary(t),'login-per');
+  symlinkSync(home,alias,process.platform==='win32'?'junction':'dir');
+  const cli={...original,configHome:alias,configHomeExplicit:true,env:{CODEX_HOME:alias,SOURCE:'终端'}};
+  const ideDir=path.join(home,'.vscode','extensions','openai.chatgpt-2.0');
+  mkdirSync(ideDir,{recursive:true});
+  const ide={...record(ideDir,'codex','9.0.0','编辑器',3),configHome:alias,cwd:home,configHomeExplicit:true};
+  const other={...record(home,'other','10.0.0','同物理目录',1),configHomeExplicit:true};
+  for(const profile of [cli,other,ide])saveUserProfile(home,profile);
+  const options={home,cwd:home},probes:string[]=[];
+  const result=await selectNewSessionLaunch('codex',DEFAULT_CONFIG,options,async launch=>{probes.push(launch.executable.command);return version(launch);});
+  assert.deepEqual(probes,[cli.exe]);assert.equal(result.env.SOURCE,'终端');assert.equal(result.env.CODEX_HOME,alias);
+  const restored=await selectSessionLaunch('codex',DEFAULT_CONFIG,{...options,sessionId:ide.sourceSession,configHome:alias,configHomeExplicit:true},{version,writer:'0.167.0'});
+  assert.equal(restored.executable.command,ide.exe);assert.equal(restored.env.CODEX_HOME,alias);
+});
+
+test('解释器选项后面的启动脚本更新后，重新核验实际版本',async t=>{
+  const home=temporary(t),script=path.join(home,'入口.cjs'),options={home,cwd:home,configHome:home,sessionId:'原会话'};
+  const config={...DEFAULT_CONFIG,codexCommand:[process.execPath,'--enable-source-maps',script]};
+  const probe=()=>selectSessionLaunch('codex',config,options,{writer:'0.160.0'});
+  writeFileSync(script,"console.log('codex-cli 0.169.0')",'utf8');
+  assert.equal((await probe()).version,'codex-cli 0.169.0');
+  writeFileSync(script,"console.log('codex-cli 0.170.11')",'utf8');
+  assert.equal((await probe()).version,'codex-cli 0.170.11');
+});
+
+test('取消包装命令后不把旧账本中的裸 Node 当成可恢复宿主',async t=>{
+  const home=temporary(t);
+  for(const host of ['codex','claude'] as const){
+    await assert.rejects(selectSessionLaunch(host,DEFAULT_CONFIG,{home,cwd:home,configHome:home,sessionId:'无脚本',executable:process.execPath},
+      {writer:'0.167.1',version:async()=>assert.fail('不应探测解释器')}),{code:'launch_provenance_missing'});
+  }
+});
 
 test('接续沿用原来源窗口的新环境，旧账本和来源丢失保留原选入口行为',async t=>{
   const home=temporary(t),older=record(home,'shared','codex-cli 0.167.1','first-window',1);
@@ -255,7 +289,7 @@ test('Claude 自动入口保留版本筛选，用户显式固定旧入口会显�
 
 test('仅固定 home 时使用固定目录和中性认证环境，不借用另一个窗口模板',t=>{
   const home=temporary(t),original=record(home,'codex','codex-cli 0.167.1'),pinned=path.join(home,'pinned');mkdirSync(pinned);saveUserProfile(home,original);
-  const binary=path.join(home,process.platform==='win32'?'codex.exe':'codex');writeFileSync(binary,'隔离入口','utf8');
+  const binary=path.join(home,process.platform==='win32'?'codex.exe':'codex');writeFileSync(binary,'隔离入口',{mode:0o700});
   const selected=selectHostLaunch('codex',{...DEFAULT_CONFIG,codexHome:pinned},{home,cwd:home,baseline:{PATH:home},current:{}});
   assert.equal(selected.configHome,pinned);assert.equal(selected.env.CODEX_HOME,pinned);assert.equal(selected.executable.command,binary);assert.equal(selected.profile,undefined);assert.equal(selected.method,'pin');
 });

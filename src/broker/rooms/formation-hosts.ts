@@ -1,10 +1,12 @@
 import {accessSync,constants,statSync} from 'node:fs';
 import type {Store} from '../../storage/store.js';
+import {formationActivationKey} from '../../storage/settings.js';
 import type {BridgeConfig,Host,Peer} from '../../types.js';
 import type {RoomFormationReceipt} from '../../shared/room-formation.js';
 import type {AgyHostOps,AgyMemberScope} from '../../hosts/agy/contracts.js';
 import {AgyRuntimeRecords,scopeKey,type AgyRuntimeRecord} from '../../hosts/agy/runtime-record.js';
 import {selectHostLaunch,assertLaunchPreconditions} from '../../hosts/host-launch.js';
+import {LaunchEntryError,launchEntryText} from '../../shared/launch-entry.js';
 import {authorizeRoomDaemonWake} from '../../hosts/codex/daemon-wake.js';
 import {probeProcesses} from '../../process/process.js';
 import {BridgeError} from '../../shared/errors.js';
@@ -58,9 +60,10 @@ export class RoomFormationHosts {
     return hosts.map(host=>{
       const enabled=this.ports.hostEnabled?.(host)!==false&&hostEnabled(this.ports.config,host);
       let installed=false,canCreate=false,creationReasonCode:string|undefined,defaultProfile:RoomFormationHostPolicy['defaultProfile'];
+      let creationIssue:RoomFormationHostPolicy['creationIssue'];
       if(enabled)try{
         const {config,home}=this.ports;
-        if(host==='agy')checkProgram(agyExecutable(config));
+        if(host==='agy')checkProgram(agyExecutable(config,home));
         else{
           const launch=selectHostLaunch(host,config,{home,cwd:peer.cwd});
           checkProgram(launch.executable.command);
@@ -73,11 +76,12 @@ export class RoomFormationHosts {
         defaultProfile=resolveProfileDefaults(home,config,host).profile;
         canCreate=true;
       }catch(error){
+        if(error instanceof LaunchEntryError)creationIssue=launchEntryText(error.entry,'selection');
         if(!absent(error))installed=true;
-        if(installed)creationReasonCode=errorCode(error);
+        if(installed||creationIssue)creationReasonCode=errorCode(error);
       }
       return{host,installed,enabled,canAttach:true,canCreate,canAutoCreate:this.ports.config.implicit!=='never',
-        defaultProfile,creationReasonCode,
+        defaultProfile,creationReasonCode,...(creationIssue?{creationIssue}:{}),
         requiresResumeOwnership:host==='agy'};
     });
   }
@@ -94,6 +98,13 @@ export class RoomFormationHosts {
       }
 
       if(agyOpeningStatus(store,scope)?.receivedSid||hasAgyReceipt(store,scope))return'unverified';
+      if(record){
+
+        const key=formationActivationKey(scope.memberId),entry=store.setting<FormationActivation>(key);
+        if(entry?.kind==='new'&&!entry.submissionTracked&&entry.state!=='submitted'&&entry.roomId===scope.roomId&&
+          entry.membershipId===scope.membershipId&&store.cooperationFor(scope.memberId)?.membershipId!==entry.membershipId)
+          store.deleteSetting(key);
+      }
       return record;
     }catch(error){if(error instanceof BridgeError||absent(error))return'unverified';throw error;}
   }

@@ -5,11 +5,22 @@ import { pairMemberIds, partnerOf, type Actor, type Host, type Pair, type Peer }
 import type {HealthStorage,RuntimeNotice} from '../health/contracts.js';
 import { HealthNoticePolicy } from '../health/notice-policy.js';
 import { partnerConfigHome } from './partner-home.js';
+import {currentMemberStamp} from '../../storage/effect-scope.js';
 
 export interface PairLossCause {reason:'broker_shutdown'|'identity_mismatch'|'window_exit'|'external_release'|'session_deleted';actor?:string}
-export interface PairLoss extends PairLossCause {
+export interface PairWindow {
+  session_id:string|null;binding?:Actor['binding'];
+
+  recipientStamp?:string|null;
+}
+export function capturePairWindow(store:Store,peer:Peer):PairWindow{
+  const binding=store.bindings.current(peer.id);
+  return{session_id:peer.sessionId,...(binding?{binding:{key:binding.key,epoch:binding.epoch}}:{}),
+    recipientStamp:currentMemberStamp(store,peer,undefined,binding)};
+}
+export interface PairLoss extends PairLossCause,PairWindow {
   id:string;pair_id:string;partner_id:string;partner_name:string;partner_host:Host;partner_session_id:string|null;partner_config_home?:string;
-  session_id:string|null;binding?:Actor['binding'];at:number;state:RuntimeNotice['state'];admitted?:boolean;error?:string;
+  at:number;state:RuntimeNotice['state'];admitted?:boolean;error?:string;
   restore_command:string;
   partner_missing?:boolean;
   deleted_member_id?:string;
@@ -19,14 +30,14 @@ export interface PairLoss extends PairLossCause {
 }
 export const pairLossKey=(peerId:string)=>'pairLoss:'+peerId;
 export function pairLoss(store:Store,peer:Peer):PairLoss|undefined{
-  if(store.pairFor(peer.id))return;
+  if(store.cooperationFor(peer.id))return;
 
   return store.setting<PairLoss|null>(pairLossKey(peer.id))??undefined;
 }
 export function recordPairLoss(store:Store,pair:Pair,cause:PairLossCause):void{
   for(const id of pairMemberIds(pair)){
-    const peer=store.peer(id),partner=store.peer(partnerOf(pair,id)),binding=store.bindings.current(id),configHome=partnerConfigHome(store,partner);
-    const loss:PairLoss={...cause,id:randomUUID(),pair_id:pair.id,partner_id:partner.id,partner_name:partner.name,partner_host:partner.host,partner_session_id:partner.sessionId,...(configHome?{partner_config_home:configHome}:{}),session_id:peer.sessionId,...(binding?{binding:{key:binding.key,epoch:binding.epoch}}:{}),at:Date.now(),state:'pending',restore_command:'nxbridge pair --restore '+pair.id};
+    const peer=store.peer(id),partner=store.peer(partnerOf(pair,id)),configHome=partnerConfigHome(store,partner);
+    const loss:PairLoss={...cause,id:randomUUID(),pair_id:pair.id,partner_id:partner.id,partner_name:partner.name,partner_host:partner.host,partner_session_id:partner.sessionId,...(configHome?{partner_config_home:configHome}:{}),...capturePairWindow(store,peer),at:Date.now(),state:'pending',restore_command:'nxbridge pair --restore '+pair.id};
     store.setSetting(pairLossKey(id),loss);
   }
 }
@@ -41,6 +52,7 @@ export function pairLossText(loss:PairLoss):string{
 }
 export function lossNotices(storage:HealthStorage,peer:Peer,loss:PairLoss,options:{admit?:boolean;noticeId?:string}={}):RuntimeNotice[]{
   const current=storage.setting<PairLoss|null>(pairLossKey(peer.id));if(!current||current.id!==loss.id)return[];loss=current;
+  if(storage.cooperationFor?.(peer.id)||!originalPairWindow(storage,peer,loss))return[];
   if(loss.admitted||loss.state!=='pending'||options.noticeId&&options.noticeId!==loss.id||['paused','needsHuman','offline'].includes(peer.state))return[];
   const notice:RuntimeNotice={id:loss.id,state:'pending',source:'pair_lost',message:pairLossText(loss),kind:'pair_lost',severity:2,wake:false};
   const policy=new HealthNoticePolicy(storage);if(!policy.eligible(peer.id,notice))return[];
@@ -48,4 +60,13 @@ export function lossNotices(storage:HealthStorage,peer:Peer,loss:PairLoss,option
   storage.setSetting(pairLossKey(peer.id),{...loss,state:'unknown',admitted:true});policy.admit(peer.id,[notice]);
   storage.event('health.pair.lost',{pairId:loss.pair_id,peerId:peer.id,noticeId:loss.id,reason:loss.reason});
   return[notice];
+}
+
+
+export function originalPairWindow(storage:HealthStorage,peer:Peer,value:PairWindow):boolean{
+  const binding=storage.bindings?.current(peer.id);
+  if(peer.enabled===false||peer.sessionId!==value.session_id||binding?.transitioning||value.recipientStamp===null||
+    value.binding?.key!==binding?.key||value.binding?.epoch!==binding?.epoch)return false;
+  const current=currentMemberStamp(storage,peer,undefined,binding);
+  return current!==null&&(value.recipientStamp===undefined||value.recipientStamp===current);
 }

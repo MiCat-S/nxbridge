@@ -38,7 +38,7 @@ async function spawnHolder(home:string,generation:string,ticket:string,deadline:
 }
 
 export async function launchAgyHolder(input:AgyHolderLaunch):Promise<AgyHolderDescriptor>{
-  const {generation,signal,authorize,executable,prefix,cwd,env,addDirs}=input;
+  const {generation,signal,authorize,executable,prefix,args,cwd,env,addDirs}=input;
   const home=path.resolve(input.home),scope=scopeSchema.parse(input.scope);
   if(!z.uuid().safeParse(generation).success||!path.isAbsolute(executable)||!path.isAbsolute(cwd))throw unavailable();
   const broker=agyHolderBroker(home),buildId=agyHolderBuild(),deadline=performance.now()+BOOTSTRAP_MS;
@@ -65,7 +65,7 @@ export async function launchAgyHolder(input:AgyHolderLaunch):Promise<AgyHolderDe
       connected=socket;
       socket.once('close',()=>fail(unavailable()));
       try{check();}catch(error){fail(error);throw unavailable();}
-      return {generation,scope,buildId,broker,recordId:record.id,token,launch:{executable,prefix,cwd,env,addDirs}};
+      return {generation,scope,buildId,broker,recordId:record.id,token,launch:{executable,prefix,args,cwd,env,addDirs}};
     }
     if(method==='ready'&&socket===connected){
       const native=identitySchema.safeParse(params);

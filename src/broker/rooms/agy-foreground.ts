@@ -6,6 +6,8 @@ import type {AgyTranscriptRoot} from '../../hosts/agy/contracts.js';
 import {agyConfigHome,verifyAgyForegroundProcess,type AgyProcessReader} from '../../hosts/agy/foreground-process.js';
 import {pinAgyTranscriptRoot,readExplicitAgyInput,refreshPinnedTranscriptRoot,resolveSafeAgyTranscriptPath,type AgyExplicitInput} from '../../hosts/agy/hook-bundle.js';
 import {agyLaunch} from '../../hosts/agy/launch.js';
+import {rememberAgyImage} from '../../hosts/agy/native-installation.js';
+import {launchEnvironment} from '../../hosts/launch-env.js';
 import {registrationWindow,windowKey} from '../../integration/hooks/session-bindings.js';
 import {generationFormat,probeProcesses} from '../../process/process.js';
 import {agyPickupStep} from '../../hosts/agy/pickup-receipt.js';
@@ -57,12 +59,24 @@ export class AgyForegroundBindings {
   constructor(private store:Store,private config:BridgeConfig,private home:string,private takeovers:Takeovers,
     private revision:()=>string|undefined,private checkPlugin=assertAgyPluginEnabled,private probe=probeProcesses){}
 
-  async register(input:RegisterInput,deadline?:number):Promise<Peer>{
+  async register(input:RegisterInput,deadline?:number,image?:string):Promise<Peer>{
     const window=registrationWindow(input)!;
     const key=windowKey(window),prior=this.store.bindings.get(key);
-    if(!prior?.active||prior.sessionId!==input.sessionId)
-      await this.checkPlugin(agyLaunch(this.config),this.home,input.cwd,true,process.env,remainingTime(deadline,5000));
-    input.endpoint={...input.endpoint,...neutralRuleCapability(this.revision())};
+    const fresh=!prior?.active||prior.sessionId!==input.sessionId;
+    if(fresh){
+      const launch=agyLaunch(this.config,this.home,image);
+      if(image&&launch.expectedNativeImage!==image)throw unverified();
+      await this.checkPlugin(launch,this.home,input.cwd,true,launchEnvironment('agy',this.config,process.env),remainingTime(deadline,5000));
+    }
+    input.endpoint={...input.endpoint,...neutralRuleCapability(this.revision()),nativeSession:{...input.endpoint.nativeSession,agyImage:image}};
+    const peer=await this.bind(input,window,key);
+
+    if(fresh&&image&&input.endpoint.nativeSession?.interactive&&peer.owner==='user'&&!this.config.agyBinary&&!this.config.agyCommand)
+      this.store.faults.sync('agy_foreground_launch',()=>rememberAgyImage(this.home,window.configHome,image));
+    return peer;
+  }
+
+  private async bind(input:RegisterInput,window:WindowIdentity,key:string):Promise<Peer>{
     const bound=this.store.bindings.get(key);
     const current=this.store.find('agy',input.sessionId);
     if(current)requireMemberEnabled(this.store,current);
@@ -133,7 +147,7 @@ export class AgyForeground {
     for(const [id,turn]of this.turns)if(!active.has(turn.epoch))this.turns.delete(id);
   }
   constructor(private readonly store:Store,private readonly config:BridgeConfig,
-    private readonly register:(input:RegisterInput,deadline:number,root:AgyTranscriptRoot)=>Peer|Promise<Peer>,
+    private readonly register:(input:RegisterInput,deadline:number,root:AgyTranscriptRoot,image:string)=>Peer|Promise<Peer>,
     private readonly configHome=agyConfigHome(),private readonly reader?:AgyProcessReader){}
 
   private root(){
@@ -142,13 +156,12 @@ export class AgyForeground {
 
   private async window(kind:'hook'|'mcp',pid:number,procStart?:string,deadline?:number){
     requireHostEnabled(this.config,'agy');
-    const image=agyLaunch(this.config).expectedNativeImage;
-    if(!image)throw unverified();
-    const process=await verifyAgyForegroundProcess(kind,pid,procStart,image,this.configHome,deadline,this.reader);
-    if(!process)throw unverified();
-    const {host,child,interactive}=process;
+    const verified=await verifyAgyForegroundProcess(kind,pid,procStart,
+      image=>agyLaunch(this.config,undefined,image).expectedNativeImage,this.configHome,deadline,this.reader);
+    if(!verified)throw unverified();
+    const {host,child,image,interactive}=verified;
     const window:WindowIdentity={host:'agy',configHome:this.configHome,pid:host.pid,procStart:host.startedAt};
-    return{window,key:windowKey(window),child,interactive};
+    return{window,key:windowKey(window),child,interactive,image};
   }
 
   private current(key:string,sessionId:string,callId:string){
@@ -214,7 +227,7 @@ export class AgyForeground {
     if(input.root_conversation_id&&input.root_conversation_id!==sessionId)throw subagent();
     const budget=hookBudget('agy',input.event).request;
     const deadline=hookDeadline(Math.min(input.started_at,Date.now()),budget);
-    const {window,key,child,interactive}=await this.window('hook',input.hook_pid,undefined,deadline);
+    const {window,key,child,interactive,image}=await this.window('hook',input.hook_pid,undefined,deadline);
     const started=(await processStartWallClock())(child.startedAt);
     if(started===undefined)throw unverified();
     const boundaryStartedAt=Math.min(started,input.started_at,Date.now());
@@ -234,7 +247,7 @@ export class AgyForeground {
         contextStart:true,contextReason:input.event==='SessionStart'?'reset':'switch',boundaryStartedAt,
         memberRulesProducer:true,endpoint:{mode:'agy-foreground',address:'agy:'+epoch,epoch,runtimeId:epoch,
           pid:window.pid,procStart:window.procStart,generationFormat,configHome:this.configHome,roomCapability:interactive?1:undefined,
-          mcpForm:false,nativeSession:{transcriptPath,interactive}}},deadline,transcriptRoot);
+          mcpForm:false,nativeSession:{transcriptPath,interactive}}},deadline,transcriptRoot,image);
       if(connected?.()===false||registered.sessionId!==sessionId||performance.now()>=deadline)return;
     }else if(!prior?.active||!this.store.bindings.acceptsBoundary(prior,sessionId,boundaryStartedAt))throw unverified();
     const current=this.current(key,sessionId,randomUUID());

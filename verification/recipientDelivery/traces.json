@@ -1,5 +1,5 @@
 {
-  "specHash": "cf0e5e74cfae9c912b47039882b88f1f0ccdeea9f6c64c9e650f57fc86757bf4",
+  "specHash": "b900fdeaac80328a29fac1b8a9b769837b650179b88bd082b1dae28de0bc85b1",
   "runs": {
     "abandoned": [
       {
@@ -39,27 +39,45 @@
         }
       },
       {
-        "event": "leave",
+        "event": "claim",
         "state": {
-          "attempt": 1,
-          "member": "left",
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 2,
+          "member": "active",
           "past": false,
           "phase": "accepted"
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "attempt": 2,
+          "member": "left",
+          "past": false,
+          "phase": "cancelled"
         }
       },
       {
         "event": "claim",
         "state": {
-          "attempt": 1,
+          "attempt": 2,
           "member": "left",
           "past": false,
-          "phase": "accepted"
+          "phase": "cancelled"
         }
       },
       {
         "event": "collect",
         "state": {
-          "attempt": 1,
+          "attempt": 2,
           "member": "left",
           "past": false,
           "phase": "removed"
@@ -1354,6 +1372,89 @@
           "member": "active",
           "past": false,
           "phase": "contextObserved"
+        }
+      }
+    ],
+    "returnedArchive": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempt": 2,
+          "member": "archived",
+          "past": false,
+          "phase": "cancelled"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 2,
+          "member": "archived",
+          "past": false,
+          "phase": "cancelled"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 2,
+          "member": "archived",
+          "past": false,
+          "phase": "cancelled"
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "attempt": 2,
+          "member": "archived",
+          "past": false,
+          "phase": "removed"
         }
       }
     ],

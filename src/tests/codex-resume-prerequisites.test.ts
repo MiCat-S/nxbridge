@@ -34,6 +34,18 @@ test('冷恢复直接核验原会话证据，不依赖启动配置探测命令',
   assert.throws(()=>verifyCodexResumeIdentity(input),{code:'original_home_changed'});
 });
 
+test('未显式设置 CODEX_HOME 的冷恢复只接受子进程原默认目录',t=>{
+  const input=fixture(t),configHome=path.join(input.home,'.codex');
+  input.configHome=input.launch.configHome=configHome;
+  input.launch.env={HOME:input.home,USERPROFILE:input.home};
+  input.launch.configHomeExplicit=false;
+  assert.doesNotThrow(()=>verifyCodexResumeIdentity(input));
+  input.launch.env.CODEX_HOME=configHome;
+  assert.throws(()=>verifyCodexResumeIdentity(input),{code:'original_home_changed'});
+  input.launch.env={HOME:input.cwd,USERPROFILE:input.cwd};
+  assert.throws(()=>verifyCodexResumeIdentity(input),{code:'original_home_changed'});
+});
+
 test('使用所选入口、原会话目录和已保存的提供方发起只读原生核验', async t => {
   const input = fixture(t);
   input.profile.settings.modelProvider = '原始提供方 "\\"';

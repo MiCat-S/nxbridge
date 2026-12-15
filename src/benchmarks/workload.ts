@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,statSync} from 'node:fs';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as delay} from 'node:timers/promises';
+import type {BrokerTraffic} from '../broker/health/broker-traffic.js';
+import {CodexModelRequests} from '../hosts/codex/codex-model-request.js';
+import {recordManagedSessionLaunch} from '../hosts/launch-profiles.js';
+import {MOD_REVISION} from '../mod-revision.js';
+import {VERSION} from '../version.js';
 import {Store} from '../storage/store.js';
-import type {Pair} from '../types.js';
-import {coordinator,seed} from './roster.js';
+import type {Actor,Pair} from '../types.js';
+import {seedModelLogs} from './io.js';
+import {coordinator,seed,seedLive} from './roster.js';
 import {registration} from '../tests/support/registration.js';
 import {processIdentity} from '../process/process.js';
 
@@ -30,9 +37,9 @@ async function drain(f:Fixture){
 async function roundTrip(f:Fixture,pairs:Pair[],round:number,explicit=false){
   const {broker,codex}=f,{store}=broker;
   const proof=new Map<string,number>(),previous=store.onDeliveryObserved;
-  store.onDeliveryObserved=message=>{
+  store.onDeliveryObserved=(message,effect)=>{
     if(!proof.has(message.id))proof.set(message.id,performance.now());
-    previous?.(message);
+    previous?.(message,effect);
   };
   try{
     const requests=pairs.map(pair=>{
@@ -146,6 +153,113 @@ export async function runRoster(home:string,trusted:boolean,platform:Parameters<
     return{shape,bytes,samples,explicit,trustReads:f.trustReads()};
   }finally{
     try{await fixture?.broker.stop();}finally{store.close();}
+  }
+}
+
+export function modWindow(broker:Fixture['broker'],claude:string){
+  const {store}=broker,endpoint=store.endpoint(claude)!,{key,epoch}=store.bindings.current(claude)!;
+  store.saveEndpoint({...endpoint,modVersion:VERSION,modRevision:MOD_REVISION});
+  const actor:Actor={host:'claude',sessionId:store.peer(claude).sessionId!,binding:{key,epoch},callId:'mod'};
+  const receipt={sessionId:actor.sessionId,native:{pid:endpoint.pid,procStart:endpoint.procStart},revision:MOD_REVISION};
+  const port=broker as unknown as {modRead(actor:Actor,operation:string,proof:typeof receipt,epoch:string):Promise<unknown>};
+  return(operation:string)=>port.modRead(actor,operation,receipt,endpoint.epoch);
+}
+
+interface ModStatus {
+  self:{id:string;enabled:boolean};
+  paired:boolean;
+  room_id?:string;
+  members?:{member_id:string;health?:{state:string}}[];
+}
+
+export async function runLiveShape(home:string,measure:(work:()=>Promise<void>)=>Promise<object>){
+  const store=Store.openBroker(path.join(home,'nxbridge.db')),logsFile=path.join(home,'logs_2.sqlite');
+  let fixture:Fixture|undefined,logs:DatabaseSync|undefined;
+  try{
+    const {shape,pollers,busy,checkQueue}=await seedLive(home,store);
+    const f=fixture=coordinator(home,store,true),{broker,codex}=f;
+    const {traffic}=broker as unknown as {traffic:BrokerTraffic};
+    const windows=pollers.map(id=>({id,read:modWindow(broker,id)}));
+    const phases=[];
+    await broker.pump();
+
+    for(const {read} of windows)await read('status');
+    await drain(f);
+    checkQueue();
+    for(const active of [false,true]){
+      const phase=active?'liveBusyCodex':'liveIdle';
+      if(active)logs=new DatabaseSync(logsFile);
+      const log=logs&&seedModelLogs(logs);
+      const walBytes=()=>statSync(logsFile+'-wal').size;
+      const before=traffic.snapshot(),initialWal=active?walBytes():0;
+      const rooms=new Set<string>(),running=new Set<string>();
+      let pairPolls=0,deltas=0,turnStartedAt=0;
+      const progress=(started=false)=>{
+        if(started)turnStartedAt=Date.now();
+        for(const {threadId,turnId,runtime} of busy){
+          const address=runtime.endpoint;
+          if(started){
+            codex.emit('state',threadId,'busy',address);
+            codex.emit('native',{address,message:{method:'turn/started',params:{threadId,turn:{id:turnId}}}});
+
+            recordManagedSessionLaunch(home,threadId,home,runtime);
+          }
+          log!(threadId,turnId,started);
+          codex.emit('native',{address,message:{method:'item/agentMessage/delta',params:{threadId,turnId,delta:'继续'}}});
+          deltas++;
+        }
+      };
+      const utc=new Date().toISOString();
+      const metrics=await measure(async()=>{
+        const start=performance.now();
+        if(active)progress(true);
+        await scheduled(f,async()=>{
+
+          for(let slot=1;slot<=30;slot++){
+            const poll=slot%5===1;
+            if(!poll&&slot!==30&&(!active||slot%2))continue;
+            const wait=start+slot*500-performance.now();
+            if(wait>0)await delay(wait);
+            if(active&&slot<30&&slot%2===0)progress();
+            if(!poll)continue;
+            const {id,read}=windows[Math.floor(slot/5)]!;
+            const status=await read('status') as ModStatus;
+            assert.equal(status.self.id,id);
+            assert.ok(status.self.enabled);
+            if(status.room_id){
+              rooms.add(status.room_id);
+              for(const member of status.members!)if(member.health?.state==='running')running.add(member.member_id);
+            }else{assert.ok(status.paired);pairPolls++;}
+            const monitor=await read('monitor') as {notices:unknown[]};
+            assert.ok(Array.isArray(monitor.notices));
+          }
+        });
+      });
+      checkQueue();
+      const after=traffic.snapshot(),patrols=after.patrols-before.patrols;
+      const calls=(key:'mod_status'|'mod_monitor')=>(after.totals[key]??0)-(before.totals[key]??0);
+      assert.ok(patrols>=2,'未执行定时巡检');
+      assert.deepEqual([rooms.size,pairPolls,calls('mod_status'),calls('mod_monitor')],[4,2,6,6]);
+      assert.deepEqual(running,new Set(active?busy.map(member=>member.id):[]));
+      const finalWal=active?walBytes():0;
+      if(active){
+        assert.equal(deltas,30);
+        assert.ok(initialWal>=40_000_000&&finalWal>initialWal,'日志 WAL 未达到规模或未持续写入');
+
+        for(const {id,threadId,turnId,runtime} of busy){
+          const health=broker.health.get(runtime.endpoint,threadId)!;
+          assert.equal(store.peer(id).state,'busy');
+          assert.equal(health.turnId,turnId);
+          assert.ok(health.progressEvidence&&health.state==='running'&&health.lastProgressAt>turnStartedAt);
+          assert.equal(new CodexModelRequests().read(runtime.configHome!,threadId,turnId,runtime.pid!)?.statusCode,200);
+        }
+      }
+      phases.push({phase,utc,metrics,patrols,roomPolls:rooms.size,pairPolls,busyCodex:running.size,deltas,
+        modelLogs:active?{index:'none',initialWalBytes:initialWal,finalWalBytes:finalWal}:null});
+    }
+    return{shape,phases};
+  }finally{
+    try{await fixture?.broker.stop();}finally{try{logs?.close();}finally{store.close();}}
   }
 }
 

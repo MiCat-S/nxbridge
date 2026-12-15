@@ -49,7 +49,7 @@ export function currentRoomReplyNotices(store:Store,waiting:Peer,roomId:string,m
 
 
 export class RoomReplyDuties {
-  constructor(private store:Store,private enqueue:(waitingMemberId:string,id:string,message:string,completionTurn?:string)=>void){}
+  constructor(private store:Store,private enqueue:(waitingMemberId:string,id:string,message:string,completionTurn?:string,subjectId?:string)=>void){}
 
   ready(peer:Peer):void{
     const key=idleKey(peer.id);
@@ -103,7 +103,7 @@ export class RoomReplyDuties {
   private remind(duty:RoomReplyDuty,key:string,waiters:RoomCompletionWaiter[]):void{
     const waiting=this.store.peer(duty.waitingMemberId);
     this.enqueue(waiting.id,replyNoticeId(duty),dutyText(this.store,duty,waiting),
-      waiters.some(candidate=>candidate.peerId===waiting.id)?key:undefined);
+      waiters.some(candidate=>candidate.peerId===waiting.id)?key:undefined,duty.owingMemberId);
   }
 
   currentNoticeIds(waitingMemberId:string):Set<string>{

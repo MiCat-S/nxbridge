@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {writeFileSync} from 'node:fs';
+import {mkdirSync,realpathSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import {ClaudeAdapter} from '../hosts/claude/adapter.js';
@@ -202,6 +202,24 @@ test('无启动回执的归属必须同时证实原生会话、专用地址、�
     else assert.equal(await work,undefined,change);
     assert.equal(read().phase,'intent',change);
     assert.equal(read().handle,change==='同编号回执'?B:undefined,change);
+  }
+});
+
+test('npm Claude 缺少回执时三代进程必须分别核实同一脚本，不能只核对解释器',{skip:process.platform==='win32'},async t=>{
+  const {home,read,start}=setup(t),prepared=await start(),script=path.join(home,'node_modules','@anthropic-ai','claude-code','cli.js');
+  mkdirSync(path.dirname(script),{recursive:true});writeFileSync(script,'');
+  const intent=submitNativeLaunch(prepared,script,{address:'only-this-launch',boot:prepared.bootId??'boot'});
+  for(const mismatch of [0,1,2,-1]){
+    const {source,list,chain,records}=evidence(intent);
+    for(const row of chain){row.name='node';row.image=process.execPath;}
+    const result=await corroborateCreation(intent,()=>{},async()=>list,{...source,args:async row=>
+      ['node',...(row===chain[mismatch]?['--eval']:[]),script,...(row===chain[1]?['--bg-pty-host']:[])]});
+    if(mismatch>=0){
+      assert.equal(result,undefined);assert.equal(records.length,0);assert.equal(read().phase,'intent');
+    }else{
+      assert.equal(result?.sessionId,list.agents[0]!.sessionId);assert.equal(records.length,2);
+      assert.equal(read().nativeScript,realpathSync.native(script));assert.equal(read().nativeImage,process.execPath);
+    }
   }
 });
 

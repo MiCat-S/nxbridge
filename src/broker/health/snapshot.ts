@@ -4,12 +4,15 @@ import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import type {DatabaseSync} from 'node:sqlite';
 import type {Store} from '../../storage/store.js';
+import type {CooperationMembership} from '../../shared/room-model.js';
 import {BridgeError} from '../../shared/errors.js';
 import {partnerOf,type Actor,type Endpoint,type Host,type Pair,type Peer,type SessionBinding} from '../../types.js';
 import {assertClaudeSession,claudeForegroundWindow} from '../../hosts/claude/claude-session.js';
-import {pairLossKey,type PairLoss} from '../pairing/pair-loss.js';
+import {originalPairWindow,pairLossKey,type PairLoss} from '../pairing/pair-loss.js';
 import {pairChangeKey,type PairChange} from '../pairing/pair-changes.js';
 import {storageError} from '../../storage/storage-errors.js';
+import {selectActiveEndpoint} from '../../storage/effect-scope.js';
+import {SessionBindings} from '../../integration/hooks/session-bindings.js';
 import { writeSetting } from '../../storage/settings.js';
 import {activePairRow,ledgerVersion,pairRoomDispatchSource} from '../../storage/schema-rooms.js';
 import {visibleDelivery} from '../../storage/room-past-delivery.js';
@@ -39,17 +42,18 @@ function snapshotBinding(db:DatabaseSync,id:string):SessionBinding|undefined{
   const row=statement(db,'SELECT data FROM window_bindings WHERE peer_id=? AND active=1').get(id);
   return row?JSON.parse(row.data as string) as SessionBinding:undefined;
 }
+function snapshotEndpoints(db:DatabaseSync,id:string):Endpoint[]{
+  return statement(db,'SELECT data FROM endpoints WHERE peer_id=? ORDER BY rowid').all(id).map(r=>JSON.parse(r.data as string) as Endpoint);
+}
 function snapshotRoute(db:DatabaseSync,id:string,foreground:boolean):Endpoint|undefined{
-  const endpoints=statement(db,'SELECT data FROM endpoints WHERE peer_id=? ORDER BY rowid').all(id).map(r=>JSON.parse(r.data as string) as Endpoint);
-  const active=endpoints.filter(e=>e.active);
-  const direct=active.filter(e=>foreground?e.mode!=='app-server':e.mode!=='embedded'),selected=direct.length?direct:foreground?[]:active;
-  if(selected.length>1)return;
-  return selected[0]??endpoints.at(-1);
+  const endpoints=snapshotEndpoints(db,id),selected=selectActiveEndpoint(endpoints.filter(e=>e.active),foreground);
+  return selected===null?undefined:selected??endpoints.at(-1);
 }
 function snapshot(db:DatabaseSync,sender:Peer,sessionId:string,contextKey?:string):HealthSnapshot|undefined{
   let pairRow=activePairRow(db,sender.id,ledgerVersion(db)===ROOM_SCHEMA_VERSION),loss:PairLoss|undefined;
   const changeRow=db.prepare(                          embeddedSource("sql", `SELECT value FROM settings WHERE key=?`)).get(pairChangeKey(sender.id)),change=changeRow?JSON.parse(changeRow.value as string) as PairChange|null:undefined;
   if(!pairRow){
+    if(roomMembership(db,sender.id))return;
     const record=db.prepare(                          embeddedSource("sql", `SELECT value FROM settings WHERE key=?`)).get(pairLossKey(sender.id));loss=record?JSON.parse(record.value as string)??undefined:undefined;
     const previous=loss?.session_id===sender.sessionId?loss:change?.session_id===sender.sessionId?change:undefined;if(!previous)return;
     pairRow=db.prepare(                          embeddedSource("sql", `SELECT * FROM pairs WHERE id=? AND archived=1 AND (claude=? OR codex=?)`)).get(previous.pair_id,sender.id,sender.id);
@@ -61,7 +65,9 @@ function snapshot(db:DatabaseSync,sender:Peer,sessionId:string,contextKey?:strin
   const partner=JSON.parse(partnerRow.data as string) as Peer;
   const binding=snapshotBinding(db,sender.id),partnerBinding=snapshotBinding(db,partner.id);
   if(loss&&(loss.binding?.key!==binding?.key||loss.binding?.epoch!==binding?.epoch||partner.id!==loss.partner_id))return;
-  const validChange=change?.session_id===sender.sessionId&&change.binding?.key===binding?.key&&change.binding?.epoch===binding?.epoch?change:undefined;
+  const storage=healthStorage(db),member=pair.archived?storage.cooperationFor?.(sender.id):{id:pair.id,kind:'pair'};
+  if(loss&&(member||!originalPairWindow(storage,sender,loss)))return;
+  const validChange=change&&member?.kind!=='room'&&member?.id===change.activePairId&&originalPairWindow(storage,sender,change)?change:undefined;
   return{pair,sender,partner,senderEndpoint:snapshotRoute(db,sender.id,!!binding),endpoint:snapshotRoute(db,partner.id,!!partnerBinding),
     scope:noticeScope(pair,sender,partner,binding?.epoch,partnerBinding?.epoch),...(binding?{binding:{key:binding.key,epoch:binding.epoch}}:{}),...(loss?{loss}:{}),...(validChange?{change:validChange}:{})};
 }
@@ -72,7 +78,7 @@ function roomMembership(db:DatabaseSync,senderId:string):{roomId:string;membersh
   return row?{roomId:row.room_id as string,membershipId:row.id as string}:undefined;
 }
 function roomSnapshot(db:DatabaseSync,sender:Peer,room:{roomId:string;membershipId:string},sessionId:string,
-  native:{pid:number;procStart:string},expected?:Actor['binding']):RoomHealthSnapshot|undefined{
+  native:{pid:number;procStart:string},expected?:Actor['binding']){
   if(!['root','fork'].includes(sender.kind)||sender.enabled===false)return;
   const binding=snapshotBinding(db,sender.id);
   if(!binding?.active||binding.transitioning||binding.sessionId!==sessionId||binding.pid!==native.pid||binding.procStart!==native.procStart||
@@ -81,8 +87,8 @@ function roomSnapshot(db:DatabaseSync,sender:Peer,room:{roomId:string;membership
   if(!senderEndpoint?.active||senderEndpoint.pendingContext||recorded?.pid!==native.pid||recorded.procStart!==native.procStart)return;
   const scope=roomNoticeScope(room.roomId,room.membershipId,sender,senderEndpoint.epoch,binding.epoch);
   const value={...room,sender,senderEndpoint,scope,binding:{key:binding.key,epoch:binding.epoch}};
-  assertSnapshotSession(value);
-  return value;
+  const session=assertSnapshotSession(value);
+  return {value,session};
 }
 
 function deliverySnapshot(db:DatabaseSync,value:HealthSnapshot):HealthDeliverySnapshot{
@@ -124,12 +130,23 @@ export function readMonitorSnapshot(home:string,host:Host,sessionId:string,nativ
   const read=(db:DatabaseSync)=>{
     const sender=snapshotSender(db,host,sessionId,native);if(!sender)return;
     const room=host==='claude'?roomMembership(db,sender.id):undefined;
-    return room?roomSnapshot(db,sender,room,sessionId,native,binding):snapshot(db,sender,sessionId,contextKey);
+    return room?roomSnapshot(db,sender,room,sessionId,native,binding)?.value:snapshot(db,sender,sessionId,contextKey);
   };
   return store?store.readSnapshot(read):readSnapshot(home,read);
 }
 function healthStorage(db:DatabaseSync,value?:HealthDeliverySnapshot):HealthStorage{
-  return{transaction:fn=>fn(),getPeer:id=>{const row=statement(db,'SELECT data FROM peers WHERE id=?').get(id);return row?JSON.parse(row.data as string) as Peer:undefined;},
+  const getPeer=(id:string)=>{const row=statement(db,'SELECT data FROM peers WHERE id=?').get(id);return row?JSON.parse(row.data as string) as Peer:undefined;};
+  const rooms=ledgerVersion(db)===ROOM_SCHEMA_VERSION;
+  return{transaction:fn=>fn(),getPeer,bindings:new SessionBindings(db,rooms),
+    activeEndpoints:id=>snapshotEndpoints(db,id).filter(e=>e.active),
+    pairFor:id=>value&&!value.pair.archived&&(value.pair.claude===id||value.pair.codex===id)?value.pair:undefined,
+    cooperationFor:id=>{
+      if(!rooms)return value&&!value.pair.archived&&(value.pair.claude===id||value.pair.codex===id)
+        ?{kind:'pair',id:value.pair.id,paused:value.pair.paused,membershipId:null}:undefined;
+      const row=statement(db,`SELECT r.id,r.kind,r.paused,m.id AS membershipId FROM room_members m JOIN rooms r ON r.id=m.room_id
+        WHERE m.peer_id=? AND m.left_at IS NULL AND r.archived=0`).get(id);
+      if(row)return{id:String(row.id),kind:row.kind as CooperationMembership['kind'],paused:!!row.paused,membershipId:String(row.membershipId)};
+    },
     ...(value?{deliveryDependencySince:(pairId:string,recipient:string)=>pairId===value.pair.id&&recipient===value.partner.id?value.dependencySince:undefined}:{}),
     setting:<V>(key:string)=>{const r=statement(db,'SELECT value FROM settings WHERE key=?').get(key);return r?JSON.parse(r.value as string) as V:undefined;},
     setSetting:(key,value)=>writeSetting(db,key,value),event:(type,data)=>{statement(db,'INSERT INTO events(created_at,type,data) VALUES(?,?,?)').run(Date.now(),type,JSON.stringify(data));}};
@@ -150,16 +167,18 @@ export function updateHealthSnapshot<T>(home:string,host:Host,sessionId:string,c
 
 
 export function acknowledgeRoomHealthNotice(home:string,sessionId:string,native:{pid:number;procStart:string},binding:NonNullable<Actor['binding']>,
-  id:string,state:RuntimeNotice['state'],error?:string):boolean{
+  id:string,state:RuntimeNotice['state'],error?:string,attemptId?:string):boolean{
   const db=openHealthDatabase(home,false);if(!db)return false;
   try{
     beginHealthWrite(db,'health.room_ack');requireSqliteTransaction(db,true);
     const sender=snapshotSender(db,'claude',sessionId,native),room=sender&&roomMembership(db,sender.id);
-    const current=sender&&room&&roomSnapshot(db,sender,room,sessionId,native,binding);
-    if(!current)return false;
+    const snapshot=sender&&room&&roomSnapshot(db,sender,room,sessionId,native,binding);
+    if(!snapshot)return false;
+    const {value:current,session}=snapshot,storage=healthStorage(db),health=new DeliveryHealth(storage);
+    if(session)health.bindForegroundWindow(id=>!!storage.setting('takeover:'+id)||claudeForegroundWindow(current.sender,current.senderEndpoint,session));
     const rotation=state==='submitted'&&!!statement(db,`UPDATE context_notices SET acknowledged=1
       WHERE id=? AND pair_id=? AND recipient_membership_id=? AND acknowledged=2`).run(id,current.roomId,current.membershipId).changes;
-    const result=rotation||new DeliveryHealth(healthStorage(db)).acknowledgePassiveRoomNotice(current.roomId,current.sender.id,current.scope,id,state,error);
+    const result=rotation||health.acknowledgePassiveRoomNotice(current.roomId,current.sender.id,current.scope,id,state,error,attemptId);
     assertSqliteTransaction(db);db.exec(                          embeddedSource("sql", `COMMIT`));return result;
   }catch(error){throw storageError(error,'health.room_ack');}finally{rollbackSqlite(db);db.close();}
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { Broker } from '../broker/coordinator.js';
 import { Store } from '../storage/store.js';
 import {BridgeError} from '../shared/errors.js';
@@ -36,6 +36,7 @@ test('信任与配置预检只读，不修改原生权限；同一会话不能�
   const home=temporary(t),config={...DEFAULT_CONFIG,claudeBinary:process.execPath,claudeHome:home},launch=selectHostLaunch('claude',config,{home,cwd:home});
   writeFileSync(path.join(home,'.claude.json'),JSON.stringify({hasCompletedOnboarding:true,projects:{[home.replaceAll('\\','/')]:{hasTrustDialogAccepted:false}}}),'utf8');
   assert.throws(()=>assertLaunchPreconditions(launch),{code:'workspace_untrusted'});
+  mkdirSync(path.join(home,'other'));
   assert.throws(()=>selectHostLaunch('codex',{...DEFAULT_CONFIG,codexBinary:process.execPath,codexHome:path.join(home,'other')},{home,cwd:home,sessionId:'original',configHome:home}),{code:'original_home_changed'});
 });
 

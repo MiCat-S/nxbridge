@@ -15,8 +15,9 @@ export const observedTurnFloor=context=>floors.get(context)??null;
 function proof(value){
   if(!value||typeof value.turnId!=='string'||!value.turnId||value.turnId.length>256||
     !timestamp(value.lastEventAt)||!timestamp(value.lastProgressAt)||!['failed','completed','interrupted'].includes(value.completion))return;
-  const {turnId,lastEventAt,lastProgressAt,completion,providerFailureKind,imageRejection}=value;
+  const {turnId,lastEventAt,lastProgressAt,completion,providerFailureKind,imageRejection,loginRejection}=value;
   return {turnId,lastEventAt,lastProgressAt,completion,
+    ...(completion==='failed'&&(loginRejection===401||loginRejection==='authentication_failed')?{loginRejection}:{}),
     ...(['rate_limit','billing_error'].includes(providerFailureKind)?{providerFailureKind}:{}),
     ...([400,415,422].includes(imageRejection?.status)?{imageRejection:{status:imageRejection.status}}:{})};
 }

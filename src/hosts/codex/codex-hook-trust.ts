@@ -3,7 +3,7 @@ import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import { configClient } from './stdio-codex.js';
 import { selectFromProfiles } from '../host-launch.js';
-import { launchProfiles } from '../launch-profiles.js';
+import { launchProfiles, sameLiteralPath } from '../launch-profiles.js';
 import type { BridgeConfig, Peer } from '../../types.js';
 import { trustRequiredAdvice } from './codex-hook-text.js';
 
@@ -77,20 +77,20 @@ export function hookTrustFromList(hooks:NativeHook[]):HookTrust{
 
 
 const hookProfiles=new Map<string,ReturnType<typeof launchProfiles>>();
-export function selectCodexHookLaunch(config:BridgeConfig & {codexHome:string},home:string,cwd:string){
+export function selectCodexHookLaunch(config:BridgeConfig,home:string,cwd:string,configHome=config.codexHome){
   let profiles=hookProfiles.get(home);
   if(!profiles){
     profiles=launchProfiles(home,'codex');
     if(!hookProfiles.size)queueMicrotask(()=>hookProfiles.clear());
     hookProfiles.set(home,profiles);
   }
-  return selectFromProfiles(profiles,config,{cwd,configHome:config.codexHome});
+  const scoped=config.codexHome&&configHome&&!sameLiteralPath(config.codexHome,configHome)?{...config,codexHome:undefined}:config;
+  return selectFromProfiles(profiles,scoped,{cwd,configHome});
 }
 
 
 export async function readCodexHookTrust(config:BridgeConfig,home:string,configHome:string,cwd:string):Promise<HookTrust>{
-  const selected={...config,codexHome:configHome};
-  const client=await configClient(selected,home,selectCodexHookLaunch(selected,home,cwd),undefined,'hook-trust');
+  const client=await configClient(config,home,selectCodexHookLaunch(config,home,cwd,configHome),undefined,'hook-trust');
   try{
     const result=await client.request('hooks/list',{cwds:[cwd]},{timeout:5000});
     return projectHookTrust(result.data??[],cwd);
@@ -106,14 +106,14 @@ export function hookTrustReader(config:BridgeConfig,home:string,signal:()=>Abort
   type Group={launch:ReturnType<typeof selectCodexHookLaunch>;requests:Request[];signal:AbortSignal};
   const groups:Group[]=[];
   const check=async({launch,requests,signal}:Group):Promise<HookTrust[]>=>{
-    const client=await configClient({...config,codexHome:launch.configHome},home,launch,signal,'hook-trust');
+    const client=await configClient(config,home,launch,signal,'hook-trust');
     try{
       const result=await client.request('hooks/list',{cwds:requests.map(item=>item.cwd)},{timeout:5000});
       return requests.map(request=>projectHookTrust(result.data??[],request.cwd,requests.length===1));
     }finally{await client.close();}
   };
   return async(configHome:string,cwd:string):Promise<HookTrust>=>{
-    const launch=selectCodexHookLaunch({...config,codexHome:configHome},home,cwd),current=signal();
+    const launch=selectCodexHookLaunch(config,home,cwd,configHome),current=signal();
     const {PWD:_,...env}=launch.env;
     let batch=groups.find(group=>{
       if(group.signal!==current||group.launch.configHome!==launch.configHome||!isDeepStrictEqual(group.launch.executable,launch.executable))return false;
@@ -232,6 +232,11 @@ export class CodexHookTrust {
   };
   constructor(private read:(configHome:string,cwd:string)=>Promise<HookTrust>){}
 
+  launchChanged():void{
+    for(const entry of this.checks.values())entry.stamp=undefined;
+    this.checks.clear();
+  }
+
   discardPending():void{
     for(const [key,entry] of this.checks)if(!entry.settled)this.checks.delete(key);
   }
@@ -313,7 +318,7 @@ export class CodexHookTrust {
       },
 
       check:(configHome,cwd,options)=>{
-        const paths=pathsFor(configHome,cwd);return paths?this.checkAt(paths,options,readHome):Promise.resolve('unknown');
+        const paths=pathsFor(configHome,cwd);return paths?this.checkAt(paths,configHome,options,readHome):Promise.resolve('unknown');
       },
     });
   }
@@ -324,9 +329,9 @@ export class CodexHookTrust {
   }
   check(configHome:string,cwd:string,options:{refreshExpired?:boolean}={}):Promise<HookTrust>{
     const paths=trustPaths(configHome,cwd);if(!paths)return Promise.resolve('unknown');
-    return this.checkAt(paths,options);
+    return this.checkAt(paths,configHome,options);
   }
-  private checkAt(paths:TrustPaths,options:{refreshExpired?:boolean},readHome=homeStamps):Promise<HookTrust>{
+  private checkAt(paths:TrustPaths,configHome:string,options:{refreshExpired?:boolean},readHome=homeStamps):Promise<HookTrust>{
     const key=JSON.stringify(paths.map(pathKey)),stamp=trustStamp(...paths,readHome),previous=this.lookup(key);
     if(previous){
       const valid=stillCurrent(previous,stamp);
@@ -340,9 +345,11 @@ export class CodexHookTrust {
     const pendingRequired=previous?.stamp===stamp&&previous.settled?.result==='required';
     const entry:TrustCheck={lastUsed:++this.usage,stamp,pendingRequired,work:Promise.resolve().then(async()=>{
       let result:HookTrust,timeout=false;
-      try{result=await this.read(...paths);}
+
+      const loginHome=path.resolve(configHome);
+      try{result=await this.read(loginHome,paths[1]);}
       catch(error){result='unknown';timeout=(error as {code?:string})?.code==='timeout';}
-      if(!stillCurrent(entry,trustStamp(...paths)))result='unknown';
+      if(!stillCurrent(entry,trustStamp(...paths))||canonicalHome(loginHome)!==paths[0])result='unknown';
       const priorDelay=previous?.stamp===stamp?previous.settled?.retryAfter:undefined;
       const retryAfter=result==='unknown'?Math.min(maintenanceLifetime,priorDelay?2*priorDelay:cacheLifetime):undefined;
       entry.settled={at:Date.now(),result,retryAfter,timeout};

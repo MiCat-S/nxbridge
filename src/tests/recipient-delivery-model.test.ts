@@ -167,9 +167,10 @@ for(const [name,frames] of modelTraces<Frame>('recipientDelivery'))test('原文�
       continue;
     }
     assert.equal(actual.eligibility==='cancelled'?'cancelled':actual.state,state.phase,event);
+    if(state.phase==='cancelled')assert.equal(actual.state,'accepted',event);
     assert.equal(actual.attempts,state.attempt,event);
     assert.equal(current?.archived?'archived':!live?'left':current?.paused?'paused':'active',state.member,event);
-    if(state.past&&live)assert.equal(ledger.hasReplacementWork(key.membershipId),true,event);
+    assert.equal(ledger.hasReplacementWork(key.membershipId),pending,event);
   }
 });
 

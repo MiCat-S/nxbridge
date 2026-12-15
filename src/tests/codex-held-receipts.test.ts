@@ -275,8 +275,9 @@ for(const [name,frames] of modelTraces<{stopped:boolean;proof:string}>('refreshD
       case'receipt':case'continuation':
         if(event==='receipt')f.store.rooms.transition(packet!.copy(),'contextObserved');
 
-        f.store.setSetting(direct,{scope,attempts:[],continuation:{at:0,anchor:'msg',attempts:0}});break;
-      case'continued':(f.broker as any).codexDirect.continued(peer.id,'new');break;
+        f.store.setSetting(direct,{scope:JSON.stringify([directScope(member.id,member.membershipId!),JSON.stringify([peer.sessionId,endpoint.epoch])]),
+          attempts:[],continuation:{at:0,anchor:'msg',attempts:0}});break;
+      case'continued':(f.broker as any).codexDirect.continued(peer,endpoint,'new');break;
       case'childCopy':f.store.setSetting(child,{scope,pending:[{key:'child',offered:true,notified:true}]});break;
       case'none':f.store.setSetting(child,null);f.store.setSetting(wake,null);break;
       case'queue':queued=true;break;

@@ -10,13 +10,14 @@ import {configHookTrustMessage,hookRefreshIssueMessage,isStaleUserWindows,restar
 import type {StaleUserWindow} from '../../hosts/codex/codex-hook-text.js';
 import {formationStateText} from '../../integration/room-formation-view.js';
 import {agyLoginNeeded,pairLaunchFailureText} from '../../integration/room-copy.js';
-import {launchFailureText,memberOpenCommand,memberRecoveryHostingLines,recoveryAutoWait,recoveryOwnsLaunchStep,recoveryRecheckScheduled,roomMemberWindow,roomPauseStatusText,
+import {launchFailureText,memberIsForeground,memberOpenCommand,memberRecoveryHostingLines,recoveryAutoWait,recoveryOwnsLaunchStep,recoveryRecheckScheduled,roomMemberWindow,roomPauseStatusText,
   AGY_PROFILE_UNKNOWN,STATUS_EN,providerPauseStatusText,statusBarMore,stripStatusSelfPointer,type AgyEnrollmentView,type OpenCandidateMember,type StatusBarLines,type StatusProblem} from '../../integration/room-copy.js';
 import type {AgyRoomStatus} from '../rooms/agy-runtime.js';
 import type {DeliveryWait} from '../delivery/delivery-guidance.js';
 import {automaticWait} from '../delivery/delivery-onset.js';
 import type {IncidentStatus} from './runtime-incidents.js';
 import type {TurnHealth} from './turn-health.js';
+import {loginProblem,loginRejection,type LoginAttempt} from './login-rejection.js';
 import {applyStatusVisibility,QUIET_MS,statusProblemModelText,StatusQuietClock,visibleStatusProblems,type AutomaticStatusTiming} from '../../shared/status-visibility.js';
 
 type Copy=Pick<StatusProblem,'zh'|'en'|'code'>;
@@ -44,7 +45,7 @@ export const STATUS_PROJECTION_TEXT={
 type Member=OpenCandidateMember&Parameters<typeof memberRecoveryHostingLines>[0]&{
   member_id:string;name:string;address:string;host:Peer['host'];owner?:Peer['owner'];state:Peer['state'];enabled:boolean;
   model?:string|null;effort?:string|number;
-  health?:Pick<TurnHealth,'state'|'modelRequest'|'error'|'progressEvidence'|'retry'|'lastProgressAt'|'toolWait'>&{turnId?:string};
+  health?:Pick<TurnHealth,'state'|'modelRequest'|'loginRejection'|'error'|'progressEvidence'|'retry'|'lastProgressAt'|'toolWait'>&{turnId?:string};
   provider_pause?:Parameters<typeof providerPauseStatusText>[0];
   delivery_wait?:DeliveryWait;
   launchFailure?:Partial<NonNullable<Peer['launchFailure']>>;
@@ -68,6 +69,8 @@ interface IntegrationIssue {
   retry_command?:string;exit_command?:string;since?:number;unconfirmed?:unknown;
 }
 interface Projection {
+  configuration?:Copy;
+  loginAttempts?:ReadonlyMap<string,LoginAttempt>;
   blockedWakes?:readonly {subjectId:string;recipientId:string;failed:boolean;reason:'mod'|'identity'|'policy'|'connection'|'agy_foreground'}[];
   quietClock?:StatusQuietClock;
   room?:{id:string;paused:boolean;kind?:'room'|'pair'}|null;
@@ -98,6 +101,7 @@ const agyProblem=(agy:AgyRoomStatus,now:number)=>Boolean(agy.status_text)&&
 
 export function projectStatus(input:Projection,now=Date.now()):{problems:StatusProblem[];status_bar:StatusBarLines}{
   const ranked:{priority:number;problem:StatusProblem;timing?:AutomaticStatusTiming}[]=[],seen=new Set<string>();
+  const retryClocks:string[]=[];
   const add=(owner:StatusProblem['owner'],priority:number,copy:Copy|undefined,member_id?:string,timing?:AutomaticStatusTiming)=>{
     const zh=stripStatusSelfPointer(copy?.zh),en=copy?.en?.trim();
     if(!zh||!en)return;
@@ -106,6 +110,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     seen.add(key);ranked.push({priority,problem:{...(member_id?{member_id}:{}),...(copy?.code?{code:copy.code}:{}),owner,zh,en},timing});
   };
   const {room,agy,members,loss,permission}=input;
+  if(input.configuration)add('user',40,input.configuration);
   if(input.upgrade){
     const {since,waiting_for,operation,notice}=input.upgrade;
     const fact={state:'service_upgrading' as const,waiting_for};
@@ -241,7 +246,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
           !['claude_start_pending','claude_launch_unverified','claude_release_unresolved','claude_creation_exhausted','process_identity_unknown','launch_probe_unavailable'].includes(failure);
         const command='nxbridge open '+member.host+' --member '+id;
         const reason=retry&&member.launchFailure?.message?redactDiagnosticText(member.launchFailure.message):undefined;
-        const copy=retry?pairLaunchFailureText(failure,command,reason,member.launchFailure?.claude):launchText(failure);
+        const copy=retry?pairLaunchFailureText(failure,command,member.launchFailure?.entry?launchText(failure)?.zh:reason,member.launchFailure?.claude):launchText(failure);
         const next=member.launch_failure?.next_at;
         const timed=copy&&next&&next>now&&next<Number.MAX_SAFE_INTEGER&&!room?.paused&&member.state!=='paused'&&member.state!=='needsHuman'?
           {...copy,en:copy.en+' Next eligible check '+displayTimestamp(next)+'.'}:copy;
@@ -276,7 +281,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       const copy=zh?{zh,en:STATUS_EN.hosting(hosting.phase,hosting.reason,stripStatusSelfPointer(hosting.user_step))}:handling?STATUS_PROJECTION_TEXT.hosting:undefined;
       add(action?'user':'auto',action?85:160,copy,id,
         handling?{since:hosting.since}:undefined);
-      if(!profileHold&&!copy&&hosting.held_unsent&&hosting.delivery_hold?.status&&!wait&&!automaticRecovery&&!pause)
+      if(!profileHold&&!copy&&hosting.held_unsent&&hosting.delivery_hold?.status&&hosting.delivery_hold.code!=='identity_unverified'&&!wait&&!automaticRecovery&&!pause)
         add('auto',160,{zh:'消息暂缓：'+hosting.delivery_hold.status,en:'Delivery held: '+hosting.delivery_hold.code},id,
           {since:hosting.delivery_hold.since,quietWithoutSince:true});
     }
@@ -286,9 +291,16 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     }
     const health=member.health;
     const blocked=input.blockedWakes?.some(row=>row.subjectId===id&&row.failed);
-    const cause=!blocked&&!pause&&member.host==='codex'&&providerStatusCause(health);
-    if(cause)add('auto',150,STATUS_PROJECTION_TEXT.codexCause(cause),id,!cause.failed?
-      {since:health?.retry?.since??health?.modelRequest?.since,clockKey:JSON.stringify([id,health?.turnId])} :undefined);
+    const attempt=input.loginAttempts?.get(id);
+    const login=member.owner==='nxbridge'&&!memberIsForeground(member)&&(input.loginAttempts?attempt?.rejection:loginRejection(member.host,health));
+
+    const retryKey=!blocked&&!pause&&member.host==='codex'&&health?.modelRequest?.state==='retrying'&&health.modelRequest.blocking?
+      JSON.stringify([id,health.turnId]):undefined;
+    if(retryKey)retryClocks.push(retryKey);
+    const cause=!login&&!blocked&&!pause&&member.host==='codex'&&providerStatusCause(health);
+    if(login&&member.host!=='agy')add('user',12,loginProblem(member.host,login,health?.state==='failed',attempt),id);
+    else if(cause)add('auto',150,STATUS_PROJECTION_TEXT.codexCause(cause),id,!cause.failed?
+      {since:health?.retry?.since??health?.modelRequest?.since,clockKey:retryKey} :undefined);
     else if(!blocked&&!pause&&health?.state==='failed'&&member.host!=='agy')
       add('auto',150,STATUS_PROJECTION_TEXT.failed,id);
     else if(!pause&&health?.state==='networkRetrying')
@@ -338,7 +350,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     }else if(issue.human_message??issue.message){
       copy={zh:(issue.human_message??issue.message)!,en:issue.model_message??issue.code};
     }
-    const user=trusted||restart&&issue.owner==='user'||issue.code==='hooks_refresh_unavailable'||issue.error_code==='restart_incomplete'||
+    const user=trusted||restart&&issue.owner==='user'||issue.code==='hooks_refresh_unavailable'||issue.error_code==='restart_incomplete'||issue.code==='codex_identity_conflict'&&!!issue.unconfirmed||
       issue.code==='hooks_refresh_pending'&&(!!issue.unconfirmed||issue.refresh_wait==='profile'||['held','bootstrap_required','service_outdated'].includes(issue.state??''));
 
     add(user?'user':'auto',user?30:135,copy,issue.peerId,!user?{since:issue.since,hasTimeText:issue.code==='hooks_refresh_pending',quietWithoutSince:issue.code==='hooks_refresh_pending'}:undefined);
@@ -356,16 +368,17 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
   const plan=input.formation;
   if(plan){
     const zh=formationStateText(plan,'zh'),en=formationStateText(plan,'en');
-    const user=plan.status==='blocked'||plan.reason_code==='rules_codex_session_start_required';
+    const user=plan.status==='blocked'||plan.reason_code==='room_promotion_expired'||plan.reason_code==='rules_codex_session_start_required';
     if(zh&&en)add(user?'user':'auto',user?90:170,{zh,en},undefined,plan.status==='queued'?{since:plan.since}:undefined);
   }
   for(const {owner,status_text,since} of input.agy_enrollments??[])add(owner,owner==='user'?90:170,status_text,undefined,owner==='auto'?{since}:undefined);
 
-  const clocks=input.quietClock?.observe(input.room?.id??'unpaired',ranked.flatMap(row=>row.timing?.clockKey?[row.timing.clockKey]:[]),now,key=>{
+  const clocks=input.quietClock?.observe(input.room?.id??'unpaired',retryClocks,now,(key,since,active)=>{
     const [id,turn]=JSON.parse(key),member=members.find(row=>row.member_id===id);
     if(!member)return !input.room;
     const health=member.health;
-    return member.enabled&&!health?.modelRequest&&(!health||health.turnId===turn&&['running','silent','networkRetrying'].includes(health.state));
+    if(health&&health.progressEvidence!==false&&health.lastProgressAt>since&&health.lastProgressAt<=now)return false;
+    return active||member.enabled&&!health?.modelRequest&&(!health||health.turnId===turn&&['running','silent','networkRetrying'].includes(health.state));
   });
   const problems=ranked.sort((a,b)=>a.priority-b.priority).map(({problem,timing})=>timing?
     applyStatusVisibility(problem,{...timing,since:timing.since??(timing.clockKey?clocks?.get(timing.clockKey):undefined)},now):problem);

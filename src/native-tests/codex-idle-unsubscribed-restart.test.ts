@@ -264,6 +264,12 @@ await server.connect(new StdioServerTransport());
               store.events(0,10000).some(event=>event.type==='codex.hooks.refreshed'&&(event.data as {runtimeId:string}).runtimeId===before.id);
           },50000);
           assert.deepEqual(readinessChecks[0],{ready:true,subscribed:false},'实际调度必须先准入未订阅的空闲根线程，再开始重启');
+          if(attempts.mock.callCount()!==2){
+            const reasons=store.events(0,10000).filter(event=>event.type==='codex.restart.result')
+              .map(event=>(event.data as {error?:{code?:string;message?:string}}).error)
+              .filter(error=>error).map(error=>[error!.code,error!.message]);
+            t.diagnostic(JSON.stringify({attempts:attempts.mock.callCount(),reasons:reasons.slice(-5)}));
+          }
           assert.equal(attempts.mock.callCount(),2,'一次中止后只按已有冷却安排重试');
         }finally{abortOnce.mock.restore();checked.mock.restore();attempts.mock.restore();}
       }

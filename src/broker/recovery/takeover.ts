@@ -20,7 +20,7 @@ import type {TakeoverPermissions} from './takeover-permission.js';
 import type {PartnerProfiles} from '../profiles/partner-profile.js';
 import {closeAgyForeground,recordClosedAgyGeneration} from '../rooms/agy-closure.js';
 
-export interface Takeover {id:string;peerId:string;pairId:string;membershipId?:string|null;sessionId:string;kind:'remote'|'child';startedAt:number;endpoint?:Endpoint;foreground?:{pid:number;procStart:string};controller?:{pid:number;procStart:string};handle?:string;nextObservation?:number;handoffId?:string;adopted?:{endpoint?:Endpoint;retirementChecked?:boolean};permissionBaseline?:TakeoverPermissionEvidence;
+export interface Takeover {id:string;peerId:string;pairId:string;cooperationKind?:'room'|'pair';membershipId?:string|null;sessionId:string;kind:'remote'|'child';startedAt:number;endpoint?:Endpoint;foreground?:{pid:number;procStart:string};controller?:{pid:number;procStart:string};handle?:string;nextObservation?:number;handoffId?:string;adopted?:{endpoint?:Endpoint;retirementChecked?:boolean};permissionBaseline?:TakeoverPermissionEvidence;
   agy?:{configHome:string;ready?:true;wrapper?:true;release?:true;gated?:true;group?:number;job?:WindowJob;endpointEpoch?:string;bindingEpoch?:string};
   claude?:{generation:string;ready:boolean};
 }
@@ -150,7 +150,7 @@ export class Takeovers {
   begin(peer:Peer,endpoint?:Endpoint,handoffId?:string,controller?:Takeover['controller'],handle?:string,permissionBaseline?:TakeoverPermissionEvidence,agy?:Takeover['agy']):Takeover{
     const pair=this.store.cooperationFor(peer.id);if(!pair||!peer.sessionId)throw new BridgeError('session_changed','接管目标已改变。');
     if(this.get(peer.id))throw new BridgeError('foreground_active','原接管仍未结束，请返回已经打开的窗口。');
-    const value:Takeover={id:randomUUID(),peerId:peer.id,pairId:pair.id,membershipId:pair.membershipId,sessionId:peer.sessionId,kind:handoffId||agy?'child':'remote',startedAt:Date.now(),endpoint,handoffId,controller,handle,permissionBaseline,agy};
+    const value:Takeover={id:randomUUID(),peerId:peer.id,pairId:pair.id,cooperationKind:pair.kind,membershipId:pair.membershipId,sessionId:peer.sessionId,kind:handoffId||agy?'child':'remote',startedAt:Date.now(),endpoint,handoffId,controller,handle,permissionBaseline,agy};
     return this.store.transaction(()=>{
       this.permissions?.opened(value,peer);
       this.store.setSetting(key(peer.id),value);this.store.event('takeover.requested',{peerId:peer.id,leaseId:value.id,sessionId:peer.sessionId});return value;
@@ -252,6 +252,7 @@ export class Takeovers {
                 closeAgyForeground(this.store,value.membershipId,ep,value.sessionId);
           }
         }
+        if(current.membershipId)this.store.rooms.recordSettlement(current.membershipId);
         this.store.setSetting(key(peerId),null);
         if(original&&!this.store.activeEndpoints(peerId).length&&!this.store.bindings.current(peerId)){
           if(peer.state!=='paused')this.store.updatePeer(peerId,{state:'offline'});
@@ -298,6 +299,7 @@ export class Takeovers {
       const native=value.endpoint?.native;
       settle?.(current,peer,{foreground:tui==='dead'?value.foreground:undefined,
         endpoint:server==='dead'&&(!native||native.pid===backend?.pid&&native.procStart===backend.procStart)?value.endpoint:undefined});
+      if(current.membershipId)this.store.rooms.recordSettlement(current.membershipId);
       this.store.setSetting(key(peerId),null);
 
       const observed=!!current.foreground||windows().some(window=>window.sessionId===current.sessionId);

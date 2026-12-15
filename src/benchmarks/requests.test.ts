@@ -7,7 +7,25 @@ import {withWindowsIdentitySession} from '../process/windows/windows-identity-se
 import {Store} from '../storage/store.js';
 import {coordinator,seed} from './roster.js';
 import {measure} from './metrics.js';
-import {MOD_REVISION} from '../mod-revision.js';
+import {modWindow,runLiveShape} from './workload.js';
+
+
+
+
+test('live-shape 空闲巡检与两台持续工作的 Codex',async t=>{
+  assert.ok(process.env.NXBRIDGE_PROCESS_REGISTRY,'请通过 tools/run-tests.mjs 运行');
+  const home=temporary(t),instrumented=process.env.NXBRIDGE_BENCH==='profile';
+  const key=process.platform==='win32'?'USERPROFILE':'HOME',prior=process.env[key];
+  try{
+    process.env[key]=home;
+
+    const rates=!instrumented&&['win32','linux'].includes(process.platform);
+    const {shape,phases}=await withWindowsIdentitySession(home,()=>runLiveShape(home,work=>measure(home,instrumented,work,rates)));
+    for(const phase of phases)t.diagnostic(JSON.stringify({os:process.platform,node:process.version,shape,...phase}));
+  }finally{
+    if(prior===undefined)delete process.env[key];else process.env[key]=prior;
+  }
+});
 
 test('隔离测量巡检与前台各类请求的单位开销',async t=>{
   const home=temporary(t);
@@ -43,13 +61,7 @@ test('隔离测量巡检与前台各类请求的单位开销',async t=>{
           return broker.dispatch(method,method==='messages.pending-hint'?actor:{actor,...params});
         });
       }
-      const windows=pairs.map(({claude},i)=>{
-        const endpoint=store.endpoint(claude)!,{key,epoch}=store.bindings.current(claude)!;
-        store.saveEndpoint({...endpoint,modRevision:MOD_REVISION});
-        const actor={...actors[i],binding:{key,epoch},callId:'mod'};
-        const receipt={sessionId:actor.sessionId,native:{pid:endpoint.pid,procStart:endpoint.procStart},revision:MOD_REVISION};
-        return(operation:string)=>port.modRead(actor,operation,receipt,endpoint.epoch);
-      });
+      const windows=pairs.map(({claude})=>modWindow(broker,claude));
       for(const operation of ['status','monitor'])await run('mod-'+operation,140,i=>windows[i%windows.length]!(operation));
       const scheduler=port.scheduling;
       port.scheduling=true;

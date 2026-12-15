@@ -137,7 +137,9 @@ export function codexRecycleSettingsKey(args:Record<string,unknown>,profile:Sess
   delete context.model;delete context.serviceTier;delete (context.config as Record<string,unknown>).model_reasoning_effort;
   return createHash('sha256').update(JSON.stringify([context,normalizedPermission(profile.settings.permissionProfile),
     codexCollaborationContext(profile.settings.collaborationMode),profile.settings.disabledPluginIds,
-    runtime.configHome,runtime.executable,runtime.version,runtime.profileId,runtime.launchMethod,runtime.launchCommandKey,...(runtime.profileSource?[runtime.profileSource]:[])])).digest('hex');
+    runtime.configHome,runtime.executable,runtime.version,runtime.profileId,runtime.launchMethod,runtime.launchCommandKey,
+    ...(runtime.profileSource?[runtime.profileSource]:[]),...(runtime.configHomeExplicit===undefined?[]:[runtime.configHomeExplicit]),
+    ...(runtime.configHomeKey?[runtime.configHomeKey]:[])])).digest('hex');
 }
 
 function originalRollout(runtime:ManagedRuntime,file:string|undefined):string|undefined {
@@ -255,7 +257,8 @@ export async function collectCodexRecycleEvidence(options:CollectOptions):Promis
     work.lastProgressAt=lastProgressAt;
     if(work.activeTurnIds.length||work.roles.length||work.unresolved.length)work.progress='unknown';
     return {runtime,profile,evidence:{kind:'available',old,profile:{sourceId:codexRestartSourceId(home,peer.id,id)??runtime.id,sessionId:id,file,settingsKey:codexRecycleSettingsKey(args,profile,runtime),lineage:originalRootOmitted?'saved_rollout':'native_catalog',
-      launch:{executable:runtime.executable,version,configHome:runtime.configHome,method:runtime.launchMethod,profileId:runtime.profileId,profileSource:runtime.profileSource,commandKey:runtime.launchCommandKey}},work}};
+      launch:{executable:runtime.executable,version,configHome:runtime.configHome,configHomeExplicit:runtime.configHomeExplicit,configHomeKey:runtime.configHomeKey,
+        method:runtime.launchMethod,profileId:runtime.profileId,profileSource:runtime.profileSource,commandKey:runtime.launchCommandKey}},work}};
   }catch(error){
     if(!eligible&&!(error instanceof BridgeError&&isCodexRecycleTransientObservation(error.code)))return {evidence:{kind:'natural'}};
     return {evidence:recycleEvidenceReadFailure(evidenceSource,error)};

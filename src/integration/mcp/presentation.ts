@@ -8,6 +8,7 @@ import {providerStatusCause} from '../../hosts/codex/codex-model-request.js';
 import {memberDisplayName} from '../../shared/host-metadata.js';
 import {hostLabel,type DeliveryState,type Host,type Message,type Peer} from '../../types.js';
 import type { PartnerQuestion } from './questions.js';
+import {waitingQuestion} from '../../storage/question-state.js';
 import {completionGuardText} from '../../broker/turn-end-text.js';
 import {formatGlobalRoomRows,formatRoomStatus,statusProblemLines,launchFailureText,memberIsForeground,memberOpenCommand,memberRecoveryHostingLines,recoveryOwnsLaunchStep,roomMemberIds} from '../room-copy.js';
 import {formationStatusProblem} from '../room-formation-view.js';
@@ -146,6 +147,9 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
     return open?` · 转前台：${open}`:'';
   };
   const globalTitle=(p:any)=>`${hostLabel(p.host)}（${memberIsForeground(p)||p.owner!=='nxbridge'?'窗口':'后台'}）`;
+
+  const pendingQuestions=Array.isArray(status.questions)?status.questions.filter((q:PartnerQuestion&{user_routing?:object})=>
+    waitingQuestion({status:q.status,userRouting:q.userRouting??q.user_routing})).length:0;
   const launchNotice=(p:any)=>{
     if(!p.launchFailure||recoveryOwnsLaunchStep(p.recovery))return'';
     const code=p.launchFailure.code;
@@ -179,9 +183,9 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
     ...completionGuardNotices([status.self,status.partner]),
     ]),
     ...(enrollment&&formationLine?[formationLine]:[]),
-    `待处理消息：${status.pending}；待处理问题：${status.questions?.length??0}`,
+    `待处理消息：${status.pending}；待处理问题：${pendingQuestions}`,
     ...(status.expired_question_notices??[]),
-    ...(status.identityIssues??[]).map((issue:{message:string})=>'Codex 客户端身份：'+issue.message),
+    ...(problems?[]:status.identityIssues??[]).map((issue:{message:string;human_message?:string})=>issue.human_message??issue.message),
     ...(status.communicationTips?[`发送提示：长报告 ${status.communicationTips.firings.report} 次，引用复用 ${status.communicationTips.firings.reuse} 次；最近 ${status.communicationTips.window.samples} 条字符中位数 ${status.communicationTips.window.median}，P90 ${status.communicationTips.window.p90}`]:[]),
   ].join('\n');const extra=problems?(status.paired?[]:statusProblemLines(problems,[asMember(status.self)].filter(Boolean))):continuationLines(status);
   return terminalText(summary+extra.map(line=>'\n'+line).join('')+(formationLine&&(!enrollment||!status.paired)?'\n'+formationLine:'')+hookNotices(status.integrationIssues,id=>[status.self,status.partner].find((p:any)=>p?.id===id)?.name).map(line=>'\n'+line).join('')+(status.profile_warnings??[]).map((warning:string)=>'\n搭档默认设置：'+warning).join('')+(status.resources?.summary?'\n'+status.resources.summary:'')+(status.claudeBackground?.available===false?'\n'+status.claudeBackground.notice:''));
@@ -212,12 +216,12 @@ export function formatGlobalStatus(status:any):string{
   const sections=pairs.map((pair:any,index:number)=>{
     const claude=status.peers.find((p:Peer)=>p.id===pair.claude),codex=status.peers.find((p:Peer)=>p.id===pair.codex);
     if(!claude||!codex)return terminalText(`配对 ${index+1} · Claude ${pair.claude} · Codex ${pair.codex}（成员记录不完整，配对已保留）`);
-    return `配对 ${index+1} · ${terminalText(claude.cwd)}\n`+formatStatus({paired:true,expired_question_notices:pair.expired_question_notices,paused:pair.paused,self:claude,partner:codex,agy_enrollment:pair.agy_enrollment,...(Array.isArray(pair.problems)?{problems:pair.problems}:{}),pending:pair.pending??status.messages.filter((m:Message)=>m.pairId===pair.id&&['accepted','sending','runtimeQueued','held','unknown'].includes(m.state)).length,questions:status.questions.filter((q:PartnerQuestion)=>q.pairId===pair.id&&['pending','awaiting_user','needs_user'].includes(q.status))},{showTarget:true,perspective:'global'});
+    return `配对 ${index+1} · ${terminalText(claude.cwd)}\n`+formatStatus({paired:true,expired_question_notices:pair.expired_question_notices,paused:pair.paused,self:claude,partner:codex,agy_enrollment:pair.agy_enrollment,...(Array.isArray(pair.problems)?{problems:pair.problems}:{}),pending:pair.pending??status.messages.filter((m:Message)=>m.pairId===pair.id&&['accepted','sending','runtimeQueued','held','unknown'].includes(m.state)).length,questions:status.questions.filter((q:PartnerQuestion)=>q.pairId===pair.id)},{showTarget:true,perspective:'global'});
   });
 
   sections.push(...formatGlobalRoomRows(status.rooms,status.peers).map(terminalText));
   sections.push(...continuationLines(status));
-  for(const problem of status.problems??[])if(problem.code==='broker_upgrade_pending'&&!problem.quiet)sections.push(terminalText(problem.zh));
+  for(const problem of status.problems??[])if((problem.code==='broker_upgrade_pending'||problem.code==='config_error')&&!problem.quiet)sections.push(terminalText(problem.zh));
   const projectedRoomMembers=new Set(roomMemberIds(status.rooms?.filter((room:any)=>Array.isArray(room.problems))));
   sections.push(...status.peers.filter((peer:any)=>!projectedRoomMembers.has(peer.id)&&!pairs.some((pair:any)=>pair.claude===peer.id)).flatMap((peer:any)=>peer.claude_context_hold?.zh?[terminalText(peer.claude_context_hold.zh)]:[]));
 
@@ -227,7 +231,9 @@ export function formatGlobalStatus(status:any):string{
     const formation=formationStatusProblem(peer.formation_plan,peer.agy_enrollment);
     return formation&&!formation.quiet?[terminalText(`${globalMemberTag(status.peers,peer.id)} · ${formation.zh}`)]:[];
   }));
-  sections.push(...(status.capabilities?.identityIssues??[]).map((issue:{message:string})=>terminalText('Codex 客户端身份：'+issue.message)));
+  const projected=new Set([...projectedRoomMembers,...pairs.filter((pair:any)=>Array.isArray(pair.problems)).map((pair:any)=>pair.codex)]);
+  sections.push(...(status.capabilities?.identityIssues??[]).flatMap((issue:{peerId?:string;message:string;human_message?:string})=>
+    issue.peerId&&projected.has(issue.peerId)?[]:[terminalText(issue.human_message??issue.message)]));
 
   sections.push(...(status.capabilities?.startupRoutes??[]).flatMap((route:{memberId:string;reason:string;quiet?:boolean;status_text?:{zh?:string;memberNamed?:boolean}})=>{
     if(route.quiet===true)return [];

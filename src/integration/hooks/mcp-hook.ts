@@ -61,7 +61,7 @@ export class McpHook {
       await this.connection.connect();
 
       for(let attempt=0;;attempt++){
-        const params={hook_pid:process.pid,config_home:codexHome(),cwd:process.cwd(),started_at:began,elapsed_ms:Date.now()-began,
+        const params={hook_pid:process.pid,config_home:codexHome(),config_home_explicit:!!process.env.CODEX_HOME,cwd:process.cwd(),started_at:began,elapsed_ms:Date.now()-began,
           thread_id:threadId,mcp_namespace:this.namespace,room_capability:1,image_hook_projection:1,...(mcpForm===undefined?{}:{mcp_form:mcpForm}),input:projected};
 
         const line={jsonrpc:'2.0',id:Number.MAX_SAFE_INTEGER,method:'hook.client.mcp',params,token:'0'.repeat(64)};

@@ -84,7 +84,8 @@ createInterface({input:process.stdin}).on('line',line=>{
   const {id,method}=JSON.parse(line);
   if(method==='session/close'){process.exit(0);}
   if(id===undefined)return;
-  const result=method==='initialize'?{protocolVersion:1,agentCapabilities:{},ticket:!!process.env.NXBRIDGE_AGY_HOLDER_BOOTSTRAP}:
+  const result=method==='initialize'?{protocolVersion:1,agentCapabilities:{},ticket:!!process.env.NXBRIDGE_AGY_HOLDER_BOOTSTRAP,
+    argv:process.argv.slice(2),configured:process.env.AGY_FIXTURE}:
     method==='session/new'?{sessionId:'fixture'}:{stopReason:'end_turn',calls:++calls};
   process.stdout.write(JSON.stringify({jsonrpc:'2.0',id,result})+'\\n');
 });
@@ -100,7 +101,9 @@ const {connectAgyHolder}=await import(new URL('../hosts/agy/holder-wire.js',root
 const owner=await acquireBrokerOwner(home);
 owner.update('serving');
 const broker=agyHolderBroker(home);
-const d=await launchAgyHolder({home,generation,scope,executable:process.execPath,prefix:[script],cwd:home,env:process.env});
+const args=['--log-file','文件 空格&$'],addDirs=[home];
+const d=await launchAgyHolder({home,generation,scope,executable:process.execPath,prefix:[script,'包装参数'],args,addDirs,
+  cwd:home,env:{...process.env,AGY_FIXTURE:'隔离环境'}});
 const wire=await connectAgyHolder({...d,broker});
 try{
   wire.activate({onEvent:event=>{
@@ -109,6 +112,8 @@ try{
   },onDetached:()=>{}});
   const hello=await wire.request('initialize',{protocolVersion:1},5000).response;
   assert.equal(hello.ticket,false);
+  assert.deepEqual(hello.argv,['包装参数','acp','--dangerously-skip-permissions','--add-dir',home,...args]);
+  assert.equal(hello.configured,'隔离环境');
   assert.deepEqual(await wire.request('session/new',{cwd:home,mcpServers:[]},5000).response,{sessionId:'fixture'});
   const commandId=wire.nextId;
   await wire.request('session/prompt',{sessionId:'fixture',prompt:[]},5000).written;

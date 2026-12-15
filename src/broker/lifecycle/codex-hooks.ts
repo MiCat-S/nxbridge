@@ -31,6 +31,7 @@ interface Hooks {
   epoch?():number;
   observeTarget?(id:string):()=>boolean;
   blocked?(id:string):boolean;
+  identityPending?(peer:Peer):boolean;
   takingOver?(id:string):boolean;
   deliveryWait?(peer:Peer):RefreshWait|undefined;
   risk?(peer:Peer,endpoint:Endpoint):RefreshRisk[]|undefined;
@@ -630,7 +631,7 @@ export class CodexHooks {
       if(attempt.held&&attempt.requestId)this.store.event('codex.hooks.verified',{requestId:attempt.requestId,peerId:peer.id,sessionId:peer.sessionId});this.attempts.delete(key);this.readinessRetries.delete(key);changed=true;}
     if(changed)this.saveAttempts();
   }
-  guard(peer:Peer,endpoint:Endpoint):void{
+  guardEnvironment(peer:Peer,endpoint:Endpoint):string{
     if(this.hooks.paused()||this.hooks.blocked?.(peer.id))throw new BridgeError('handoff_retry','协调器正在交接，未自动停止原会话；接班完成后继续。');
     if(this.serviceOutdated()){
       const pending=this.hooks.pendingUpgrade?.();
@@ -641,6 +642,11 @@ export class CodexHooks {
     if(codexHookInstallPending(this.home))throw new BridgeError('setup_pending','插件和运行入口还在安装，未自动停止原会话；安装完成后会继续。');
     const configHome=endpoint.configHome??this.config.codexHome;
     if(!configHome)throw new BridgeError('runtime_unverified','无法核验原会话的配置目录，未自动停止。');
+    return configHome;
+  }
+  guard(peer:Peer,endpoint:Endpoint):void{
+    const configHome=this.guardEnvironment(peer,endpoint);
+    if(this.hooks.identityPending?.(peer))throw new BridgeError('session_changed','后台连接身份正在核验，未停止原会话。');
     if(!this.stale(peer,endpoint,configHome))throw new BridgeError('hooks_refresh_changed','原 Codex 代次已没有待刷新的插件或 hook 故障，未停止它。');
   }
   private refreshMatches(record:CodexHookRefreshRecord,peer:Peer,endpoint:CodexRuntimeRoute,configHome:string):boolean{
@@ -760,6 +766,7 @@ export class CodexHooks {
     if(!attempt?.error)return'checking';
   }
   private targetWait(peer:Peer,endpoint:Endpoint|undefined):RefreshWait|undefined{
+    if(this.hooks.identityPending?.(peer))return'connection';
     if(this.hooks.takingOver?.(peer.id)||endpoint?.processKind==='foreground'||endpoint?.nativeSession?.interactive||
       this.store.activeEndpoints(peer.id).some(value=>value.mode==='embedded'))return'window';
     if(this.hooks.blocked?.(peer.id))return'handoff';

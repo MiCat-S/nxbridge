@@ -37,7 +37,7 @@ const OUTAGE_PREFIX='broker-outage:';
 
 async function releaseOutage($,id,context){try{await ack($,{id},context,'denied','outage_definitive_not_delivered');}catch{}}
 const text=notice=>`[nxbridge system_notice source=${notice.source??'runtime_monitor'} notice_id=${notice.id}]\n${notice.message}`;
-async function ack($,notice,context,state,error){try{await call($,'monitor-ack',{notice_id:notice.id,state,context,...(error?{error}:{})});}catch{}}
+async function ack($,notice,context,state,error){try{await call($,'monitor-ack',{notice_id:notice.id,state,context,...(notice.attemptId?{attempt_id:notice.attemptId}:{}),...(error?{error}:{})});}catch{}}
 
 async function prepare($,id,context,readyBoundary=false,result={}){
   if(await captureContext($)!==context)return;
