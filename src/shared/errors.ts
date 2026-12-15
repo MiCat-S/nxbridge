@@ -21,6 +21,12 @@ export class DeliveryError extends BridgeError {
 }
 
 
+export class CodexSubmissionCancelled extends DeliveryError {
+  readonly phase='prepare';
+  constructor(){super('handoff_retry','协调器正在交接，尚未提交原生请求。');}
+}
+
+
 export class RuntimeRecoveryHold extends DeliveryError {
   readonly phase = 'prepare';
 }

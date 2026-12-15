@@ -485,21 +485,21 @@ export class CodexUserHookGenerations {
     reportUserRecordErrors([...result.invalid.values()]);
   }
 
-  refresh(candidates:readonly CodexUserHookCandidate[]):Promise<void>{
+  refresh(candidates:readonly CodexUserHookCandidate[],current:()=>boolean=()=>true):Promise<void>{
     if(this.work)return this.work;
-    const work=this.reconcile(candidates).finally(()=>{if(this.work===work)this.work=undefined;});
+    const work=this.reconcile(candidates,current).finally(()=>{if(this.work===work)this.work=undefined;});
     return this.work=work;
   }
 
-  private async reconcile(candidates:readonly CodexUserHookCandidate[]):Promise<void>{
+  private async reconcile(candidates:readonly CodexUserHookCandidate[],current:()=>boolean):Promise<void>{
     const {errors,quarantined}=replayDeferred(this.home);
     if(quarantined)this.quarantined=quarantined;
-    try{await this.reconcileHealthy(candidates,errors);}
+    try{await this.reconcileHealthy(candidates,errors,current);}
     catch(error){errors.push(error);}
     reportUserRecordErrors(errors);
   }
 
-  private async reconcileHealthy(candidates:readonly CodexUserHookCandidate[],errors:unknown[]):Promise<void>{
+  private async reconcileHealthy(candidates:readonly CodexUserHookCandidate[],errors:unknown[],current:()=>boolean):Promise<void>{
     const initial=readAll(this.home),{states}=initial,byHome=new Map<string,CodexUserHookCandidate[]>();
     const eligible=new Map(candidates.map(window=>[windowKey(window),window]));
     for(const state of states.values())for(const trust of Object.values(state.trust))for(const {window,bootId} of Object.values(trust.pending??{})){
@@ -516,6 +516,7 @@ export class CodexUserHookGenerations {
     for(const window of eligible.values())targets.set(generation(window),window);
     const identities=[...targets.values()],check=identities.length?this.io.probes(identities):Promise.resolve([]);
     const [probes,startedAt]=await Promise.all([check,this.io.wallClock()]);
+    if(!current())return;
     const live=new Map(identities.map((window,index)=>[generation(window),probes[index]]));
     const work=new Map<string,readonly string[]>();
     for(const configHome of byHome.keys()){
@@ -592,6 +593,7 @@ export class CodexUserHookGenerations {
         const mode=await this.io.serverMode(window);
         if(mode)modes.set(key,mode);
       }));
+      if(!current())return;
 
       result=readAll(this.home);
       collectPersisted(result.states);

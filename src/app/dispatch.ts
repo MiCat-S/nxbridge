@@ -76,6 +76,13 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       print({version:VERSION,windowsHelper:process.platform==='win32'?windowsHelperStatus(bridgeHome()):null});
       break;
     }
+    case 'agy-holder':{
+
+      if(args.length)throw new BridgeError('invalid_arguments','后台持有进程不接受命令行参数。');
+      const {runAgyHolder}=await import('../hosts/agy/holder-process-entry.js');
+      await runAgyHolder();
+      break;
+    }
     case 'claude-worker':{
       const {z}=await import('zod');
       const {runClaudeWorker}=await import('../hosts/claude/claude-child.js');

@@ -38,6 +38,13 @@ test('多组管理拒绝默认及未知目标，原生窗口和显式选择只�
   const status:any=broker.status();
   status.capabilities.startupRoutes=[{memberId:x.id,reason:'核对会话记录超时，仍在后台继续。'}];
   assert.match(formatGlobalStatus(status),new RegExp(`会话核对：「${x.name}（[^）]*${x.id.slice(0,8)}）」核对会话记录超时，仍在后台继续。`));
+  status.capabilities.startupRoutes=[{memberId:x.id,reason:'旧原因',quiet:true,status_text:{zh:'恢复中'}}];
+  assert.doesNotMatch(formatGlobalStatus(status),/会话核对：/);
+  status.capabilities.startupRoutes=[{memberId:x.id,reason:'旧原因',quiet:false,status_text:{zh:'升级后还没恢复连接，发给它的消息先排队。'}}];
+  assert.match(formatGlobalStatus(status),/会话核对：「[^」]*」升级后还没恢复连接，发给它的消息先排队。/);
+  assert.doesNotMatch(formatGlobalStatus(status),/旧原因/);
+  status.capabilities.startupRoutes=[{memberId:x.id,status_text:{zh:'正在等「成员」这一轮结束，其他成员不受影响。',memberNamed:true}}];
+  assert.match(formatGlobalStatus(status),/会话核对：正在等「成员」这一轮结束，其他成员不受影响。/);
 });
 
 test('帮助说明写明 open 为后台转前台、仅一个后台成员时可省目标，且成员 ID 空格统一',()=>{

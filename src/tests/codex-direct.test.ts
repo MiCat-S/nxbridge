@@ -316,6 +316,17 @@ for(const terminal of ['interrupted','completed','failed'])test('真实取件先
   assert.equal(attempts,2);
 });
 
+test('升级时仅把旧版轮询后遗失提交结果的续跑保留为未知，不再重发',t=>{
+  const f=fixture(t),delivery=new CodexDirectDelivery(f.store,f.codex);
+  for(const [attempts,parkedUncertain] of [[2,undefined],[3,false],[3,undefined]] as const){
+    const key='codexDirect:'+f.x.id;
+    f.store.setSetting(key,{scope:'old',attempts:[],continuation:{anchor:'nxbridge-old',attempts,at:1,uncertain:false,parkedUncertain}});
+    delivery.recoverContinuations();delivery.recoverContinuations();
+    assert.equal(delivery.status(f.x.id)?.continuation?.parkedUncertain,attempts===3?parkedUncertain??true:undefined);
+    assert.equal(delivery.pending(f.x.id),attempts<3);
+  }
+});
+
 test('超时续跑在同一空闲轮次下限次重试；未知注入核验有上限且不重投正文',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id)!,message=f.store.accept(pair,f.c,'只注入一次','uncertain');
@@ -324,6 +335,8 @@ test('超时续跑在同一空闲轮次下限次重试；未知注入核验有�
   await run();for(let i=0;i<6;i++){t.mock.timers.tick(30000);await run();}
   assert.equal(starts,3);assert.equal(f.codex.delivered.length,1);assert.equal(f.store.message(message.id).state,'contextObserved');
   assert.equal(delivery.pending(f.x.id),false,'达到上限后不再逐次轮询原生历史');
+  const risk=(f.broker as any).refreshDelivery().risk([f.x]);
+  assert.equal(risk?.[0]?.direct?.continuation?.uncertain,true,'停止轮询仍应保留原续跑提交的不确定性');
   await f.broker.dispatch('health.monitor',{actor:{host:'claude',sessionId:f.c.sessionId!,callId:'monitor'}});
   assert.ok((f.broker.status() as any).capabilities.integrationIssues.some((issue:any)=>issue.code==='continuation_failed'));
   const next=f.store.accept(pair,f.c,'结果不明时保留','park');f.codex.inject=async()=>{throw new DeliveryError('timeout','注入结果未知',true);};

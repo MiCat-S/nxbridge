@@ -3,6 +3,8 @@ import type {OwnedIdentity} from '../../process/process-stop.js';
 import type {ImageAdmissionRejection} from '../../shared/image-admission.js';
 import type {NativeFormValue,NativePermissionOption,NativeUserDecision,NativeUserRequestContent} from '../../shared/native-user.js';
 import type {AgyProviderError} from './stdio.js';
+import type {AgyCustodyPort,AgyCustodySnapshot,AgyReattachOptions} from './custody.js';
+export type {AgyCustodyPort,AgyCustodySnapshot,AgyReattachOptions,AgyCustodyPrompt,AgyCustodyRequest} from './custody.js';
 
 export interface AgyMemberScope {
   roomId: string;
@@ -134,7 +136,7 @@ interface AgyPromptWork {
   content: readonly AgyPromptContent[];
   contextRecovery?: true;
 
-  beforeSubmit: () => boolean | Promise<boolean>;
+  beforeSubmit: (commandId?:number) => boolean | Promise<boolean>;
 
   receipt: (receipt: AgyPromptReceipt) => void | Promise<void>;
 }
@@ -145,6 +147,8 @@ export type AgyPermissionOption=NativePermissionOption;
 interface AgyNativeRequestScope {
   route: AgyRoute;
   requestKey: string;
+  requestSeq?:number;
+  receivedAt?:number;
   origin: AgyPromptOrigin | null;
 }
 
@@ -154,15 +158,17 @@ export type AgyNativeDecision=NativeUserDecision;
 
 export type AgyNativeReplyReceipt =
   | {state: 'submitted'}
+  | {state: 'not_submitted'; code:string}
   | {state: 'unknown'; code: string};
 
 export interface AgyNativeReplyInput {
   decision: AgyNativeDecision;
-  beforeSubmit: () => boolean | Promise<boolean>;
+  beforeSubmit: (commandId?:number) => boolean | Promise<boolean>;
   receipt: (receipt: AgyNativeReplyReceipt) => void | Promise<void>;
 }
 
 export interface AgyRuntimeEvents {
+  custody?:AgyCustodyPort;
   contextUsage?(route:AgyRoute,tokens:number):void;
   generationClosed?(route:AgyClosedRoute):void;
   toolActivity?(route:AgyRoute):void;
@@ -186,6 +192,11 @@ export interface AgyAcpHostIdentity {readonly pid:number;readonly startedAt:stri
 
 export interface AgyHostOps {
   openOwned(input: AgyOpenInput): Promise<AgyOpenResult>;
+
+  reattachOwned?(snapshot:AgyCustodySnapshot,options:AgyReattachOptions):Promise<AgyOpenResult|undefined>;
+  detachOwned?(scope:AgyMemberScope):void;
+  needsReplacement?(route:AgyRoute):boolean;
+  retireOwned?(route:AgyRoute,ended?:boolean):Promise<boolean>;
 
   activateOwned(route:AgyRoute):void;
   sendOwned(route: AgyRoute, input: AgyPromptInput): Promise<AgyPromptReceipt>;

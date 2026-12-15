@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Store } from '../storage/store.js';
 import {isEmbeddedWake} from '../types.js';
-import {describeError} from '../shared/errors.js';
+import {CodexSubmissionCancelled,describeError} from '../shared/errors.js';
 
 interface NativeWake {id:string;clientId:string}
 export type WakeQueue = {items:NativeWake[];error?:never}|{items?:never;error:string};
@@ -60,14 +60,17 @@ export class EmbeddedWakeSignals {
         this.store.setSetting(key,{...previous,checkedAt:at});return queue.error;
       }
       const reservation:OutstandingWake={scope,at};this.store.setSetting(key,reservation);
+      const withdraw=()=>{
+        const current=this.store.setting<OutstandingWake>(key);
+        if(current?.scope===scope&&current.at===reservation.at)this.store.setSetting(key,previous??null);
+      };
       try{
-        if(await submit()===false){
-          const current=this.store.setting<OutstandingWake>(key);
-          if(current?.scope===scope&&current.at===reservation.at)this.store.setSetting(key,previous??null);
-          return null;
-        }
+        if(await submit()===false){withdraw();return null;}
       }
       catch(error){
+        if(error instanceof CodexSubmissionCancelled){
+          withdraw();if(retryOwnsFailure)throw error;return null;
+        }
         if(retryOwnsFailure)throw error;
         this.store.event('wake.unknown',{peerId,error:describeError(error)});return queue.error??'原生唤醒提交结果未知；保留预约，核对队列后再重试。';
       }

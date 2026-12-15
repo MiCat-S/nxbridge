@@ -93,6 +93,18 @@ test('用户代次只来自已登记的原生证据，保留多个窗口和离�
   ]);
 });
 
+test('交接撤销异步进程检查后，迟到结果不能写回用户代次账本',async t=>{
+  const f=fixture(t),window=f.window(id+1,base+5_000);
+  let valid=true;
+  const service=new CodexUserHookGenerations(f.home,{...f.io,probes:async targets=>{
+    const result=await f.io.probes(targets);valid=false;return result;
+  }});
+  await service.refresh([window],()=>valid);
+  assert.equal(valid,false);assert.deepEqual(new CodexUserHookGenerations(f.home,f.io).windows(),[]);
+  await service.refresh([window]);
+  assert.deepEqual(service.windows().map(row=>row.pid),[window.pid]);
+});
+
 test('旧版升级无插件字节变化时回填固定证据，新的配置改动不会向后扩大范围',async t=>{
   const f=fixture(t);
   const config=configAt(f.configHome,base+30_000,`[hooks.state."${approvalKey}"]\ntrusted_hash = "sha256:隔离"\n`);

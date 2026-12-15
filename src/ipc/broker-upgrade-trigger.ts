@@ -1,4 +1,5 @@
 import {embeddedSource} from "../shared/embedded-source.js";
+import {canResumeUpgrade,currentUpgradeRetry,pausedUpgrade,upgradeNotice,type UpgradeNotice} from './broker-upgrade-retry.js';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {closeSync,lstatSync,openSync} from 'node:fs';
@@ -8,7 +9,6 @@ import type {DatabaseSync} from 'node:sqlite';
 import {cleanInstanceEnvironment} from '../process/environment.js';
 import {processOwnershipEnvironment} from '../process/owned-processes.js';
 import {launchCachedWindowsMaintenance} from '../process/windows/windows-background.js';
-import {readJson} from '../shared/files.js';
 import {readBrokerUpgradePending,type BrokerUpgradePending} from './broker-upgrade.js';
 
 const startupTicketMs=5000;
@@ -17,17 +17,13 @@ const readTicket=(db:DatabaseSync)=>db.prepare(                          embedde
   {token:string;expiresAt:number}|undefined;
 
 export function enabledBrokerUpgradePending(home:string):BrokerUpgradePending|undefined{
-  const filename=path.join(home,'setup-state.json');
-  let state:{disabled?:boolean;brokerUpgradePending?:unknown};
-  try{state=readJson(filename);}
-  catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error;}
-  if(state.disabled||!state.brokerUpgradePending)return;
-  return readBrokerUpgradePending(home);
+  return readBrokerUpgradePending(home,true);
 }
 
 function lockLauncher(home:string,create:boolean):DatabaseSync|undefined{
   const file=launcherFile(home),stat=lstatSync(file,{throwIfNoEntry:false});
-  if(stat?!stat.isFile():!create)return;
+  if(stat&&!stat.isFile())throw Error('升级恢复锁不是普通文件。');
+  if(!stat&&!create)return;
   const {DatabaseSync:Database}=createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
   const db=new Database(file,{timeout:0});
   try{
@@ -67,21 +63,29 @@ export function holdBrokerUpgradeResume(home:string,token:string):(()=>void)|und
 }
 
 
-export function scheduleBrokerUpgradeResume(home:string,runtime:(buildId:string)=>{entry:string}|undefined,deadline?:number):void{
+export function scheduleBrokerUpgradeResume(home:string,runtime:(buildId:string)=>{entry:string}|undefined,deadline?:number,source:'activity'|'patrol'='activity'):(BrokerUpgradePending&{notice?:UpgradeNotice})|undefined{
+  let verified:(BrokerUpgradePending&{notice?:UpgradeNotice})|undefined;
   try{
-    if(deadline!==undefined&&performance.now()>=deadline)return;
     const pending=enabledBrokerUpgradePending(home),target=pending&&runtime(pending.buildId);
-    if(!target)return;
+    if(!target||!pending)return;
+    verified=pending;
+    const state=currentUpgradeRetry(home,pending);
+    if(pausedUpgrade(state)){
+      verified={...pending,notice:upgradeNotice(state)};
+      if(!canResumeUpgrade(state,source))return verified;
+    }
+    if(deadline!==undefined&&performance.now()>=deadline)return verified;
     const token=launchTicket(home);
-    if(!token)return;
+    if(!token)return verified;
     const args=['--no-warnings',target.entry,'service-resume-upgrade',token],logfile=path.join(home,'run','broker.log');
     const env={...cleanInstanceEnvironment(process.env).env,...processOwnershipEnvironment(),NXBRIDGE_HOME:home};
-    if(process.platform==='win32'&&launchCachedWindowsMaintenance(process.execPath,args,home,env,logfile,deadline))return;
+    if(process.platform==='win32'&&launchCachedWindowsMaintenance(process.execPath,args,home,env,logfile,deadline))return verified;
     const fd=openSync(logfile,'a',0o600);
     try{
       const child=spawn(process.execPath,args,{env,cwd:home,detached:true,windowsHide:true,stdio:['ignore',fd,fd]});
       child.on('error',()=>{});
       child.unref();
+      return verified;
     }finally{closeSync(fd);}
-  }catch{                                 }
+  }catch{return verified;}
 }

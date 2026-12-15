@@ -10,12 +10,50 @@ import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {BridgeError} from '../shared/errors.js';
 import {atomicJson} from '../shared/files.js';
 import {listenBroker} from '../ipc/ipc.js';
+import {ipcAddress} from '../shared/local-paths.js';
 import {registration} from './support/registration.js';
 import {ensureHome} from '../ipc/home.js';
 import {ipcToken} from '../ipc/token.js';
 import {currentLinuxBootId} from '../process/owned-processes.js';
 import {lineSplitter} from '../shared/line-splitter.js';
 import {temporary} from './support/temporary.js';
+
+test('Claude 设置只在实际提交后占用交接，换代和封存均阻止旧连接写出',async t=>{
+  const home=temporary(t);await ensureHome(home);
+  const store=new Store(':memory:'),adapter=new ClaudeAdapter(DEFAULT_CONFIG,home);
+  const registered=store.register(registration('claude',randomUUID())),peer=store.updatePeer(registered.id,{owner:'nxbridge'});
+  const child={version:1,peerId:peer.id,sessionId:peer.sessionId!,cwd:home,address:ipcAddress(home),
+    phase:'active',hasSession:true,launchId:randomUUID(),updatedAt:Date.now()} satisfies ClaudeChildRecord;
+  const filename=claudeChildFile(home,peer.id),requests:unknown[]=[];
+  atomicJson(filename,child);
+  let received!:()=>void,release!:()=>void;
+  const submitted=new Promise<void>(resolve=>{received=resolve;}),ack=new Promise<void>(resolve=>{release=resolve;});
+  const server=await listenBroker(home,async(method,params,socket)=>{
+    requests.push({method,params});
+    if((params as {model:string}).model==='lost'){socket.destroy();return;}
+    received();await ack;return params;
+  });
+  const set=(model:string)=>adapter.setProfile(peer,store.endpoint(peer.id)!,{model},()=>{});
+  try{
+    const replaced=set('replaced');
+    atomicJson(filename,{...child,launchId:randomUUID()});
+    await assert.rejects(replaced,{code:'session_changed',uncertain:false,phase:'prepare'});
+    assert.equal(adapter.handoffPending,false);
+    const pending=set('selected');
+    assert.equal(adapter.handoffPending,false);
+    await Promise.race([submitted,pending]);
+    assert.equal(adapter.handoffPending,true);
+    release();assert.deepEqual(await pending,{model:'selected'});
+    assert.equal(adapter.handoffPending,false);
+    await assert.rejects(set('lost'),{code:'disconnected',uncertain:true,phase:'enqueue'});
+    assert.equal(adapter.handoffPending,false);
+    const late=set('late');
+    adapter.sealForHandoff();
+    await assert.rejects(late,{code:'handoff_sealed',uncertain:false,phase:'prepare'});
+    assert.deepEqual(requests,[{method:'profile',params:{model:'selected'}},{method:'profile',params:{model:'lost'}}]);
+    assert.equal(adapter.handoffPending,false);
+  }finally{release();await server.close();adapter.close();store.close();}
+});
 
 for(const code of ['profile_verification_failed','claude_control_rejected'] as const)test('兼容旧 worker 的配置比较错误，原生明确拒绝仍沿用：'+code,{skip:process.platform!=='linux'},async t=>{
   const home=temporary(t);await ensureHome(home);const store=new Store(':memory:'),adapter=new ClaudeAdapter(DEFAULT_CONFIG,home);

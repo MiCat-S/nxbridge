@@ -1,0 +1,1285 @@
+{
+  "specHash": "2293c46da831fb6c0b89b6f381865f1e34f8ec4d4790525642d7d3c6689e7cc3",
+  "runs": {
+    "age": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": true,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": true,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": true,
+          "phase": "visible",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "otherDone",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "visible",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "draining",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "visible",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": true,
+          "phase": "visible",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": true,
+          "phase": "visible",
+          "probe": "none",
+          "work": "none"
+        }
+      }
+    ],
+    "direct": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "prepare",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "direct",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "direct",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "direct",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "commit",
+          "other": false,
+          "phase": "direct",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "restoring"
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      }
+    ],
+    "epoch": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "draining",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "draining",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "readiness",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "generation",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "late",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "commit",
+          "other": false,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "none"
+        }
+      }
+    ],
+    "fenced": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "prepare",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "fenced",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "fenced",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "commit",
+          "other": false,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "draining",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "sealed",
+          "probe": "none",
+          "work": "none"
+        }
+      }
+    ],
+    "parallel": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "commit",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": true,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": true,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "restoring"
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": true,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": true,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "otherDone",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "missed",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "draining",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "sealed",
+          "probe": "none",
+          "work": "none"
+        }
+      }
+    ],
+    "prepare": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "prepare",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": true,
+          "phase": "prepare",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": true,
+          "phase": "deferred",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "commit",
+          "other": true,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": true,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "otherDone",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "draining",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "sealed",
+          "probe": "none",
+          "work": "none"
+        }
+      }
+    ],
+    "restart": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "commit",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "restoring"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "visible",
+          "probe": "none",
+          "work": "restoring"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "visible",
+          "probe": "none",
+          "work": "restoring"
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "visible",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "missed",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "visible",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "draining",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "sealed",
+          "probe": "none",
+          "work": "none"
+        }
+      }
+    ],
+    "retry": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "readiness",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "generation",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "generation",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "draining",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "sealed",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "generation",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "sealed",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "readiness",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "sealed",
+          "probe": "old",
+          "work": "none"
+        }
+      }
+    ],
+    "settings": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "settings",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "settings",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "deferred",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "visible",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "visible",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "visible",
+          "probe": "none",
+          "work": "committed"
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "visible",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "preflight",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "draining",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "aged": true,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "sealed",
+          "probe": "none",
+          "work": "none"
+        }
+      }
+    ],
+    "target": [
+      {
+        "event": "init",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "aged": false,
+          "blocked": true,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": true,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "aged": false,
+          "blocked": true,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "aged": false,
+          "blocked": true,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "generation",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "old",
+          "work": "none"
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": false,
+          "phase": "live",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "none",
+          "other": true,
+          "phase": "live",
+          "probe": "fresh",
+          "work": "none"
+        }
+      },
+      {
+        "event": "readiness",
+        "state": {
+          "aged": false,
+          "blocked": false,
+          "effect": "readiness",
+          "other": true,
+          "phase": "live",
+          "probe": "none",
+          "work": "none"
+        }
+      }
+    ]
+  }
+}

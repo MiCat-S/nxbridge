@@ -28,6 +28,7 @@ export function formatBrokerProgressLine(raw:string):string|undefined{
       return `协调器切换没有完成${at?`（停在“${at}”这一步）`:''}`;
     }
     if(value.phase==='ready')return '协调器已就绪';
+    if(value.phase==='deferred'||value.phase==='unconfirmed')return;
     const label=value.phase?BROKER_PHASE_ZH[value.phase]:undefined;
     if(!label)return raw;
     return `正在切换协调器：${label}…`;
@@ -117,7 +118,10 @@ export function formatSetupOutput(result:any,command:'setup'|'update'):string{
     return lines.join('\n')+'\n';
   }
   const buildId=result?.runtime?.buildId?`（${result.runtime.buildId}）`:'';
-  if(result?.brokerUpdateFailure){
+  const waiting=result?.brokerUpgradePending||result?.brokerUpgradeUnconfirmed;
+  if(waiting){
+    lines.push(`nxbridge${buildId} ${result.notice}`);
+  }else if(result?.brokerUpdateFailure){
 
     const reason=String(result.brokerUpdateFailure.message??'');
     const told=typeof result.notice==='string'&&reason.length>0&&result.notice.includes(reason.replace(/[。.]+$/,''));
@@ -125,7 +129,7 @@ export function formatSetupOutput(result:any,command:'setup'|'update'):string{
   }else{
     lines.push(`nxbridge 已${verb}${buildId}${result?.brokerRestarted?' · 协调器已切换':''}。`);
   }
-  if(result?.notice)lines.push(result.notice);
+  if(!waiting&&result?.notice)lines.push(result.notice);
   if(Array.isArray(result?.next)&&result.next.length){
     lines.push('','下一步：');
     result.next.forEach((step:string,index:number)=>lines.push(`${index+1}. ${step}`));

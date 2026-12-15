@@ -197,6 +197,7 @@ export class Questions {
       this.store.saveQuestion(q);
       if(plainTextRelay){this.relayText(q);return questionResult(q);}
       if(destination?.mode==='inline')return{...questionResult(q),inline_form:{lease:q.formLease,expires_at:q.inlineExpiresAt,reason_supported:true,
+        feedback_scope:q.userOrigin?.membershipId??q.pairId,
         question_items:sender.host==='claude'?q.items:undefined,...this.formRequest(q,sender.host)}};
       if(destination?.mode==='held'){
 
@@ -540,13 +541,19 @@ export class Questions {
     return this.finish(q,'answered',key,input,notify);
   }
 
-  recoverFormAnswer(peer:Peer,actor:Actor,id:string,lease:string,content:Record<string,unknown>,annotations?:Record<string,unknown>){
+  recoverFormAnswer(peer:Peer,actor:Actor,id:string,lease:string,action:'accept'|'decline',content:Record<string,unknown>,annotations?:Record<string,unknown>){
     const q=this.store.questionByForm(id),form=q?.claimedForm,origin=q?.userRouting?.origin;
     const interrupted=q?.status==='needs_user'&&q.userRouting?.reason==='native_form_interrupted';
     if(!q||!origin||!form||form.id!==lease||
       actor.via||actor.sessionId!==origin.sessionId||actor.binding?.epoch!==origin.bindingEpoch||peer.id!==origin.peerId||
       !this.valid(q)||!this.userPort?.current(q,origin)||
       q.status!=='awaiting_user'&&!interrupted&&q.status!=='timed_out'&&!q.lateUserAnswer)return;
+    if(action==='decline'){
+      if(!interrupted||q.expiresAt<=Date.now()||form.expiresAt<=Date.now()||q.lateUserAnswer)return;
+      q.terminalReason='native_form_declined';
+      this.finish(q,'cancelled');
+      return{applied:true};
+    }
     if(!q.lateUserAnswer&&q.expiresAt>Date.now()&&q.status!=='timed_out'){
       if(!interrupted&&form.expiresAt>Date.now())return;
       this.acceptNative(q,peer.host,content,annotations);

@@ -288,7 +288,7 @@ export async function stopCodexRecycleOld(home:string,old:CodexRecycleGeneration
 }
 
 
-export async function retireCodexRecycleOld(home:string,old:CodexRecycleGeneration,guard:()=>void,work?:CodexRecycleWork,drainUntil=0):Promise<string|undefined> {
+export async function retireCodexRecycleOld(home:string,old:CodexRecycleGeneration,guard:()=>void,work?:CodexRecycleWork,drainUntil=0,onRetire?:()=>void):Promise<string|undefined> {
   const drain=ownedDrainWait(drainUntil);
   if(await inspectCodexRecycleOld(home,old)!=='dead')throw authorityError();
   let record:ReturnType<typeof exactOld>,scope:ReturnType<typeof owners>;
@@ -325,6 +325,7 @@ export async function retireCodexRecycleOld(home:string,old:CodexRecycleGenerati
     });
   }
   guard();
+  onRetire?.();
   for(const owner of scope){
     if(!owners(home,old).some(current=>current.id===owner.id))continue;
     guard();

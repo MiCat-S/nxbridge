@@ -682,6 +682,28 @@ test('Windows 控制容器准备期间 Claude 被转交，不会提交停止命�
   assert.equal(changes,1);assert.equal(existsSync(sentinel),false);assert.equal(liveProcess(f.identity.pid),true);
 });
 
+test('无管理器的 Claude 旧进程回收在实际停止时阻止封存，迟到核验不得提交',async t=>{
+  const f=await fixture(t),peer={...f.peer,owner:'nxbridge' as const,sessionId:f.record.sessionId};
+  saveNativeOwnership({...f.proof,handle:undefined});
+  const old=new ClaudeAdapter(DEFAULT_CONFIG,f.home);
+  try{
+    const late=old.release(peer);
+    assert.equal(old.handoffPending,false);old.sealForHandoff();
+    await assert.rejects(late,{code:'handoff_sealed'});
+    assert.equal(nativeOwnership(f.home,peer.id)?.id,f.proof.id);
+    assert.equal(await ownedProcessState(f.identity),'alive');
+  }finally{old.close();}
+  let submitted=false,settled=0;
+  await f.adapter.release(peer,undefined,{
+
+    guard:()=>queueMicrotask(()=>{submitted||=f.adapter.handoffPending;}),
+    settled:()=>{settled++;},
+  });
+  assert.equal(submitted,true);assert.equal(settled,1);
+  assert.equal(f.adapter.handoffPending,false);assert.equal(nativeOwnership(f.home,peer.id),undefined);
+  await assertExited(f);
+});
+
 test('普通官方停止在最终提交前重新核对用户接入，失败后保留进程和归属',async t=>{
   const f=await fixture(t),{adapter,sentinel,peer}=await stopFixture(t,f);
   let check=0,commit=0;

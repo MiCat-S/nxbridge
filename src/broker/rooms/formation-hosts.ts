@@ -218,6 +218,8 @@ export class RoomFormationHosts {
         if(peer.host==='agy'){activateAgy(peer);continue;}
         const start=Promise.resolve().then(()=>store.faults.run('room_formation_activation:'+peer.id,async()=>{
           try{await prepareMember(peer);}catch(error){
+
+            if(errorCode(error)==='handoff_retry')return;
             const current=formationActivation(store,peer.id),fresh=store.getPeer(peer.id);
             if(!current||current.launchPark||current.planId!==activation.planId||current.membershipId!==activation.membershipId||!fresh||
               !memberEnabled(store,fresh)||['paused','needsHuman'].includes(fresh.state)||store.cooperationFor(peer.id)?.paused)return;

@@ -5,10 +5,13 @@ import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {custodyAddress,custodyPrepareSchema,CUSTODY_MANIFEST_ENTRY,CUSTODY_PROTOCOL} from '../broker/custody-protocol.js';
 import {updateBroker} from '../install/setup-broker.js';
+import {beginUpgradeRetry,canResumeUpgrade,readUpgradeRetry,saveUpgradeRetry,settleUpgradeRetry} from '../ipc/broker-upgrade-retry.js';
+import {UPGRADE_HOLD_MS} from '../broker/upgrade-fence.js';
 import {connectLocalRpc,localRpcServer,type brokerCall} from '../ipc/ipc.js';
 import {RpcClient} from '../ipc/rpc.js';
 import {ensureHome} from '../ipc/home.js';
-import {BridgeError} from '../shared/errors.js';
+import {BridgeError,DeliveryError} from '../shared/errors.js';
+import {upgradeFixture} from './support/broker-upgrade-fixture.js';
 import {custodyPrepareRejected,custodyUpdaterUnconfirmed} from '../shared/custody-rejection.js';
 import {brokerUpdateDiagnostics,brokerUpdateFailure} from '../install/broker-update-diagnostics.js';
 import {currentStartupToken,reserveBrokerStartup} from '../broker/broker-startup.js';
@@ -18,6 +21,132 @@ import {temporary} from './support/temporary.js';
 const candidate={owner:'nxbridge-publish-v1' as const,buildId:'0.1.1-123456789abc',version:'0.1.1',files:{[CUSTODY_MANIFEST_ENTRY]:'fixture'},dependencies:{}};
 const old={pid:2147483646,runtime:{generation:'old',buildId:'0.1.1-2441d4ab28d8'}};
 const {DatabaseSync}=createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+
+for(const scenario of ['暂缓','停派中','上次的停派','撤销','同版本新待办','停用','旧服务换代','结果不确定','超时','待办撤销后超时','目标缺失'])test('私有交接区分暂缓、待核实和失效的升级目标，'+scenario,async t=>{
+  const f=await upgradeFixture(t,false,candidate.buildId),updateId='aabbccdd11005566',ticket='5'.repeat(64);
+  const identity=await processIdentity(process.pid);
+  const hold=scenario==='停派中'?f.pending:scenario==='上次的停派'?{...f.pending,createdAt:f.pending.createdAt-1}:undefined;
+  const serving={pid:identity.pid,runtime:{...old.runtime,generation:identity.startedAt},handoff:{protocol:CUSTODY_PROTOCOL,
+    ...(hold?{busyPreflight:true,upgradeHold:hold}:{})}};
+  if(scenario!=='目标缺失')writeFileSync(f.entry,'');
+  f.publish();f.record();
+  let seals=0;
+  const server=localRpcServer(ticket,async method=>{
+    if(method==='status')return{phase:'closed'};
+    if(method==='abort')return{};
+    assert.equal(method,'seal');seals++;
+    if(scenario.includes('撤销'))writeFileSync(f.stateFile,'{}');
+    if(scenario.includes('超时'))throw new BridgeError('timeout','原服务未及时确认');
+    if(scenario==='同版本新待办')writeFileSync(f.stateFile,JSON.stringify({brokerUpgradePending:{...f.pending,createdAt:f.pending.createdAt+1}}));
+    if(scenario==='停用')f.record(true);
+    throw new DeliveryError('handoff_busy','尚在处理原生操作',scenario==='结果不确定');
+  },true);
+  await server.listen(custodyAddress(f.home,updateId));
+  const broker=(async(method,raw,options)=>{
+    assert.ok(!options?.reserved);
+    if(method==='broker.handoff.prepare'){
+      const {protocol,expected,updater,buildId}=custodyPrepareSchema.parse(raw);
+      return{protocol,expected,updater,buildId,updateId,ticket,expiresAt:Date.now()+30000};
+    }
+    assert.equal(method,'ping');
+    return seals&&scenario==='旧服务换代'?{...serving,runtime:{...serving.runtime,generation:'new'}}:serving;
+  }) as typeof brokerCall;
+  try{
+    const result=await updateBroker(f.home,candidate,broker,undefined,undefined,{pending:f.pending,
+      onLegacyCleared:()=>assert.fail('暂缓或失败不得清除待办')});
+    assert.equal(seals,1);assert.equal(result.restarted,false);
+    assert.equal(result.brokerUpgradePending,scenario==='暂缓'||hold?true:undefined);
+    assert.equal(result.legacySeal,hold?undefined:true);
+    assert.equal(result.upgradeHeld,scenario==='停派中'?true:undefined);
+    assert.equal(result.brokerUpgradeUnconfirmed,scenario==='结果不确定'||scenario.includes('超时')?true:undefined);
+    const automatic=hold||['暂缓','结果不确定','超时'].includes(scenario);
+    assert.equal(result.failure?.code,automatic?undefined:scenario.includes('超时')?'timeout':'handoff_busy');
+    assert.equal(result.retryCommand,undefined);
+  }finally{await server.close();}
+});
+
+for(const issue of ['上次交接未结束','准备回执丢失','准备时换代','明确拒绝'])test('准备阶段仅对同一个仍有效的升级自动接续，'+issue,async t=>{
+  const f=await upgradeFixture(t,false,candidate.buildId);
+  writeFileSync(f.entry,'');f.publish();f.record();
+  let prepares=0;
+  const broker=(async(method,_params,options)=>{
+    assert.ok(!options?.reserved);
+    if(method==='broker.handoff.prepare'){
+      prepares++;
+      if(issue==='准备回执丢失')throw new DeliveryError('timeout','准备结果未确认',true);
+      if(issue==='明确拒绝')throw custodyPrepareRejected('candidate_unsupported');
+      throw new DeliveryError('handoff_busy','已有交接');
+    }
+    assert.equal(method,'ping');
+    const generation=prepares&&issue==='准备时换代'?'different':old.runtime.generation;
+    return{pid:old.pid,runtime:{...old.runtime,generation},handoff:{protocol:CUSTODY_PROTOCOL}};
+  }) as typeof brokerCall;
+  const result=await updateBroker(f.home,candidate,broker,undefined,undefined,{pending:f.pending});
+  assert.equal(prepares,1);assert.equal(result.restarted,false);
+  const resumed=issue==='上次交接未结束'||issue==='准备回执丢失';
+  assert.equal(result.legacySeal,undefined,'准备阶段还没有发送封存请求');
+  assert.equal(result.brokerUpgradePending,undefined);
+  assert.equal(result.brokerUpgradeUnconfirmed,resumed?true:undefined);
+  assert.equal(result.failure?.code,resumed?undefined:issue==='明确拒绝'?'handoff_rejected':'handoff_busy');
+});
+
+test('旧版忙房间两次封存超时后连续明确拒绝，下一轮空闲停派内完成交接',async t=>{
+  const f=await upgradeFixture(t,false,candidate.buildId),updateId='1029384756abcdef',ticket='3'.repeat(64);
+  writeFileSync(f.entry,'');f.publish();f.record();
+  const identity=await processIdentity(process.pid);
+
+  let now=0,until=0,seals=0,starts=0;
+  const server=localRpcServer(ticket,async method=>{
+    if(method==='status')return{phase:'closed'};
+    assert.equal(method,'seal');
+    if(++seals<=2)throw new BridgeError('timeout','封存超时');
+    if(now>=until)throw new DeliveryError('handoff_busy','仍在工作');
+    return{phase:'sealed',offered:0};
+  },true);
+  await server.listen(custodyAddress(f.home,updateId));
+  const broker=(async(method,params,options)=>{
+    if(method==='broker.handoff.prepare'){
+      const {protocol,expected,updater,buildId}=custodyPrepareSchema.parse(params);
+      return{protocol,expected,updater,buildId,updateId,ticket,expiresAt:Date.now()+60000};
+    }
+    assert.equal(method,'ping');
+    if(options?.reserved){
+      assert.ok(options.custody);assert.ok(now<until);starts++;
+      return{pid:identity.pid,runtime:{generation:'new',buildId:candidate.buildId}};
+    }
+    return{pid:identity.pid,runtime:{generation:identity.startedAt,buildId:'old'},handoff:{protocol:CUSTODY_PROTOCOL}};
+  }) as typeof brokerCall;
+  try{
+    for(let i=0;i<11;i++){
+      const saved=readUpgradeRetry(f.home,f.pending);
+      if(i===10)until=now+UPGRADE_HOLD_MS;
+      assert.ok(saved.retryAt-now<=30000);now=saved.retryAt;
+      assert.ok(canResumeUpgrade(saved,'patrol',now));
+      const claimed=beginUpgradeRetry(saved,now);
+      saveUpgradeRetry(f.home,f.pending,claimed);
+      const result=await updateBroker(f.home,candidate,broker,undefined,undefined,{pending:f.pending});
+      assert.equal(result.restarted,i===10);
+      if(result.restarted)break;
+      const next=settleUpgradeRetry(claimed,result,now);
+      assert.equal(next.legacy,i<2?i+1:0);
+      saveUpgradeRetry(f.home,f.pending,next);
+    }
+    assert.equal(starts,1);assert.equal(seals,11);
+  }finally{await server.close();}
+});
+
+test('控制面就绪后不等待后台连接，也不把认领中的路由计为保留或已接管',async t=>{
+  const home=temporary(t);let calls=0;
+  const broker=(async(_method,_params,options)=>{
+    if(!calls++)throw Object.assign(Error('尚未运行'),{code:'ENOENT'});
+    assert.ok(options?.reserved);
+    return{pid:process.pid,runtime:{generation:'successor',buildId:candidate.buildId},
+      handoff:{protocol:CUSTODY_PROTOCOL,used:true,transferred:1,held:2,pendingRoutes:3}};
+  }) as typeof brokerCall;
+  const result=await updateBroker(home,candidate,broker);
+  assert.equal(calls,2);assert.equal(result.restarted,true);
+  assert.deepEqual(result.handoff,{supported:true,used:true,transferred:1,held:2,pendingRoutes:3});
+});
 
 test('旧入口的 ECONNREFUSED 不能单独启动协调器',async t=>{
   const home=temporary(t);let attempts=0;

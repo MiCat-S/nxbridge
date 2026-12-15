@@ -1,0 +1,769 @@
+{
+  "specHash": "0bf57b43278834df63b3b8b122974980947b42636abba5ea1c1e6f0dbbad85b7",
+  "runs": {
+    "ambiguous": [
+      {
+        "event": "init",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "open"
+        }
+      },
+      {
+        "event": "decline",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "disconnected",
+        "state": {
+          "alert": "unknown",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "unknown",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "alert": "unknown",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "unknown"
+        }
+      }
+    ],
+    "deadline": [
+      {
+        "event": "init",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "open"
+        }
+      },
+      {
+        "event": "accept",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "saved",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "saved"
+        }
+      },
+      {
+        "event": "requestEnd",
+        "state": {
+          "alert": "notApplied",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ended"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "alert": "notApplied",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ended"
+        }
+      }
+    ],
+    "dismiss": [
+      {
+        "event": "init",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "open"
+        }
+      },
+      {
+        "event": "dismiss",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "released"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "released"
+        }
+      }
+    ],
+    "expiry": [
+      {
+        "event": "init",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "open"
+        }
+      },
+      {
+        "event": "accept",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "reattaching",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "leaseEnd",
+        "state": {
+          "alert": "notApplied",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ended"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "notApplied",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ended"
+        }
+      }
+    ],
+    "held": [
+      {
+        "event": "init",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "open"
+        }
+      },
+      {
+        "event": "decline",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "saved",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "saved"
+        }
+      },
+      {
+        "event": "leaseEnd",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "saved"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "resuming"
+        }
+      },
+      {
+        "event": "suspended",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "saved"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "resuming"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "accepted"
+        }
+      }
+    ],
+    "inFlight": [
+      {
+        "event": "init",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "open"
+        }
+      },
+      {
+        "event": "decline",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "live",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "leaseEnd",
+        "state": {
+          "alert": "none",
+          "choice": "decline",
+          "cut": "elapsed",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "reattaching",
+        "state": {
+          "alert": "notApplied",
+          "choice": "decline",
+          "cut": "elapsed",
+          "phase": "ended"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "notApplied",
+          "choice": "decline",
+          "cut": "elapsed",
+          "phase": "ended"
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "event": "init",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "open"
+        }
+      },
+      {
+        "event": "accept",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "saved",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "saved"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "resuming"
+        }
+      },
+      {
+        "event": "invalid",
+        "state": {
+          "alert": "notApplied",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ended"
+        }
+      }
+    ],
+    "race": [
+      {
+        "event": "init",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "open"
+        }
+      },
+      {
+        "event": "accept",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "requestEnd",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "revoked",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "saved",
+        "state": {
+          "alert": "notApplied",
+          "choice": "accept",
+          "cut": "revoked",
+          "phase": "ended"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "alert": "notApplied",
+          "choice": "accept",
+          "cut": "revoked",
+          "phase": "ended"
+        }
+      }
+    ],
+    "reconnect": [
+      {
+        "event": "init",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "open"
+        }
+      },
+      {
+        "event": "accept",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "pingFailed",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "registerBlocked",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "reattaching",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "accepted"
+        }
+      }
+    ],
+    "rejection": [
+      {
+        "event": "init",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "open"
+        }
+      },
+      {
+        "event": "accept",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "rejected",
+        "state": {
+          "alert": "notApplied",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ended"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "notApplied",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ended"
+        }
+      }
+    ],
+    "revoked": [
+      {
+        "event": "init",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "open"
+        }
+      },
+      {
+        "event": "accept",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "saved",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "saved"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "alert": "notApplied",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ended"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "alert": "notApplied",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ended"
+        }
+      }
+    ],
+    "stale": [
+      {
+        "event": "init",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "open"
+        }
+      },
+      {
+        "event": "accept",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "saved",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "saved"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "resuming"
+        }
+      },
+      {
+        "event": "changed",
+        "state": {
+          "alert": "notApplied",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ended"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "alert": "notApplied",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ended"
+        }
+      }
+    ],
+    "timeout": [
+      {
+        "event": "init",
+        "state": {
+          "alert": "none",
+          "choice": "none",
+          "cut": "live",
+          "phase": "open"
+        }
+      },
+      {
+        "event": "accept",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "ready"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "live",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "leaseEnd",
+        "state": {
+          "alert": "none",
+          "choice": "accept",
+          "cut": "elapsed",
+          "phase": "pending"
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "alert": "unknown",
+          "choice": "accept",
+          "cut": "elapsed",
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "alert": "unknown",
+          "choice": "accept",
+          "cut": "elapsed",
+          "phase": "unknown"
+        }
+      }
+    ]
+  }
+}

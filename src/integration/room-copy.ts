@@ -635,13 +635,13 @@ const HOST_LABEL:Record<string,string>={claude:'Claude',codex:'Codex',agy:'Gemin
 const hostName=(host:unknown)=>typeof host==='string'?HOST_LABEL[host]??host:'成员';
 interface MemberView {partner_profile?:{tier_notice?:{message:string}};member_id?:string;name?:string;label?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;user_window?:string;in_foreground?:boolean;backgroundMode?:string;takeoverCommand?:string;worker?:{phase?:string};launch_failure?:Partial<RoomMemberView['launch_failure']>;launchFailure?:{code?:string;at?:number};mod_reload_restart?:{status_text?:{zh:string}};model?:string;unavailable_recommendations?:readonly string[];claude_context_hold?:{zh:string;en:string};recovery?:MemberRecoveryView;hosting?:MemberHostingView}
 interface MemberRecoveryView {state?:string;precondition?:string;error?:string;user_step?:string;next_at?:number;since?:number;action?:string;recycle?:{status_text?:string;action?:string}}
-interface MemberHostingView {phase?:string;reason?:string;user_step?:string;since?:number;held_unsent?:number;delivery_hold?:{code?:string;status?:string;since?:number}}
+interface MemberHostingView {phase?:string;reason?:string;user_step?:string;since?:number;held_unsent?:number;delivery_hold?:{code?:string;status?:string;model?:string;since?:number}}
 export interface OpenCandidateMember {
   id?:string;member_id?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;sessionId?:string|null;
   in_foreground?:boolean;user_window?:string;backgroundMode?:string;takeoverCommand?:string;
   worker?:{phase?:string};launchFailure?:{code?:string;at?:number};launch_failure?:MemberView['launch_failure'];recovery?:MemberRecoveryView;
 }
-export interface StatusProblem extends StatusVisibility {member_id?:string;owner:'user'|'auto'|'ai';zh:string;en:string}
+export interface StatusProblem extends StatusVisibility {member_id?:string;code?:string;owner:'user'|'auto'|'ai';zh:string;en:string}
 export interface AgyEnrollmentView {state:'waiting_rules';owner:'user'|'auto';status_text:Pick<StatusProblem,'zh'|'en'>;since?:number;plan_id?:string}
 export const agyEnrollmentUnverified=(memberId:string)=>({
   owner:'user',
@@ -995,6 +995,29 @@ export function nativeRequestNotice({id,kind,label='Gemini'}:{id:string;kind:'pe
 }
 
 export const NATIVE_REQUEST_EXPIRED_MESSAGE='request already ended (answered elsewhere or expired); nothing to do';
+export type NativeDecisionEnd='expired'|'changed'|'withdrawn'|'invalid';
+export function nativeDecisionEnded(kind:'permission'|'form',reason:NativeDecisionEnd,saved=true){
+  if(reason==='withdrawn')return nativeRequestWithdrawal(kind,true);
+  const permission=kind==='permission',what=permission?'你的选择':'你的回答';
+  if(reason==='invalid')return{
+    zh:permission?'保存的选择已不在这个请求的选项里，没有生效。':'保存的回答不符合这个问题的要求，没有生效。',
+    en:'The saved '+(permission?'selection is no longer available':'answer no longer fits the form')+'. It did not take effect. Tell the user once.',
+  };
+  return{
+    zh:reason==='expired'?(permission?'这个待批准的操作已过期，你的选择没有生效。':'这个问题已过期，你的回答没有生效。'):
+      '原来的请求已经作废，'+what+'没有生效。',
+    en:'The original '+(permission?'approval':'question')+(reason==='expired'?' expired.':' ended or changed context.')+
+      (saved?' The saved ':' The ')+(permission?'selection':'answer')+' did not take effect. Tell the user once.',
+  };
+}
+export function nativeRequestWithdrawal(kind:'permission'|'form',late=false,sessionChanged=false){
+  const permission=kind==='permission';
+  return{
+    zh:(sessionChanged?'成员已更换会话，':'成员已离开房间，')+'这个'+(permission?'待批准的操作':'待填写的问题')+'已取消'+(late?(permission?'，你的选择没有生效':'，你的回答没有生效'):''),
+    en:(sessionChanged?'The member changed sessions. ':'The member left the room. ')+'This pending '+(permission?'approval':'question')+' was cancelled.'+
+      (late?' Your '+(permission?'selection':'answer')+' did not take effect.':''),
+  };
+}
 
 
 

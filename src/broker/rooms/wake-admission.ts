@@ -1,5 +1,5 @@
 import type {Store} from '../../storage/store.js';
-import type {RoomWakeGrant} from '../../hosts/host-contract.js';
+import type {RoomWakeGrant as HostWakeGrant} from '../../hosts/host-contract.js';
 import type {RoomPendingActivity} from '../../storage/rooms.js';
 import type {Peer} from '../../types.js';
 import type {RoomCompletionBudget} from './completion-budget.js';
@@ -8,7 +8,9 @@ import {currentMemberEndpoint} from './member-facts.js';
 import {completionWaiter,isRoomReplyOwed,replyNoticeId,type CompletedTurn} from './reply-duties.js';
 import {isPassiveRoomCopy,RoomPassiveWake,type PassiveWakeBatch,type PassiveWakePolicy} from './wake-policy.js';
 
-export type {RoomWakeGrant};
+export type WakeReservation={kind:'passive';id:string}|
+  {kind:'completion';roomId:string;scope:string;id:string;key:string;epoch:string};
+export type RoomWakeGrant=HostWakeGrant&{reservation?:WakeReservation};
 const noticeIds=(notice:RuntimeNotice)=>notice.componentIds??[notice.id];
 const wakeIds=(notice:RuntimeNotice)=>notice.wakeComponentIds??(notice.wake?[notice.id]:[]);
 
@@ -71,7 +73,7 @@ export class RoomWakeAdmission {
     if(work.length){
       const result=this.passive.admit(peer,work.map(row=>row.message.id),this.policy?.(),batch);
       if(!result)return;
-      return{valid:()=>this.store.getPeer(peer.id)?.state==='ready',
+      return{reservation:{kind:'passive',id:result.id},valid:()=>this.store.getPeer(peer.id)?.state==='ready',
         unsent:()=>this.passive.unsent(peer,result),sent:()=>this.passive.sent(result)};
     }
     return this.reserve(peer,ids);
@@ -82,11 +84,13 @@ export class RoomWakeAdmission {
     return this.store.transaction(()=>{
       const candidate=this.opportunity(peer,ids,false,undefined,injected);if(!candidate)return;
       const {roomId,scope,id,key,turn,waiter}=candidate;
-      if(!budget.admit(roomId,id,scope,peer.id))return;
+      const charge=budget.admit(roomId,id,scope,peer.id);
+      if(!charge)return;
       waiter.spent=id;this.store.setSetting(key,turn);
       let settled=false;
       const valid=()=>!settled&&!!this.opportunity(peer,[id],false,id,injected);
       return{
+        reservation:{kind:'completion',roomId,scope,id,key,epoch:charge.epoch},
         valid,
         unsent:()=>this.store.transaction(()=>{
           if(settled)return;
@@ -104,6 +108,20 @@ export class RoomWakeAdmission {
         },
       };
     });
+  }
+
+
+  settleRecovered(peerId:string,grant:WakeReservation,unsent:boolean):void{
+    if(grant.kind==='passive'){
+      if(unsent)this.passive.releaseUnsent(peerId,grant.id);
+      return;
+    }
+    const {roomId,id,scope,key,epoch}=grant;
+    if(!unsent){this.budget?.retire(roomId,id,scope);return;}
+    if(!this.budget?.beforeSubmitFailed(roomId,id,scope,undefined,epoch))return;
+    const turn=this.store.setting<CompletedTurn>(key);
+    const waiter=turn?.waiters.find(w=>w.peerId===peerId&&w.scope===scope&&w.spent===id);
+    if(waiter){delete waiter.spent;this.store.setSetting(key,turn);}
   }
 
 

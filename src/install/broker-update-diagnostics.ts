@@ -28,6 +28,7 @@ export const brokerUpdateError=(code:keyof typeof messages)=>{const view=message
 const codes=new Set(['ENOENT','ECONNREFUSED','ECONNRESET','EPIPE','EACCES','EPERM','ENOSPC','EIO','EBUSY','EISDIR','ETIMEDOUT',
   'timeout','broker_timeout','disconnected','starting','stopping','ipc_token_invalid','broker_generation_unknown','handoff_candidate_unsupported',
   'handoff_descriptor_invalid','handoff_not_ready','handoff_unsupported','handoff_rejected','handoff_busy','handoff_legacy_wait',
+  'handoff_retry','rpc_backpressure','restart_in_progress',
   'handoff_legacy_unverified','broker_changed','broker_update_unconfirmed','broker_startup_busy','broker_reservation_lost',
   'broker_owner_busy','broker_owner_unverified','broker_legacy_repair_required','broker_legacy_unverified','broker_shutdown_unconfirmed',
   'broker_start_pending','broker_start_failed','broker_origin_unverified','uninstalled','native_identity_unavailable','bootstrap_context_unavailable',

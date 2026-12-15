@@ -750,6 +750,29 @@ test('双人配对经原生监测及准入隐藏表单通知，失去显示能�
   assert.equal((await result)?.kind,'form');
 });
 
+test('MCP 已取消的原生表单只在原窗口的原资格补报一次失效结果',async t=>{
+  const f=setup(t),agy=f.store.placeholder('agy',f.x.cwd),room=f.store.rooms.create([f.c.id,f.x.id,agy.id]);
+  const native=(f.broker as unknown as {roomServices:RoomServices}).roomServices.nativeUser;
+  const actor=f.actor(f.x,'native-form'),endpoint=f.store.endpoint(f.x.id)!,abort=new AbortController();
+  const pending=native.present({origin:{peerId:f.x.id,sessionId:actor.sessionId,endpointEpoch:endpoint.epoch,bindingEpoch:actor.binding?.epoch},
+    request:{route:{roomId:room.id,memberId:agy.id,membershipId:f.store.rooms.membership(room.id,agy.id)!.id,
+      generation:'fixture',sessionId:'agy-native'},origin:null,requestKey:'permission',kind:'permission',toolCall:{title:'修改文件'},
+      options:[{optionId:'deny',name:'拒绝一次',kind:'reject_once'}]},expiresAt:Date.now()+120_000,signal:abort.signal});
+  const request_id=native.status(f.x.id)[0]!.request_id;
+  const {feedback_scope}=await f.broker.dispatch('native-user.claim',{actor,request_id}) as {feedback_scope:string};
+  abort.abort();await pending;
+  const notice={actor,request_id,feedback_scope,kind:'permission',reason:'expired'},id='unapplied:'+request_id;
+  for(const invalid of [{actor:{...actor,via:'child'}},{feedback_scope:f.store.rooms.membership(room.id,agy.id)!.id}]){
+    assert.deepEqual(await f.broker.dispatch('native-user.unapplied',{...notice,...invalid}),{queued:false});
+    assert.equal(f.broker.deliveryHealth.get(room.id,f.x.id,id),undefined);
+  }
+  for(let i=0;i<2;i++)assert.deepEqual(await f.broker.dispatch('native-user.unapplied',notice),{queued:true});
+  const feedback=f.broker.deliveryHealth.get(room.id,f.x.id,id)!;
+  assert.equal(feedback.wake,false);
+  assert.match(feedback.message,/selection did not take effect/);
+  assert.equal(f.broker.deliveryHealth.get(room.id,f.c.id,id),undefined);
+});
+
 test('原生表单经协调器领取、关闭和作答，租约只向请求的发起窗口开放',async t=>{
   const f=setup(t),agy=f.store.placeholder('agy',f.x.cwd),room=f.store.rooms.create([f.c.id,f.x.id,agy.id]);
   const native=(f.broker as unknown as {roomServices:RoomServices}).roomServices.nativeUser;

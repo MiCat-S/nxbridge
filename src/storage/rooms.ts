@@ -379,6 +379,21 @@ export class RoomLedger {
     const saved=this.retirements(copy.messageId)[copy.membershipId];
     if(saved?.membershipId===copy.membershipId&&saved.attempts===copy.attempts&&saved.epoch===copy.epoch&&saved.updatedAt===copy.updatedAt)return saved;
   }
+
+  clearUnknownProofs(copy:RoomDelivery):void{
+    const saved=this.retirements(copy.messageId);
+    if(saved[copy.membershipId]){
+      delete saved[copy.membershipId];
+      writeSetting(this.db,legacyDeliveryKey(copy.messageId),Object.keys(saved).length?saved:null);
+    }
+    const key='codexRefreshAccepted:'+copy.peerId,row=statement(this.db,'SELECT value FROM settings WHERE key=?').get(key);
+    if(!row)return;
+    const accepted=settingObject<{membershipId:string;copies:Record<string,unknown>}>(row,key);
+    if(accepted.membershipId===copy.membershipId&&accepted.copies[copy.messageId]){
+      delete accepted.copies[copy.messageId];
+      writeSetting(this.db,key,Object.keys(accepted.copies).length?accepted:null);
+    }
+  }
   recordVerifiedRetirement(copy:RoomDelivery,origin:LegacyDeliveryOrigin):void{
     const previous=this.savedRetirement(copy);
     if(previous?.promoted&&previous.sessionId!==origin.sessionId)return;
@@ -1019,6 +1034,7 @@ export class RoomLedger {
       const row=statement(this.db,`UPDATE message_recipients SET state=?,evidence=?,error=?,updated_at=?
         WHERE message_id=? AND membership_id=? RETURNING *`).get(state,options.evidence??null,options.error??null,now,key.messageId,key.membershipId)!;
       const delivery=deliveryFrom(row);
+      if(before.state==='unknown'&&state!=='unknown')this.clearUnknownProofs(before);
 
       if(original.past_entry!==null&&state!=='unknown'){
         const past=JSON.parse(String(original.past_entry));
@@ -1049,9 +1065,12 @@ export class RoomLedger {
       return true;
     });
   }
-  recoverRoomDeliveries(now=Date.now()):void{
-    statement(this.db,`UPDATE message_recipients SET state='unknown',updated_at=?
-      WHERE state='sending' AND room_id IN (SELECT id FROM rooms WHERE kind='room')`).run(now);
+  recoverRoomDeliveries(now=Date.now(),retained:readonly Pick<RoomDelivery,'messageId'|'membershipId'|'attempts'|'epoch'>[]=[]):void{
+    statement(this.db,`UPDATE message_recipients AS d SET state='unknown',updated_at=?
+      WHERE state='sending' AND room_id IN (SELECT id FROM rooms WHERE kind='room')
+      AND NOT EXISTS (SELECT 1 FROM json_each(?) r WHERE d.membership_id=json_extract(r.value,'$.membershipId')
+        AND d.message_id=json_extract(r.value,'$.messageId') AND d.attempts=json_extract(r.value,'$.attempts')
+        AND d.delivery_epoch=json_extract(r.value,'$.epoch'))`).run(now,JSON.stringify(retained));
   }
 
   holdAttemptedDeliveries(membershipId:string,now=Date.now()):RoomDelivery[]{

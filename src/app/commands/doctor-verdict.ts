@@ -1,4 +1,5 @@
 import {stageDiagnosis} from '../../shared/stage-diagnosis.js';
+import {upgradePendingNotice} from '../../ipc/broker-upgrade-retry.js';
 
 
 
@@ -531,6 +532,8 @@ export function buildRepairVerdict(result:any,options:{fromDoctor?:boolean}={}):
   if(result?.preview===false){
     if(result.error){
       const msg=clipText(result.message??result.error);
+      if(result.error==='broker_upgrade_pending')return{ok:false,action_needed:true,summary_zh:msg,
+        summary_en:'Cannot verify the upgrade target. Run nxbridge update in a normal '+(process.platform==='win32'?'PowerShell window':'terminal')+' outside AI tools.',next_command:'nxbridge update',items};
 
       const transient=REPAIR_TRANSIENT_CODES.has(String(result.error));
       items.push({severity:'error',zh:`原因：${msg}`,en:VERDICT_TEXT_TABLE.repairErrorItem(String(result.error),msg)});
@@ -541,6 +544,10 @@ export function buildRepairVerdict(result:any,options:{fromDoctor?:boolean}={}):
       const pids=result.legacyStopped.map((v:any)=>v.pid).filter(Number.isSafeInteger);
       items.push({severity:'info',zh:`已停止旧协调器（PID ${pids.join('、')}）`,en:VERDICT_TEXT_TABLE.repairStoppedLegacyItem(pids)});
     }
+    if(result.brokerUpgradePending)return{ok:true,action_needed:false,
+      summary_zh:upgradePendingNotice.zh,summary_en:upgradePendingNotice.en,items};
+    if(result.upgradeCompleted)return{ok:true,action_needed:false,summary_zh:'已确认新版协调器正在运行，升级完成。',
+      summary_en:'The new broker is serving. Upgrade complete.',items};
     if(result.repaired){
       const pidNote=broker.serving?.pid?`（当前 PID ${broker.serving.pid}）`:'';
       return{ok:true,action_needed:false,summary_zh:`协调器修复完成，当前状态：${stateZh}${pidNote}。`,summary_en:VERDICT_TEXT_TABLE.repairApplied,items};

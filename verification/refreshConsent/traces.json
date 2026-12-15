@@ -1,0 +1,1339 @@
+{
+  "specHash": "f4d93cc6d31e528f2b63a292ee4cfb33fa4f5a421032943029fa387f30f0839c",
+  "runs": {
+    "approved": [
+      {
+        "event": "init",
+        "state": {
+          "hard": false,
+          "kind": "none",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "partner",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "wrong",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "committing"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "submitted"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "submitted"
+        }
+      },
+      {
+        "event": "oldComplete",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "submitted"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 1,
+          "origins": 3,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 1,
+          "origins": 3,
+          "phase": "accepted"
+        }
+      }
+    ],
+    "cancelled": [
+      {
+        "event": "init",
+        "state": {
+          "hard": false,
+          "kind": "none",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "continuation",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "oldSubmit",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "hard": true,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      }
+    ],
+    "hard": [
+      {
+        "event": "init",
+        "state": {
+          "hard": false,
+          "kind": "none",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "hard": true,
+          "kind": "none",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "hard": true,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": true,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": true,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "hard": true,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": true,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "child",
+        "state": {
+          "hard": true,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": true,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": true,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "hard": true,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      }
+    ],
+    "intact": [
+      {
+        "event": "init",
+        "state": {
+          "hard": false,
+          "kind": "none",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "committing"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "interrupted"
+        }
+      },
+      {
+        "event": "intact",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "oldSubmit",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      }
+    ],
+    "lateQueue": [
+      {
+        "event": "init",
+        "state": {
+          "hard": false,
+          "kind": "none",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "mixed",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "committing"
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "hard": true,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "interrupted"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "hard": true,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "interrupted"
+        }
+      },
+      {
+        "event": "beforeStop",
+        "state": {
+          "hard": true,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      }
+    ],
+    "lostCommit": [
+      {
+        "event": "init",
+        "state": {
+          "hard": false,
+          "kind": "none",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "committing"
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "interrupted"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "interrupted"
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "hard": true,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "interrupted"
+        }
+      },
+      {
+        "event": "intact",
+        "state": {
+          "hard": true,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      }
+    ],
+    "member": [
+      {
+        "event": "init",
+        "state": {
+          "hard": false,
+          "kind": "none",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "join",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      }
+    ],
+    "mixed": [
+      {
+        "event": "init",
+        "state": {
+          "hard": false,
+          "kind": "none",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "mixed",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "committing"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "submitted"
+        }
+      },
+      {
+        "event": "leaveA",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 2,
+          "phase": "submitted"
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 2,
+          "phase": "submitted"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 2,
+          "phase": "submitted"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 2,
+          "origins": 2,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 2,
+          "origins": 2,
+          "phase": "accepted"
+        }
+      }
+    ],
+    "recheck": [
+      {
+        "event": "init",
+        "state": {
+          "hard": false,
+          "kind": "none",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "recheck",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "committing"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 0,
+          "origins": 3,
+          "phase": "submitted"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "hard": false,
+          "kind": "unknown",
+          "notice": 1,
+          "origins": 3,
+          "phase": "accepted"
+        }
+      }
+    ],
+    "replaced": [
+      {
+        "event": "init",
+        "state": {
+          "hard": false,
+          "kind": "none",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "mixed",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "committing"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "submitted"
+        }
+      },
+      {
+        "event": "join",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "superseded"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "hard": false,
+          "kind": "mixed",
+          "notice": 0,
+          "origins": 3,
+          "phase": "superseded"
+        }
+      }
+    ],
+    "stable": [
+      {
+        "event": "init",
+        "state": {
+          "hard": false,
+          "kind": "none",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "continuation",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "backlog",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "committing"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 0,
+          "origins": 3,
+          "phase": "submitted"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "hard": false,
+          "kind": "continuation",
+          "notice": 1,
+          "origins": 3,
+          "phase": "accepted"
+        }
+      }
+    ],
+    "stale": [
+      {
+        "event": "init",
+        "state": {
+          "hard": false,
+          "kind": "none",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "change",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "oldFailure",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "failed"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "oldUser",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "offer"
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "oldSubmit",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "committing"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 0,
+          "origins": 3,
+          "phase": "submitted"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "hard": false,
+          "kind": "wake",
+          "notice": 1,
+          "origins": 3,
+          "phase": "accepted"
+        }
+      }
+    ]
+  }
+}

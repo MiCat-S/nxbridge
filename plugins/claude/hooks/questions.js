@@ -4,7 +4,7 @@ import {invocation,observeInvocation,failInvocation,questionFailureText} from '.
 import { call, captureContext, protocolContext, unpackContext, modelTime } from './mod-control.js';
 import { nativeForm, isNativeForm } from './native-form.js';
 import { questionForm } from './question-form.js';
-import { presentForwardedQuestion } from './native-user.js';
+import { formReattaching, presentForwardedQuestion, submitForm } from './native-user.js';
 
 const peerOrigin = origin => ['peer', 'peer-send-message'].includes(origin?.kind);
 const unknownQuestionSource = "not asked: can't tell who gave this task. For engineering, use SendMessage with [reply] to ask the named responsible member. For a decision only the user can make, use ask_user.";
@@ -184,12 +184,15 @@ function unansweredResult(e, receipt) {
   const status=modelJson(receipt);
   return e.tool==='AskUserQuestion'?{result:{questions:e.questions,answers:{}},context:[status]}:{result:status};
 }
-function retainedQuestionResult(e,outcome,error,nativeAnswers,nativeAnnotations){
+function retainedQuestionResult(e,outcome,error,nativeAnswers=outcome?.userAnswers,nativeAnnotations=outcome?.userAnnotations){
   const receipt=outcome?.questionReceipt;
   if(!receipt)return{deny:questionFailureText(outcome,error)};
   if(e.tool==='AskUserQuestion'&&receipt.status==='answered'&&receipt.answers)return answeredResult(e,receipt,outcome.requestId,false);
   const terminal=['answered','cancelled','timed_out','expired'].includes(receipt.status);
-  return unansweredResult(e,{...receipt,...(terminal?{}:{confirmation_unavailable:true,next_step:questionFailureText(outcome,error)}),
+  const {inline_form,form_lease,...visible}=receipt;
+  const failed=outcome.notApplied?{applied:false,next_step:'The answer did not take effect. Use the user input below for reference. Do not resubmit the form.'}:
+    {confirmation_unavailable:true,next_step:questionFailureText(outcome,error)};
+  return unansweredResult(e,{...visible,...(terminal?{}:failed),
     ...(outcome.nativeAnswerReceipt?{native_answer_receipt:outcome.nativeAnswerReceipt}:{}),
     ...(nativeAnswers?{user_answers:nativeAnswers}:{}),...(nativeAnnotations?{user_annotations:nativeAnnotations}:{})});
 }
@@ -224,10 +227,28 @@ async function askUser($, next, e, context, tasks, verifiedUserTurn,outcome) {
       if(error?.code==='native_form_incomplete')issue='window_form_unavailable';
       else if(error?.code==='native_form_rejected'){issue='form_shape_unsupported';rejected=modelMessage(error);}
     }
-    if(await captureContext($)!==context||sources.current?.turnId!==turnId)return{deny:questionFailureText(outcome)};
+    if(await captureContext($)!==context||!answer&&sources.current?.turnId!==turnId)return{deny:questionFailureText(outcome)};
     const aborted=next.signal.aborted,supported=claim.reason_supported===true;
-    const result=await control($,'user_submit',{callId:e.tool_use_id+':inline',request_id:receipt.request_id,lease:claim.lease,
-      ...(!aborted&&answer?answer:{action:'cancel',...(issue&&!aborted&&supported?{reason:issue}:{})}),turn_id:turnId,context,invocation:outcome});
+    const submit=timing=>control($,'user_submit',{callId:e.tool_use_id+':inline',request_id:receipt.request_id,lease:claim.lease,
+      ...(answer??{action:'cancel',...(issue&&!aborted&&supported?{reason:issue}:{})}),...timing,turn_id:turnId,context,invocation:outcome});
+    let result;
+    if(answer){
+
+      outcome.userAnswers=Object.fromEntries(claim.question_items.map(item=>[item.question,answer.content[item.id]]));
+      outcome.userAnnotations=answer.annotations;
+      try{
+        result=await submitForm($,claim.expires_at,submit);
+        if(result?.disabled)throw Object.assign(new Error('nxbridge disabled'),{code:'member_disabled',uncertain:false});
+      }catch(error){
+        outcome.notApplied=formReattaching(error)||error?.uncertain===false&&
+          ['obsolete_form','question_expired','native_request_expired','member_disabled','host_disabled'].includes(error.code);
+        const text=!outcome.notApplied?'没能确认你的回答是否生效（提交时连接中断）。如果之后再被问到，照常回答即可。':
+          formReattaching(error)||error.code==='question_expired'?'这个问题已过期，你的回答没有生效':
+          ['member_disabled','host_disabled'].includes(error.code)?'这个窗口已关闭 nxbridge，这次回答没有提交':'原来的请求已经作废，你的回答没有生效';
+        try{if(await captureContext($)===context)$.ui.toast(text);}catch{}
+        throw error;
+      }
+    }else result=await submit();
     if(rejected!==undefined&&!aborted)return{deny:rejected};
     if(issue&&!aborted)return unansweredResult(e,supported&&result?.reason?result:{...result,reason:issue});
     return e.tool==='AskUserQuestion'&&result.status==='answered'?answeredResult(e,result,receipt.request_id,true):unansweredResult(e,result);
@@ -333,7 +354,9 @@ export async function questionCall($, e, next, { off, verifiedUserTurn,outcome }
       } catch (error) {
         if(error.code==='stale_context'&&!next.signal.aborted&&!outcome.questionReceipt)return{deny:modelMessage(error)};
         if (escalating&&typeof formLease==='string'&&formLease) try {
-          const ended = await control($, 'cancel', { request_id: args.request_id,context,invocation:outcome,form_lease:formLease });
+
+          const ended = nativeAnswers ? await control($, 'get', { request_id: args.request_id,context }) :
+            await control($, 'cancel', { request_id: args.request_id,context,invocation:outcome,form_lease:formLease });
           if (ended.status === 'answered') return { result: modelJson({ ...ended, ...(nativeAnswers ? { user_answers: nativeAnswers } : {}), ...(nativeAnnotations ? { user_annotations: nativeAnnotations } : {}) }) };
           if(['cancelled','timed_out'].includes(ended.status))return{result:modelJson({...ended,...(nativeAnswers?{user_answers:nativeAnswers}:{}),...(nativeAnnotations?{user_annotations:nativeAnnotations}:{})})};
         } catch {}

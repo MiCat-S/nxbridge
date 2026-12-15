@@ -18,6 +18,8 @@ test('升级待办按登记时间静默五分钟，覆盖过时服务提示且�
   assert.equal(project(299999).problems[0]?.quiet,true);
   const {problems}=project(300000,'Gemini');
   assert.equal(problems.length,1);assert.equal(problems[0]?.quiet,false);assert.equal(problems[0]?.owner,'auto');
+  assert.ok(formatGlobalStatus({peers:[],problems}).includes(problems[0]!.zh));
+  assert.doesNotMatch(formatGlobalStatus({peers:[],...project(299999)}),/正在升级/);
   assert.match(problems[0]!.zh,/等 Gemini 这一轮结束/);assert.match(problems[0]!.en,/Gemini's current turn/);
   const generic=project(310000).problems[0]!;
   assert.match(generic.zh,/其他会话/);assert.doesNotMatch(generic.zh+generic.en,/Gemini|nxbridge update/);
@@ -176,6 +178,17 @@ test('成员主动关闭后只说明当前设置，不持续要求用户重新�
   assert.equal(status.status_bar.user,undefined);
   assert.equal(status.problems[0]?.owner,'auto');
   assert.match(status.status_bar.info??'',/nxbridge on codex --member x/);
+});
+
+test('刷新预检被损坏的重启档案阻止时，退出选项立即出现在用户状态栏',()=>{
+  const member={member_id:'x',name:'Codex',address:'codex',host:'codex',owner:'nxbridge',state:'ready',enabled:true} as const;
+  const issue={peerId:'x',code:'hooks_refresh_pending',state:'blocked',refresh_wait:'profile',error_code:'restart_profile_unverified',
+    exit_scope:'pair',exit_command:'nxbridge unpair --member x'} as const;
+  const {problems,status_bar}=projectStatus({members:[member],integrationIssues:[issue]});
+  assert.equal(problems[0]?.owner,'user');
+  assert.match(status_bar.user??'',/设置文件无法读取.*nxbridge unpair --member x/);
+  assert.match(problems[0]!.en,/Cannot read.*nxbridge unpair --member x.*Don't run it yourself/);
+  assert.equal(status_bar.info,undefined);
 });
 
 test('重启暂停只复用已核验的处理命令，不把退出等待写成继续恢复',()=>{

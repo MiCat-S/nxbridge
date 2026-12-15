@@ -5,6 +5,7 @@ import { brokerCall } from '../../ipc/ipc.js';
 import {claudeIdentity,claudeRegistration} from '../../hosts/claude/identity.js';
 import {claudeSessionEndMod} from '../hooks/hook-client.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
+import {formCallError,nativeRequestReattaching,retryFormSubmission} from '../../shared/native-submission.js';
 import {type Actor} from '../../types.js';
 import {bridgeHome,claudeHome} from '../../shared/local-paths.js';
 import { currentLaunchCapture } from '../../hosts/launch-profiles.js';
@@ -119,7 +120,23 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   if(input.operation==='monitor-enqueue')return queueRuntimeNotice(home,identity.record.sessionId,native,z.object({key:z.string(),epoch:z.string()}).parse(binding),z.string().min(1).parse(input.inbox),z.string().min(1).max(128).parse(input.notice_id),z.string().min(1).max(128).parse(input.mod_revision),observation||decision?permission:undefined);
 
   const passive=['register','prompt','state','observe','tip-agent','tip-sync','ref-capture','turn-stop-check','turn-completed','native-user-status'].includes(input.operation);
-  const request=<T=any>(method:string,params:any,options:Parameters<typeof brokerCall>[2]={})=>rawRequest<T>(method,params,{...options,...(passive?{start:false,timeout:options?.timeout??2000}:{})});
+
+  const submission=({'native-user-answer':'native-user.answer','native-user-release':'native-user.release',
+    'native-user-claim':'native-user.claim','question-user_submit':'question.user.submit','question-answer_user':'question.answer_user'} as Record<string,string>)[input.operation];
+  const deadline=performance.now()+18_000,retryUntil=Date.now()+8_000;
+  const request=<T=any>(method:string,params:any,options:Parameters<typeof brokerCall>[2]={}):Promise<T>=>{
+    const send=(writeAhead?:()=>void)=>rawRequest<T>(method,params,{...options,...(writeAhead?{writeAhead}:{}),...(passive?{start:false,timeout:options?.timeout??2000}:{}),
+      ...(submission?{deadline}:{})});
+    if(!submission||method!=='register'&&method!==submission)return send();
+    const attempt=async(guard?:()=>void)=>{
+      try{return await send(guard);}
+      catch(error){throw formCallError(submission,error,method==='register');}
+    };
+    return input.lease_expires_at!==undefined||submission==='native-user.claim'?attempt(input.retry===true&&Number.isFinite(input.lease_expires_at)?()=>{
+      if(Date.now()>=input.lease_expires_at)throw nativeRequestReattaching();
+    }:undefined):
+      retryFormSubmission(attempt,retryUntil,nativeRequestReattaching);
+  };
 
   if(input.operation==='monitor'||input.operation==='monitor-prepare'){
     let deferred=false;
@@ -176,9 +193,9 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     case'image-capture':return request('image.capture',{actor:{...actor,turnId:input.turn_id??actor.turnId},credential:input.read_credential,input:input.input??input},{mutation:true});
     case'native-user-status':case'native-user-claim':case'native-user-answer':case'native-user-release':{
       const operation=input.operation.slice('native-user-'.length);
-      return request('native-user.'+operation,{actor,source:'mod',credential:input.read_credential,...(operation==='status'?{}:{request_id:input.request_id}),
+      return request('native-user.'+operation,{actor,source:'mod',credential:input.read_credential,...(operation==='status'?{feedback_id:input.feedback_id}:{request_id:input.request_id}),
         ...(['answer','release'].includes(operation)?{lease:input.lease}:{}),...(operation==='release'&&input.reason?{reason:input.reason}:{}),
-        ...(operation==='answer'?{action:input.action,content:input.content,annotations:input.annotations}:{})},{mutation:operation!=='status'});
+        ...(operation==='answer'?{action:input.action,content:input.content,annotations:input.annotations}:{})},{mutation:operation!=='status'||!!input.feedback_id});
     }
     case'read-messages':{
       const health=registration.endpoint.nativeHealth;

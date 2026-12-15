@@ -1,4 +1,5 @@
 import type {Store} from '../../storage/store.js';
+import {recoveryExit} from '../../shared/recovery-exit.js';
 import type {Endpoint,Peer} from '../../types.js';
 import {hostingHold} from '../recovery/session-hosting.js';
 import {codexDeliveryHoldText,type CodexDeliveryHoldCode} from './codex-delivery-hold-text.js';
@@ -9,6 +10,7 @@ interface DeliveryHooks {
   paused():boolean;
   enabled(id:string):boolean;
   activationHold(id:string):CodexDeliveryHoldCode|undefined;
+  restartProfileHold(peer:Peer):'restart_incomplete'|'restart_profile_unverified'|undefined;
   subscribed(peer:Peer,endpoint:Endpoint):boolean;
   subscriptionHold(id:string):Pick<CodexDeliveryHold,'code'|'reason'>|undefined;
   childRunning(peer:Peer):boolean;
@@ -20,14 +22,18 @@ export class CodexDeliveryGate {
   hold(peer:Peer,expectedEndpoint?:Endpoint,expectedPairId?:string):CodexDeliveryHold|undefined {
     if(peer.host!=='codex')return;
     const current=this.store.peer(peer.id),membership=this.store.cooperationFor(peer.id),endpoint=this.store.endpoint(peer.id);
-    const held=(code:CodexDeliveryHoldCode):CodexDeliveryHold=>({code,...codexDeliveryHoldText(code,{peerId:peer.id,roomId:membership?.id,kind:membership?.kind})});
+    const legacy=membership?.kind==='pair'?this.store.pairFor(peer.id):undefined;
+    const held=(code:CodexDeliveryHoldCode):CodexDeliveryHold=>{
+      const exit=code==='restart_profile_unverified'&&membership&&(membership.kind==='room'||legacy?.id===membership.id)
+        ?recoveryExit(membership,peer.id):undefined;
+      return{code,...codexDeliveryHoldText(code,{peerId:peer.id,roomId:membership?.id,kind:membership?.kind,exit})};
+    };
     const subscription=()=>{const hold=this.hooks.subscriptionHold(peer.id);return hold&&{...held(hold.code),...(hold.reason?{reason:hold.reason}:{})};};
     if(this.hooks.paused())return held('runtime_unavailable');
     if(!membership)return held('runtime_unavailable');
     if(membership.paused)return held('pair_paused');
     if(this.hooks.providerPaused?.(current))return held('provider_paused');
-    if(current.state==='paused')return held(current.pauseReason==='restart_incomplete'?'restart_incomplete':'peer_paused');
-    const legacy=membership.kind==='pair'?this.store.pairFor(peer.id):undefined;
+    if(current.state==='paused')return held(current.pauseReason==='restart_incomplete'?this.hooks.restartProfileHold(current)??'restart_incomplete':'peer_paused');
     if(!this.hooks.enabled(peer.id)||legacy&&!this.hooks.enabled(legacy.claude))return held('disabled');
     if(current.sessionId!==peer.sessionId||expectedPairId&&membership.id!==expectedPairId||
       expectedEndpoint&&(!endpoint||endpoint.epoch!==expectedEndpoint.epoch||endpoint.address!==expectedEndpoint.address||endpoint.bindingEpoch!==expectedEndpoint.bindingEpoch))

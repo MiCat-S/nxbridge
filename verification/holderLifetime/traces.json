@@ -1,0 +1,6069 @@
+{
+  "specHash": "e1c6bbae7d512b38fea6e58b26187bf6710d79fc9c53578a3479b0b2b22a5a12",
+  "runs": {
+    "concurrent": [
+      {
+        "event": "init",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": true,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": true,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "approval",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": true,
+              "proof": false,
+              "tools": true,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "configure",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": true,
+              "pending": false,
+              "permissions": true,
+              "proof": false,
+              "tools": true,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": true,
+              "pending": true,
+              "permissions": true,
+              "proof": false,
+              "tools": true,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "write",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": true,
+              "pending": true,
+              "permissions": true,
+              "proof": false,
+              "tools": true,
+              "turn": true,
+              "unacked": false,
+              "writing": true
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "newBuild",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": true,
+              "pending": true,
+              "permissions": true,
+              "proof": false,
+              "tools": true,
+              "turn": true,
+              "unacked": false,
+              "writing": true
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": true,
+              "pending": true,
+              "permissions": true,
+              "proof": true,
+              "tools": true,
+              "turn": false,
+              "unacked": true,
+              "writing": true
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": true,
+              "pending": true,
+              "permissions": true,
+              "proof": true,
+              "tools": true,
+              "turn": false,
+              "unacked": true,
+              "writing": true
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": true,
+              "pending": true,
+              "permissions": true,
+              "proof": true,
+              "tools": true,
+              "turn": false,
+              "unacked": false,
+              "writing": true
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": true,
+              "pending": true,
+              "permissions": true,
+              "proof": true,
+              "tools": true,
+              "turn": false,
+              "unacked": false,
+              "writing": true
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "toolDone",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": true,
+              "pending": true,
+              "permissions": true,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": true
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "approvalDone",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": true,
+              "pending": true,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": true
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "configured",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": true,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": true
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "response",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": true
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": true
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "written",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": false,
+            "idle": true,
+            "retire": "replace"
+          }
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": true,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": true,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "toolDone",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": false,
+            "idle": true,
+            "retire": "replace"
+          }
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "stale",
+              "expired": false,
+              "link": "closing",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      }
+    ],
+    "departed": [
+      {
+        "event": "init",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": true,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "disconnect",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "evidence",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "evidence",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "wrongScope",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "left"
+            },
+            "verified": false,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "left"
+            },
+            "verified": false,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "verify",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "evidence",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "wrongOwner",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "left"
+            },
+            "verified": false,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "left"
+            },
+            "verified": false,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "verify",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": false,
+            "idle": true,
+            "retire": "reap"
+          }
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": false,
+            "idle": true,
+            "retire": "reap"
+          }
+        }
+      },
+      {
+        "event": "reap",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "closing",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "probeDead",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "dead",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": true,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "dead",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      }
+    ],
+    "exitRetire": [
+      {
+        "event": "init",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": true,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": true,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": true,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": true,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "disconnect",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": true,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": true,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "evidence",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": true,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": true,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": true,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": true,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": false,
+            "idle": true,
+            "retire": "reap"
+          }
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": true,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": false,
+            "idle": true,
+            "retire": "reap"
+          }
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "closing",
+              "scope": "left"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": true,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      }
+    ],
+    "expiration": [
+      {
+        "event": "init",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": true,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "disconnect",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "expire",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": true,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": true,
+            "retire": "reap"
+          }
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": true,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "toolDone",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "reap",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "unverified",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "expire",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "nativeProof",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "expire",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "off"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "evidence",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "off"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "evidence",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": false,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "disconnect",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "expire",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": true,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": true,
+            "retire": "reap"
+          }
+        }
+      },
+      {
+        "event": "reap",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "closing",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      }
+    ],
+    "incompatible": [
+      {
+        "event": "init",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": true,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "disconnect",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "incompatible",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "incompatible",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "evidence",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "incompatible",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "evidence",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "incompatible",
+              "expired": false,
+              "link": "evidence",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "incompatible",
+              "expired": false,
+              "link": "evidence",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "incompatible",
+              "expired": false,
+              "link": "evidence",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "evidence",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": false,
+            "idle": true,
+            "retire": "reap"
+          }
+        }
+      },
+      {
+        "event": "reap",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "incompatible",
+              "expired": false,
+              "link": "closing",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "probeDead",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "incompatible",
+              "expired": false,
+              "link": "dead",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": true,
+            "saved": false,
+            "slot": {
+              "build": "incompatible",
+              "expired": false,
+              "link": "dead",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": true,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      }
+    ],
+    "interrupt": [
+      {
+        "event": "init",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": true,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "lost",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "probeDead",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "dead",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "unknown",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      }
+    ],
+    "legacy": [
+      {
+        "event": "legacy",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "legacy",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": true,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "legacy",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "newBuild",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "migrating",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "migrating",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "migrating",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "migrating",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "migrating",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "migrating",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": false,
+            "idle": true,
+            "retire": "replace"
+          }
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "migrating",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": false,
+            "idle": true,
+            "retire": "replace"
+          }
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "migrating",
+              "expired": false,
+              "link": "closing",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": true,
+            "saved": false,
+            "slot": {
+              "build": "migrating",
+              "expired": false,
+              "link": "closing",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "probeDead",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "migrating",
+              "expired": false,
+              "link": "dead",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "wrongSession",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "migrating",
+              "expired": false,
+              "link": "dead",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": true,
+            "saved": false,
+            "slot": {
+              "build": "migrating",
+              "expired": false,
+              "link": "dead",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": true,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      }
+    ],
+    "lostAck": [
+      {
+        "event": "init",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": true,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "lost",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "probeDead",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "dead",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": true,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "dead",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": true,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "uninstall",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "dead",
+              "scope": "removed"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": false,
+            "recovery": true,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "dead",
+              "scope": "removed"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      }
+    ],
+    "lostActivity": [
+      {
+        "event": "init",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": true,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "lost",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "lost",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": true,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "rediscover",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": true,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "expire",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": true,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "reap",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": true,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      }
+    ],
+    "lostExit": [
+      {
+        "event": "init",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": true,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "approval",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": true,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": true,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": true,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "approvalDone",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "lost",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "lost",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "rediscover",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": true,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": false,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "facts": {
+            "attempt": "committed",
+            "exited": true,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "closing",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "committed",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      }
+    ],
+    "orphan": [
+      {
+        "event": "init",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": true,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "disconnect",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "control",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "off"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "evidence",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "off"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "evidence",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "archiveResults",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "off"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "evidence",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "uninstall",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "removed"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "evidence",
+            "attempt": "pending",
+            "canArchive": true,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "diskError",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "away",
+              "scope": "removed"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "evidence",
+            "attempt": "pending",
+            "canArchive": true,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "archiveResults",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": true,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "closing",
+              "scope": "removed"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": true,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      }
+    ],
+    "unknown": [
+      {
+        "event": "init",
+        "state": {
+          "facts": {
+            "attempt": "none",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": true,
+              "tools": false,
+              "turn": false,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "none",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": true,
+            "canStart": true,
+            "idle": true,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "owner",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "control",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "lost",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "lost",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": true,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "lost",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "wrongScope",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "lost",
+              "scope": "live"
+            },
+            "verified": false,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "probeDead",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "lost",
+              "scope": "live"
+            },
+            "verified": false,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "verify",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "lost",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "pending",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "probeDead",
+        "state": {
+          "facts": {
+            "attempt": "pending",
+            "exited": false,
+            "recovery": false,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "dead",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "unknown",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": false,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "facts": {
+            "attempt": "unknown",
+            "exited": false,
+            "recovery": true,
+            "saved": false,
+            "slot": {
+              "build": "same",
+              "expired": false,
+              "link": "dead",
+              "scope": "live"
+            },
+            "verified": true,
+            "work": {
+              "configuring": false,
+              "pending": false,
+              "permissions": false,
+              "proof": false,
+              "tools": false,
+              "turn": true,
+              "unacked": false,
+              "writing": false
+            }
+          },
+          "policy": {
+            "access": "none",
+            "attach": "none",
+            "attempt": "unknown",
+            "canArchive": false,
+            "canClose": false,
+            "canRecover": true,
+            "canRetire": false,
+            "canStart": false,
+            "idle": false,
+            "retire": "none"
+          }
+        }
+      }
+    ]
+  }
+}

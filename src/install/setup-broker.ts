@@ -3,26 +3,28 @@ import {reserveBrokerStartup,startupReservationDeadline,type StartupReservation}
 import {createRequire} from 'node:module';
 import path from 'node:path';
 import {custodyCall} from '../broker/custody-client.js';
+import {verifiedUpgrade} from '../broker/upgrade-fence.js';
 import {recoverLegacyBrokers} from '../broker/broker-legacy-control.js';
 import {brokerEndpointIdentity,probeBrokerOwner,sameBrokerEndpoint} from '../broker/broker-owner.js';
 import {shutdownResponsiveBroker} from '../broker/broker-shutdown.js';
 import {custodyUpdaterUnconfirmed} from '../shared/custody-rejection.js';
 import {CUSTODY_MANIFEST_ENTRY,CUSTODY_PROTOCOL,custodyDeadlines,emptyCustodyResult,parseCustodyDescriptor,sameGeneration,type CustodyDescriptor,type CustodyGeneration,type CustodyResult} from '../broker/custody-protocol.js';
 import type {brokerCall} from '../ipc/ipc.js';
+import {sameBrokerUpgrade,type BrokerUpgradePending} from '../ipc/broker-upgrade.js';
 import {processIdentity,probeProcesses} from '../process/process.js';
-import {BridgeError} from '../shared/errors.js';
+import {BridgeError,DeliveryError} from '../shared/errors.js';
 import {delay} from '../shared/time.js';
 import {remainingTime} from '../shared/time-budget.js';
 import {ipcAddress} from '../shared/local-paths.js';
 import type {RuntimeManifest} from './runtime-install.js';
 import {brokerUpdateDiagnostics,brokerUpdateError,brokerUpdateFailure,type BrokerUpdateFailure} from './broker-update-diagnostics.js';
 
-type Ping={pid:number;runtime?:{generation?:string;buildId?:string;windowsIndependent?:boolean};handoff?:{protocol:number;pending?:boolean}&CustodyResult};
+type Ping={pid:number;runtime?:{generation?:string;buildId?:string;windowsIndependent?:boolean};handoff?:{protocol:number;pending?:boolean;busyPreflight?:boolean;upgradeHold?:BrokerUpgradePending}&CustodyResult};
 type ServingGeneration={pid:number;generation?:string;buildId?:string};
-export type BrokerUpdate={restarted:boolean;servingGeneration:ServingGeneration|null;handoff:{supported:boolean|null}&CustodyResult;legacyStopped?:ServingGeneration[];windowsIndependent?:boolean;error?:unknown;failure?:BrokerUpdateFailure;traceLog?:string;traceError?:string;retryCommand?:string};
+export type BrokerUpdate={restarted:boolean;brokerUpgradePending?:true;brokerUpgradeUnconfirmed?:true;legacySeal?:true;upgradeHeld?:true;servingGeneration:ServingGeneration|null;handoff:{supported:boolean|null}&CustodyResult;legacyStopped?:ServingGeneration[];windowsIndependent?:boolean;error?:unknown;failure?:BrokerUpdateFailure;traceLog?:string;traceError?:string;retryCommand?:string};
 type UpdateOptions={
   repairLegacy?:boolean;shutdown?:typeof shutdownResponsiveBroker;
-  startup?:StartupReservation;onLegacyCleared?:()=>void|Promise<void>;
+  startup?:StartupReservation;pending?:BrokerUpgradePending;onLegacyCleared?:()=>void|Promise<void>;
 };
 const unconfirmed=(error:unknown)=>['ENOENT','ECONNREFUSED','ECONNRESET','EPIPE','broker_timeout','timeout','disconnected','starting','stopping','rpc_backpressure'].includes((error as NodeJS.ErrnoException).code??'');
 const generation=(value:Ping):ServingGeneration=>({pid:value.pid,generation:value.runtime?.generation,buildId:value.runtime?.buildId});
@@ -100,30 +102,56 @@ export async function updateBroker(home:string,{buildId,files}:RuntimeManifest,b
     if(before&&old){
       if(before.handoff?.protocol===CUSTODY_PROTOCOL){
         checkpoint('prepare',{old:result.servingGeneration});
-        const prepareDeadline=performance.now()+5000;
-        const prepareRequest={protocol:CUSTODY_PROTOCOL,expected:old,updater,buildId,startupToken:reservation.token};
-        const prepare=(operation:string)=>trace.measure(phase,operation,()=>broker('broker.handoff.prepare',prepareRequest,{home,start:false,mutation:true,deadline:prepareDeadline,timeout:remainingTime(prepareDeadline,5000)}));
-        let prepared:unknown;
-        try{prepared=await prepare('prepare');}
-        catch(error){
-          if(!custodyUpdaterUnconfirmed(error))throw error;
-          const current=await trace.measure(phase,'prepare_retry_ping',()=>broker<Ping>('ping',{}, {home,start:false,deadline:prepareDeadline,timeout:remainingTime(prepareDeadline,2000)}));
-          if(!sameGeneration({pid:current.pid,startedAt:current.runtime?.generation??''},old)||current.handoff?.protocol!==CUSTODY_PROTOCOL)throw brokerUpdateError('broker_changed');
-          await reservation.assertCurrent(prepareDeadline);
-          prepared=await prepare('prepare_retry');
-        }
-        descriptor=parseCustodyDescriptor(prepared);
-        if(!sameGeneration(descriptor.expected,old)||!sameGeneration(descriptor.updater,updater)||descriptor.buildId!==buildId)
-          throw brokerUpdateError('handoff_descriptor_invalid');
-        const cutover=custodyDeadlines(descriptor.expiresAt);
-        deadline=cutover.deadline;
-        checkpoint('seal',{old:result.servingGeneration,expiresAt:descriptor.expiresAt});
-        let readiness:{phase:string;offered:number}|undefined;
-        try{readiness=await custodyCall(home,descriptor,'seal',cutover.acquisitionDeadline,45000);}
-        catch(error){
-          readiness=await custodyCall<typeof readiness>(home,descriptor,'status',deadline).catch(()=>undefined);
+        let readiness:{phase:string;offered:number}|undefined,sealSent=false;
+        try{
+          const prepareDeadline=performance.now()+5000;
+          const prepareRequest={protocol:CUSTODY_PROTOCOL,expected:old,updater,buildId,startupToken:reservation.token};
+          const prepare=(operation:string)=>trace.measure(phase,operation,()=>broker('broker.handoff.prepare',prepareRequest,{home,start:false,mutation:true,deadline:prepareDeadline,timeout:remainingTime(prepareDeadline,5000)}));
+          let prepared:unknown;
+          try{prepared=await prepare('prepare');}
+          catch(error){
+            if(!custodyUpdaterUnconfirmed(error))throw error;
+            const current=await trace.measure(phase,'prepare_retry_ping',()=>broker<Ping>('ping',{}, {home,start:false,deadline:prepareDeadline,timeout:remainingTime(prepareDeadline,2000)}));
+            if(!sameGeneration({pid:current.pid,startedAt:current.runtime?.generation??''},old)||current.handoff?.protocol!==CUSTODY_PROTOCOL)throw brokerUpdateError('broker_changed');
+            await reservation.assertCurrent(prepareDeadline);
+            prepared=await prepare('prepare_retry');
+          }
+          descriptor=parseCustodyDescriptor(prepared);
+          if(!sameGeneration(descriptor.expected,old)||!sameGeneration(descriptor.updater,updater)||descriptor.buildId!==buildId)
+            throw brokerUpdateError('handoff_descriptor_invalid');
+          const cutover=custodyDeadlines(descriptor.expiresAt);
+          deadline=cutover.deadline;
+          checkpoint('seal',{old:result.servingGeneration,expiresAt:descriptor.expiresAt});
+          readiness=await custodyCall(home,descriptor,'seal',cutover.acquisitionDeadline,45000,()=>{sealSent=true;});
+        }catch(error){
+          const busy=error instanceof DeliveryError&&error.code==='handoff_busy'&&!error.uncertain;
+          const unknown=error instanceof DeliveryError&&error.uncertain||deadline!==undefined&&unconfirmed(error);
+
+          if(descriptor&&deadline!==undefined&&!busy)
+            readiness=await custodyCall<typeof readiness>(home,descriptor,'status',deadline).catch(()=>undefined);
+          const dead=readiness?.phase!=='sealed'&&descriptor&&deadline!==undefined&&unknown&&await probe(old)==='dead';
+          if(!dead&&readiness?.phase!=='sealed'&&(busy||unknown)&&options.pending?.buildId===buildId){
+            if(sealSent&&!before.handoff.busyPreflight)result.legacySeal=true;
+            if(unknown&&descriptor)result.brokerUpgradeUnconfirmed=true;
+            const current=await broker<Ping>('ping',{}, {home,start:false,timeout:2000}).catch(()=>undefined);
+            await reservation.assertCurrent();
+            const intent=verifiedUpgrade(home,current?.runtime?.buildId);
+            const sameOwner=current&&current.pid===old.pid&&current.runtime?.generation===old.startedAt&&current.runtime.buildId===before.runtime?.buildId;
+            if((sameOwner||descriptor&&unknown&&!current)&&sameBrokerUpgrade(options.pending,intent)){
+              if(current)recordServing(current);else result.servingGeneration=null;
+
+              if(busy&&descriptor){
+                result.brokerUpgradePending=true;
+                if(!result.legacySeal&&sameBrokerUpgrade(options.pending,current?.handoff?.upgradeHold))result.upgradeHeld=true;
+              }
+              else result.brokerUpgradeUnconfirmed=true;
+              checkpoint(result.brokerUpgradePending?'deferred':'unconfirmed',{serving:result.servingGeneration});
+              return result;
+            }
+            throw error;
+          }
           if(readiness?.phase!=='sealed'){
-            if(await probe(old)!=='dead')throw error;
+            if(!descriptor||deadline===undefined||!dead&&await probe(old)!=='dead')throw error;
             readiness=undefined;
             deadline=undefined;
           }
@@ -170,13 +198,15 @@ export async function updateBroker(home:string,{buildId,files}:RuntimeManifest,b
     if(after.handoff?.protocol===CUSTODY_PROTOCOL){
       result.handoff.supported??=true;
       result.handoff.used=after.handoff.used;result.handoff.transferred=after.handoff.transferred;
-      result.handoff.held=Math.max(result.handoff.held-result.handoff.transferred,after.handoff.held);
+      const pending=after.handoff.pendingRoutes??0;
+      if(pending)result.handoff.pendingRoutes=pending;
+      result.handoff.held=Math.max(result.handoff.held-result.handoff.transferred-pending,after.handoff.held);
     }
     checkpoint('ready',{serving:result.servingGeneration,handoff:result.handoff});
   }catch(error){
     result.error=error;
     result.failure=brokerUpdateFailure(phase,error);
-    checkpoint('failed',{failedAt:phase,code:result.failure.code,observed:result.servingGeneration,handoff:result.handoff,
+    checkpoint(result.brokerUpgradeUnconfirmed?'unconfirmed':'failed',{failedAt:phase,code:result.failure.code,observed:result.servingGeneration,handoff:result.handoff,
       ...(process.platform==='win32'&&descriptor&&started?{startupLog:true}:{})});
     if(error instanceof BridgeError&&['handoff_legacy_wait','handoff_legacy_unverified'].includes(error.code))result.retryCommand='nxbridge update';
     if(error instanceof BridgeError&&error.code==='broker_legacy_repair_required')result.retryCommand='nxbridge update';

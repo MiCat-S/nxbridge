@@ -61,7 +61,7 @@ export function encodePeerMessage(message:DeliveryMessage,sender:Peer,targetSess
 }
 
 
-export async function deliverClaudeInbox(peer:Peer,endpoint:Endpoint,message:DeliveryMessage,sender:Peer,directory:()=>string,replyAddress?:()=>Promise<string>):Promise<DeliveryResult>{
+export async function deliverClaudeInbox(peer:Peer,endpoint:Endpoint,message:DeliveryMessage,sender:Peer,directory:()=>string,replyAddress?:()=>Promise<string>,guard?:()=>void):Promise<DeliveryResult>{
   if(!peer.sessionId||!endpoint.pid||!liveProcess(endpoint.pid))throw preSubmitError(new DeliveryError('offline','Claude 会话不在线。'),'inbox.preflight','enqueue');
   let token:string|undefined,reply:string|undefined;
   try{
@@ -82,6 +82,7 @@ export async function deliverClaudeInbox(peer:Peer,endpoint:Endpoint,message:Del
   }catch(error){throw preSubmitError(error instanceof DeliveryError?error:new DeliveryError('inbox_preflight',describeError(error)),'inbox.preflight','enqueue');}
   let cancelled=false;
   await new Promise<void>((resolve,reject)=>{
+    guard?.();
     const socket=net.createConnection(endpoint.address);let submitted=false,settled=false;
     const deadline=performance.now()+3000;
     const finish=(error?:unknown)=>{if(settled)return;settled=true;clearTimeout(timer);socket.destroy();error?reject(submitted?error:preSubmitError(error,'inbox','enqueue')):resolve();};
@@ -96,6 +97,7 @@ export async function deliverClaudeInbox(peer:Peer,endpoint:Endpoint,message:Del
           if(!(typeof allowed==='boolean'?allowed:await allowed)){cancelled=true;finish();return;}
         }
         if(settled)return;
+        guard?.();
         if(performance.now()>=deadline){finish(new DeliveryError('inbox_timeout','Claude inbox 提交前等待超时。'));return;}
 
         const fresh=message.senderSnapshot?.()??sender;

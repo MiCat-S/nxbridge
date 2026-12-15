@@ -16,7 +16,7 @@ const valid = request => request && typeof request === 'object' && typeof reques
 
 const memberName = value => typeof value?.label === 'string' && value.label.trim() ? value.label.trim() : '房间成员';
 
-export function createNativeUser() { return { requests: undefined, questions: undefined, suppressed: new Map(), dismissed: new Set(), open: false }; }
+export function createNativeUser() { return { requests: undefined, questions: undefined, suppressed: new Map(), dismissed: new Set(), submitting: new Set(), submitted: new Map(), open: false }; }
 
 export function observeNativeRequests(state, status) {
   if (!status || typeof status !== 'object') return;
@@ -29,13 +29,14 @@ export function observeNativeRequests(state, status) {
 }
 
 const handledElsewhere = (state, request) => request.native_form_required === true || state.suppressed.get(request.request_id) === Infinity;
+const answeredHere = (state, id) => state.submitting.has(id) || state.submitted.has(id);
 
 
 export function nativeRequestsText(state) {
   const now = Date.now(), members = new Map();
   let fullForm=state.questions?.some(question=>Date.parse(question.expires_at)>now)===true;
   for (const request of state.requests ?? []) {
-    if (request.expires_at <= now || handledElsewhere(state, request)) continue;
+    if (request.expires_at <= now || handledElsewhere(state, request) || answeredHere(state, request.request_id)) continue;
     if (request.tool_only) { fullForm=true;continue; }
     const name = memberName(request), entry = members.get(name) ?? { count: 0, earliest: Infinity, dismissed: false };
     members.set(name, { count: entry.count + 1, earliest: Math.min(entry.earliest, request.expires_at), dismissed: entry.dismissed || state.dismissed.has(request.request_id) });
@@ -53,15 +54,16 @@ export function nextNativeRequest(state) {
   const now = Date.now(), live = new Set((state.requests ?? []).map(request => request.request_id));
   for (const [id, until] of state.suppressed) if (until <= now || !live.has(id)) state.suppressed.delete(id);
   for (const id of state.dismissed) if (!live.has(id)) state.dismissed.delete(id);
-  return (state.requests ?? []).find(request => !request.claimed && request.native_form_required !== true && request.tool_only !== true && request.expires_at > now + MIN_WAIT_MS && !state.suppressed.has(request.request_id));
+  for (const [id, until] of state.submitted) if (until <= now) state.submitted.delete(id);
+  return (state.requests ?? []).find(request => !answeredHere(state, request.request_id) && !request.claimed && request.native_form_required !== true && request.tool_only !== true && request.expires_at > now + MIN_WAIT_MS && !state.suppressed.has(request.request_id));
 }
 export async function popNativeRequest($, state, context, idle) {
   const request = nextNativeRequest(state);
   if (!request || !idle()) return;
-  state.open = true;
+  state.open = request.request_id;
   try { await handleRequest($, state, context, request, idle); }
   catch (error) { debugLog($, 'native request', error); }
-  finally { state.open = false; }
+  finally { if (state.open === request.request_id) state.open = false; }
 }
 export function presentForwardedQuestion($, context, requestId, expiresAt, current, show,invocation) {
   return handleRequest($, undefined, context, { request_id:requestId, expires_at:Date.parse(expiresAt) }, current, show,invocation);
@@ -70,7 +72,8 @@ async function handleRequest($, state, context, request, current, show,invocatio
   const id = request.request_id, suppress = () => { state?.suppressed.set(id, Date.now() + SUPPRESS_MS); };
   let claim;
   try { claim = await call($, 'native-user-claim', { context, request_id: id,invocation }); }
-  catch (error) { if (QUIET.has(error?.code)) { suppress(); return; } throw error; }
+  catch (error) { if (error?.code === 'native_request_reattaching') return;
+    if (QUIET.has(error?.code)) { suppress(); return; } throw error; }
   const lease = claim?.lease, member = memberName(claim?.label ? claim : request);
   if (typeof lease !== 'string' || !lease) { suppress(); return; }
   if (claim.tool_only && !show) { await settle($, context, id, lease, undefined,undefined,invocation); return; }
@@ -80,7 +83,8 @@ async function handleRequest($, state, context, request, current, show,invocatio
 
   if (!await current() || wait < MIN_WAIT_MS) { await settle($, context, id, lease, undefined,undefined,invocation); suppress(); return; }
   let result;
-  const open=()=>nativeForm($, form.questions, { timeoutMs: wait, plainSingle: !!claim.question_items && claim.tool_only === false });
+  const expiresAt = Number(claim.expires_at) || request.expires_at;
+  const open=()=>expiresAt <= Date.now() ? undefined : nativeForm($, form.questions, { timeoutMs: expiresAt - Date.now(), plainSingle: !!claim.question_items && claim.tool_only === false });
   try { result = (await (show ? show(open) : open()))?.result; }
   catch (error) {
 
@@ -88,17 +92,65 @@ async function handleRequest($, state, context, request, current, show,invocatio
       await settle($, context, id, lease, undefined, 'unrenderable',invocation); state?.suppressed.set(id, Infinity); return;
     }
   }
-  const decision = result?.answers && (!show || await current()) ? (claim.question_items ? form.interpret(result) : form.interpret(result.answers)) : undefined;
-  await settle($, context, id, lease, decision,undefined,invocation);
+  const decision = result?.answers ? (claim.question_items ? form.interpret(result) : form.interpret(result.answers)) : undefined;
+
+  if (decision && state) { state.submitting.add(id); state.open = false; }
+  try {
+    await settle($, context, id, lease, decision,undefined,invocation,expiresAt,claim.kind,member);
+  } finally {
+    if (decision && state) {
+      state.submitting.delete(id);
+      state.submitted.set(id, request.expires_at);
+    }
+  }
 
   if (!decision) { suppress(); state?.dismissed.add(id); }
 }
 
-async function settle($, context, id, lease, decision, reason,invocation) {
+
+
+const TRANSPORT_ERRORS = new Set(['disconnected', 'timeout', 'broker_timeout', 'ECONNRESET', 'EPIPE']);
+export const formReattaching = error => error?.code === 'native_request_reattaching' && !error.uncertain;
+
+export async function submitForm($, expiresAt, send) {
+  let remaining = expiresAt - Date.now(), retry = false;
+  for (let backoff = 2_000;; backoff = Math.min(10_000, backoff * 2)) {
+    try { return await send({ lease_expires_at: expiresAt, retry }); }
+    catch (error) {
+      if (!formReattaching(error)) throw error;
+      remaining = Math.min(remaining, expiresAt - Date.now());
+      if (!(remaining > 0)) throw error;
+      const wait = Math.min(backoff, remaining);
+      await $.clock.sleep(wait);
+      remaining -= wait;
+      if (remaining <= 0 || Date.now() >= expiresAt) throw error;
+      retry = true;
+    }
+  }
+}
+async function settle($, context, id, lease, decision, reason,invocation,expiresAt,kind,member) {
+  if (!decision) {
+    try { await call($, 'native-user-release', { context, request_id: id, lease,invocation, ...(reason ? { reason } : {}) }); }
+    catch (error) { if (!QUIET.has(error?.code) && error?.code !== 'native_request_reattaching') throw error; }
+    return;
+  }
+  const what = kind === 'permission' ? '你的选择' : '你的回答';
+  const toast = text => { try { $.ui.toast(text.replace(/。$/, '')); } catch {} };
   try {
-    if (decision) await call($, 'native-user-answer', { context, request_id: id, lease,invocation, ...decision });
-    else await call($, 'native-user-release', { context, request_id: id, lease,invocation, ...(reason ? { reason } : {}) });
-  } catch (error) { if (!QUIET.has(error?.code)) throw error; }
+    const receipt = await submitForm($, expiresAt, timing => call($, 'native-user-answer', { context, request_id: id, lease, invocation, ...timing, ...decision }));
+    if (receipt?.disabled) toast('这个窗口已关闭 nxbridge，这次回答没有提交。');
+    else if (receipt?.user_text) toast(receipt.user_text);
+  } catch (error) {
+    if (error?.code === 'member_disabled' || error?.code === 'host_disabled') toast('这个窗口已关闭 nxbridge，这次回答没有提交。');
+    else if (formReattaching(error)) toast(kind === 'permission' ? '这个待批准的操作已过期，你的选择没有生效。' : '这个问题已过期，你的回答没有生效。');
+    else if (typeof error?.user_text === 'string' && error.user_text.trim()) toast(error.user_text.trim());
+    else if (error?.uncertain || TRANSPORT_ERRORS.has(error?.code)) toast(`没能确认${what}是否生效（提交时连接中断）。如果「${member}」之后再次请求，照常回答即可。`);
+    else if (QUIET.has(error?.code)) toast(`这个请求已经结束（已在别处处理或已过期），${what}没有生效。`);
+    else {
+      debugLog($, 'native request answer', error);
+      toast(`${what}没有生效。`);
+    }
+  }
 }
 
 

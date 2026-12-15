@@ -1,6 +1,8 @@
 import test from 'node:test';
+import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import { fixture,lifecycle } from './support/broker-fixture.js';
+import {activeRefreshEndpoint,attachRefreshBroker,harness} from './support/codex-refresh.js';
 import { registration } from './support/registration.js';
 import { manualCodexRestart, restartArguments } from '../hosts/codex/codex-restart.js';
 import { assertNoPendingCodexWork,assertCodexWorkIdle } from '../hosts/codex/codex-runtime-work.js';
@@ -8,7 +10,6 @@ import { RpcClient } from '../ipc/rpc.js';
 import {BridgeError,RuntimeRecoveryHold} from '../shared/errors.js';
 import {CodexNativeWorkError} from '../shared/codex-native-work.js';
 import type {CodexRestartOptions} from '../hosts/codex/adapter.js';
-import {codexRuntimeRoute} from '../hosts/codex/codex-lineage.js';
 import {modelError} from '../integration/mcp/model-error.js';
 import {type Endpoint,type Peer,type DeliveryState} from '../types.js';
 import {readMcpCleanup} from '../broker/health/mcp-cleanup.js';
@@ -222,9 +223,10 @@ test('房间重启等待在途接回并重新核验原端点：'+result,async t=
 });
 
 test('自动刷新预检只排斥重复重启，提交围栏后保留新消息，停止前中止会解除围栏',async t=>{
-  const {store,broker,c,x,codex}=fixture(t),pair=store.pair(c.id,x.id),coordinator=lifecycle(broker);
-  store.updatePeer(x.id,{owner:'nxbridge'});
-  broker.pairAnomalies.integration(store.peer(x.id),{hookError:'hooks definition changed',hookTrustIssue:'hooks_restart_required',hookRuntime:codexRuntimeRoute(store.endpoint(x.id)!)});
+  const f=harness(t),{store,broker,c,x,codex}=f,pair=store.pairFor(x.id)!,coordinator=lifecycle(broker);
+  await activeRefreshEndpoint(f);
+  attachRefreshBroker(f);
+  f.mark();
   let entered!:()=>void,commit!:()=>void,committed!:()=>void,finish!:()=>void;
   const started=new Promise<void>(resolve=>entered=resolve),preflight=new Promise<void>(resolve=>commit=resolve),held=new Promise<void>(resolve=>committed=resolve),waiting=new Promise<void>(resolve=>finish=resolve);
   const blocker={kind:'child_terminal' as const,threadId:'child',processId:'native-session',commandName:'unshare',verdict:'unverified' as const};
@@ -232,17 +234,24 @@ test('自动刷新预检只排斥重复重启，提交围栏后保留新消息�
     entered();await preflight;await options.beforeCommit!();committed();await waiting;
     throw new CodexNativeWorkError('session_busy','停止前发现子代理后台终端仍未结束',blocker);
   };
-  const request_id='hooks-preflight-fence',operation=broker.dispatch('codex.restart',{peer_id:x.id,request_id,hooks_refresh:true,preserve_pause:true,expected_runtime:codexRuntimeRoute(store.endpoint(x.id)!)});
-  const outcome=assert.rejects(operation,{code:'session_busy',restartPhase:'before_stop',nativeWorkBlocker:blocker});
-  await started;
+  const restart=f.hooks.restart;
+  let request_id:string|undefined,operation:ReturnType<typeof restart>|undefined;
+  f.hooks.restart=(peer,endpoint,onRequest)=>operation=restart(peer,endpoint,id=>{request_id=id;onRequest(id);});
+  const outcome=f.sweep();
   try{
+    assert.equal(await Promise.race([started.then(()=>true),outcome.then(()=>false)]),true,'应进入自动刷新预检');
     assert.equal(coordinator.isRestartChecking(x.id),true);assert.equal(coordinator.deliveryActivationHold(x.id),undefined);
     await assert.rejects(broker.dispatch('codex.restart',{peer_id:x.id}),{code:'restart_in_progress'});
     commit();await held;assert.equal(coordinator.deliveryActivationHold(x.id),'restart_in_progress');
     const incoming=store.accept(pair,c,'停止提交前保留的来信','hooks-preflight-incoming');await broker.pump();
     assert.equal(store.message(incoming.id).state,'accepted');assert.equal(codex.delivered.length,0);
-    finish();await outcome;assert.equal(coordinator.isRestartChecking(x.id),false);assert.equal(coordinator.deliveryActivationHold(x.id),undefined);
-    await broker.pump();assert.equal(codex.delivered.length,1);assert.equal(codex.delivered[0]?.id,incoming.id);assert.equal(store.message(incoming.id).attempts,1);
+    finish();await outcome;
+    assert.ok(request_id&&operation);
+    await assert.rejects(operation,{code:'session_busy',restartPhase:'before_stop',nativeWorkBlocker:blocker});
+    assert.equal(coordinator.isRestartChecking(x.id),false);assert.equal(coordinator.deliveryActivationHold(x.id),undefined);
+    await broker.pump();
+    assert.equal(codex.delivered.length,1);
+    assert.equal(codex.delivered[0]?.id,incoming.id);assert.equal(store.message(incoming.id).attempts,1);
     await assert.rejects(broker.dispatch('codex.restart.result',{request_id}),{code:'session_busy',nativeWorkBlocker:blocker});
     assert.equal(store.peer(x.id).sessionId,'x');assert.equal(store.peer(x.id).state,'ready');assert.equal(store.pairFor(x.id)?.paused,false);
   }finally{commit();finish();await outcome;}
@@ -379,4 +388,18 @@ test('已卸载线程的终端表明确不存在时只读复核，重载、排�
     queue=[];for(const message of ['thread not found: other','连接已断开','permission denied']){failure=message;await assert.rejects(assertNoPendingCodexWork(rpc,'x',{allowUnloaded:true}),{message});}
     assert.ok(methods.every(method=>['thread/read','thread/loaded/list','thread/queue/list','thread/backgroundTerminals/list'].includes(method)));
   }finally{rpc.close();}
+});
+
+test('接受未确认消息只允许完整成员和本次令牌，两个入口均验证独立终端',async t=>{
+  const {broker,c,x}=fixture(t),token='0123456789abcdef01234567',tail=['--accept-unconfirmed',token];
+  assert.deepEqual(restartArguments(['codex','--member',x.id,...tail]),{peer_id:x.id,accept_unconfirmed:token});
+  for(const selector of [['--partner'],['--current'],['--session',x.id],['--member',x.id.slice(0,8)],['--member',x.id,'--current'],[]])
+    assert.throws(()=>restartArguments(['codex',...selector,...tail]),{code:'invalid_arguments'});
+  for(const accept of ['','*'.repeat(24),token+'0'])assert.throws(()=>restartArguments(['codex','--member',x.id,tail[0]!,accept]),{code:'invalid_arguments'});
+  for(const peer_id of [c.id,x.id]){
+    const selector={peer_id,accept_unconfirmed:token,terminal_origin:{pid:1,procStart:'other',tty:false}};
+    await assert.rejects(broker.dispatch('codex.restart.accept.target',selector),{code:'user_terminal_required'});
+    await assert.rejects(broker.dispatch('codex.restart.accept',{...selector,request_id:randomUUID(),pair_id:'pair',session_id:'x'}),{code:'user_terminal_required'});
+    for(const op of ['codex.restart','codex.restart.target'])await assert.rejects(broker.dispatch(op,selector));
+  }
 });

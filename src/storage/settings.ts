@@ -10,6 +10,7 @@ export const startupRecoveryFamilies=[
 ] as const;
 export const memberMapKeys=['windowRecoveryPending','processRetirements','legacyTakeoverMigration:v2'] as const;
 const peerFamilies=[
+  'nativeFeedback',
   ...startupRecoveryFamilies,
   'claudeReplacement','claudeReplacementStage','claudeReplacementRetire','claudeReplacementReceipt',
   'claudeContextHold','modReloadRestart','roomImageExposure','roomImageRejections',

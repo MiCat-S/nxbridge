@@ -1,7 +1,7 @@
 import type { CodexAdapter, CodexContextReceipt } from './adapter.js';
 import {randomUUID} from 'node:crypto';
 import type {PairAttempt,Store} from '../../storage/store.js';
-import {BridgeError,DeliveryError,describeError} from '../../shared/errors.js';
+import {BridgeError,CodexSubmissionCancelled,DeliveryError,describeError} from '../../shared/errors.js';
 import {type Endpoint,type Message,type Peer} from '../../types.js';
 import type {CooperationMembership} from '../../shared/room-model.js';
 import type { HistoryCursor } from './codex-history.js';
@@ -31,10 +31,11 @@ export interface RoomInjectionOutput {wire:CodexFunctionOutput;noticeIds:readonl
 export interface CodexClaim {attempts:number;epoch:string|null;previous?:{epoch:string|null;updatedAt:number}}
 interface WakeSource {id:string;notice?:boolean;expected?:Pick<CodexClaim,'attempts'|'epoch'>;roomReceipt?:RoomReceiptToken}
 interface Attempt extends WakeSource {callId:string;waitingTurn?:string;waitingRoute?:string;at?:number;checks?:number;historyCursor?:HistoryCursor;imageScope?:string;expected?:CodexClaim}
-interface Continuation {anchor:string;notice?:boolean;baseline?:string;attempts:number;at:number;uncertain?:boolean;error?:string;imageScopes?:string[];sources?:WakeSource[]}
+interface Continuation {anchor:string;notice?:boolean;baseline?:string;attempts:number;at:number;uncertain?:boolean;parkedUncertain?:boolean;error?:string;imageScopes?:string[];sources?:WakeSource[]}
 interface Reservation {scope:string;attempts:Attempt[];continuation?:Continuation;parked?:string[];checkedAt?:number;wait?:{route?:string;native_status:string;active_flags:string[];turn_id?:string;since:number;message:string}}
 const RECEIPT_GRACE_MS=3000,RECHECK_MS=10000,RETRY_MS=30000;
 const key=(peerId:string)=>'codexDirect:'+peerId;
+export const uncertainContinuation=(item:Continuation)=>!!(item.attempts&&(item.uncertain||item.parkedUncertain));
 export const directScope=(roomId:string,membershipId:string)=>roomId+':'+membershipId;
 const scope=(peer:Peer,endpoint:Endpoint)=>JSON.stringify([peer.sessionId,endpoint.epoch]);
 const identity=(peer:Peer,endpoint:Endpoint,pairId:string|undefined)=>JSON.stringify([pairId,scope(peer,endpoint)]);
@@ -59,6 +60,17 @@ export class CodexDirectDelivery {
   }
   static pending(store:Store,peerId:string):boolean{const value=store.setting<Reservation>(key(peerId));return !!value&&(value.attempts.length>0||!!value.continuation&&(value.continuation.attempts<3||!!value.continuation.uncertain));}
   pending(peerId:string):boolean{return CodexDirectDelivery.pending(this.store,peerId);}
+
+  recoverContinuations():void{
+    for(const name of this.store.settingKeys('codexDirect')){
+      const record=this.store.setting<Reservation>(name),item=record?.continuation;
+      if(item&&item.attempts>=3&&item.uncertain===false&&item.parkedUncertain===undefined){
+        item.parkedUncertain=true;
+        this.store.setSetting(name,record);
+      }
+    }
+  }
+  inFlight(peerId:string):boolean{return this.active.has(peerId);}
   status(peerId:string):Reservation|undefined{return this.store.setting(key(peerId));}
 
   pairRestartCursor(peerId:string,snapshot:ReadonlyMap<string,PairAttempt>):HistoryCursor|undefined{
@@ -72,6 +84,13 @@ export class CodexDirectDelivery {
       cursor=entry.historyCursor;
     }
     return cursor;
+  }
+
+  restartReservation(peer:Peer,endpoint:Endpoint,member?:CooperationMembership){
+    const value=this.status(peer.id);
+    if(!value?.attempts.length&&!value?.continuation)return;
+    const room=member?.kind==='room'&&member.membershipId?directScope(member.id,member.membershipId):member?.id;
+    return {value,matches:!!room&&value.scope===identity(peer,endpoint,room)};
   }
   currentWait(peer:Peer,endpoint:Endpoint,member:CooperationMembership){
     const record=this.status(peer.id);
@@ -264,7 +283,11 @@ export class CodexDirectDelivery {
       const continuation=reservation.continuation;
       const currentTurn=latest()?.id;
       if(continuation&&continuation.attempts>0&&currentTurn&&currentTurn!==continuation.baseline){continued?.(currentTurn,continuation.imageScopes??[]);delete reservation.continuation;save();}
-      else if(continuation?.uncertain&&idle()&&Date.now()-continuation.at>=30000){continuation.uncertain=false;save();}
+      else if(continuation?.uncertain&&idle()&&Date.now()-continuation.at>=RETRY_MS){
+
+        if(continuation.attempts>=3)continuation.parkedUncertain=true;
+        continuation.uncertain=false;save();
+      }
       if(!idle()||!allowed())return;
       const submitted:Attempt[]=[];
       const acknowledged=new Set<Attempt>();
@@ -291,6 +314,7 @@ export class CodexDirectDelivery {
         }
         const start=reservation.continuation;if(!start||!allowed()||start.uncertain||start.attempts>=3||Date.now()-start.at<30000&&start.attempts>0)return;
         if(!continuationCanRun(start)){delete reservation.continuation;save();return;}
+        const before={...start};
         start.attempts++;start.at=Date.now();start.baseline=latest()?.id;start.uncertain=true;save();
         let grant:RoomWakeGrant|undefined;
         try{
@@ -309,9 +333,20 @@ export class CodexDirectDelivery {
         }
         catch(error){
           if((error as {uncertain?:boolean}).uncertain===false)grant?.unsent?.();else grant?.sent?.();
+          if(error instanceof CodexSubmissionCancelled){
+
+            const live=this.status(peer.id),current=live?.continuation;
+            if(live?.scope===route&&current?.anchor===start.anchor&&current.attempts===start.attempts&&current.at===start.at&&current.uncertain){
+              live.continuation=before;this.store.setSetting(key(peer.id),live);
+            }
+            return;
+          }
           if(!enabled()||!current())return;
           if(error instanceof DeliveryError&&error.code==='room_turn_unneeded'&&!error.uncertain){delete reservation.continuation;save();return;}
-          start.error=redactDiagnosticText(describeError(error)).slice(0,1200);start.uncertain=(error as {uncertain?:boolean}).uncertain!==false;save();this.store.event('codex.continuation.failed',{peerId:peer.id,error:start.error,uncertain:start.uncertain});
+          start.error=redactDiagnosticText(describeError(error)).slice(0,1200);
+          start.uncertain=(error as {uncertain?:boolean}).uncertain!==false;
+          if(!start.uncertain&&start.attempts>=3)start.parkedUncertain=false;
+          save();this.store.event('codex.continuation.failed',{peerId:peer.id,error:start.error,uncertain:start.uncertain});
         }
       };
       try{
@@ -363,7 +398,7 @@ export class CodexDirectDelivery {
         catch(error){
           const stale=!current(),unsent=(error as {uncertain?:boolean}).uncertain===false;
           if(stale||unsent){
-            const unneeded=unsent&&error instanceof DeliveryError&&error.code==='room_turn_unneeded';
+            const unneeded=unsent&&(error instanceof CodexSubmissionCancelled||error instanceof DeliveryError&&error.code==='room_turn_unneeded');
             if(unsent)submitted.splice(submitted.length-attempts.length);
             this.store.transaction(()=>{
 

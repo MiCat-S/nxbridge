@@ -180,7 +180,7 @@ function userProfileSelector(host:Host,state:ProfileState,observations:LaunchPro
   };
 }
 
-export async function captureUserLaunch(home:string,capture:LaunchCapture,peer:Peer,expectedPid?:number|null,dependencies:{ancestors?:typeof processAncestors;version?:(exe:string,env:NodeJS.ProcessEnv)=>Promise<string>;owned?:boolean}={}):Promise<{configHome:string;profile?:LaunchProfile;owned:boolean;cached?:boolean}>{
+export async function captureUserLaunch(home:string,capture:LaunchCapture,peer:Peer,expectedPid?:number|null,dependencies:{ancestors?:typeof processAncestors;version?:(exe:string,env:NodeJS.ProcessEnv)=>Promise<string>;owned?:boolean;guard?:()=>void}={}):Promise<{configHome:string;profile?:LaunchProfile;owned:boolean;cached?:boolean}>{
   const initial=profileState(home);
   const readRuntime=()=>capture.host==='codex'?managedLaunchRuntime(home,capture.nativePid,capture.nativeGeneration):undefined;
   const initialRuntime=readRuntime();
@@ -203,6 +203,7 @@ export async function captureUserLaunch(home:string,capture:LaunchCapture,peer:P
   const clean=cleanInstanceEnvironment(capture.env),existing=[...initial.profiles,...sources].find(generation);
   const probeVersion=async()=>{const release=await acquireHostControl(exe!);try{return(await execute(exe!,['--version'],{env:clean.env,encoding:'utf8',windowsHide:true,timeout:10000})).stdout.trim();}catch(error){throw hostControlFailure(capture.host,['--version'],error,clean.env);}finally{release();}};
   const version=existing?.version??(dependencies.version?await dependencies.version(exe,clean.env):await probeVersion());
+  dependencies.guard?.();
 
   const state=readProfiles(home,true),runtime=readRuntime(),owned=initiallyOwned||!!runtime;
   const known=launchSourceObservations(state),latest=known.findLast(value=>session(value)&&generation(value));
@@ -241,7 +242,7 @@ export function recordManagedSessionLaunch(home:string,sessionId:string,cwd:stri
 }
 
 
-export async function captureDaemonLaunch(home:string,peer:Pick<Peer,'sessionId'|'cwd'>,endpoint:Pick<Endpoint,'daemon'|'pid'|'procStart'|'configHome'>,dependencies:{identity?:typeof processIdentity;daemon?:typeof codexIsManagedDaemon;version?:(exe:string)=>Promise<string>}={}):Promise<LaunchProfile|undefined>{
+export async function captureDaemonLaunch(home:string,peer:Pick<Peer,'sessionId'|'cwd'>,endpoint:Pick<Endpoint,'daemon'|'pid'|'procStart'|'configHome'>,dependencies:{identity?:typeof processIdentity;daemon?:typeof codexIsManagedDaemon;version?:(exe:string)=>Promise<string>;guard?:()=>void}={}):Promise<LaunchProfile|undefined>{
   if(!peer.sessionId||!endpoint.daemon||!endpoint.pid||!endpoint.procStart||!endpoint.configHome)return;
   const session=(value:LaunchProfile)=>value.host==='codex'&&value.sourceSession===peer.sessionId;
   const matches=(value:LaunchProfile)=>session(value)&&value.kind==='daemon'&&value.sourcePid===endpoint.pid&&value.sourceGeneration===endpoint.procStart&&sameDirectory(value.configHome,endpoint.configHome!);
@@ -254,6 +255,7 @@ export async function captureDaemonLaunch(home:string,peer:Pick<Peer,'sessionId'
   const existing=sources.find(generation);
   const version=existing?.version??await(dependencies.version??(async file=>{const release=await acquireHostControl(file);try{return(await execute(file,['--version'],{env:neutralEnvironment().env,windowsHide:true,timeout:8000})).stdout.trim();}finally{release();}}))(exe);
   if((await identity(endpoint.pid)).startedAt!==endpoint.procStart)throw new BridgeError('launch_capture_unverified','共享 daemon 在记录期间改变，未记录旧入口。');
+  dependencies.guard?.();
   const current=readProfiles(home,true),known=launchSourceObservations(current),registered=known.find(matches);
   if(registered)return registered;
   const latest=known.find(generation);

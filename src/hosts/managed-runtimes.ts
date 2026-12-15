@@ -86,9 +86,9 @@ export function managedRuntimeToken(home:string,endpoint:string):string|undefine
   if(!/^[a-f0-9]{64}$/i.test(token))throw new BridgeError('runtime_token_invalid','托管后台的认证凭证损坏，已保留该后台；请等它正常退出后重新创建。');
   return token;
 }
-export async function assertManagedRuntimeEndpoint(home:string,endpoint:string,verified?:{pid:number;procStart:string}):Promise<void>{
+export async function assertManagedRuntimeEndpoint(home:string,endpoint:string,verified?:{pid:number;procStart:string},validate?:()=>void):Promise<void>{
   if(!/^ws:\/\/127\.0\.0\.1:\d+$/.test(endpoint))return;
-  const records=await reconcileManagedRuntimeConflicts(home,{endpoint});
+  const records=await reconcileManagedRuntimeConflicts(home,{endpoint},{validate});
   const runtime=runtimeFor(home,{endpoint},records.records)?.value;if(!runtime?.authenticatedLoopback)return;
   const known=records.states.get(runtime.id)??(verified&&verified.pid===runtime.pid&&verified.procStart===runtime.procStart?'alive':undefined);
   if(runtime.state==='failed'||!runtime.pid||!runtime.procStart||await managedRuntimeNativeState(home,runtime,known)!=='alive')throw new BridgeError('runtime_endpoint_unverified','认证后台的原生进程代次未确认存活，未连接或发送凭证。');

@@ -59,6 +59,7 @@ interface HealthHooks {
  publicRecoveryIncident(peer:Peer,incident:ManagedIncident):ManagedIncident;
  stopped():boolean;
  startupPending?(id:string):boolean;
+  restoring?(id:string):boolean;
  actor(input:Actor):Peer;
  enabled(id:string):boolean;
  requireEnabled(peer:Peer):void;
@@ -93,6 +94,7 @@ export class BrokerHealthCoordinator {
   private healthRequests=new Set<Promise<unknown>>();
   private healthCheckedAt=0;
   private turnHealthProbes=new Map<string,{key:string;at:number}>();
+  private readonly checkingTurns=new Set<string>();
   private pendingToolEvidence=new Map<string,CodexPendingTools&{scope:string}>();
   private mcpCleanupChecks=new Map<string,Promise<void>>();
   private readonly groupNotices:GroupHealthNotices;
@@ -403,7 +405,10 @@ export class BrokerHealthCoordinator {
       if(!selectedPending&&!this.services.deliveryHealth.active(pair.id,sender.id))return[];
       const scope=this.noticeScope(pair,sender),partner=store.peer(partnerOf(pair,sender.id)),availability=await this.deliveryAvailability(sender,partner);
       const turnIncident=store.setting<{id:string;recoveryId?:string}>('turnHealthIncident:'+pair.id);
-      if(turnIncident)await this.checkPairTurnHealth(pair);
+      if(turnIncident){
+        if(this.checkingTurns.has(pair.codex))return [];
+        await this.checkTurnOnce(pair.codex,()=>this.checkPairTurnHealth(pair));
+      }
       const current=store.pairFor(sender.id);
       if(!current||current.id!==pair.id||current.paused||this.noticeBlocked(current,store.peer(sender.id))||this.noticeScope(current,this.hooks.actor(actor))!==scope)return[];
       if(['paused','needsHuman','offline'].includes(store.peer(sender.id).state))return[];
@@ -717,13 +722,24 @@ export class BrokerHealthCoordinator {
       })));
     }
 
+  private async checkTurnOnce(id:string,check:()=>Promise<void>):Promise<void>{
+    if(this.checkingTurns.has(id))return;
+    this.checkingTurns.add(id);
+    try{await check();}finally{this.checkingTurns.delete(id);}
+  }
+
   async checkTurnHealth():Promise<void>{
       if(Date.now()-this.healthCheckedAt<30000)return;this.healthCheckedAt=Date.now();
       const {store}=this.environment;
-      const pairs=store.pairs().filter(pair=>!pair.paused).map(pair=>this.hooks.pumpStage('turn_health:'+pair.id,()=>this.checkPairTurnHealth(pair)));
+
+      const probe=(id:string,work:Promise<boolean>)=>{
+        if(this.hooks.restoring?.(id)){void this.trackHealth(work);return;}
+        return work;
+      };
+      const pairs=store.pairs().filter(pair=>!pair.paused).map(pair=>probe(pair.codex,this.hooks.pumpStage('turn_health:'+pair.id,()=>this.checkTurnOnce(pair.codex,()=>this.checkPairTurnHealth(pair)))));
       const members=store.rooms.activeGroups().filter(room=>!room.paused).flatMap(room=>store.rooms.members(room.id))
         .map(member=>store.peer(member.peerId)).filter(peer=>peer.host==='codex');
-      await Promise.allSettled([...pairs,...members.map(peer=>this.hooks.pumpStage('turn_health_member:'+peer.id,()=>this.checkRoomTurnHealth(peer)))]);
+      await Promise.allSettled([...pairs,...members.map(peer=>probe(peer.id,this.hooks.pumpStage('turn_health_member:'+peer.id,()=>this.checkTurnOnce(peer.id,()=>this.checkRoomTurnHealth(peer)))))]);
     }
 
   private async refreshForegroundTurnHealth(peer:Peer,endpoint:Endpoint):Promise<void>{

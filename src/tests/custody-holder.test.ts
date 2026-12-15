@@ -175,6 +175,22 @@ test('更新方释放预约只回收准备中的端点，排空、封存和已�
   assert.deepEqual(f.endings,[]);
 });
 
+test('超过旧持有端并发上限的核验与确认共享控制连接，独立组不因突发排队丢失',async t=>{
+  const offers=Array.from({length:65},(_,index)=>({...rows[0]!,id:String(index),groupId:String(index),memberId:String(index)}));
+  const released=new Set<string>();
+  const f=await fixture(t,async({commit})=>{
+    commit();return{offers,live:id=>!released.has(id),release:id=>{released.add(id);},close:()=>{}};
+  });
+  await f.call('seal');
+  const acquisition=await SuccessorCustody.claim(f.home,f.descriptor,(await stoppedChild(t)).identity);
+  assert.ok(acquisition);t.after(()=>acquisition.close());
+  await Promise.all(offers.map(async({id})=>{
+    assert.equal(await acquisition.verify(id),true);
+    await acquisition.resolve([id],'transferred');
+  }));
+  assert.equal(released.size,offers.length);
+});
+
 test('交接凭据仅可认领一次，整组回执释放物理连接并支持同连接重复确认',async t=>{
   const release:string[]=[],offers=rows.map((row,index)=>index===0?{...row,profileFailureCode:'restart_profile_pending_tail'}:row);let seals=0,closed=0;
   const f=await fixture(t,async({commit})=>{
@@ -201,7 +217,11 @@ test('交接凭据仅可认领一次，整组回执释放物理连接并支持�
   await assert.rejects(acquisition.resolve(['a'],'transferred'),{code:'handoff_rejected'});
   assert.deepEqual(release,[]);
   await acquisition.resolve(['a','b'],'transferred');await acquisition.resolve(['a','b'],'transferred');
+  assert.deepEqual(acquisition.result,{used:true,transferred:0,held:0,pendingRoutes:3});
+  acquisition.settled(['a','b'],'transferred');
+  assert.deepEqual(acquisition.result,{used:true,transferred:2,held:0,pendingRoutes:1});
   await acquisition.resolve(['c'],'held');
+  acquisition.settled(['c'],'held');
   assert.deepEqual(acquisition.result,{used:true,transferred:2,held:1});assert.deepEqual(release,['a','b','c']);
   assert.equal(await acquisition.verify('a'),false);
   await assert.rejects(acquisition.resolve(['a','b'],'held'),{code:'handoff_rejected'});

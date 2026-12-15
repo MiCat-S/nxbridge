@@ -2563,6 +2563,52 @@ test('Claude 重提和撤回使用新协议，旧后台拒绝时不重试为普�
   assert.deepEqual(h.nativeCalls,[]);
 });
 
+test('Claude 内联表单跨过八秒交接仍提交同一回答，仅在明确拒收时重试',async t=>{
+  for(const mode of ['恢复','过期','未知']){
+    const h=await harness();
+    h.response('context-start',{registered:true,owner:'user',...ROOM_CAPS});
+    await h.run('session.start',{});
+    await h.run('prompt.submit',{origin:{kind:'composer'},text:'我的输入'});
+    await h.run('turn.start',{turnId:'原轮次',text:'我的输入'});
+    const items=[{id:'choice',header:'任务',question:'问题',options:[{label:'甲'},{label:'乙'}],multiSelect:false,isOther:true}];
+    const expires_at=Date.now()+(mode==='过期'?5000:60000);
+    h.response('user',{request_id:'inline',status:'awaiting_user',inline_form:{lease:'original',expires_at,question_items:items}});
+    h.nativeResult({result:{answers:{问题:'乙'},annotations:{问题:{notes:'原批注'}}}});
+    h.response('user_submit',{request_id:'inline',status:'answered',answers:{问题:'乙'}});
+    const run=h.$.process.run,sleep=h.$.clock.sleep,waits:number[]=[];
+    t.mock.method(h.$.clock,'sleep',async(ms:number,options:{signal:AbortSignal})=>{
+      if(options)return sleep(ms,options);
+      waits.push(ms);
+    });
+    t.mock.method(h.$.process,'run',async(...args:Parameters<typeof run>)=>{
+      const result=await run(...args);
+      if(JSON.parse(args[1]!.stdin!).operation!=='user_submit'||waits.length>=3)return result;
+      return{exitCode:1,stderr:JSON.stringify(mode==='未知'?{code:'disconnected',uncertain:true}:{code:'native_request_reattaching'})};
+    });
+    const result=await h.run('tool.call',{tool:'AskUserQuestion',questions:items,tool_use_id:'inline-'+mode});
+    const attempts=h.calls.filter(c=>c.operation==='user_submit');
+    assert.equal(h.nativeCalls.length,1);
+    assert.equal(attempts.length,mode==='恢复'?4:mode==='过期'?2:1);
+    for(const [index,attempt] of attempts.entries()){
+      assert.deepEqual([attempt.lease,attempt.lease_expires_at,attempt.retry,attempt.content,attempt.annotations],
+        ['original',expires_at,index>0,{choice:'乙'},{问题:{notes:'原批注'}}]);
+    }
+    if(mode==='恢复'){
+      assert.deepEqual(waits,[2000,4000,8000]);
+      assert.deepEqual(result.result.answers,{问题:'乙'});
+      assert.deepEqual(h.toasts,[]);
+    }else{
+      const receipt=JSON.parse(result.context[0]);
+      assert.deepEqual(receipt.user_answers,{问题:'乙'});
+      assert.deepEqual(receipt.user_annotations,{问题:{notes:'原批注'}});
+      assert.equal(receipt.applied,mode==='过期'?false:undefined);
+      assert.match(receipt.next_step,mode==='过期'?/did not take effect/:/not confirmed/);
+      assert.equal(h.toasts.length,1);
+      assert.match(h.toasts[0]!,mode==='过期'?/已过期/:/没能确认/);
+    }
+  }
+});
+
 test('Claude 显式用户问题转交后台时立即返回，持有当前原生租约时才弹表单',async()=>{
   const h=await harness();await h.run('session.start',{});
   await h.run('turn.start',{turnId:'t'});
@@ -2976,10 +3022,12 @@ test('Mod 表单失败释放升级，提交失败保留用户答案，已提交�
     h.nativeResult(scenario.startsWith('incomplete')?{result:{}}:scenario==='throw'?Error('表单失败'):native);
     if(scenario==='incomplete-cancel-failed')h.error('cancel',{code:'disconnected',message:'connection lost',uncertain:true});
     if(['submit-failed','ack-lost'].includes(scenario))h.error('answer_user',{code:'timeout',message:'confirmation timeout',uncertain:true});
-    if(scenario==='ack-lost')h.response('cancel',{request_id:'q',status:'answered',answers:{q:{answers:['用户完整答案']}},source:{kind:'user_via_claude'}});
+    if(scenario==='ack-lost')h.response('get',{request_id:'q',status:'answered',answers:{q:{answers:['用户完整答案']}},source:{kind:'user_via_claude'}});
+    if(scenario==='submit-failed')h.response('get',{request_id:'q',status:'awaiting_user'});
     if(scenario==='upgrade-ack-lost')h.error('answer',{code:'timeout',message:'confirmation timeout',uncertain:true});
     const result=await h.run('tool.call',{tool:'mcp__nxbridge__answer_question',request_id:'q',action:'ask_user',tool_use_id:'upgrade'});
-    assert.equal(h.calls.some(call=>call.operation==='cancel'),scenario!=='upgrade-ack-lost');
+    assert.equal(h.calls.some(call=>call.operation==='cancel'),scenario.startsWith('incomplete')||scenario==='throw');
+    assert.equal(h.calls.some(call=>call.operation==='get'),['submit-failed','ack-lost'].includes(scenario));
     if(scenario==='ack-lost'){
       const receipt=JSON.parse(result.result);assert.equal(receipt.status,'answered');assert.deepEqual(receipt.user_answers,native.result.answers);assert.deepEqual(receipt.user_annotations,native.result.annotations);
     }else{
@@ -2988,6 +3036,7 @@ test('Mod 表单失败释放升级，提交失败保留用户答案，已提交�
         const receipt=JSON.parse(result.result);
         assert.equal(receipt.request_id,'q');
         if(scenario==='incomplete-cancel-failed'){assert.equal(receipt.status,'awaiting_user');assert.match(receipt.next_step,/native form returned no full answers/);assert.equal(receipt.confirmation_unavailable,true);}
+        else if(scenario==='submit-failed'){assert.equal(receipt.confirmation_unavailable,true);assert.equal(receipt.form_lease,undefined);}
         else assert.equal(receipt.status,'cancelled');
         if(scenario==='submit-failed'){assert.deepEqual(receipt.user_answers,native.result.answers);assert.deepEqual(receipt.user_annotations,native.result.annotations);}
       }
@@ -5266,6 +5315,45 @@ test('空闲的 Claude 单题直接使用原生界面可表达的文字，Other 
   assert.deepEqual(nativeOps(h).at(-1).content,{place:'Seattle, WA'});
 });
 
+test('提交后释放弹窗供下一个请求使用，已保存的决定不再显示或重弹',async()=>{
+  const {h}=await nativeHarness([nativeRequest('a'),nativeRequest('b')]);
+  h.response('native-user-claim',({request_id}:any)=>({request_id,lease:'lease-'+request_id,kind:'permission',
+    expires_at:Date.now()+60000,options:[{id:'yes',label:'允许'}]}));
+  h.nativeResult((input:any)=>({result:{answers:{[input.questions[0].question]:'允许'}}}));
+  let release!:()=>void,started!:()=>void;
+  const waiting=new Promise<void>(resolve=>{started=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
+  h.response('native-user-answer',async({request_id}:any)=>{
+    if(request_id==='b')return{applied:true};
+    started();await gate;
+    return{saved:true,user_text:'已保存你的选择，「Gemini」恢复后会自动提交。'};
+  });
+  const first=popTick(h);
+  try{
+    await waiting;
+    await popTick(h);
+    assert.equal(h.statuses.at(-1),'Gemini 有 1 个请求等你确认，本窗口空闲时会弹出');
+    assert.deepEqual(nativeOps(h).filter((op:any)=>op.operation==='native-user-claim').map((op:any)=>op.request_id),['a','b']);
+  }finally{release();}
+  await first;
+  await popTick(h);
+  assert.equal(h.nativeCalls.length,2);
+  assert.doesNotMatch(h.statuses.at(-1)??'',/会弹出/);
+  assert.deepEqual(h.toasts,['已保存你的选择，「Gemini」恢复后会自动提交']);
+});
+
+test('单个原生反馈确认失败不妨碍同轮其他反馈和状态更新',async()=>{
+  const {h}=await nativeHarness([]);
+  h.response('status',pairedStatus({native_feedback:['unavailable','ready'],native_requests:[nativeRequest('pending')]}));
+  h.response('native-user-status',({feedback_id}:any)=>{
+    if(feedback_id==='unavailable')throw Error('暂时无法读取');
+    return{user_text:'原来的请求已经作废，你的选择没有生效。'};
+  });
+  await h.tick('status');
+  assert.deepEqual(nativeOps(h).map((op:any)=>op.feedback_id),['unavailable','ready']);
+  assert.deepEqual(h.toasts,['原来的请求已经作废，你的选择没有生效']);
+  assert.match(h.statuses.at(-1)!,/1 个请求/);
+});
+
 test('房间成员的权限请求：只在本窗口空闲时弹出，状态栏提示；选的选项原样作为 accept 回答（拒绝类选项也是），带本人输入凭据；模型看不到',async()=>{
   const {h,credential}=await nativeHarness([nativeRequest('req-1')]);
   h.response('native-user-claim',{request_id:'req-1',lease:'lease-1',kind:'permission',expires_at:Date.now()+300_000,title:'运行 npm test',message:'Gemini 想执行：npm test',
@@ -5291,6 +5379,61 @@ test('房间成员的权限请求：只在本窗口空闲时弹出，状态栏�
   await popTick(other.h);
   assert.deepEqual(other.h.nativeCalls.at(-1).questions[0].options.map((o:any)=>o.label),['允许 (allow_once)','都不选（取消这一步）']);
   assert.equal(nativeOps(other.h).at(-1).action,'decline');assert.equal(Object.hasOwn(nativeOps(other.h).at(-1),'content'),false);
+});
+
+test('用户已提交但请求已结束：只提示一次没有生效（优先后台原因），不重弹；后台还在接回时静默重交同一选择，到期才提示',async()=>{
+  const claim=(id:string,expires:number)=>({request_id:id,lease:'lease-'+id,kind:'permission',expires_at:expires,message:'m',
+    options:[{id:'a',label:'允许一次',kind:'allow_once'}]});
+  const answer=(h:any)=>h.nativeResult((input:any)=>({result:{answers:{[input.questions[0].question]:'允许一次'}}}));
+
+  const left=await nativeHarness([nativeRequest('left')]);
+  left.h.response('native-user-claim',claim('left',Date.now()+300_000));answer(left.h);
+  left.h.error('native-user-answer',{code:'native_request_expired',user_text:'成员已离开房间，这个待批准的操作已取消，你的选择没有生效。'});
+  await popTick(left.h);
+  assert.deepEqual(left.h.toasts,['成员已离开房间，这个待批准的操作已取消，你的选择没有生效']);
+  assert.equal(nativeOps(left.h).filter((c:any)=>c.operation==='native-user-answer').length,1);
+
+  const old=await nativeHarness([nativeRequest('old')]);
+  old.h.response('native-user-claim',claim('old',Date.now()+300_000));answer(old.h);
+  old.h.error('native-user-answer',{code:'native_request_claimed'});
+  await popTick(old.h);
+  assert.deepEqual(old.h.toasts,['这个请求已经结束（已在别处处理或已过期），你的选择没有生效']);
+
+  const back=await nativeHarness([nativeRequest('back')]);
+  back.h.response('native-user-claim',claim('back',Date.now()+3_500));answer(back.h);
+  back.h.error('native-user-answer',{code:'native_request_reattaching'});
+  await popTick(back.h);
+  const answers=nativeOps(back.h).filter((c:any)=>c.operation==='native-user-answer');
+  assert.ok(answers.length>=2);
+  for(const call of answers)assert.deepEqual([call.lease,call.action,call.content],['lease-back','accept',{option:'a'}]);
+  assert.equal(back.h.nativeCalls.length,1);
+  assert.deepEqual(back.h.toasts,['这个待批准的操作已过期，你的选择没有生效']);
+  const unknown=await nativeHarness([nativeRequest('unknown')]);
+  unknown.h.response('native-user-claim',claim('unknown',Date.now()+300_000));answer(unknown.h);
+  unknown.h.error('native-user-answer',{code:'disconnected',uncertain:true});
+  await popTick(unknown.h);
+  assert.match(unknown.h.toasts[0]!,/没能确认你的选择是否生效/);
+  assert.deepEqual(nativeOps(unknown.h).map((call:any)=>call.operation),['native-user-claim','native-user-answer']);
+  for(const [code,expected] of [
+    ['invalid_answer','你的回答没有生效'],
+    ['native_request_claimed','这个请求已经结束（已在别处处理或已过期），你的回答没有生效'],
+    ['timeout','没能确认你的回答是否生效（提交时连接中断）。如果「Gemini」之后再次请求，照常回答即可'],
+  ]){
+    const {h}=await nativeHarness([nativeRequest('form','form')]);
+    h.response('native-user-claim',{request_id:'form',lease:'form-lease',kind:'form',expires_at:Date.now()+300_000,requested_schema:{type:'object',properties:{}}});
+    h.nativeResult((input:any)=>({result:{answers:{[input.questions[0].question]:'提交'}}}));
+    h.error('native-user-answer',{code});
+    await popTick(h);
+    assert.deepEqual(h.toasts,[expected]);
+    assert.equal(nativeOps(h).filter((call:any)=>call.operation==='native-user-answer').length,1);
+  }
+
+  const quiet=await nativeHarness([nativeRequest('quiet')]);
+  quiet.h.response('native-user-claim',claim('quiet',Date.now()+300_000));
+  quiet.h.nativeResult(()=>({result:{}}));
+  quiet.h.error('native-user-release',{code:'native_request_reattaching'});
+  await popTick(quiet.h);
+  assert.deepEqual(quiet.h.toasts,[]);
 });
 
 test('同名权限按显示文字区分，取消文字始终表示拒绝',async()=>{

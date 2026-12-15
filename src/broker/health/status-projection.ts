@@ -19,7 +19,7 @@ import type {IncidentStatus} from './runtime-incidents.js';
 import type {TurnHealth} from './turn-health.js';
 import {applyStatusVisibility,QUIET_MS,statusProblemModelText,StatusQuietClock,visibleStatusProblems,type AutomaticStatusTiming} from '../../shared/status-visibility.js';
 
-type Copy=Pick<StatusProblem,'zh'|'en'>;
+type Copy=Pick<StatusProblem,'zh'|'en'|'code'>;
 export const STATUS_PROJECTION_TEXT={
   paused:(id:string):Copy=>({zh:roomPauseStatusText(id),en:`room paused; user runs nxbridge room resume --room ${id}`}),
   disabled:(host:Peer['host'],id:string,inRoom:boolean):Copy=>({
@@ -64,8 +64,8 @@ type Member=OpenCandidateMember&Parameters<typeof memberRecoveryHostingLines>[0]
 interface IntegrationIssue {
   peerId?:string;code:string;scope?:string;owner?:string;message?:string;human_message?:string;model_message?:string;
   config_home?:string;trust?:'required'|'trusted'|'unknown';user_windows?:readonly {name:string;peer_id?:string}[];
-  state?:string;error_code?:string;waiting_for?:string;
-  retry_command?:string;exit_command?:string;since?:number;
+  state?:string;error_code?:string;waiting_for?:string;refresh_wait?:string;exit_scope?:'pair'|'room';
+  retry_command?:string;exit_command?:string;since?:number;unconfirmed?:unknown;
 }
 interface Projection {
   blockedWakes?:readonly {subjectId:string;recipientId:string;failed:boolean;reason:'mod'|'identity'|'policy'|'connection'|'agy_foreground'}[];
@@ -83,7 +83,7 @@ interface Projection {
   formation?:Parameters<typeof formationStateText>[0]&{since?:number;plan_id?:string};
   agy?:AgyRoomStatus;
   agySyncSince?:number;
-  upgrade?:{since:number;waiting_for?:string};
+  upgrade?:{since:number;notice?:import('../../ipc/broker-upgrade-retry.js').UpgradeNotice;waiting_for?:string;operation?:import('../../hosts/native-controls.js').NativeOperation};
   agy_enrollments?:readonly AgyEnrollmentView[];
 }
 const transitionalLaunch=new Set(['formation_origin_disabled','formation_activation_held','formation_permission_changed','claude_policy_unverified','session_unverified']);
@@ -103,12 +103,22 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     if(!zh||!en)return;
     const key=JSON.stringify([member_id,zh]);
     if(seen.has(key))return;
-    seen.add(key);ranked.push({priority,problem:{...(member_id?{member_id}:{}),owner,zh,en},timing});
+    seen.add(key);ranked.push({priority,problem:{...(member_id?{member_id}:{}),...(copy?.code?{code:copy.code}:{}),owner,zh,en},timing});
   };
   const {room,agy,members,loss,permission}=input;
   if(input.upgrade){
-    const fact={state:'service_upgrading' as const,waiting_for:input.upgrade.waiting_for};
-    add('auto',135,{zh:hookRefreshIssueMessage(fact,true),en:hookRefreshIssueMessage(fact)},undefined,{since:input.upgrade.since});
+    const {since,waiting_for,operation,notice}=input.upgrade;
+    const fact={state:'service_upgrading' as const,waiting_for};
+    const reason=operation&&{
+      restart:['重启','restart'],launch:['启动','startup'],stop:['停止','shutdown'],
+      resume:['恢复会话','session recovery'],settings:['确认设置','settings confirmation'],takeover:['接管会话','session takeover'],
+    }[operation];
+    const code='broker_upgrade_pending';
+    if(notice)add(notice.action?'user':'auto',notice.action?40:135,{...notice,code});
+    else add('auto',135,reason?{code,
+      zh:`nxbridge 正在升级，等 ${waiting_for??'其他成员'} ${reason[0]}结束后自动完成，无需操作。`,
+      en:`nxbridge is upgrading. It finishes automatically after ${waiting_for??'another member'}'s ${reason[1]}. No action needed.`,
+    }:{code,zh:hookRefreshIssueMessage(fact,true),en:hookRefreshIssueMessage(fact)},undefined,{since});
   }
   if(Number.isFinite(input.agySyncSince)&&(!room||members.some(member=>member.host==='agy'&&member.enabled)))
     add('auto',240,{zh:'正在使用 Gemini 插件的窗口关闭后，更新会自动完成，无需操作。',
@@ -256,18 +266,21 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       add(auto||handling?'auto':'user',auto?110:80,copy,id,
         handling||subscription?{since:recovery.since}:undefined);
     }
-    if(hosting?.phase){
+
+    const profileHold=hosting?.delivery_hold?.code==='restart_profile_unverified'?hosting.delivery_hold:undefined;
+    if(profileHold?.status&&profileHold.model)add('user',30,{zh:profileHold.status,en:profileHold.model},id);
+    if(hosting?.phase&&!(profileHold&&hosting.reason===profileHold.code)){
       const action=['blocked','window_closed','awaiting_window'].includes(hosting.phase);
       const handling=['adopting','releasing','verifying'].includes(hosting.phase);
-      const zh=memberRecoveryHostingLines({...member,recovery:undefined}).join(' ');
+      const zh=memberRecoveryHostingLines({...member,recovery:undefined,hosting:profileHold?{...hosting,delivery_hold:undefined}:hosting}).join(' ');
       const copy=zh?{zh,en:STATUS_EN.hosting(hosting.phase,hosting.reason,stripStatusSelfPointer(hosting.user_step))}:handling?STATUS_PROJECTION_TEXT.hosting:undefined;
       add(action?'user':'auto',action?85:160,copy,id,
         handling?{since:hosting.since}:undefined);
-      if(!copy&&hosting.held_unsent&&hosting.delivery_hold?.status&&!wait&&!automaticRecovery&&!pause)
+      if(!profileHold&&!copy&&hosting.held_unsent&&hosting.delivery_hold?.status&&!wait&&!automaticRecovery&&!pause)
         add('auto',160,{zh:'消息暂缓：'+hosting.delivery_hold.status,en:'Delivery held: '+hosting.delivery_hold.code},id,
           {since:hosting.delivery_hold.since,quietWithoutSince:true});
     }
-    if((member.pause_reason??member.pauseReason)==='restart_incomplete'&&member.state==='paused'&&
+    if(!profileHold&&(member.pause_reason??member.pauseReason)==='restart_incomplete'&&member.state==='paused'&&
         !input.integrationIssues?.some(issue=>issue.peerId===id&&issue.code==='hooks_refresh_pending')){
       add('auto',160,restartPauseStatus(member.pause_detail),id,automaticRecovery&&!member.pause_detail?{since:recovery?.since}:undefined);
     }
@@ -326,8 +339,9 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       copy={zh:(issue.human_message??issue.message)!,en:issue.model_message??issue.code};
     }
     const user=trusted||restart&&issue.owner==='user'||issue.code==='hooks_refresh_unavailable'||issue.error_code==='restart_incomplete'||
-      issue.code==='hooks_refresh_pending'&&['held','bootstrap_required','service_outdated'].includes(issue.state??'');
-    add(user?'user':'auto',user?30:135,copy,issue.peerId,!user?{since:issue.since}:undefined);
+      issue.code==='hooks_refresh_pending'&&(!!issue.unconfirmed||issue.refresh_wait==='profile'||['held','bootstrap_required','service_outdated'].includes(issue.state??''));
+
+    add(user?'user':'auto',user?30:135,copy,issue.peerId,!user?{since:issue.since,hasTimeText:issue.code==='hooks_refresh_pending',quietWithoutSince:issue.code==='hooks_refresh_pending'}:undefined);
   }
   for(const incident of input.incidents??[]){
     if(incident.code==='reply_socket_conflict'||incident.code==='delivery_unsettled')continue;

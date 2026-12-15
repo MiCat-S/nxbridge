@@ -77,7 +77,7 @@ export class ModReadServer {
   private async handle(request:http.IncomingMessage,response:http.ServerResponse):Promise<void>{
     let capability:Capability|undefined,operation:ModReadOperation|undefined,submitted=false,nonce:string|undefined,phase:string|undefined;
     const writing=request.url==='/mod-write';
-    const timer=setTimeout(()=>response.destroy(),writing?10000:2000);
+    const timer=setTimeout(()=>response.destroy(),writing?10000:2000).unref();
     try{
       const port=(this.server!.address() as {port:number}).port;
       if(this.closed||request.method!=='POST'||!['/mod-read','/mod-write'].includes(request.url??'')||request.headers.host!==`127.0.0.1:${port}`||request.socket.remoteAddress!=='127.0.0.1'||request.headers.origin||!/^application\/json(?:;|$)/i.test(String(request.headers['content-type']??''))){this.reject(response);return;}
@@ -86,6 +86,7 @@ export class ModReadServer {
       const transport=writing?capability?.transport.write:capability?.transport;
       if(!capability||!transport||typeof authorization!=='string'||(writing?!/^HMAC [a-f0-9]{64}$/.test(authorization):!authorization.startsWith('Bearer ')||!sameModReadSecret(transport.secret,authorization.slice(7)))){this.reject(response);return;}
       const chunks:Buffer[]=[];let bytes=0;for await(const chunk of request){const part=Buffer.from(chunk);bytes+=part.length;if(bytes>(writing?2*1024*1024:4096)){this.reject(response);return;}chunks.push(part);}const raw=Buffer.concat(chunks).toString('utf8');
+      if(this.closed){this.reject(response);return;}
       if(writing){
         if(!sameModReadSecret(sign(transport.secret,raw),authorization.slice(5))){this.reject(response);return;}
         const envelope=JSON.parse(raw);nonce=typeof envelope.nonce==='string'&&/^[a-f0-9]{64}$/.test(envelope.nonce)?envelope.nonce:undefined;phase=envelope.phase;
@@ -116,8 +117,15 @@ export class ModReadServer {
   private writeReply(response:http.ServerResponse,transport:ModReadTransport,phase:string,nonce:string,status:number,value:unknown):void{
     const body=JSON.stringify(value).replace(/[^\x00-\x7f]/g,char=>'\\u'+char.charCodeAt(0).toString(16).padStart(4,'0'));response.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});response.end(JSON.stringify({body,mac:sign(transport.secret,transport.id+'\n'+phase+'\n'+nonce+'\n'+status+'\n'+body)}));
   }
-  async close():Promise<void>{
-    this.closed=true;this.capabilities.clear();this.writes.clear();await this.pruning;if(!this.server)return;
-    await this.listening?.catch(()=>{});this.server.closeAllConnections();await Promise.allSettled(this.pendingWrites);await new Promise<void>(resolve=>this.server!.close(()=>resolve()));
+  async close(handoff=false):Promise<void>{
+    this.closed=true;this.capabilities.clear();this.writes.clear();
+    if(!handoff)await this.pruning;
+    if(!this.server)return;
+    await this.listening?.catch(()=>{});
+    const closed=new Promise<void>(resolve=>this.server!.close(()=>resolve()));
+    this.server.closeAllConnections();
+
+    if(!handoff)await Promise.allSettled(this.pendingWrites);
+    await closed;
   }
 }

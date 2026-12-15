@@ -11,6 +11,7 @@ import {deliveryHealthKey,type RuntimeNotice} from '../broker/health/contracts.j
 import { RECYCLE_CLEANUP_USER_STEP, recycleOldUnknownUserStep } from '../broker/stuck-session-text.js';
 import { beginNativeLaunch, saveNativeOwnership, nativeOwnership } from '../process/owned-native.js';
 import type {ClaudeChildLaunchCause} from '../hosts/claude/claude-child.js';
+import type {ClaudeAdapter} from '../hosts/claude/adapter.js';
 import type {Endpoint,Peer} from '../types.js';
 import {saveManagedRuntime} from '../hosts/managed-runtimes.js';
 import {managedMarker} from '../install/installation.js';
@@ -48,6 +49,49 @@ for(const previous of [false,true])test('停止前的文件等待不花恢复额
   const incident=f.broker.managedRecovery.get(peer.id)!;
   assert.equal(incident.state,'unknown');assert.equal(incident.attempts.length,used+1);assert.equal(incident.attempts.at(-1)?.state,'unknown');
   assert.equal(f.store.peer(peer.id).sessionId,peer.sessionId);assert.equal(f.codex.ensured,0);assert.equal(f.codex.created.length,0);
+});
+
+for(const kind of ['已领取','迁移','插件更新','前台交还','回执中断','成员变更','预检撤销'] as const)
+test('适配器释放后只结清本次启动，仍核验原成员和提交代次：'+kind,async t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),members=lifecycle(f.broker),engine=f.broker.managedRecovery;
+  const peer=f.store.updatePeer(f.c.id,{owner:'nxbridge',state:'offline'}),endpoint=f.store.endpoint(peer.id)!;
+  const controls=f.broker.adapters.claude.nativeControls,options:NonNullable<Parameters<typeof members.prepare>[1]>={};
+  let worker:string|undefined;
+  if(kind==='已领取'||kind==='回执中断'||kind==='预检撤销')options.claimedAttempt=engine.claim(engine.observe(peer,pair,endpoint)).id;
+  if(kind==='迁移'){
+    const migrations=members.transportMigrations,migration=migrations.observe(peer,pair.id,endpoint,[endpoint.address])!;
+    migrations.claim(migration,peer,endpoint,pair.id);migrations.launching(migration);options.migration=migration;
+  }
+  if(kind==='插件更新')options.modRefresh={guard:()=>{},claim:id=>{worker=id;}};
+  f.store.deactivate(peer.id);
+  const cause=kind==='前台交还'||kind==='成员变更'?'foreground-handback':undefined;
+  let began=false;
+  t.mock.method(f.claude,'wake',async(...[,,,beforeLaunch]:Parameters<ClaudeAdapter['wake']>)=>{
+    await controls.run({memberId:peer.id,operation:'launch'},async begin=>{
+      if(kind==='预检撤销'){assert.equal(controls.tryDrain(),true);controls.rollback();}
+      await beforeLaunch!(cause,'worker',()=>{begin();began=true;});
+    });
+    assert.equal(controls.tryDrain(),false,'进程已登记，原预约仍待结算');
+    if(kind==='回执中断')throw new BridgeError('handoff_retry','上游交接中断');
+  });
+  const discover=f.claude.discover.bind(f.claude);
+  t.mock.method(f.claude,'discover',async(sessionId:string)=>{
+    const input=(await discover(sessionId))!;
+    if(kind==='成员变更')f.store.updatePeer(peer.id,{sessionId:'new-session'});
+    return {...input,endpoint:{...input.endpoint,configHome:f.broker.home}};
+  });
+  const work=members.prepare(peer,options);
+  if(kind==='回执中断'||kind==='预检撤销')await assert.rejects(work,{code:'handoff_retry'});
+  else if(kind==='成员变更'){
+    await assert.rejects(work,{code:'session_changed'});
+    assert.equal(f.store.peer(peer.id).sessionId,'new-session');assert.equal(f.store.endpoint(peer.id),undefined);
+  }else assert.equal(await work,cause);
+  assert.equal(began,kind!=='预检撤销');assert.equal(controls.pending,undefined);
+  assert.equal(worker,kind==='插件更新'?'worker':undefined);
+  const attempts=engine.get(peer.id)?.attempts??[];
+  assert.deepEqual(attempts.map(a=>[a.id,a.state]),options.claimedAttempt?
+    [[options.claimedAttempt,kind==='回执中断'?'unknown':kind==='预检撤销'?'claimed':'ready']]:[]);
+  if(kind==='迁移')assert.equal(members.transportMigrations.get(peer.id)?.attempts,1);
 });
 
 test('原生登记晚到时复核同一启动，反复等待不耗尽额度；确认退出后才允许下次启动',async t=>{

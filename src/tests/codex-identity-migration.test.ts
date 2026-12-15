@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import {fixture, lifecycle} from './support/broker-fixture.js';
+import {fixture} from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
 import { temporary } from './support/temporary.js';
 import { FakeAdapter } from './support/fake-adapter.js';
@@ -156,6 +156,18 @@ for(const outcome of ['无关闭证据','重试成功','命名权限重试成功
   }
 });
 
+
+async function pumpAndSettle(broker:Broker){
+  await broker.pump();
+  await (broker as unknown as {runtimeHealth:{waitForIdle():Promise<void>}}).runtimeHealth.waitForIdle();
+}
+
+function registerMigration(store:Store,peer:Peer,old:Endpoint){
+  const next={...old,address:'unix://migrated',epoch:'migrated',runtimeId:randomUUID(),procStart:'next',pid:process.pid};
+  store.adopt(peer.id,registration('codex',peer.sessionId!,{state:'ready',endpoint:next}));
+  return{endpoint:next.address,oldPid:1,pid:next.pid,procStart:next.procStart,runtimeId:next.runtimeId,resumed:{}};
+}
+
 for(const state of ['runtimeQueued','unknown','sending','held','partial','wrong-session'] as const)test('身份迁移只凭同一会话的原生证据保留未知，不重投旧消息：'+state,async t=>{
   const f=fixture(t),home=f.broker.home,pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id)!,history=path.join(home,'history.jsonl');
   f.store.updatePeer(f.x.id,{owner:'nxbridge'});
@@ -169,9 +181,9 @@ for(const state of ['runtimeQueued','unknown','sending','held','partial','wrong-
     guard('prepare');prepared=true;
     assert.throws(()=>guard(),{code:'delivery_unsettled'},'完整历史核验前仍不能授权停止');
     await options.verifyDelivery({id:state==='wrong-session'?'other':'x',path:history,turns:[]});guard();migrated=true;f.codex.attachFailure=undefined;
-    f.store.adopt(peer.id,registration('codex','x',{state:'ready',endpoint:{...old,address:'unix://migrated',epoch:'migrated'}}));return{oldPid:1,pid:2,resumed:{}};
+    return registerMigration(f.store,peer,old);
   };
-  await f.broker.pump();await f.broker.pump();
+  await pumpAndSettle(f.broker);
   const allowed=state==='unknown'||state==='runtimeQueued';assert.equal(prepared,true);assert.equal(migrated,allowed);assert.equal(f.store.message(stranded.id).state,allowed?'unknown':oldState);assert.equal(f.store.message(stranded.id).attempts,1);
   assert.equal(f.codex.delivered.some(m=>m.id===stranded.id),false);assert.equal(f.store.message(fresh.id).state,allowed?'contextObserved':'accepted');assert.equal(f.codex.created.length,0);
   if(allowed)assert.equal(f.codex.delivered.filter(m=>m.id===fresh.id).length,1);
@@ -202,10 +214,9 @@ for(const afterStop of [false,true])test('身份迁移核验后的重试不得�
     assert.ok(store.claim(message.id));
     store.transition(message.id,'runtimeQueued','新领取独立进入原生队列');
     if(!afterStop){guard();stopped=true;}
-    store.adopt(peer.id,registration('codex','x',{state:'ready',endpoint:{...old,address:'unix://migrated',epoch:'migrated'}}));
-    return{oldPid:1,pid:2,resumed:{}};
+    return registerMigration(store,peer,old);
   };
-  await broker.pump();
+  await pumpAndSettle(broker);
   assert.ok(verified);assert.equal(stopped,afterStop);
   const current=store.rooms.deliveryFor(message.id,x.id)!;
   assert.equal(current.attempts,2);
@@ -233,7 +244,8 @@ for(const phase of ['startup','maintenance','disabled'] as const)test('没有原
   f.store.saveEndpoint({peerId:f.x.id,mode:'embedded',address:'',epoch:'old-ingress',pid:process.pid,procStart:identity.startedAt,processKind:'app-server',seenAt:Date.now(),active:true});
   saveManagedRuntime(home,{id:randomUUID(),peerId:f.x.id,owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,pid:process.pid,procStart:identity.startedAt,createdAt:Date.now()});
   const message=f.store.accept(pair,f.c,'空闲时恢复，不要求目标调用 MCP','idle-recovery'),before=f.store.endpoints(f.x.id);
-  if(phase==='startup')await f.broker.start();await f.broker.pump();
+  if(phase==='startup')await f.broker.start();
+  await pumpAndSettle(f.broker);
   if(phase==='disabled'){assert.deepEqual(f.store.endpoints(f.x.id),before);assert.equal(f.store.message(message.id).state,'accepted');assert.equal(f.store.message(message.id).attempts,0);}
   else{assert.equal(f.store.endpoint(f.x.id)?.mode,'app-server');assert.equal(f.store.peer(f.x.id).launchFailure,undefined);assert.equal(f.store.message(message.id).state,'contextObserved');assert.equal(f.codex.delivered.filter(m=>m.id===message.id).length,1);}
   assert.equal(f.store.pairFor(f.x.id)?.id,pair.id);assert.equal(f.codex.created.length,0);assert.equal(f.codex.ensured,0);
@@ -244,21 +256,21 @@ for(const inactive of [false,true])test('旧专用身份冲突先保持消息，
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'busy'});
   saveManagedRuntime(home,{id:randomUUID(),peerId:f.x.id,owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,pid:process.pid,procStart:(await processIdentity(process.pid)).startedAt,createdAt:Date.now()});
   if(inactive){f.store.deactivate(f.x.id);f.store.updatePeer(f.x.id,{state:'offline'});}
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
   let migrated=false,restarts=0,busy=true;
   f.codex.attachFailure=new BridgeError('codex_identity_conflict','旧身份');
   f.codex.connect=async()=>{if(!migrated)throw new BridgeError('codex_identity_conflict','旧身份');return{request:async()=>({})};};
   (f.codex as any).restart=async(peer:Peer,old:Endpoint,guard:()=>void,options:any)=>{
     restarts++;guard();assert.equal(options.identityMigration,true);assert.equal(options.requesterSession,'c');
     if(busy)throw new BridgeError('session_busy','原生轮次仍忙碌');
-    migrated=true;f.codex.attachFailure=undefined;f.store.adopt(peer.id,registration('codex',peer.sessionId!,{state:'ready',endpoint:{...old,address:'unix://migrated',epoch:'migrated'}}));
-    return{endpoint:'unix://migrated',oldPid:1,pid:2,resumed:{}};
+    migrated=true;f.codex.attachFailure=undefined;return registerMigration(f.store,peer,old);
   };
   const message=f.store.accept(pair,f.c,'升级期间只保留原消息','migration');
-  await f.broker.pump();assert.equal(restarts,1);assert.equal(f.codex.injected.length,0);assert.equal(f.store.message(message.id).attempts,0);assert.equal(f.store.message(message.id).state,'accepted');
+  await pumpAndSettle(f.broker);assert.equal(restarts,1);assert.equal(f.codex.injected.length,0);assert.equal(f.store.message(message.id).attempts,0);assert.equal(f.store.message(message.id).state,'accepted');
   assert.equal(f.store.peer(f.x.id).launchFailure,undefined,'等待原生空闲是身份迁移保持状态，不是后台启动失败');
   assert.match((f.broker.status() as any).capabilities.identityIssues[0].message,/仍忙碌/);
-  busy=false;lifecycle(f.broker).clearRetryDelay(f.x.id);f.store.updatePeer(f.x.id,{state:'offline'});
-  await f.broker.pump();await f.broker.pump();
+  busy=false;t.mock.timers.tick(30001);f.store.updatePeer(f.x.id,{state:'offline'});
+  await pumpAndSettle(f.broker);
   assert.equal(restarts,2);assert.equal(f.store.peer(f.x.id).sessionId,'x');assert.equal(f.codex.created.length,0);
   assert.equal(f.codex.delivered.filter(m=>m.id===message.id).length,1);assert.equal(f.store.message(message.id).attempts,1);
   assert.deepEqual((f.broker.status() as any).capabilities.identityIssues,[]);

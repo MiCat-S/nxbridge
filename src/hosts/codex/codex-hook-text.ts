@@ -130,9 +130,48 @@ export function hookRefreshMessage(state:HookRefreshState,action:string|Recovery
     :'codex plugin changed after this bg session started; nxbridge auto-restarts it (same session) once hooks trusted + idle; no action';
 }
 
+const refreshWait={
+  busy:['还在处理任务，空闲后会自动更新插件。','Working. Plugin refresh resumes when idle.'],
+  paused:['会话已暂停，恢复后会自动更新插件。','Paused. Plugin refresh resumes after the session resumes.'],
+  human:['有问题或审批等你处理，处理后会自动更新插件。','Waiting for a reply or approval. Plugin refresh resumes afterwards.'],
+  delivery:['有消息还没确认送达，确认后会自动更新插件。','Delivery unconfirmed. Plugin refresh resumes after confirmation.'],
+  pending_delivery:['有消息仍在等待投递，处理后会自动更新插件。','Messages awaiting delivery. Plugin refresh resumes once handled.'],
+  wake:['还在确认上一轮消息处理的结果，确认后会自动更新插件。','Checking the last turn. Plugin refresh resumes once confirmed.'],
+  window:['这个会话正在你打开的窗口里使用，等窗口退出后会自动更新插件。','In use in your window. Plugin refresh resumes after it closes.'],
+  connection:['还没确认后台连接，重新连上后会自动更新插件。','Waiting for the connection. Plugin refresh resumes on reconnect.'],
+  unknown:['还没确认这个后台的插件状态。请在独立终端运行 nxbridge doctor，它会给出原因和处理办法。','Plugin status unknown. Run nxbridge doctor and relay its step to the user.'],
+  disabled:['这个后台的 nxbridge 插件已停用。请在 Codex 插件页启用 nxbridge，启用后会自动复查。','The user can enable nxbridge on the Codex plugins page. Will recheck automatically.'],
+  cache_missing:['这个后台缺少 nxbridge 插件缓存。请在独立终端运行 nxbridge update 恢复。','Plugin cache missing. Ask the user to run nxbridge update outside Codex.'],
+  trust_timeout:['核对插件权限超时，会自动复查。','Plugin permission check timed out. Will retry automatically.'],
+  trust_pending:['正在核对插件权限，确认后会自动更新插件。','Checking plugin permissions. Plugin refresh resumes after verification.'],
+  profile:['这个后台 Codex 重启前保存的设置文件无法读取。为了不改变它原来的权限，已暂停给它投递。原会话和消息都保留，其他成员不受影响。','Cannot read the saved pre-restart settings. Delivery to this background Codex is paused to preserve permissions. Session and messages kept. Other members unaffected.'],
+  handoff:['后台正在交接，完成后会自动更新插件。','Handoff in progress. Plugin refresh resumes afterwards.'],
+  checking:['正在核对后台是否空闲，确认后会自动更新插件。','Checking for idle. Plugin refresh resumes once confirmed.'],
+  fault:['暂时读不到这个会话的状态，会自动重试。','Session status unavailable. Will retry the plugin refresh.'],
+} as const;
+const refreshOpen={
+  queue:['还有排队的输入','处理完排队的输入后退出','Input queued','handle the queued input and exit'],
+  children:['子代理的结果还没取完','让 Codex 读取子代理的结果，等它处理完再退出','Child results pending','ask Codex to read the child results and exit once done'],
+  held:['还有暂缓投递的消息','让 Codex 查看并处理 nxbridge 收件箱里的消息，等它处理完再退出','Delivery on hold','ask Codex to check its nxbridge inbox and exit once it has handled the messages'],
+  unsent:['还有消息等待继续处理','让 Codex 继续处理上次收到的消息，等它处理完再退出','Continuation pending','ask Codex to continue the last message and exit once done'],
+} as const;
+export type RefreshWait=keyof typeof refreshWait|keyof typeof refreshOpen;
+
+
+export function restartProfileUnreadableStatus(exit?:RecoveryExit):{zh:string;en:string}{
+  const [zh,en]=refreshWait.profile;
+  return exit?{zh:zh+'如果不想再等，'+exitWaitingStep(exit),
+    en:en+' To stop waiting, '+exitWaitingStep(exit,false)+". Don't run it yourself"}:{zh,en};
+}
+
+export interface RefreshOffer {token:string;messages:number;continuation:boolean;wake:boolean}
 interface HookRefreshIssue {
+  peerId?:string;
+  refresh_wait?:RefreshWait;
+  unconfirmed?:RefreshOffer;
   state?:HookRefreshState;
   waiting_for?:string;
+  upgrade_notice?:{zh:string;en:string};
   error_code?:string;
   retry_command?:string;
   exit_command?:string;
@@ -143,7 +182,26 @@ interface HookRefreshIssue {
 }
 
 export function hookRefreshIssueMessage(issue:HookRefreshIssue,human=false):string{
-  if(issue.state==='service_upgrading')return upgradeWaitMessage(issue.waiting_for,human);
+  if(issue.state==='service_upgrading')return issue.upgrade_notice?.[human?'zh':'en']??upgradeWaitMessage(issue.waiting_for,human);
+  const wait=issue.refresh_wait;
+  if(issue.unconfirmed&&issue.peerId){
+    const {messages,continuation,wake,token}=issue.unconfirmed;
+    const command=`nxbridge restart codex --member ${issue.peerId} --accept-unconfirmed ${token}`;
+    const reasons=[messages&&(human?`有 ${messages} 条消息没法确认是否已处理`:`${messages} unconfirmed message(s)`),
+      continuation&&(human?'没法确认上次继续处理消息的请求是否生效':'uncertain continuation'),
+      wake&&(human?'没法确认上一轮消息是否处理完':'unconfirmed turn')].filter(Boolean);
+    return human?`${reasons.join('，')}，插件更新卡在这里。如果可以接受相关消息可能没被处理完，请在独立终端运行 ${command}。原会话保留，不会重发。`:
+      `Plugin refresh blocked by ${reasons.join(', ')}. Prior work may be incomplete. Only with explicit user approval: ${command}. Session kept. Do not resend.`;
+  }
+  if(wait&&Object.hasOwn(refreshOpen,wait)&&issue.peerId){
+    const open='nxbridge open codex --member '+issue.peerId;
+    const [reason,step,why,action]=refreshOpen[wait as keyof typeof refreshOpen];
+    return human?`${reason}。请在独立终端运行 ${open}，${step}，空闲后会自动更新插件。`:
+      `${why}. User can run ${open} outside Codex, ${action}. Plugin refresh resumes when idle.`;
+  }
+  const exit=issue.exit_command&&(issue.exit_scope==='pair'||issue.exit_scope==='room')?{kind:issue.exit_scope,command:issue.exit_command}:undefined;
+  if(wait==='profile')return restartProfileUnreadableStatus(exit)[human?'zh':'en'];
+  if(wait&&Object.hasOwn(refreshWait,wait))return refreshWait[wait as keyof typeof refreshWait][human?0:1];
   if(issue.state==='blocked'&&issue.error_code==='history_read_unverified'&&!issue.work_blocker&&!issue.blocker)return human
     ?'插件已更新，这个后台 Codex 暂时还在用旧版本：它的会话记录暂时核对不了，要核对清楚才能切换。nxbridge 会自动再查，核对清楚后自动切换。之前的消息不会重发。'
     :"The plugin was updated, but this background Codex still runs the old version: its session history can't be verified yet, and the switch waits until it can. nxbridge checks again and switches automatically once verified. Earlier messages won't be resent.";
@@ -152,7 +210,6 @@ export function hookRefreshIssueMessage(issue:HookRefreshIssue,human=false):stri
     :'The plugin was updated, but this background Codex still runs the old version. Receipt of some earlier messages is unconfirmed. Restarting now could lose or duplicate them. It switches automatically once confirmed. New messages are still delivered, possibly later.';
   if(issue.state==='blocked'&&issue.error_code==='wake_turn_unverified')return wakeRefreshMessage(human);
 
-  const exit=issue.exit_command&&(issue.exit_scope==='pair'||issue.exit_scope==='room')?{kind:issue.exit_scope,command:issue.exit_command}:undefined;
   return issue.error_code==='hooks_refresh_retry_limit'?hookRefreshRetryLimitMessage(issue.retry_command??'',human):
     hookRefreshMessage(issue.state??'waiting_idle',exit??issue.retry_command??'',human,issue.blocker,issue.error,hookRefreshWorkBlocker(issue.work_blocker));
 }

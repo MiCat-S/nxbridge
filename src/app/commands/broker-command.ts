@@ -5,7 +5,9 @@ import {inspectLegacyBrokers,legacyBrokerView,verifyBrokerConstruction} from '..
 import {recoverLegacyBrokers} from '../../broker/broker-legacy-control.js';
 import {shutdownResponsiveBroker} from '../../broker/broker-shutdown.js';
 import {reserveBrokerStartup,type StartupReservation} from '../../broker/broker-startup.js';
-import {activeRuntime,runtimeManifest} from '../../install/runtime-install.js';
+import {activeRuntime,pendingBrokerRuntime,runtimeManifest} from '../../install/runtime-install.js';
+import {clearUpgradeRetry,updateStep} from '../../ipc/broker-upgrade-retry.js';
+import {scheduleBrokerUpgradeResume} from '../../ipc/broker-upgrade-trigger.js';
 import {updateBroker} from '../../install/setup-broker.js';
 import {brokerCall,installationEnabled} from '../../ipc/ipc.js';
 import {clearBrokerUpgradePending,readBrokerUpgradePending} from '../../ipc/broker-upgrade.js';
@@ -140,18 +142,28 @@ export async function repairCommand(args:string[],home=bridgeHome()):Promise<unk
     if(ready.state!=='serving'&&ready.state!=='offline')
       throw new BridgeError('broker_legacy_unverified','仍无法核验原公开入口，修复等待确认。');
     const pending=readBrokerUpgradePending(home);
+    if(ready.state==='offline'&&process.platform==='win32')await verifyBackgroundContext(home);
     if(pending){
-      if(activeRuntime(home)?.buildId!==pending.buildId)throw new BridgeError('broker_changed','待核验版本与已发布入口不一致，保留启动限制。');
+      const target=pendingBrokerRuntime(home,pending.buildId);
+      if(!target)throw new BridgeError('broker_upgrade_pending','无法核验升级目标。'+updateStep);
       await startup.assertCurrent();
+      if(ready.state==='serving'&&ready.serving?.buildId!==pending.buildId){
+
+        clearUpgradeRetry(home);
+        const scheduled=scheduleBrokerUpgradeResume(home,id=>id===pending.buildId?target:undefined);
+        if(!scheduled)throw new BridgeError('broker_upgrade_pending','无法核验升级目标。'+updateStep);
+        return withVerdict({preview:false,repaired:!!stopped.owner||legacyStopped.length>0,broker:ready,stopped,legacyStopped,brokerUpgradePending:true});
+      }
       clearBrokerUpgradePending(home,pending.buildId,pending.createdAt);
     }
-    if(ready.state==='serving')return withVerdict({preview:false,repaired:!!stopped.owner||legacyStopped.length>0,broker:ready,stopped,legacyStopped});
-    if(process.platform==='win32')await verifyBackgroundContext(home);
+    if(ready.state==='serving')return withVerdict({preview:false,repaired:!!stopped.owner||legacyStopped.length>0,broker:ready,stopped,legacyStopped,
+      ...(pending?{upgradeCompleted:true}:{})});
     await startup.assertCurrent();
     await brokerCall('ping',{}, {home,reserved:true});
     const observed=await observe(home);
     if(observed.state!=='serving')throw new BridgeError('broker_start_pending','未确认新协调器已经获得写入权。');
-    return withVerdict({preview:false,repaired:true,broker:observed,stopped,legacyStopped});
+    return withVerdict({preview:false,repaired:true,broker:observed,stopped,legacyStopped,
+      ...(pending&&observed.serving?.buildId===pending.buildId?{upgradeCompleted:true}:{})});
   }catch(error){
     return withVerdict({preview:false,repaired:false,error:code(error),message:(error as Error).message,broker:await observe(home),stopped,legacyStopped});
   }finally{await startup();}

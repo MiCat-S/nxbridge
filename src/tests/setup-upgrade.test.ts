@@ -7,11 +7,14 @@ import { managedMarker } from '../install/installation.js';
 import {atomicJson,readJson} from '../shared/files.js';
 import { activeRuntime,fileHashes } from '../install/runtime-install.js';
 import { currentStartupToken, reserveBrokerStartup, startupHeldElsewhere, withBrokerStartup } from '../broker/broker-startup.js';
-import { CUSTODY_PROTOCOL } from '../broker/custody-protocol.js';
+import {custodyAddress,custodyPrepareSchema,CUSTODY_PROTOCOL} from '../broker/custody-protocol.js';
+import {BridgeError} from '../shared/errors.js';
+import {formatBrokerProgressLine,formatSetupOutput} from '../app/cli-output.js';
 import {brokerUpdateFailure} from '../install/broker-update-diagnostics.js';
 import { processIdentity } from '../process/process.js';
 import { ownedProcessState } from '../process/process-stop.js';
-import { BrokerSession, brokerCall, listenBroker } from '../ipc/ipc.js';
+import { BrokerSession, brokerCall, listenBroker,localRpcServer } from '../ipc/ipc.js';
+import {socketDirectory} from '../ipc/home.js';
 import { readBrokerUpgradePending } from '../ipc/broker-upgrade.js';
 import { ownedSocketDirectory, ownedSocketSelection, socketDirectoryRecordFile } from '../shared/local-paths.js';
 import { Store } from '../storage/store.js';
@@ -20,6 +23,66 @@ import { codexHookRefreshRecords } from '../hosts/codex/codex-hook-refresh.js';
 import { requireIndependentWindows } from './support/windows-job.js';
 import { untilUpgrade } from './support/broker-upgrade-fixture.js';
 import { fixture, publishRevision, revisedHooks } from './setup-fixture.js';
+
+for(const scenario of ['暂缓','未确认','释放预约后换代'])test('升级'+scenario+'时核实后台接续，保留信任提醒',async t=>{
+  const busy=scenario==='暂缓',replaced=scenario==='释放预约后换代';
+  const f=fixture(t),ticket='9'.repeat(64),updateId='eeeef00012345678';
+  await setup({home:f.home},f.services);
+  const from=publishRevision(f.directory,'deferred'),before=activeRuntime(f.home)!;
+  const server=localRpcServer(ticket,async method=>{
+    if(method==='status')return{phase:'draining'};
+    assert.equal(method,'seal');throw new BridgeError(busy?'handoff_busy':'timeout','仍有原生操作');
+  },true);
+
+  if(process.platform!=='win32'){
+    const location=ownedSocketSelection(f.home);
+    if(location.kind==='legacy'&&!existsSync(location.directory))t.after(()=>rmdirSync(location.directory));
+    await socketDirectory(f.home);
+  }
+  await server.listen(custodyAddress(f.home,updateId));
+  let resumes=0;const progress:string[]=[];
+  f.services.progress=message=>{const line=formatBrokerProgressLine(message);if(line)progress.push(line);};
+  f.services.resumeUpgrade=(home,lookup)=>{
+    resumes++;assert.equal(home,f.home);
+    const pending=readBrokerUpgradePending(home)!;
+    assert.ok(lookup(pending.buildId)?.entry);
+    return replaced?{...pending,createdAt:pending.createdAt+1}:pending;
+  };
+  f.services.broker=async(method,raw,options)=>{
+    assert.ok(!options?.reserved);
+    if(method==='broker.handoff.prepare'){
+      const {protocol,expected,updater,buildId}=custodyPrepareSchema.parse(raw);
+      return{protocol,expected,updater,buildId,updateId,ticket,expiresAt:Date.now()+30000} as any;
+    }
+    assert.equal(method,'ping');
+    return{pid:process.pid,runtime:{generation:'original',buildId:before.buildId},handoff:{protocol:CUSTODY_PROTOCOL}} as any;
+  };
+  f.trust('modified');
+  try{
+    const result=JSON.parse(JSON.stringify(await setup({home:f.home,from,repairLegacy:true},f.services)));
+    assert.equal(resumes,1);assert.equal(result.brokerRestarted,false);
+    assert.equal(result.brokerUpgradePending,busy?true:undefined);assert.equal(result.brokerUpgradeUnconfirmed,busy?undefined:true);
+    assert.equal(result.retryCommand,undefined);assert.equal(result.brokerUpdateFailure,undefined);
+    assert.equal(result.servingGeneration.buildId,before.buildId);assert.ok(readBrokerUpgradePending(f.home));
+    assert.equal(await startupHeldElsewhere(f.home),false);
+    assert.doesNotMatch(progress.join('\n'),/失败|切换没有完成|已就绪|deferred/);
+    for(const action of ['setup','update'] as const){
+      const text=formatSetupOutput(result,action);
+      assert.equal(text.split(result.notice).length,2);assert.ok(text.includes(result.runtime.buildId));
+      assert.match(text,busy?/新版本已安装，等成员手头的操作完成后会自动切换，不需要你操作。/:
+        replaced?/下次使用 nxbridge 时会自动核对当前服务/:/切换结果还没确认，会自动继续/);
+      if(replaced)assert.doesNotMatch(text,/自动继续/);
+      assert.doesNotMatch(text,/nxbridge update|已切换|更新完成|reload-plugins|逐个退出/);
+      assert.match(text,/\/hooks/);
+    }
+  }finally{await server.close();}
+});
+
+test('交接未确认且待办已经失效时下次使用核验，不要求额外操作',()=>{
+  const result=updateGuidance({codex:true,claude:true},false,undefined,true,{serving:'unknown',reason:'未确认'},'recheck');
+  assert.deepEqual(result.next,[]);assert.match(result.notice,/下次使用 nxbridge 时会自动核对当前服务/);
+  assert.doesNotMatch(result.notice,/自动继续|完成|失败/);
+});
 
 test('升级保留有效的 IPC 令牌，旧令牌为空且没有监听时重新生成并启动协调器',async t=>{
   const f=fixture(t),file=path.join(f.home,'run','token');

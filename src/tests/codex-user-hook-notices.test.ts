@@ -142,7 +142,8 @@ test('成员通知保留托管刷新记录与预约故障，用户窗口告警�
   const expected=hookPairIssues(status);
   assert.deepEqual(expected.map(issue=>issue.kind),['hooks_trust_required','hooks_refresh_unavailable','hooks_refresh_unavailable']);
   assert.deepEqual(hookPairIssues(f.controller.configNoticeIssues(f.x.id)),expected);
-  assert.deepEqual(hookPairIssues(f.controller.configNoticeIssues(f.c.id)),expected.slice(1));
+  assert.deepEqual(hookPairIssues(f.controller.configNoticeIssues(f.c.id)),[],'Claude 成员不接收 Codex 配置告警');
+  assert.deepEqual(hookPairIssues(f.controller.configIssues()),expected,'全局诊断仍需保留所有托管记录与预约故障');
 });
 
 test('旧用户窗口分组不能遮住同配置其他成员的原生审批错误',async t=>{

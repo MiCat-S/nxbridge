@@ -40,6 +40,26 @@ test('Mod 签名准入失败安全回退；提交后断线不重放，业务错�
   }
 });
 
+test('Mod 已准入写入迟迟未完成，交接关闭连接且客户端不得重放',async t=>{
+  const read=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-read.js')).href);
+  const write=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-write.js')).href);
+  const temp=temporaryDirectory();let writes=0,entered!:()=>void,finish!:()=>void;
+  const admitted=new Promise<void>(done=>{entered=done;}),delayed=new Promise<void>(done=>{finish=done;});
+  const server=new ModReadServer(temp.directory,async()=>({}),async(_input,_actor,_receipt,_epoch,admit)=>{
+    admit();writes++;entered();await delayed;return{saved:true};
+  });
+  t.after(async()=>{finish();await server.close();await temp.cleanup();});
+  const context={sessionId:'session',contextStart:false,binding:{key:'window',epoch:'epoch'}};
+  const transport=await server.open({} as any,{host:'claude',sessionId:'session',callId:'call',binding:context.binding},'epoch');
+  const sdk={env:{get:async()=>undefined},clock:{sleep:(ms:number,options:{signal:AbortSignal})=>sleep(ms,undefined,options)},
+    http:{fetch:async(url:string,options:RequestInit)=>{const response=await fetch(url,options);return{status:response.status,text:await response.text()};}}};
+  await read.prepareRead(sdk,context,async()=>({credential:{id:'a'.repeat(64),secret:'b'.repeat(64)}}));read.attachRead(context,transport);
+  const execute=()=>write.smallWrite(sdk,context,{...context,operation:'state',state:'ready'});
+  const result=assert.rejects(execute(),{uncertain:true});
+  await admitted;await server.close(true);await result;
+  assert.deepEqual(await execute(),{handled:false});assert.equal(writes,1);
+});
+
 test('Mod 服务端票据拒绝重放，签名绑定阶段，过长正文在准入前回退',async t=>{
   const read=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-read.js')).href),write=await import(pathToFileURL(path.join(PACKAGE_ROOT,'plugins/claude/hooks/mod-write.js')).href);
   const temp=temporaryDirectory();let writes=0;

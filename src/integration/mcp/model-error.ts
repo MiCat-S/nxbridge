@@ -121,6 +121,7 @@ export const errors:Record<string,string>={
   image_ref_unavailable:'image reference is unavailable to this member',image_source_unavailable:'this native prompt has no verified image source',
   ref_pending:'image capture is pending. The message has not been sent.',
   native_request_expired:'the native request has ended or belongs to a different window',native_request_claimed:'this native request already has an open form',
+  native_request_reattaching:'the original request is reconnecting. Retry the same form after it reconnects.',
   app_server_start_failed:'app-server start failed; see codex log',invalid_config:'invalid nxbridge config',identity_unavailable:'OS identity unavailable',
   cli_shim:'use native binary or JS entry, not shell shim',cli_missing:'native CLI missing',process_missing:'session process exited',codex_process_missing:'codex process identity unavailable',
   input_too_large:'input too large',disconnected:'connection lost; check delivery before retry',timeout:'confirmation timeout; check delivery before retry',
@@ -173,13 +174,17 @@ export function modelError(error:unknown):{code:string;message:string;user_text?
   error=storageError(error,'sqlite');
   const detail=(error??{}) as {code?:unknown;message?:unknown;model_message?:string;user_text?:string;host?:unknown;recoverable?:unknown;uncertain?:boolean;phase?:StoragePhase;operation?:string;sqliteCode?:number;enable_command?:unknown;issues?:{path:unknown[];message:string}[]};
   const code=error instanceof BridgeError?error.code:typeof detail?.code==='string'?detail.code:detail?.issues?'invalid_arguments':'tool_error';
+  const switching=code==='broker_upgrade_pending'&&detail.operation==='broker.upgrade.wait'
+    ?(error as {status_text?:{zh:string;en:string}}).status_text
+    :code==='broker_upgrade_pending'&&detail.operation==='broker.upgrade.resume'
+    ?{en:'upgrade switching, retries automatically, no action needed',zh:'正在切换到新版本，后台会自动重试，不需要你操作。'}:undefined;
   const enable_command=code==='member_disabled'&&typeof detail.enable_command==='string'?detail.enable_command:undefined;
   const user_text=detail?.user_text;
   const host=HOSTS.find(host=>host===detail?.host);
-  const message=detail?.model_message??(detail?.issues?'invalid args: '+detail.issues.map(i=>`${i.path.join('.')||'$'}: ${i.message.replace(/\s+/g,' ')}`).join('; '):['disconnected','timeout'].includes(code)?
+  const message=detail?.model_message??switching?.en??(detail?.issues?'invalid args: '+detail.issues.map(i=>`${i.path.join('.')||'$'}: ${i.message.replace(/\s+/g,' ')}`).join('; '):['disconnected','timeout'].includes(code)?
     `${code==='disconnected'?'connection lost':'confirmation timeout'}; ${detail?.uncertain===true?'outcome unknown, may have applied; resend may duplicate':'no unconfirmed write; retry ok'}`:enable_command?`nxbridge is off for this member; nothing sent or started; pair + queued msgs kept; human re-enables in an independent terminal: ${enable_command}`:code==='process_identity_unknown'&&typeof detail.message==='string'?errors[code]+'; '+detail.message:errors[code]??unmappedModelMessage(error,code,detail.message));
-  const status_text=code==='broker_busy'?{en:'Broker unresponsive; AI can run nxbridge repair to inspect and repair --apply for verified targets.',zh:'协调器持续未响应；AI 可运行 nxbridge repair 查看，再用 nxbridge repair --apply 修复已核验的目标。'}:
-    code==='broker_upgrade_pending'?{en:'Broker upgrade pending; no new writer started. Tell the user to rerun nxbridge update from an ordinary terminal outside Claude/Codex.',zh:'协调器升级尚未完成，本次没有启动或切换协调器。请在 Claude/Codex 等 AI 工具之外的普通终端窗口里重新运行 nxbridge update。'}:undefined;
+  const status_text=switching??(code==='broker_busy'?{en:'Broker unresponsive; AI can run nxbridge repair to inspect and repair --apply for verified targets.',zh:'协调器持续未响应；AI 可运行 nxbridge repair 查看，再用 nxbridge repair --apply 修复已核验的目标。'}:
+    code==='broker_upgrade_pending'?{en:'Broker upgrade pending; no new writer started. Tell the user to rerun nxbridge update from an ordinary terminal outside Claude/Codex.',zh:'协调器升级尚未完成，本次没有启动或切换协调器。请在 Claude/Codex 等 AI 工具之外的普通终端窗口里重新运行 nxbridge update。'}:undefined);
   return{code,message,...(user_text?{user_text}:{}),...(host?{host}:{}),...(code==='stale_context'&&detail.recoverable===true?{recoverable:true}:{}),...(enable_command?{enable_command}:{}),...(status_text?{status_text}:{}),...(code==='continuation_pair_conflict'?continuationRepairFields(error):{}),...(code==='storage_busy'?{uncertain:detail.uncertain!==false}:error instanceof DeliveryError||typeof detail?.uncertain==='boolean'?{uncertain:detail.uncertain===true}:{}),...(detail.phase?{phase:detail.phase}:{}),...(detail.operation?{operation:detail.operation}:{}),...(detail.sqliteCode===undefined?{}:{sqliteCode:detail.sqliteCode})};
 }
 const changedSubjects=new Map([

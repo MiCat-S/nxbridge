@@ -1,5 +1,5 @@
 {
-  "specHash": "f76a849ea99463cc2294e0fd78f3a1f7f1f6723b20babd3ed8f41a558ff5e57f",
+  "specHash": "806a31c11630202523113fb1c4ed21a735bccfcb7c53257f310dd1877642fd2f",
   "runs": {
     "cancel": [
       {
@@ -37,6 +37,17 @@
       },
       {
         "event": "cancel",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "ended",
+          "sealing": false
+        }
+      },
+      {
+        "event": "seal",
         "state": {
           "a": false,
           "b": false,
@@ -114,6 +125,151 @@
       },
       {
         "event": "commit",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "sealed",
+          "sealing": false
+        }
+      }
+    ],
+    "deferred": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "fresh",
+          "sealing": false
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 2,
+          "other": false,
+          "phase": "first",
+          "sealing": true
+        }
+      },
+      {
+        "event": "defer",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "released",
+          "sealing": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "released",
+          "sealing": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "waiting",
+          "sealing": false
+        }
+      },
+      {
+        "event": "settle",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "waiting",
+          "sealing": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 2,
+          "other": false,
+          "phase": "last",
+          "sealing": false
+        }
+      },
+      {
+        "event": "defer",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "done",
+          "sealing": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "done",
+          "sealing": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "done",
+          "sealing": false
+        }
+      },
+      {
+        "event": "settle",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "done",
+          "sealing": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "done",
+          "sealing": false
+        }
+      },
+      {
+        "event": "seal",
         "state": {
           "a": false,
           "b": false,
@@ -736,6 +892,340 @@
       },
       {
         "event": "reply",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "done",
+          "sealing": false
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "sealed",
+          "sealing": false
+        }
+      }
+    ],
+    "preflight": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "fresh",
+          "sealing": false
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 2,
+          "other": false,
+          "phase": "first",
+          "sealing": true
+        }
+      },
+      {
+        "event": "defer",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "released",
+          "sealing": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "released",
+          "sealing": false
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "released",
+          "sealing": false
+        }
+      },
+      {
+        "event": "settle",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "released",
+          "sealing": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "released",
+          "sealing": false
+        }
+      },
+      {
+        "event": "workB",
+        "state": {
+          "a": false,
+          "b": true,
+          "left": 0,
+          "other": false,
+          "phase": "released",
+          "sealing": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "a": false,
+          "b": true,
+          "left": 0,
+          "other": false,
+          "phase": "waiting",
+          "sealing": false
+        }
+      },
+      {
+        "event": "settleB",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "waiting",
+          "sealing": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 2,
+          "other": false,
+          "phase": "last",
+          "sealing": false
+        }
+      }
+    ],
+    "readError": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "fresh",
+          "sealing": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "fresh",
+          "sealing": false
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 2,
+          "other": false,
+          "phase": "first",
+          "sealing": true
+        }
+      },
+      {
+        "event": "unreadable",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 2,
+          "other": false,
+          "phase": "first",
+          "sealing": false
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 1,
+          "other": false,
+          "phase": "first",
+          "sealing": false
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 1,
+          "other": false,
+          "phase": "first",
+          "sealing": true
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "waiting",
+          "sealing": false
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "waiting",
+          "sealing": false
+        }
+      },
+      {
+        "event": "settle",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "waiting",
+          "sealing": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 2,
+          "other": false,
+          "phase": "last",
+          "sealing": false
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 2,
+          "other": false,
+          "phase": "last",
+          "sealing": true
+        }
+      },
+      {
+        "event": "unreadable",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 2,
+          "other": false,
+          "phase": "last",
+          "sealing": false
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 2,
+          "other": false,
+          "phase": "last",
+          "sealing": true
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 1,
+          "other": false,
+          "phase": "last",
+          "sealing": true
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": false,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "done",
+          "sealing": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "done",
+          "sealing": false
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "a": true,
+          "b": false,
+          "left": 0,
+          "other": false,
+          "phase": "done",
+          "sealing": false
+        }
+      },
+      {
+        "event": "settle",
         "state": {
           "a": false,
           "b": false,

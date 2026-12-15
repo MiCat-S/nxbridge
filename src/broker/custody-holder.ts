@@ -6,7 +6,7 @@ import {activeRuntime,ownsRuntime,runtimeManifest} from '../install/runtime-inst
 import {socketDirectory} from '../ipc/home.js';
 import {installationEnabled,localRpcServer} from '../ipc/ipc.js';
 import {probeProcesses} from '../process/process.js';
-import {BridgeError} from '../shared/errors.js';
+import {BridgeError,DeliveryError} from '../shared/errors.js';
 import {delay} from '../shared/time.js';
 import {remainingTime} from '../shared/time-budget.js';
 import type {CustodySeal,ParkedCustody} from './broker-custody.js';
@@ -180,7 +180,11 @@ class Offer {
       this.parked=parked;
       try{this.checkOpen();}catch(error){parked.close();throw error;}
       this.phase='sealed';return{phase:this.phase,offered:parked.offers.length};
-    }catch(error){setImmediate(()=>this.close());throw error;}
+    }catch(error){
+      setImmediate(()=>this.close());
+      if(this.committed)throw new DeliveryError('handoff_failed','封存已经提交，交接结果尚未核实。',true);
+      throw error;
+    }
     finally{socket.off('close',abort);}
   }
 

@@ -4,6 +4,7 @@ import { preSubmitError } from '../../storage/storage-errors.js';
 import { loadedCodexThreads } from './codex-runtime-work.js';
 import { codexNamespace, type Endpoint, type Peer } from '../../types.js';
 import type { CodexFunctionOutput, CodexInjectionGuard } from '../host-contract.js';
+import type { CodexSubmission } from './codex-submissions.js';
 
 
 export function codexPickupInjection(peer:Peer,endpoint:Endpoint,callId:string,output:CodexFunctionOutput){
@@ -25,9 +26,9 @@ export async function injectCodexPickup(rpc:RpcClient,peer:Peer,endpoint:Endpoin
 interface Waiting {nextAt:number;checking:boolean;wedged:boolean;pending:Set<{onWaitSuperseded?:()=>void}>}
 
 
-export async function submitCodexMutation<T>(operation:string,submit:(options:RpcRequestOptions)=>Promise<T>):Promise<T>{
+export async function submitCodexMutation<T>(operation:string,submit:(options:RpcRequestOptions)=>Promise<T>,permit?:CodexSubmission):Promise<T>{
   let submitted=false;
-  try{return await submit({mutation:true,writeAhead:()=>{submitted=true;}});}
+  try{return await submit({mutation:true,writeAhead:()=>{permit?.writeAhead();submitted=true;}});}
   catch(error){
     if(submitted)throw error;
 
@@ -56,6 +57,7 @@ export class CodexNativeRpc extends RpcClient {
   private waiting=new Map<string,Waiting>();
   private sealed=false;
   threadGuard?: (method:string,id:string,options:RpcRequestOptions)=>object|true|void;
+  beginSessionChange?:(method:string,id:string,options:RpcRequestOptions)=>(()=>void)|undefined;
 
   constructor(send:(message:RpcMessage)=>void,close:()=>void,endpoint:string,private now=()=>performance.now(),wireGuard?:()=>void){
     super(send,close,endpoint,wireGuard);
@@ -67,8 +69,12 @@ export class CodexNativeRpc extends RpcClient {
   }
 
 
-  seal():void{this.sealed=true;}
-  hasHandoffPending():boolean{return [...this.waiting.values()].some(state=>state.checking);}
+  seal():void{
+    this.sealed=true;
+    this.beginSessionChange=undefined;
+    this.waiting.clear();
+    this.rejectPending('原协调器已封存，已提交的写入仍须核验原生结果。','handoff_sealed');
+  }
   canCloseRepair(id:string):boolean{
     const state=this.waiting.get(id);
     return !this.closed&&!this.sealed&&!this.hasPendingRequests&&this.waiting.size===1&&!!state&&!state.checking&&
@@ -77,7 +83,11 @@ export class CodexNativeRpc extends RpcClient {
 
 
   resumeForHandoff(args:Record<string,unknown>,options:Required<Pick<RpcRequestOptions,'timeout'|'beforeSend'>>&Pick<RpcRequestOptions,'onResponse'>):Promise<any>{
+    if(this.sealed)return Promise.reject(this.sealedError('thread/resume'));
     return super.request('thread/resume',args,{...options,mutation:true});
+  }
+  private sealedError(operation:string){
+    return preSubmitError(new BridgeError('handoff_sealed','原协调器已封存，未向原生连接发送请求。'),operation,'prepare');
   }
   protected override beforeWireSend():void{
     if(this.sealed)throw Object.assign(new BridgeError('handoff_sealed','原协调器已封存，未向原生连接发送请求。'),{phase:'prepare'});
@@ -113,6 +123,7 @@ export class CodexNativeRpc extends RpcClient {
   }
 
   override async request<T=any>(method:string,params:unknown={},options:RpcRequestOptions={}):Promise<T>{
+    if(this.sealed)throw this.sealedError(method);
     const id=controlThread(method,params);
     if(!id||this.closed)return super.request<T>(method,params,options);
     const permit=this.threadGuard?.(method,id,options);
@@ -138,9 +149,13 @@ export class CodexNativeRpc extends RpcClient {
 
     const onLateSuccess=permit||repair?(result:unknown)=>{if(settleWaiting()&&repair)repair(result);}:undefined;
     const onLateError:RpcRequestOptions['onLateError']=permit||repair?error=>{if(settleWaiting())options.onLateError?.(error);}:undefined;
-    try{const result=await super.request<T>(method,params,{...options,onLateSuccess,onLateError});if(method==='thread/delete')this.confirmThreadAbsent(id);return result;}
+
+    const change=['thread/resume','thread/settings/update','thread/unsubscribe'].includes(method)?this.beginSessionChange:undefined;
+    let finish:(()=>void)|undefined;
+    const writeAhead=change?()=>{finish=change(method,id,options);options.writeAhead?.();}:options.writeAhead;
+    try{const result=await super.request<T>(method,params,{...options,writeAhead,onLateSuccess,onLateError});if(method==='thread/delete')this.confirmThreadAbsent(id);return result;}
     catch(error){
-      if((error as BridgeError).code!=='timeout')throw error;
+      if(this.sealed||(error as BridgeError).code!=='timeout')throw error;
 
       state=this.waiting.get(id);
       if(!state){
@@ -154,7 +169,7 @@ export class CodexNativeRpc extends RpcClient {
 
       if(options.mutation)throw error;
       throw this.hold(state);
-    }
+    }finally{finish?.();}
   }
 
   override disconnected(reason?:string,code?:string):void{this.waiting.clear();super.disconnected(reason,code);}

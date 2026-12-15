@@ -45,6 +45,7 @@ type Row = Record<string, unknown>;
 export type MessageFacts=Pick<Message,'id'|'pairId'|'from'|'to'|'state'|'createdAt'|'updatedAt'|'inReplyTo'|'replyExpected'>;
 export type PendingMessageFacts=Pick<Message,'id'|'pairId'|'to'|'attempts'>;
 export type PairClaim=Pick<RoomDelivery,'attempts'|'epoch'>&{nativeUuid?:string};
+interface AcceptedRefresh {sessionId:string;membershipId:string;copies:Record<string,PairClaim&{updatedAt:number}>}
 export type PairAttempt=PairClaim&Pick<Message,'id'|'pairId'|'from'|'to'|'state'|'createdAt'|'updatedAt'>;
 const attemptFields='id,pair_id AS pairId,sender AS "from",recipient AS "to",attempts,delivery_epoch AS epoch,state,created_at AS createdAt,updated_at AS updatedAt';
 const factsFrom=(row:Row):MessageFacts=>({id:row.id as string,pairId:row.pair_id as string,from:row.sender as string,to:row.recipient as string,state:row.state as Message['state'],createdAt:row.created_at as number,updatedAt:row.updated_at as number,inReplyTo:(row.original_reply_to??row.in_reply_to) as string|null,replyExpected:row.reply_expected===1});
@@ -365,6 +366,13 @@ export class Store {
     return row?{...JSON.parse(row.data as string),type:row.type}:undefined;
   }
   events(after = 0, limit = 100): Row[] { return statement(this.db,'SELECT * FROM events WHERE seq>? ORDER BY seq LIMIT ?').all(after,limit).flatMap(row=>{const data=this.decode('event',String(row.seq),String(row.data));return data===undefined?[]:[{...row,data}];}); }
+
+  withdrawnNativeRequest(requestId:string,peerId:string):{kind:'permission'|'form';sessionChanged:boolean}|undefined{
+    const row=statement(this.db,`SELECT json_extract(data,'$.kind') AS kind,json_extract(data,'$.sessionChanged') AS sessionChanged FROM events WHERE type='agy.native_user.withdrawn'
+      AND CASE WHEN json_valid(data) THEN json_extract(data,'$.requestId')=? AND json_extract(data,'$.peerId')=? END
+      ORDER BY seq DESC LIMIT 1`).get(requestId,peerId);
+    if(row?.kind==='permission'||row?.kind==='form')return {kind:row.kind,sessionChanged:row.sessionChanged===1};
+  }
 
   codexNativeReceipt(messageId:string,sessionId:string,itemId:string):boolean{
     const matches=(evidence:unknown)=>typeof evidence==='string'&&evidence.startsWith('Codex ')&&evidence.includes(`，thread=${sessionId}，turn=`)&&evidence.endsWith(`，item=${itemId}`);
@@ -1237,23 +1245,52 @@ export class Store {
   recoverEmbeddedReceipts():void{
     this.transaction(()=>{for(const row of statement(this.db,"SELECT id,sender,recipient FROM messages WHERE state='runtimeQueued' AND evidence=? AND recipient IN (SELECT id FROM peers WHERE host='codex')").all('宿主 PostToolUse 确认取件工具完成'))if(memberEnabled(this,this.peer(row.sender as string))&&memberEnabled(this,this.peer(row.recipient as string)))this.transition(row.id as string,'contextObserved','历史宿主 PostToolUse 回执确认取件输出进入上下文；修正旧版 queued 状态');});
   }
+  acceptRefreshCopies(peer:Peer,membershipId:string,copies:readonly PairAttempt[]):void{
+    if(!copies.length)return;
+    const key='codexRefreshAccepted:'+peer.id,old=this.setting<AcceptedRefresh>(key);
+    const kept=old?.sessionId===peer.sessionId&&old.membershipId===membershipId?old.copies:{};
+
+    const pending=Object.fromEntries(Object.entries(kept).filter(([id])=>this.rooms.delivery({messageId:id,membershipId})?.state==='unknown'));
+    for(const {id,attempts,epoch,updatedAt} of copies){
+      const copy=this.rooms.delivery({messageId:id,membershipId});
+      if(copy?.state==='unknown'&&copy.attempts===attempts&&copy.epoch===epoch&&copy.updatedAt===updatedAt)
+        pending[id]={attempts,epoch,updatedAt};
+    }
+    this.setSetting(key,{sessionId:peer.sessionId,membershipId,copies:pending});
+  }
+  refreshSources(membershipId:string,ids:string[],ranges:{after:number;through:number}[]){
+    return statement(this.db,'SELECT m.id,m.sender_id AS peerId,m.sender_membership_id AS membershipId'+roomDeliverySource+
+      ' WHERE d.membership_id=? AND (d.message_id IN (SELECT value FROM json_each(?)) OR EXISTS '+
+      "(SELECT 1 FROM json_each(?) r WHERE m.accepted_order>json_extract(r.value,'$.after') AND m.accepted_order<=json_extract(r.value,'$.through'))) ORDER BY m.id")
+      .all(membershipId,JSON.stringify(ids),JSON.stringify(ranges)) as {id:string;peerId:string;membershipId:string}[];
+  }
+
+  refreshCopies(peer:Peer):PairAttempt[]{
+    const member=this.cooperationFor(peer.id);
+    if(!member)return[];
+    const states="('sending','runtimeQueued','held','unknown')";
+
+    const child=peer.kind==='subagent'?1:0;
+    if(!this.roomLedger)return statement(this.db,'SELECT '+attemptFields+
+      ' FROM messages WHERE pair_id=? AND recipient=? AND (state IN '+states+" OR state='accepted' AND (attempts>0 OR ?))").all(member.id,peer.id,child) as PairAttempt[];
+    if(!member.membershipId)throw new BridgeError('delivery_unsettled','当前收件资格无法核实，未停止原会话。');
+    const rows=statement(this.db,'SELECT d.message_id AS id,d.room_id AS pairId,m.sender_id AS "from",d.peer_id AS "to",d.attempts,d.delivery_epoch AS epoch,d.state,m.created_at AS createdAt,d.updated_at AS updatedAt'+
+      roomDeliverySource+' WHERE d.membership_id=? AND (d.state IN '+states+" OR d.state='accepted' AND (d.attempts>0 OR ?))").all(member.membershipId,child) as PairAttempt[];
+
+    const accepted=rows.some(row=>row.state==='unknown')?this.setting<AcceptedRefresh>('codexRefreshAccepted:'+peer.id):undefined;
+    const retired=accepted&&accepted.sessionId===peer.sessionId&&accepted.membershipId===member.membershipId?accepted.copies:undefined;
+    return rows.filter(row=>{
+      if(row.state!=='unknown')return true;
+      const prior=retired?.[row.id];
+      if(prior&&prior.attempts===row.attempts&&prior.epoch===row.epoch&&prior.updatedAt===row.updatedAt)return false;
+      const copy=this.rooms.delivery({messageId:row.id,membershipId:member.membershipId!});
+      return !copy||!this.rooms.isRetiredUnknown(copy,peer.sessionId);
+    });
+  }
   restartUnsettled(peerId:string,absent?:ReadonlySet<string>,options:{verifiedUnknown?:ReadonlyMap<string,{attempts:number;updatedAt:number}>;checkUnknown?:boolean}={}):{id:string;state:string}|undefined{
     const member=this.cooperationFor(peerId);
-    if(member?.kind==='room'&&member.membershipId)
-      return this.roomRestartUnsettled(member.membershipId,options.verifiedUnknown,options.checkUnknown!==false,false,absent);
-    const source=this.roomLedger?' FROM message_recipients d'+pairRoomFilter+' WHERE d.peer_id=?':' FROM messages WHERE recipient=?';
-    const columns=this.roomLedger?'d.message_id AS id,state':'id,state';
-    const where=source+" AND state IN ('sending','runtimeQueued','held','unknown')";
-    if(!absent?.size&&!options.verifiedUnknown?.size&&options.checkUnknown!==false)return statement(this.db,'SELECT '+columns+where+' LIMIT 1').get(peerId) as {id:string;state:string}|undefined;
-    const rows=statement(this.db,'SELECT '+columns+',attempts,updated_at'+where).all(peerId);
-    const unsettled=rows.find(row=>{
-      if(absent?.has(String(row.id))&&['unknown','runtimeQueued'].includes(String(row.state)))return false;
-      if(row.state!=='unknown')return true;
-      if(options.checkUnknown===false)return false;
-      const proof=options.verifiedUnknown?.get(String(row.id));
-      return !proof||proof.attempts!==row.attempts||proof.updatedAt!==row.updated_at;
-    });
-    return unsettled?{id:String(unsettled.id),state:String(unsettled.state)}:undefined;
+    if(!member)return;
+    return this.memberRestartUnsettled(member,peerId,options.verifiedUnknown,options.checkUnknown!==false,false,absent);
   }
   subagentRestartUnsettled(peerId:string,options:{verifiedUnknown?:ReadonlyMap<string,{attempts:number;updatedAt:number}>;checkUnknown?:boolean}={}):{id:string;state:string}|undefined{
     return this.restartUnsettled(peerId,undefined,options)??this.pendingFacts(peerId).map(message=>({id:message.id,state:'accepted'}))[0]??
@@ -1261,28 +1298,21 @@ export class Store {
   }
   partnerRestartUnsettled(pairId:string,recipientId:string,verifiedUnknown?:ReadonlyMap<string,{attempts:number;updatedAt:number}>,checkUnknown=true):{id:string;state:string}|undefined{
     const member=this.cooperationFor(recipientId);
-    if(member?.kind==='room'&&member.id===pairId&&member.membershipId)
-      return this.roomRestartUnsettled(member.membershipId,verifiedUnknown,checkUnknown,true);
-    const source=this.roomLedger?'SELECT d.message_id AS id,state,attempts,updated_at FROM message_recipients d'+pairRoomFilter+
-      ' WHERE d.room_id=? AND d.peer_id=?':'SELECT id,state,attempts,updated_at FROM messages WHERE pair_id=? AND recipient=?';
-    const rows=statement(this.db,source+" AND (state IN ('sending','runtimeQueued','held','unknown') OR (state='accepted' AND attempts>0))").all(pairId,recipientId);
-    const unsettled=rows.find(row=>{
-      if(row.state!=='unknown')return true;
-      if(!checkUnknown)return false;
-      const proof=verifiedUnknown?.get(String(row.id));
-      return !proof||proof.attempts!==row.attempts||proof.updatedAt!==row.updated_at;
-    });
-    return unsettled?{id:String(unsettled.id),state:String(unsettled.state)}:undefined;
+    if(member?.id!==pairId)return;
+    return this.memberRestartUnsettled(member,recipientId,verifiedUnknown,checkUnknown,true);
   }
-  private roomRestartUnsettled(membershipId:string,verifiedUnknown:ReadonlyMap<string,{attempts:number;updatedAt:number}>|undefined,
+  private memberRestartUnsettled(member:CooperationMembership,peerId:string,verifiedUnknown:ReadonlyMap<string,{attempts:number;updatedAt:number}>|undefined,
     checkUnknown:boolean,includeClaimed:boolean,absent?:ReadonlySet<string>):{id:string;state:string}|undefined{
-    const rows=statement(this.db,"SELECT message_id AS id,state,attempts,updated_at FROM message_recipients WHERE membership_id=? AND (state IN ('sending','runtimeQueued','held','unknown')"+
-      (includeClaimed?" OR (state='accepted' AND attempts>0 AND eligibility='ready')":'')+')').all(membershipId);
+    const {membershipId}=member;
+    const where=" AND (state IN ('sending','runtimeQueued','held','unknown')"+(includeClaimed?" OR (state='accepted' AND attempts>0)":'')+')';
+    const rows=membershipId?
+      statement(this.db,'SELECT message_id AS id,state,attempts,updated_at FROM message_recipients WHERE membership_id=?'+where).all(membershipId):
+      statement(this.db,'SELECT id,state,attempts,updated_at FROM messages WHERE pair_id=? AND recipient=?'+where).all(member.id,peerId);
     const unsettled=rows.find(row=>{
       if(absent?.has(String(row.id))&&['unknown','runtimeQueued'].includes(String(row.state)))return false;
       if(row.state!=='unknown')return true;
-      const copy=this.rooms.delivery({messageId:String(row.id),membershipId});
-      if(copy&&this.rooms.isRetiredUnknown(copy,this.getPeer(copy.peerId)?.sessionId??null))return false;
+      const copy=membershipId&&this.rooms.delivery({messageId:String(row.id),membershipId});
+      if(copy&&this.rooms.isRetiredUnknown(copy,this.getPeer(peerId)?.sessionId??null))return false;
       if(!checkUnknown)return false;
       const proof=verifiedUnknown?.get(String(row.id));
       return !proof||proof.attempts!==row.attempts||proof.updatedAt!==row.updated_at;
@@ -1296,19 +1326,20 @@ export class Store {
   pendingFacts(peerId?:string):PendingMessageFacts[]{return statement(this.db,'SELECT m.id,m.pair_id,m.recipient,m.attempts'+this.pendingPairSource+(peerId?' AND m.recipient=?':'')+' ORDER BY m.rowid').all(...(peerId?[peerId]:[])).map(row=>({id:row.id as string,pairId:row.pair_id as string,to:row.recipient as string,attempts:row.attempts as number}));}
   pendingRecipients():string[]{return statement(this.db,'SELECT DISTINCT m.recipient'+this.pendingPairSource).all().map(row=>row.recipient as string);}
   firstPendingId(peerId:string,after=0):string|undefined{return statement(this.db,'SELECT m.id'+this.pendingPairSource+' AND m.recipient=? AND m.rowid>? ORDER BY m.rowid LIMIT 1').get(peerId,after)?.id as string|undefined;}
-  unsettledWakeMessages(peerId:string,member:CooperationMembership,anchor:string,after:number,through?:number):boolean{
+  unsettledWakeMessages(peerId:string,member:CooperationMembership,anchor:string,after:number,through?:number,maintenance=false):boolean{
     const args=through===undefined?[anchor]:[after,through];
 
     if(this.roomLedger){
       if(!member.membershipId)return true;
       const range=through===undefined?'d.message_id=?':'m.accepted_order>? AND m.accepted_order<=?';
       return !!statement(this.db,'SELECT 1 FROM message_recipients d JOIN room_messages m ON m.id=d.message_id'+
-        ' WHERE d.membership_id=? AND '+range+' AND d.state IN ('+unsettledParameters+') LIMIT 1')
+        ' WHERE d.membership_id=? AND '+range+' AND d.state IN ('+unsettledParameters+')'+
+        (maintenance?" AND (d.state!='accepted' OR d.attempts>0)":'')+' LIMIT 1')
         .get(member.membershipId,...args,...unsettledStates);
     }
     const range=through===undefined?'id=?':'rowid>? AND rowid<=?';
     return !!statement(this.db,'SELECT 1 FROM messages WHERE pair_id=? AND recipient=? AND '+range+
-      ' AND state IN ('+unsettledParameters+') LIMIT 1').get(member.id,peerId,...args,...unsettledStates);
+      ' AND state IN ('+unsettledParameters+')'+(maintenance?" AND (state!='accepted' OR attempts>0)":'')+' LIMIT 1').get(member.id,peerId,...args,...unsettledStates);
   }
   hasPendingInRange(peerId:string,after:number,through:number):boolean{
     return !!statement(this.db,'SELECT 1'+this.pendingPairSource+' AND m.recipient=? AND m.rowid>? AND m.rowid<=? LIMIT 1').get(peerId,after,through);
@@ -1453,7 +1484,13 @@ export class Store {
         ...(expected?[expected.attempts,expected.epoch]:[]));
     if(!changed.changes)return false;
 
-    if(clearPast)deleteSetting(this.db,'roomPastDelivery:'+id);
+    if(clearPast){
+      deleteSetting(this.db,'roomPastDelivery:'+id);
+      if(before==='unknown'){
+        const copy=this.rooms.deliveryFor(id,message.to);
+        if(copy)this.rooms.clearUnknownProofs(copy);
+      }
+    }
     this.recordDeliveryTransition({...message,state,updatedAt:now,evidence:evidence??null,error:error??null},currentContext);
     return true;
   }
@@ -1469,8 +1506,8 @@ export class Store {
     const pairs=this.pairs(),sending=new Map(pairs.flatMap(pair=>[pair.codex,pair.claude].map(id=>[id,this.deliveryCounts(pair.id,id).sending] as const)));
     return{pairs,sending};
   }
-  recover(): void {
-    this.roomLedger?.recoverRoomDeliveries();
+  recover(retained?:Parameters<RoomLedger['recoverRoomDeliveries']>[1]): void {
+    this.roomLedger?.recoverRoomDeliveries(Date.now(),retained);
     if(this.roomLedger)this.transaction(()=>this.roomLedger!.reconcilePastDeliveries());
     this.recoverPairDeliveries();
   }

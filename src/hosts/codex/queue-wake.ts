@@ -21,6 +21,7 @@ export interface CodexQueueOptions {
   message:string;
   completionNotice?:()=>string;
   beforeSubmit:()=>void|Promise<void>;
+  writeAhead?:()=>void;
   requestRemote?:(params:CodexQueueParams,authorize:()=>Promise<void>)=>Promise<unknown>;
 }
 export interface CodexQueueReceipt {id:string;clientUserMessageId:string}
@@ -174,7 +175,7 @@ export async function queueCodexWake(home:string,config:BridgeConfig,peer:Peer,e
     }else{
       control=await io.control(config,home,embeddedLaunch);
       await authorize();
-      result=await control.request('thread/queue/add',params,{mutation:true});
+      result=await control.request('thread/queue/add',params,{mutation:true,writeAhead:options.writeAhead});
     }
     if(!attempted)throw unavailable();
     const receipt=(result as {queuedSubmission?:Partial<CodexQueueReceipt>}|null)?.queuedSubmission;

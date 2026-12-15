@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {applyStatusVisibility} from '../shared/status-visibility.js';
 import {pairMemberIds,partnerOf,type Endpoint,type Host,type Pair,type Peer} from '../types.js';
 import type {Store} from '../storage/store.js';
 import {catchUpCodexTurnEvidence,readCodexTurnEvidence} from '../hosts/codex/codex-turn-evidence.js';
@@ -105,9 +106,13 @@ export class TurnEndCoordinator {
       this.startupChecks.set(peer.id,{since:Date.now(),nextCheck:0});
     for(const pair of this.store.pairs())this.refresh(pair);
   }
-  startupStatus(ids?:readonly string[]){
-    return [...this.startupChecks].filter(([id])=>!ids||ids.includes(id)).map(([memberId,state])=>({memberId,phase:'completion_pending' as const,since:state.since,
-      reason:'还没核对上这个会话最近一轮的记录；消息照常处理，核对上或它开始新一轮之前不发自动完成提醒。'}));
+  startupStatus(ids?:readonly string[],now=Date.now()){
+    return [...this.startupChecks].filter(([id])=>!ids||ids.includes(id)).map(([memberId,{since}])=>{
+      const reason='还没核对上这个会话最近一轮的记录。消息照常处理，核对上或它开始新一轮之前不发自动完成提醒。';
+      const {zh,en,quiet}=applyStatusVisibility({zh:reason,
+        en:'Checking the last turn. Messages continue. Automatic completion notices wait for verification or a new turn.'},{since},now);
+      return{memberId,phase:'completion_pending' as const,since,reason,quiet,status_text:{zh,en}};
+    });
   }
   get pending():boolean{return this.startupWork.size>0||this.scans.size>0;}
   retryStartupChecks():void {for(const id of this.startupChecks.keys())this.retryStartupCheck(id);}

@@ -11,7 +11,7 @@ export type AgyObject = Record<string, unknown>;
 export const rpcObject = (value: unknown): AgyObject | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as AgyObject : undefined;
 
-const MAX_FRAME = 32 * 1024 * 1024;
+export const AGY_MAX_FRAME = 32 * 1024 * 1024;
 const utf8 = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
 const isId = (value: unknown): value is RpcId => typeof value === 'string' || Number.isSafeInteger(value);
 const disconnected = () => new DeliveryError('agy_disconnected', 'AGY ACP 连接已断开。', true);
@@ -98,18 +98,27 @@ export function classifyAgyProviderError(input:{rpcCode?:number;data?:unknown;me
     ...(code==='agy_login_required'&&explicitAuth?{authNeedsLogin:true}:{})};
 }
 
+
+export interface AgyRpcFacts {
+  rpcCode:number;
+  imageRejection?:ImageAdmissionRejection;
+  providerError?:AgyProviderError;
+  missingModel?:string;
+}
+
 export class AgyRpcError extends DeliveryError {
   readonly imageRejection?:ImageAdmissionRejection;
   readonly providerError?:AgyProviderError;
   readonly #providerInput:{rpcCode:number;data?:unknown;message?:unknown};
-  constructor(readonly rpcCode: number,data?:unknown,message?:unknown) {
+  constructor(readonly rpcCode: number,data?:unknown,message?:unknown,private readonly facts?:AgyRpcFacts) {
     const details=rpcObject(data),upstream=rpcObject(details?.error);
-    const providerError=classifyAgyProviderError({rpcCode,data,message}),reason=providerError?.code;
+    const providerError=facts?facts.providerError:classifyAgyProviderError({rpcCode,data,message}),reason=providerError?.code;
     super(reason??'agy_rpc_'+rpcCode,
       reason==='agy_quota'?'AGY 额度暂时用完了。':reason==='agy_login_required'?'AGY 需要登录或可用的凭据。':'AGY ACP 返回错误 '+rpcCode+'。',true);
     this.#providerInput={rpcCode,data,message};
     this.providerError=providerError;
-    if((!reason||reason==='agy_provider_error')&&rpcCode!==-32602){
+    if(facts)this.imageRejection=facts.imageRejection;
+    else if((!reason||reason==='agy_provider_error')&&rpcCode!==-32602){
       const providerStatus=rpcCode===-32000?[upstream?.status,upstream?.code,upstream?.statusCode,details?.status,details?.code,details?.statusCode]:[rpcCode];
       const httpStatus=providerStatus.map(statusName).map(code=>imageStatuses[code]??Number(code)).find(code=>[400,415,422].includes(code));
       this.imageRejection=imageAdmissionRejection(httpStatus,upstream?.message??details?.message??message);
@@ -117,7 +126,19 @@ export class AgyRpcError extends DeliveryError {
   }
 
   providerErrorFor(activeModel?:string):AgyProviderError|undefined{
+    if(this.facts){
+      if(!this.providerError||!activeModel)return this.providerError;
+      return{...this.providerError,model:activeModel,...(activeModel===this.facts.missingModel?
+        {code:'agy_model_not_found' as const,modelExplicit:true as const}:{})};
+    }
     return classifyAgyProviderError({...this.#providerInput,activeModel});
+  }
+
+  classified(activeModel?:string):AgyRpcFacts{
+    const {rpcCode,providerError,imageRejection}=this;
+    const missingModel=activeModel&&providerError?.code==='agy_provider_error'&&
+      this.providerErrorFor(activeModel)?.code==='agy_model_not_found'?activeModel:undefined;
+    return{rpcCode,providerError,imageRejection,missingModel};
   }
 }
 
@@ -130,13 +151,45 @@ export interface AgyInbound {
   id?: RpcId;
   method: string;
   params: unknown;
+
+  requestSeq?:number;
+  receivedAt?:number;
+}
+
+
+export class AgyFrameReader {
+  private chunks:Buffer[]=[];
+  private bytes=0;
+  constructor(private readonly limit:()=>number,private readonly receive:(frame:unknown)=>void){}
+  get partial(){return this.bytes>0;}
+  consume(chunk:Buffer,stopped:()=>boolean):void{
+    let start=0;
+    while(start<chunk.length&&!stopped()){
+      const end=chunk.indexOf(10,start);
+      const part=chunk.subarray(start,end<0?chunk.length:end);
+      this.bytes+=part.length;
+      if(this.bytes>this.limit())throw new Error('AGY 协议消息超过限制。');
+      if(part.length)this.chunks.push(part);
+      if(end<0)return;
+      const data=this.chunks.length===1?this.chunks[0]!:Buffer.concat(this.chunks,this.bytes);
+      this.reset();
+      this.receive(JSON.parse(utf8.decode(data)));
+      start=end+1;
+    }
+  }
+  reset():void{this.chunks=[];this.bytes=0;}
+}
+
+export function agyFrame(message:AgyObject):string{
+  const frame=JSON.stringify({jsonrpc:'2.0',...message})+'\n';
+  if(Buffer.byteLength(frame)>AGY_MAX_FRAME)throw new DeliveryError('agy_frame_limit','AGY ACP 消息超过传输大小限制。');
+  return frame;
 }
 
 export class AgyStdio {
   private nextId = 0;
-  private pending = new Map<number, {method:string;resolve: (result: unknown) => void; reject: (error: Error) => void; timer?: NodeJS.Timeout; onResponse?: (result:unknown) => void}>();
-  private chunks: Buffer[] = [];
-  private bytes = 0;
+  private pending = new Map<number, {method:string;resolve: (result: unknown) => void; reject: (error: Error) => void; timer?: NodeJS.Timeout; onResponse?: (result:unknown,error?:AgyRpcError) => void}>();
+  private reader=new AgyFrameReader(()=>AGY_MAX_FRAME,frame=>this.receive(frame));
   private failure?: Error;
   private closing?: Promise<void>;
   private stderrTail=Buffer.alloc(0);
@@ -146,9 +199,12 @@ export class AgyStdio {
 
   constructor(readonly child: ChildProcess, private readonly stop: () => Promise<void>, readonly permission: PermissionClass = 'unknown', readonly contained = false) {
     if (!child.stdin || !child.stdout) throw new Error('AGY ACP 缺少标准输入输出。');
-    child.stdout.on('data', (chunk: Buffer) => this.consume(chunk));
+    child.stdout.on('data',(chunk:Buffer)=>{
+      try{this.reader.consume(chunk,()=>this.closed);}
+      catch{this.disconnect(this.invalidFrame());}
+    });
     child.stdout.on('end', () => {
-      if(this.bytes){this.disconnect(this.invalidFrame());return;}
+      if(this.reader.partial){this.disconnect(this.invalidFrame());return;}
 
       setImmediate(()=>this.disconnect(this.startupFailure()??disconnected()));
     });
@@ -175,29 +231,8 @@ export class AgyStdio {
     return new DeliveryError('agy_invalid_frame', 'AGY ACP 返回了无效或过长的协议消息。', true);
   }
 
-  private consume(chunk: Buffer): void {
-    let start = 0;
-    while (start < chunk.length && !this.closed) {
-      const end = chunk.indexOf(10, start);
-      const part = chunk.subarray(start, end < 0 ? chunk.length : end);
-      this.bytes += part.length;
-      if (this.bytes > MAX_FRAME) {
-        this.disconnect(this.invalidFrame());
-        return;
-      }
-      if (part.length) this.chunks.push(part);
-      if (end < 0) return;
-      try {
-        const data = Buffer.concat(this.chunks, this.bytes);
-        this.chunks = [];
-        this.bytes = 0;
-        this.receive(JSON.parse(utf8.decode(data)));
-      } catch {
-        this.disconnect(this.invalidFrame());
-      }
-      start = end + 1;
-    }
-  }
+  get disconnectError():Error|undefined{return this.failure;}
+  get nextRequestId():number{return this.nextId+1;}
 
   private receive(value: unknown): void {
     const message = rpcObject(value);
@@ -222,15 +257,16 @@ export class AgyStdio {
       this.starting=false;this.stderrTail=Buffer.alloc(0);
     }
 
-    try{call.onResponse?.(message.result);}
+    const failure=error?new AgyRpcError(error.code as number,error.data,error.message):undefined;
+    try{call.onResponse?.(message.result,failure);}
     catch(error){call.reject(error as Error);return;}
-    if (error) call.reject(new AgyRpcError(error.code as number,error.data,error.message));
+    if (failure) call.reject(failure);
     else call.resolve(message.result);
   }
 
-  request(method: string, params: unknown, timeout?: number, onResponse?: (result:unknown) => void): AgyRpcCall {
+  request(method: string, params: unknown, timeout?: number, onResponse?: (result:unknown,error?:AgyRpcError) => void): AgyRpcCall {
     const id = ++this.nextId;
-    const frame = this.frame({id, method, params});
+    const frame = agyFrame({id, method, params});
     const response = new Promise<unknown>((resolve, reject) => {
       const timer = timeout === undefined ? undefined : setTimeout(() => {
         this.pending.delete(id);
@@ -245,21 +281,15 @@ export class AgyStdio {
   }
 
   notify(method: string, params: unknown): Promise<void> {
-    return this.write(this.frame({method, params}));
+    return this.write(agyFrame({method, params}));
   }
 
   respond(id: RpcId, result: unknown): Promise<void> {
-    return this.write(this.frame({id, result}));
+    return this.write(agyFrame({id, result}));
   }
 
   reject(id: RpcId, code: number, message: string): Promise<void> {
-    return this.write(this.frame({id, error: {code, message}}));
-  }
-
-  private frame(message: AgyObject): string {
-    const frame = JSON.stringify({jsonrpc: '2.0', ...message}) + '\n';
-    if (Buffer.byteLength(frame) > MAX_FRAME) throw new DeliveryError('agy_frame_limit', 'AGY ACP 消息超过传输大小限制。');
-    return frame;
+    return this.write(agyFrame({id, error: {code, message}}));
   }
 
   private write(frame: string): Promise<void> {
@@ -282,8 +312,7 @@ export class AgyStdio {
   disconnect(error: Error = disconnected()): void {
     if (this.failure) return;
     this.failure = error;
-    this.chunks = [];
-    this.bytes = 0;
+    this.reader.reset();
     for (const call of this.pending.values()) {
       clearTimeout(call.timer);
       call.reject(error);
@@ -294,7 +323,10 @@ export class AgyStdio {
 
   close(): Promise<void> {
     this.disconnect();
-    return this.closing ??= this.stop();
+
+    this.child.stdout?.resume();
+    this.child.stderr?.resume();
+    return this.closing??=this.stop().catch(error=>{this.closing=undefined;throw error;});
   }
 }
 

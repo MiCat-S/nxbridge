@@ -1,0 +1,271 @@
+{
+  "specHash": "5858b317a0b23415c39904e4c09b5eb523181997d9edf7a89e32713c23e4b954",
+  "runs": {
+    "ambiguous": [
+      {
+        "event": "inline",
+        "state": {
+          "lease": "original",
+          "route": "inline",
+          "snapshot": "none",
+          "stage": "sending"
+        }
+      },
+      {
+        "event": "ambiguous",
+        "state": {
+          "lease": "original",
+          "route": "inline",
+          "snapshot": "none",
+          "stage": "unknown"
+        }
+      },
+      {
+        "event": "dismiss",
+        "state": {
+          "lease": "original",
+          "route": "inline",
+          "snapshot": "none",
+          "stage": "unknown"
+        }
+      }
+    ],
+    "disconnected": [
+      {
+        "event": "inline",
+        "state": {
+          "lease": "original",
+          "route": "inline",
+          "snapshot": "none",
+          "stage": "sending"
+        }
+      },
+      {
+        "event": "disconnected",
+        "state": {
+          "lease": "original",
+          "route": "inline",
+          "snapshot": "none",
+          "stage": "unknown"
+        }
+      },
+      {
+        "event": "dismiss",
+        "state": {
+          "lease": "original",
+          "route": "inline",
+          "snapshot": "none",
+          "stage": "unknown"
+        }
+      }
+    ],
+    "handoff": [
+      {
+        "event": "inline",
+        "state": {
+          "lease": "original",
+          "route": "inline",
+          "snapshot": "none",
+          "stage": "sending"
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "lease": "original",
+          "route": "inline",
+          "snapshot": "none",
+          "stage": "pending"
+        }
+      },
+      {
+        "event": "dismiss",
+        "state": {
+          "lease": "original",
+          "route": "inline",
+          "snapshot": "none",
+          "stage": "pending"
+        }
+      }
+    ],
+    "paused": [
+      {
+        "event": "popup",
+        "state": {
+          "lease": "original",
+          "route": "control",
+          "snapshot": "none",
+          "stage": "waiting"
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "lease": "original",
+          "route": "paused",
+          "snapshot": "none",
+          "stage": "waiting"
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "lease": "original",
+          "route": "paused",
+          "snapshot": "none",
+          "stage": "waiting"
+        }
+      },
+      {
+        "event": "dismiss",
+        "state": {
+          "lease": "free",
+          "route": "detached",
+          "snapshot": "none",
+          "stage": "waiting"
+        }
+      }
+    ],
+    "prefix": [
+      {
+        "event": "popup",
+        "state": {
+          "lease": "original",
+          "route": "control",
+          "snapshot": "none",
+          "stage": "waiting"
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "lease": "original",
+          "route": "control",
+          "snapshot": "none",
+          "stage": "waiting"
+        }
+      },
+      {
+        "event": "dismiss",
+        "state": {
+          "lease": "free",
+          "route": "control",
+          "snapshot": "none",
+          "stage": "waiting"
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "lease": "free",
+          "route": "control",
+          "snapshot": "free",
+          "stage": "registered"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "lease": "free",
+          "route": "control",
+          "snapshot": "free",
+          "stage": "shown"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "lease": "fresh",
+          "route": "control",
+          "snapshot": "fresh",
+          "stage": "shown"
+        }
+      },
+      {
+        "event": "dismiss",
+        "state": {
+          "lease": "fresh",
+          "route": "control",
+          "snapshot": "fresh",
+          "stage": "shown"
+        }
+      }
+    ],
+    "reconnect": [
+      {
+        "event": "inline",
+        "state": {
+          "lease": "original",
+          "route": "inline",
+          "snapshot": "none",
+          "stage": "sending"
+        }
+      },
+      {
+        "event": "reattaching",
+        "state": {
+          "lease": "original",
+          "route": "inline",
+          "snapshot": "none",
+          "stage": "pending"
+        }
+      },
+      {
+        "event": "dismiss",
+        "state": {
+          "lease": "original",
+          "route": "inline",
+          "snapshot": "none",
+          "stage": "pending"
+        }
+      }
+    ],
+    "registering": [
+      {
+        "event": "popup",
+        "state": {
+          "lease": "original",
+          "route": "control",
+          "snapshot": "none",
+          "stage": "waiting"
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "lease": "original",
+          "route": "control",
+          "snapshot": "original",
+          "stage": "registered"
+        }
+      },
+      {
+        "event": "dismiss",
+        "state": {
+          "lease": "free",
+          "route": "control",
+          "snapshot": "original",
+          "stage": "registered"
+        }
+      },
+      {
+        "event": "show",
+        "state": {
+          "lease": "free",
+          "route": "control",
+          "snapshot": "free",
+          "stage": "shown"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "lease": "fresh",
+          "route": "control",
+          "snapshot": "fresh",
+          "stage": "shown"
+        }
+      }
+    ]
+  }
+}

@@ -1,6 +1,6 @@
-import { existsSync, unlinkSync } from 'node:fs';
+import { lstatSync, renameSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { managedMarker } from '../../install/installation.js';
 import { currentLinuxBootId } from '../../process/owned-processes.js';
 import { ownedProcessState } from '../../process/process-stop.js';
@@ -9,6 +9,7 @@ import { atomicJson, readJson, sameDirectory } from '../../shared/files.js';
 import { stateDirectory } from '../../storage/state-directory.js';
 import {runtimeFor,type ManagedRuntime} from '../managed-runtimes.js';
 import type {CodexRuntimeRoute} from './codex-lineage.js';
+import {restartProfileUnreadableStatus} from './codex-hook-text.js';
 import { assertRestartProfileCurrent, planCodexResume, requireExactRestartProfile, verifyRestartProfileCurrent, type SessionProfile, type SessionProfileReadOptions } from './codex-session-profile.js';
 import {acceptedTakeoverProfile,restartTakeoverEvidence} from './codex-takeover-permission.js';
 import type {AcceptedTakeoverPermission,TakeoverPermissionEvidence} from '../takeover-permission.js';
@@ -18,18 +19,32 @@ interface RestartProfile extends RestartGeneration {
   version:1;owner:string;peerId:string;configHome:string;profile:SessionProfile;recycle?:true;
   stopSource?:RestartGeneration;
 }
-const file=(home:string,peerId:string)=>path.join(home,'run','codex-restart-'+createHash('sha256').update(peerId).digest('hex')+'.json');
+export const codexRestartProfilePath=(home:string,peerId:string)=>path.join(home,'run','codex-restart-'+createHash('sha256').update(peerId).digest('hex')+'.json');
+
+const unreadable=restartProfileUnreadableStatus();
+class DamagedRestartProfile extends BridgeError {
+  readonly model_message=unreadable.en;
+  constructor(readonly recoverable:boolean){
+    super('restart_profile_unverified',unreadable.zh);
+  }
+}
 
 function readRestartProfile(home:string,peerId:string):RestartProfile|undefined{
   try{
-    const value=readJson<RestartProfile>(file(home,peerId));
-    if(value.version!==1||value.owner!==managedMarker(home)||value.peerId!==peerId||!value.configHome||!value.sourceId
-      ||!Number.isSafeInteger(value.pid)||value.pid<=0||!value.procStart||!value.profile?.verified||!value.profile.complete||(!value.profile.live&&!value.recycle))
-      throw new BridgeError('restart_profile_unverified','自动重启的原会话配置记录无法核验，消息继续保留。');
+    const value=readJson<RestartProfile>(codexRestartProfilePath(home,peerId));
+    const source=(item:RestartGeneration)=>typeof item?.sourceId==='string'&&item.sourceId&&
+      Number.isSafeInteger(item.pid)&&item.pid>0&&typeof item.procStart==='string'&&item.procStart;
+    const profile=value?.profile;
+    if(value?.version!==1||value.owner!==managedMarker(home)||value.peerId!==peerId||typeof value.configHome!=='string'||!value.configHome||
+      !source(value)||value.stopSource!==undefined&&!source(value.stopSource)||typeof profile?.sessionId!=='string'||!profile.sessionId||
+      profile.verified!==true||profile.complete!==true||!profile.settings||typeof profile.settings!=='object'||Array.isArray(profile.settings)||
+      (!profile.live&&value.recycle!==true))throw new DamagedRestartProfile(value?.version===1&&value.owner===managedMarker(home)&&value.peerId===peerId||!value);
     return value;
   }catch(error){
     if((error as NodeJS.ErrnoException).code==='ENOENT')return;
-    throw error;
+
+    if(error instanceof DamagedRestartProfile)throw error;
+    throw new DamagedRestartProfile(error instanceof SyntaxError);
   }
 }
 
@@ -44,8 +59,12 @@ function matchingRestartSource(home:string,peerId:string,sessionId:string,source
   if(known)return{profile:previous,source:known};
 }
 
+export function codexRestartHold(home:string,peerId:string,sessionId:string):'restart_incomplete'|'restart_profile_unverified'|undefined{
+  try{return readRestartProfile(home,peerId)?.profile.sessionId===sessionId?'restart_incomplete':undefined;}
+  catch{return 'restart_profile_unverified';}
+}
 export function codexRestartPending(home:string,peerId:string,sessionId:string):boolean{
-  try{return readRestartProfile(home,peerId)?.profile.sessionId===sessionId;}catch{return existsSync(file(home,peerId));}
+  return !!codexRestartHold(home,peerId,sessionId);
 }
 export function codexRestartSourceId(home:string,peerId:string,sessionId:string):string|undefined{
   const previous=readRestartProfile(home,peerId);return previous?.profile.sessionId===sessionId?previous.sourceId:undefined;
@@ -116,7 +135,7 @@ export function prepareRestartProfile(home:string,runtime:ManagedRuntime,profile
 
       next={...previous,stopSource:{sourceId:runtime.id,pid:runtime.pid!,procStart:runtime.procStart!,generationFormat:runtime.generationFormat,bootId:value.bootId}};
     }
-    const filename=file(home,value.peerId);stateDirectory(path.dirname(filename),0o700);atomicJson(filename,next);
+    const filename=codexRestartProfilePath(home,value.peerId);stateDirectory(path.dirname(filename),0o700);atomicJson(filename,next);
   };
 }
 
@@ -138,8 +157,18 @@ export async function pendingRestartVerification(home:string,peerId:string,sessi
 export function completeRestartProfile(home:string,runtime:ManagedRuntime):void{
   const verification=runtime.sessionVerification;
   if(!runtime.peerId||!runtime.configHome||!verification?.restartSourceId)return;
-  const previous=readRestartProfile(home,runtime.peerId);
+  const filename=codexRestartProfilePath(home,runtime.peerId);
+  let previous:RestartProfile|undefined;
+  try{previous=readRestartProfile(home,runtime.peerId);}
+  catch(error){
+
+    if(!(error instanceof DamagedRestartProfile&&error.recoverable)||runtime.kind!=='owned'||runtime.owner!==managedMarker(home)
+      ||runtime.id===verification.restartSourceId||runtime.sessionId!==verification.sessionId||verification.profile.sessionId!==verification.sessionId
+      ||!verification.profile.complete||!verification.profile.verified||!lstatSync(filename).isFile())throw error;
+    renameSync(filename,filename+'.damaged-'+randomUUID());
+    return;
+  }
   if(!previous||previous.sourceId!==verification.restartSourceId||previous.profile.sessionId!==verification.sessionId
     ||previous.sourceId===runtime.id||latestStopSource(previous).sourceId===runtime.id||!sameDirectory(previous.configHome,runtime.configHome))return;
-  unlinkSync(file(home,runtime.peerId));
+  unlinkSync(filename);
 }

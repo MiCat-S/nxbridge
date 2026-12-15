@@ -8,12 +8,14 @@ import {upgradeFixture} from './support/broker-upgrade-fixture.js';
 type Frame={phase:string;left:number;a:boolean;b:boolean;other:boolean;sealing:boolean};
 for(const [name,frames] of modelTraces<Frame>('upgradeFence'))test('升级停派轨迹 '+name,t=>{
   let now=0,a=false,b=false,other=false,paused=false,sealing=false,sealed=false;
-  let intent={buildId:'fixture',createdAt:1},active=true;
+  let intent={buildId:'fixture',createdAt:1},active=true,readable=true;
   const rooms={handoffReady:()=>!a&&!b&&!other,drain:(value:boolean)=>{paused=value;}};
-  const fence=new UpgradeFence('',rooms,()=>active?intent:undefined,()=>{},()=>now);
+  const fence=new UpgradeFence('',rooms,()=>!readable?null:active?intent:undefined,()=>{},()=>now);
   t.after(()=>fence.suspend());
   for(const {event,state} of frames){
     switch(event){
+      case 'defer':fence.defer(intent);sealing=false;break;
+      case 'unreadable':readable=false;fence.rollback();sealing=false;readable=true;break;
       case 'work':if(!paused)a=true;break;
       case 'workB':if(!paused)b=true;break;
       case 'receipt':b=true;break;
@@ -31,7 +33,7 @@ for(const [name,frames] of modelTraces<Frame>('upgradeFence'))test('升级停派
       case 'replace':active=true;intent={...intent,createdAt:intent.createdAt+1};break;
       case 'poll':fence.beforePoll();break;
       case 'seal':
-        if(active){
+        if(active&&fence.canPrepare(intent)){
           sealing=fence.begin(intent);
           if(!sealing&&rooms.handoffReady())sealed=true;
         }
@@ -43,6 +45,18 @@ for(const [name,frames] of modelTraces<Frame>('upgradeFence'))test('升级停派
     assert.deepEqual({a,b,other,sealing,sealed},{a:state.a,b:state.b,other:state.other,sealing:state.sealing,sealed:state.phase==='sealed'},event);
     if(!sealed)assert.equal(paused,state.left>0,event);
   }
+});
+
+test('封存中探活读到期限已过也不能提前恢复派工',t=>{
+  let now=0;
+  const intent={buildId:'new',createdAt:1},drains:boolean[]=[];
+  const fence=new UpgradeFence('',{handoffReady:()=>true,drain:paused=>drains.push(paused)},()=>intent,()=>{},()=>now);
+  t.after(()=>fence.suspend());
+  assert.ok(fence.begin(intent));fence.suspend();
+  now=UPGRADE_HOLD_MS-1;assert.equal(fence.activeHold,intent);
+  now++;assert.equal(fence.activeHold,undefined);assert.equal(fence.activeHold,undefined);
+  assert.equal(fence.held,true);assert.deepEqual(drains,[true]);
+  fence.rollback();assert.deepEqual(drains,[true,false]);
 });
 
 test('交接中止不续期，长任务结束后只发起一次后台恢复，最后一次超时不再停派',t=>{
@@ -66,6 +80,21 @@ test('交接中止不续期，长任务结束后只发起一次后台恢复，�
   assert.equal(fence.begin(intent),false);
   assert.equal(resumes,1);assert.equal(paused,false);
   assert.equal(fence.begin({...intent,createdAt:43}),true);
+});
+
+test('原生控制空闲时唤醒一次，丢失唤醒或排空回滚后继续巡检，撤销或换代后停止',t=>{
+  let busy=true,now=0,wakes=0;
+  const intent={buildId:'new',createdAt:4};
+  let current:typeof intent|undefined=intent;
+  const fence=new UpgradeFence('',{handoffReady:()=>true,nativeBusy:()=>busy,drain:()=>{}},()=>current,()=>wakes++,()=>now);
+  t.after(()=>fence.suspend());
+  fence.defer(intent);fence.beforePoll();assert.equal(wakes,0);
+  busy=false;fence.nativeIdle();fence.defer(intent);fence.nativeIdle();fence.beforePoll();assert.equal(wakes,1);
+  assert.ok(fence.begin(intent));fence.suspend();fence.rollback(true);
+  now+=30_000;fence.beforePoll();assert.equal(wakes,2);
+  current={...intent,createdAt:5};now+=30_000;fence.beforePoll();assert.equal(wakes,2);assert.equal(fence.since,undefined);
+  fence.defer(current);fence.nativeIdle();assert.equal(wakes,3);
+  current=undefined;now+=30_000;fence.beforePoll();assert.equal(wakes,3);assert.equal(fence.since,undefined);
 });
 
 test('升级登记与入口一致才有资格停派，撤销时自动放行，不需要下一次调用',async t=>{

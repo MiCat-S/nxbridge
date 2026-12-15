@@ -1,0 +1,387 @@
+{
+  "specHash": "7e71990d4219cb777ec527e98ad0dd5bf9cb8c80082da20a1d77354705ea36f2",
+  "runs": {
+    "closed": [
+      {
+        "event": "init",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": true,
+          "more": false,
+          "prefix": true,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": true,
+          "more": false,
+          "prefix": true,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": true,
+          "more": false,
+          "prefix": false,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": false,
+          "more": false,
+          "prefix": false,
+          "recovered": true,
+          "reports": 1
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": false,
+          "more": false,
+          "prefix": false,
+          "recovered": true,
+          "reports": 1
+        }
+      }
+    ],
+    "disconnected": [
+      {
+        "event": "init",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": true,
+          "more": false,
+          "prefix": true,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "attached": false,
+          "expired": false,
+          "missing": true,
+          "more": false,
+          "prefix": true,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attached": false,
+          "expired": true,
+          "missing": true,
+          "more": false,
+          "prefix": true,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "reattach",
+        "state": {
+          "attached": true,
+          "expired": true,
+          "missing": true,
+          "more": false,
+          "prefix": true,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attached": true,
+          "expired": true,
+          "missing": true,
+          "more": false,
+          "prefix": false,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "attached": true,
+          "expired": true,
+          "missing": false,
+          "more": false,
+          "prefix": false,
+          "recovered": true,
+          "reports": 1
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attached": true,
+          "expired": true,
+          "missing": false,
+          "more": false,
+          "prefix": false,
+          "recovered": true,
+          "reports": 1
+        }
+      }
+    ],
+    "interleaved": [
+      {
+        "event": "init",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": true,
+          "more": false,
+          "prefix": true,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "event",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": true,
+          "more": true,
+          "prefix": true,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": true,
+          "more": true,
+          "prefix": false,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": true,
+          "more": true,
+          "prefix": false,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": true,
+          "more": false,
+          "prefix": false,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": false,
+          "more": false,
+          "prefix": false,
+          "recovered": true,
+          "reports": 1
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": false,
+          "more": false,
+          "prefix": false,
+          "recovered": true,
+          "reports": 1
+        }
+      },
+      {
+        "event": "event",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": false,
+          "more": true,
+          "prefix": false,
+          "recovered": true,
+          "reports": 1
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": false,
+          "more": false,
+          "prefix": false,
+          "recovered": true,
+          "reports": 1
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": true,
+          "more": false,
+          "prefix": true,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attached": true,
+          "expired": true,
+          "missing": true,
+          "more": false,
+          "prefix": true,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attached": true,
+          "expired": true,
+          "missing": true,
+          "more": false,
+          "prefix": false,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "attached": true,
+          "expired": true,
+          "missing": false,
+          "more": false,
+          "prefix": false,
+          "recovered": true,
+          "reports": 1
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attached": true,
+          "expired": true,
+          "missing": false,
+          "more": false,
+          "prefix": false,
+          "recovered": true,
+          "reports": 1
+        }
+      }
+    ],
+    "revoked": [
+      {
+        "event": "init",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": true,
+          "more": false,
+          "prefix": true,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "attached": true,
+          "expired": false,
+          "missing": true,
+          "more": false,
+          "prefix": false,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "attached": false,
+          "expired": false,
+          "missing": true,
+          "more": false,
+          "prefix": false,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "attached": false,
+          "expired": false,
+          "missing": true,
+          "more": false,
+          "prefix": false,
+          "recovered": false,
+          "reports": 0
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "attached": false,
+          "expired": false,
+          "missing": true,
+          "more": false,
+          "prefix": false,
+          "recovered": false,
+          "reports": 0
+        }
+      }
+    ]
+  }
+}

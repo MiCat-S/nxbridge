@@ -1,0 +1,1569 @@
+{
+  "specHash": "8ce7040e709cc404c7f148fa5b5e844f251cffc696d28c1d110fa2dcb55a2b35",
+  "runs": {
+    "arrival": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "startup",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "ready",
+          "wake": true
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "A",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "arrivedBeforeProbe": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "startup",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "unloaded",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "resuming",
+          "wake": false
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "ready",
+          "wake": true
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "A",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "claimed": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "claimed",
+        "state": {
+          "gen": "A",
+          "mail": "claimed",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "gen": "A",
+          "mail": "unknown",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "gen": "A",
+          "mail": "unknown",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "A",
+          "mail": "unknown",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "conflict": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "conflict",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "held",
+          "wake": false
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "held",
+          "wake": false
+        }
+      }
+    ],
+    "drained": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "draining",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "draining",
+          "wake": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "verifiedB",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "ready",
+          "wake": true
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "B",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "duringStartup": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "startup",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "ready",
+          "wake": true
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "A",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "failed": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "delayed",
+          "wake": false
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "delayed",
+          "wake": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "ready",
+          "wake": true
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "A",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "idleConflict": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "startup",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "migrate",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      }
+    ],
+    "idleStartup": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "startup",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "migrationClaim": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "migrate",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "migrating",
+          "wake": false
+        }
+      },
+      {
+        "event": "claimed",
+        "state": {
+          "gen": "A",
+          "mail": "claimed",
+          "paused": false,
+          "phase": "migrating",
+          "wake": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "gen": "A",
+          "mail": "unknown",
+          "paused": false,
+          "phase": "migrating",
+          "wake": false
+        }
+      },
+      {
+        "event": "unloaded",
+        "state": {
+          "gen": "A",
+          "mail": "unknown",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      }
+    ],
+    "migration": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "migrate",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "migrating",
+          "wake": false
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "draining",
+          "wake": false
+        }
+      },
+      {
+        "event": "conflict",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "verifiedB",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "ready",
+          "wake": true
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "B",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "noLongerPending": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "claimed",
+        "state": {
+          "gen": "A",
+          "mail": "claimed",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "gen": "A",
+          "mail": "unknown",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "unloaded",
+        "state": {
+          "gen": "A",
+          "mail": "unknown",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      }
+    ],
+    "oldFailure": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "draining",
+          "wake": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      }
+    ],
+    "oldMigrationSuccess": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "migrate",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "migrating",
+          "wake": false
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "draining",
+          "wake": false
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "verifiedB",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "ready",
+          "wake": true
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "B",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "oldSuccess": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "draining",
+          "wake": false
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      }
+    ],
+    "pause": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": true,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "ready",
+          "wake": true
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "A",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "pausedConflict": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": true,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "migrate",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": true,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "ready",
+          "wake": true
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "A",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "replacedDelay": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "delayed",
+          "wake": false
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "verifiedB",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "ready",
+          "wake": true
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "B",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "restart": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "gen": "B",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "startup",
+        "state": {
+          "gen": "B",
+          "mail": "none",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": true,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "failedB",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": true,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "verifiedB",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "ready",
+          "wake": true
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "B",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "resumed": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "ready",
+          "wake": true
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "A",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "A",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ],
+    "stale": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "draining",
+          "wake": false
+        }
+      },
+      {
+        "event": "conflict",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "B",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      }
+    ],
+    "unloaded": [
+      {
+        "event": "init",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "startup",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "unloaded",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "none",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "missing",
+          "wake": false
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "attaching",
+          "wake": false
+        }
+      },
+      {
+        "event": "unloaded",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "resuming",
+          "wake": false
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "gen": "A",
+          "mail": "pending",
+          "paused": false,
+          "phase": "ready",
+          "wake": true
+        }
+      },
+      {
+        "event": "pump",
+        "state": {
+          "gen": "A",
+          "mail": "sent",
+          "paused": false,
+          "phase": "ready",
+          "wake": false
+        }
+      }
+    ]
+  }
+}

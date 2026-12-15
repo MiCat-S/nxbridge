@@ -30,6 +30,7 @@ import { managedRuntimes, managedRuntimeState } from '../../hosts/managed-runtim
 import { backgroundState } from '../../hosts/background-state.js';
 import { inspectCodexRegistration,installedCodexNamespace } from '../../hosts/codex/codex-registration.js';
 import { hookTrustMessage } from '../../hosts/codex/codex-hook-trust.js';
+import { codexRestartProfilePath } from '../../hosts/codex/codex-restart-profile.js';
 import { configHomeKey, configHookTrustMessage, hookRefreshIssueMessage, hookRefreshUnavailableMessage, hookRefreshUnavailableReason, isStaleUserWindows, mcpCleanupMessage, staleUserWindowsMessage, userWindowReloadText } from '../../hosts/codex/codex-hook-text.js';
 import type { TargetSelector } from '../../broker/pairing/admin-target.js';
 import { inspectBrokerOutageLedger,outageLedgerDiagnosticText } from '../../broker/broker-outage.js';
@@ -254,7 +255,10 @@ export async function diagnose(
         if(isStaleUserWindows(issue))return{...issue,message:staleUserWindowsMessage(issue.config_home,issue.trust??'unknown',issue.user_windows,true)};
         if(issue.code==='mcp_cleanup_incomplete'&&Array.isArray(issue.processes)&&issue.processes.length)return{...issue,message:mcpCleanupMessage(issue.processes,true)};
         if(issue.code==='hooks_refresh_unavailable'&&issue.file)return{...issue,message:hookRefreshUnavailableMessage(hookRefreshUnavailableReason(issue.reason),issue.file,true,issue.archive_key)};
-        if(issue.code==='hooks_refresh_pending')return{...issue,message:hookRefreshIssueMessage(issue,true)};
+        if(issue.code==='hooks_refresh_pending'){
+          const file=issue.refresh_wait==='profile'&&issue.peerId?codexRestartProfilePath(home,issue.peerId):undefined;
+          return{...issue,...(file?{file}:{}),message:hookRefreshIssueMessage(issue,true)+(file?'\n重启记录文件 '+file:'')};
+        }
         const peer=s.peers.find((peer:any)=>peer.id===issue.peerId);
         return peer&&(issue.code==='hooks_trust_required'||issue.code==='hooks_restart_required')?{...issue,message:hookTrustMessage(peer,issue.code,true)}:issue;
       });

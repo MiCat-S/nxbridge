@@ -178,11 +178,15 @@ export class RoomPassiveWake {
   sent(grant:Reservation):void{this.reservations.delete(grant);}
   unsent(peer:Peer,grant:Reservation):void{
     if(!this.reservations.delete(grant))return;
+    this.releaseUnsent(peer.id,grant.id);
+  }
+
+  releaseUnsent(peerId:string,id:string):void{
     this.store.transaction(()=>{
-      const record=this.store.setting<Admission>(key(peer.id));
-      if(!record?.groups||record.membershipId!==this.store.cooperationFor(peer.id)?.membershipId)return;
-      const groups=splitGroups(record).filter(group=>group.id!==grant.id);
-      if(groups.length!==record.groups.length)saveGroups(this.store,peer.id,record.membershipId,groups);
+      const record=this.store.setting<Admission>(key(peerId));
+      if(!record?.groups||record.membershipId!==this.store.cooperationFor(peerId)?.membershipId)return;
+      const groups=splitGroups(record).filter(group=>group.id!==id);
+      if(groups.length!==record.groups.length)saveGroups(this.store,peerId,record.membershipId,groups);
     });
   }
 }

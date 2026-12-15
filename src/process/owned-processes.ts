@@ -41,12 +41,27 @@ export function processRegistryRoot():string{return path.resolve(process.env.NXB
 export function processRegistryDirectory(home:string):string{return path.join(processRegistryRoot(),createHash('sha256').update(normalize(home)).digest('hex').slice(0,24));}
 export const containerCompletionFile=(home:string,id:string=randomUUID())=>path.join(processRegistryDirectory(home),id+'.json.done');
 export function processOwnershipEnvironment():NodeJS.ProcessEnv{return Object.fromEntries(['NXBRIDGE_PROCESS_REGISTRY','NXBRIDGE_TEST_SCOPE'].filter(key=>process.env[key]!==undefined).map(key=>[key,process.env[key]]));}
+function recordId(id:string):string{
+  if(!/^[a-f0-9-]{36}$/.test(id))throw new BridgeError('process_record_invalid','进程归属记录标识无效。');
+  return id;
+}
 const filename=(record:Pick<OwnedProcessRecord,'home'|'id'>)=>{
-  if(!/^[a-f0-9-]{36}$/.test(record.id))throw new BridgeError('process_record_invalid','进程归属记录标识无效。');
-  return path.join(processRegistryDirectory(record.home),record.id+'.json');
+  return path.join(processRegistryDirectory(record.home),recordId(record.id)+'.json');
 };
-function currentRecord(record:OwnedProcessRecord):OwnedProcessRecord|undefined{
+function currentRecord(record:Pick<OwnedProcessRecord,'home'|'id'>):OwnedProcessRecord|undefined{
   try{return JSON.parse(readFileSync(filename(record),'utf8'));}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error;}
+}
+
+export function ownedProcessById(home:string,id:string):OwnedProcessRecord|undefined{
+  const record=currentRecord({home,id});
+  if(record?.version===1&&record.id===id&&normalize(record.home)===normalize(home))return record;
+}
+export function agyHolderCapabilityFile(home:string,id:string):string{
+  return path.join(home,'run','agy-holder-'+recordId(id)+'.json');
+}
+export function removeAgyHolderCapability(home:string,id:string):void{
+  try{unlinkSync(agyHolderCapabilityFile(home,id));}
+  catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
 }
 
 function sameStopAuthority(a:OwnedProcessRecord,b:OwnedProcessRecord):boolean{
@@ -201,7 +216,13 @@ export function ownedProcesses(home:string):{records:OwnedProcessRecord[];notes:
   for(const name of names.filter(value=>/^[a-f0-9-]{36}\.json$/.test(value))){
     let content:string;
 
-    try{content=readFileSync(path.join(directory,name),'utf8');}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')continue;throw error;}
+    const file=path.join(directory,name);
+    try{content=readFileSync(file,'utf8');}catch(error){
+      const code=(error as NodeJS.ErrnoException).code;
+
+      if(code==='ENOENT'||process.platform==='win32'&&code==='EPERM'&&!lstatSync(file,{throwIfNoEntry:false}))continue;
+      throw error;
+    }
     try{
       const value=JSON.parse(content) as OwnedProcessRecord;
       if(value.version!==1||normalize(value.home)!==normalize(home)||value.id+'.json'!==name)throw Error('记录版本或归属不符');
@@ -211,6 +232,8 @@ export function ownedProcesses(home:string):{records:OwnedProcessRecord[];notes:
   return{records,notes:recordIssues.map(issue=>issue.reason),...(recordIssues.length?{recordIssues}:{})};
 }
 export function forgetOwnedProcess(record:OwnedProcessRecord,reason='record-retired'):void{
+
+  if(record.role==='host-control'&&record.proof.launchId?.startsWith('agy-holder:'))removeAgyHolderCapability(record.home,record.id);
 
   const retired=path.join(processRegistryRoot(),'retired'),file=path.join(retired,record.id+'.json');
   stateDirectory(retired,0o700);

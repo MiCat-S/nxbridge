@@ -26,6 +26,8 @@ interface ProfileLifecycle {
   stopped:boolean;enabled:boolean;preparing:boolean;restarting:boolean;retiring:boolean;takingOver:boolean;
 }
 interface ProfileHooks {
+  sealed?():boolean;
+  paused?():boolean;
   lifecycle:(id:string)=>ProfileLifecycle;
   beginChange:(id:string)=>()=>void;
   pump:()=>Promise<void>;
@@ -60,6 +62,7 @@ export class PartnerProfileCoordination {
     const scope=(peer:Peer)=>{const ep=store.endpoint(peer.id);return JSON.stringify([peer.sessionId,ep?.mode,ep?.epoch,ep?.pid,ep?.procStart,ep?.address,ep?.bindingEpoch,ep?.runtimeId,ep?.native?.pid,ep?.native?.procStart]);};
     const context=scope(peer);
     const current=(checkLifecycle=true)=>{
+      if(this.hooks.sealed?.())return;
       const target=store.getPeer(peer.id);
       if(!target||target.owner!=='nxbridge')return;
       const latest=this.profiles.intent(target);
@@ -70,7 +73,10 @@ export class PartnerProfileCoordination {
       }
       return target;
     };
-    const guard=()=>{if(!current())throw new BridgeError('session_changed','设置核验期间会话、归属或所选设置已经改变。');};
+    const guard=()=>{
+      if(this.hooks.paused?.())throw new BridgeError('session_busy','协调器正在交接，设置保留到恢复后核验。');
+      if(!current())throw new BridgeError('session_changed','设置核验期间会话、归属或所选设置已经改变。');
+    };
     return{current,guard};
   }
   async apply(peer:Peer):Promise<void>{
@@ -121,9 +127,14 @@ export class PartnerProfileCoordination {
     }}
   }
   async synchronize(id:string):Promise<void>{
-    if(this.profileStages.has(id))return;
+    if(this.profileStages.has(id)||this.hooks.paused?.())return;
     this.profileStages.add(id);
-    try{await this.verifyInitial(this.environment.store.peer(id));await this.reconcile(this.environment.store.peer(id));await this.apply(this.environment.store.peer(id));}
+    try{
+      const {store}=this.environment;
+      await this.verifyInitial(store.peer(id));
+      if(!this.hooks.paused?.())await this.reconcile(store.peer(id));
+      if(!this.hooks.paused?.())await this.apply(store.peer(id));
+    }
     finally{this.profileStages.delete(id);}
   }
   async returned(peer:Peer,lease:Takeover):Promise<void>{

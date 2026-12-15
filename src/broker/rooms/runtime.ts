@@ -141,6 +141,7 @@ export class RoomRuntime {
   private readonly jobs=new Map<string,Promise<void>>();
   private readonly direct=new Map<string,{route:Route;delivery:CodexDirectDelivery}>();
   private stopped=false;
+  private detached=false;
   private draining=false;
   private readonly receiptReads=new Map<string,Promise<boolean>>();
   private readonly claudeCursors=new Map<string,{scope:string;cursor:ClaudeReceiptCursor;proofs:ClaudeReceiptFrame[]}>();
@@ -247,6 +248,12 @@ export class RoomRuntime {
       !this.store.bindings.current(peer.id)?.transitioning&&this.ports.allowed(current,active,route.pickup);
   }
 
+
+  async routeReady(id:string,current:(registered:boolean)=>boolean):Promise<void>{
+    await this.jobs.get(id);
+    if(!this.stopped&&current(true))this.poll({only:id});
+  }
+  delivering(peerId:string):boolean{return this.jobs.has(peerId);}
   private hasPendingWork(peerId:string):boolean{
     return this.wakeWork(this.work(peerId)).length>0;
   }
@@ -312,9 +319,11 @@ export class RoomRuntime {
   }
 
   private async deliver(initial:Peer,wakes:boolean,replanned=false):Promise<void>{
+    if(this.stopped)return;
     let route=this.route(initial);
     if(!this.draining&&(!this.store.endpoint(initial.id)||initial.state==='offline')&&wakes&&initial.owner==='nxbridge'){
       await this.ports.recover(initial);
+      if(this.stopped)return;
       route=this.route(initial);
     }
     if(!route)return;
@@ -333,7 +342,7 @@ export class RoomRuntime {
         const inbox=anchors.length?await this.ports.wakeCodex(peer,endpoint,anchor=>guard()&&this.wakeAnchors(peer,endpoint).includes(anchor),anchors,
           ()=>this.wakeAdmission.admit(peer,this.wakeWork(this.work(peer.id)),this.notices(peer,endpoint).filter(n=>!n.readyOnly))):false;
 
-        if(inbox===false&&!this.draining&&!CodexDirectDelivery.pending(this.store,peer.id))await this.ports.wakeOwnChildren?.(peer,endpoint,()=>guard()&&!this.draining);
+        if(inbox===false&&!this.deliveryPaused&&!CodexDirectDelivery.pending(this.store,peer.id))await this.ports.wakeOwnChildren?.(peer,endpoint,()=>guard()&&!this.draining);
         return;
       }
 
@@ -477,7 +486,8 @@ export class RoomRuntime {
     const hasOutstanding=()=>this.store.rooms.unsettledSince(membershipId)!==undefined||!!this.ports.pendingNoticeReceipts?.(roomId,peer.id)?.size;
     const floor=transcript&&configHome&&!hasOutstanding()?await captureClaudeReceiptFloor(transcript,configHome,sessionId):undefined;
     if(!guard())return;
-    wire.beforeSubmit=async deadline=>{
+
+    wire.beforeSubmit=deadline=>{
       if(!guard()||deadline!==undefined&&performance.now()>=deadline)return false;
       let selfBody:string|undefined;
       if(!anchor){
@@ -544,6 +554,7 @@ export class RoomRuntime {
     };
     try{
       const result=await this.claude.deliver(peer,endpoint,wire,source);
+      if(this.detached)return;
       if(result.state==='expired')grant?.unsent?.();else grant?.sent?.();
       if(result.state!=='expired'&&this.store.setting<{code:string}>('roomDeliveryStatus:'+peer.id)?.code==='reply_socket_conflict')
         this.store.setSetting('roomDeliveryStatus:'+peer.id,null);
@@ -551,6 +562,7 @@ export class RoomRuntime {
         this.settleNotices(route,prepared,result.state==='expired'?'pending':
           result.state==='contextObserved'?'submitted':'unknown');
     }catch(error){
+      if(this.detached)return;
       const knownUnsent=(error instanceof DeliveryError||error instanceof StorageBusyError)&&error.uncertain===false;
       if(knownUnsent)grant?.unsent?.();else grant?.sent?.();
       const detail=redactDiagnosticText(describeError(error));
@@ -688,7 +700,7 @@ export class RoomRuntime {
     const pending=this.receiptReads.get(peer.id);if(pending)return pending;
     const read=peer.host==='agy'?()=>this.reconcileAgyMember(peer):
       peer.host==='claude'?()=>this.reconcileClaudeMember(peer):()=>this.reconcileCodexMember(peer);
-    const work=Promise.resolve().then(read).catch(error=>{this.store.faults.failed('room_receipts:'+peer.id,error);return false;})
+    const work=Promise.resolve().then(()=>this.stopped?false:read()).catch(error=>{if(!this.detached)this.store.faults.failed('room_receipts:'+peer.id,error);return false;})
       .finally(()=>this.receiptReads.delete(peer.id));
     this.receiptReads.set(peer.id,work);
     return work;
@@ -746,7 +758,7 @@ export class RoomRuntime {
 
     const saved=this.store.setting<SavedClaudeReceiptFloor>(key);
     const floor=saved?.scope===scope?saved.floor:undefined;
-    if(!slot.proofs.length)slot.proofs=await readClaudeRoomEvidence(slot.cursor,transcript,configHome,sessionId,frame=>!!verified(frame,notices),floor);
+    if(!slot.proofs.length)slot.proofs=await readClaudeRoomEvidence(slot.cursor,transcript,configHome,sessionId,frame=>!this.stopped&&!!verified(frame,notices),floor);
 
     const attached=this.current(route,false);
     if(!attached&&!this.detachedReceiptOwner(route)||!sameWindow()){
@@ -1140,11 +1152,13 @@ export class RoomRuntime {
     if(!batches.length)return verified;
     const tokens=new Map(batches.map(batch=>[batch.id,batch.hook!.turnId]));
     const unverified=()=>new RuntimeRecoveryHold('history_read_unverified','旧 hook 原文的完整持久证据尚未核验，原进程和未知消息已保留，不会重发。');
-    if(tokens.size!==batches.length||[...tokens.values()].some(turnId=>!turnId))throw unverified();
+    if(tokens.size!==batches.length||[...tokens.values()].some(turnId=>!turnId))
+      throw new BridgeError('delivery_unsettled','旧 hook 缺少唯一的批次或轮次记录，原进程和未知消息已保留。');
     const current=()=>{guard();return !this.stopped&&this.store.getPeer(peer.id)?.sessionId===sessionId&&this.store.membershipMatches(peer.id,member);};
     while(current()){
       const evidence=await readCodexRoomHookEvidence(file,sessionId,tokens,current);
       if(!current())break;
+      if(evidence.status==='unsupported')throw new BridgeError('delivery_unsettled','旧 hook 历史格式无法核验，原进程和未知消息已保留。');
       if(evidence.status!=='supported'||!evidence.snapshotComplete&&!evidence.bytesRead)throw unverified();
       if(evidence.snapshotComplete){
         const covered=new Set(evidence.covered),historical=new Set(evidence.historical);
@@ -1172,11 +1186,11 @@ export class RoomRuntime {
     throw new BridgeError('session_changed','核验旧 hook 期间原会话或成员资格已改变，未执行重启。');
   }
 
-  otherCodexContextClaims(peer:Peer):Set<string>{
+  unverifiedCodexClaims(peer:Peer,calls:ReadonlySet<string>):Set<string>{
     const member=this.store.cooperationFor(peer.id),ids=new Set<string>();
     if(member?.kind!=='room'||!member.membershipId)return ids;
     for(const batch of this.store.codexRoomBatches<BatchReceipt>(member.membershipId,true)){
-      if(batch.sessionId===peer.sessionId)continue;
+      if(batch.sessionId===peer.sessionId&&!calls.has('nxbridge-room-'+batch.id))continue;
       for(const {id,claim} of batch.claims){
         const copy=this.store.rooms.delivery({messageId:id,membershipId:member.membershipId});
         if(copy?.state==='unknown'&&copy.attempts===claim.attempts&&copy.epoch===claim.epoch)ids.add(id);
@@ -1291,6 +1305,7 @@ export class RoomRuntime {
   }
 
   private failed(peer:Peer,error:unknown,conflict?:{membershipId:string;epoch:string;messageIds:string[]}):void{
+    if(this.detached)return;
     const code=error instanceof BridgeError?error.code:'room_delivery_failed';
 
     if(code==='room_claim_changed'||code==='room_route_changed')return;
@@ -1304,6 +1319,8 @@ export class RoomRuntime {
     if(previous?.code!==code)this.store.event('room.delivery.failed',{peerId:peer.id,code,message});
   }
 
+
+  detachForHandoff():void{this.detached=this.stopped=true;}
   async stop():Promise<void>{this.stopped=true;await Promise.allSettled([...this.jobs.values(),...this.receiptReads.values()]);}
   handoffReady(waiting?:Set<string>):boolean{
     if(waiting){

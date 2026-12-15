@@ -135,6 +135,12 @@ test('最新轮次无法重建时只等待完成核对，新鲜运行轮次取�
   writeFileSync(f.file,JSON.stringify({type:'session_meta',payload:{id:f.x.sessionId}})+'\n'+
     JSON.stringify({type:'event_msg',timestamp:new Date(at).toISOString(),payload:{type:'task_complete',turn_id:'newer-unreconstructed'}})+'\n','utf8');
   await startupCheck(f.guard);assert.equal(f.guard.startupStatus().length,1);assert.deepEqual(f.pending(),[]);
+  const check=f.guard.startupStatus()[0]!;
+  assert.equal(check.quiet,true);
+  const visible=f.guard.startupStatus([check.memberId],check.since+300_000)[0]!;
+  assert.equal(visible.quiet,false);
+  assert.match(visible.status_text.zh,/已持续 5 分钟/);
+  assert.match(visible.status_text.en,/5 min/);
   f.guard.native(f.bg(),{turnId:'fresh-live',state:'running'});f.guard.refresh(f.pair);
   assert.deepEqual(f.guard.startupStatus(),[]);assert.equal(f.guard.status(f.bg()).state,'running');assert.deepEqual(f.pending(),[]);
 });

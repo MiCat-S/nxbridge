@@ -291,7 +291,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         case'checkpoint':value=await brokerCall('checkpoint',{actor,input:request.params.arguments},{mutation:true});break;
         case'resolve_native_request':{
           const {request_id}=nativeRequestInput.parse(request.params.arguments);
-          value=await resolveNativeRequest(server,request_id,(method,params)=>brokerCall(method,{actor,...params},{mutation:true}),
+          value=await resolveNativeRequest(server,request_id,(method,params,beforeSend)=>connection.request(method,{actor,...params},{mutation:true,beforeSend}),
             {signal:extra.signal,relatedRequestId:extra.requestId});break;
         }
         case'recover_partner':{const input=recoverPartnerSchema.parse(request.params.arguments??{});value=await brokerCall('partner.recover',{actor,...input},{mutation:input.action==='confirm_stop'||input.action==='retry'||input.action==='recycle',timeout:input.action==='recycle'?75000:45000});break;}
@@ -310,7 +310,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
 
             const receipt=await questionCall<Parameters<typeof resolveInlineQuestion>[1]>('question.user',{actor,...args,version:args.replaces_request_id?2:1,
               form_supported:formWindow&&supportsMcpForm(server)});
-            value=await resolveInlineQuestion(server,receipt,(method,params)=>brokerCall(method,{actor:{...actor,callId:actor.callId+':inline'},...params},{mutation:true}),
+            value=await resolveInlineQuestion(server,receipt,(method,params,beforeSend)=>connection.request(method,{actor:{...actor,callId:actor.callId+':inline'},...params},{mutation:true,beforeSend}),
               {signal:extra.signal,relatedRequestId:extra.requestId});
           }else{
             value=await questionCall('question.peer',{actor,...args,to});

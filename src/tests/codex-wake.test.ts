@@ -390,6 +390,31 @@ test('配对升级后仍检查原批次内的每份投递，旧进程退出证�
   assert.throws(guard,{code:'delivery_unsettled'});
 });
 
+for(const oldRoom of [true,false])test('维护逐条核实已退役的端点与当前唤醒，收件箱积压和迟到的预约均保留：'+oldRoom,async t=>{
+  const {store,broker,x,c}=fixture(t),pair=store.pair(c.id,x.id);
+  const peer=store.updatePeer(x.id,{owner:'nxbridge',state:'ready'}),endpoint=store.endpoint(x.id)!;
+  const old={...endpoint,epoch:'previous',active:false,pid:2147483647,procStart:'1',managedSessionId:x.sessionId!};
+  store.saveEndpoint(old);
+  const member=store.cooperationFor(x.id)!,a=store.accept(pair,c,'等待取件','first'),b=store.accept(pair,c,'排队中','second');
+  const common='codexWake:'+x.id,room='roomCodexWake:'+x.id,scope=codexWakeScope(peer,old,member),current=codexWakeScope(peer,endpoint,member);
+  const shared={scope:oldRoom?current:scope,anchor:a.id,at:1,attempts:1,turnId:'common'};
+  const items=[a,b].map((m,index)=>({scope:oldRoom?scope:current,anchor:m.id,at:2,attempts:1,turnId:'room-'+index}));
+  store.setSetting(common,shared);store.setSetting(room,{scope:items[0]!.scope,items});
+  const prior=await (broker as any).priorWakeProof(peer,endpoint,true);
+  const gate=(broker as any).refreshDelivery(prior);
+  const turns=[shared,...items].map(item=>({id:item.turnId,status:'completed',items:[]}));
+  await gate.verify(peer,endpoint,{id:x.sessionId,turns},undefined,()=>{});
+  gate.guard(peer,true);
+  const later={...items[1]!,at:3};
+  store.setSetting(room,{scope:later.scope,items:[items[0],later]});
+  assert.throws(()=>gate.guard(peer,true),{code:'delivery_unsettled'});
+  gate.completed();
+  const remaining=store.setting<any>(room).items;
+  assert.deepEqual(remaining,oldRoom?[later]:[{...items[0],completed:true},later]);
+  assert.deepEqual(store.setting(common)??null,oldRoom?{...shared,completed:true}:null);
+  for(const m of [a,b])assert.equal(store.message(m.id).state,'accepted');
+});
+
 test('子结果唤醒不被无关的旧投递阻塞，也不能用同轮开始或待处理通知补证',async t=>{
   const {store,broker,x,c}=fixture(t),other=store.register(registration('claude','room-member'));
   const room=store.rooms.create([x.id,c.id,other.id]),member=store.cooperationFor(x.id)!;

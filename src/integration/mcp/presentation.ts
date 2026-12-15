@@ -217,6 +217,7 @@ export function formatGlobalStatus(status:any):string{
 
   sections.push(...formatGlobalRoomRows(status.rooms,status.peers).map(terminalText));
   sections.push(...continuationLines(status));
+  for(const problem of status.problems??[])if(problem.code==='broker_upgrade_pending'&&!problem.quiet)sections.push(terminalText(problem.zh));
   const projectedRoomMembers=new Set(roomMemberIds(status.rooms?.filter((room:any)=>Array.isArray(room.problems))));
   sections.push(...status.peers.filter((peer:any)=>!projectedRoomMembers.has(peer.id)&&!pairs.some((pair:any)=>pair.claude===peer.id)).flatMap((peer:any)=>peer.claude_context_hold?.zh?[terminalText(peer.claude_context_hold.zh)]:[]));
 
@@ -227,8 +228,12 @@ export function formatGlobalStatus(status:any):string{
     return formation&&!formation.quiet?[terminalText(`${globalMemberTag(status.peers,peer.id)} · ${formation.zh}`)]:[];
   }));
   sections.push(...(status.capabilities?.identityIssues??[]).map((issue:{message:string})=>terminalText('Codex 客户端身份：'+issue.message)));
-  sections.push(...(status.capabilities?.startupRoutes??[]).map((route:{memberId:string;reason:string})=>
-    terminalText('会话核对：「'+globalMemberTag(status.peers,route.memberId)+'」'+route.reason)));
+
+  sections.push(...(status.capabilities?.startupRoutes??[]).flatMap((route:{memberId:string;reason:string;quiet?:boolean;status_text?:{zh?:string;memberNamed?:boolean}})=>{
+    if(route.quiet===true)return [];
+    const label=route.status_text?.memberNamed?'':'「'+globalMemberTag(status.peers,route.memberId)+'」';
+    return[terminalText('会话核对：'+label+(route.status_text?.zh||route.reason))];
+  }));
   const lost=[...new Map((status.lostPairs??[]).map((loss:any)=>[loss.pair_id,loss])).values()] as any[];
   sections.push(...lost.map(loss=>terminalText('原配对 '+loss.pair_id+' 被意外解除：「'+loss.member_name+'」与「'+loss.partner_name+'」，原因：'+lossReason(loss.reason)+(loss.actor?'（'+loss.actor+'）':'')+'。\n'+lossRestore(loss))));
   sections.push(...Object.entries(status.capabilities?.frozen_profiles??{}).flatMap(([host,profile]:[string,any])=>profileText(profile)?[`新建的后台 ${hostLabel(host as Host)} 固定用：${profileText(profile)}（${new Date(profile.at).toLocaleString('zh-CN',{hour12:false})} 记下）`]:[]));

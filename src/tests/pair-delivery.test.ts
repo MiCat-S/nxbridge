@@ -22,6 +22,35 @@ function setup(t:TestContext,legacy=false){
   return{...f,pair,endpoint,message,actor,retry,read};
 }
 
+for(const legacy of [false,true])test('重启只看当前配对，未尝试的本地积压只阻止子代理：'+legacy,t=>{
+  const {store,x,pair,message}=setup(t,legacy);
+  assert.equal(store.refreshCopies(x).length,0);
+  assert.equal(store.refreshCopies({...x,kind:'subagent'}).length,1);
+  store.claim(message.id);store.transition(message.id,'unknown');
+  assert.equal(store.restartUnsettled(x.id)?.id,message.id);
+  assert.equal(store.partnerRestartUnsettled(pair.id,x.id)?.id,message.id);
+  store.unpair(pair.id);
+  assert.equal(store.restartUnsettled(x.id),undefined);assert.equal(store.partnerRestartUnsettled(pair.id,x.id),undefined);
+  store.pair(store.register(registration('claude','replacement')).id,x.id);
+  assert.equal(store.restartUnsettled(x.id),undefined);
+  assert.equal(store.partnerRestartUnsettled(pair.id,x.id),undefined);
+});
+
+for(const consent of [false,true])test('同一毫秒的原生入队撤销旧投递证明：'+consent,t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const {store,x,pair,message}=setup(t);
+  store.claim(message.id);store.transition(message.id,'unknown');
+  const member=store.cooperationFor(x.id)!,copy=store.rooms.deliveryFor(message.id,x.id)!;
+  if(consent)store.acceptRefreshCopies(x,member.membershipId!,store.refreshCopies(x));
+  else store.rooms.recordVerifiedRetirement(copy,{sessionId:x.sessionId!});
+  assert.equal(store.refreshCopies(x).length,0);
+  for(const pending of [store.restartUnsettled(x.id),store.partnerRestartUnsettled(pair.id,x.id)])
+    assert.equal(pending?.state,consent?'unknown':undefined);
+  store.transition(message.id,'runtimeQueued');store.transition(message.id,'unknown');
+  assert.equal(store.refreshCopies(x)[0]?.id,message.id);
+  assert.equal(store.partnerRestartUnsettled(pair.id,x.id)?.id,message.id);
+});
+
 
 function injection(t:TestContext,f:ReturnType<typeof setup>){
   const {store,x,endpoint,codex}=f;

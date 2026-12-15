@@ -1,23 +1,20 @@
-import path from 'node:path';
+import {beginUpgradeRetry,canResumeUpgrade,pausedUpgrade,readUpgradeRetry,retryForOwner,saveUpgradeRetry,settleUpgradeRetry,upgradeOwner} from '../ipc/broker-upgrade-retry.js';
 import {reserveBrokerStartup} from '../broker/broker-startup.js';
-import {verifyBackgroundContext} from '../hosts/background-preflight.js';
+import {probeBackgroundContext} from '../hosts/background-preflight.js';
 import {brokerCall} from '../ipc/ipc.js';
-import {clearBrokerUpgradePending,type BrokerUpgradePending} from '../ipc/broker-upgrade.js';
+import {clearBrokerUpgradePending,sameBrokerUpgrade} from '../ipc/broker-upgrade.js';
 import {enabledBrokerUpgradePending,holdBrokerUpgradeResume} from '../ipc/broker-upgrade-trigger.js';
 import {forgetOwnedProcess,registerCurrentProcess} from '../process/owned-processes.js';
 import {processIdentity} from '../process/process.js';
 import {BridgeError} from '../shared/errors.js';
-import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
+import {sameDirectory} from '../shared/files.js';
 import {bridgeHome} from '../shared/local-paths.js';
 import {CLI_PATH} from '../shared/package-location.js';
 import {delay} from '../shared/time.js';
 import {pendingBrokerRuntime} from './runtime-install.js';
 import {updateBroker} from './setup-broker.js';
 
-const maxRetryMs=30000,maxAttempts=3,startupWaitMs=90000,reservationPollMs=3000;
-type RetryState=Pick<BrokerUpgradePending,'buildId'|'createdAt'>&{attempts:number;retryAt:number};
-const sameIntent=(prior:Pick<BrokerUpgradePending,'buildId'|'createdAt'>,current:Pick<BrokerUpgradePending,'buildId'|'createdAt'>)=>
-  prior.buildId===current.buildId&&prior.createdAt===current.createdAt;
+const maxRetryMs=30000,startupWaitMs=90000,reservationPollMs=3000;
 
 async function borrowStartup(home:string,keepTrying:()=>boolean){
   const owner=await processIdentity(process.pid),deadline=performance.now()+startupWaitMs;
@@ -36,7 +33,7 @@ export async function resumeBrokerUpgrade(token:string,home=bridgeHome()):Promis
   if(!original)return;
   const current=()=>{
     const pending=enabledBrokerUpgradePending(home);
-    if(!pending||!sameIntent(original,pending)||original.repairLegacy!==pending.repairLegacy)return;
+    if(!pending||!sameBrokerUpgrade(original,pending))return;
     const runtime=pendingBrokerRuntime(home,pending.buildId);
     return runtime&&sameDirectory(runtime.entry,CLI_PATH)?runtime:undefined;
   };
@@ -46,33 +43,37 @@ export async function resumeBrokerUpgrade(token:string,home=bridgeHome()):Promis
   let ownership:Awaited<ReturnType<typeof registerCurrentProcess>>|undefined;
   try{
     ownership=await registerCurrentProcess(home,'host-control');
-    const file=path.join(home,'run','broker-upgrade-retry.json');
-    let attempts=0,retryAt=0;
-    try{
-      const prior=readJson<RetryState>(file);
-      if(prior&&sameIntent(original,prior)&&Number.isSafeInteger(prior.attempts)&&prior.attempts>=0&&Number.isFinite(prior.retryAt)){
-        attempts=prior.attempts;retryAt=prior.retryAt;
+    const read=()=>retryForOwner(readUpgradeRetry(home,original),upgradeOwner(home)?.id);
+    let state=read(),verified=false;
+    const preflight=async()=>{
+      if(verified)return;
+      await probeBackgroundContext(home);
+      verified=true;
+    };
+    while(current()){
+      if(!canResumeUpgrade(state,'activity')){
+        if(pausedUpgrade(state))return;
+        await delay(Math.max(0,Math.min(maxRetryMs,state.retryAt-Date.now())));
       }
-    }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
-    for(let run=0;run<maxAttempts;run++){
-      if(!current())return;
-      const wait=Math.min(maxRetryMs,retryAt-Date.now());
-      if(wait>0)await delay(wait);
       const startup=await borrowStartup(home,()=>!!current());
       if(!startup)return;
       try{
         const target=current();if(!target)return;
-        const nextDelay=Math.min(maxRetryMs,2000*2**Math.min(attempts,4));
-        attempts=Math.min(attempts+1,Number.MAX_SAFE_INTEGER);
-        const save=(at:number)=>{retryAt=at;atomicJson(file,{buildId:original.buildId,createdAt:original.createdAt,attempts,retryAt});};
-        save(Date.now()+nextDelay);
-        const result=await updateBroker(home,target.manifest,brokerCall,process.platform==='win32'?()=>verifyBackgroundContext(home):undefined,
-          undefined,{startup,repairLegacy:original.repairLegacy===true,onLegacyCleared:()=>{
+
+        state=read();
+        if(!canResumeUpgrade(state,'activity'))continue;
+        state=beginUpgradeRetry(state);
+        saveUpgradeRetry(home,original,state);
+        const result=await updateBroker(home,target.manifest,brokerCall,process.platform==='win32'?preflight:undefined,
+          undefined,{startup,pending:original,repairLegacy:original.repairLegacy===true,onLegacyCleared:()=>{
             if(!current())throw new BridgeError('broker_changed','协调器升级目标或启用状态已改变，保留启用前核验。');
             clearBrokerUpgradePending(home,original.buildId,original.createdAt);
           }});
         if(result.restarted||!current())return;
-        save(Date.now()+nextDelay);
+
+        state=retryForOwner(settleUpgradeRetry(state,result),upgradeOwner(home)?.id);
+        saveUpgradeRetry(home,original,state);
+        if(pausedUpgrade(state))return;
       }finally{await startup();}
     }
   }finally{

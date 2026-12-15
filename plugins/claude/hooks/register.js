@@ -505,7 +505,7 @@ export function register(on) {
   const nativeIdleEvidence=context=>{
     const turn=completion.current(context),boundary=modReloadBoundary(turn);
     const current=()=>!isOff()&&completion.current(context)===turn&&turn?.cleanupComplete&&!turn.stopPending&&
-      nativeBoundaries===0&&turns.size===0&&activeCalls.size===0&&!nativeFormOpen();
+      nativeBoundaries===0&&turns.size===0&&activeCalls.size===0&&!nativeFormOpen()&&!nativeUser.submitting.size;
     if(boundary&&current())return{...boundary,current};
   };
 
@@ -913,6 +913,13 @@ export function register(on) {
           if(await captureContext($)!==context)return;
           completion.status(context,status);
           observeCapabilities(room,status);observeNativeRequests(nativeUser,status);
+          if (!isOff() && Array.isArray(status?.native_feedback)) for (const id of status.native_feedback) {
+            if (await captureContext($) !== context) break;
+            try {
+              const response = await call($, 'native-user-status', { context, feedback_id:id });
+              if (response?.user_text) $.ui.toast(response.user_text.replace(/。$/, ''));
+            } catch (error) { debugLog($, 'native request feedback', error); }
+          }
 
           const refresh=++inboundTicks>=8;
           if(refresh)inboundTicks=0;

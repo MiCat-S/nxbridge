@@ -233,6 +233,20 @@ test('创建前可重试，创建请求结果未知时阻止新的原生提交',
   assert.equal(f.store.peer(peer.id).launchFailure?.code,'creation_evidence_missing');
 });
 
+test('交接中断组队核验不覆盖原诊断或推进退避，下一次仍核验同一提交',async t=>{
+  const f=setup(t),{peer}=f.reserve('codex'),entry=formationActivation(f.store,peer.id)!;
+  const failure={at:Date.now(),code:'creation_evidence_missing',message:'等待原生回执'};
+  f.store.updatePeer(peer.id,{launchFailure:failure});
+  updateFormationActivation(f.store,peer.id,{...entry,verificationRound:1},'submitted',Date.now()-1,randomUUID());
+  const before=formationActivation(f.store,peer.id);
+  const verify=t.mock.method(lifecycle(f.broker),'reconcileUnregisteredCreation',async()=>{throw new BridgeError('handoff_retry','交接中');});
+  for(let i=0;i<2;i++){f.hosts.poll();await f.hosts.drain();}
+  assert.equal(verify.mock.callCount(),2);
+  assert.deepEqual(formationActivation(f.store,peer.id),before);
+  assert.deepEqual(f.store.peer(peer.id).launchFailure,failure);
+  assert.equal(f.codex.created.length,0);
+});
+
 test('提交后缺少证据，每次到期只核验一次并重新计时',async t=>{
   const f=setup(t),{peer}=f.reserve('codex');
   let now=Date.now();t.mock.method(Date,'now',()=>now);

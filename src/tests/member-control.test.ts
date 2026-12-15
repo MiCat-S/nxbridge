@@ -18,7 +18,7 @@ import {type Actor,type Host} from '../types.js';
 import {ensureHome} from '../ipc/home.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import { processIdentity } from '../process/process.js';
-import { recordOwnedProcess, releaseOwnedProcess, type OwnedProcessRecord } from '../process/owned-processes.js';
+import {withExternalTerminal} from './support/external-terminal.js';
 import { CodexDirectDelivery } from '../hosts/codex/codex-direct.js';
 import { listenBroker } from '../ipc/ipc.js';
 import {composerAuthority} from './support/composer.js';
@@ -62,20 +62,10 @@ test('开关只接受明确要求的根窗口，搭档不能开启另一侧；�
   await assert.rejects(f.broker.dispatch('member.switch.terminal',{...terminal,peer_id:'不可访问的目标'}),{code:'user_terminal_required'});
   await assert.rejects(f.broker.dispatch('member.switch.terminal',{...terminal,terminal_origin:{...terminal_origin,procStart:'错误代次'}}),{code:'user_terminal_required'});
   assert.equal(f.store.peer(f.x.id).enabled,false);
-
-  const home=temporary(t),launcher=spawn(process.execPath,['-e',"const{spawn}=require('node:child_process');const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{windowsHide:true,detached:true,stdio:'ignore'});c.unref();c.on('spawn',()=>process.send(c.pid));process.on('message',()=>process.exit());"],{windowsHide:true,stdio:['ignore','ignore','ignore','ipc']}),closed=once(launcher,'close');
-  let proof:OwnedProcessRecord|undefined;
-  try{
-    const [pid]=await once(launcher,'message'),external=await processIdentity(pid);
-    proof=await recordOwnedProcess(home,{role:'host-control',identity:external,parent:identity,proof:{kind:'spawn'}});
-    launcher.send('退出');await closed;
-    await f.broker.dispatch('member.switch.terminal',{...terminal,terminal_origin:{pid:external.pid,procStart:external.startedAt,tty:true}});
+  await withExternalTerminal(t,async terminal_origin=>{
+    await f.broker.dispatch('member.switch.terminal',{...terminal,terminal_origin});
     assert.equal(f.store.peer(f.x.id).enabled,true);assert.equal(f.codex.created.length,0);
-  }finally{
-    if(launcher.exitCode===null&&launcher.signalCode===null)launcher.kill();
-    await closed;
-    if(proof)await releaseOwnedProcess(proof);
-  }
+  });
 });
 
 test('关闭状态持久化，broker 重启不改待发和提交中消息、不访问或替换关闭侧',async t=>{

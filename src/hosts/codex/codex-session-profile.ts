@@ -1,6 +1,7 @@
 import {closeSync,fstatSync,globSync,type BigIntStats} from 'node:fs';
+import {glob,realpath} from 'node:fs/promises';
 import path from 'node:path';
-import {codexRolloutPath,matchesCodexRollout,zstdRolloutPath} from '../history-layout.js';
+import {codexRolloutPath,historyStores,matchesCodexRollout,zstdRolloutPath} from '../history-layout.js';
 import { isDeepStrictEqual } from 'node:util';
 import {BridgeError,RuntimeRecoveryHold} from '../../shared/errors.js';
 import { sameDirectory } from '../../shared/files.js';
@@ -304,19 +305,104 @@ function takeoverContextChanged(applied:NonNullable<SessionProfile['appliedTakeo
     ||Object.hasOwn(value,'runtime_workspace_roots')&&!isDeepStrictEqual(value.runtime_workspace_roots,applied.roots);
 }
 
+function sessionPatterns(sessionId:string){
+  if(!/^[a-zA-Z0-9_-]+$/.test(sessionId))throw new BridgeError('session_invalid','会话 ID 不能包含路径或通配符。');
+  return ['sessions/**/rollout-*-'+sessionId+'.jsonl*','sessions/'+sessionId+'.jsonl*','archived_sessions/**/rollout-*-'+sessionId+'.jsonl*'];
+}
+function selectSessionFile(home:string,sessionId:string,relative:string,found?:string){
+  if(!matchesCodexRollout(path.basename(relative),sessionId,path.dirname(relative)==='sessions'))return found;
+  const file=path.resolve(home,relative),logical=codexRolloutPath(file);
+  if(found&&codexRolloutPath(found)!==logical)throw new BridgeError('session_ambiguous','原配置目录存在多个同 ID 历史文件，请核对后再托管。');
+
+  return !found||file===logical?file:found;
+}
 export function sessionFile(home:string,sessionId:string):string|undefined{
   if(!home||!path.isAbsolute(home))return;
-  if(!/^[a-zA-Z0-9_-]+$/.test(sessionId))throw new BridgeError('session_invalid','会话 ID 不能包含路径或通配符。');
-  const patterns=['sessions/**/rollout-*-'+sessionId+'.jsonl*','sessions/'+sessionId+'.jsonl*','archived_sessions/**/rollout-*-'+sessionId+'.jsonl*'];
   let found:string|undefined;
-  for(const relative of globSync(patterns,{cwd:home})){
-    if(!matchesCodexRollout(path.basename(relative),sessionId,path.dirname(relative)==='sessions'))continue;
-    const file=path.resolve(home,relative),logical=codexRolloutPath(file);
-    if(found&&codexRolloutPath(found)!==logical)throw new BridgeError('session_ambiguous','原配置目录存在多个同 ID 历史文件，请核对后再托管。');
-
-    if(!found||file===logical)found=file;
-  }
+  for(const relative of globSync(sessionPatterns(sessionId),{cwd:home}))found=selectSessionFile(home,sessionId,relative,found);
   return found;
+}
+
+
+export async function handoffSessionFile(home:string,sessionId:string,signal:AbortSignal,pinned?:string):Promise<string|undefined>{
+  if(!home||!path.isAbsolute(home))return;
+  const patterns=sessionPatterns(sessionId);
+  signal.throwIfAborted();
+  const root=await realpath(home);
+
+  const stores=historyStores.codex.map(name=>{
+    const directory=path.join(root,name);
+    let target:Promise<string|undefined>|undefined;
+    const physical=()=>target??=realpath(directory).catch(error=>{
+      if(error.code!=='ENOENT')throw error;
+      return undefined;
+    });
+    const valid=(base:string,file:string)=>{
+      const relative=path.relative(base,file);
+      return !path.isAbsolute(relative)&&!relative.startsWith('..'+path.sep)&&
+        matchesCodexRollout(path.basename(relative),sessionId,name==='sessions'&&path.dirname(relative)==='.');
+    };
+    return {name,physical,valid,configured:(file:string)=>valid(directory,file)||valid(path.join(home,name),file)};
+  });
+  const sourceStore=async(file:string)=>{
+    const configured=stores.find(store=>store.configured(file));
+    if(configured)return configured;
+    for(const store of stores){
+      const base=await store.physical();
+      signal.throwIfAborted();
+      if(base&&store.valid(base,file))return store;
+    }
+
+
+    const parents:string[]=[];
+    for(let dir=path.dirname(file);dir!==path.dirname(dir);dir=path.dirname(dir))parents.push(dir);
+    for(const dir of parents.reverse()){
+      const actual=await realpath(dir).catch(error=>{
+        if(error.code!=='ENOENT')throw error;
+      });
+      signal.throwIfAborted();
+      if(!actual)break;
+      if(actual===root){
+        const logical=path.join(root,path.relative(dir,file));
+        const store=stores.find(store=>store.configured(logical));
+        if(store)return store;
+      }
+      for(const store of stores)if(actual===await store.physical()&&store.valid(dir,file))return store;
+    }
+  };
+  const resolveFile=async(file:string)=>{
+    if(!path.isAbsolute(file)||file.split(process.platform==='win32'?/[\\/]/:path.sep).includes('..'))
+      throw new BridgeError('handoff_native_unverified','原生历史路径与会话或配置目录不符。');
+    const store=await sourceStore(file);
+    if(store){
+      const base=await store.physical();
+      signal.throwIfAborted();
+      if(!base)return;
+      const actual=await realpath(file);
+      signal.throwIfAborted();
+      if(store.valid(base,actual))return actual;
+    }
+    throw new BridgeError('handoff_native_unverified','原生历史不在对应配置目录中。');
+  };
+  signal.throwIfAborted();
+  if(pinned){
+    try{const file=await resolveFile(pinned);if(file)return file;}
+    catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
+  }
+
+  let found:string|undefined;
+  for(const store of stores){
+    const cwd=await store.physical();
+    signal.throwIfAborted();
+    if(!cwd)continue;
+    const local=patterns.filter(pattern=>pattern.startsWith(store.name+'/')).map(pattern=>pattern.slice(store.name.length+1));
+    for await(const relative of glob(local,{cwd,exclude:()=>signal.aborted})){
+      signal.throwIfAborted();
+      found=selectSessionFile(home,sessionId,path.join(store.name,relative),found);
+    }
+  }
+  signal.throwIfAborted();
+  return found&&resolveFile(found);
 }
 
 function canonical(value:any):any{
@@ -630,7 +716,7 @@ export async function verifyCodexResumeAck(original:SessionProfile,ack:any,optio
 }
 
 
-export async function resumeSession(rpc:RpcClient,id:string,options:SessionProfileReadOptions&{file?:string;home?:string;cwd:string;profile?:SessionProfile;verify?:boolean;beforeResume?:()=>void;writeAheadResume?:()=>void;onResponse?:()=>void;onResumed?:(thread:any)=>void}):Promise<{resumed:any;policy:SessionPolicy;profile:SessionProfile}>{
+export async function resumeSession(rpc:RpcClient,id:string,options:SessionProfileReadOptions&{file?:string;home?:string;cwd:string;profile?:SessionProfile;verify?:boolean;beforeResume?:()=>void;writeAheadResume?:()=>void;onResponse?:()=>void;onResumed?:(thread:any)=>void|Promise<void>}):Promise<{resumed:any;policy:SessionPolicy;profile:SessionProfile}>{
 
   const beforeAck={deadline:options.deadline,signal:options.signal,allowCompressed:true};
   const original=options.profile??await waitForSessionProfile(options.file??(options.home?sessionFile(options.home,id):undefined),id,undefined,beforeAck),saved=original.settings;
@@ -643,7 +729,7 @@ export async function resumeSession(rpc:RpcClient,id:string,options:SessionProfi
   });}
   catch(error){if(plan.policy.unknown.includes('filesystem')&&/sandbox helper|codex-linux-sandbox|failed to load AGENTS/i.test(String((error as Error).message)))throw new BridgeError('policy_unknown_unstartable','原会话权限未知，原生宿主无法在禁止读取的策略下初始化。消息继续保留；请在正常窗口明确设置权限并完成一次交互后重试。');throw error;}
   if(resumed.thread?.id!==id)throw new BridgeError('session_changed','恢复结果的线程 ID 与原会话不符，未投递。');
-  options.onResumed?.(resumed.thread);
+  await options.onResumed?.(resumed.thread);
   for(const key of ['modelProvider','cwd','approvalPolicy','approvalsReviewer','runtimeWorkspaceRoots'])if(saved[key]!==undefined&&!isDeepStrictEqual(resumed[key],saved[key]))throw new BridgeError('policy_verification_failed','宿主未保留原会话的 '+key+'，已暂停投递。');
   const file=options.file??resumed.thread.path??original.file;
   let current=await waitForSessionProfile(file,id,undefined,{...options,missing:true});assertSessionProfileAvailable(current,'policy_verification_failed');

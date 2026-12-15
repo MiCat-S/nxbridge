@@ -5,7 +5,7 @@ import fs, { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { codexRestartSourceId, completeRestartProfile, exitedRestartProfileSource, pendingCodexRestartSource, pendingRestartVerification, prepareRestartProfile, stoppedCodexRestartSource } from '../hosts/codex/codex-restart-profile.js';
+import { codexRestartPending, codexRestartProfilePath, codexRestartSourceId, completeRestartProfile, exitedRestartProfileSource, pendingCodexRestartSource, pendingRestartVerification, prepareRestartProfile, stoppedCodexRestartSource } from '../hosts/codex/codex-restart-profile.js';
 import { CodexAdapter } from '../hosts/codex/adapter.js';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
 import { readSessionProfile, resumeSession, snapshotLiveSession, verifyResumedSession, requireExactRestartProfile, persistedServiceTier, verifyRestartProfileCurrent, verifyCodexResumeAck, readAppliedSessionSettings, planCodexResume, sandboxCandidate, type SessionProfile } from '../hosts/codex/codex-session-profile.js';
@@ -255,6 +255,16 @@ test('旧 Codex 账本移除后仍核验原代次、恢复原权限并在替代�
   completeRestartProfile(home,ready);
   assert.equal(await pendingRestartVerification(home,peerId,sessionId,home),undefined);
   assert.deepEqual(runtimeFor(home,{id:replacement.id})!.value.sessionVerification,expected,'清除替代记录中的核验字段前仍可接续');
+
+  const archive=codexRestartProfilePath(home,peerId);
+  writeFileSync(archive,'{损坏','utf8');
+  assert.equal(codexRestartPending(home,peerId,sessionId),true);
+  for(const wrong of [{...ready,id:source.id},{...ready,sessionId:'other'}])
+    assert.throws(()=>completeRestartProfile(home,wrong),{code:'restart_profile_unverified'});
+  completeRestartProfile(home,ready);
+  assert.equal(codexRestartPending(home,peerId,sessionId),false);
+  const saved=fs.readdirSync(path.dirname(archive)).find(name=>name.startsWith(path.basename(archive)+'.damaged-'));
+  assert.ok(saved);assert.equal(fs.readFileSync(path.join(path.dirname(archive),saved),'utf8'),'{损坏');
 
   prepareRestartProfile(home,source,original)();
   saveManagedRuntime(home,{...replacement,state:'failed'});

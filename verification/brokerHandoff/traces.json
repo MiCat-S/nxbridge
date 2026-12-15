@@ -1,0 +1,1598 @@
+{
+  "specHash": "967d0699855daee75d8966cc033d1349415bdbcfd0d40a47536bf5c0dad92a3b",
+  "runs": {
+    "afterServe": [
+      {
+        "event": "init",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "preparing"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "committed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "sealed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "free",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "released"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "acquired"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "attaching",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "aconnected",
+        "state": {
+          "a": "catchup",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "boverflow",
+        "state": {
+          "a": "catchup",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "bconnected",
+        "state": {
+          "a": "catchup",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "ahistory",
+        "state": {
+          "a": "ready",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "adeliver",
+        "state": {
+          "a": "delivered",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "alost",
+        "state": {
+          "a": "held",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "aconnected",
+        "state": {
+          "a": "held",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "crash",
+        "state": {
+          "a": "held",
+          "b": "held",
+          "lock": "free",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "released"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "held",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "acquired"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "held",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      }
+    ],
+    "approval": [
+      {
+        "event": "init",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "aturn",
+        "state": {
+          "a": "turn",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "bapproval",
+        "state": {
+          "a": "turn",
+          "b": "approval",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "turn",
+          "b": "approval",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "preparing"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "turn",
+          "b": "approval",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "committed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "turn",
+          "b": "approval",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "sealed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "turn",
+          "b": "approval",
+          "lock": "free",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "released"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "turn",
+          "b": "approval",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "acquired"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "attaching",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "aconnected",
+        "state": {
+          "a": "catchup",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "adeliver",
+        "state": {
+          "a": "catchup",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "ahistory",
+        "state": {
+          "a": "ready",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "adeliver",
+        "state": {
+          "a": "delivered",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "delivered",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "blate",
+        "state": {
+          "a": "delivered",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "bconnected",
+        "state": {
+          "a": "delivered",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      }
+    ],
+    "ceiling": [
+      {
+        "event": "init",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "preparing"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "committed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "sealed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "free",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "released"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "acquired"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "attaching",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "aconnected",
+        "state": {
+          "a": "catchup",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "degraded",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "adeliver",
+        "state": {
+          "a": "delivered",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      }
+    ],
+    "crash": [
+      {
+        "event": "init",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "blost",
+        "state": {
+          "a": "idle",
+          "b": "held",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "idle",
+          "b": "held",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "preparing"
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "a": "idle",
+          "b": "held",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "idle",
+          "b": "held",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "preparing"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "held",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "committed"
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "a": "idle",
+          "b": "held",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "committed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "held",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "sealed"
+        }
+      },
+      {
+        "event": "contender",
+        "state": {
+          "a": "idle",
+          "b": "held",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "sealed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "held",
+          "lock": "free",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "released"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "acquired"
+        }
+      },
+      {
+        "event": "crash",
+        "state": {
+          "a": "held",
+          "b": "held",
+          "lock": "free",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "released"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "held",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "acquired"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "held",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "aconnected",
+        "state": {
+          "a": "held",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "aretry",
+        "state": {
+          "a": "retrying",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "averified",
+        "state": {
+          "a": "ready",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "adeliver",
+        "state": {
+          "a": "delivered",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      }
+    ],
+    "crossed": [
+      {
+        "event": "init",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "preparing"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "committed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "sealed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "free",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "released"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "acquired"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "attaching",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "bconnected",
+        "state": {
+          "a": "attaching",
+          "b": "catchup",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "alost",
+        "state": {
+          "a": "held",
+          "b": "catchup",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "aconnected",
+        "state": {
+          "a": "held",
+          "b": "catchup",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "bhistory",
+        "state": {
+          "a": "held",
+          "b": "ready",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "bdeliver",
+        "state": {
+          "a": "held",
+          "b": "delivered",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "aretry",
+        "state": {
+          "a": "retrying",
+          "b": "delivered",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "alate",
+        "state": {
+          "a": "retrying",
+          "b": "delivered",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "atimeout",
+        "state": {
+          "a": "held",
+          "b": "delivered",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "averified",
+        "state": {
+          "a": "held",
+          "b": "delivered",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      }
+    ],
+    "deferredClock": [
+      {
+        "event": "init",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "preparing"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "committed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "sealed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "free",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "released"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "acquired"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "attaching",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "aconnected",
+        "state": {
+          "a": "catchup",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "catchup",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "draining"
+        }
+      },
+      {
+        "event": "aceiling",
+        "state": {
+          "a": "degraded",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "draining"
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "a": "degraded",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "adeliver",
+        "state": {
+          "a": "delivered",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      }
+    ],
+    "overflow": [
+      {
+        "event": "init",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "aobserver",
+        "state": {
+          "a": "observer",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "boverflow",
+        "state": {
+          "a": "observer",
+          "b": "held",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "observer",
+          "b": "held",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "preparing"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "observer",
+          "b": "held",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "committed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "observer",
+          "b": "held",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "sealed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "observer",
+          "b": "held",
+          "lock": "free",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "released"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "observer",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "acquired"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "attaching",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "aconnected",
+        "state": {
+          "a": "catchup",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "aceiling",
+        "state": {
+          "a": "degraded",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "adeliver",
+        "state": {
+          "a": "delivered",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "bconnected",
+        "state": {
+          "a": "delivered",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "bretry",
+        "state": {
+          "a": "delivered",
+          "b": "retrying",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "bconnected",
+        "state": {
+          "a": "delivered",
+          "b": "retrying",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "bverified",
+        "state": {
+          "a": "delivered",
+          "b": "ready",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      }
+    ],
+    "revoke": [
+      {
+        "event": "init",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "preparing"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "committed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "sealed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "free",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "released"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "acquired"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "attaching",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "attaching",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "draining"
+        }
+      },
+      {
+        "event": "aconnected",
+        "state": {
+          "a": "promotedLater",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "draining"
+        }
+      },
+      {
+        "event": "alost",
+        "state": {
+          "a": "heldLater",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "draining"
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "a": "held",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "aceiling",
+        "state": {
+          "a": "held",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "adeliver",
+        "state": {
+          "a": "held",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      }
+    ],
+    "rollback": [
+      {
+        "event": "init",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "preparing"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "committed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "sealed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "free",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "released"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "acquired"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "attaching",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "attaching",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "draining"
+        }
+      },
+      {
+        "event": "aconnected",
+        "state": {
+          "a": "promotedLater",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "draining"
+        }
+      },
+      {
+        "event": "btimeout",
+        "state": {
+          "a": "promotedLater",
+          "b": "heldLater",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "draining"
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "a": "catchup",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "ahistory",
+        "state": {
+          "a": "ready",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "adeliver",
+        "state": {
+          "a": "delivered",
+          "b": "held",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      }
+    ],
+    "sealAgain": [
+      {
+        "event": "init",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "live"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "preparing"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": true,
+          "phase": "committed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "old",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "sealed"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "free",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "released"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "idle",
+          "b": "idle",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "acquired"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "attaching",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "aconnected",
+        "state": {
+          "a": "catchup",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "serving"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "a": "catchup",
+          "b": "attaching",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "draining"
+        }
+      },
+      {
+        "event": "bconnected",
+        "state": {
+          "a": "catchup",
+          "b": "promotedLater",
+          "lock": "new",
+          "newWriter": true,
+          "oldWriter": false,
+          "phase": "draining"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": "closed",
+          "b": "closed",
+          "lock": "new",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "resealed"
+        }
+      },
+      {
+        "event": "bhistory",
+        "state": {
+          "a": "closed",
+          "b": "closed",
+          "lock": "new",
+          "newWriter": false,
+          "oldWriter": false,
+          "phase": "resealed"
+        }
+      }
+    ]
+  }
+}

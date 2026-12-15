@@ -4,6 +4,7 @@ import {writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import {ClaudeAdapter} from '../hosts/claude/adapter.js';
+import {acquireHostControl} from '../hosts/host-control.js';
 import {corroborateCreation} from '../hosts/claude/creation-evidence.js';
 import {beginNativeLaunch,bindNativeLaunch,failNativeLaunch,forgetNativeOwnership,nativeCreationAbsent,nativeCreationHold,
   nativeOwnership,saveNativeOwnership,saveNativeReceipt,submitNativeLaunch,type NativeOwnership} from '../process/owned-native.js';
@@ -29,6 +30,25 @@ function setup(t:TestContext){
 }
 
 const A='abc00001',B='abc00002';
+
+test('Claude 启动仍在控制队列时封存，释放旧预约后迟到的提交不能改写新代',async t=>{
+  const {home,peer,read,start}=setup(t),adapter=new ClaudeAdapter(DEFAULT_CONFIG,home);
+  const prepared=await start(),command=prepared.executable!,unlock=await acquireHostControl(command);
+  const native=adapter as unknown as {submitLaunch(...args:unknown[]):Promise<NativeOwnership>};
+  const launch={host:'claude',explicitExecutable:true,executable:{command,prefix:[]},env:{},cwd:home,configHome:home};
+  const pending=assert.rejects(native.submitLaunch(peer,prepared,launch,['--bg'],()=>assert.fail('不得启动'),
+    {resumeBackground:true}),{code:'handoff_sealed'});
+  let next:NativeOwnership;
+  try{
+    await new Promise<void>(done=>setImmediate(done));
+    assert.equal(adapter.handoffPending,false);assert.equal(read().submission?.stage,'prepared');
+    adapter.close();
+    const absent=read();assert.equal(absent.submission?.stage,'absent');assert.ok(nativeCreationAbsent(absent));
+    next=await start(absent);
+  }finally{unlock();await pending;}
+  assert.equal(read().id,next.id);assert.equal(read().submission?.stage,'prepared');
+});
+
 const failure=(stdout='',extra:object={})=>hostControlFailure('claude',[],{code:1,stdout,...extra});
 function evidence(intent:NativeOwnership){
   const sessionId=randomUUID(),address=intent.submission!.inbox!.address;

@@ -10,7 +10,9 @@ import {CLI_PATH,PACKAGE_ROOT,COLLABORATION_GUIDE_PATH,CLI_OPS_SOURCE_PATH} from
 import {delay} from '../shared/time.js';
 import {ensureHome} from '../ipc/home.js';
 import {preflightIpcTokenRepair,repairIpcToken} from './ipc-token-repair.js';
-import {clearBrokerUpgradePending,readBrokerUpgradePending,type BrokerUpgradePending} from '../ipc/broker-upgrade.js';
+import {clearBrokerUpgradePending,readBrokerUpgradePending,sameBrokerUpgrade,type BrokerUpgradePending} from '../ipc/broker-upgrade.js';
+import {clearUpgradeRetry} from '../ipc/broker-upgrade-retry.js';
+import {scheduleBrokerUpgradeResume} from '../ipc/broker-upgrade-trigger.js';
 import {brokerUpdateError} from './broker-update-diagnostics.js';
 import {loadConfig} from '../config/load.js';
 import {privateDirectory} from '../process/permissions.js';
@@ -81,6 +83,7 @@ export interface SetupServices {
 
   nativeProcesses:()=>Promise<{pid:number;startedAt:string}[]>;
   backgroundPreflight:(home:string)=>Promise<void>;
+  resumeUpgrade?:typeof scheduleBrokerUpgradeResume;
   checkpoint?:(step:string)=>void;
 }
 const freshState=(home:string):SetupState=>({version:1,changes:[],claudeInstalled:false,codexInstalled:false,marketplace:path.join(home,'marketplace')});
@@ -322,11 +325,16 @@ function codexReloadSteps(targets?:CodexUpdateTargets,trustPending=true,pluginCh
 }
 
 export type ServiceNotSwitched={reason:string;log?:string;serving:'old'|'new'|'unknown';nextStep?:string};
-export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequired?:boolean,codexTargets?:CodexUpdateTargets,codexPluginChanged=true,serviceNotSwitched?:ServiceNotSwitched):{next:string[];notice:string}{
+export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequired?:boolean,codexTargets?:CodexUpdateTargets,codexPluginChanged=true,serviceNotSwitched?:ServiceNotSwitched,waiting?:'busy'|'unconfirmed'|'recheck'):{next:string[];notice:string}{
   const trust=hookTrustRequired===true?(serviceNotSwitched
     ?'另外，Codex 里 nxbridge 的 hook 需要重新信任才会生效：在使用同一配置目录的任意一个 Codex 窗口里打开 /hooks 确认一次即可；用了别的配置目录的 Codex 要分别确认。'
     :'先做这一步：Codex 里 nxbridge 的 hook 需要重新信任才会生效。在使用同一配置目录的任意一个 Codex 窗口里打开 /hooks 确认一次即可；用了别的配置目录的 Codex 要分别确认。')
     :hookTrustRequired===undefined&&reloadRequired.codex&&codexPluginChanged?'先做这一步：如果 Codex 的 /hooks 里 nxbridge 的 hook 显示内容已变更，需要重新信任才会生效。在使用同一配置目录的任意一个 Codex 窗口里确认一次即可；用了别的配置目录的 Codex 要分别确认。':undefined;
+  if(waiting)return{
+    notice:waiting==='busy'?'新版本已安装，等成员手头的操作完成后会自动切换，不需要你操作。':
+      waiting==='recheck'?'新版文件已安装，切换结果还没确认。下次使用 nxbridge 时会自动核对当前服务。':'新版本已安装，切换结果还没确认，会自动继续，不需要你操作。',
+    next:hookTrustRequired===true&&trust?[trust]:[],
+  };
   const next=serviceNotSwitched
     ?[serviceNotSwitched.nextStep??'协调器切换结果还没确认，请重新运行 nxbridge update 完成切换；会话和消息记录都保留着。',...(hookTrustRequired===true&&trust?[trust]:[])]
     :[
@@ -570,6 +578,8 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
       atomicJson(statePath,state);
     }else delete state.brokerUpgradePending;
     const upgrading=state.brokerUpgradePending;
+
+    clearUpgradeRetry(home);
     await commitActivation(home,state,newFiles,receipt,services.checkpoint,entryRefreshHomes);
     const cleaned=removeManagedFiles(obsolete,home);notes.push(...cleaned.notes);state.managedFiles=[...newFiles,...cleaned.remaining];delete state.pendingSetup;atomicJson(statePath,state);
     services.checkpoint?.('obsolete-state');
@@ -577,7 +587,7 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
     notes.push(...updateInstalledWrappers(home).notes);
     brokerUpdate=await updateBroker(home,candidate.manifest,services.broker,process.platform==='win32'&&!needsTokenRepair?()=>services.backgroundPreflight(home):undefined,
       services.progress??(message=>process.stderr.write(message+'\n')),{repairLegacy,shutdown:services.shutdown,startup,
-        ...(upgrading?{onLegacyCleared:()=>{
+        ...(upgrading?{pending:upgrading,onLegacyCleared:()=>{
           if(activeRuntime(home)?.buildId!==upgrading.buildId)throw new BridgeError('broker_changed','已发布的协调器入口发生变化，保留启动限制。');
           clearBrokerUpgradePending(home,upgrading.buildId,upgrading.createdAt);
         }}:{})});
@@ -586,14 +596,20 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
       if(completed.pendingReloadGuidance?.buildId===candidate.buildId){delete completed.pendingReloadGuidance;atomicJson(statePath,completed);}
     }
   }finally{await startup();}
+  let waiting:'busy'|'unconfirmed'|'recheck'|undefined;
+  if(brokerUpdate.brokerUpgradePending||brokerUpdate.brokerUpgradeUnconfirmed){
+    const scheduled=brokerUpdate.failure?undefined:(services.resumeUpgrade??scheduleBrokerUpgradeResume)(home,id=>pendingBrokerRuntime(home,id));
+    waiting=state.brokerUpgradePending&&sameBrokerUpgrade(state.brokerUpgradePending,scheduled)
+      ?brokerUpdate.brokerUpgradePending?'busy':'unconfirmed':'recheck';
+  }
   if(brokerUpdate.legacyStopped?.length)notes.push('已确认退出的旧协调器为 '+brokerUpdate.legacyStopped.map(value=>value.pid).join('、')+'。');
 
   const runtimes=brokerUpdate.restarted?await pruneRuntimes(home,false,candidate.identityRevision):{removed:[],protected:[],notes:[]};
   notes.push(...runtimes.notes);
-  if(process.platform==='win32'&&!brokerUpdate.windowsIndependent&&!brokerUpdate.failure&&!readBrokerUpgradePending(home))
+  if(process.platform==='win32'&&!waiting&&!brokerUpdate.windowsIndependent&&!brokerUpdate.failure&&!readBrokerUpgradePending(home))
     notes.push('已安装。多组配对所需的独立后台还没启动：请在普通 PowerShell 运行 nxbridge bootstrap。');
   let codexTargets:CodexUpdateTargets|undefined;
-  if(reloadRequired.codex)try{
+  if(reloadRequired.codex&&!waiting)try{
     const status=await services.broker<{peers:{id:string;host:Host;name:string;owner:string;kind:string;enabled?:boolean;sessionId?:string}[];endpoints:{peerId:string;active:boolean;pendingContext?:boolean;configHome?:string}[];capabilities?:{codexHookAutoRefresh?:boolean}}>('status',{}, {home,start:false});
     const configHomes=(state.cacheDirectories??[]).filter(value=>value.host==='codex').map(value=>path.resolve(value.directory,'../../../../..'));
     const affected=status.peers.filter(peer=>peer.host==='codex'&&['root','fork'].includes(peer.kind)&&peer.enabled!==false&&status.endpoints.some(endpoint=>endpoint.peerId===peer.id&&endpoint.active&&!endpoint.pendingContext&&(!endpoint.configHome||configHomes.some(configHome=>sameDirectory(configHome,endpoint.configHome!)))));
@@ -606,10 +622,10 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
 
   const serviceNotSwitched:ServiceNotSwitched|undefined=serviceFailed?{reason:failure.message,...(failure.nextStep?{nextStep:failure.nextStep}:{}),serving:!servingBuild?'unknown':servingBuild===candidate.buildId?'new':'old',
     ...(brokerUpdate.traceLog&&!brokerUpdate.traceError?{log:brokerUpdate.traceLog}:{})}:undefined;
-  if(!serviceNotSwitched&&codexManifestGuidance)notes[codexManifestGuidance.index]=codexManifestGuidance.confirmed;
-  const guidance=updateGuidance(reloadRequired,hookTrustRequired,codexTargets,codexPluginChanged,serviceNotSwitched);
+  if(brokerUpdate.restarted&&codexManifestGuidance)notes[codexManifestGuidance.index]=codexManifestGuidance.confirmed;
+  const guidance=updateGuidance(reloadRequired,hookTrustRequired,codexTargets,codexPluginChanged,serviceNotSwitched,waiting);
   if(claudeAutonomy?.message){guidance.next.push(claudeAutonomy.message);guidance.notice+=' 新建后台 Claude 还有以下原生前置条件。';}
-  return{installed:true,marketplace:root,command:shim.command,bin:binPlan,runtime:activeRuntime(home),retainedRuntimes:runtimes,launches,runtimeLaunches,versions:versionViews,preflight,compatibility:preflight.compatibility,updates,reloadRequired,hookTrustRequired:hookTrustRequired??null,brokerRestarted:brokerUpdate.restarted,...(serviceNotSwitched&&failure?{brokerUpdateFailure:{phase:failure.phase,...(failure.code?{code:failure.code}:{}),message:failure.message,...(brokerUpdate.traceLog?{log:brokerUpdate.traceLog}:{}),...(brokerUpdate.traceError?{logError:brokerUpdate.traceError}:{})}}:{}),servingGeneration:brokerUpdate.servingGeneration,handoff:brokerUpdate.handoff,...(brokerUpdate.legacyStopped?.length?{legacyStopped:brokerUpdate.legacyStopped}:{}),...(brokerUpdate.retryCommand&&!serviceNotSwitched?{retryCommand:brokerUpdate.retryCommand}:{}),toolMode:direct?'direct-namespace':'policy-controlled-mcp',notes,...guidance};
+  return{installed:true,marketplace:root,command:shim.command,bin:binPlan,runtime:activeRuntime(home),retainedRuntimes:runtimes,launches,runtimeLaunches,versions:versionViews,preflight,compatibility:preflight.compatibility,updates,reloadRequired,hookTrustRequired:hookTrustRequired??null,brokerRestarted:brokerUpdate.restarted,...(waiting==='busy'?{brokerUpgradePending:true}:waiting?{brokerUpgradeUnconfirmed:true}:{}),...(serviceNotSwitched&&failure&&!waiting?{brokerUpdateFailure:{phase:failure.phase,...(failure.code?{code:failure.code}:{}),message:failure.message,...(brokerUpdate.traceLog?{log:brokerUpdate.traceLog}:{}),...(brokerUpdate.traceError?{logError:brokerUpdate.traceError}:{})}}:{}),servingGeneration:brokerUpdate.servingGeneration,handoff:brokerUpdate.handoff,...(brokerUpdate.legacyStopped?.length?{legacyStopped:brokerUpdate.legacyStopped}:{}),...(brokerUpdate.retryCommand&&!serviceNotSwitched?{retryCommand:brokerUpdate.retryCommand}:{}),toolMode:direct?'direct-namespace':'policy-controlled-mcp',notes,...guidance};
 }
 
 

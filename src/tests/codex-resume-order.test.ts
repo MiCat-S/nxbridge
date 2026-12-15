@@ -2,6 +2,7 @@ import test,{type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {setImmediate as yieldToIo} from 'node:timers/promises';
 import {writeFileSync,appendFileSync} from 'node:fs';
 import {CodexAdapter} from '../hosts/codex/adapter.js';
 import {CodexNativeRpc} from '../hosts/codex/codex-native-rpc.js';
@@ -77,6 +78,94 @@ function archive(f:Awaited<ReturnType<typeof fixture>>,inline:boolean){
 const maintenance={purpose:'maintenance' as const,authorize:async()=>()=>{}};
 const repair={purpose:'repair' as const,authorize:async()=>()=>{}};
 
+function barrier(){
+  let open!:()=>void;
+  return {wait:new Promise<void>(resolve=>{open=resolve;}),open};
+}
+
+for(const mode of ['cold','maintenance','takeover'] as const)
+test('停派前已经开始核验的订阅不能跨暂停代次发送或占用恢复次数：'+mode,async t=>{
+  const f=await fixture(t,mode==='cold'?'cold':'warm','none'),entered=barrier(),proceed=barrier();
+  const wait=async()=>{entered.open();await proceed.wait;};
+  const failed=t.mock.fn();
+  f.adapter.on('sessionVerificationFailed',failed);
+  const attaching=f.adapter.attach(f.peer,f.endpoint,mode==='cold'?
+    {readInterruptedHistory:async()=>{await wait();return undefined;}}:
+    {subscribeLoaded:{purpose:mode,authorize:async()=>{await wait();return ()=>{};}}});
+  await entered.wait;
+  const pause=f.adapter.pauseHandoff();assert.equal(pause.pending(),false);
+  if(mode!=='maintenance')pause.resume();
+  proceed.open();
+  await assert.rejects(attaching,{code:'handoff_retry'});
+  pause.resume();
+  const runtime=runtimeFor(f.home,{id:f.runtime.id})!.value;
+  assert.equal(runtime.coldResumeUnconfirmed,undefined);
+  assert.equal(runtime.subscriptionRepair,undefined);
+  assert.equal(failed.mock.callCount(),0);
+  assert.equal(f.resumes.length,0);
+});
+
+test('普通恢复附带迟到回调也不能冒用持久修复预约，停派时不得发送',async t=>{
+  const f=await fixture(t,'warm','none');
+  (f.adapter as any).ownedRoutes.subscribed({peer:f.peer,endpoint:f.endpoint},f.rpc);
+  const pause=f.adapter.pauseHandoff();
+  await assert.rejects(f.rpc.request('thread/resume',{threadId:f.id},{mutation:true,onLateSuccess:()=>{}}),
+    {code:'handoff_retry',phase:'prepare',uncertain:false});
+  assert.equal(pause.pending(),false);
+  assert.equal(f.resumes.length,0);
+  pause.resume();
+});
+
+for(const mode of ['warm','cold'] as const)
+test('已发出的恢复需先结算，冷恢复的设置等撤销停派后只写一次：'+mode,async t=>{
+  const f=await fixture(t,mode,'none'),entered=barrier(),proceed=barrier(),receive=f.rpc.receive.bind(f.rpc);
+  t.mock.method(f.rpc,'receive',(message:Parameters<typeof receive>[0])=>{
+    if(message.result?.thread){entered.open();void proceed.wait.then(()=>receive(message));return;}
+    receive(message);
+  });
+  const attaching=f.adapter.attach(f.peer,f.endpoint,mode==='warm'?{subscribeLoaded:maintenance}:undefined);
+  await entered.wait;
+  const pause=f.adapter.pauseHandoff();
+  assert.equal(pause.pending(),true);
+  proceed.open();await yieldToIo();
+  assert.equal(f.calls.includes('thread/settings/update'),false);
+  if(mode==='cold')assert.equal(pause.pending(),true);
+  pause.resume();await attaching;
+  assert.equal(pause.pending(),false);
+  assert.equal(f.resumes.length,1);
+  assert.equal(f.calls.filter(method=>method==='thread/settings/update').length,mode==='warm'?0:1);
+  assert.equal(f.adapter.hasSubscription(f.peer,f.endpoint),true);
+  assert.equal(runtimeFor(f.home,{id:f.runtime.id})?.value.coldResumeUnconfirmed,undefined);
+});
+
+for(const phase of ['准备','设置','回读'] as const)
+test('模型切换交接按实际写入区分待应用和待查证，慢读取不占用全局排空：'+phase,async t=>{
+  const f=await fixture(t,'warm','none'),entered=barrier(),proceed=barrier();
+  const request=f.rpc.request.bind(f.rpc),receive=f.rpc.receive.bind(f.rpc);
+  (f.adapter as any).ownedRoutes.subscribed({peer:f.peer,endpoint:f.endpoint},f.rpc);
+  let reads=0;
+  t.mock.method(f.rpc,'request',async(method:string,params?:unknown,options?:Parameters<typeof request>[2])=>{
+    if(method!=='thread/read')return request(method,params,options);
+    reads++;
+    if(phase==='准备'&&reads===1||phase==='回读'&&reads===2){entered.open();await proceed.wait;}
+    return {thread:{id:f.id,status:{type:'idle'},model:reads===1?'model-a':'model-b'}};
+  });
+  if(phase==='设置')t.mock.method(f.rpc,'receive',(message:Parameters<typeof receive>[0])=>{
+    entered.open();void proceed.wait.then(()=>receive(message));
+  });
+  const setting=f.adapter.setProfile(f.peer,f.endpoint,{model:'model-b'},()=>{});
+  await entered.wait;
+  const pause=f.adapter.pauseHandoff();
+  assert.equal(pause.pending(),phase==='设置');
+  if(phase==='准备')await assert.rejects(setting,{code:'session_busy',phase:'prepare',uncertain:false});
+  if(phase==='回读')await assert.rejects(setting,{phase:'enqueue',uncertain:true});
+  pause.resume();proceed.open();
+  if(phase==='设置')assert.equal((await setting).model,'model-b');
+  await yieldToIo();
+  assert.equal(pause.pending(),false);
+  assert.equal(f.calls.filter(method=>method==='thread/settings/update').length,phase==='准备'?0:1);
+});
+
 for(const reason of ['shared','interactive','idle','changed','unconfirmed','exhausted'] as const)
 test('订阅接回不向不符合条件的会话发送请求：'+reason,async t=>{
   const f=await fixture(t,'warm',reason==='idle'?'none':'busy');
@@ -143,6 +232,52 @@ test('订阅超时后按原请求结算，重新核验后才能接回：'+respon
   assert.equal(f.resumes.length,2);
   assert.ok(adapter.hasSubscription(peer,endpoint));
   assert.equal(current().subscriptionRepair,undefined);
+});
+
+for(const loaded of [false,true])test('启动接回已加载的原会话，已卸载则等实际来信才恢复 '+loaded,async t=>{
+  const f=await fixture(t,loaded?'warm':'cold',loaded?'busy':'none',false,true);
+  const broker=f.broker!,route=broker as any,member=lifecycle(broker),id=f.peer.id;
+  const failed=t.mock.fn(),host=new FakeAdapter();
+  f.adapter.on('sessionVerificationFailed',failed);
+
+  Object.assign(f.adapter,{probe:host.probe.bind(host),injectionState:host.injectionState.bind(host),
+    inject:host.inject.bind(host),continueInjected:host.continueInjected.bind(host)});
+  saveManagedRuntime(f.home,{...f.runtime,dedicated:true});
+  if(loaded)f.store.updatePeer(id,{state:'busy'});
+  await route.restoreOwnedCodexRoutes(undefined,'startup');
+  assert.ok(f.calls.includes('thread/loaded/list'));
+  assert.equal(f.adapter.hasSubscription(f.store.peer(id),f.store.endpoint(id)!),loaded);
+  assert.equal(f.resumes.length,Number(loaded));assert.equal(f.calls.includes('thread/settings/update'),false);
+  assert.equal(failed.mock.callCount(),0);assert.equal(member.retryPending(id),false);
+  if(loaded)return;
+  await member.schedulePairedRecovery(id,false);
+  await route.checkCodexIdentities();await route.runtimeHealth.waitForIdle();
+  assert.equal(f.resumes.length,0);
+  const pair=f.store.pairFor(id)!,sender=f.store.peer(pair.claude);
+  route.scheduling=true;
+  const {message_id}=route.acceptMessage(sender,pair,{actor:{host:'claude',sessionId:sender.sessionId,callId:'arrival'},message:'来信唤醒'},true);
+  await route.runtimeHealth.waitForIdle();
+  assert.equal(f.resumes.length,1);assert.equal(failed.mock.callCount(),0);
+  assert.equal(f.store.message(message_id).state,'contextObserved');assert.equal(host.delivered.length,1);
+});
+
+test('启动时来信在冷恢复提交前已被领取，不提交、不占用额度、不登记核验失败',async t=>{
+  const f=await fixture(t,'cold','none',false,true),broker=f.broker!,id=f.peer.id;
+  const pair=f.store.pairFor(id)!,message=f.store.accept(pair,f.store.peer(pair.claude),'已由其他入口领取','claimed');
+  const failed=t.mock.fn(),request=f.rpc.request.bind(f.rpc);
+  f.adapter.on('sessionVerificationFailed',failed);
+  t.mock.method(f.rpc,'request',(method:string,params?:unknown,options?:Parameters<typeof request>[2])=>{
+    if(method==='thread/resume'){
+      assert.ok(f.store.claim(message.id));f.store.transition(message.id,'unknown');
+    }
+    return request(method,params,options);
+  });
+  await (broker as any).restoreOwnedCodexRoutes(undefined,'startup');
+  assert.equal(f.store.message(message.id).state,'unknown');
+  assert.equal(f.resumes.length,0);assert.equal(failed.mock.callCount(),0);
+  assert.equal(lifecycle(broker).retryPending(id),false);
+  const current=runtimeFor(f.home,{id:f.runtime.id})!.value;
+  assert.equal(current.coldResumeUnconfirmed,undefined);assert.equal(current.sessionVerification,undefined);
 });
 
 test('原生轮次在运行时自动接回独占订阅，不等待空闲或发起新轮次',async t=>{

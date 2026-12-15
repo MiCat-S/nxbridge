@@ -57,8 +57,8 @@ export const COMMAND_HELP_SPECS:Record<string,CommandHelpSpec>={
     usage:'用法：nxbridge retire --member <已离开房间或解除配对的后台成员 ID>\n  重新核验并回收该成员的自有后台进程（不适用于仍在房间/配对中的成员或 Gemini，且该成员和宿主需处于开启状态）\n  --help / -h：只显示帮助\n',
   },
   restart:{
-    valueFlags:['--result',...TARGET_FLAGS],
-    usage:'用法：nxbridge restart codex [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID> | --current]\n  nxbridge restart codex --result <请求 ID>\n  按原会话重启后台 Codex，或查看重启请求结果\n  --current 仅用于重启当前 Claude 窗口关联的托管 Codex；独立终端可用 --member 指定成员\n  --help / -h：只显示帮助\n',
+    valueFlags:['--result','--accept-unconfirmed',...TARGET_FLAGS],
+    usage:'用法：nxbridge restart codex [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID> | --current]\n  nxbridge restart codex --result <请求 ID>\n  nxbridge restart codex --member <完整成员 ID> --accept-unconfirmed <状态提示中的令牌>\n  仅在能接受相关消息可能没被处理完时，在独立终端运行提示中的完整命令。原会话保留，不会重发。\n  按原会话重启后台 Codex，或查看重启请求结果\n  --current 仅用于重启当前 Claude 窗口关联的托管 Codex；独立终端可用 --member 指定成员\n  --help / -h：只显示帮助\n',
   },
   recover:{
     valueFlags:['--turn','--incident','--revision','--reason',...TARGET_FLAGS],

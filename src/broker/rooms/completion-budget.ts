@@ -112,10 +112,11 @@ export class RoomCompletionBudget extends CompletionWakeBudget {
       this.transition(value,entry,{...entry,state:'unproven'});this.save(roomId,value);
     });
   }
-  override beforeSubmitFailed(roomId:string,id:string,scope:string,unsubmittedTurnId?:string):boolean{
+  override beforeSubmitFailed(roomId:string,id:string,scope:string,unsubmittedTurnId?:string,originalEpoch?:string):boolean{
     return this.store.transaction(()=>{
       const value=this.read(roomId),entry=value?.reservations.find(entry=>entry.id===id&&entry.scope===scope);
       if(!value||!entry||!awaiting(entry)||entry.state==='started'&&(entry.sent||entry.turnId!==unsubmittedTurnId))return false;
+      if(originalEpoch!==undefined&&(entry.epoch!==originalEpoch||entry.sent||entry.state==='started'))return false;
       this.transition(value,entry,{...entry,state:'released'});this.save(roomId,value);return true;
     });
   }
