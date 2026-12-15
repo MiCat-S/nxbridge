@@ -16,7 +16,7 @@ import path from 'node:path';
 interface ServingBroker {
   pid:number;
   runtime:{generation:string;buildId:string;windowsIndependent?:boolean};
-  handoff?:{pending?:boolean;transferred:number;held:number};
+  handoff?:{pending?:boolean;pendingRoutes?:number;transferred:number;held:number};
 }
 
 const stressClients=24,stressPollMs=200,eventLoopP99BudgetMs=200;
@@ -129,12 +129,12 @@ test('Windows 交接八条实际专用路由，保留进行中的原生轮次并
     const ipc={clients,waves:trace.map(waveReport),startingWaves:startingWaves.map(wave=>wave.atMs),pendingWaves:pendingWaves.map(wave=>wave.atMs),
       connect:latency(samples.map(s=>s.connectMs)),
       ping:latency(samples.flatMap(s=>s.pingMs===undefined?[]:[s.pingMs]))};
-    t.diagnostic(JSON.stringify({offered:outcome.handoff.transferred+outcome.handoff.held,elapsedMs,
+    t.diagnostic(JSON.stringify({offered:outcome.handoff.transferred+outcome.handoff.held+(outcome.handoff.pendingRoutes??0),elapsedMs,
       oldBroker:before.pid,servingGeneration:outcome.servingGeneration,handoff:outcome.handoff,ipc,progress,rolloutBytes,
       eventLoopP99Ms:readyStage?.eventLoopP99Ms,...(large?{limits:{ipcMs:ipcBudgetMs,eventLoopP99Ms:eventLoopP99BudgetMs}}:{}),realModelCalls:0}));
     if(startupTrace)t.diagnostic(startupTrace);
     assert.equal(outcome.restarted,true,JSON.stringify({...outcome,error:String(outcome.error)}));
-    assert.deepEqual(outcome.handoff,{supported:true,used:true,transferred:routeCount,held:0});
+    await fixture.assertTransferred(outcome);
     assert.ok(serving);
     assert.notEqual(serving.pid,before.pid);
     assertServingWave(after,clients,serving.pid,serving.generation);
@@ -159,7 +159,7 @@ test('Windows 交接八条实际专用路由，保留进行中的原生轮次并
         assert.equal(pid,serving.pid);
         assert.equal(generation,serving.generation);
         assert.ok(Number.isInteger(handoff.transferred)&&Number.isInteger(handoff.held)&&handoff.transferred>=0&&handoff.held>=0);
-        assert.equal(handoff.transferred+handoff.held,routeCount);
+        assert.equal(handoff.transferred+handoff.held+(handoff.pendingRoutes??0),routeCount);
       }
     }
     assert.deepEqual(await snapshot(),input,'交接保持八个原生会话、进程、权限、原轮次和消息尝试次数');

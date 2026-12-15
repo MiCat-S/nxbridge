@@ -11,6 +11,8 @@ import { temporaryDirectory } from '../tests/support/temporary.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { brokerCall,ensureBroker } from '../ipc/ipc.js';
 import {delay} from '../shared/time.js';
+import type {BrokerUpdate} from '../install/setup-broker.js';
+import {CUSTODY_LIMIT_MS,type CustodyResult} from '../broker/custody-protocol.js';
 import {resolveCli} from '../process/host-command.js';
 import { processIdentity } from '../process/process.js';
 import { setupPublish } from './publish-fixture.js';
@@ -93,6 +95,26 @@ export async function multiRuntimeFixture(t:TestContext,installed=false,routeCou
     return bytes;
   };
   const question=(i:number)=>call('question.create',{actor:actor(targets[i],'q-'+i),questions:[{id:'q',header:'独立',question:'选择第 '+i+' 组？',options:[{label:'甲',description:'甲'},{label:'乙',description:'乙'}]}]});
-  return{root,home,call,status,wait,actor,sources,pairs,targets,endpoints,requests,errors,busy,busyNative,readNativeThreads,
+
+  const assertTransferred=async({handoff,servingGeneration}:Pick<BrokerUpdate,'handoff'|'servingGeneration'>)=>{
+    assert.ok(servingGeneration?.generation);
+    assert.equal(handoff.supported,true);
+    let transferred=0;
+    const check=(result:CustodyResult)=>{
+      assert.equal(result.used,true);assert.equal(result.held,0);
+      const pending=result.pendingRoutes??0;
+      assert.ok(Number.isInteger(pending)&&pending>=0&&result.transferred>=transferred);
+      assert.equal(result.transferred+pending,routeCount);
+      transferred=result.transferred;
+    };
+    check(handoff);
+    await wait(async()=>{
+      const ping=await brokerCall<{pid:number;runtime:{generation:string};handoff:CustodyResult}>('ping',{},{home,start:false,timeout:3000});
+      assert.equal(ping.pid,servingGeneration.pid);assert.equal(ping.runtime.generation,servingGeneration.generation);
+      check(ping.handoff);
+      return transferred===routeCount;
+    },'接班后未完成全部订阅交接',CUSTODY_LIMIT_MS);
+  };
+  return{root,home,call,status,wait,assertTransferred,actor,sources,pairs,targets,endpoints,requests,errors,busy,busyNative,readNativeThreads,
     extendHeldHistories,question,release:(i:number)=>{holding.delete(i);held.get(i)?.();held.delete(i);}};
 }
