@@ -25,6 +25,10 @@ module takeoverCustody {
   pure def detached(s:Custody):bool = Set("left","archived","unpaired").contains(s.seat)
   pure def active(s:Custody):bool = not(Set("done","transferred").contains(s.phase))
   pure def exact(s:Custody):bool = s.target=="original" and s.owner!="other" and s.marker!="foreign"
+  // 结束通知只限制活动授权。未指定切换原因时，另有本次原窗口的退出证明才可按原绑定归还。
+  pure val reasons=Set("unknown","reset","switch","fork")
+  pure def ending(previous:str,reason:str):str =
+    if (previous=="unknown") reason else previous
   pure def allowed(s:Custody):bool = original(s) and exact(s) and s.enabled and not(s.paused)
   pure def handBack(s:Custody):bool = s.owner=="temporary" and s.marker=="own" and exact(s) and s.seat!="rejoined"
   pure def transferable(s:Custody):bool =
@@ -150,6 +154,25 @@ module takeoverCustody {
     }
   }
   pure def drain(s:Custody):Custody = advance(advance(advance(s,"verified"),"writeStopped"),"commit")
+  // 结束通知既不授权活动操作，也不证明退出。sameGeneration 包含精确原绑定和无待定上下文。
+  pure def originalEnd(s:Custody):bool =
+    if (adopted.contains(s.mode)) handBack(s)
+    else s.mode=="child" and s.owner=="managed" and s.marker=="none" and s.seat!="rejoined" and exact(s)
+  pure def ended(s:Custody,reason:str,sameGeneration:bool):Custody =
+    if (reason=="unknown" and sameGeneration and originalEnd(s))
+      (if (s.phase=="proven") s else s.with("target","endedOriginal"))
+    else s.with("target","transitioning")
+  // 只为声明、静默复查和客观退出结算识别原绑定，活动检查仍看到 endedOriginal。
+  pure def settlementView(s:Custody):Custody = {
+    val prior=s.with("target","original")
+    if (s.target=="endedOriginal" and originalEnd(prior)) prior else s
+  }
+  pure def declareEnded(s:Custody):Custody =
+    if (advance(settlementView(s),"asserted").asserted) s.with("asserted",true) else s
+  // 在静默期内失去资格对应 takeoverResume 的 successor，先撤销接续资格，再处理下一次采样。
+  pure def mayResume(s:Custody):bool =
+    s.asserted and s.phase=="active" and not(s.native) and s.writer=="clear" and
+      allowed(settlementView(s)) and originalEnd(settlementView(s))
   pure def withWriter(m:str,k:str):Custody = start(m,k).with("writer","submitted")
   pure def writerCase(m:str,k:str):bool = {
     val s=withWriter(m,k)
@@ -218,6 +241,33 @@ module takeoverCustody {
   run permanentTest = init.expect(tuples(seats,settings).forall(((k,c))=>
     boundary(advance(start("remote","room"),"release").with("seat",k).with("enabled",c._1).with("paused",c._2))))
   run writerTest = init.expect(tuples(Set("remote","adopted"),Set("room","pair")).forall(((m,k))=>writerCase(m,k)))
+  run sessionEndTest = init.expect(tuples(modes,reasons,reasons).forall(((m,first,last))=>{
+    val s=start(m,"room")
+    val t=advance(s,"verified")
+    val reason=ending(first,last)
+    val terminal=ended(t,reason,true)
+    val lost=advance(s,"crash")
+    val reported=ended(lost,reason,true)
+    val declared=declareEnded(reported)
+    val accept=Set("child","adopted","claudeAdopted").contains(m) and first=="unknown" and last=="unknown"
+    all {
+      not(allowed(ended(s,reason,true)) or transferable(ended(s,reason,true))),
+      declared.asserted==accept and not(declared.history or transferable(declared)) and declared.follow=="none",
+      not(declareEnded(ended(s,reason,true)).asserted or declareEnded(ended(lost,reason,false)).asserted),
+      mayResume(declared)==accept and drain(settlementView(declared))==drain(terminal),
+      Set("reset","switch","fork").forall(r=>not(mayResume(ended(declared,r,true)))),
+      not(mayResume(ended(declared,reason,false))),
+      Set("successor","newBinding","newEndpoint","ownerChanged","markerReplaced").forall(e=>
+        not(declareEnded(advance(reported,e)).asserted or mayResume(advance(declared,e)))),
+      not(declareEnded(advance(advance(reported,"leave"),"upgradeRejoined")).asserted),
+      adopted.contains(m) implies not(declareEnded(advance(reported,"markerMissing")).asserted or
+        declareEnded(ended(advance(release(s),"crash"),reason,true)).asserted),
+      drain(ended(t,reason,false)).follow=="none",
+      (drain(terminal).follow=="queued")==accept,
+      adopted.contains(m) implies ((drain(terminal).owner=="managed")==accept),
+      Set("disabled","paused","leave","successor","newBinding","newEndpoint").forall(e=>drain(advance(terminal,e)).follow=="none"),
+    }
+  }))
   run assertionTest = init.expect(modes.forall(m=>{
     val s=start(m,"room")
     val lost=advance(s,"crash")

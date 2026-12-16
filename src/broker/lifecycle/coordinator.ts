@@ -14,7 +14,7 @@ import {effectEndpoint} from '../../storage/effect-scope.js';
 import {permissionWritePending} from '../../storage/membership-effects.js';
 import {identityHold,type CodexIdentities} from './codex-identity.js';
 import {originalHolders,returnRemoteCustody} from '../recovery/takeover-custody.js';
-import {takeoverMembershipMatches,type Takeover,type TakeoverReturn,type Takeovers} from '../recovery/takeover.js';
+import {takeoverMembershipMatches,type Takeover,type TakeoverReturn,type TakeoverReturnHint,type Takeovers} from '../recovery/takeover.js';
 import type {TakeoverPermissions} from '../recovery/takeover-permission.js';
 import {assertedTakeover,hostingRecord,writeHosting,closeHostedWindow,type SessionTransfers} from '../recovery/session-hosting.js';
 import {QUIET_MS} from '../../shared/status-visibility.js';
@@ -1874,7 +1874,7 @@ export class BrokerLifecycleCoordinator {
     };
     childHandoff(home,peer.id,'stopped',handoffId,select,target,declared);
   }
-  async returnTakeover(peerId:string,leaseId:string,outcome?:TakeoverReturn):Promise<boolean>{
+  async returnTakeover(peerId:string,leaseId:string,outcome?:TakeoverReturn,hint?:TakeoverReturnHint):Promise<boolean>{
     if(this.hooks.startupBlocked?.(peerId))return false;
     const {store}=this.environment;
     const lease=this.services.takeovers.get(peerId);if(!lease)return true;if(lease.id!==leaseId)return false;
@@ -1916,7 +1916,7 @@ export class BrokerLifecycleCoordinator {
         returnRemoteCustody(store,current,peer,exited.endpoint);
       if(apply&&!takeoverPermissions.blocksControl(peerId)&&exited.foreground)follow=current;
       return !!follow;
-    }))return false;
+    },hint))return false;
     if(lease.agy)return true;
     try{
       if(!follow&&!released)return true;

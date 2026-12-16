@@ -37,7 +37,7 @@ import {ClaudeMcpAuthority,CLAUDE_ROOT_TOOLS} from '../hosts/claude/mcp-authorit
 import type {CommonHostOps} from '../hosts/host-contract.js';
 import {escapeInboxBody,peerAddress} from '../hosts/claude/claude-inbox.js';
 import {assertClaudeSession} from '../hosts/claude/claude-session.js';
-import {BridgeError,DeliveryError,RuntimeRecoveryHold,describeError} from '../shared/errors.js';
+import {BridgeError,DeliveryError,RegistrationRace,RuntimeRecoveryHold,describeError} from '../shared/errors.js';
 import { redactDiagnosticText,redactDiagnosticView } from '../shared/diagnostic-redaction.js';
 import {DEFAULT_RETENTION} from '../config/defaults.js';
 import {hostLabel,pairMemberIds,codexNamespace,wakeNotice,roomWakeNotice,HEALTH_WAKE_NOTICE,OWN_CHILDREN_WAKE_NOTICE,completionWakeId,ownChildrenWakeId,ownChildrenWakeMarker,wakeReservationMarker,wakeReservationId,isEmbeddedWake,otherHost,partnerOf,type Actor,type BridgeConfig,type Endpoint,type Message,type Peer,type Pair,type PeerState,type RegisterInput,type SessionBinding,type Host} from '../types.js';
@@ -244,6 +244,11 @@ export interface Adapters extends Record<Host,CommonHostOps> {
 
 interface ModSendScope {membership:CooperationMembership;feedbackUntil:number}
 interface DispatchContext {connected?:()=>boolean;connection?:object;modSend?:ModSendScope;hookDeadline?:number}
+
+function registrationGuard(context?:DispatchContext){
+  const connected=context?.connected;
+  if(connected)return()=>{if(!connected())throw new RegistrationRace('disconnected','MCP 连接已关闭，未继续登记。');};
+}
 interface TurnRecoveryNotice {
   request_id?:string;pair_id:string;peer_id:string;session_id:string|null;turn_id?:string;notice_id:string;
   action:'continue_failed'|'interrupt_stalled';providerIssue:boolean;
@@ -421,9 +426,9 @@ export class Broker {
       const endpoint=this.store.endpoint(peer.id);if(peer.host!=='codex'||!endpoint)return;
       await this.adapters.codex.release(peer,endpoint,guard);guard();this.store.deactivate(peer.id,endpoint.epoch);
     },peer=>this.memberLifecycle.nativeSessionState(peer),async(input,guard)=>
-      await managedCodexRegistration(store,this.home,input,(runtime,id)=>this.adapters.codex.inspectThread(runtime,id))??
+      await managedCodexRegistration(store,this.home,input,(runtime,id)=>this.adapters.codex.inspectThread(runtime,id),guard)??
       await this.rejoinClaude(input,guard));
-    this.daemons=new CodexDaemons(store,config,home,input=>this.register(input,{daemonForkParent:input.endpoint.daemon?.forkedFromId}));
+    this.daemons=new CodexDaemons(store,config,home,(input,guard)=>this.register(input,{daemonForkParent:input.endpoint.daemon?.forkedFromId,afterReturn:guard}));
     this.wakeSignals=new EmbeddedWakeSignals(store);
     this.codexWake=new CodexWakeSignals(store);
     this.subagentCompletions=new SubagentCompletions(store,(peer,endpoint)=>{
@@ -2537,7 +2542,7 @@ export class Broker {
   }
   private offResult(peer:Peer){return !hostEnabled(this.config,peer.host)?hostOffResult(peer.host):memberOffResultFor(peer.enabled!==false&&peer.rootPeerId?this.store.getPeer(peer.rootPeerId)??peer:peer);}
   private requireEnabled(peer:Peer):void{requireHostEnabled(this.config,peer.host);requireMemberEnabled(this.store,peer);}
-  private async restoreOwnedCodexIngress(input:RegisterInput,peers:Peer[],purpose:'register'|'restore'):Promise<void>{
+  private async restoreOwnedCodexIngress(input:RegisterInput,peers:Peer[],purpose:'register'|'restore',guard?:()=>void):Promise<void>{
     const source=input.endpoint;
     if(input.host!=='codex'||source.mode!=='embedded'||source.daemon||source.processKind==='foreground'||!source.pid||!source.procStart)return;
     const routes=peers.filter(peer=>peer.owner==='nxbridge'&&!this.store.bindings.current(peer.id)).flatMap(peer=>this.store.endpoints(peer.id).filter(endpoint=>{
@@ -2554,6 +2559,7 @@ export class Broker {
     const suspended=()=>this.producersPaused||!original()||this.store.cooperationFor(peer.id)?.paused;
     if(purpose==='register'&&suspended())return;
     if((await probeProcesses([{pid:source.pid,procStart:source.procStart}]))[0]!=='alive')throw new BridgeError('process_identity_unknown','托管进程代次未核验，未恢复观察端点。');
+    guard?.();
     if(purpose==='register'&&suspended())return;
     this.requireEnabled(peer);
     const current=this.store.peer(peer.id),endpoints=this.store.endpoints(peer.id);
@@ -6530,6 +6536,7 @@ export class Broker {
         const p=z.object({window:z.object({host:z.literal('codex'),configHome:text,configHomeExplicit:z.boolean().optional(),pid:z.number().int().positive(),procStart:text}),cwd:text,sessionId:z.string().uuid().optional(),bridge:processSchema,roomCapability:z.literal(1).optional().catch(undefined),mcpNamespace:z.enum(['nxbridge','claude']).optional(),mcpForm:z.boolean().optional()}).parse(raw);
         const disabled=disabledMember(this.home,{...p.window,sessionId:p.sessionId});if(disabled)return memberOffResultFor({host:disabled.host,id:disabled.peerId});
         if((await probeProcesses([p.window]))[0]!=='alive')throw new BridgeError('process_identity_unknown','启动窗口的进程代次尚未核验，未加入候选。');
+        registrationGuard(context)?.();
         return registerPendingCodex(this.store,p);
       }
       case'mcp.register':{
@@ -6549,23 +6556,27 @@ export class Broker {
         };
         const disabled=this.disabledRegistration(input);if(disabled)return disabled;
         const established=this.windowRecovery.establishedWindow(input);
-        const owned=await managedCodexRegistration(this.store,this.home,input,(runtime,id)=>this.adapters.codex.inspectThread(runtime,id));if(owned)return registered(owned);
+        const guard=input.host==='codex'?registrationGuard(context):undefined;
+        guard?.();
+        const owned=await managedCodexRegistration(this.store,this.home,input,(runtime,id)=>this.adapters.codex.inspectThread(runtime,id),guard);if(owned)return registered(owned);
         const managedCodexChecked=input.host==='codex';
         if(input.endpoint.daemon){
           const endpoint=input.endpoint;
           if(input.host!=='codex'||!endpoint.configHome||!endpoint.pid||!endpoint.procStart)throw new BridgeError('unverified_identity','daemon 登记缺少原生进程与配置目录。');
           const prior=this.store.bindings.get(windowKey({host:'codex',configHome:endpoint.configHome,pid:endpoint.pid,procStart:endpoint.procStart,threadId:input.sessionId}));
-          const verified=await this.daemons.registration(endpoint.configHome,{pid:endpoint.pid,procStart:endpoint.procStart},input.sessionId,input.contextStart,endpoint.configHomeExplicit);
+          const verified=await this.daemons.registration(endpoint.configHome,{pid:endpoint.pid,procStart:endpoint.procStart},input.sessionId,input.contextStart,endpoint.configHomeExplicit,guard);
+          guard?.();
           return registered(await this.register({...verified,permission:input.permission,replyContract:input.replyContract,hookContextKey:context_key,
             memberRulesProducer:input.memberRulesProducer,...(prior?.active?{boundaryStartedAt:input.boundaryStartedAt}:{}),contextStart:input.contextStart,contextReason:input.contextReason,
             endpoint:{...verified.endpoint,roomCapability:endpoint.roomCapability,mcpNamespace:endpoint.mcpNamespace,mcpForm:endpoint.mcpForm,
               neutralRulesCapability:endpoint.neutralRulesCapability,neutralRulesRevision:endpoint.neutralRulesRevision,
               neutralRulesGap:endpoint.neutralRulesGap,
               ...(endpoint.codexPermission?{codexPermission:endpoint.codexPermission}:{}),daemon:{...verified.endpoint.daemon!,...(endpoint.daemon!.sandbox?{sandbox:endpoint.daemon!.sandbox}:{}),...(endpoint.daemon!.approval?{approval:endpoint.daemon!.approval}:{}),...(endpoint.daemon!.autoReview===undefined?{}:{autoReview:endpoint.daemon!.autoReview})},...(endpoint.bridge?{bridge:endpoint.bridge}:{})}},
-            {daemonForkParent:verified.endpoint.daemon?.forkedFromId}));
+            {daemonForkParent:verified.endpoint.daemon?.forkedFromId,afterReturn:guard}));
         }
         const sameSession=this.store.peers().filter(p=>p.host===input.host&&p.sessionId===input.sessionId);
-        await this.restoreOwnedCodexIngress(input,sameSession,'register');
+        await this.restoreOwnedCodexIngress(input,sameSession,'register',guard);
+        guard?.();
 
         if(input.host==='codex'&&input.endpoint.mode==='embedded'&&input.endpoint.processKind===undefined&&sameSession.some(p=>!this.store.bindings.current(p.id)&&this.store.endpoints(p.id).some(e=>{const native=e.native??e;return e.active&&e.mode==='app-server'&&native.pid===input.endpoint.pid&&native.procStart===input.endpoint.procStart&&native.pid&&native.procStart;})))input.endpoint.processKind='app-server';
         const window=registrationWindow(input),bound=window?this.store.bindings.get(windowKey(window)):undefined;
@@ -6592,7 +6603,7 @@ export class Broker {
           if(input.endpoint.codexPermission&&input.endpoint.pid&&input.endpoint.procStart){const permission=daemonPermission(this.store.endpoint(existing.id)!.codexPermission??{});if(permission!=='unknown')this.store.updatePeer(existing.id,{permission});}
           else if(input.permission&&input.permission!=='unknown')this.store.updatePeer(existing.id,{permission:input.permission});return registered(this.store.peer(existing.id));
         }
-        return registered(await this.register(input,{managedCodexChecked,established}));
+        return registered(await this.register(input,{managedCodexChecked,established,afterReturn:guard}));
       }
       case'context.end':{const p=z.object({actor:actorSchema,reason:z.enum(['reset','switch','fork','unknown']).optional()}).parse(raw);const ended=this.store.endContext(p.actor,p.reason);if(ended&&p.actor.binding)this.modReads.revoke(p.actor.binding);return{ended};}
       case'context.lookup':{
@@ -7485,6 +7496,9 @@ export class Broker {
           if(lease.window?.protocol==='gated'&&!lease.window.legacy){
             if(!p.window_mode)throw new BridgeError('window_gate_failed','接管启动器没有报告启动方式，未放行窗口。');
             await this.takeovers.admit(lease,{...p,foreground:p.foreground},authorize);
+            if(process.platform!=='win32'&&lease.kind==='remote'&&p.window_mode==='opaque')
+              this.background('takeover_window:'+peer.id,()=>this.takeovers.watchRemote(peer.id,lease.id,
+                this.runtimeHealth.abortSignal,()=>this.producersPaused||!!this.handoff));
           }else if(peer.host==='agy')await this.takeovers.claimAgy(peer.id,p.lease_id,p.foreground,p.windows_job,authorize);
           else await this.takeovers.claimLegacy(lease,p.foreground,authorize);
         }
@@ -7516,7 +7530,10 @@ export class Broker {
           window_report:windowReportSchema.optional(),foreground_outcome:z.enum(['ended','not_started']).optional()}).parse(raw);
         const lease=this.takeovers.get(p.peer_id);
         if(lease&&lease.sessionId!==p.session_id)return{returned:false};
-        return{returned:await this.memberLifecycle.returnTakeover(p.peer_id,p.lease_id,p.window_report??p.foreground_outcome??(p.foreground_ended?'ended':undefined))};
+        const hint={};
+        const returned=await this.memberLifecycle.returnTakeover(p.peer_id,p.lease_id,
+          p.window_report??p.foreground_outcome??(p.foreground_ended?'ended':undefined),hint);
+        return{returned,...hint};
       }
       case'hook.client':return this.clientHook(raw,'codex',false,context?.connected);
       case'hook.client.mcp':return this.clientHook(raw,'codex',true,context?.connected,context?.connection);
@@ -7994,7 +8011,8 @@ export class Broker {
     let recorded:unknown;
     const execution:HookExecution={home,configHome:p.config_home,configHomeExplicit:p.config_home_explicit,startedAt:p.started_at,deadline,elapsedMs:p.elapsed_ms,call:async<T>(method:string,params:unknown)=>{
       remainingTime(deadline,2000);
-      try{return await this.dispatchAdmitted(method,params,method==='hook'&&!!postTool?.room,{hookDeadline:requestDeadline}) as T;}
+      try{return await this.dispatchAdmitted(method,params,method==='hook'&&!!postTool?.room,
+        {hookDeadline:requestDeadline,connected:mcpInput?connected:undefined}) as T;}
       catch(error){
 
         if(method==='hook')recorded=error;
@@ -8028,7 +8046,7 @@ export class Broker {
       const known=this.store.peersForSession('codex',sessionId).filter(peer=>['root','fork'].includes(peer.kind)&&this.store.activeEndpoints(peer.id).some(endpoint=>{const identity=endpoint.native??endpoint;return identity.pid===native.pid&&identity.procStart===native.procStart&&endpoint.configHome&&sameDirectory(endpoint.configHome,p.config_home);}));
       input=await codexHookContext(input,mcpInput.thread_id,known.length===1,deadline);
 
-      if(input.agent_id)return{output:{}};
+      if(input.agent_id||!active())return{output:{}};
 
       if(mcpInput.room_capability&&mcpInput.thread_id===sessionId&&known.length===1){
         const endpoint=currentMemberEndpoint(this.store,known[0]!);

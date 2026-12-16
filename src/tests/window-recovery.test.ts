@@ -55,6 +55,21 @@ test('Claude 同一租约保留显式登录路径，旧登记缺项时不覆盖�
   assert.equal(store.bindings.context(peer.id,binding.epoch)?.configHome,alias);
 });
 
+test('MCP 恢复核验时断开，不将原成员迁到已失效的前台',async t=>{
+  const {broker,store,c}=fixture(t),old=store.register(window('codex','resume-disconnected',10));
+  const pair=store.pair(c.id,old.id),binding=store.bindings.current(old.id)!;
+  let connected=true;
+  (broker as any).windowRecovery=new WindowRecovery(store,async()=>{connected=false;return['alive'];},undefined,async()=>'dead');
+  const input=window('codex',old.sessionId!,20);
+  await assert.rejects(broker.dispatch('mcp.register',input,{connected:()=>connected}),{code:'disconnected'});
+  assert.equal(store.bindings.current(old.id)?.epoch,binding.epoch);
+  assert.equal(store.pairFor(old.id)?.id,pair.id);
+  assert.equal(store.peersForSession('codex',old.sessionId!).length,1);
+  const rejoined=await broker.dispatch('mcp.register',input,{connected:()=>true}) as {id:string};
+  assert.equal(rejoined.id,old.id);
+  assert.equal(store.bindings.current(old.id)?.pid,20);
+});
+
 test('归属核验只在同次内部调用中复用，外部登记标记和 Claude 登记均不能跳过',async t=>{
   const {broker,store}=fixture(t);let checked=0;
   const recovery=new WindowRecovery(store,async()=>['alive'],undefined,undefined,async()=>{checked++;return undefined;});

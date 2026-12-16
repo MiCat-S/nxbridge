@@ -38,17 +38,21 @@ export class McpHook {
   private unhealthy=false;
   private recovery?:NodeJS.Timeout;
   private closed=false;
-  constructor(private connection:Pick<BrokerSession,'connect'|'request'>,private budget=HOOK_BUDGET_MS,private namespace:'nxbridge'|'claude'='nxbridge'){}
-  private recover():void{
+  constructor(private connection:Pick<BrokerSession,'connect'|'request'>,private budget=HOOK_BUDGET_MS,private namespace:'nxbridge'|'claude'='nxbridge',
+    private startup?:(threadId:string,check:()=>void)=>Promise<{disabled:unknown;current:()=>void}>){}
+  private recover(threadId:string):void{
     if(this.closed||this.recovery)return;
     this.recovery=setTimeout(()=>{
       this.recovery=undefined;
 
       void this.bounded(async remaining=>{
+        const registration=await this.startup?.(threadId,remaining);
+        if(registration?.disabled)return;
+        remaining();
         await this.connection.connect();
-        await this.connection.request('ping',{}, {timeout:remaining(),beforeSend:remaining});
+        await this.connection.request('ping',{}, {timeout:remaining(),beforeSend:()=>{remaining();registration?.current();}});
       },HOOK_BUDGET_MS,undefined,true).then(()=>{this.unhealthy=false;},error=>{
-        if(temporary.has(error?.code))this.recover();
+        if(temporary.has(error?.code))this.recover(threadId);
         else this.unhealthy=false;
       });
     },5000);this.recovery.unref();
@@ -71,9 +75,13 @@ export class McpHook {
     if(typeof threadId!=='string'||!threadId||typeof event?.session_id!=='string'||!event.session_id||event.hook_event_name!=='PostToolUse')throw new BridgeError('unverified_identity','隐藏 hook 只接受原生线程的 PostToolUse。');
     if(this.closed||this.unhealthy)return{};
     const started_at=Date.now(),monotonic_start_ms=hookClockMs(),began=performance.now();
-    let requesting=false;
+    let requesting=false,waiting=!!this.startup;
     try{return await this.bounded(async remaining=>{
       const projected=hookInput(event,threadId);
+      const registration=await this.startup?.(threadId,remaining);
+      if(registration?.disabled)return{};
+      remaining();
+      waiting=false;
       await this.connection.connect();
 
       for(let attempt=0;;attempt++){
@@ -87,7 +95,7 @@ export class McpHook {
         try{
 
           reply=await this.connection.request('hook.client.mcp',params,{timeout,mutation:true,
-            beforeSend:()=>{remaining();requesting=true;}});
+            beforeSend:()=>{remaining();registration?.current();requesting=true;}});
         }
         catch(error){
           const detail=error as {code?:string;uncertain?:boolean;phase?:string};
@@ -103,15 +111,18 @@ export class McpHook {
         return reply.output??{};
       }
     },this.budget,signal);}catch(error){
+
+      if(waiting)throw error;
       if(temporary.has((error as {code?:string}).code??'')){
-        this.unhealthy=true;this.recover();
+        this.unhealthy=true;this.recover(threadId);
         if(!requesting)return{};
       }
       throw error;
     }
   }
   acknowledge(receipt:string):void{
-    void this.bounded(async remaining=>{await this.connection.connect();await this.connection.request('hook.client.ack',{receipt},{timeout:remaining(),mutation:true});},500).catch(error=>process.stderr.write('nxbridge hook 回执：'+describeError(error)+'\n'));
+    if(this.closed)return;
+    void this.bounded(async remaining=>{await this.connection.connect();await this.connection.request('hook.client.ack',{receipt},{timeout:remaining(),mutation:true,beforeSend:remaining});},500).catch(error=>process.stderr.write('nxbridge hook 回执：'+describeError(error)+'\n'));
   }
   close():void{this.closed=true;clearTimeout(this.recovery);}
 }

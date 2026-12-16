@@ -64,6 +64,45 @@ test('共享 daemon 的目录别名复用同一传输，线程登记保留原拼
   assert.equal(f.store.endpoint(peer.id)?.configHome,alias,'旧客户端缺少登录证据，不能改写已核验的别名');
 });
 
+test('MCP 在 daemon 父链核验时断开，不缓存线程或登记父子窗口',async t=>{
+  const f=await setup(t),root=thread('late-root'),child=thread('late-child',{parentThreadId:root.id});
+  let connected=true;
+  const rpc={closed:false,close(){this.closed=true;},request:async(_method:string,{threadId}:{threadId:string})=>{
+    if(threadId===root.id)connected=false;
+    return{thread:threadId===child.id?child:root};
+  }};
+  const connection={...f.domain,rpc,at:0,revision:0,threads:[]};
+  (f.broker.daemons as any).clients.set(normalizedHome(f.domain.configHome),connection);
+  const input=codexIdentity({threadId:child.id,sessionId:root.id},root.cwd,{...f.domain,appServer:true,managedDaemon:true}).registration;
+  input.endpoint.configHome=f.domain.configHome;
+  await assert.rejects(f.broker.dispatch('mcp.register',input,{connected:()=>connected}),{code:'disconnected'});
+  assert.equal(f.store.find('codex',child.id),undefined);
+  assert.equal(f.store.find('codex',root.id),undefined);
+  assert.deepEqual(connection.threads,[]);
+});
+
+test('隐藏 PostToolUse 在嵌套登记时断线，不能改写端点、借新身份执行或上报故障',async t=>{
+  const f=await setup(t),root=thread('hook-root');
+  await f.client.applySnapshot(f.domain,[root]);
+  const peer=f.store.find('codex',root.id)!,original=f.store.endpoint(peer.id)!;
+  const {pid,procStart,configHome}=f.domain;
+  t.mock.method((f.broker as any).hookIdentityChecks,'verify',async()=>({pid,procStart,appServer:true,managedDaemon:true}));
+  let connected=true;
+  const lookup=t.mock.method(f.broker.daemons,'registration',async()=>{
+    connected=false;
+    return daemonRegistration(root,f.domain);
+  });
+  const dispatch=t.mock.method(f.broker as any,'dispatchAdmitted');
+  const failures=t.mock.method(f.broker as any,'recordHookFailure');
+  const input={session_id:root.id,hook_event_name:'PostToolUse',tool_use_id:'tool',turn_id:'turn'};
+  await f.broker.dispatch('hook.client.mcp',{input,thread_id:root.id,hook_pid:pid,config_home:configHome,
+    started_at:Date.now(),elapsed_ms:0,cwd:root.cwd,mcp_form:true},{connected:()=>connected});
+  assert.equal(lookup.mock.callCount(),1);
+  assert.deepEqual(dispatch.mock.calls.map((call:{arguments:unknown[]})=>call.arguments[0]),['hook.client.mcp','mcp.register']);
+  assert.deepEqual(f.store.endpoint(peer.id),original);
+  assert.equal(failures.mock.callCount(),0);
+});
+
 test('daemon MCP 登记保存实际表单能力，普通登记保留而明确变化立即生效',async t=>{
   const f=await setup(t),root=thread('native-form');
   await f.client.applySnapshot(f.domain,[root]);

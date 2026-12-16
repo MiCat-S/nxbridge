@@ -158,13 +158,15 @@ async function launchPartnerWindow(host:Host,window:Awaited<ReturnType<typeof pr
   const target={peer_id:peer.id,session_id:peer.sessionId,handoff_id:handoffId,lease_id:leaseId};
   const label=memberDisplayName({...peer,host})+'（'+HOST_METADATA[host].label+'）',cmd=retryWindowCommand(action,{...peer,host},selector,process.argv.slice(2));
   let report:WindowReport|undefined={outcome:'not_started',controller};
+  let completed=false;
   const run=async(command:string,prefix:readonly string[],args:string[],cwd:string,env:NodeJS.ProcessEnv,customLaunch:boolean)=>{
     let claiming=false;
     try{
-      return await gatedWindow(command,args,cwd,env,bridgeHome(),leaseId,async(foreground,windows_job)=>{
+      const code=await gatedWindow(command,args,cwd,env,bridgeHome(),leaseId,async(foreground,windows_job)=>{
         claiming=true;
         await brokerCall('open.claim',{...target,foreground,windows_job,window_mode:windowMode(host,command,prefix,customLaunch)},{mutation:true});
       },{spawned:()=>{report=undefined;},waited:entry=>{report={outcome:'waited',entry,controller};}});
+      completed=true;return code;
     }catch(error){
       const code=(error as NodeJS.ErrnoException)?.code;
       if(claiming&&error instanceof BridgeError&&!(error instanceof DeliveryError)&&
@@ -212,9 +214,13 @@ async function launchPartnerWindow(host:Host,window:Awaited<ReturnType<typeof pr
   }finally{
 
     if(leaseId)try{
-      await brokerCall('open.return',{...target,window_report:report,
+      const result=await brokerCall<{returned:boolean;reason?:'opaque'}>('open.return',{...target,window_report:report,
         ...(report?.outcome==='not_started'?{foreground_outcome:'not_started'}:report?{foreground_ended:true}:{})},{mutation:true});
+      if(result.returned&&host==='codex'&&report?.outcome==='waited')
+        process.stderr.write(`nxbridge：再次打开此搭档请运行 nxbridge open codex --member ${peer.id}。\n`);
+      else if(!result.returned&&completed&&result.reason==='opaque'){
+        process.stderr.write(`nxbridge：没能确认 ${label}的接管窗口已经关闭，后台先停着，会话和消息都还在，不会重发。如果窗口已经关了，稍后运行 nxbridge status，按里面给出的确认步骤操作一次，后台就会接着处理。\n`);
+      }
     }catch(error){process.stderr.write(`nxbridge：接管归还待核对：${String(error)}\n`);}
-    if(host==='codex'&&report?.outcome==='waited')process.stderr.write(`nxbridge：再次打开此搭档请运行 nxbridge open codex --member ${peer.id}。\n`);
   }
 }

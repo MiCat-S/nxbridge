@@ -85,7 +85,7 @@ export class CodexDaemons {
   private readonly submissions=new CodexSubmissions();
   private readonly lifetime=new AbortController();
   pauseHandoff():()=>void{return this.closed?()=>{}:this.submissions.pause();}
-  constructor(private store:Store,private config:BridgeConfig,private home:string,private register:(input:RegisterInput)=>Promise<Peer>){}
+  constructor(private store:Store,private config:BridgeConfig,private home:string,private register:(input:RegisterInput,guard?:()=>void)=>Promise<Peer>){}
   prune(sessions:ReadonlyMap<string,string|null>,endpoints:readonly Endpoint[]):void{
     for(const [id,check] of this.wakeChecks)if(check.ready!==undefined&&!sessions.has(id))this.wakeChecks.delete(id);
     if(!this.endedThreads.size)return;
@@ -365,10 +365,11 @@ export class CodexDaemons {
     if(connection.revision!==revision){connection.at=0;return connection;}
     connection.threads=threads;connection.at=Date.now();await this.endDead(configHome,connection);return connection;
   }
-  async registration(configHome:string,runtime:{pid:number;procStart:string},sessionId:string,contextStart=false,configHomeExplicit?:boolean):Promise<RegisterInput>{
+  async registration(configHome:string,runtime:{pid:number;procStart:string},sessionId:string,contextStart=false,configHomeExplicit?:boolean,guard?:()=>void):Promise<RegisterInput>{
     if(this.store.peersForSession('codex',sessionId).some(peer=>peer.enabled===false))throw new BridgeError('member_disabled','该 Codex 成员的 nxbridge 已关闭。');
 
     const connection=await this.connection(configHome,runtime,configHomeExplicit);if(!connection)throw new BridgeError('daemon_unavailable','未找到当前配置目录的共享 daemon。');
+    guard?.();
     const domain:DaemonDomain={address:connection.address,pid:connection.pid,procStart:connection.procStart,configHome:path.resolve(configHome),
       configHomeExplicit:configHomeExplicit??(sameLiteralPath(connection.configHome,configHome)?connection.configHomeExplicit:undefined)};
     const check:RegistrationCheck={keys:new Set(),ended:false};
@@ -386,13 +387,13 @@ export class CodexDaemons {
         chain.unshift(thread);id=parent(thread);
       }
       if(!chain[0]||!interactive(chain[0]))throw new BridgeError('unverified_parent','线程父链没有到达已核验的交互主会话。');
-      const validate=()=>{if(this.closed||connection.rpc.closed||this.clients.get(normalizedHome(configHome))!==connection||check.ended)throw new BridgeError('daemon_thread_ended','原生线程在核验期间已结束，请在当前线程重新交互。');};validate();
+      const validate=()=>{guard?.();if(this.closed||connection.rpc.closed||this.clients.get(normalizedHome(configHome))!==connection||check.ended)throw new BridgeError('daemon_thread_ended','原生线程在核验期间已结束，请在当前线程重新交互。');};validate();
 
       if(chain.some(thread=>{const known=connection.threads.find(value=>value.id===thread.id);return!known||known.status?.type==='notLoaded';})){connection.revision++;connection.at=0;}
       for(const thread of chain){const index=connection.threads.findIndex(value=>value.id===thread.id);if(index<0)connection.threads.push(thread);else connection.threads[index]=thread;}
       for(const thread of chain.slice(0,-1)){
         validate();
-        await this.register(daemonRegistration(thread,domain,chain[0].id));
+        await this.register(daemonRegistration(thread,domain,chain[0].id),guard);
       }
       validate();
       return daemonRegistration(chain.at(-1)!,domain,chain[0].id);

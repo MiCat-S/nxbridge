@@ -4,6 +4,7 @@ import test,{type TestContext} from 'node:test';
 import type {PartnerProfileCoordination} from '../broker/profiles/coordination.js';
 import {hostingRecord,type SessionTransfers} from '../broker/recovery/session-hosting.js';
 import {recordManagedAdoption,Takeovers} from '../broker/recovery/takeover.js';
+import {originalHolders} from '../broker/recovery/takeover-custody.js';
 import {managedRegistration} from '../hosts/managed-registration.js';
 import type {WindowObservation,WindowProcess} from '../hosts/takeover-window.js';
 import {sameWindowProcess} from '../hosts/window-evidence.js';
@@ -26,7 +27,7 @@ function barrier(){
   return{reached,resume,pause:()=>{entered();return wait;}};
 }
 
-async function setup(t:TestContext,{mode,seat}:Custody){
+async function setup(t:TestContext,{mode,seat}:Pick<Custody,'mode'|'seat'>){
   const {broker,store,c,x,codex}=fixture(t,{agyRooms:true}),home=broker.home;
   const {takeovers,transfers,profileCoordination}=broker as unknown as {
     takeovers:Takeovers;transfers:SessionTransfers;profileCoordination:PartnerProfileCoordination;
@@ -73,6 +74,25 @@ async function setup(t:TestContext,{mode,seat}:Custody){
   Object.assign(codex,{readProfile:async()=>{await read.pause();return{model:'旧后台的迟到读数'};}});
   return{broker,store,takeovers,transfers,queued,returned,read,lease,copy,peer,partner,group,pair,id,endpoint,foreground,input};
 }
+
+for(const mode of ['adopted','claudeAdopted'])for(const reason of ['unknown','switch'] as const)
+  test('临时接管收到结束通知后只按原代次的退出证据归还托管权 '+mode+' '+reason,async t=>{
+    const {broker,store,takeovers,id,lease,queued}=await setup(t,{mode,seat:'room'});
+    const binding=store.bindings.current(id)!;
+    assert.ok(store.endBoundContext(binding,reason,Date.now()+1));
+    assert.equal(originalHolders(store,lease,store.peer(id)),false);
+    let dead=false;
+    t.mock.method(takeovers as any,'probe',async(rows:WindowProcess[])=>rows.map(row=>dead&&row.pid===binding.pid?'dead':'alive'));
+    assert.equal(await lifecycle(broker).returnTakeover(id,lease.id),false);
+    assert.equal(store.peer(id).owner,'user');
+    dead=true;
+    assert.equal(await lifecycle(broker).returnTakeover(id,lease.id),true);
+    const returned=reason==='unknown';
+    assert.equal(store.peer(id).owner,returned?'nxbridge':'user');
+    assert.equal(queued.mock.callCount(),Number(returned));
+    assert.equal(!!store.setting('managedAdopted:'+id),!returned);
+    assert.equal(takeovers.get(id),undefined);
+  });
 
 for(const [name,frames] of modelTraces<Custody>('takeoverCustody')){
   const initial=frames[0]!.state;

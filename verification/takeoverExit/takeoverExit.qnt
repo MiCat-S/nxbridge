@@ -94,6 +94,7 @@ module takeoverExit {
   // 不要求远程客户端调用登记接口。second 代表其余原生代次，
   // other 代表同端点且会话重叠（包括未知会话）的其他 TUI。各集合按“有活体、有未知、全死、空”归约。
   type Holders = {entry:str,native:str,second:str,other:str}
+  pure val gone = Set("none","dead")
   pure val empty = {entry:"none",native:"none",second:"none",other:"none"}
   // 连续性由同代活锚点证明。只有数字 PGID 的 busy，甚至复用后又 busy，均不证明原组成员资格。
   pure val groups = Set("sync","opaque")
@@ -108,11 +109,14 @@ module takeoverExit {
     b.kind=="job" and b.authority=="recorded" and b.inspection!="busy" and
       (b.receipt=="exact" or (b.inspection=="empty" and b.holder=="alive"))
   // direct 限单一前台进程（含最终 exec 的入口）。sync 限已核实只等待单个前台、不会脱组或再生的包装器。
-  // 远程窗口通常不登记。此时需本次控制器正常等到确切子进程退出，外加专属组清空。任意脚本不享有此契约。
+  // 远程窗口没有本地钩子。同步入口可用正常等待回执，而自定义入口须另有原生证据。
+  pure val groupProofs = Set("registered","remote")
   pure def drained(b:Box,h:Holders):bool =
     (b.kind=="direct" and h.second=="none") or complete(b) or
       (b.kind=="sync" and b.inspection=="empty" and h.second=="none" and
-        (h.native=="dead" or (h.native=="none" and b.waited)))
+        (h.native=="dead" or (h.native=="none" and b.waited))) or
+      (b.kind=="opaque" and groupProofs.contains(b.authority) and b.continuous and Set("empty","controllerOnly").contains(b.inspection) and
+        h.entry=="dead" and h.native=="dead" and h.second=="none")
   // 关联证明必须在同一租约快照下复核。member 表示实证的同代容器成员，单独的组号不是证明。
   pure def registrar(b:Box,link:str,live:bool,fresh:bool):bool =
     live and fresh and (link=="ancestor" or
@@ -169,7 +173,9 @@ module takeoverExit {
     else if (e=="busy" and b.kind=="job" and b.holder=="none") b.with("holder","alive").with("inspection","busy")
     else if (e=="holderLost" and b.kind=="job") b.with("holder","dead").with("inspection","missing")
     // 自定义入口默认 opaque。sync 须有独立的同步单窗口契约，观测到违约后再也不能当同步入口。
-    else if (e=="observedEscape" and groups.contains(b.kind)) b.with("kind","opaque").with("continuous",false)
+    else if (Set("observedEscape","knownEscaped").contains(e) and groups.contains(b.kind)) b.with("kind","opaque").with("continuous",false)
+    else if (b.kind=="opaque" and b.inspection=="empty" and e=="busy")
+      b.with("inspection","busy").with("continuous",false)
     else if (groups.contains(b.kind) and Set("denied","reused","empty","missing").contains(e))
       b.with("inspection",e).with("continuous",false)
     else if (Set("busy","denied","reused","empty","missing").contains(e)) b.with("inspection",e)
@@ -179,9 +185,29 @@ module takeoverExit {
   // 独立探测须同时核验原生可执行文件、入口或子进程的精确代次、会话和绑定。
   // 新子进程另需证明属于原专属容器。与钩子登记同样保留其代次，不能只保留包装器。
   pure val children = Map("nativeJobChild"->"jobMember","nativeGroupChild"->"groupMember")
+  // 远程 TUI 没有本地钩子。门放行后的短时观察和巡检均须核对原生来源、精确端点和会话、
+  // 进程代次及原组。Codex npm 脚本只是等待原生子进程的入口。后台服务不参与证明。
+  pure val remoteHosts = Set("codexRemote","claudeAttach")
+  pure val exact = {official:true,target:true,session:true,generation:true,member:true}
+  // wrongGroup 是未关联的其他组候选。已固定代次随后离组用 knownEscaped，永久作废该证明。
+  pure val sightings = Map("remoteChild"->exact,"remoteEntry"->exact,"remoteKnown"->exact,
+    "namesake"->exact.with("official",false),"npmLauncher"->exact.with("official",false),
+    "wrongEndpoint"->exact.with("target",false),"wrongSession"->exact.with("session",false),
+    "oldPid"->exact.with("generation",false),"wrongGroup"->exact.with("member",false))
+  pure def remoteProof(f:Facts,e:str):bool =
+    if (not(sightings.keys().contains(e))) false
+    else sightings.get(e)==exact and remoteHosts.contains(f.host) and f.current and localDomain(f.boot) and
+      not(f.previous) and f.gate.protocol=="gated" and f.gate.saved and f.gate.stage=="running" and
+      f.entryFormat==format(f.os) and f.gate.controller=="alive" and f.box.kind=="opaque" and
+      registrar(f.box,"groupMember",true,true) and
+      (e!="remoteEntry" or f.windows.entry=="alive") and (e!="remoteKnown" or f.windows.native=="alive")
   pure def newHolder(f:Facts,e:str):bool = {
     val alive = if (f.windows.entry=="none") f.gate.controller=="alive" else f.windows.entry=="alive"
     if (not(f.current and localDomain(f.boot)) or f.previous or f.gate.stage!="running") false
+    // registeredEntry 仅表示未计数的原地 exec 代次。重复回报用 registeredInGroup。
+    else if (sightings.keys().contains(e)) e!="remoteKnown" and remoteProof(f,e)
+    else if (e=="registeredEntry") f.gate.saved and f.windows.entry=="alive" and
+      Set("agy","claudeChild").contains(f.host) and registrar(f.box,"groupMember",true,true)
     else if (children.keys().contains(e)) f.gate.saved and registrar(f.box,children.get(e),true,true)
     else Set("agy","claudeChild").contains(f.host) and nativeLinks.contains(e) and
       registrar(f.box,e,e!="ancestor" or alive,e!="staleMember")
@@ -196,6 +222,8 @@ module takeoverExit {
     else if (newHolder(f,e)) register(h)
     else if (e=="entryExit" and h.entry!="none") h.with("entry","dead")
     else if (e=="entryDenied" and h.entry=="alive") h.with("entry","unknown")
+    else if (e=="nativeDenied" and h.native=="alive") h.with("native","unknown")
+    else if (e=="secondDenied" and h.second=="alive") h.with("second","unknown")
     else if (e=="nativeExit" and h.native!="none") h.with("native","dead")
     else if (e=="secondExit" and h.second!="none") h.with("second","dead")
     else if (Set("reuse","ticks").contains(e) and Set("alive","unknown").contains(h.entry))
@@ -241,25 +269,46 @@ module takeoverExit {
     // bindEntry 用直接启动契约；nativeEntry 已独立证实入口就是原生窗口（含原地 exec）。
     else if (((e=="bindEntry" and f.box.kind=="direct") or e=="nativeEntry") and
       f.gate.saved and f.gate.stage=="running" and h.entry=="alive") "entry"
-    else if (e=="bindNative" and h.native=="alive") "native"
-    else if (e=="bindSecond" and h.second=="alive") "second"
+    else if (e=="bindNative" and h.native=="alive" and f.box.authority!="remote") "native"
+    else if (e=="bindSecond" and h.second=="alive" and f.box.authority!="remote") "second"
     else if ((f.bound=="entry" and h.entry!="alive") or (f.bound=="native" and h.native!="alive") or
       (f.bound=="second" and h.second!="alive")) "none"
     else f.bound
   }
   pure def localChange(f:Facts,e:str):Facts = {
-    val grant = if (f.previous or (e=="claim" and not(canClaim(f)))) f.gate else launch(f.gate,e)
+    val grant = if (f.previous or (e=="claim" and not(canClaim(f)))) f.gate
+      else launch(f.gate,if (e=="terminalClosed") "controllerExit" else e)
     val h = windowStep(f,grant,e)
     val g = if (e!="entryExit" and h.entry=="dead" and f.windows.entry!="dead") launch(grant,"entryExit") else grant
     val b = if (f.box.kind=="job" and not(f.gate.saved) and g.saved) f.box.with("authority","recorded")
     // 原地执行用 nativeEntry。登记了入口以外的原生代次后，不能继续依赖单进程契约。
     else if (f.os!="windows" and f.box.kind=="direct" and newHolder(f,e))
       f.box.with("kind","opaque").with("continuous",false)
+      // 远程观察只产生退出证明，不设置 bound，不创建前台登记。
+      else if (remoteProof(f,e) and h.second=="none") f.box.with("authority","remote")
+    // 同组登记必须另查同代原生进程的 PGID。祖先、已知代次、独立发现或仅见组忙均不够。
+    else if (f.box.kind=="opaque" and g.protocol=="gated" and g.saved and f.entryFormat!="legacy" and f.box.continuous and
+      f.box.inspection=="busy" and h.native=="alive" and h.second=="none" and
+      ((Set("groupMember","registeredEntry").contains(e) and newHolder(f,e)) or
+        (e=="registeredInGroup" and Set("agy","claudeChild").contains(f.host))))
+      f.box.with("authority","registered")
+    // terminalClosed 同一轮看到控制器一并退出和原 PGID 不存在。先失锚再读空组不能结算。
+    // controllerOnly 表示完整清单只含核实过的原控制器组长。两种结果都不再用于发现新成员。
+    else if (f.box.kind=="opaque" and f.box.continuous and groupProofs.contains(f.box.authority) and
+      h.entry=="dead" and h.native=="dead" and h.second=="none" and
+      ((Set("empty","controllerOnly").contains(e) and g.controller=="alive") or
+        (e=="empty" and f.box.inspection=="empty" and g.controller=="dead") or
+        (e=="terminalClosed" and f.gate.controller=="alive" and g.controller=="dead")))
+      f.box.with("inspection",if (e=="controllerOnly") e else "empty")
+    // 缺少登记时，终端关闭时的空组仍是有效读数，但不能证明本次租约已归还。
+    else if (e=="terminalClosed" and f.box.kind=="opaque") inspect(f.box,"empty")
+    // 入口作组长时入口已退但组忙，不能再靠相同组号重建证明。
+    else if (e=="entryLeaderGone" and groups.contains(f.box.kind)) f.box.with("inspection","busy").with("continuous",false)
     // waitedEntry 是已核验本次入口和控制器的正常等待回执。信号退出、IPC 中断或单独 ended 均无此证据。
     else if (e=="waitedEntry" and f.box.kind=="sync" and g.saved and g.controller=="alive" and h.entry=="dead")
       f.box.with("waited",true)
     // 只在放行前，锁定专属进程组和同代控制器。失去连续性后，即使再次看到相同组号也不重建锚点。
-    else if (groups.contains(f.box.kind) and (g.controller!="alive" or invalidate.contains(e)))
+    else if (groups.contains(f.box.kind) and (g.controller=="unknown" or (g.controller=="dead" and f.box.inspection!="empty")))
       inspect(f.box,e).with("continuous",false)
     else if (e=="anchor" and g.stage=="waiting" and not(g.saved) and g.controller=="alive" and
       groups.contains(f.box.kind) and f.box.inspection=="unverified")
@@ -273,7 +322,7 @@ module takeoverExit {
       else ep
     // bootIdChanged 和 uptimeDropped 是待核对的观测，只有同机同域和已落盘基线才能结清原入口。
     if (not(f.previous) and priorBoot(f.os,f.boot,e))
-      { ...f,previous:true,bound:"none",gate:launch(g,"controllerExit"),box:inspect(b,"holderLost") }
+      { ...f,previous:true,bound:"none",gate:launch(g,"controllerExit"),box:inspect(b,"holderLost").with("continuous",false) }
     else { ...f,gate:g,windows:h,box:b,endpoint:endpoint,bound:binding(f,h,e) }
   }
   // 租约库记录的后继与未决写入独立于进程采样域。只有原操作的精确结算才移除对应等待。
@@ -311,7 +360,7 @@ module takeoverExit {
     d.verdict=="unknown" or (d.verdict=="active" and not(d.verifiedNativeForCurrentSession))
   pure def waitingSince(w:Watch):int = if (w.age<0) 0 else w.age
   pure def accept(w:Watch,d:Decision):Watch =
-    { ...w,pending:none,applied:d,age:if (needsEvidence(d)) waitingSince(w) else -1 }
+    { ...w,pending:none,applied:d,age:if (needsEvidence(d) or (w.declared and not(proven.contains(d.verdict)))) waitingSince(w) else -1 }
   pure def observe(w:Watch,d:Decision,e:str,changed:bool):Watch = {
     if (retired(w)) w
     else if (changed) w.with("pending",none).with("applied",none)
@@ -338,11 +387,21 @@ module takeoverExit {
   pure def hintDelay(f:Facts,d:Decision):int = {
     val positive=localDomain(f.boot) and (f.gate.controller=="alive" or f.box.inspection=="busy" or f.box.holder=="alive")
     if (not(f.current) or d.verdict!="unknown" or positive or Set("alive","unknown").contains(f.windows.other)) -1
+    // 原组已空且无法补录客户端时，只剩用户能确认。启动器仍在或其他窗口不明时不给令牌。
+    else if (localDomain(f.boot) and not(f.previous) and f.gate.protocol=="gated" and f.gate.saved and
+      f.entryFormat!="legacy" and f.gate.controller=="dead" and f.box.kind=="opaque" and
+      f.box.inspection=="empty" and f.windows.entry=="dead" and gone.contains(f.windows.native) and
+      gone.contains(f.windows.second) and not(drained(f.box,f.windows))) 0
     else if (impossible(f)) 300000 else 3600000
   }
   type Frame = {facts:Facts,decision:Decision,watch:Watch,visible:bool,hintAfterMs:int}
   pure def frame(f:Facts,w:Watch):Frame =
-    {facts:f,decision:decide(f),watch:w,visible:visible(w),hintAfterMs:hintDelay(f,decide(f))}
+    {
+      val d=decide(f)
+      val delay=hintDelay(f,d)
+      val actionable=delay==0 and w.applied.verdict=="unknown" and not(w.declared) and f.blockers==Set()
+      {facts:f,decision:d,watch:w,visible:visible(w) or actionable,hintAfterMs:delay}
+    }
   // 用户声明是独立终端中对本次租约的一次性操作。它不生成进程死亡证明，也不给停止或转交权限。
   // 只能在持有本租约库的域执行。精确令牌包含租约和原会话，不能由 AI、旧窗口或旧探测代为确认。
   type Assertion = {actor:str,database:int,lease:int,token:int,fresh:bool}
@@ -354,7 +413,8 @@ module takeoverExit {
     val f=s.facts
     // 正在放行的门、未决副作用及后继由库内快照独立阻止。声明不会撤销旧窗口或移交写入权。
     a==user and f.current and not(retired(s.watch) or s.watch.declared) and f.blockers==Set() and
-      not(Set("waiting","ack","go").contains(f.gate.stage)) and s.hintAfterMs>=0 and s.watch.age>=s.hintAfterMs
+      not(Set("waiting","ack","go").contains(f.gate.stage)) and s.hintAfterMs>=0 and s.watch.age>=s.hintAfterMs and
+      (s.hintAfterMs!=0 or s.visible)
   }
   // spawn 和 exec 是对启动器实际状态的观察。即使迟到的启动器创建了等待进程，
   // 声明后的协调器也不得再签发入口、确认放行或发送启动许可。
@@ -380,11 +440,12 @@ module takeoverExit {
   }
   pure def advance(s:Frame,e:str):Frame = sampled(s,e,s.facts.boot.scope)
   pure val events = launchEvents.union(nativeLinks).union(children.keys()).union(invalidate).union(scopes).union(assertions.keys())
-    .union(blockers).union(discharges.keys())
+    .union(blockers).union(discharges.keys()).union(sightings.keys())
     .union(Set("capture","commit","staleCommit","defer","patrol","almost","almostHour","tick",
     "anchor","busy","denied","reused","empty","missing","observedEscape","holderLost","writeDone","oldDone","purge","stalePurge",
+    "registeredInGroup","registeredEntry","controllerOnly","terminalClosed","entryLeaderGone","knownEscaped",
     "bindEntry","nativeEntry","wrapperOnly","bindNative","bindSecond","settleFailed","transferPath","waitedEntry",
-    "entryDenied","nativeExit","secondExit","otherWindow","otherRegistered","otherExit","otherUnknown","reuse","ticks","sameRegistration",
+    "entryDenied","nativeDenied","secondDenied","nativeExit","secondExit","otherWindow","otherRegistered","otherExit","otherUnknown","reuse","ticks","sameRegistration",
     "wrapperExit","serverExit","serverDenied","nativeOnly","wallClock","uptimeDropped","bootIdChanged"))
 
   // 对启动器做可达闭包。gated 即双方确实协商并持久化的协议。升级后绝不倒推旧启动器受门约束。
@@ -433,7 +494,6 @@ module takeoverExit {
   }
   pure val holders = tuples(processStates,processStates,processStates,processStates)
     .map(((a,n,s,o))=>{entry:a,native:n,second:s,other:o})
-  pure val gone = Set("none","dead")
   pure def safe(source:str,h:Holders,clear:bool,previous:bool):bool = {
     val d = verdict(source,h,clear,previous)
     val known = gone.contains(h.entry) and gone.contains(h.native) and gone.contains(h.second)
@@ -459,6 +519,16 @@ module takeoverExit {
     val record = artifact(b,"purge",true)
     all {
       b.kind=="opaque" implies not(drained(b,confirmed)),
+      b.kind=="opaque" implies {
+        val registered=b.with("authority","registered")
+        all {
+          drained(registered,confirmed)==(b.continuous and b.inspection=="empty"),
+          not(drained(registered,confirmed.with("second","dead"))),
+          not(drained(registered,confirmed.with("entry","alive"))),
+          Set("none","alive","unknown").forall(s=>not(drained(registered,confirmed.with("native",s)))),
+          not(drained(inspect(registered,"observedEscape"),confirmed)),
+        }
+      },
       b.kind=="opaque" implies not(drained(b.with("waited",true),empty)),
       b.kind=="sync" implies all {
         drained(b,confirmed)==(b.inspection=="empty"),
@@ -586,7 +656,7 @@ module takeoverExit {
       closed.watch.declared and retired(closed.watch)==(version=="gated"),
     }
   }
-  pure def assertionCase(f:Facts,lost:bool,permanent:bool):bool = {
+  pure def assertionCase(f:Facts,expectedDelay:int,permanent:bool):bool = {
     val started=advance(frame(f,idle),"patrol")
     val early=advance(started,"almost")
     val five=advance(early,"tick")
@@ -595,7 +665,8 @@ module takeoverExit {
     val accepted=advance(advance(hour,"capture"),"assertExit")
     val pending=advance(advance(hour,"settingsPending"),"effectPending")
     all {
-      not(canAssert(early,user)), canAssert(five,user)==lost, canAssert(before,user)==lost, canAssert(hour,user),
+      started.hintAfterMs==expectedDelay, canAssert(early,user)==(expectedDelay==0),
+      canAssert(five,user)==(expectedDelay<=300000), canAssert(before,user)==(expectedDelay<=300000), canAssert(hour,user),
       assertions.keys().exclude(Set("assertExit")).forall(e=>advance(hour,e)==hour),
       blockers.union(Set("otherWindow","otherUnknown","otherRegistered","leaseChanged"))
         .forall(e=>not(canAssert(advance(hour,e),user))),
@@ -788,14 +859,33 @@ module takeoverExit {
     val activeSync=change(change(change(sync,"ack"),"sendGo"),"exec")
     val missedWait=change(change(change(activeSync,"entryExit"),"controllerExit"),"empty")
     sealedGate("legacy") and sealedGate("gated") and
-      assertionCase(old,true,false) and assertionCase(forgotten,true,true) and assertionCase(waiting,false,false) and
-      assertionCase(change(closed,"entryDenied"),false,false) and assertionCase(deadHolder,true,false) and
-      assertionCase(missedWait,true,false) and assertionCase(change(missedWait,"observedEscape"),true,true) and
-      assertionCase(start("codexAdopted","windows","oldAdopted","missing",false),true,true) and
+      assertionCase(old,300000,false) and assertionCase(forgotten,300000,true) and assertionCase(waiting,3600000,false) and
+      assertionCase(change(closed,"entryDenied"),3600000,false) and assertionCase(deadHolder,300000,false) and
+      assertionCase(missedWait,300000,false) and assertionCase(change(missedWait,"observedEscape"),0,true) and
+      assertionCase(start("codexAdopted","windows","oldAdopted","missing",false),300000,true) and
       staleLiveCase(closed) and staleLiveCase(running) and staleLiveCase(activeJob) and staleLiveCase(activeSync) and
       scopes.forall(q=>Set(job,saved,change(saved,"ack"),change(change(saved,"ack"),"sendGo"))
         .forall(f=>not(canAssert(frame(change(f,q),idle.with("age",3600000)),user))))
   })
+  run remoteProofTest = init.expect(hosts.forall(host=>{
+    val waiting=change(change(start(host,"linux","gated","opaque",true),"spawn"),"anchor")
+    val claimed=change(waiting,"claim")
+    val running=change(change(change(claimed,"ack"),"sendGo"),"exec")
+    sightings.keys().forall(e=>{
+      val seen=change(running,e)
+      val allowed=remoteHosts.contains(host) and Set("remoteChild","remoteEntry").contains(e)
+      val ended=change(change(change(seen,"entryExit"),"nativeExit"),"empty")
+      all {
+        (seen.box.authority=="remote")==allowed,
+        (decide(ended).verdict=="exited")==allowed,
+        not(verified(seen) or verified(change(seen,"bindNative")) or verified(ended)),
+        not(decide(change(ended,"controllerDenied")).verdict=="exited"),
+        Set(claimed,change(running,"leaseChanged"),change(running,"knownEscaped"),
+          change(running,"reused"),change(running,"otherMachine"),change(running,"controllerExit"),
+          running.with("entryFormat","legacy")).forall(s=>not(remoteProof(s,e))),
+      }
+    })
+  }))
   run containersTest = init.expect(boxes.forall(b=>boxSafe(b)) and holders.forall(h=>monotone(h)) and
     Set("recorded","reserved","none","transferred").forall(o=>receiptCase(o)) and
     tuples(hosts,Set("linux","wsl2","darwin"),groups).forall(((h,o,k))=>syncCycle(h,o,k)))
@@ -898,9 +988,102 @@ module takeoverExit {
     .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
     .then(take("entryExit")).then(take("reused")).then(take("busy")).then(take("groupMember")).then(take("nativeExit"))
     .then(take("empty")).then(take("patrol")).expect(state.facts.windows.native=="none" and not(retired(state.watch)))
+  run quickRemoteReplayTest = openWindow("codexRemote","wsl2","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("npmLauncher")).then(take("remoteChild")).then(take("remoteKnown")).expect(not(verified(state.facts)))
+    .then(take("nativeExit")).then(take("entryExit")).then(take("controllerOnly")).then(take("patrol"))
+    .expect(state.watch.applied.verdict=="exited" and not(state.decision.backendDead))
+  run quickAttachReplayTest = openWindow("claudeAttach","darwin","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("remoteEntry")).then(take("entryExit")).then(take("nativeExit")).then(take("terminalClosed")).then(take("patrol"))
+    .expect(state.watch.applied.verdict=="exited" and not(state.decision.backendDead))
+  run missedRemoteReplayTest = openWindow("codexRemote","linux","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("namesake")).then(take("wrongGroup")).then(take("wrongSession")).then(take("oldPid")).then(take("wrongEndpoint"))
+    .then(take("nativeGroupChild")).then(take("entryExit")).then(take("nativeExit")).then(take("empty")).then(take("patrol"))
+    .expect(state.watch.applied.verdict=="unknown" and state.facts.box.authority=="none")
+    .expect(not(state.visible) and state.hintAfterMs == -1)
+    .then(take("controllerExit")).then(take("patrol"))
+    .expect(state.visible and state.hintAfterMs==0 and state.watch.age==0 and canAssert(state,user))
+    .then(take("effectPending")).then(take("assertExit")).expect(not(state.watch.declared))
+    .then(take("effectSettled")).then(take("assertExit")).expect(not(state.visible or state.watch.declared))
+    .then(take("patrol")).then(take("assertExit"))
+    .expect(state.watch.declared and not(retired(state.watch) or state.visible))
+  run incompleteWrapperReplayTest = openWindow("claudeChild","linux","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("nativeGroupChild")).then(take("nativeGroupChild")).then(take("nativeDenied")).then(take("secondDenied"))
+    .then(take("entryExit")).then(take("terminalClosed")).then(take("patrol"))
+    .expect(state.hintAfterMs==300000 and not(state.visible or canAssert(state,user)))
+    .then(take("nativeExit")).then(take("patrol")).expect(state.hintAfterMs==300000 and not(state.visible))
+    .then(take("secondExit")).then(take("capture")).then(take("assertExit")).expect(not(state.watch.declared))
+    .then(take("commit")).expect(state.visible and state.hintAfterMs==0 and canAssert(state,user))
+  run remoteEscapeReplayTest = openWindow("codexRemote","linux","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("remoteEntry")).then(take("bindNative")).then(take("patrol")).expect(not(verified(state.facts)))
+    .then(take("knownEscaped")).then(take("nativeExit")).then(take("entryExit")).then(take("empty")).then(take("patrol"))
+    .expect(state.watch.applied.verdict=="unknown")
+  // 协调器代次变化撤销在途观察，不丢弃原域已持久化的精确代次。提交仍须本轮重新核实。
+  run remoteRestartReplayTest = openWindow("claudeAttach","linux","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("remoteEntry")).then(take("capture")).then(take("restart")).then(take("commit")).expect(state.watch.applied==none)
+    .then(take("entryExit")).then(take("nativeExit")).then(take("empty")).then(take("patrol"))
+    .expect(state.watch.applied.verdict=="exited")
+  run multipleRemoteReplayTest = openWindow("codexRemote","linux","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("remoteChild")).then(take("remoteEntry")).then(take("entryExit")).then(take("nativeExit")).then(take("secondExit"))
+    .then(take("empty")).then(take("patrol")).expect(state.watch.applied.verdict=="unknown")
+  run registeredWrapperReplayTest = openWindow("claudeChild","linux","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("nativeGroupChild")).then(take("registeredInGroup")).then(take("bindNative")).then(take("ended")).then(take("patrol"))
+    .expect(state.watch.applied.verdict=="active")
+    .then(take("nativeExit")).then(take("entryExit")).then(take("patrol")).expect(not(retired(state.watch)))
+    .then(take("controllerOnly")).then(take("patrol")).expect(state.watch.applied.verdict=="exited")
+  run execWrapperReplayTest = openWindow("claudeChild","linux","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("registeredEntry")).then(take("bindNative")).then(take("ended")).then(take("patrol"))
+    .then(take("entryExit")).then(take("nativeExit")).then(take("empty")).then(take("patrol"))
+    .expect(state.watch.applied.verdict=="exited")
+  run secondWrapperReplayTest = openWindow("claudeChild","wsl2","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("groupMember")).then(take("nativeExit")).then(take("groupMember")).then(take("secondExit"))
+    .then(take("entryExit")).then(take("empty")).then(take("patrol")).expect(not(retired(state.watch)))
+  run unregisteredWrapperReplayTest = openWindow("claudeChild","linux","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("nativeGroupChild")).then(take("nativeExit")).then(take("entryExit")).then(take("empty"))
+    .then(take("patrol")).expect(not(retired(state.watch)))
+  run lostWrapperReplayTest = openWindow("agy","darwin","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("groupMember")).then(take("reused")).then(take("busy")).then(take("nativeExit")).then(take("entryExit"))
+    .then(take("empty")).then(take("patrol")).expect(not(retired(state.watch)))
+  run terminalWrapperReplayTest = openWindow("claudeChild","linux","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("groupMember")).then(take("entryExit")).then(take("nativeExit")).then(take("terminalClosed"))
+    .then(take("otherWindow")).then(take("patrol")).then(take("otherExit")).then(take("empty"))
+    .then(take("patrol")).expect(state.watch.applied.verdict=="exited")
+  run secondExecReplayTest = openWindow("claudeChild","linux","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("groupMember")).then(take("nativeExit")).then(take("registeredEntry")).then(take("entryExit")).then(take("secondExit"))
+    .then(take("empty")).then(take("patrol")).expect(not(retired(state.watch)))
+  run entryAnchorReplayTest = openWindow("claudeChild","linux","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("groupMember")).then(take("entryExit")).then(take("entryLeaderGone")).then(take("nativeExit"))
+    .then(take("empty")).then(take("patrol")).expect(not(retired(state.watch)))
+  run reusedWrapperReplayTest = openWindow("claudeChild","linux","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("groupMember")).then(take("entryExit")).then(take("nativeExit")).then(take("empty"))
+    .then(take("otherWindow")).then(take("patrol")).then(take("busy")).then(take("otherExit"))
+    .then(take("empty")).then(take("patrol")).expect(not(retired(state.watch)))
+  run oldWrapperReplayTest = openWindow("agy","darwin","compatible","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("groupMember")).then(take("nativeExit")).then(take("entryExit")).then(take("empty"))
+    .then(take("patrol")).expect(not(retired(state.watch)))
+  run ancestorWrapperReplayTest = openWindow("claudeChild","linux","gated","opaque")
+    .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
+    .then(take("ancestor")).then(take("sameRegistration")).then(take("nativeExit")).then(take("entryExit"))
+    .then(take("empty")).then(take("patrol")).expect(not(retired(state.watch)))
   run escapeReplayTest = openWindow("agy","linux","gated","opaque")
     .then(take("spawn")).then(take("anchor")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
-    .then(take("ancestor")).then(take("nativeExit")).then(take("entryExit")).then(take("controllerExit")).then(take("empty")).then(take("patrol"))
+    .then(take("groupMember")).then(take("nativeExit")).then(take("entryExit")).then(take("controllerExit")).then(take("empty")).then(take("patrol"))
     .then(take("almost")).then(take("tick")).then(take("patrol")).expect(state.visible and not(retired(state.watch)))
   run overlapReplayTest = init.then(take("spawn")).then(take("claim")).then(take("ack")).then(take("sendGo")).then(take("exec"))
     .then(take("wrapperExit")).then(take("patrol")).then(take("serverDenied")).then(take("patrol"))

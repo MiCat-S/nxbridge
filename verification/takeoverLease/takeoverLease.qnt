@@ -13,7 +13,8 @@ module takeoverLease {
   pure val stopping = Set("stopping","accepted")
   pure val pending = stopping.union(waiting)
   pure val unclaimed = Set("ready","earlyNative")
-  pure val launched = Set("claimed","registered","passive")
+  pure val groupEligible = Set("registered","passive","remoteObserved")
+  pure val launched = groupEligible.union(Set("claimed"))
   pure val registered = Set("registered","earlyNative","passive")
   pure val published = unclaimed.union(launched)
   // 签发来源、容器证据和启动基线互相独立。旧版无门入口没有完整的容器证明。
@@ -36,6 +37,8 @@ module takeoverLease {
     "otherWorkerFinal"->("workerFinal",current.with("worker",0)),
     "asserted"->("asserted",current),"staleAssertion"->("asserted",current.with("lease",0)),
     "noSpawn"->("noSpawn",current),"wrongNoSpawn"->("noSpawn",current.with("controller",0)),
+    "remoteProof"->("remoteProof",current),"staleProof"->("remoteProof",current.with("epoch",0)),
+    "groupExited"->("groupExited",current),"staleGroup"->("groupExited",current.with("lease",0)),
     "exited"->("exited",current),"staleVerdict"->("exited",current.with("lease",0)))
   pure val events = modes.union(imports.keys()).union(callbacks.keys()).union(interrupted).union(publications)
     .union(Set("reserve","arm","submit","workerAccepted","workerPartial","workerSave","importOldWorker","verifiedUnsubmitted","revoke","patrol","backendDead","register","secondOpen","opaque",
@@ -152,6 +155,11 @@ module takeoverLease {
     // noSpawn 为启动前精确回执。not_started 为有门且未放行时控制器已退。普通报告没有这两种证明。
     // reboot 只覆盖已持久化且核对过的原启动域。远程后台死亡需要独立的原生代次证据。
     else if (phase=="ready" and (e=="noSpawn" or (e=="not_started" and s.origin!="legacy"))) finish(s)
+    // 远程观察仅保存本租约的退出证据，不创建前台端点，也不接管常驻后台。
+    else if (e=="remoteProof" and not(exclusive) and phase=="claimed" and s.opaque and s.origin=="current")
+      s.with("phase","remoteObserved")
+    // takeoverExit 另行核验唯一同组原生、入口及原生均退出和未失锚的空组。
+    else if (e=="groupExited" and s.opaque and s.origin=="current" and groupEligible.contains(phase)) finish(s)
     else if ((e=="reboot" and s.boot) or (e=="exited" and launched.contains(phase) and not(s.opaque))) finish(s)
     else s
   }
@@ -160,6 +168,8 @@ module takeoverLease {
     all {
       (published.contains(t.phase) and t.mode!="remote") implies t.backendDead,
       (t.mode=="remote") implies not(registered.contains(t.phase) or t.foregroundClosed),
+      (t.phase=="remoteObserved") implies (t.mode=="remote" and t.opaque and t.origin=="current" and
+        (s.phase=="remoteObserved" or (e=="remoteProof" and s.phase=="claimed"))),
       (s.phase!="free") implies (s.mode==t.mode and s.origin==t.origin),
       (s.origin!="current") implies not(t.boot),
       (s.origin=="legacy") implies t.opaque,
@@ -167,7 +177,7 @@ module takeoverLease {
       published.contains(s.phase) implies t.boot==s.boot,
       (held(s) and (modes.contains(e) or e=="recover")) implies t==s,
       Set("wrongController","staleClaim","latePublish","staleStop","staleVerdict","wrongNoSpawn","wrongWorker","wrongHandoff","wrongFinal","otherWorkerFinal","staleAssertion",
-        "secondOpen","active","unknown","ended","notStartedReport").contains(e) implies t==s,
+        "secondOpen","active","unknown","ended","notStartedReport","staleGroup","staleProof").contains(e) implies t==s,
       (preparing.contains(s.phase)) implies (held(t) and not(t.settled)),
       (e=="successor" or not(s.authorized)) implies not(t.authorized),
       (displaced(s) or e=="successor") implies displaced(t),
@@ -215,17 +225,20 @@ module takeoverLease {
       t.asserted implies (published.contains(t.phase) and held(t) and not(t.settled or t.recovered or t.foregroundClosed or t.backendClosed)),
       s.asserted implies (t.asserted==held(t)),
       (s.asserted and Set("restart","patrol","claim","publish","submit","writeStopped","stopConfirmed","recover").contains(e)) implies t==s,
-      (s.asserted and Set("exited","reboot","noSpawn","not_started").contains(e)) implies
+      (s.asserted and Set("exited","groupExited","reboot","noSpawn","not_started").contains(e)) implies
         (t.with("asserted",false)==advance(s.with("asserted",false),e)),
       (held(s) and not(held(t))) implies (t.settled and t.foregroundClosed==registered.contains(s.phase) and
         t.backendClosed==t.backendDead and
         ((Set("abandoned","written").contains(s.phase) and e=="patrol") or
          (s.phase=="ready" and (e=="noSpawn" or (e=="not_started" and s.origin!="legacy"))) or
          (launched.contains(s.phase) and e=="exited" and not(s.opaque)) or
+         (s.opaque and s.origin=="current" and groupEligible.contains(s.phase) and e=="groupExited") or
          (published.contains(s.phase) and e=="reboot" and s.boot))),
       (s.phase=="ready" and e=="noSpawn") implies t.settled,
       (s.phase=="ready" and e=="not_started") implies (t.settled==(s.origin!="legacy")),
       (launched.contains(s.phase) and e=="exited") implies (t.settled==not(s.opaque)),
+      (published.contains(s.phase) and e=="groupExited") implies
+        (t.settled==(s.opaque and groupEligible.contains(s.phase) and s.origin=="current")),
       (published.contains(s.phase) and e=="reboot") implies (t.settled==s.boot),
       (e=="reboot") implies (t.backendDead==s.backendDead),
       (t.recovered and not(s.recovered)) implies (s.authorized and s.settled and s.backendClosed and e=="recover"),
@@ -270,6 +283,14 @@ module takeoverLease {
     Set("agy","child").forall(m=>reachable.exists(s=>s.mode==m and s.foregroundClosed and not(s.authorized))) and
     modes.forall(m=>reachable.exists(s=>s.mode==m and s.phase=="claimed" and s.origin=="legacy" and s.opaque)) and
     reachable.exists(s=>s.mode=="remote" and s.settled and not(s.backendDead)))
+  run remoteGroupReplayTest = init.then(take("remote")).then(take("reserve")).then(take("publish")).then(take("opaque"))
+    .then(take("claim")).then(take("staleProof")).then(take("groupExited")).expect(state.phase=="claimed")
+    .then(take("remoteProof")).then(take("staleGroup")).expect(state.phase=="remoteObserved" and held(state))
+    .then(take("groupExited")).expect(state.settled and not(state.foregroundClosed or state.backendClosed))
+  run registeredGroupReplayTest = init.then(take("child")).then(take("reserve")).then(take("arm")).then(take("submit"))
+    .then(take("stopConfirmed")).then(take("publish")).then(take("opaque")).then(take("claim")).then(take("groupExited"))
+    .then(take("register")).then(take("ended")).then(take("exited")).then(take("staleGroup")).expect(held(state))
+    .then(take("groupExited")).expect(state.settled and state.foregroundClosed and state.backendClosed)
   run overlapReplayTest = init.then(take("agy")).then(take("secondOpen")).then(take("reserve")).then(take("submit"))
     .then(take("patrol")).then(take("not_started")).then(take("remote")).then(take("stopConfirmed"))
     .then(take("publish")).then(take("wrongController")).then(take("staleClaim")).then(take("claim")).then(take("register"))

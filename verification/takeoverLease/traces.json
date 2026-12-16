@@ -1,5 +1,5 @@
 {
-  "specHash": "98833956e6db78e6cb91a98f3f67eacfd0d791fc6bc732e41ea9a15e108ac3b4",
+  "specHash": "737b7162a40cd142f96d1fb54ebcd5862e93ab3b86c182c842677390326e9fcd",
   "runs": {
     "abandoned": [
       {
@@ -3621,6 +3621,278 @@
         }
       }
     ],
+    "registeredGroup": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": false,
+          "foregroundClosed": false,
+          "mode": "",
+          "opaque": false,
+          "origin": "current",
+          "phase": "free",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "child",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": false,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": false,
+          "origin": "current",
+          "phase": "checking",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": false,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": false,
+          "origin": "current",
+          "phase": "reserved",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "arm",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": false,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": false,
+          "origin": "current",
+          "phase": "armed",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": false,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": false,
+          "origin": "current",
+          "phase": "stopping",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "stopConfirmed",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": true,
+          "boot": false,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": false,
+          "origin": "current",
+          "phase": "stopped",
+          "record": "handoff",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "publish",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": true,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": false,
+          "origin": "current",
+          "phase": "ready",
+          "record": "handoff",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "opaque",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": true,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": true,
+          "origin": "current",
+          "phase": "ready",
+          "record": "handoff",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": true,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": true,
+          "origin": "current",
+          "phase": "claimed",
+          "record": "handoff",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "groupExited",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": true,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": true,
+          "origin": "current",
+          "phase": "claimed",
+          "record": "handoff",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": true,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": true,
+          "origin": "current",
+          "phase": "registered",
+          "record": "handoff",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "ended",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": true,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": true,
+          "origin": "current",
+          "phase": "registered",
+          "record": "handoff",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "exited",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": true,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": true,
+          "origin": "current",
+          "phase": "registered",
+          "record": "handoff",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "staleGroup",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": true,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": true,
+          "origin": "current",
+          "phase": "registered",
+          "record": "handoff",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "groupExited",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": true,
+          "backendDead": true,
+          "boot": true,
+          "foregroundClosed": true,
+          "mode": "child",
+          "opaque": true,
+          "origin": "current",
+          "phase": "done",
+          "record": "handoff",
+          "recovered": false,
+          "settled": true
+        }
+      }
+    ],
     "rejectedLost": [
       {
         "event": "init",
@@ -3968,6 +4240,206 @@
       },
       {
         "event": "recover",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "remote",
+          "opaque": true,
+          "origin": "current",
+          "phase": "done",
+          "record": "original",
+          "recovered": false,
+          "settled": true
+        }
+      }
+    ],
+    "remoteGroup": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": false,
+          "foregroundClosed": false,
+          "mode": "",
+          "opaque": false,
+          "origin": "current",
+          "phase": "free",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "remote",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": false,
+          "foregroundClosed": false,
+          "mode": "remote",
+          "opaque": false,
+          "origin": "current",
+          "phase": "checking",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": false,
+          "foregroundClosed": false,
+          "mode": "remote",
+          "opaque": false,
+          "origin": "current",
+          "phase": "reserved",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "publish",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "remote",
+          "opaque": false,
+          "origin": "current",
+          "phase": "ready",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "opaque",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "remote",
+          "opaque": true,
+          "origin": "current",
+          "phase": "ready",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "remote",
+          "opaque": true,
+          "origin": "current",
+          "phase": "claimed",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "staleProof",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "remote",
+          "opaque": true,
+          "origin": "current",
+          "phase": "claimed",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "groupExited",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "remote",
+          "opaque": true,
+          "origin": "current",
+          "phase": "claimed",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "remoteProof",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "remote",
+          "opaque": true,
+          "origin": "current",
+          "phase": "remoteObserved",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "staleGroup",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": true,
+          "foregroundClosed": false,
+          "mode": "remote",
+          "opaque": true,
+          "origin": "current",
+          "phase": "remoteObserved",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "groupExited",
         "state": {
           "asserted": false,
           "authorized": true,

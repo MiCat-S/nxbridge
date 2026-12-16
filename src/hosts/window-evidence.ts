@@ -17,6 +17,10 @@ export interface TakeoverWindow {
   mode?:WindowMode;
   job?:WindowJob;
   group?:number;
+
+  registeredInGroup?:true;
+
+  remoteExit?:WindowProcess[];
   lostAnchor?:true;
   legacy?:true;
 
@@ -46,6 +50,7 @@ export interface WindowObservation {
   backendDead:boolean;
   reason:'missing'|'legacy'|'distro'|'cross-machine'|'opaque';
   assertAfterMs?:number;
+  missingExitProof?:true;
 }
 
 export type ProcessState='alive'|'dead'|'unknown'|'none';
@@ -55,6 +60,7 @@ export interface WindowContainer {
   holder:ProcessState;
   receipt?:boolean;
   recorded?:boolean;
+  registeredInGroup?:boolean;
   waited?:boolean;
 }
 export interface WindowEvidence {
@@ -62,6 +68,7 @@ export interface WindowEvidence {
   previous:boolean;
   protocol:TakeoverWindow['protocol'];
   claimed:boolean;
+  currentGate?:boolean;
   noSpawn:boolean;
   controller:ProcessState;
   entry:ProcessState;
@@ -84,6 +91,12 @@ export function addWindowNative(window:TakeoverWindow,native:WindowProcess):Take
 }
 
 
+export function exitProcesses(window:TakeoverWindow):WindowProcess[]{
+  if(!window.remoteExit)return window.natives;
+  return window.natives.concat(window.remoteExit.filter(row=>!window.natives.some(p=>sameWindowProcess(p,row))));
+}
+
+
 export function applyWindowReport(window:TakeoverWindow,controller:WindowProcess|undefined,report:WindowReport|undefined,
   controllerState:ProcessState,entryState:ProcessState):{window:TakeoverWindow;noSpawn:boolean}{
   if(window.notStarted&&!window.entry&&!window.natives.length)return{window,noSpawn:true};
@@ -96,19 +109,21 @@ export function applyWindowReport(window:TakeoverWindow,controller:WindowProcess
   return{window,noSpawn:false};
 }
 
-export function windowContainerDrained(box:WindowContainer,natives:ProcessState[]):boolean{
+export function windowContainerDrained({box,natives,protocol,controller,entry}:WindowEvidence):boolean{
   if(box.kind==='job')return !!box.recorded&&box.inspection!=='busy'&&
     (!!box.receipt||box.inspection==='empty'&&box.holder==='alive');
   if(natives.length>1)return false;
   if(box.kind==='direct')return true;
+  if(box.kind==='opaque')return protocol==='gated'&&!!box.registeredInGroup&&box.inspection==='empty'&&
+    (controller==='alive'||controller==='dead')&&entry==='dead'&&natives.length===1&&natives[0]==='dead';
   return box.kind==='sync'&&box.inspection==='empty'&&(natives.length===0?!!box.waited:natives[0]==='dead');
 }
 
 
-export function windowDecision(f:WindowEvidence):Pick<WindowObservation,'verdict'|'backendDead'|'native'|'assertAfterMs'>{
+export function windowDecision(f:WindowEvidence):Pick<WindowObservation,'verdict'|'backendDead'|'native'|'assertAfterMs'|'missingExitProof'>{
   const {previous,controller,entry,natives,others,box,protocol,claimed}=f;
   const states=[entry,...natives],live=others.includes('alive')||!previous&&states.includes('alive');
-  const drained=windowContainerDrained(box,natives);
+  const drained=windowContainerDrained(f);
   const absent=!claimed&&protocol!=='adopted'&&(f.noSpawn||protocol==='gated'&&controller==='dead');
   const verdict:WindowObservation['verdict']=!f.local?'unknown':live?'active':others.includes('unknown')?'unknown':
     previous?'reboot':states.includes('unknown')?'unknown':
@@ -117,14 +132,19 @@ export function windowDecision(f:WindowEvidence):Pick<WindowObservation,'verdict
   const result:ReturnType<typeof windowDecision>={verdict,backendDead:f.local&&f.backend==='dead'};
   if(f.local&&!previous&&(claimed||protocol==='adopted')&&f.native&&states.includes('alive'))result.native=f.native;
 
-  if(verdict!=='unknown'||others.some(state=>state==='alive'||state==='unknown')||
-    f.local&&(controller==='alive'||box.inspection==='busy'||box.holder==='alive'))return result;
+  if(verdict!=='unknown'||others.some(state=>state==='alive'||state==='unknown'))return result;
+
+  if(f.local&&!previous&&protocol==='gated'&&claimed&&f.currentGate&&box.kind==='opaque'&&box.inspection==='empty'&&
+    (controller==='alive'||controller==='dead')&&
+    entry==='dead'&&natives.every(state=>state==='dead')&&(!box.registeredInGroup||natives.length!==1))
+    result.missingExitProof=true;
+  if(f.local&&(controller==='alive'||box.inspection==='busy'||box.holder==='alive'))return result;
   const missingLauncher=!claimed&&protocol==='legacy'&&controller==='none';
   const noExitPath=box.kind==='opaque'&&(claimed||protocol==='adopted');
   const impossible=f.unavailable||missingLauncher||noExitPath||f.local&&(
     !claimed&&protocol==='legacy'&&controller==='dead'||
     box.kind==='job'&&box.holder==='dead'&&!drained||
     box.kind==='sync'&&controller==='dead'&&!box.waited&&!natives.length);
-  result.assertAfterMs=impossible?300_000:3_600_000;
+  result.assertAfterMs=result.missingExitProof?0:impossible?300_000:3_600_000;
   return result;
 }

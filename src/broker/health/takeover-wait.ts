@@ -86,8 +86,12 @@ function settlementFailure(wait:TakeoverWait){
 }
 
 
+export function immediateTakeoverStep(wait:TakeoverWait|undefined):boolean{
+  return wait?.reason==='foreign'||wait?.reason==='opaque'&&!!wait.token;
+}
+
 export function takeoverWaitProblem(member:Member,wait:TakeoverWait,now:number,leftRoom=false,rejoined=false):StatusProblem{
-  const {reason,since,window}=wait,quiet=reason!=='foreign'&&now-since<QUIET_MS;
+  const {reason,since,window}=wait,quiet=!immediateTakeoverStep(wait)&&now-since<QUIET_MS;
   const host=hostLabel(member.host),name=member.name+'（'+host+'）';
   const lead=rejoined?name+'之前离开过房间，':leftRoom?name+'已经不在房间里，':'';
   const target=JSON.stringify(member.name)+' ('+host+(rejoined?', rejoined after leaving':leftRoom?', no longer in the room':'')+')';

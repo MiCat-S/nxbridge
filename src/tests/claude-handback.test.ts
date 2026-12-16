@@ -182,6 +182,22 @@ function foreground(t:TestContext,room=false,pid=5001){
   return{...f,window,commit};
 }
 
+for(const reason of ['unknown','switch','reset','fork'] as const)test('Claude 结束通知只在确认原窗口退出且未明确切换时采纳前台强度 '+reason,t=>{
+  const f=foreground(t),{store,peer,broker,window}=f;
+  const binding=store.bindings.current(peer.id)!;
+  store.saveEndpoint({...window,nativeProfile:{...window.nativeProfile,effective:{effort:'high'},runtimeEffort:'medium'}});
+  store.setSetting('takeover:'+peer.id,{...f.lease,verifiedNative:f.lease.foreground});
+  assert.ok(store.endBoundContext(binding,'unknown',Date.now()+1));
+  if(reason!=='unknown')assert.equal(store.endBoundContext(binding,reason,Date.now()+2),false);
+  assert.equal(broker.profiles.adoptObserved(peer,{effort:'medium'},f.lease.startedAt+2),false);
+  assert.throws(()=>f.commit(true),{code:'handoff_changed'});
+  assert.equal(f.read().phase,'user');
+  const returned=reason==='unknown';
+  assert.equal(f.commit(),returned);
+  assert.equal(f.read().modelProfile?.effort,returned?'medium':undefined);
+  assert.equal(broker.profiles.requested(store.peer(peer.id)).effort,returned?'medium':undefined);
+});
+
 test('同窗 Mod 重载刷新租约快照，退出时一并结算原收件端点与已登记的 MCP',async t=>{
   const f=foreground(t,false,process.pid),{store,broker,lease,leases,peer,window}=f;
   const close=t.mock.method(store.rooms,'recordClosedGeneration');

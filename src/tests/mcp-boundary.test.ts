@@ -1,9 +1,10 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { channel } from 'node:diagnostics_channel';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { ElicitRequestSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { serveMcp } from '../integration/mcp/server.js';
 import { agyMcpLaunch, agyMcpServer, type AgyMcpIdentity } from '../integration/mcp/agy-session.js';
@@ -19,19 +20,34 @@ import {CLAUDE_PARTNER_INSTRUCTIONS,CODEX_MCP_INSTRUCTIONS} from '../integration
 import { temporary } from './support/temporary.js';
 import { assertRegisteredToolSchemas } from './support/tool-schemas.js';
 
-async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'codex';disabled?:boolean;enabled?:boolean;hookReceipt?:boolean;room?:boolean;pingTimeout?:boolean;toolError?:BridgeError;sendResult?:unknown;selectionError?:BridgeError;foreground?:boolean;form?:boolean;questionReceipt?:unknown}={}){
+function pause(){
+  let resume!:()=>void,enter!:()=>void;
+  const released=new Promise<void>(resolve=>{resume=resolve;});
+  const entered=new Promise<void>(resolve=>{enter=resolve;});
+  return{entered,resume,wait:()=>{enter();return released;}};
+}
+const flush=()=>new Promise<void>(resolve=>setImmediate(resolve));
+interface StartupControl {
+  identity?:Promise<void>;
+  beforeInitialize?:Promise<void>;
+  connect?:()=>Promise<void>;
+  request?:(method:string,beforeSend?:()=>void)=>Promise<void>|void;
+}
+async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'codex';disabled?:boolean|'thread';enabled?:boolean;hookReceipt?:boolean;room?:boolean;pingTimeout?:boolean;toolError?:BridgeError;sendResult?:unknown;selectionError?:BridgeError;foreground?:boolean;form?:boolean;questionReceipt?:unknown;startup?:StartupControl}={}){
   const home=temporary(t),before={NXBRIDGE_HOME:process.env.NXBRIDGE_HOME,CODEX_HOME:process.env.CODEX_HOME,CLAUDE_CODE_MESSAGING_SOCKET:process.env.CLAUDE_CODE_MESSAGING_SOCKET};
   process.env.NXBRIDGE_HOME=home;process.env.CODEX_HOME=path.join(home,'codex');
   if(options.host==='claude')process.env.CLAUDE_CODE_MESSAGING_SOCKET=path.join(home,'test-inbox');
   t.after(()=>{for(const [key,value]of Object.entries(before))if(value===undefined)delete process.env[key];else process.env[key]=value;});
   const runtime={pid:process.pid,procStart:'boundary-native',appServer:!options.foreground,managedDaemon:false};
-  if(options.disabled)atomicJson(path.join(home,'member-control.json'),{members:[{peerId:'root-member',host:'codex',sessionId:'root',windows:[{pid:runtime.pid,procStart:runtime.procStart,threadScoped:false}]}]});
+  if(options.disabled)atomicJson(path.join(home,'member-control.json'),{members:[{peerId:'root-member',host:'codex',sessionId:'root',windows:[{pid:runtime.pid,procStart:runtime.procStart,threadScoped:options.disabled==='thread'}]}]});
   const calls:{method:string;params:any}[]=[],connection=new BrokerSession(home),rpc=new RpcClient(()=>{},()=>{});
   let observed=()=>{};
   const initialized=options.foreground?new Promise<void>(resolve=>{observed=resolve;}):undefined;
-  t.mock.method(connection,'connect',async()=>rpc);
-  t.mock.method(connection,'request',async(method:string,params:any)=>{
+  const connect=t.mock.method(connection,'connect',async()=>{if(options.startup?.connect)await options.startup.connect();return rpc;});
+  t.mock.method(connection,'request',async(method:string,params:any,rpcOptions?:{beforeSend?:()=>void})=>{
+    rpcOptions?.beforeSend?.();
     calls.push({method,params});
+    if(options.startup?.request)await options.startup.request(method,rpcOptions?.beforeSend);
     if(method==='window.pending'&&typeof params.mcpForm==='boolean')observed();
     if(method==='mcp.register'||method==='register')return{id:'registered-member',kind,enabled:options.enabled??true};
     if(method==='ping'&&options.pingTimeout&&calls.filter(call=>call.method==='ping').length===1)throw new BridgeError('timeout','暂未响应');
@@ -52,17 +68,25 @@ async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'code
   const [clientTransport,serverTransport]=InMemoryTransport.createLinkedPair();
   const claudeRuntime=async()=>({pid:process.pid,record:{sessionId:'root',cwd:home,procStart:runtime.procStart},
     native:{pid:process.pid,parentPid:process.ppid,name:'claude',startedAt:runtime.procStart}});
-  const server=await serveMcp(options.host??'codex',{connection,transport:serverTransport,codexRuntime:Promise.resolve(runtime),claudeRuntime}),client=new Client({name:'boundary-test',version:'1'},{capabilities:options.form?{elicitation:{form:{}}}:{}});
+  const codexRuntime=options.startup?.identity?.then(()=>runtime)??Promise.resolve(runtime);
+  const server=await serveMcp(options.host??'codex',{connection,transport:serverTransport,codexRuntime,claudeRuntime}),client=new Client({name:'boundary-test',version:'1'},{capabilities:options.form?{elicitation:{form:{}}}:{}});
   t.after(async()=>{await client.close();await server.close();rpc.close();});
+  await options.startup?.beforeInitialize;
   await client.connect(clientTransport);
-  await initialized;
-  return{client,calls};
+  if(!options.startup)await initialized;
+  return{client,calls,connection,connect,initialized};
 }
 
 for(const form of [false,true])test('MCP 初始化后不等模型调用就上报前台窗口表单能力：'+form,async t=>{
-  const f=await mcp(t,'root',{foreground:true,form});
+  const pending=pause();
+  const f=await mcp(t,'root',{foreground:true,form,startup:{beforeInitialize:pending.entered,
+    request:method=>{if(method==='window.pending')return pending.wait();}}});
+  assert.equal(f.calls.length,1,'握手不得并发覆盖首轮登记');
+  pending.resume();await f.initialized;
   const registrations=f.calls.filter(call=>call.method==='window.pending');
+  assert.equal(registrations.length,2);
   assert.equal(registrations[0]?.params.mcpForm,undefined,'初始化前不能把未知能力当作不支持');
+  assert.equal(registrations[0]?.params.roomCapability,undefined);
   assert.equal(registrations.at(-1)?.params.mcpForm,form);
   assert.equal(registrations.at(-1)?.params.roomCapability,1);
   assert.equal(f.calls.some(call=>call.method==='mcp.register'),false,'不需要模型调用或会话登记才上报能力');
@@ -70,6 +94,145 @@ for(const form of [false,true])test('MCP 初始化后不等模型调用就上报
 
 const roomSendArgs={message:'转发截图',to:['王工','nxbridge:agy'],in_reply_to:'74e8ab12',close_topic:true,image_refs:['#1']};
 const roomSendMeta={threadId:'root',sessionId:'root','x-codex-turn-metadata':{turn_id:'native-turn'}};
+const statusCall={name:'status',arguments:{},_meta:roomSendMeta};
+const hiddenHook={name:'nxbridge_hook',arguments:{session_id:'root',hook_event_name:'PostToolUse'},_meta:roomSendMeta};
+const sendCall={name:'send_message',arguments:{message:'首轮消息'},_meta:roomSendMeta};
+
+test('Codex 立即发现完整清单，普通工具和隐藏 hook 共等身份及前台登记，断线重登保留能力',async t=>{
+  const identity=pause(),pending=pause(),events:unknown[]=[],verified=channel('nxbridge.mcp.codex.identity');
+  const onIdentity=(value:unknown)=>{events.push(value);};
+  verified.subscribe(onIdentity);t.after(()=>{verified.unsubscribe(onIdentity);});
+  const f=await mcp(t,'root',{foreground:true,form:true,startup:{identity:identity.wait(),
+    request:method=>{if(method==='window.pending')return pending.wait();}}});
+  let changes=0;
+  f.client.setNotificationHandler(ToolListChangedNotificationSchema,()=>{changes++;});
+  const early=await f.client.listTools();
+  assert.ok(early.tools.some(tool=>tool.name==='send_message'));
+  assert.equal(f.client.getServerCapabilities()?.tools?.listChanged,undefined);
+  const status=f.client.callTool(statusCall),hook=f.client.callTool(hiddenHook);
+  await flush();
+  assert.equal(events.length,0);assert.equal(f.connect.mock.callCount(),0);assert.equal(f.calls.length,0);
+  identity.resume();await pending.entered;
+  assert.deepEqual(events,[undefined]);assert.deepEqual(f.calls.map(call=>call.method),['window.pending']);
+  assert.equal(f.calls[0]?.params.mcpForm,true);assert.equal(f.calls[0]?.params.roomCapability,1);
+  assert.deepEqual(await f.client.listTools(),early);
+  pending.resume();
+  for(const reply of await Promise.all([status,hook]))assert.notEqual(reply.isError,true);
+  for(const name of ['window.pending','mcp.register','status','hook.client.mcp'])assert.equal(f.calls.filter(call=>call.method===name).length,1,name);
+  t.mock.timers.enable({apis:['setTimeout']});
+  f.connection.emit('disconnected');t.mock.timers.tick(1000);await flush();
+  const windows=f.calls.filter(call=>call.method==='window.pending');
+  assert.equal(windows.length,2);assert.deepEqual(windows[1]?.params,windows[0]?.params);
+  assert.deepEqual(await f.client.listTools(),early);assert.equal(changes,0);assert.deepEqual(events,[undefined]);
+});
+
+test('Codex 延迟核验后发现本机已关闭，首轮调用与隐藏 hook 不得连接',async t=>{
+  const identity=pause();
+  const f=await mcp(t,'root',{foreground:true,disabled:true,startup:{identity:identity.wait()}});
+  assert.ok((await f.client.listTools()).tools.length);
+  const send=f.client.callTool(sendCall),hook=f.client.callTool(hiddenHook);
+  await flush();identity.resume();
+  assert.match(JSON.stringify(await send),/member_disabled/);
+  assert.deepEqual((await hook).content,[{type:'text',text:'{}'}]);
+  assert.equal(f.connect.mock.callCount(),0);assert.deepEqual(f.calls,[]);
+});
+
+test('前台登记途中断线，旧连接的成功结果不得放行工具，恢复后只登记新连接',async t=>{
+  const identity=pause(),pending=pause();
+  const f=await mcp(t,'root',{foreground:true,startup:{identity:identity.wait(),
+    request:method=>{if(method==='window.pending')return pending.wait();}}});
+  t.mock.timers.enable({apis:['setTimeout']});
+  const send=f.client.callTool(sendCall),hook=f.client.callTool(hiddenHook);
+  await flush();identity.resume();await pending.entered;
+  f.connection.emit('disconnected');pending.resume();
+  for(const reply of await Promise.all([send,hook])){
+    assert.ok(reply.isError);assert.match(JSON.stringify(reply),/disconnected/);
+  }
+  assert.deepEqual(f.calls.map(call=>call.method),['window.pending']);
+  t.mock.timers.tick(1000);await flush();
+  assert.deepEqual(f.calls.map(call=>call.method),['window.pending','window.pending']);
+  assert.equal(f.calls[1]?.params.mcpForm,false);assert.equal(f.calls[1]?.params.roomCapability,1);
+  assert.notEqual((await f.client.callTool(statusCall)).isError,true);
+  assert.ok(f.calls.some(call=>call.method==='status'));
+  assert.equal(f.calls.some(call=>call.method==='send'||call.method==='hook.client.mcp'),false,'断线请求不重放');
+});
+
+for(const phase of ['mcp.register','ping'])test('Codex 在 '+phase+' 等待时重连，旧调用不能向新连接发信',async t=>{
+  const gate=pause();
+  const f=await mcp(t,'root',{foreground:true,startup:{request:method=>{if(method===phase)return gate.wait();}}});
+  const send=f.client.callTool(sendCall);
+  await gate.entered;f.connection.emit('disconnected');gate.resume();
+  const reply=await send;
+  assert.ok(reply.isError);assert.match(JSON.stringify(reply),/disconnected/);
+  assert.equal(f.calls.some(call=>call.method==='send'),false);
+  const after=f.calls.length;
+  assert.notEqual((await f.client.callTool(statusCall)).isError,true);
+  assert.deepEqual(f.calls.slice(after,after+2).map(call=>call.method),['window.pending','mcp.register']);
+});
+
+test('隐藏 hook 收到启动中后换代，不把旧事件重试到新连接',async t=>{
+  const rejected=pause();
+  const f=await mcp(t,'root',{foreground:true,startup:{request:async method=>{
+    if(method==='hook.client.mcp'){
+      await rejected.wait();
+      throw new DeliveryError('starting','协调器正在启动',false);
+    }
+  }}});
+  const hook=f.client.callTool(hiddenHook);
+  await rejected.entered;rejected.resume();await flush();
+  f.connection.emit('disconnected');
+  const reply=await hook;
+  assert.notEqual(reply.isError,true);
+  assert.equal(f.calls.filter(call=>call.method==='hook.client.mcp').length,1);
+  assert.equal(f.calls.some(call=>call.method==='hook.client.ack'),false);
+});
+
+test('共用 daemon 的关闭投影按工具和隐藏 hook 的本次线程重新检查',async t=>{
+  const f=await mcp(t,'root',{disabled:'thread'});
+  assert.match(JSON.stringify(await f.client.callTool(sendCall)),/member_disabled/);
+  assert.deepEqual((await f.client.callTool(hiddenHook)).content,[{type:'text',text:'{}'}]);
+  assert.equal(f.calls.length,0);
+  const other={threadId:'other',sessionId:'other'};
+  assert.notEqual((await f.client.callTool({...statusCall,_meta:other})).isError,true);
+  assert.notEqual((await f.client.callTool({...hiddenHook,_meta:other,arguments:{...hiddenHook.arguments,session_id:'other'}})).isError,true);
+  assert.ok(f.calls.some(call=>call.method==='hook.client.mcp'));
+});
+
+test('Codex 未通过启动核验时 hook 的总截止仍为九秒，普通工具独立超时，两者都不迟交',async t=>{
+  const identity=pause(),f=await mcp(t,'root',{startup:{identity:identity.wait()}});
+  t.mock.timers.enable({apis:['setTimeout']});
+  const send=f.client.callTool(sendCall),hook=f.client.callTool(hiddenHook);
+  const done:string[]=[];
+  void hook.then(()=>done.push('hook'));void send.then(()=>done.push('send'));
+  await flush();t.mock.timers.tick(8999);await flush();assert.deepEqual(done,[]);
+  t.mock.timers.tick(1);await flush();assert.deepEqual(done,['hook']);
+  const hookError=await hook;assert.ok(hookError.isError);assert.match(JSON.stringify(hookError),/timeout/);
+  t.mock.timers.tick(6000);await flush();assert.deepEqual(done,['hook','send']);
+  const sendError=await send;assert.ok(sendError.isError);assert.match(JSON.stringify(sendError),/timeout/);
+  assert.equal(f.connect.mock.callCount(),0);
+  identity.resume();await flush();
+  assert.equal(f.calls.length,0,'迟到的核验只能恢复共享连接，不能重放请求或额外发起探测');
+  assert.notEqual((await f.client.callTool(hiddenHook)).isError,true);
+  assert.deepEqual(f.calls.map(call=>call.method),['hook.client.mcp']);
+});
+
+for(const phase of ['identity','connect','window.pending','mcp.register'] as const)test('Codex 关闭时停止 '+phase+' 的迟到操作',async t=>{
+  const gate=pause(),afterHandshake=pause();
+  let beforeSend:(()=>void)|undefined;
+  const f=await mcp(t,'root',{foreground:true,startup:{
+    identity:phase==='identity'?gate.wait():phase==='mcp.register'?afterHandshake.wait():undefined,
+    beforeInitialize:phase==='window.pending'?gate.entered:undefined,connect:phase==='connect'?gate.wait:undefined,
+    request:(method,guard)=>{if(method===phase){beforeSend=guard;return gate.wait();}},
+  }});
+  afterHandshake.resume();
+  const pending=assert.rejects(f.client.callTool(sendCall),/closed/i);
+  await gate.entered;await flush();await f.client.close();await pending;
+  if(phase==='window.pending'||phase==='mcp.register'){assert.ok(beforeSend);assert.throws(beforeSend,BridgeError);}
+  gate.resume();await flush();
+  if(phase==='identity')assert.equal(f.connect.mock.callCount(),0);
+  assert.deepEqual(f.calls.map(call=>call.method),phase==='mcp.register'?['window.pending','mcp.register']:phase==='window.pending'?['window.pending']:[]);
+});
+
 test('首次能力查询超时后重新读取，保留收件人且不转发未知工具字段',async t=>{
   const f=await mcp(t,'root',{room:true,pingTimeout:true});
   await f.client.callTool({name:'send_message',arguments:{message:'原文',to:'Claude',future:true,actor:{host:'fake'}},_meta:roomSendMeta});

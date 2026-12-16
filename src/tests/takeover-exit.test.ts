@@ -13,10 +13,10 @@ interface Frame {
     current:boolean;previous:boolean;os:WindowScope['domain'];entryFormat:GenerationFormat|'legacy';
     gate:{stage:string;protocol:TakeoverWindow['protocol']|'refused';controller:State;saved:boolean};
     windows:{entry:State;native:State;second:State;other:State};bound:'entry'|'native'|'second'|'none';
-    box:{kind:WindowContainer['kind'];inspection:string;receipt:string;authority:string;holder:State;waited:boolean};
+    box:{kind:WindowContainer['kind'];inspection:string;receipt:string;authority:string;holder:State;waited:boolean;continuous:boolean};
     boot:{scope:string;captured:boolean};endpoint:{wrapper:State;native:State};blockers:{'#set':string[]};
   };
-  decision:Decision;hintAfterMs:number;watch:{age:number;declared:boolean;applied:Decision;pending:Decision};
+  decision:Decision;visible:boolean;hintAfterMs:number;watch:{age:number;declared:boolean;applied:Decision;pending:Decision};
 }
 const pid=(id:number):WindowProcess=>({pid:id,procStart:String(id+1000)});
 const controller=pid(100),entry=pid(101),native=pid(102),second=pid(103);
@@ -34,9 +34,10 @@ for(const [name,frames] of modelTraces<Frame>('takeoverExit'))test('接管退出
     const local=f.current&&f.boot.scope==='sameDomain';
     if(last?.watch.declared&&['claim','ack','sendGo'].includes(event))assert.deepEqual(state,last,where);
     if(event==='claim'&&gate.saved)ledger={...ledger,entry};
-    if(h.native==='alive'&&!ledger.natives.length)ledger=addWindowNative(ledger,native);
+    const inPlace=event==='registeredEntry'||event==='remoteEntry';
+    if(h.native==='alive'&&!ledger.natives.length)ledger=addWindowNative(ledger,inPlace?entry:native);
     if(h.second==='alive'&&(ledger.natives.length===1||event==='jobMember'))
-      ledger=addWindowNative(ledger,ledger.natives.length===1?second:pid(103+index));
+      ledger=addWindowNative(ledger,inPlace?entry:ledger.natives.length===1?second:pid(103+index));
     if(event==='sameRegistration')assert.equal(addWindowNative(ledger,native),ledger,where);
     const report:WindowReport|undefined=!local?undefined:
       event==='noSpawn'?{outcome:'not_started',controller}:
@@ -57,12 +58,13 @@ for(const [name,frames] of modelTraces<Frame>('takeoverExit'))test('接管退出
       const current={generation:format==='darwin-lstart'?'Wed Nov  4 03:24:30 2026':'1',ticks:'2',localTicks:'3'};
       assert.equal(compareGeneration(saved,f.entryFormat==='legacy'?undefined:f.entryFormat,current,format),h.entry,where);
     }
-    const inspection=b.inspection==='busy'||b.inspection==='empty'?b.inspection:'unknown';
-    const observed=windowDecision({local,previous:f.previous,protocol:ledger.protocol,claimed:gate.saved,noSpawn:received.noSpawn,
+    const inspection=b.inspection==='controllerOnly'?'empty':b.inspection==='busy'||b.inspection==='empty'?b.inspection:'unknown';
+    const observed=windowDecision({local,previous:f.previous,protocol:ledger.protocol,claimed:gate.saved,currentGate:f.entryFormat!=='legacy',noSpawn:received.noSpawn,
       controller:gate.controller,entry:h.entry,natives:ledger.natives.map((_,i)=>i===0?h.native:h.second),others:[h.other],
       backend:f.endpoint.native==='none'?f.endpoint.wrapper:f.endpoint.native,
       native:f.bound==='none'?undefined:f.bound==='entry'?entry:ledger.natives.at(f.bound==='native'?0:-1),
-      box:{kind:b.kind,holder:b.holder,inspection,recorded:b.authority==='recorded',receipt:b.receipt==='exact',waited:ledger.waited},
+      box:{kind:b.kind,holder:b.holder,inspection,recorded:b.authority==='recorded',receipt:b.receipt==='exact',waited:ledger.waited,
+        registeredInGroup:['registered','remote'].includes(b.authority)&&b.continuous},
       unavailable:['machineGone','distroGone'].includes(f.boot.scope)});
     const actual={verdict:observed.verdict,backendDead:observed.backendDead,verifiedNativeForCurrentSession:!!observed.native};
     assert.deepEqual(actual,decision,where);
@@ -71,7 +73,7 @@ for(const [name,frames] of modelTraces<Frame>('takeoverExit'))test('接管退出
     if(event==='capture'&&watch.pending.verdict!=='none')assert.deepEqual(actual,watch.pending,where);
     if(event==='patrol'&&f.current)assert.deepEqual(actual,watch.applied,where);
     const declared=f.current&&(!!last?.watch.declared||event==='assertExit'&&hint>=0&&(last?.watch.age??-1)>=hint&&
-      !f.blockers['#set'].length&&!['waiting','ack','go'].includes(gate.stage));
+      (hint!==0||last?.visible)&&!f.blockers['#set'].length&&!['waiting','ack','go'].includes(gate.stage));
     assert.equal(watch.declared,declared,where);
     if(event==='assertExit'&&last){
       if(!declared||last.watch.declared)assert.deepEqual(state,last,where);

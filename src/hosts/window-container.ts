@@ -6,7 +6,9 @@ import {probeProcesses,type ProcessIdentity} from '../process/process.js';
 import {readWindowsJobMembers,readWindowsJobState} from '../process/windows/windows-hook-identity.js';
 import {compareWindowScope,currentWindowScope} from '../process/window-scope.js';
 import {windowId} from './window-gate.js';
-import {matchesWindowProcess} from './window-identity.js';
+import {matchesWindowProcess,verifiedWindowProcess,windowProcess} from './window-identity.js';
+import {exitProcesses} from './window-evidence.js';
+import type {Host} from '../types.js';
 import type {ProcessState,TakeoverWindow,WindowContainer,WindowJob,WindowLease,WindowProcess} from './window-evidence.js';
 
 function exclusivePath(home:string,id:string,file:string):boolean{
@@ -56,12 +58,77 @@ export async function groupMembers(window:TakeoverWindow,controller?:WindowProce
   return rows.filter(row=>row.group===group&&row.session===before.session&&row.pid!==controller.pid&&row.pid!==entry.pid);
 }
 
-export async function inspectWindowContainer(home:string,id:string,window:TakeoverWindow,holder:ProcessState):Promise<WindowContainer>{
+
+export async function remoteWindowEvidence(lease:WindowLease,window:TakeoverWindow,host:Host,home:string):
+  Promise<{window:TakeoverWindow;children?:ProcessIdentity[]}>{
+  const {entry,group}=window,{controller}=lease;
+  if(lease.kind!=='remote'||window.protocol!=='gated'||window.mode!=='opaque'||window.legacy||window.lostAnchor||
+    window.job||!entry?.generationFormat||!group||!controller||process.platform==='win32'||host==='agy')return{window};
+  const anchor=group===entry.pid?entry:group===controller.pid?controller:undefined;
+  if(!anchor)return{window};
+  try{
+
+    const pinned=[entry,...exitProcesses(window)];
+    const rows=await groupSnapshot([group],[controller.pid,...pinned.map(p=>p.pid)]);
+    const leader=rows.find(row=>row.group===group&&matchesWindowProcess(anchor,row));
+    if(!leader||!rows.some(row=>matchesWindowProcess(controller,row)))return{window};
+    const member=(row:typeof leader)=>row.group===group&&row.session===leader.session;
+    const escaped=(row:typeof leader)=>!member(row)&&pinned.some(p=>matchesWindowProcess(p,row));
+    if(rows.some(escaped))return{window:{...window,lostAnchor:true}};
+    const members=rows.filter(row=>member(row)&&row.pid!==controller.pid);
+
+    const byPid=new Map(members.map(row=>[row.pid,row]));
+    const candidates=members.filter(row=>{
+      let current:typeof row|undefined=row;
+      for(let i=0;current&&i<members.length;i++){
+        if(current.pid===entry.pid)return matchesWindowProcess(entry,current);
+        current=byPid.get(current.parentPid);
+      }
+      return false;
+    });
+    const children=candidates.filter(row=>row.pid!==entry.pid);
+    const prior=window.remoteExit??[];
+    const fresh=candidates.filter(row=>!prior.some(proof=>matchesWindowProcess(proof,row)));
+    if(!fresh.length)return{window,children};
+    const verified=await Promise.all(fresh.map(row=>verifiedWindowProcess(lease,host,windowProcess(row),false,home)));
+    const proofs=verified.filter((row):row is WindowProcess=>!!row);
+    if(!proofs.length)return{window,children};
+
+    const next={...window,remoteExit:[...prior,...proofs]};
+    if(exitProcesses(next).length>1)return{window:next,children};
+    const proof=proofs[0]!;
+    const after=await readMcpProcesses([controller.pid,anchor.pid,proof.pid]);
+    const current=after.find(row=>matchesWindowProcess(proof,row));
+    if(!current)return{window,children};
+    if(!member(current)||!after.some(row=>member(row)&&matchesWindowProcess(anchor,row))||
+      !after.some(row=>matchesWindowProcess(controller,row)))return{window:{...next,lostAnchor:true},children};
+    return{window:next,children};
+  }catch{return{window};}
+}
+
+
+async function controllerOnly(controller:WindowProcess):Promise<WindowContainer['inspection']>{
+  try{
+
+    for(let pass=0;pass<2;pass++){
+      const rows=await groupSnapshot([controller.pid]);
+      const leader=rows.find(row=>row.group===controller.pid&&matchesWindowProcess(controller,row));
+      if(!leader)return'unknown';
+      if(rows.length!==1)return'busy';
+    }
+    return'empty';
+  }catch{return'unknown';}
+}
+
+export async function inspectWindowContainer(home:string,id:string,window:TakeoverWindow,holder:ProcessState,
+  controller?:WindowProcess):Promise<WindowContainer>{
   const {group,job,entry}=window;
   if(!job){
-    const inspection=group&&process.platform!=='win32'?groupState(group):'unknown';
+    let inspection=group&&process.platform!=='win32'?groupState(group):'unknown';
     const missingJob=process.platform==='win32'&&window.protocol==='gated';
-    return{kind:missingJob?'opaque':window.mode??'opaque',holder:'none',inspection,waited:window.waited};
+    const registeredInGroup=!missingJob&&!!(window.registeredInGroup||window.remoteExit?.length)&&!window.lostAnchor&&!window.legacy;
+    if(controller&&group===controller.pid&&inspection==='busy')inspection=await controllerOnly(controller);
+    return{kind:missingJob?'opaque':window.mode??'opaque',holder:'none',inspection,waited:window.waited,registeredInGroup};
   }
   const box:WindowContainer={kind:'job',inspection:'unknown',holder,recorded:!!entry};
   if(!entry||process.platform!=='win32')return box;

@@ -4,9 +4,9 @@ import {readMcpProcesses} from '../process/posix/mcp-groups.js';
 import {compareWindowScope,currentWindowScope,prepareWindowScope} from '../process/window-scope.js';
 import {BridgeError} from '../shared/errors.js';
 import type {Host} from '../types.js';
-import {cleanWindowReceipt,groupMembers,inspectWindowContainer,jobMembers} from './window-container.js';
+import {cleanWindowReceipt,groupMembers,inspectWindowContainer,jobMembers,remoteWindowEvidence} from './window-container.js';
 import {matchesWindowProcess,verifiedWindowProcess,windowProcess} from './window-identity.js';
-import {addWindowNative,applyWindowReport,sameWindowProcess,windowDecision,type ProcessState,type TakeoverWindow,type WindowClaim,type WindowContainer,
+import {addWindowNative,applyWindowReport,exitProcesses,sameWindowProcess,windowDecision,type ProcessState,type TakeoverWindow,type WindowClaim,type WindowContainer,
   type WindowLease,type WindowObservation,type WindowProbeOptions,type WindowProcess} from './window-evidence.js';
 export {prepareWindowScope};
 export type {WindowScope} from '../process/window-scope.js';
@@ -101,12 +101,23 @@ export async function registerWindow(lease:WindowLease,host:Host,native:WindowPr
     }
     const verified=await verifiedWindowProcess(lease,host,native,true);
     if(!verified)return;
-    if(known)return window;
     let next=addWindowNative(window,verified);
-    if(!job&&entry&&!sameWindowProcess(verified,entry)){
-      const [row]=await readMcpProcesses([native.pid]);
-      if(!matchesWindowProcess(verified,row))return;
-      if(window.mode==='direct'||!window.group||row?.group!==window.group)next={...next,mode:'opaque',lostAnchor:true};
+    if(!job&&entry&&process.platform!=='win32'){
+      const {group,mode}=window,controller=lease.controller;
+      const opaque=mode==='opaque'&&window.protocol==='gated'&&!window.legacy&&entry.generationFormat===generationFormat;
+
+      if(opaque||!known&&!sameWindowProcess(verified,entry)){
+        const rows=await readMcpProcesses([native.pid,...(controller?[controller.pid]:[]),entry.pid]);
+        const row=rows.find(value=>matchesWindowProcess(verified,value));
+        if(!row)return;
+        if(mode==='direct'||!group||row.group!==group)next={...next,mode:'opaque',lostAnchor:true};
+        else if(opaque&&!window.lostAnchor&&next.natives.length===1){
+          const anchor=group===controller?.pid?controller:group===entry.pid?entry:undefined;
+          const linked=rows.some(value=>matchesWindowProcess(controller,value))&&
+            rows.some(value=>value.group===group&&value.session===row.session&&matchesWindowProcess(anchor,value));
+          next=linked?{...next,registeredInGroup:true}:{...next,lostAnchor:true};
+        }
+      }
     }
     return{...next,live:true};
   }catch{return;}
@@ -134,13 +145,13 @@ export async function sampleWindowProcesses(rows:(WindowProcess|undefined)[],pro
   return(row:WindowProcess|undefined):ProcessState=>row?states.get(row)??'unknown':'none';
 }
 
-async function discover(lease:WindowLease,window:TakeoverWindow,host:Host,verify:typeof verifiedWindowProcess):Promise<WindowProcess[]>{
+async function discover(lease:WindowLease,window:TakeoverWindow,host:Host,verify:typeof verifiedWindowProcess,children?:ProcessIdentity[]):Promise<WindowProcess[]>{
   const {entry,job}=window;
   if(!entry)return[];
   try{
     let rows:ProcessIdentity[]=[];
     if(job)rows=await jobMembers(job,entry);
-    else if(window.group)rows=await groupMembers(window,lease.controller);
+    else if(window.group)rows=children??await groupMembers(window,lease.controller);
     else if(window.legacy&&process.platform!=='win32')rows=await processDescendants({pid:entry.pid,startedAt:entry.procStart});
     const candidates=rows.filter(row=>row.pid!==entry.pid&&
       (!row.image||/(?:^|[\\/])(?:node(?:js)?|codex|claude|agy|[0-9]+\.[0-9]+\.[0-9]+)(?:[.-][^\\/]*)?$/i.test(row.image)));
@@ -157,7 +168,7 @@ export async function observeWindow(lease:WindowLease,host:Host,{home,others=[],
   if(scope!=='same'&&scope!=='reboot'){
 
     const decision=windowDecision({local:false,previous:false,protocol,claimed,noSpawn:false,unavailable:!!window.localBroker&&!window.scope,
-      controller:controller?'unknown':'none',entry:entry?'unknown':'none',natives:window.natives.map(()=>'unknown'),
+      controller:controller?'unknown':'none',entry:entry?'unknown':'none',natives:exitProcesses(window).map(()=>'unknown'),
       others:others.map(()=>'unknown'),backend:'unknown',
       box:{kind:job?'job':window.mode??'opaque',inspection:'unknown',holder:job?'unknown':'none'}});
     return{...decision,reason:scope==='unknown'?'missing':scope,
@@ -165,17 +176,23 @@ export async function observeWindow(lease:WindowLease,host:Host,{home,others=[],
   }
   const previous=scope==='reboot',backend=background(lease);
   const holder=job&&{pid:job.holder.pid,procStart:job.holder.startedAt,generationFormat:'win-filetime' as const};
-  const state=await sampleWindowProcesses([...others,backend,...(previous?[]:[entry,controller,holder,...window.natives])],probe);
+  const original=exitProcesses(window);
+  const state=await sampleWindowProcesses([...others,backend,...(previous?[]:[entry,controller,holder,...original])],probe);
   const applied=applyWindowReport(window,controller,report,state(controller),state(entry));
   window=applied.window;
+  const allDead=window.mode==='opaque'&&state(entry)==='dead'&&original.every(row=>state(row)==='dead');
   const box:WindowContainer=previous?{kind:window.mode??'opaque',inspection:'unknown',holder:'dead'}:
-    await inspectWindowContainer(home,lease.id,window,state(holder));
-  if(window.group&&!window.lostAnchor&&(state(controller)!=='alive'||box.inspection!=='busy'||
+    await inspectWindowContainer(home,lease.id,window,state(holder),allDead&&state(controller)==='alive'?controller:undefined);
+
+  const drainedGroup=allDead&&box.registeredInGroup&&box.inspection==='empty'&&state(controller)!=='unknown';
+  if(window.group&&!window.lostAnchor&&!drainedGroup&&(state(controller)!=='alive'||box.inspection!=='busy'||
     window.group===entry?.pid&&state(entry)!=='alive'))
     window={...window,lostAnchor:true};
-  const added:WindowProcess[]=[];
   let native:WindowProcess|undefined;
   if(!previous){
+
+    const remote=box.inspection==='busy'?await remoteWindowEvidence(lease,window,host,home):undefined;
+    window=remote?.window??window;
 
     for(const candidate of [...window.natives].reverse().concat(entry?[entry]:[])){
       if(state(candidate)!=='alive')continue;
@@ -187,22 +204,18 @@ export async function observeWindow(lease:WindowLease,host:Host,{home,others=[],
       if(native)break;
     }
     if(!native&&(box.inspection==='busy'||window.legacy&&state(entry)==='alive')){
-      const matches=await discover(lease,window,host,verify);
-      for(const row of matches){
-        const next=addWindowNative(window,row);
-        if(next!==window)added.push(row);
-        window=next;
-      }
+      const matches=await discover(lease,window,host,verify,remote?.children);
+      for(const row of matches)window=addWindowNative(window,row);
 
       if(matches.length&&box.kind==='direct'){
-        window={...window,mode:'opaque'};box.kind='opaque';
+        window={...window,mode:'opaque',lostAnchor:true};box.kind='opaque';
       }
       if(matches.length===1)native=matches[0];
     }
   }
-  const natives=window.natives.map(value=>added.includes(value)?'alive' as const:state(value));
+  const natives=exitProcesses(window).map(value=>original.includes(value)?state(value):'alive' as const);
   const decision=windowDecision({local:true,previous,protocol,claimed,noSpawn:applied.noSpawn,
-    controller:previous?'dead':state(controller),entry:state(entry),natives,others:others.map(state),backend:state(backend),box,native});
+    currentGate:!!entry?.generationFormat&&!window.legacy,controller:previous?'dead':state(controller),entry:state(entry),natives,others:others.map(state),backend:state(backend),box,native});
   const live=decision.verdict==='active'||state(controller)==='alive'||box.holder==='alive'||box.inspection==='busy';
   if(live!==!!window.live)window={...window,live:live?true:undefined};
   return{...decision,window,reason:window.legacy||protocol==='legacy'?'legacy':box.kind==='opaque'?'opaque':'missing'};

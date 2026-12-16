@@ -13,7 +13,28 @@ const {workspace,directory:root,wakeProbeOnly=false}=JSON.parse(readFileSync(pro
 const load=name=>import(pathToFileURL(path.join(workspace,'dist',name+'.js'))),require=createRequire(path.join(workspace,'package.json')),{stringify}=require('smol-toml');
 const {preparePlugins}=await load('install/setup'),{DEFAULT_CONFIG}=await load('config/defaults'),{brokerCall,ensureBroker}=await load('ipc/ipc'),{configClient}=await load('hosts/codex/stdio-codex'),{startTerminal,codexComposerReady}=await load('native-tests/portable-terminal-fixture'),{resolveCli,runCli}=await load('process/host-command'),{delay}=await load('shared/time'),{processIdentity,codexArguments,codexAppServerArguments}=await load('process/process'),{recordOwnedProcess}=await load('process/owned-processes');
 const {readCompleteJsonl}=await load('tests/support/jsonl'),{readJsonAfterWrite}=await load('shared/file-observation');
+const {remainingTime}=await load('shared/time-budget'),{sameDirectory}=await load('shared/files'),{loadedCodexThreads}=await load('hosts/codex/codex-runtime-work');
 const home=path.join(root,'bridge'),codexhome=path.join(root,'codex'),claudehome=path.join(root,'claude'),eventsFile=path.join(root,'hooks.jsonl'),hookOutputFile=path.join(root,'hook-output.jsonl'),resultFile=path.join(root,'result.json');
+const mcpStartupFile=path.join(root,'mcp-startup.jsonl'),mcpStartupLimitMs=3000;
+
+function traceMcpStartup(file){
+  const record=(event,tools)=>require('node:fs').appendFileSync(file,JSON.stringify({pid:process.pid,ppid:process.ppid,event,ms:performance.now(),tools})+'\n');
+  require('node:diagnostics_channel').subscribe('nxbridge.mcp.codex.identity',()=>record('identity'));
+  const write=process.stdout.write;
+  let pending='';
+  process.stdout.write=function(chunk,...args){
+    pending+=String(chunk);
+    let end;
+    while((end=pending.indexOf('\n'))>=0){
+      const {result}=JSON.parse(pending.slice(0,end));pending=pending.slice(end+1);
+      if(result?.protocolVersion)record('initialize');
+      if(Array.isArray(result?.tools)){
+        record('tools/list',result.tools.map(tool=>tool.name));process.stdout.write=write;break;
+      }
+    }
+    return write.call(this,chunk,...args);
+  };
+}
 const stage=value=>appendFileSync(path.join(root,'stages.jsonl'),JSON.stringify({at:new Date().toISOString(),...value})+'\n','utf8');
 let terminal,secondTerminal,client,model,daemonIdentity,modelFailure,daemonLaunchAttempted=false;const result={},requests=[],requestHeaders=[],acceptance=true;
 const rememberDaemon=async pid=>{
@@ -78,13 +99,14 @@ try{
     for(const e of [{type:'response.created',response:{id,status:'in_progress',output:[]}},{type:'response.output_item.added',output_index:0,item},{type:'response.output_item.done',output_index:0,item},{type:'response.completed',response:{id,status:'completed',output:[item],usage:{input_tokens:1,output_tokens:1,total_tokens:2}}}])res.write('data: '+JSON.stringify(e)+'\n\n');res.end();
   }catch(error){modelFailure=error;stage({modelError:String(error)});res.writeHead(500);res.end(String(error));}});
   await new Promise(resolve=>model.listen(0,'127.0.0.1',resolve));
-  writeFileSync(path.join(codexhome,'config.toml'),stringify({model:'gpt-5.1-codex',model_provider:'daemon_local',model_reasoning_effort:'low',approval_policy:'never',sandbox_mode:'read-only',web_search:'disabled',suppress_unstable_features_warning:true,check_for_update_on_startup:false,thread_unload_delay_secs:2,analytics:{enabled:false},features:{hooks:true,apps:false,remote_plugin:false,daemon_auto_start:true,code_mode:false},model_providers:{daemon_local:{name:'本地 daemon 隔离验收',base_url:`http://127.0.0.1:${model.address().port}/v1`,wire_api:'responses',requires_openai_auth:false}},projects:{[root]:{trust_level:'trusted'},[path.join(root,'other-project')]:{trust_level:'trusted'}}}),'utf8');
+  writeFileSync(path.join(codexhome,'config.toml'),stringify({model:'gpt-5.1-codex',model_provider:'daemon_local',model_reasoning_effort:'low',approval_policy:'never',sandbox_mode:'read-only',web_search:'disabled',suppress_unstable_features_warning:true,check_for_update_on_startup:false,thread_unload_delay_secs:2,analytics:{enabled:false},features:{hooks:true,apps:false,remote_plugin:false,daemon_auto_start:true,code_mode:false},model_providers:{daemon_local:{name:'本地 daemon 隔离验收',base_url:`http://127.0.0.1:${model.address().port}/v1`,wire_api:'responses',requires_openai_auth:false,request_max_retries:0,stream_max_retries:0}},projects:{[root]:{trust_level:'trusted'},[path.join(root,'other-project')]:{trust_level:'trusted'}}}),'utf8');
   mkdirSync(path.join(codexhome,'app-server-daemon'),{recursive:true});writeFileSync(path.join(codexhome,'app-server-daemon','settings.json'),JSON.stringify({remoteControlEnabled:false,shutdownGraceSeconds:0,updater:{autoUpdateEnabled:false}}),'utf8');
   const capture=path.join(root,'capture.cjs');writeFileSync(capture,`const fs=require('node:fs');let input='';process.stdin.on('data',c=>input+=c);process.stdin.on('end',()=>{fs.appendFileSync(${JSON.stringify(eventsFile)},JSON.stringify({pid:process.pid,ppid:process.ppid,input:JSON.parse(input)})+'\\n');console.log('{}');});`,'utf8');
   writeFileSync(path.join(codexhome,'hooks.json'),JSON.stringify({hooks:Object.fromEntries(['SessionStart','SessionEnd','UserPromptSubmit','Stop','Interrupt'].map(name=>[name,[{hooks:[{type:'command',command:'node "'+capture+'"',timeout:name==='SessionEnd'||name==='Interrupt'?3:5}]}]]))}),'utf8');
   const marketplace=await preparePlugins(home);stage({phase:'插件已准备'});
 
   const tracedBridge=path.join(marketplace,'plugins','codex','bridge.cjs');
+  writeFileSync(tracedBridge,`if(process.argv[2]==='mcp')(${traceMcpStartup})(${JSON.stringify(mcpStartupFile)});\n`+readFileSync(tracedBridge,'utf8'),'utf8');
   if(process.env.NXBRIDGE_DAEMON_HOOK_TRACE!=='0')writeFileSync(tracedBridge,`if(process.argv[2]==='hook'){const trace={at:Date.now(),pid:process.pid,ppid:process.ppid,input:'',stdout:'',stderr:''},read=process.stdin.read;process.stdin.read=function(...args){const value=read.apply(this,args);if(value)trace.input+=String(value);return value;};for(const key of ['stdout','stderr']){const stream=process[key],write=stream.write;stream.write=function(chunk,...args){trace[key]+=String(chunk);return write.call(this,chunk,...args);};}process.once('exit',code=>require('node:fs').appendFileSync(${JSON.stringify(hookOutputFile)},JSON.stringify({...trace,code,endedAt:Date.now()})+'\\n'));}\n`+readFileSync(tracedBridge,'utf8'),'utf8');
   await runCli('codex',['plugin','marketplace','add',marketplace,'--json']);await runCli('codex',['plugin','add','nxbridge@nxbridge-local','--json']);
   const control=await configClient(config,home);try{const hooks=(await control.request('hooks/list',{cwds:[root]})).data.flatMap(row=>row.hooks??[]);await control.request('config/batchWrite',{edits:[{keyPath:'hooks.state',value:Object.fromEntries(hooks.map(h=>[h.key,{enabled:true,trusted_hash:h.currentHash}])),mergeStrategy:'replace'}],filePath:path.join(codexhome,'config.toml')},{mutation:true});stage({phase:'隔离 hook 已信任',hooks:hooks.length});}finally{await control.close();}
@@ -101,7 +123,53 @@ try{
     return value;
   };
   const turn=async(text)=>{const offset=terminal.output.length,count=requests.length,stops=events().filter(e=>e.input.hook_event_name==='Stop').length;await terminal.prompt(text);observationDeadline=performance.now()+35000;await terminal.wait(()=>{if(modelFailure)throw modelFailure;return requests.length>count&&events().filter(e=>e.input.hook_event_name==='Stop').length>stops&&stripVTControlCharacters(terminal.output.slice(offset)).includes('DAEMON_LOCAL_DONE_');},'本地模型轮次未完成',Math.max(0,observationDeadline-performance.now()));await delay(400);};
-  terminal=await start(false);await turn('MCP_PROBE_1 默认 daemon 模式隔离复现');
+
+
+  const probed=new Set(),{connectAppServer}=await load('hosts/codex/adapter');
+  let startupOffset=readCompleteJsonl(mcpStartupFile).length;
+  const mcpTimings=()=>readCompleteJsonl(mcpStartupFile).slice(startupOffset);
+  const probeTurn=async(text,cwd=root,resume)=>{
+    const probe=text.split(' ')[0],before=requests.length;
+    let observer=client,threadId,server;
+    try{
+
+      if(!client)await terminal.wait(()=>mcpTimings().some(entry=>entry.event==='tools/list'&&
+        (!daemonIdentity||entry.ppid===daemonIdentity.pid)&&entry.tools.includes('status')),
+        '原生 MCP 子进程未在启动期限内返回 status 工具',remainingTime(observationDeadline,Infinity));
+      const eventOffset=events().length;
+      await turn(text);
+      const hooks=events(),submission=hooks.slice(eventOffset).find(e=>e.input.hook_event_name==='UserPromptSubmit');
+      threadId=submission?.input.session_id;
+      assert.ok(threadId&&submission.input.prompt?.includes(probe),'未取得本轮原生输入对应的线程');
+      assert.equal(hooks.findLast(e=>e.input.hook_event_name==='SessionStart')?.input.session_id,threadId,'必须是本次新开或恢复的会话');
+      if(resume)assert.equal(threadId,resume);else assert.ok(!probed.has(threadId),'新会话复用了已核对的线程');
+      const deadline=observationDeadline,remaining=()=>remainingTime(deadline,Infinity);
+      if(!observer){
+        const info=JSON.parse(await runCli('codex',['app-server','daemon','version'],{deadline}));
+        observer=await connectAppServer('unix://'+info.socketPath,config,undefined,home,{readOnly:true,signal:AbortSignal.timeout(remaining())});
+      }
+      assert.ok((await loadedCodexThreads(observer,deadline)).has(threadId),'原生输入线程未出现在 daemon 已加载列表中');
+      const {thread}=await observer.request('thread/read',{threadId,includeTurns:false},{timeout:remaining()});
+      assert.ok(thread.id===threadId&&thread.source==='cli'&&!thread.ephemeral&&thread.status.type!=='notLoaded'&&sameDirectory(thread.cwd,cwd),
+        '工具清单必须来自本轮原生 TUI：'+JSON.stringify({id:thread.id,source:thread.source,ephemeral:thread.ephemeral,status:thread.status.type,cwd:thread.cwd}));
+      const {data}=await observer.request('mcpServerStatus/list',{threadId,serverName:'nxbridge',detail:'toolsAndAuthOnly'},{timeout:remaining()});
+      server=data.find(value=>value.name==='nxbridge');
+      assert.ok(server?.runtimeStatus==='connected'&&!server.toolsError&&server.tools?.status,server?.toolsError??'本轮原生 daemon 未提供 nxbridge.status');
+      for(const entry of mcpTimings().filter(entry=>entry.event==='tools/list'))
+        assert.ok(entry.ms<=mcpStartupLimitMs,'MCP 子进程启动至首次 tools/list 响应超过 '+mcpStartupLimitMs+'ms：'+entry.ms+'ms');
+      const receipt=requests.slice(before).flatMap(body=>body.input??[]).find(item=>item.type==='function_call_output'&&item.call_id==='call-'+probe);
+      const blocks=Array.isArray(receipt?.output)?receipt.output:[receipt?.output];
+      assert.ok(blocks.some(block=>{
+        try{return typeof JSON.parse(typeof block==='string'?block:block.text).paired==='boolean';}catch{return false;}
+      }),'首轮没有收到成功的 MCP status 回执');
+      probed.add(threadId);
+    }finally{
+      if(observer!==client)observer?.close();
+      const timings=mcpTimings();startupOffset+=timings.length;
+      stage({phase:'原生 MCP 首轮工具核对',probe,threadId,status:server?.runtimeStatus,tools:Object.keys(server?.tools??{}),timings});
+    }
+  };
+  terminal=await start(false);await probeTurn('MCP_PROBE_1 默认 daemon 模式隔离复现');
   const pidfile=path.join(codexhome,'app-server-daemon','daemon.pid');result.daemonPidfile=existsSync(pidfile)?await readJsonAfterWrite(pidfile,observationDeadline,{missing:true}):null;
   result.daemonInfo=JSON.parse(await runCli('codex',['app-server','daemon','version']));
   assert.equal(result.daemonInfo.cliVersion,codexVersion);assert.equal(result.daemonInfo.appServerVersion,codexVersion);
@@ -204,7 +272,7 @@ try{
     await wait(async()=>(await brokerCall('message',{message_id:sent.message_id},{home,start:false})).state==='contextObserved');
     assert.equal((await brokerCall('message',{message_id:sent.message_id},{home,start:false})).attempts,1);assert.deepEqual(requestHeaders.at(-1),beforeReadOnly);
     assert.equal((await status()).peers.find(p=>p.id===rootPeer.id).permission,'prompting');stage({phase:'明确配对后原生有限唤醒、D1准确回执、原UA和只读权限通过'});
-    const forkOffset=terminal.output.length;await terminal.prompt('/fork');await terminal.wait(()=>stripVTControlCharacters(terminal.output.slice(forkOffset)).replace(/\s+/gu,'').includes('Forkcreated.Youcancontinuehere.'),'fork 界面未出现');await turn('MCP_PROBE_4');
+    const forkOffset=terminal.output.length;observationDeadline=performance.now()+20000;await terminal.prompt('/fork');await terminal.wait(()=>stripVTControlCharacters(terminal.output.slice(forkOffset)).replace(/\s+/gu,'').includes('Forkcreated.Youcancontinuehere.'),'fork 界面未出现');await probeTurn('MCP_PROBE_4');
     const forkId=events().filter(e=>e.input.hook_event_name==='SessionStart').at(-1).input.session_id;assert.equal((await client.request('thread/read',{threadId:forkId})).thread.forkedFromId,firstId);
     const parentAfterFork=(await client.request('thread/read',{threadId:firstId})).thread;
     if(parentAfterFork.status.type!=='notLoaded'){
@@ -213,11 +281,11 @@ try{
       secondTerminal=await start(false,root,forkId);await terminal.close();terminal=secondTerminal;secondTerminal=undefined;
     }
     await wait(async()=>(await status()).peers.find(p=>p.id===rootPeer.id)?.sessionId===forkId);assert.equal((await status()).pairs.find(p=>p.id===pair.id)?.codex,rootPeer.id);
-    const firstTerminal=terminal,other=path.join(root,'other-project');mkdirSync(other);secondTerminal=await start(false,other);terminal=secondTerminal;await turn('MCP_PROBE_2');
+    const firstTerminal=terminal,other=path.join(root,'other-project');mkdirSync(other);secondTerminal=await start(false,other);terminal=secondTerminal;await probeTurn('MCP_PROBE_2',other);
     const secondId=events().filter(e=>e.input.hook_event_name==='SessionStart').at(-1).input.session_id,secondPeer=(await status()).peers.find(p=>p.sessionId===secondId);assert.equal(secondPeer.cwd,other);assert.notEqual(secondPeer.id,rootPeer.id);terminal=firstTerminal;
-    const newOffset=terminal.output.length;await terminal.prompt('/new');await terminal.wait(()=>codexComposerReady(terminal.output.slice(newOffset),'gpt-5.1-codex low'),'新会话尚未准备好接收输入');
+    const newOffset=terminal.output.length;observationDeadline=performance.now()+20000;await terminal.prompt('/new');await terminal.wait(()=>codexComposerReady(terminal.output.slice(newOffset),'gpt-5.1-codex low'),'新会话尚未准备好接收输入');
 
-    await turn('MCP_PROBE_3');
+    await probeTurn('MCP_PROBE_3');
     const newId=events().filter(e=>e.input.hook_event_name==='SessionStart').at(-1).input.session_id;assert.notEqual(newId,forkId);
     await wait(async()=>!(await status()).endpoints.some(endpoint=>endpoint.peerId===rootPeer.id&&endpoint.active));
     const held=await brokerCall('send',{actor:{...actor,callId:'held-after-new'},message:'HELD_AFTER_NEW_NO_HEADLESS'},{home,start:false});
@@ -239,7 +307,7 @@ try{
     await terminal.close();terminal=otherTerminal;secondTerminal=undefined;stage({phase:'旧会话原生重新加入，保留消息准确投递一次且历史回执唯一'});
     await brokerCall('shutdown',{releaseOwned:false},{home,start:false});(await ensureBroker(home)).close();await wait(async()=>(await status()).peers.some(p=>p.id===secondPeer.id&&p.state!=='offline'));assert.equal((await client.request('thread/read',{threadId:secondId})).thread.status.type,'idle');
     await terminal?.close();terminal=undefined;await secondTerminal?.close();secondTerminal=undefined;client.close();client=undefined;
-    await runCli('codex',['app-server','daemon','stop'],{timeout:12000});terminal=await start(false,other,secondId);await turn('MCP_PROBE_5');
+    await runCli('codex',['app-server','daemon','stop'],{timeout:12000});terminal=await start(false,other,secondId);await probeTurn('MCP_PROBE_5',other,secondId);
     const info=JSON.parse(await runCli('codex',['app-server','daemon','version'])),newPid=events().filter(e=>e.input.session_id===secondId).at(-1).ppid;await rememberDaemon(newPid);
     assert.notEqual(newPid,hostPid);const resumed=(await status()).peers.filter(p=>p.sessionId===secondId);assert.equal(resumed.length,1);assert.equal(resumed[0].id,secondPeer.id);stage({phase:'broker 重启不卸载用户线程；daemon 新代次恢复同一成员通过',oldPid:hostPid,newPid,info});
   }

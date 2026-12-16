@@ -211,6 +211,8 @@ export class PartnerProfiles {
   adoptObserved(peer:Peer,actual:ProfileObservation,observedAt:number,readback=false,returned?:Takeover):boolean{
     const current=this.store.getPeer(peer.id),saved=current&&this.intent(current),lease=returned??this.store.setting<Takeover>('takeover:'+peer.id),endpoint=this.store.endpoint(peer.id);
     if(current?.owner!=='nxbridge'||!peer.sessionId||current.sessionId!==peer.sessionId)return false;
+
+    if(lease&&!returned&&peer.host==='claude'&&this.store.bindings.current(peer.id)?.transitioning)return false;
     const foreground=lease?.sessionId===peer.sessionId&&!!(returned?lease.foreground:lease.verifiedNative)&&observedAt>=lease.startedAt&&
       (peer.host==='codex'?!!endpoint&&matchesRemoteCodexTakeover(this.store,lease,current,endpoint):takeoverMembershipMatches(this.store,lease));
     if(!foreground&&(lease||!saved))return false;

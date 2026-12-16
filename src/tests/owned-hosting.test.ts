@@ -52,6 +52,18 @@ test('自有后台收到 kind=root 的 hook 登记，以原生父链登记子代
   assert.equal(f.store.peer(f.x.id).sessionId,'root');assert.equal(f.store.peer(f.x.id).state,'busy');assert.equal(hostingGate(f.store,f.x),false);assert.equal(f.store.bindings.current(child!.id),undefined);
 });
 
+test('MCP 在托管父链核验途中断开，不登记迟到的子线程或覆盖原后台',async t=>{
+  const f=await setup(t),codex=new FakeAdapter();let connected=true;
+  Object.assign(codex,{inspectThread:async(_runtime:ManagedRuntime,id:string)=>{connected=false;return{id,parentThreadId:'root'};}});
+  const broker=new Broker(f.store,DEFAULT_CONFIG,{codex,claude:new FakeAdapter()} as unknown as Adapters,f.home);
+  t.after(async()=>{await broker.stop();f.store.close();});
+  const before=f.store.endpoint(f.x.id);
+  await assert.rejects(broker.dispatch('mcp.register',f.input('child'),{connected:()=>connected}),{code:'disconnected'});
+  assert.equal(f.store.find('codex','child'),undefined);
+  assert.deepEqual(f.store.endpoint(f.x.id),before);
+  assert.equal(hostingGate(f.store,f.x),false);
+});
+
 test('遗留外来根线程的元数据已不可读时，仍按原生卸载证据解除冲突',async t=>{
   let broker:Broker|undefined;t.after(async()=>{if(broker)await broker.stop();});const f=await setup(t);t.after(()=>f.store.close());
   const key='managedRuntimeConflict:'+f.x.id;f.store.setSetting(key,{runtimeId:f.runtime.id,sessionId:'foreign',at:1});const codex=new FakeAdapter();

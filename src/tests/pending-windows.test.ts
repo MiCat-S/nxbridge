@@ -14,6 +14,15 @@ test('启动参数只接受明确 resume UUID，选项值、fork、last 和提�
   assert.equal(codexStartupArguments(['codex','-m','model','app-server','--listen','stdio://']).appServer,true);
 });
 
+test('窗口进程核验完成前 MCP 已断开，不留下未确认对话的候选',async t=>{
+  const {broker,store,c}=fixture(t),native=await processIdentity(process.pid),before=store.peers();
+  const bridge={pid:process.pid,procStart:native.startedAt};let connected=true;
+  const pending=broker.dispatch('window.pending',{window:{host:'codex',configHome:broker.config.codexHome,...bridge},cwd:c.cwd,bridge},{connected:()=>connected});
+  connected=false;
+  await assert.rejects(pending,{code:'disconnected'});
+  assert.deepEqual(store.peers(),before);
+});
+
 test('第一轮前的新窗口是候选，发信只保存；实际对话接续同一成员和配对',async t=>{
   const f=fixture(t),native=await processIdentity(process.pid);
 

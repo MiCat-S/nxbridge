@@ -349,7 +349,7 @@ for(const outcome of ['success','preflight','before_stop','stored_before_stop','
   assert.equal(messages.filter(line=>line.includes('先按原会话重启后台 Codex')).length,1);
 });
 
-for(const outcome of ['success','before_stop','after_stop','unknown'] as const)test('托管 resume 在重复会话记录下保留原目标，并区分停止前后结果：'+outcome,async t=>{
+for(const outcome of ['success','before_stop','after_stop','unknown','transient','opaque'] as const)test('托管 resume 在重复会话记录下保留原目标，并区分停止前后结果：'+outcome,async t=>{
   const f=fixture(t),home=f.broker.home,sessionId=randomUUID(),memberId=f.x.id,pairId=f.store.pair(f.c.id,f.x.id).id,runtimeId=randomUUID(),leaseId=randomUUID();
   f.store.updatePeer(memberId,{sessionId,owner:'nxbridge',state:'ready'});
   f.store.savePeer({...f.store.peer(memberId),id:randomUUID(),state:'offline'});
@@ -372,6 +372,8 @@ for(const outcome of ['success','before_stop','after_stop','unknown'] as const)t
   const original={mode:'app-server',address:originalAddress,epoch:runtimeId,runtimeId,pid:identity.pid,procStart:identity.startedAt},fresh='unix://'+path.join(home,'fresh.sock').replaceAll('\\','/');
   const controller={pid:identity.pid,procStart:identity.startedAt,generationFormat};
   let entry:typeof controller|undefined;
+  const lines:string[]=[];
+  t.mock.method(process.stderr,'write',(chunk:any)=>{lines.push(String(chunk));return true;});
   const server=await listenBroker(home,async(method,params:any)=>{
     calls.push(method);if(method==='ping')return{pid:process.pid};
     if(method==='shutdown')return{};
@@ -409,6 +411,8 @@ for(const outcome of ['success','before_stop','after_stop','unknown'] as const)t
     if(method==='open.return'){
       assert.equal(params.lease_id,leaseId);
       assert.deepEqual(params.window_report,{controller,entry,outcome:'waited'});
+      if(outcome==='transient')return{returned:false};
+      if(outcome==='opaque')return{returned:false,reason:'opaque'};
       return{returned:true};
     }
     throw Error('意外的方法 '+method);
@@ -422,6 +426,10 @@ for(const outcome of ['success','before_stop','after_stop','unknown'] as const)t
     const args=JSON.parse(readFileSync(argumentsFile,'utf8')) as string[];
     assert.deepEqual(args.slice(0,4),['--remote',outcome==='before_stop'?originalAddress:fresh,'--cd',home]);assert.deepEqual(args.slice(-2),['resume',sessionId]);
     assert.equal(calls.filter(method=>method==='open').length,2);assert.ok(calls.indexOf('codex.restart')<calls.indexOf('open.claim'));assert.ok(calls.includes('open.return'));
+    const held=lines.filter(line=>line.includes('接管窗口已经关闭'));
+    assert.equal(held.length,outcome==='opaque'?1:0);
+    if(held.length)assert.match(held[0]!,/稍后运行 nxbridge status/);
+    assert.equal(lines.some(line=>line.includes('再次打开此搭档')),outcome!=='opaque'&&outcome!=='transient');
   }
   assert.equal(calls.filter(method=>method==='codex.restart').length,1);
 });

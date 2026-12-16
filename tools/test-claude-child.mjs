@@ -19,6 +19,7 @@ const migrationProof=process.argv[4]==='--migration-proof',legacyPublish=process
 if(migrationProof)assert.ok(process.argv[3]&&legacyPublish,'迁移验收需要新旧两个发布入口');
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),base=path.join(root,'dist/');
 const {resolveCli}=await import(base+'process/host-command.js');
+const {windowRequest}=await import(base+'tests/support/takeover-controller.js');
 const claude=resolveCli('claude'),codex=resolveCli('codex'),node=process.execPath;
 const ownRegistry=process.env.NXBRIDGE_PROCESS_REGISTRY?undefined:mkdtempSync(path.join(tmpdir(),'nxbridge-test-processes-'));
 process.env.NXBRIDGE_PROCESS_REGISTRY??=ownRegistry;process.env.NXBRIDGE_TEST_SCOPE??=randomUUID();
@@ -26,6 +27,8 @@ const fixture={directory:process.argv[2]},directory=mkdtempSync(fixture.director
 for(const dir of ['','.claude','.codex','.local/bin','.run'])mkdirSync(home+'/'+dir,{recursive:true,mode:0o700});
 
 const env={NXBRIDGE_PROCESS_REGISTRY:process.env.NXBRIDGE_PROCESS_REGISTRY,NXBRIDGE_TEST_SCOPE:process.env.NXBRIDGE_TEST_SCOPE,HOME:home,PATH:[home+'/.local/bin',path.dirname(node),'/usr/local/bin','/usr/bin','/bin'].join(path.delimiter),LANG:'C.UTF-8',NXBRIDGE_HOME:bridge,CLAUDE_CONFIG_DIR:claudehome,CODEX_HOME:home+'/.codex',XDG_RUNTIME_DIR:home+'/.run',DISABLE_AUTOUPDATER:'1',DISABLE_TELEMETRY:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1'},requests=[],errors=[];let phase=1,hold=false,release,toolMode='reply';
+
+if(process.env.WSL_DISTRO_NAME)env.WSL_DISTRO_NAME=process.env.WSL_DISTRO_NAME;
 if(rootPrecondition)env.IS_SANDBOX='0';
 Object.assign(process.env,env);
 if(migrationProof){env.ENABLE_TOOL_SEARCH='false';process.env.ENABLE_TOOL_SEARCH='false';}
@@ -108,9 +111,10 @@ const status=()=>brokerCall('status');const wait=async f=>{const end=Date.now()+
 async function send(){actor.callId='phase-'+phase;await brokerCall('send',{actor,message:'托管来信 '+phase});}
 
 async function ready(){await wait(async()=>{const s=await status(),p=s.peers.find(p=>p.id===s.pair?.claude);peerId=p?.id;sessionId=p?.sessionId;const reply=s.messages.find(m=>m.body==='托管回复 '+phase),health=peerId?claudeChild(bridge,peerId)?.health:undefined;return p?.state==='ready'&&reply&&health?.state==='ready'&&health.lastEventAt>=reply.createdAt&&s.endpoints.some(e=>e.peerId===peerId&&e.active&&e.questionSupport);});}
-function recoveryIncident(){
+function recoveryIncident(){return readSetting(managedRecoveryKey(peerId));}
+function readSetting(key){
  const db=new DatabaseSync(bridge+'/nxbridge.db',{readOnly:true});
- try{const row=db.prepare('SELECT value FROM settings WHERE key=?').get(managedRecoveryKey(peerId));return row?JSON.parse(row.value):undefined;}
+ try{const row=db.prepare('SELECT value FROM settings WHERE key=?').get(key);return row?JSON.parse(row.value):undefined;}
  finally{db.close();}
 }
 async function nativeStopProof(record){
@@ -132,7 +136,25 @@ async function nativeStopProof(record){
  report.steps.push('真实托管 Claude 首轮结束后，原生 Stop 与协调器均观察到零后台任务、零定时任务');
 }
 async function foregroundResume(){foregroundTty=true;foregroundOutput='';foregroundErrors='';const quote=v=>"'"+v.replaceAll("'","'\\''")+"'",entry=process.argv[3]?bridge+'/bin/nxbridge.cjs':base+'cli.js';foreground=spawn('/usr/bin/script',['-q','-e','-c','stty rows 35 cols 120; exec '+quote(process.execPath)+' '+quote(entry)+' open claude','/dev/null'],{cwd:directory,env:{...env,TERM:'xterm-256color'},stdio:['pipe','pipe','pipe']});foreground.stdout.on('data',chunk=>{const value=chunk.toString();foregroundOutput=(foregroundOutput+value).slice(-5000);if(value.includes('\x1b[6n'))foreground.stdin.write('\x1b[1;1R');if(value.includes('\x1b[c'))foreground.stdin.write('\x1b[?1;2c');});foreground.stderr.on('data',chunk=>foregroundErrors=(foregroundErrors+chunk.toString()).slice(-2000));await wait(async()=>claudeChild(bridge,peerId)?.phase==='user'&&(await status()).endpoints.some(e=>e.peerId===peerId&&e.active&&e.pid===claudeChild(bridge,peerId)?.foreground?.pid&&e.questionSupport===true));}
-async function endForeground(){const p=foreground,closed=new Promise(r=>p.once('close',r));if(foregroundTty)p.stdin.write('/exit\r');else p.stdin.end();let timeout;try{await Promise.race([closed,new Promise((_,reject)=>timeout=setTimeout(()=>reject(Error('前台退出超时')),12000))]);}finally{clearTimeout(timeout);}foreground=undefined;await wait(async()=>{const s=await status(),p=s.peers.find(p=>p.id===peerId);return p.owner==='nxbridge'&&p.state==='offline'&&!s.pair.paused;});assert.equal(existsSync(directory+'/must-not-exist'),false,'接管和退出不能替用户批准或重做原工具');if(foregroundTty)report.steps.push('实际 PTY 中运行 nxbridge open claude，经配置包装器进入原生 TUI，并由 /exit 归还所有权');}
+async function endForeground(){
+ const p=foreground,closed=new Promise(r=>p.once('close',r));
+ if(foregroundTty)p.stdin.write('/exit\r');else p.stdin.end();
+ let timeout;
+ try{await Promise.race([closed,new Promise((_,reject)=>timeout=setTimeout(()=>reject(Error('前台退出超时')),12000))]);}
+ finally{clearTimeout(timeout);}
+ foreground=undefined;
+ await wait(async()=>{
+  const s=await status(),member=s.peers.find(p=>p.id===peerId);
+  return member?.owner==='nxbridge'&&member.state==='offline'&&claudeChild(bridge,peerId)?.phase==='stopped'&&!readSetting('takeover:'+peerId);
+ });
+ const s=await status(),member=s.peers.find(p=>p.id===peerId);
+ assert.equal(member.sessionId,sessionId);assert.equal(claudeChild(bridge,peerId).sessionId,sessionId);
+ assert.equal(s.pair.id,report.pairId);assert.equal(s.pair.claude,peerId);assert.ok(!s.pair.paused);
+ assert.ok(!s.endpoints.some(e=>e.peerId===peerId&&e.active));
+ assert.doesNotMatch(foregroundOutput+foregroundErrors,/没能确认.*接管窗口已经关闭|归还待核对|confirm-closed/);
+ assert.equal(existsSync(directory+'/must-not-exist'),false,'接管和退出不能替用户批准或重做原工具');
+ if(foregroundTty)report.steps.push('实际 PTY 中运行 nxbridge open claude，经配置包装器进入原生 TUI，并由 /exit 归还所有权');
+}
 async function failureFacts(){
  if(existsSync(directory+'/effort-command-proof.json'))report.nativeEffortEvidence=JSON.parse(readFileSync(directory+'/effort-command-proof.json','utf8'));
  report.brokerLog=existsSync(bridge+'/run/broker.log')?readFileSync(bridge+'/run/broker.log','utf8').slice(-6000):'';
@@ -258,7 +280,7 @@ async function exerciseLifecycle(){
   phase++;await send();await ready();assert.equal(main().at(-1).model,chosen.model);assert.equal(main().at(-1).output_config?.effort,chosen.effort);assert.equal(readFileSync(claudehome+'/settings.json','utf8'),settingsBefore);report.steps.push('真实控制接口切换双字段并回读，下一轮请求采用新配置且不改用户设置');
   const beforeTakeover=requests.length;writeFileSync(claudehome+'/settings.json',JSON.stringify({...JSON.parse(settingsBefore),model:'sonnet',effortLevel:'low'}));
   try{await foregroundResume();await wait(async()=>{const endpoint=(await status()).endpoints.find(endpoint=>endpoint.peerId===peerId&&endpoint.active);return endpoint?.nativeProfile?.model===chosen.model&&endpoint.nativeProfile.effective?.effort===chosen.effort;});assert.equal(requests.length,beforeTakeover);
-   foreground.stdin.write('/effort medium\r');await wait(()=>existsSync(directory+'/effort-command-proof.json'));report.nativeEffortEvidence=JSON.parse(readFileSync(directory+'/effort-command-proof.json','utf8'));await wait(async()=>{const endpoint=(await status()).endpoints.find(endpoint=>endpoint.peerId===peerId&&endpoint.active);return endpoint?.nativeProfile?.runtimeEffort==='medium';});assert.equal(requests.length,beforeTakeover,'用户 /effort 与只读观察不应请求模型');await endForeground();chosen.effort='medium';assert.equal(claudeChild(bridge,peerId).modelProfile.effort,'medium');
+   foreground.stdin.write('/effort medium\r');await wait(()=>existsSync(directory+'/effort-command-proof.json'));report.nativeEffortEvidence=JSON.parse(readFileSync(directory+'/effort-command-proof.json','utf8'));await wait(async()=>{const endpoint=(await status()).endpoints.find(endpoint=>endpoint.peerId===peerId&&endpoint.active);return endpoint?.nativeProfile?.runtimeEffort==='medium';});assert.equal(requests.length,beforeTakeover,'用户 /effort 与只读观察不应请求模型');await endForeground();chosen.effort='medium';const profile=claudeChild(bridge,peerId).modelProfile;assert.equal(profile.model,chosen.model);assert.equal(profile.effort,chosen.effort);
 
    const returned=await brokerCall('partner.profile',{actor,action:'get'});
    assert.deepEqual(returned.requested,{model:choice.model,effort:chosen.effort});
@@ -278,7 +300,9 @@ async function exerciseLifecycle(){
   await assert.rejects(brokerCall('partner.profile',{actor,action:'set',effort:-1}),{code:'invalid_arguments'});
   const reset=await brokerCall('partner.profile',{actor,action:'reset'});assert.deepEqual(reset.requested,{});assert.equal(reset.effective.model,next.model);assert.equal(reset.effective.effort,extended.effective.effort);assert.equal(readFileSync(claudehome+'/settings.json','utf8'),settingsBefore);assert.equal((await status()).pair.id,report.pairId);report.steps.push('原生回读新强度，非法强度明确拒绝，清除选择保持当前设置且用户默认值不变');
  }else{
- phase++;hold=true;await send();await wait(()=>typeof release==='function');await assert.rejects(brokerCall('open',{host:'claude'}),{code:'claude_turn_busy'});const ping=await brokerCall('ping');await stopOwnedProcess({pid:ping.pid,startedAt:ping.runtime.generation},{force:true});await wait(async()=>{try{return(await brokerCall('ping')).pid!==ping.pid;}catch{return false;}});assert.ok(liveProcess(record.worker.pid)&&liveProcess(record.native.pid));assert.equal((await status()).pair.id,report.pairId);report.steps.push('忙碌时 broker 崩溃重建，worker/native 存活且配对不变');hold=false;release();release=undefined;await ready();
+ phase++;hold=true;await send();await wait(()=>typeof release==='function');
+ await assert.rejects(brokerCall('open',{host:'claude',...await windowRequest()}),{code:'claude_turn_busy'});
+ const ping=await brokerCall('ping');await stopOwnedProcess({pid:ping.pid,startedAt:ping.runtime.generation},{force:true});await wait(async()=>{try{return(await brokerCall('ping')).pid!==ping.pid;}catch{return false;}});assert.ok(liveProcess(record.worker.pid)&&liveProcess(record.native.pid));assert.equal((await status()).pair.id,report.pairId);report.steps.push('忙碌时 broker 崩溃重建，worker/native 存活且配对不变');hold=false;release();release=undefined;await ready();
  phase++;const old=record.native.pid;await stopOwnedProcess(record.native,{force:true});await wait(()=>claudeChild(bridge,peerId)?.native?.pid!==old);await send();await ready();record=claudeChild(bridge,peerId);assert.notEqual(record.native.pid,old);assert.equal(record.sessionId,sessionId);assert.notEqual(inboxPath(record),initialInbox);const crash=recoveryIncident();assert.equal(crash.attempts.length,1);report.steps.push('原生进程退出后同 ID 冷恢复并公布新的持久 inbox，旧消息不重放');
  phase++;toolMode='Bash';await send();
  await wait(()=>claudeChild(bridge,peerId)?.human?.tool==='Bash');
@@ -313,7 +337,7 @@ async function exerciseLifecycle(){
  assert.equal((await status()).questions.find(q=>q.id===askId)?.status,'needs_user');
  report.steps.push('AskUserQuestion 保存为待用户决策，状态随工具结果返回，后台正常结束本轮');
  toolMode='reply';phase++;await send();await ready();assert.equal(claudeChild(bridge,peerId).sessionId,sessionId);
- phase++;hold=true;await send();await wait(()=>typeof release==='function');writeConfiguration(bridge,[{key:'hosts.claude.command',value:['/usr/bin/false']}],'setup');try{const entry=process.argv[3]?bridge+'/bin/nxbridge.cjs':base+'cli.js';await assert.rejects(promisify(execFile)(node,[entry,'open','claude','--interrupt'],{env,cwd:directory,timeout:20000}));assert.equal(claudeChild(bridge,peerId).phase,'stopped');const returned=(await status()).peers.find(p=>p.id===peerId);assert.equal(returned.owner,'nxbridge');assert.equal(returned.sessionId,sessionId);}finally{hold=false;release?.();release=undefined;writeConfiguration(bridge,[{key:'hosts.claude.command',value:[node,wrapper]}],'setup');}report.steps.push('busy --interrupt 后，真实前台启动器失败，CLI 自动归还原会话所有权');
+ phase++;hold=true;await send();await wait(()=>typeof release==='function');writeConfiguration(bridge,[{key:'hosts.claude.command',value:[directory+'/missing-claude']}],'setup');try{const entry=process.argv[3]?bridge+'/bin/nxbridge.cjs':base+'cli.js';await assert.rejects(promisify(execFile)(node,[entry,'open','claude','--interrupt'],{env,cwd:directory,timeout:20000}));assert.equal(claudeChild(bridge,peerId).phase,'stopped');assert.ok(!readSetting('takeover:'+peerId));const returned=(await status()).peers.find(p=>p.id===peerId);assert.equal(returned.owner,'nxbridge');assert.equal(returned.sessionId,sessionId);}finally{hold=false;release?.();release=undefined;writeConfiguration(bridge,[{key:'hosts.claude.command',value:[node,wrapper]}],'setup');}report.steps.push('busy --interrupt 后，前台程序不存在，未放行启动门，CLI 自动归还原会话所有权');
  phase++;await send();await ready();const afterHandbacks=recoveryIncident();assert.equal(afterHandbacks.id,crash.id);assert.deepEqual(afterHandbacks.attempts,crash.attempts);report.steps.push('前台归还与启动失败都能恢复同一会话，原故障仍只记录一次启动');
  const beforeWorker=claudeChild(bridge,peerId),countBefore=requests.length;await brokerCall('pause');await stopOwnedProcess(beforeWorker.worker,{force:true});await wait(()=>!liveProcess(beforeWorker.native.pid));assert.equal(requests.length,countBefore,JSON.stringify({phase,extra:requests.slice(countBefore).map(r=>({model:r.model,main:r.tools?.some(t=>t.name==='ListAgents'),messages:r.messages?.slice(-3).map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map(v=>({type:v.type,id:v.id,tool_use_id:v.tool_use_id,text:v.text?.slice(-300)})):String(m.content).slice(-300)}))})),record:claudeChild(bridge,peerId)}));assert.equal((await status()).pair.paused,true);await brokerCall('resume');await wait(()=>claudeChild(bridge,peerId)?.worker?.pid!==beforeWorker.worker.pid);phase++;await send();await ready();assert.equal(claudeChild(bridge,peerId).sessionId,sessionId);const nextCrash=recoveryIncident();assert.equal(nextCrash.id,crash.id);assert.equal(nextCrash.attempts.length,2);report.steps.push('暂停期间 worker 退出不重放、不建副本；恢复后同 ID 接续并登记故障启动');
  }

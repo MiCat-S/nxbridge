@@ -11,7 +11,7 @@ import {claudeChild,claudeChildGeneration,claudeForegroundHistory,claudeHandoffT
   type ClaudeChildRecord,type ClaudeHandoffResult,type ClaudeHandoffTarget} from '../../hosts/claude/claude-child.js';
 import {handoffChanged,type ClaudeHandoffProbe} from '../../hosts/claude/claude-handoff.js';
 import type {Takeover} from '../recovery/takeover.js';
-import {claudeWindowEndpoint,legacyClaudeEndpoints,takeoverMembershipMatches} from '../recovery/takeover-custody.js';
+import {claudeWindowEndpoint,endedOriginalWindow,legacyClaudeEndpoints,takeoverMembershipMatches} from '../recovery/takeover-custody.js';
 import {closeVerifiedEndpoint,sameNativeEndpoint} from './closed-generation.js';
 
 export type ClaudeStopVerdict=Exclude<ClaudeHandoffResult,'pending'>;
@@ -154,8 +154,11 @@ export function settleClaudeHandback({store,home}:Environment,lease:Takeover,pee
 
     return oldEndpoint(ep)||!claude?.target&&!claude?.endpoint&&ep.mode==='claude-inbox'&&!ep.pendingContext&&ep.seenAt<=lease.startedAt;
   };
-  const originalBinding=!binding||!binding.transitioning&&binding.sessionId===sessionId&&[...closed.values(),...endpoints].some(ep=>
-    ep.bindingEpoch===binding.epoch&&ep.pid===binding.pid&&ep.procStart===binding.procStart&&(attributed(ep)||oldEndpoint(ep)));
+  const originalBinding=!binding||(binding.transitioning?
+    (!declared||lease.assertedAt!==undefined)&&!stop&&!prior&&!!handed?.foreground&&!!foreground&&sameProcess(identity(foreground),handed.foreground)&&
+      endedOriginalWindow(binding,lease,claude?.foreground,foreground):
+    binding.sessionId===sessionId&&[...closed.values(),...endpoints].some(ep=>
+      ep.bindingEpoch===binding.epoch&&ep.pid===binding.pid&&ep.procStart===binding.procStart&&(attributed(ep)||oldEndpoint(ep))));
   const unchanged=originalBinding&&!endpoints.some(ep=>ep.active&&!attributed(ep));
   if(declared&&!unchanged)throw handoffChanged();
   const current=(!!handed||stop==='dead'&&!!original)&&sameMember&&unchanged&&

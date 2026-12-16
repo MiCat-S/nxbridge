@@ -99,6 +99,10 @@ test('路径中的编译分派程序、链接和宿主本体使用各自的退�
   assert.equal(windowMode('codex',shim,[]),'opaque');
   linkSync(command,path.join(bin,'mise'));
   assert.equal(windowMode('codex',command,[]),'opaque');
+  const binary=path.join(bin,'claude.exe');
+  writeFileSync(binary,Buffer.from([0x7f,0x45,0x4c,0x46]));
+  assert.equal(windowMode('claude',binary,[]),'direct');
+  assert.equal(windowMode('claude',binary,[],true),'opaque');
 });
 
 test('同名编译包装器不能自证原生身份，已登记的原生进程和实际绑定仍可核验',async t=>{
@@ -176,6 +180,8 @@ for(const failure of ['旧协调器','登记失联'] as const)test('接管启动
   atomicJson(path.join(home,'config.json'),{claudeBinary:script,claudeHome:home});
   t.after(overrideEnvironment({...fixtureEnvironment(home),CLAUDE_CONFIG_DIR:home}));
   const record=lease(),calls:string[]=[];
+  const messages:string[]=[];
+  t.mock.method(process.stderr,'write',(chunk:any)=>{messages.push(String(chunk));return true;});
   let entry:WindowProcess|undefined,returned:any;
   const server=await listenBroker(home,async(method,params:any)=>{
     if(method==='ping')return{pid:process.pid};
@@ -201,6 +207,7 @@ for(const failure of ['旧协调器','登记失联'] as const)test('接管启动
     return true;
   });
   assert.deepEqual(calls,failure==='旧协调器'?['open','open.return']:['open','open.claim','open.return']);
+  assert.equal(messages.some(line=>line.includes('确认步骤')),false);
   assert.equal(returned.lease_id,record.id);
   if(failure==='旧协调器')assert.equal(returned.window_report.outcome,'not_started');
   else{
@@ -275,6 +282,55 @@ test('门放行后独立核实真正执行的 npm 入口，重复登记保留原
     writeFileSync(done,'','utf8');await work;cleanupWindowCompletion(home,record);
   }
   assert.equal(await work,0);
+  if(process.platform!=='win32')assert.equal((await observeWindow(record,'claude',{home})).verdict,'exited');
+});
+
+for(const mode of ['原地执行','同名入口','错误会话','脱组','多代'] as const)
+test('远程 Claude 仅凭原组内的官方 attach 认定退出，永不据此授权 '+mode,{skip:process.platform==='win32'},async t=>{
+  const home=temporary(t),root=path.join(home,'node_modules','@anthropic-ai','claude-code');
+  const command=path.join(mode==='同名入口'?home:path.join(root,'bin'),'claude.exe');
+  mkdirSync(path.join(root,'bin'),{recursive:true});
+  atomicJson(path.join(root,'package.json'),{name:'@anthropic-ai/claude-code',bin:{claude:'bin/claude.exe'}});
+  readOnlyNodeFixture(command);
+  const ready=path.join(home,'就绪'),done=path.join(home,'退出');
+  writeFileSync(path.join(home,'attach'),"const fs=require('node:fs');fs.writeFileSync('就绪','');"+
+    "const timer=setInterval(()=>{if(fs.existsSync('退出'))clearInterval(timer)},10);setTimeout(()=>process.exit(9),15000).unref()");
+  const own=await processIdentity(process.pid),controller={pid:own.pid,procStart:own.startedAt,generationFormat};
+  const record:WindowLease={...lease(),handle:'原标识',controller,endpoint:undefined,window:newTakeoverWindow('gated')};
+  const args=['attach',mode==='错误会话'?'另一标识':record.handle!];
+
+  const multi=mode==='多代';
+  const launcher=multi?process.execPath:command;
+  const argv=multi?['-e',"for(let i=0;i<2;i++)require('node:child_process').spawn(process.argv[1],process.argv.slice(2),{stdio:'inherit'})",command,...args]:args;
+  const work=gatedWindow(launcher,argv,home,process.env,home,record.id,async foreground=>{
+    record.window=await claimWindow(record,{foreground,window_mode:'opaque'});
+  });
+  try{
+    const deadline=performance.now()+10000;
+    while(!existsSync(ready)){assert.ok(performance.now()<deadline);await delay(20);}
+    for(let pass=0;pass<2;pass++){
+      const observed=await observeWindow(record,'claude',{home});
+      assert.equal(observed.verdict,'active');
+      assert.equal(observed.missingExitProof,undefined);
+      record.window=observed.window!;
+      if(multi){
+        while((record.window.remoteExit?.length??0)<2){
+          assert.ok(performance.now()<deadline);await delay(20);
+          record.window=(await observeWindow(record,'claude',{home})).window!;
+        }
+        assert.equal(record.window.remoteExit?.length,2);
+        continue;
+      }
+      assert.equal(observed.native,undefined);
+      assert.deepEqual(record.window.natives,[]);
+      const proved=mode==='原地执行'||mode==='脱组';
+      assert.deepEqual(record.window.remoteExit,proved?[record.window.entry]:undefined);
+      if(mode==='脱组'&&pass===0)record.window.lostAnchor=true;
+    }
+  }finally{writeFileSync(done,'');await work;}
+  const check=await observeWindow(record,'claude',{home,report:{controller,entry:record.window!.entry,outcome:'waited'}});
+  assert.equal(check.verdict,mode==='原地执行'?'exited':'unknown');
+  assert.equal(!!check.missingExitProof,mode!=='原地执行');
 });
 
 test('Windows 回执只授权原 Job 与原持有者，转交路径和其他代次的文件保留',{skip:process.platform!=='win32'},async t=>{

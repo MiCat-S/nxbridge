@@ -38,6 +38,11 @@ function packageRoot(executable:Executable):{root:string;entry:string}|undefined
   return;
 }
 
+
+export function codexPackageImage(image:string):boolean{
+  return path.basename(image)==='codex'&&!!packageRoot({command:image,prefix:[]});
+}
+
 function manager(root:string,entry:string,env:NodeJS.ProcessEnv):'NPM'|'BUN'|'PNPM'|'VITE_PLUS'{
 
   for(const start of new Set([root,path.dirname(entry)]))for(const directory of ancestors(start)){

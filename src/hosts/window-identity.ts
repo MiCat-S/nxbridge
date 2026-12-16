@@ -1,9 +1,11 @@
 import path from 'node:path';
 import {readFileSync,realpathSync,statSync} from 'node:fs';
 import {claudeBinaryImage} from '../process/claude-entry.js';
-import {isCodexForegroundImage} from '../process/host-entry.js';
+import {isCodexForegroundImage,isStandaloneClaudeImage} from '../process/host-entry.js';
+import {nativeOwnership} from '../process/owned-native.js';
+import {codexPackageImage} from './codex/codex-package.js';
 import {readDarwinApplication} from '../process/posix/darwin-native.js';
-import {codexOptionsWithValues,compareGeneration,generationFormat,processArguments,processIdentity,type ProcessIdentity} from '../process/process.js';
+import {codexDedicatedEndpointArguments,codexOptionsWithValues,compareGeneration,generationFormat,processArguments,processIdentity,type ProcessIdentity} from '../process/process.js';
 import type {Host} from '../types.js';
 import {agyProcessMode} from './agy/foreground-process.js';
 import type {WindowLease,WindowProcess} from './window-evidence.js';
@@ -23,9 +25,10 @@ const claudeOptions=new Set(['--model','--settings','--effort','--permission-mod
 const helpers=new Set(['--version','-V','--help','-h','--print','-p','--bg','--bg-pty-host','--fork-session','--background','--sdk-url']);
 
 
-export function windowNpmEntry(host:'codex'|'claude',entry:string|undefined):string|undefined{
+export function windowNpmEntry(host:'codex'|'claude',entry:string|undefined,compiled=false):string|undefined{
   if(!entry||!path.isAbsolute(entry))return;
-  const name=host==='codex'?'@openai/codex':'@anthropic-ai/claude-code',bin=host==='codex'?'bin/codex.js':'cli.js';
+  const name=host==='codex'?'@openai/codex':'@anthropic-ai/claude-code';
+  const bin=host==='codex'?'bin/codex.js':compiled?'bin/'+path.basename(entry):'cli.js';
   try{
     const script=realpathSync.native(entry);
     if(!script.replaceAll('\\','/').endsWith('/'+name+'/'+bin))return;
@@ -99,7 +102,30 @@ export function windowImageArguments(lease:WindowLease,host:Host,image:string,ar
   return native&&windowArguments(lease,host,argv,bound);
 }
 
-export async function verifiedWindowProcess(lease:WindowLease,host:Host,candidate:WindowProcess,bound=false):Promise<WindowProcess|undefined>{
+
+async function remoteImage(lease:WindowLease,host:Host,image:string,home:string):Promise<boolean>{
+  const {endpoint}=lease,source=endpoint?.native??endpoint;
+  if(host==='claude'){
+    if(!lease.handle)return false;
+
+    if(/^node(?:js)?$/.test(path.basename(image))||isStandaloneClaudeImage(image)||windowNpmEntry(host,image,true))return true;
+    if(!endpoint)return false;
+    const owner=nativeOwnership(home,endpoint.peerId);
+    return !!owner&&owner.phase==='bound'&&!owner.releasedToUser&&owner.sessionId===lease.sessionId&&
+      owner.handle===lease.handle&&owner.nativeImage===image&&!!owner.native&&
+      owner.native.pid===source?.pid&&owner.native.startedAt===source.procStart;
+  }
+  if(host!=='codex'||endpoint?.mode!=='app-server'||!endpoint.address)return false;
+  if(codexPackageImage(image))return true;
+  if(!source?.pid||!source.procStart||!endpoint.runtimeId)return false;
+  const server=await processIdentity(source.pid,{deadline:performance.now()+2000});
+  if(!matchesWindowProcess({pid:source.pid,procStart:source.procStart,generationFormat:source.generationFormat},server))return false;
+  const app=process.platform==='darwin'?await readDarwinApplication(server.pid,2000):undefined;
+  return (app?realpathSync.native(app.image):server.image)===image&&
+    codexDedicatedEndpointArguments(app?.args??await processArguments(server,2000),endpoint.address);
+}
+
+export async function verifiedWindowProcess(lease:WindowLease,host:Host,candidate:WindowProcess,bound=false,remoteExitHome?:string):Promise<WindowProcess|undefined>{
   try{
     const identity=await processIdentity(candidate.pid,{deadline:performance.now()+2000});
     if(!matchesWindowProcess(candidate,identity))return;
@@ -112,8 +138,9 @@ export async function verifiedWindowProcess(lease:WindowLease,host:Host,candidat
       if(!image)return;
       args=await processArguments(identity,2000);
     }
-    if(!windowImageArguments(lease,host,image,args,bound))return;
+    if(!windowImageArguments(lease,host,image,args,remoteExitHome===undefined&&bound))return;
     if(process.platform!=='win32'&&windowShim(image))return;
+    if(remoteExitHome!==undefined&&!await remoteImage(lease,host,image,remoteExitHome))return;
 
     if(process.platform==='darwin'){
 

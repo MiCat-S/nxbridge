@@ -21,7 +21,7 @@ import {automaticWait} from '../delivery/delivery-onset.js';
 import type {IncidentStatus} from './runtime-incidents.js';
 import type {TurnHealth} from './turn-health.js';
 import {loginProblem,loginRejection,type LoginAttempt} from './login-rejection.js';
-import {takeoverWaitProblem,type TakeoverWait} from './takeover-wait.js';
+import {immediateTakeoverStep,takeoverWaitProblem,type TakeoverWait} from './takeover-wait.js';
 import {applyStatusVisibility,QUIET_MS,statusProblemModelText,StatusQuietClock,visibleStatusProblems,type AutomaticStatusTiming} from '../../shared/status-visibility.js';
 export {detachedTakeoverProblem,type TakeoverWait} from './takeover-wait.js';
 
@@ -208,7 +208,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     const permissionRow=permissionProjection(member,now);
     const takeover=member.takeover_wait&&takeoverWaitProblem(member,member.takeover_wait,now);
 
-    const takeoverPriority=member.takeover_wait?.reason==='foreign'?45:65;
+    const takeoverPriority=immediateTakeoverStep(member.takeover_wait)?45:65;
     if(takeover&&(!permissionRow||!takeover.quiet&&(permissionRow.problem.quiet||takeoverPriority<permissionRow.priority)))
       ranked.push({priority:takeoverPriority,problem:takeover});
     else if(permissionRow)ranked.push(permissionRow);

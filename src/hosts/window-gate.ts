@@ -7,7 +7,8 @@ import {containerCompletionFile,prepareProcessRegistry} from '../process/owned-p
 import {generationFormat,processIdentity} from '../process/process.js';
 import {readMcpProcesses} from '../process/posix/mcp-groups.js';
 import {assignGatedWindowsJob} from '../process/windows/windows-hook-identity.js';
-import {isCodexForegroundImage,isStandaloneClaudeImage} from '../process/host-entry.js';
+import {isCodexForegroundImage} from '../process/host-entry.js';
+import {claudeBinaryImage} from '../process/claude-entry.js';
 import {windowNpmEntry,windowShim} from './window-identity.js';
 import {BridgeError} from '../shared/errors.js';
 import type {Host} from '../types.js';
@@ -24,7 +25,7 @@ export function windowMode(host:Host,command:string,prefix:readonly string[],cus
     const script=/^node(?:js)?$/.test(name)?prefix[prefix[0]==='--'?1:0]:actual;
     if(host!=='agy'&&windowNpmEntry(host,script))return host==='codex'?'sync':'direct';
     if(customLaunch||windowShim(command)||actual!==command&&windowShim(actual))return'opaque';
-    if(name!==host&&!(host==='claude'&&isStandaloneClaudeImage(actual))&&!(host==='codex'&&isCodexForegroundImage(actual)))return'opaque';
+    if(name!==host&&!(host==='claude'&&claudeBinaryImage(actual))&&!(host==='codex'&&isCodexForegroundImage(actual)))return'opaque';
     if(!statSync(actual).isFile())return'opaque';
     fd=openSync(actual,'r');
     const magic=Buffer.alloc(4);

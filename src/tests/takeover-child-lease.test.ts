@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdirSync} from 'node:fs';
+import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
+import {setTimeout as delay} from 'node:timers/promises';
 import path from 'node:path';
 import test from 'node:test';
 import {closeClaudeProcess} from '../broker/lifecycle/closed-generation.js';
@@ -9,6 +10,9 @@ import {childHandoff,claudeChild,claudeChildFile,claudeChildGeneration,claudeHan
   recordClaudeForeground,type ClaudeChildRecord} from '../hosts/claude/claude-child.js';
 import {acceptClaudeHandoff,armClaudeHandoff} from '../hosts/claude/claude-handoff.js';
 import {sameWindowProcess} from '../hosts/window-evidence.js';
+import {gatedWindow} from '../hosts/window-gate.js';
+import {observeWindow} from '../hosts/takeover-window.js';
+import {windowRequest} from './support/takeover-controller.js';
 import {generationFormat,type probeProcesses} from '../process/process.js';
 import {atomicJson} from '../shared/files.js';
 import type {Endpoint} from '../types.js';
@@ -25,14 +29,15 @@ interface Lease {
 
 for(const [name,frames] of modelTraces<Lease>('takeoverLease')){
   const last=frames.at(-1)!.state;
-  if(!['assertion','assertedExit','early','revoked'].includes(name))continue;
-  test('Claude 已发布子进程租约 '+name,async t=>{
-    t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const grouped=name==='registeredGroup';
+  if(!grouped&&!['assertion','assertedExit','early','revoked'].includes(name))continue;
+  test('Claude 已发布子进程租约 '+name,{skip:grouped&&process.platform==='win32'},async t=>{
+    if(!grouped)t.mock.timers.enable({apis:['Date'],now:Date.now()});
     const {broker,store,c,x,claude}=fixture(t),{home}=broker,coordinator=lifecycle(broker);
     const {takeovers}=broker as unknown as {takeovers:Takeovers};
     const pair=store.pair(c.id,x.id),peer=store.updatePeer(c.id,{owner:'nxbridge',state:'ready'});
     const {id}=peer,sessionId=peer.sessionId!,backend=store.endpoint(id)!,handoffId=randomUUID();
-    const controller={pid:51001,procStart:'控制器'},wrapper={pid:51002,procStart:'接管入口'};
+    const controller=grouped?(await windowRequest()).controller:{pid:51001,procStart:'控制器'},wrapper={pid:51002,procStart:'接管入口'};
     const native={pid:2147483647,procStart:'1',generationFormat};
     const input=registration('claude',sessionId,{cwd:peer.cwd,state:'ready',model:'旧窗口选择',endpoint:{
       mode:'claude-inbox',address:'接管窗口',epoch:randomUUID(),configHome:home,...native,
@@ -52,7 +57,7 @@ for(const [name,frames] of modelTraces<Lease>('takeoverLease')){
       if(sameWindowProcess(row,controller))return evidence==='controller'?'alive':'dead';
       return evidence==='exited'&&(sameWindowProcess(row,wrapper)||sameWindowProcess(row,native))?'dead':'unknown';
     });
-    t.mock.method(takeovers as any,'probe',probe);
+    if(!grouped)t.mock.method(takeovers as any,'probe',probe);
     t.mock.method(takeovers as any,'ancestors',async()=>[
       {pid:native.pid,startedAt:native.procStart,parentPid:wrapper.pid,name:'claude'},
       {pid:wrapper.pid,startedAt:wrapper.procStart,parentPid:controller.pid,name:'包装器'},
@@ -70,6 +75,31 @@ for(const [name,frames] of modelTraces<Lease>('takeoverLease')){
       },{copy});
     }
     let lease!:Takeover,active:Endpoint|undefined,saved:ClaudeChildRecord|undefined;
+    let work:Promise<number>|undefined;
+    const done=path.join(home,'已归还');
+    async function launchWrapper(){
+      const folder=path.join(home,'node_modules','@anthropic-ai','claude-code'),script=path.join(folder,'cli.js');
+      mkdirSync(folder,{recursive:true});
+      atomicJson(path.join(folder,'package.json'),{name:'@anthropic-ai/claude-code',bin:{claude:'cli.js'}});
+      const ready=path.join(home,'原生就绪');
+      writeFileSync(script,"const fs=require('node:fs');fs.writeFileSync('原生就绪','');"+
+        "const timer=setInterval(()=>{if(fs.existsSync('已归还'))clearInterval(timer);},30);setTimeout(()=>process.exit(9),15000).unref();",'utf8');
+      const start="require('node:child_process').spawn(process.execPath,process.argv.slice(1),{stdio:'inherit'})";
+      work=gatedWindow(process.execPath,['-e',start,script,'--resume',sessionId],home,process.env,home,lease.id,
+        entry=>takeovers.admit(takeovers.get(id)!,{foreground:entry,window_mode:'opaque'},()=>{}));
+      t.after(async()=>{if(work){writeFileSync(done,'');await work;}});
+      const deadline=performance.now()+10000;
+      await Promise.race([work.then(()=>assert.fail('包装器提前退出')),(async()=>{
+        while(!existsSync(ready)){assert.ok(performance.now()<deadline);await delay(25);}
+      })()]);
+      const claimed=takeovers.get(id)!;
+      Object.assign(wrapper,claimed.window!.entry);
+      const found=await observeWindow(claimed,'claude',{home});
+      assert.ok(found.native);assert.notEqual(found.native.pid,wrapper.pid);
+      assert.equal(found.window?.registeredInGroup,undefined);
+      Object.assign(native,found.native);Object.assign(input.endpoint,native);
+      store.setSetting('takeover:'+id,{...claimed,window:found.window});
+    }
     let past:ReturnType<typeof pending>|undefined,assertedAt:number|undefined;
     const check=()=>coordinator.returnTakeover(id,lease.id);
     const noSpawn=()=>coordinator.returnTakeover(id,lease.id,{controller,outcome:'not_started'});
@@ -106,8 +136,10 @@ for(const [name,frames] of modelTraces<Lease>('takeoverLease')){
           assert.equal(store.restartUnsettled(id)?.state,'unknown');
           if(frames.some(frame=>frame.state.asserted))assert.ok(store.rooms.transition(past!.copy,'contextObserved'));
           break;
+        case'opaque':break;
         case'claim':
-          if(state.origin==='legacy')takeovers.claim(id,lease.id,wrapper);
+          if(grouped)await launchWrapper();
+          else if(state.origin==='legacy')takeovers.claim(id,lease.id,wrapper);
           else claimDirectWindow(store,takeovers,lease,native);
           childHandoff(home,id,'user',handoffId,undefined,lease.claude?.target);
           break;
@@ -165,6 +197,15 @@ for(const [name,frames] of modelTraces<Lease>('takeoverLease')){
           await (broker as unknown as {syncClaudePair:(value:typeof pair)=>Promise<void>}).syncClaudePair(pair);
           break;
         case'recover':assert.equal(await coordinator.recover(store.peer(id)),state.recovered);break;
+        case'ended':assert.equal(await coordinator.returnTakeover(id,lease.id,'ended'),false);break;
+        case'staleGroup':assert.equal(await coordinator.returnTakeover(id,randomUUID()),false);break;
+        case'groupExited':
+          if(state.settled){
+            assert.equal(takeovers.get(id)?.window?.registeredInGroup,true);
+            writeFileSync(done,'');assert.equal(await work,0);work=undefined;
+          }
+          assert.equal(await check(),state.settled);
+          break;
         case'exited':
           evidence='exited';
 
@@ -190,7 +231,7 @@ for(const [name,frames] of modelTraces<Lease>('takeoverLease')){
         assert.equal(window.notStarted,undefined,where);
         if(state.opaque){
           assert.equal(window.mode,'opaque',where);
-          assert.equal(window.scope,undefined,where);
+          if(!grouped)assert.equal(window.scope,undefined,where);
           if(state.phase==='registered')assert.ok(sameWindowProcess(window.entry,wrapper),where);
         }
       }

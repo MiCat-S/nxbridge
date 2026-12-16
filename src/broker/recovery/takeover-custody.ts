@@ -1,5 +1,5 @@
 import type {Store} from '../../storage/store.js';
-import type {Endpoint,Peer} from '../../types.js';
+import type {Endpoint,Peer,SessionBinding} from '../../types.js';
 import type {WindowProcess} from '../../hosts/takeover-window.js';
 import {memberEnabled} from '../member-control.js';
 import {sameNativeEndpoint,closeVerifiedEndpoint} from '../lifecycle/closed-generation.js';
@@ -30,7 +30,7 @@ export function custodySnapshot(store:Store,id:string){
     const seat=store.cooperationFor(id),current=store.bindings.current(id),active=store.activeEndpoints(id);
     return before===identity()&&member?.id===seat?.id&&member?.membershipId===seat?.membershipId&&member?.kind===seat?.kind&&
       binding?.key===current?.key&&binding?.epoch===current?.epoch&&binding?.pid===current?.pid&&binding?.procStart===current?.procStart&&
-      binding?.sessionId===current?.sessionId&&binding?.transitioning===current?.transitioning&&
+      binding?.sessionId===current?.sessionId&&binding?.transitioning===current?.transitioning&&binding?.transitionReason===current?.transitionReason&&
       active.length===endpoints.length&&active.every(ep=>endpoints.some(old=>sameNativeEndpoint(old,ep)));
   };
 }
@@ -55,7 +55,23 @@ export function legacyClaudeEndpoints(store:Store,lease:Takeover):Endpoint[]{
 }
 
 
+export function endedOriginalWindow(binding:SessionBinding,lease:Takeover,endpoint:Endpoint|undefined,foreground:WindowProcess|undefined):boolean{
+  if(binding.transitionReason!=='unknown'||binding.sessionId!==lease.sessionId||!endpoint||!foreground||
+    endpoint.bindingEpoch!==binding.epoch||endpoint.pendingContext||binding.pid!==foreground.pid||binding.procStart!==foreground.procStart)return false;
+  const native=endpoint.native??endpoint;
+  return native.pid===foreground.pid&&native.procStart===foreground.procStart&&
+    (!native.generationFormat||!foreground.generationFormat||native.generationFormat===foreground.generationFormat);
+}
+
+
 export function originalHolders(store:Store,lease:Takeover,peer:Peer):boolean{
+  return matchHolders(store,lease,peer,false);
+}
+
+export function originalResumeHolders(store:Store,lease:Takeover,peer:Peer):boolean{
+  return matchHolders(store,lease,peer,true);
+}
+function matchHolders(store:Store,lease:Takeover,peer:Peer,returning:boolean):boolean{
   const {peerId,sessionId,endpoint,adopted,claude,agy,foreground}=lease;
   if(peer.sessionId!==sessionId||peer.owner!==(adopted?'user':'nxbridge')||!markerMatches(store,lease)||
     store.cooperationFor(peerId)&&!takeoverMembershipMatches(store,lease))return false;
@@ -66,7 +82,9 @@ export function originalHolders(store:Store,lease:Takeover,peer:Peer):boolean{
   if(active.some(ep=>!same(ep)))return false;
   const binding=store.bindings.current(peerId);
   if(!binding)return true;
-  if(binding.transitioning||binding.sessionId!==sessionId)return false;
+  if(binding.transitioning)return returning&&!lease.window?.previousClaudeBinding&&
+    endedOriginalWindow(binding,lease,adopted?endpoint:claude?.foreground,foreground);
+  if(binding.sessionId!==sessionId)return false;
   if(agy)return binding.epoch===agy.bindingEpoch&&binding.pid===foreground?.pid&&binding.procStart===foreground?.procStart;
   return originals.some(ep=>{
     const native=ep?.native??ep;
@@ -88,8 +106,15 @@ export function activeTakeoverMember(store:Store,lease:Takeover,peer:Peer):boole
 }
 
 export function followTakeover(store:Store,lease:Takeover,peer:Peer):boolean{
-  const membership=store.cooperationFor(peer.id);
-  return !!membership&&activeOriginalMember(store,lease,peer)&&
+  return activeOriginalMember(store,lease,peer)&&matchingKind(store,lease);
+}
+export function followDeclaration(store:Store,lease:Takeover,peer:Peer):boolean{
+  return takeoverMembershipMatches(store,lease)&&matchingKind(store,lease)&&!takeoverPaused(store,peer)&&
+    originalResumeHolders(store,lease,peer);
+}
+function matchingKind(store:Store,lease:Takeover):boolean{
+  const membership=store.cooperationFor(lease.peerId);
+  return !!membership&&
     (lease.cooperationKind?membership.kind===lease.cooperationKind:!(membership.kind==='room'&&membership.legacyMember));
 }
 
@@ -103,8 +128,8 @@ export function closeTakeoverEndpoint(store:Store,lease:Takeover,endpoint:Endpoi
 
 export function returnRemoteCustody(store:Store,lease:Takeover,peer:Peer,backend?:Endpoint):boolean{
   const {peerId,sessionId,endpoint,adopted}=lease;
-  const original=originalHolders(store,lease,peer);
-  const follow=original&&followTakeover(store,lease,peer);
+  const original=matchHolders(store,lease,peer,true);
+  const follow=original&&!lease.passive&&takeoverMembershipMatches(store,lease)&&!takeoverPaused(store,peer)&&matchingKind(store,lease);
   if(backend&&!backend.daemon)closeTakeoverEndpoint(store,lease,backend);
   if(adopted&&endpoint)closeTakeoverEndpoint(store,lease,endpoint);
   if(!original)return false;

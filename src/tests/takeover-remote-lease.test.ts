@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -69,7 +70,8 @@ test('外窗冲突期间保留启动器一次性回执，不提前归还 '+outco
 for(const [name,frames] of modelTraces<Lease>('takeoverLease')){
   const last=frames.at(-1)!.state;
   if(last.mode!=='remote')continue;
-  test('Codex 远程接管的启动与退出证据 '+name,async t=>{
+  const grouped=name==='remoteGroup';
+  test('Codex 远程接管的启动与退出证据 '+name,{skip:grouped&&process.platform==='win32'},async t=>{
     await prepareWindowScope();
     if(last.boot&&frames.some(row=>row.event==='reboot')&&!currentWindowScope()){
       t.skip('当前系统不能核实本机启动标识');return;
@@ -105,7 +107,9 @@ for(const [name,frames] of modelTraces<Lease>('takeoverLease')){
       return{broker,leases,codex};
     };
     let {broker,leases,codex}=start();
+    const ready=path.join(home,'客户端'),done=path.join(home,'可退出');
     t.after(async()=>{
+      if(grouped)writeFileSync(done,'');
       opening.resume();gate.resume();
       await openingResult?.catch(()=>{});await exit?.catch(()=>{});
       if(claimed)cleanupWindowCompletion(home,claimed);
@@ -169,21 +173,57 @@ for(const [name,frames] of modelTraces<Lease>('takeoverLease')){
           if(state.origin==='legacy'){leases.claim(id,lease!.id,legacy);break;}
           const command=opaque?process.execPath:path.join(home,process.platform==='win32'?'codex.exe':'codex');
           if(!opaque)readOnlyNodeFixture(command);
+          let args=['-e','0'];
+          if(grouped){
 
-          exit=gatedWindow(command,['-e','0'],home,process.env,home,lease!.id,async(foreground,windows_job)=>{
-            await broker.dispatch('open.claim',{...target(),foreground,windows_job,window_mode:windowMode('codex',command,[])});
+            const root=path.join(home,'node_modules','@openai','codex');
+            const triple=(process.arch==='arm64'?'aarch64':'x86_64')+(process.platform==='darwin'?'-apple-darwin':'-unknown-linux-musl');
+            const binary=path.join(root,'vendor',triple,'bin','codex'),script=path.join(root,'bin','codex.js');
+            mkdirSync(path.dirname(binary),{recursive:true});mkdirSync(path.dirname(script));
+            readOnlyNodeFixture(binary);
+            writeFileSync(path.join(root,'package.json'),JSON.stringify({name:'@openai/codex',bin:{codex:'bin/codex.js'}}));
+            writeFileSync(script,"require('node:child_process').spawn("+JSON.stringify(binary)+",process.argv.slice(2),{stdio:'inherit'})");
+            writeFileSync(path.join(home,'resume'),"const fs=require('node:fs');fs.writeFileSync('客户端',String(process.pid));"+
+              "const timer=setInterval(()=>{if(fs.existsSync('可退出'))clearInterval(timer)},10);setTimeout(()=>process.exit(9),15000).unref()");
+            args=[script,'resume',sessionId,'--remote',route.address,'--cd',home];
+          }
+
+          exit=gatedWindow(command,args,home,process.env,home,lease!.id,async(foreground,windows_job)=>{
+            await broker.dispatch('open.claim',{...target(),foreground,windows_job,window_mode:windowMode('codex',command,[],opaque)});
             entry=foreground;await gate.hold();
           });
           await Promise.race([gate.reached,exit.then(()=>assert.fail('入口未登记即退出'))]);
           claimed=held()!;
           assert.deepEqual(claimed.window?.entry,entry);
-          if(opaque){
+          if(opaque&&!grouped){
 
             const saved={...claimed.window!,mode:'opaque' as const,job:undefined};
             store.setSetting('takeover:'+id,{...claimed,window:saved});
           }
           break;
         }
+        case'staleProof':
+          assert.equal(held()?.window?.remoteExit,undefined);
+          await leases.watchRemote(id,randomUUID(),new AbortController().signal,()=>false);
+          assert.equal(held()?.window?.remoteExit,undefined);break;
+        case'remoteProof':{
+          gate.resume();
+          const end=performance.now()+7500;
+          while(!held()?.window?.remoteExit){
+            assert.ok(performance.now()<end,'不借助定期巡检也应捕获同组客户端');await delay(10);
+          }
+          const proof=held()!.window!.remoteExit!;
+          assert.equal(proof.length,1);assert.notEqual(proof[0]!.pid,entry!.pid);
+          while(!existsSync(ready)){assert.ok(performance.now()<end);await delay(10);}
+          assert.equal(proof[0]!.pid,Number(readFileSync(ready,'utf8')));
+          assert.equal(held()?.verifiedNative,undefined);assert.deepEqual(held()?.window?.natives,[]);
+          writeFileSync(done,'');assert.equal(await exit,0);break;
+        }
+        case'staleGroup':
+          assert.deepEqual(await report({lease_id:randomUUID(),foreground_ended:true}),{returned:false});break;
+        case'groupExited':
+          if(!state.settled){assert.equal(await check(),false);break;}
+          assert.deepEqual(await report({window_report:{controller,entry,outcome:'waited'}}),{returned:true});break;
         case'register':
           assert.equal(await leases.registration(registration('codex',sessionId,{cwd:home,endpoint:{
             mode:'embedded',address:'其他窗口',epoch:randomUUID(),configHome:home,...legacy,

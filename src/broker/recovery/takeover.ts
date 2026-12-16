@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+import {remoteWindowEvidence} from '../../hosts/window-container.js';
 import {claimWindow,newTakeoverWindow,recordedWindow,registerWindow,observeWindow,cleanupWindowCompletion,windowDomain,
   type TakeoverWindow,type WindowClaim,type WindowProcess,type WindowReport,type WindowObservation} from '../../hosts/takeover-window.js';
 import type {ClaudeHandoffTarget} from '../../hosts/claude/claude-child.js';
@@ -12,7 +14,7 @@ import {addWindowNative,sameWindowProcess} from '../../hosts/window-evidence.js'
 import {sameNativeEndpoint} from '../lifecycle/closed-generation.js';
 import {legacyClaudeForeground} from '../lifecycle/claude-handback.js';
 import {currentWindowScope,type WindowScope} from '../../process/window-scope.js';
-import {activeTakeoverMember,claudeWindowEndpoint,custodySnapshot,followTakeover,originalHolders,takeoverMembershipMatches,takeoverPaused} from './takeover-custody.js';
+import {activeTakeoverMember,claudeWindowEndpoint,custodySnapshot,followDeclaration,followTakeover,originalHolders,originalResumeHolders,takeoverMembershipMatches,takeoverPaused} from './takeover-custody.js';
 import {takeoverCommandDomain,takeoverWindowIdentity,type TakeoverWait} from '../health/takeover-wait.js';
 export {takeoverMembershipMatches};
 import {bridgeHome} from '../../shared/local-paths.js';
@@ -62,6 +64,7 @@ export async function dedicatedGroup(pid:number):Promise<number|undefined>{
   return group===pid?group:undefined;
 }
 export type TakeoverReturn='ended'|'not_started'|WindowReport;
+export interface TakeoverReturnHint {reason?:'opaque'}
 const key=(peerId:string)=>'takeover:'+peerId;
 
 function originalAgyProcess(lease:Takeover,route:AgyStoppingRoute){
@@ -110,6 +113,7 @@ async function observeForeground(store:Store,value:Takeover,host:Peer['host']):P
 export class Takeovers {
   private opening=new Set<string>();
   private quiet=new QuietTakeovers();
+  private remoteSamples=new Map<string,Promise<void>>();
   codexIdle?:(peer:Peer,endpoint:Endpoint,observe:(stamp:string)=>void)=>Promise<boolean>;
   resumeBlocked?:(peer:Peer)=>boolean;
   resumeClaude?:(lease:Takeover,peer:Peer)=>void;
@@ -262,7 +266,9 @@ export class Takeovers {
     const current=this.get(peer.id),currentHolder=current?.window?.entry??current?.foreground??current?.controller;
     if(!current&&!lease.agy){
 
+      const prior=ordinary?.afterReturn;
       const check=()=>{
+        prior?.();
         const latest=this.store.getPeer(peer.id);
         if(!authorized||!latest||latest.sessionId!==lease.sessionId||latest.owner!==peer.owner||!takeoverMembershipMatches(this.store,lease)||
           this.get(peer.id)||this.store.setting<{sessionId:string}>('takeoverAsserted:'+peer.id)?.sessionId===lease.sessionId||
@@ -440,6 +446,30 @@ export class Takeovers {
       this.store.event('takeover.spawned',{peerId:peer.id,leaseId:lease.id,pid:claim.foreground.pid});
     });
   }
+
+  async watchRemote(peerId:string,id:string,signal:AbortSignal,paused:()=>boolean):Promise<void>{
+    const start=performance.now();
+    for(const at of [25,100,300,900]){
+      try{await delay(Math.max(0,start+at-performance.now()),undefined,{signal,ref:false});}
+      catch(error){if(signal.aborted)return;throw error;}
+      if(paused())return;
+      const lease=this.get(peerId),window=lease?.window;
+      if(!lease||lease.id!==id||lease.kind!=='remote'||lease.assertedAt!==undefined||lease.passive||
+        !window?.entry||window.lostAnchor||windowDomain(window)!=='same')return;
+      const current=custodySnapshot(this.store,peerId);
+      const sample=remoteWindowEvidence(lease,window,this.store.peer(peerId).host,this.home).then(result=>{
+        if(result.window===window||paused()||!current())return;
+        const latest=this.get(peerId);
+        if(latest&&launchSnapshot(latest)===launchSnapshot(lease))
+          this.store.setSetting(key(peerId),{...latest,window:result.window});
+      });
+      this.remoteSamples.set(id,sample);
+      try{await sample;}finally{this.remoteSamples.delete(id);}
+      if(paused())return;
+      const saved=this.get(peerId);
+      if(saved?.id!==id||saved.window?.lostAnchor||(saved.window?.remoteExit?.length??0)>1)return;
+    }
+  }
   async claimAgy(peerId:string,id:string,foreground:NonNullable<Takeover['foreground']>,job?:WindowJob,authorize?:()=>void):Promise<void>{
     const lease=this.get(peerId);
 
@@ -537,7 +567,7 @@ export class Takeovers {
       }
     }
     if(foreign?.remaining.length){
-      if(foreign.active||result.verdict==='active'||result.verdict==='unknown'&&!result.assertAfterMs)
+      if(foreign.active||result.verdict==='active'||result.verdict==='unknown'&&result.assertAfterMs===undefined)
         result.assertAfterMs=undefined;
       else result.assertAfterMs=Math.max(foreign.after,lease.assertedAt===undefined?result.assertAfterMs??0:0);
     }
@@ -553,11 +583,11 @@ export class Takeovers {
   private eligible(lease:Takeover,peer:Peer){
     if(!this.available(lease,peer))return false;
     if(lease.foreign?.length&&(!takeoverMembershipMatches(this.store,lease)||takeoverPaused(this.store,peer)))return false;
-    return lease.conflictOnly?!!resumedSource(this.store,lease,peer):originalHolders(this.store,lease,peer);
+    return lease.conflictOnly?!!resumedSource(this.store,lease,peer):originalResumeHolders(this.store,lease,peer);
   }
   private canConfirm(lease:Takeover,after:number|undefined,since:number):boolean{
     const {peerId,membershipId}=lease,peer=this.store.peer(peerId);
-    if(!after||Date.now()-(lease.foreignSince??since)<after||
+    if(after===undefined||after>0&&Date.now()-(lease.foreignSince??since)<after||
       (lease.foreign?.length?lease.foreignConfirmed:lease.assertedAt!==undefined)||!this.eligible(lease,peer))return false;
     return peer.host!=='agy'||!membershipId||!pendingAgyEffects(this.store,{memberId:peerId,roomId:lease.pairId,membershipId});
   }
@@ -579,7 +609,7 @@ export class Takeovers {
     const check=await this.inspect(lease);
     if(!check)throw unavailable();
     if(lease.foreign?.length){
-      if(!check.result.assertAfterMs||check.foreign?.remaining.length!==lease.foreign.length){
+      if(check.result.assertAfterMs===undefined||check.foreign?.remaining.length!==lease.foreign.length){
         this.saveForeign(lease,check);
         throw unavailable();
       }
@@ -655,7 +685,7 @@ export class Takeovers {
     if(lease.assertedAt===undefined||lease.resumeRevoked)return lease;
     const peer=this.store.peer(lease.peerId);
     if(takeoverMembershipMatches(this.store,lease)&&(lease.conflictOnly?resumedSource(this.store,lease,peer):
-      originalHolders(this.store,lease,peer)))return lease;
+      originalResumeHolders(this.store,lease,peer)))return lease;
     this.quiet.reset(lease.id);
     const revoked={...lease,resumeRevoked:true as const,foreignConfirmed:undefined,
       wait:{since:lease.wait?.since??Date.now(),reason:lease.foreign?.length?'foreign' as const:'asserted' as const,
@@ -694,11 +724,11 @@ export class Takeovers {
       const current=this.store.peer(peerId);
       if(lease.conflictOnly)return this.eligible(lease,current)&&(current.host!=='agy'||!lease.membershipId||
         !pendingAgyEffects(this.store,{memberId:peerId,roomId:lease.pairId,membershipId:lease.membershipId}));
-      return this.available(lease,current)&&followTakeover(this.store,lease,current)&&
+      return this.available(lease,current)&&followDeclaration(this.store,lease,current)&&
         (!lease.agy||canResumeAgyAfterAssertion(this.store,this.home,lease,current));
     };
     if(lease.resumeRevoked)return wait('revoked');
-    if(result.verdict==='active'||!result.assertAfterMs)return wait('window');
+    if(result.verdict==='active'||result.assertAfterMs===undefined)return wait('window');
     if(!available())return wait('blocked');
     const backend=lease.conflictOnly?resumedSource(this.store,lease,peer)?.backend:lease.adopted?lease.adopted.endpoint:lease.endpoint;
     let turn:string|undefined;
@@ -730,7 +760,11 @@ export class Takeovers {
     return true;
   }
   async returned(peerId:string,id:string,outcome?:TakeoverReturn,
-    settle?:(lease:Takeover,peer:Peer,exited:{foreground?:Takeover['foreground'];endpoint?:Endpoint})=>boolean|void):Promise<boolean>{
+    settle?:(lease:Takeover,peer:Peer,exited:{foreground?:Takeover['foreground'];endpoint?:Endpoint})=>boolean|void,
+    hint?:TakeoverReturnHint):Promise<boolean>{
+
+    const sample=this.remoteSamples.get(id);
+    if(sample)await sample;
     let value=this.get(peerId);if(!value)return true;if(value.id!==id||value.claude?.ready===false)return false;
     value=this.revokeSuccessor(value);
     const currentSession=this.store.peer(peerId).sessionId;
@@ -764,13 +798,15 @@ export class Takeovers {
     if(!observation?.unchanged()){this.quiet.reset(id);return false;}
     const {result,nextObservation}=observation;
     if(value.foreign?.length){
-      if(value.foreignConfirmed&&result.assertAfterMs&&observation.foreign?.remaining.length===value.foreign.length)
+      if(value.foreignConfirmed&&result.assertAfterMs!==undefined&&observation.foreign?.remaining.length===value.foreign.length)
         return this.observeAssertion(value,observation);
       return this.saveForeign(value,observation);
     }
     if(result.verdict==='active'||result.verdict==='unknown'){
       if(value.assertedAt!==undefined)return this.observeAssertion(value,observation);
-      this.saveObservation(value,result,nextObservation);return false;
+      this.saveObservation(value,result,nextObservation);
+      if(hint&&result.missingExitProof&&this.canConfirm(value,0,Date.now()))hint.reason='opaque';
+      return false;
     }
     const lease={...value,window:result.window??value.window},peer=this.store.peer(peerId);
     const opened=result.verdict!=='not_started'&&(!!lease.foreground||!!lease.window?.natives.length||lease.window?.protocol!=='gated');

@@ -95,6 +95,14 @@ test('本人已确认关窗后保留原时钟，解释接续条件，不重复�
   }
 });
 
+test('包装器无法补齐退出证据时，已签发的确认步骤立即显示，不被上次权限失败盖住',()=>{
+  const takeover_wait={...wait,reason:'opaque' as const};
+  const previous={change_id:'older',state:'failed' as const,error_code:'policy_changed',restore_available:false,changed_fields:[]};
+  const {problems,status_bar}=projectStatus({members:[{...member,takeover_wait,permission_change:previous}]},since);
+  assert.equal(problems.length,1);assert.ok(status_bar.user?.includes(command));
+  assert.equal(problems[0]?.quiet,false);
+});
+
 test('外部窗口重新登记时立即保留一行，优先于旧权限失败，只暂停自己的发送',()=>{
   const takeover_wait={...wait,reason:'foreign' as const,token:undefined};
   const code='takeover_unverified',members=[{...member,takeover_wait,recovery:{state:'blocked',precondition:code,since},

@@ -77,13 +77,14 @@ export function canRegisterCodexBackground(store:Store,peer:Peer,input:RegisterI
 }
 
 
-export async function managedCodexRegistration(store:Store,home:string,input:RegisterInput,read?:ManagedThreadLookup):Promise<Peer|undefined>{
+export async function managedCodexRegistration(store:Store,home:string,input:RegisterInput,read?:ManagedThreadLookup,guard?:()=>void):Promise<Peer|undefined>{
   if(input.host!=='codex'||!input.endpoint.pid||!input.endpoint.procStart)return;
   const native={pid:input.endpoint.pid,startedAt:input.endpoint.procStart},observedState=input.endpoint.mode==='app-server'?input.state:undefined,records=managedRuntimes(home),owned=ownedProcesses(home).records;
   const identity=(pid:number|undefined,start:string|undefined)=>pid===native.pid&&start===native.startedAt;
   let matches=records.filter(({value:r})=>identity(r.pid,r.procStart)||identity(r.wrapperPid,r.wrapperProcStart)||owned.some(p=>identity(p.identity.pid,p.identity.startedAt)&&(p.proof.launchId===r.id||p.proof.launchId===r.endpoint)));
   if(!matches.length&&records.some(r=>r.value.state==='starting')){
     const chain=await processAncestors(native.pid,12);if(chain[0]?.startedAt!==native.startedAt)throw new BridgeError('managed_proof_unverified','原生登记进程代次已改变。');
+    guard?.();
     matches=records.filter(({value:r})=>chain.some(p=>p.pid===r.pid&&p.startedAt===r.procStart||p.pid===r.wrapperPid&&p.startedAt===r.wrapperProcStart||owned.some(o=>o.identity.pid===p.pid&&o.identity.startedAt===p.startedAt&&(o.proof.launchId===r.id||o.proof.launchId===r.endpoint))));
   }
   if(matches.length>1)throw new BridgeError('managed_proof_unverified','原生登记同时匹配多个启动记录。');
@@ -91,6 +92,7 @@ export async function managedCodexRegistration(store:Store,home:string,input:Reg
 
   if(runtime.kind==='owned'&&runtime.state==='ready'&&runtime.pid&&runtime.procStart&&runtime.generationFormat!==generationFormat){
     const live=await processIdentity(runtime.pid).catch(()=>undefined);
+    guard?.();
     const latest=runtimeFor(home,{id:runtime.id});
     if(!latest||!sameRuntime(runtime,latest.value))throw new BridgeError('managed_proof_unverified','核验期间托管运行时已经变化。');
     if(live?.startedAt===runtime.procStart&&!['Z','X'].includes(live.state??'')){
@@ -114,6 +116,7 @@ export async function managedCodexRegistration(store:Store,home:string,input:Reg
         child=relation==='descendant';unverified=relation==='unverified';
       }
     }catch{unverified=true;}
+    guard?.();
     if(store.peer(peer.id).sessionId!==peer.sessionId||!store.membershipMatches(peer.id,member)||!sameRuntime(runtime,runtimeFor(home,{id:runtime.id})?.value))throw new BridgeError('managed_proof_unverified','线程核验期间原会话或运行时代次已改变。');
     if(unverified)throw new BridgeError('managed_proof_unverified','自有运行时暂时无法核验这个线程，未登记或改变原根会话；稍后重试。');
     if(child){

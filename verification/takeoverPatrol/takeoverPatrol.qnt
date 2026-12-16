@@ -6,24 +6,26 @@ module takeoverPatrol {
   pure val initial = {scope:"current",enabled:true,paused:false,condition:"preparing",age:-1,asserted:false,attempts:0,reservation:"none"}
   pure val scopes = Set("current","detached","rejoined")
   pure val controls = Set("enabled","disabled","paused","resumed")
-  pure val checks = Set("unknown","stopping","healthy","settleFailed","settled")
+  pure val checks = Set("unknown","incomplete","stopping","healthy","settleFailed","settled")
   pure val events = scopes.union(controls).union(checks).union(Set("restart","defer","almost","tick","hour","retire","failure","retired","legacyWait","asserted"))
   pure def held(s:Patrol):bool = s.condition!="settled"
   // 暂停保留在成员状态中。离房后的原预约不需要恢复投递，但提交和结清回收都必须复核启用状态。
   pure def canFinish(s:Patrol):bool =
     s.enabled and s.scope=="detached" and s.reservation=="pending" and s.condition=="settled"
   pure def eligible(s:Patrol):bool = canFinish(s) and s.attempts<3
-  // age 只计普通等待。声明只能在原等待已显示后生效，重新观察到健康前台也保留已收到声明的提示。
+  // incomplete 代表原组已空且不可能再取得退出证明，其余资格已核实。用户一旦声明即转回自动核对。
+  pure def immediate(s:Patrol):bool = not(s.asserted) and s.condition=="incomplete" and s.scope!="rejoined"
   pure def reason(s:Patrol):str =
     if (s.asserted) "asserted" else if (s.age<0) "none" else s.condition
   pure def visible(s:Patrol):str =
     // 已离房的关窗确认只保留内部拦截，尝试再次加入时单独解释。旧库重入者仍需看到原资格的拦截。
-    if (not(held(s)) or (s.asserted and s.scope=="detached") or (not(s.asserted) and s.age<300000)) "quiet"
+    if (not(held(s)) or (s.asserted and s.scope=="detached") or (not(immediate(s)) and s.age<300000)) "quiet"
     else if (Set("detached","rejoined").contains(s.scope)) "global"
     else "member"
   // 这里只核对提示时钟。独立用户、令牌、后继、活体及未决副作用由 takeoverExit 在提交时重新核验。
   pure def assertionWindow(s:Patrol):str =
-    if (s.asserted or s.condition!="unknown" or s.scope=="rejoined" or s.age<300000) "none"
+    if (immediate(s)) "now"
+    else if (s.asserted or s.condition!="unknown" or s.scope=="rejoined" or s.age<300000) "none"
     else if (s.age<3600000) "impossibleOnly"
     else "unresolved"
   pure def move(s:Patrol,e:str):Patrol = {
@@ -46,7 +48,7 @@ module takeoverPatrol {
     else if (not(held(s))) s
     else if (checks.contains(e) or e=="defer")
       { ...s,condition:if (e=="defer") "settleFailed" else e,asserted:s.asserted and e!="settled",
-        age:if (e=="healthy" or e=="settled") -1 else if (s.age<0) 0 else s.age }
+        age:if ((e=="healthy" and not(s.asserted)) or e=="settled") -1 else if (s.age<0) 0 else s.age }
     else if (e=="almost" and s.age==0) s.with("age",299999)
     else if (e=="tick" and s.age>=0 and s.age<300000) s.with("age",300000)
     else if (e=="hour" and s.age>=0) s.with("age",3600000)
@@ -67,18 +69,19 @@ module takeoverPatrol {
       (t.asserted and not(s.asserted)) implies e=="asserted",
       (s.asserted and e!="settled") implies t.asserted,
       t.asserted implies (held(t) and not(eligible(t)) and assertionWindow(t)=="none" and reason(t)=="asserted" and
-        visible(t)==(if (t.scope=="current") "member" else if (t.scope=="detached") "quiet" else "global")),
+        visible(t)==(if (t.age<300000 or t.scope=="detached") "quiet" else if (t.scope=="current") "member" else "global")),
       (held(s) and checks.contains(e)) implies t.condition==e,
-      (held(s) and e=="healthy") implies t.age == -1,
+      (held(s) and not(s.asserted) and e=="healthy") implies t.age == -1,
       (not(held(s)) or e=="settled") implies (not(held(t) or t.asserted) and reason(t)=="none" and visible(t)=="quiet"),
       (held(s) and s.age>=0 and e=="tick") implies ((visible(t)=="quiet")== (t.asserted and t.scope=="detached")),
       (held(s) and s.age>=0 and not(Set("healthy","settled").contains(e))) implies t.age>=s.age,
       (visible(t)=="member") implies t.scope=="current",
       (visible(t)=="global") implies Set("detached","rejoined").contains(t.scope),
-      (not(s.asserted) and (s.age<300000 or s.condition=="healthy")) implies visible(s)=="quiet",
-      (Set("preparing","healthy").contains(s.condition) and checks.contains(e) and e!="healthy" and e!="settled") implies t.age==0,
+      (not(immediate(s)) and s.age<300000) implies visible(s)=="quiet",
+      (not(s.asserted) and Set("preparing","healthy").contains(s.condition) and checks.contains(e) and e!="healthy" and e!="settled") implies t.age==0,
       (t.condition=="preparing") implies (t.age<0 and visible(t)=="quiet"),
-      (assertionWindow(t)!="none") implies (visible(t)!="quiet" and t.condition=="unknown" and t.scope!="rejoined"),
+      (assertionWindow(t)!="none") implies (visible(t)!="quiet" and Set("unknown","incomplete").contains(t.condition) and t.scope!="rejoined"),
+      (assertionWindow(t)=="now") == (immediate(t) and visible(t)!="quiet"),
       (assertionWindow(t)=="unresolved") implies t.age>=3600000,
       (s.scope=="rejoined") implies (not(eligible(t)) and t.scope=="rejoined"),
       (e!="paused" and e!="resumed") implies t.paused==s.paused,
@@ -113,13 +116,17 @@ module takeoverPatrol {
       reachable.exists(s=>s.scope==k and s.enabled==b and s.paused==p and visible(s)!="quiet")))
   run assertionTest = init.expect(tuples(scopes,Set(false,true),Set(false,true)).forall(((k,b,p))=>{
     val matching=reachable.filter(s=>s.scope==k and s.enabled==b and s.paused==p and s.asserted)
-    matching.exists(s=>s.condition=="healthy" and s.age == -1) and matching.forall(s=>{
+    matching.exists(s=>s.condition=="healthy" and s.age>=0) and matching.forall(s=>{
       val healthy=advance(s,"healthy")
       val waiting=advance(advance(healthy,"restart"),"unknown")
-      reason(healthy)=="asserted" and waiting.age==0 and reason(waiting)=="asserted" and
+      reason(healthy)=="asserted" and waiting.age==s.age and reason(waiting)=="asserted" and
         assertionWindow(advance(waiting,"hour"))=="none" and advance(waiting,"settled")==advance(s,"settled")
     })
   }))
+  run incompleteReplayTest = init.then(take("incomplete")).then(take("restart"))
+    .expect(visible(state)=="member" and assertionWindow(state)=="now" and state.age==0)
+    .then(take("asserted")).expect(held(state) and state.asserted and visible(state)=="quiet")
+    .then(take("tick")).expect(visible(state)=="member" and assertionWindow(state)=="none")
   run detachedReplayTest = init.then(take("detached")).then(take("retire")).then(take("failure")).then(take("failure"))
     .then(take("failure")).then(take("almost")).then(take("restart")).then(take("tick")).then(take("defer"))
     .then(take("settled")).expect(eligible(state) and state.attempts==0)
@@ -146,9 +153,9 @@ module takeoverPatrol {
     .then(take("settled")).expect(eligible(state) and not(state.asserted) and visible(state)=="quiet")
   run acknowledgedReplayTest = init.then(take("unknown")).then(take("tick")).then(take("asserted"))
     .then(take("restart")).then(take("disabled")).then(take("healthy"))
-    .expect(state.age == -1 and reason(state)=="asserted" and visible(state)=="member")
+    .expect(state.age==300000 and reason(state)=="asserted" and visible(state)=="member")
     .then(take("restart")).then(take("unknown"))
-    .expect(state.age==0 and reason(state)=="asserted" and visible(state)=="member")
+    .expect(state.age==300000 and reason(state)=="asserted" and visible(state)=="member")
     .then(take("almost")).then(take("tick"))
     .expect(state.condition=="unknown" and reason(state)=="asserted" and assertionWindow(state)=="none")
   run assertedRejoinedReplayTest = init.then(take("detached")).then(take("retire")).then(take("unknown")).then(take("hour"))

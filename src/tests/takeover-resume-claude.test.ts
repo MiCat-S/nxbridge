@@ -19,7 +19,7 @@ import {overrideEnvironment} from './support/environment.js';
 import {registration} from './support/registration.js';
 import {claimDirectWindow} from './support/takeover-direct.js';
 
-async function setup(t:TestContext,mode:'child'|'adopted'|'legacy'){
+async function setup(t:TestContext,mode:'child'|'adopted'|'legacy',ended=false){
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const {broker,store,c,x,claude}=fixture(t),{home}=broker;
   const {takeovers}=broker as unknown as {takeovers:Takeovers};
@@ -85,6 +85,7 @@ async function setup(t:TestContext,mode:'child'|'adopted'|'legacy'){
   }
 
   const lease=takeovers.get(id)!,endpoint=store.endpoint(id)!;
+  if(ended)assert.ok(store.endBoundContext(store.bindings.current(id)!,'unknown',Date.now()+1));
   const readChild=()=>claudeChild(home,id);
   const resumed=()=>store.setting<{leaseId:string;sessionId:string;membershipId:string;backend:{epoch:string}}>('takeoverResumed:'+id);
   const poll=()=>lifecycle(broker).returnTakeover(id,lease.id);
@@ -151,6 +152,23 @@ async function setup(t:TestContext,mode:'child'|'adopted'|'legacy'){
     noEffects();
   }
   return{store,id,broker,claude,sessionId,file,lease,endpoint,readChild,takeovers,resumed,queue,sample,almost,resume,noEffects};
+}
+
+for(const mode of ['child','adopted'] as const){
+  test('原绑定收到普通结束通知后，用户声明及静默只撤销原路由 '+mode,async t=>{
+    const f=await setup(t,mode,true);
+    await f.resume();
+    if(mode==='child')assert.deepEqual(f.readChild()?.modelProfile,{model:'后台选择'});
+  });
+  test('声明后临近接续时收到明确切换，旧授权作废 '+mode,async t=>{
+    const f=await setup(t,mode,true);
+    await f.almost();
+    const binding=f.store.bindings.current(f.id)!;
+    f.store.endBoundContext(binding,'switch',Date.now()+1);
+    assert.equal(await f.sample(1),false);
+    assert.equal(f.takeovers.wait(f.id)?.readiness,'revoked');
+    assert.ok(!f.resumed());f.noEffects();
+  });
 }
 
 test('旧版包装器跨引导后只认原交接与原绑定，声明和完整静默后接回后台',async t=>{

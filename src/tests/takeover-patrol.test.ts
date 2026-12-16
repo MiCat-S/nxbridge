@@ -8,6 +8,7 @@ import type {Takeover,Takeovers} from '../broker/recovery/takeover.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {claudeChild,claudeChildFile,claudeChildGeneration,type ClaudeChildRecord,type ClaudeHandoffResult} from '../hosts/claude/claude-child.js';
 import type {ClaudeHandoffProbe} from '../hosts/claude/claude-handoff.js';
+import {gatedWindow} from '../hosts/window-gate.js';
 import {sameWindowProcess} from '../hosts/window-evidence.js';
 import type {verifiedWindowProcess} from '../hosts/window-identity.js';
 import {formatGlobalStatus,formatStatus} from '../integration/mcp/presentation.js';
@@ -22,6 +23,7 @@ import {FakeAdapter} from './support/fake-adapter.js';
 import {modelTraces} from './support/model-traces.js';
 import {registration} from './support/registration.js';
 import {historicalMembership} from './support/takeover-membership.js';
+import {windowRequest} from './support/takeover-controller.js';
 import {temporaryDirectory} from './support/temporary.js';
 
 interface Patrol {scope:string;condition:string;age:number;asserted:boolean;enabled:boolean;reservation:string}
@@ -55,7 +57,8 @@ function visibility(broker:Broker,observer:Peer,id:string,scope:'quiet'|'member'
 for(const [name,frames] of modelTraces<Patrol>('takeoverPatrol')){
 
   if(frames.some(({state})=>state.reservation!=='none'))continue;
-  test('接管巡检保留原等待的时钟和可见范围 '+name,async t=>{
+  const wrapper=frames.some(({event})=>event==='incomplete');
+  test('接管巡检保留原等待的时钟和可见范围 '+name,{skip:wrapper&&process.platform==='win32'},async t=>{
     t.mock.timers.enable({apis:['Date'],now:Date.now()});
     const tmp=temporaryDirectory(),home=tmp.directory,file=path.join(home,'patrol.db');
     const config={...DEFAULT_CONFIG,implicit:'never' as const,codexHome:home,claudeHome:home,
@@ -65,7 +68,8 @@ for(const [name,frames] of modelTraces<Patrol>('takeoverPatrol')){
     const worker=name==='oldWorker',observer=worker?x:c;
     const peer=store.updatePeer(worker?c.id:x.id,{owner:'nxbridge',state:'ready'}),{id}=peer;
     const group=name==='hour'?store.rooms.create([c.id,x.id]):store.pair(c.id,x.id);
-    const endpoint=store.endpoint(id)!,controller={pid:31001,procStart:'启动器'},entry={pid:31002,procStart:'接管入口'};
+    const endpoint=store.endpoint(id)!,controller=wrapper?(await windowRequest()).controller:{pid:31001,procStart:'启动器'};
+    let entry={pid:31002,procStart:'接管入口'},launcherAlive=true;
     const record:ClaudeChildRecord={version:1,peerId:id,sessionId:peer.sessionId!,address:'旧控制地址',cwd:home,
       phase:'active',hasSession:true,updatedAt:Date.now(),worker:{pid:31003,startedAt:'旧代次',parentPid:1,name:'旧 worker'}};
     const child=claudeChildFile(home,id);
@@ -79,7 +83,11 @@ for(const [name,frames] of modelTraces<Patrol>('takeoverPatrol')){
       const {takeovers}=broker as unknown as {takeovers:Takeovers};
 
       const probe:typeof probeProcesses=async rows=>rows.map(row=>{
-        if(sameWindowProcess(row,controller))observations++;
+        if(sameWindowProcess(row,controller)){
+          observations++;
+          if(wrapper)return launcherAlive?'alive':'dead';
+        }
+        if(wrapper&&sameWindowProcess(row,entry))return'dead';
         if(row.pid===endpoint.pid&&row.procStart===endpoint.procStart)return'alive';
         if(sameWindowProcess(row,entry)&&healthy)return'alive';
         return'unknown';
@@ -116,6 +124,17 @@ for(const [name,frames] of modelTraces<Patrol>('takeoverPatrol')){
       switch(event){
         case'init':break;
         case'disabled':store.updatePeer(id,{enabled:false});break;
+        case'incomplete':{
+          assert.equal(await gatedWindow(process.execPath,['-e','0'],home,process.env,home,lease.id,async foreground=>{
+            entry=foreground;
+            await takeovers.admit(lease,{foreground,window_mode:'opaque'},()=>{});
+          }),0);
+          const params={peer_id:id,lease_id:lease.id,session_id:lease.sessionId,window_report:{controller,entry,outcome:'waited'}};
+          assert.deepEqual(await broker.dispatch('open.return',{...params,lease_id:randomUUID()}),{returned:false});
+          assert.deepEqual(await broker.dispatch('open.return',params),{returned:false,reason:'opaque'});
+          assert.equal(takeovers.wait(id)?.token,undefined);
+          launcherAlive=false;await sweep();break;
+        }
         case'unknown':case'stopping':healthy=false;await sweep();break;
         case'almost':t.mock.timers.tick(299_999);break;
         case'tick':case'hour':{
@@ -126,7 +145,8 @@ for(const [name,frames] of modelTraces<Patrol>('takeoverPatrol')){
             t.mock.timers.tick(remaining-1);
             await sweep();
             assert.equal(takeovers.wait(id)?.token,undefined,where);
-            visibility(broker,observer,id,state.asserted||event==='hour'?'member':'quiet',undefined,where+' 前一毫秒',state.asserted);
+            const show=event==='hour'||state.asserted&&Date.now()-assertedSince!>=300_000;
+            visibility(broker,observer,id,show?'member':'quiet',undefined,where+' 前一毫秒',state.asserted&&show);
           }
           t.mock.timers.tick(1);
           if(!worker||event==='hour')await sweep();
@@ -179,10 +199,11 @@ for(const [name,frames] of modelTraces<Patrol>('takeoverPatrol')){
         assert.deepEqual(claudeChild(home,id),record,where);
       }
       token=wait?.token;
-      const eligible=!state.asserted&&state.condition==='unknown'&&state.age>=(claimed?300_000:3_600_000);
+      const eligible=!state.asserted&&(state.condition==='incomplete'||state.condition==='unknown'&&state.age>=(claimed?300_000:3_600_000));
       assert.equal(!!token,eligible,where);
       assert.equal(current?.wait?.token,token,where);
-      visibility(broker,observer,id,!state.asserted&&state.age<300_000?'quiet':state.scope==='current'?'member':'global',token,where,state.asserted);
+      const visible=eligible||state.age>=300_000;
+      visibility(broker,observer,id,!visible?'quiet':state.scope==='current'?'member':'global',token,where,state.asserted&&visible);
       if(event==='hour'&&token){
 
         const now=Date.now();
