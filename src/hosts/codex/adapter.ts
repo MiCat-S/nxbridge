@@ -2168,7 +2168,8 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
         throw new BridgeError('runtime_changed','启动预检期间出现新的或有变化的运行时，未重复启动。');
       requireCodexHome(launch.configHome,proof.configHomeKey);
       const environmentProfile=launchEnvironmentProfile(launch);
-      const version=launch.version??launch.profile?.version;
+
+      const recorded=launch.profile?.version,version=launch.version??(recorded&&hostVersion(recorded)?recorded:undefined);
       const saved:ManagedRuntime={id:runtimeId,...(peerId?{peerId}:{}),owner:managedMarker(this.home),kind:'owned',state:'starting',endpoint,
         configHome:launch.configHome,configHomeExplicit:launch.configHomeExplicit,configHomeKey:proof.configHomeKey,launchMethod:launch.method,createdAt:Date.now(),bootstrapRevision:backgroundState(this.home)?.revision,
         executable:launch.executable.command,launchCommandKey:codexLaunchCommandKey(launch),version:version&&diagnostic.text(version),

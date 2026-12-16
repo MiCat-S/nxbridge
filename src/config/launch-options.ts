@@ -43,10 +43,13 @@ export function environmentIssue(key:string,value:unknown,issue:z.core.$ZodIssue
       return{name,zh:'不能设置保留变量 '+name+(replacement?'，请改用 '+replacement:'，请移除该变量'),
         en:'Remove the reserved variable '+name+(replacement?', use '+replacement+' instead':'')};
     }
-    return{name,zh:name+' 应为不含 NUL 的字符串',en:name+' must be a string without NUL characters'};
+    return{name,zh:name+' 的值要写成一段文字，不能含空字符（NUL）或无法识别的字符',en:name+' must be text without NUL or invalid characters'};
   }
-  if(issue.code==='custom')return{zh:issue.message,en:'On Windows, variable names cannot differ only by case'};
-  return{zh:'请使用合法环境变量名和字符串值',en:'Use valid environment variable names and string values'};
+  if(issue.code==='custom'){
+    const names=value&&typeof value==='object'?Object.keys(value):[],same=names.filter(name=>names.some(other=>other!==name&&other.toUpperCase()===name.toUpperCase()));
+    return same.length?{zh:'Windows 不区分变量名大小写，'+same.join('、')+' 是同一个变量，请只保留一个',en:'Windows treats '+same.join(', ')+' as one variable; keep only one'}:{zh:issue.message,en:'On Windows, variable names cannot differ only by case'};
+  }
+  return{zh:'变量名只能用字母、数字和下划线（不能以数字开头），值要写成文字',en:'Use names made of letters, digits and underscores (not starting with a digit) and text values'};
 }
 
 

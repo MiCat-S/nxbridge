@@ -143,6 +143,6 @@ export async function selectSessionLaunch(host:Host,config:BridgeConfig,options:
   const detail=checked.length?checked.map(value=>value.executable+'（'+(value.version??'版本未知')+'）：'+value.reason).join('；'):'此会话尚未留下可核验的程序来源';
   const pins=[...(config[commandKey]?['command']:[]),...(config[binaryKey]?['binary']:[])];
   const configHome=originalHome??config[homeKey]??'<原配置目录>';
-  const repair=pins.length?`先在系统终端取消固定入口：${pins.map(key=>'nxbridge config unset hosts.'+host+'.'+key).join('；')}；或者把它改成支持原会话版本的程序完整路径。`:`在系统终端运行 nxbridge config set hosts.${host}.binary <程序完整路径>，指定原安装渠道里能用的 ${host}（配置目录仍用 ${configHome}）；也可以在 ${options.cwd??process.cwd()} 里用平时的方式按会话 ID ${options.sessionId} 打开它，nxbridge 会记下新的程序。`;
-  throw Object.assign(new BridgeError(code,`无法恢复原 ${host} 会话${writer?'（写入版本 '+writer+'）':''}。检查过：${detail}。${repair}原消息已保留；${code==='launch_probe_unavailable'?'临时的核验失败会按退避自动重试。':'入口或配置一变就会重新核验。'}`),{launchCandidates:checked});
+  const repair=pins.length?`先在独立终端取消固定入口：${pins.map(key=>'nxbridge config unset hosts.'+host+'.'+key).join('；')}；或者把它改成支持原会话版本的程序完整路径。`:`在独立终端运行 nxbridge config set hosts.${host}.binary <程序完整路径>，指定原安装渠道里能用的 ${HOST_METADATA[host].label}（配置目录仍用 ${configHome}）；也可以在 ${options.cwd??process.cwd()} 里用平时的方式按会话 ID ${options.sessionId} 打开它，nxbridge 会记下新的程序。`;
+  throw Object.assign(new BridgeError(code,`无法恢复原 ${HOST_METADATA[host].label} 会话${writer?'（写入版本 '+writer+'）':''}。检查过：${detail}。${repair}原消息已保留；${code==='launch_probe_unavailable'?'临时的核验失败会按退避自动重试。':'入口或配置一变就会重新核验。'}`),{launchCandidates:checked});
 }

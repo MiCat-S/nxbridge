@@ -122,7 +122,11 @@ await server.connect(new StdioServerTransport());
       dedicated:true,endpoint:'previous-endpoint',createdAt:1,pid:1,procStart:'previous-generation',configHome:codexhome,executable});
   }
 
-  const placeholder=store.placeholder('codex',temp.directory),initial=await codex.ensureEndpoint(temp.directory,placeholder.id,undefined,undefined,codexhome);
+  const seeded=clean?profileState(home).observations?.find(row=>row.host==='codex'&&row.kind==='managed'&&row.sourceSession==='previous-generation'):undefined;
+  if(clean)assert.ok(seeded,'应已登记上一代后台的启动记录');
+
+  const placeholder=store.placeholder('codex',temp.directory),initial=await codex.ensureEndpoint(temp.directory,placeholder.id,undefined,undefined,codexhome,undefined,
+    seeded?{profileId:seeded.id,executable:seeded.exe}:undefined);
   addresses.add(initial);
   const runtimeRecord=managedRuntimes(home).find(record=>record.value.peerId===placeholder.id)!,child={pid:runtimeRecord.value.pid!};metadata=runtimeRecord.file;
   assert.equal(runtimeRecord.value.dedicated,true);pids.add(child.pid);

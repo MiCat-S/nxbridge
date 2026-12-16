@@ -5,7 +5,7 @@ import {isNativeHostProcess} from '../shared/host-metadata.js';
 
 export const terminalOriginSchema=z.object({pid:z.number().int().positive(),procStart:z.string().min(1),tty:z.boolean()});
 export type TerminalOrigin=z.infer<typeof terminalOriginSchema>;
-export const HOSTING_TERMINAL_MESSAGE='请在独立的系统终端（Terminal.app、Windows Terminal 等）里运行 nxbridge adopt/release codex。非交互 shell 和 Claude / Codex 里的终端都不能执行这个操作；也可以让 Claude 发信，在出现的选择里选“后台继续原会话”。';
+export const HOSTING_TERMINAL_MESSAGE='请在独立终端（Terminal.app、Windows Terminal 等）里运行 nxbridge adopt/release codex。非交互 shell 和 Claude / Codex 里的终端都不能执行这个操作；也可以让 Claude 发信，在出现的选择里选“后台继续原会话”。';
 interface TerminalCapture {interactive:boolean;identity:typeof processIdentity}
 export async function externalTerminalOrigin(context:TerminalCapture={interactive:process.stdin.isTTY===true,identity:processIdentity},allowRedirected=false):Promise<TerminalOrigin|undefined>{
 

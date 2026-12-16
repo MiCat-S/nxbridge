@@ -77,10 +77,10 @@ const holdText:Record<string,{zh:string;en:string}>={
   inventory_unverified:{zh:'还没查清有哪些可用的会话',en:'Available sessions could not be verified'},
   lineage_choice:{zh:'这个对话可能还在另一个窗口里开着，无法确定该接回哪个成员。请关闭多余的窗口，重新选择成员。可以在 Codex 里输入 nxbridge room，在 Claude 里输入 /nxbridge room，或请 Gemini 打开房间选择框',en:"This conversation may still be open in another window. Close any extra windows and pick members again. Type nxbridge room in Codex or /nxbridge room in Claude, or ask Gemini to open the room picker"},
   room_paused:{zh:'房间已暂停',en:'the room was paused'},
-  launch_command_missing:{zh:'找不到指定的启动程序，请核对启动命令',en:'Check the configured launch command'},
-  launch_command_invalid:{zh:'指定的启动程序无法运行，请核对程序路径',en:'Check the configured program path'},
-  launch_profile_missing:{zh:'启动程序或配置目录不可用，请恢复原程序和目录',en:'Restore the original program and configuration directory'},
-  agy_unavailable:{zh:'找不到 Gemini 启动程序，请核对 agy 安装和启动设置',en:'Check the agy installation and launch settings'},
+  launch_command_missing:{zh:'找不到配置里设置的启动程序，请核对设置的命令或程序路径',en:'Check the configured launch command'},
+  launch_command_invalid:{zh:'配置里设置的启动程序无法运行，请核对程序路径',en:'Check the configured program path'},
+  launch_profile_missing:{zh:'原来用的程序或配置目录已不存在，请恢复到原位置，或正常打开一次这个程序让 nxbridge 记下新位置',en:'Restore the original program and configuration directory'},
+  agy_unavailable:{zh:'找不到 Gemini（agy）程序，装在非默认位置的话请设置 hosts.agy.binary',en:'Check the agy installation and launch settings'},
   invalid_config:{zh:'启动用的配置文件无法读取，请检查后再选一次',en:'Check the host configuration file'},
 };
 
