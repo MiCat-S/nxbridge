@@ -36,8 +36,10 @@ export async function recoveryCall($,e,next){
   catch(error){return{deny:modelMessage(error)};}
 }
 
-const RECOVERY_LEAD='〔nxbridge 压缩后自动附上的恢复信息，供 AI 接续工作，你无需处理〕',RECOVERY_HEAD='nxbridge recovery facts rev ';
-function isRecoveryFacts(text){return typeof text==='string'&&(text.startsWith(RECOVERY_HEAD)||text.startsWith(RECOVERY_LEAD+'\n'+RECOVERY_HEAD));}
+const RECOVERY_LEAD='〔nxbridge 压缩后自动附上的恢复信息，供 AI 接续工作，用户无需处理〕',RECOVERY_HEAD='nxbridge recovery facts rev ';
+
+const RECOVERY_LEADS=[RECOVERY_LEAD,'〔nxbridge 压缩后自动附上的恢复信息，供 AI 接续工作，你无需处理〕'];
+function isRecoveryFacts(text){return typeof text==='string'&&(text.startsWith(RECOVERY_HEAD)||RECOVERY_LEADS.some(lead=>text.startsWith(lead+'\n'+RECOVERY_HEAD)));}
 export async function recoveryCompact($,e,next){
   if(e.agentId)return next(e);
   const context=await captureContext($),lease=JSON.stringify(context.binding);

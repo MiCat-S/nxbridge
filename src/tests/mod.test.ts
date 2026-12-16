@@ -634,7 +634,7 @@ test('Mod 压缩保留调用方说明、原生句柄与计费信息，只对已�
   let input:any;
   const result=await h.run('session.compact',{trigger:'auto',instructions:'调用方说明',messages:[]},async(e:any)=>{input=e;return original;});
   assert.match(input.instructions,/^调用方说明\n\nnxbridge: keep member tasks\/decisions/);
-  assert.equal(result.messages.length,2);assert.equal(result.messages[0],original.messages[0]);assert.equal(result.messages[1].role,'user');assert.match(result.messages[1].text,/^〔nxbridge 压缩后自动附上的恢复信息，供 AI 接续工作，你无需处理〕\nnxbridge recovery facts rev 2 /);
+  assert.equal(result.messages.length,2);assert.equal(result.messages[0],original.messages[0]);assert.equal(result.messages[1].role,'user');assert.match(result.messages[1].text,/^〔nxbridge 压缩后自动附上的恢复信息，供 AI 接续工作，用户无需处理〕\nnxbridge recovery facts rev 2 /);
   assert.equal(result.usage,original.usage);assert.equal(result.tokensAfter,20);assert.equal(h.prompts.length+h.appends.length,0);
   const before=h.calls.filter(c=>c.operation==='recovery').length;
   for(const event of [{trigger:'precompute'},{trigger:'auto',agentId:'child'}])assert.equal(await h.run('session.compact',{...event,messages:[]},async()=>original),original);
