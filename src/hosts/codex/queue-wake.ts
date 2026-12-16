@@ -79,8 +79,8 @@ const defaults={run:runCli,control:configClient,identity:processIdentity,dedicat
 
 export async function queueCodexWake(home:string,config:BridgeConfig,peer:Peer,endpoint:Endpoint,options:CodexQueueOptions,io=defaults):Promise<CodexQueueReceipt>{
   const {sessionId}=peer,{address,configHome,pid,procStart}=endpoint,{clientUserMessageId,message}=options;
-  const knownWake=message===HEALTH_WAKE_NOTICE||(options.completionNotice?
-    message===OWN_CHILDREN_WAKE_NOTICE:message===wakeNotice(endpoint)||message===roomWakeNotice(endpoint));
+  const knownWake=message===HEALTH_WAKE_NOTICE||message===wakeNotice(endpoint)||message===roomWakeNotice(endpoint)||
+    message===OWN_CHILDREN_WAKE_NOTICE&&!!options.completionNotice;
   if(peer.host!=='codex'||!['root','fork'].includes(peer.kind)||!sessionId||!uuid.test(sessionId)||!configHome||!path.isAbsolute(configHome)
     ||!pid||!procStart||endpoint.peerId!==peer.id||!endpoint.active||endpoint.pendingContext||!clientUserMessageId
     ||!knownWake)throw unavailable();

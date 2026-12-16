@@ -288,6 +288,93 @@ test('最后一轮失败优先采用有结构的原生原因，裸文本不猜�
   assert.equal(providerStatusCause({state:'failed',error:'quota maybe; retry limit'})?.zh,'quota maybe; retry limit');
 });
 
+test('读大会话记录的刷新等待是自动行：前 5 分钟不显示，之后写明已持续多久、不用操作',()=>{
+  const now=3_600_000,member={member_id:'x',name:'Codex',address:'x',host:'codex',enabled:true,state:'ready',owner:'nxbridge'} as const;
+  const issue=(since:number)=>({peerId:'x',owner:'nxbridge',code:'hooks_refresh_pending',state:'waiting_idle',refresh_wait:'history_scan',since});
+  const early=projectStatus({members:[member],integrationIssues:[issue(now-60_000)]},now);
+  assert.equal(early.status_bar.user,undefined);assert.doesNotMatch(early.status_bar.info??'',/会话记录/);
+  const late=projectStatus({members:[member],integrationIssues:[issue(now-20*60_000)]},now);
+  assert.equal(late.status_bar.user,undefined);
+  assert.match(late.status_bar.info!,/正在分批读取核对，读完后会自动更新插件，不用操作/);
+});
+
+test('未配对 Codex 的全局状态也按执行原因和静默时间显示刷新等待',()=>{
+  const now=600000,member={member_id:'x',name:'Codex',address:'x',host:'codex',enabled:true,state:'busy',owner:'nxbridge'} as const;
+  const issue={peerId:'x',code:'hooks_refresh_pending',state:'blocked',refresh_wait:'children',since:1};
+  const show=(health?:Parameters<typeof projectStatus>[0]['members'][number]['health'],since=1)=>{
+    const integrationIssues=[{...issue,since}];
+    const projection=projectStatus({members:[{...member,health}],integrationIssues},now);
+    return formatGlobalStatus({peers:[{...member,id:'x',kind:'fork'}],capabilities:{integrationIssues},...projection});
+  };
+  assert.doesNotMatch(show(undefined,now-1),/子代理的结果/);
+  assert.match(show(),/子代理的结果/);
+  for(const [state,match] of [['networkRetrying',/正在自动重连/],['silent',/没有新进展/],['failed',/无法恢复/]] as const){
+    const text=show({state,lastProgressAt:10,error:'unexpected status 503: 无法恢复',retry:{since:1,message:'网络异常'}});
+    assert.match(text,match);
+    assert.doesNotMatch(text,/子代理的结果/);
+  }
+});
+
+test('后台 Codex 失败时，状态、Mod 和诊断只显示服务原因，刷新记录和错误码仍可查',async t=>{
+  const {store,broker,c,x}=fixture(t);
+  store.pair(c.id,x.id);
+  store.updatePeer(x.id,{owner:'nxbridge',state:'ready'});
+  const endpoint=store.endpoint(c.id)!,revision='status-test';
+  store.saveEndpoint({...endpoint,modRevision:revision});
+  const binding=store.bindings.current(c.id)!;
+  const actor={host:c.host,sessionId:c.sessionId!,memberId:c.id,callId:'status',binding:{key:binding.key,epoch:binding.epoch}};
+  const issue={scope:'runtime',peerId:x.id,owner:'nxbridge',code:'hooks_refresh_pending',state:'blocked',refresh_wait:'children',
+    error_code:'delivery_unsettled',since:Date.now()-600000};
+  t.mock.method((broker as any).codexHooks,'runtimeIssues',()=>[issue]);
+  const address=store.endpoint(x.id)!.address,threadId=x.sessionId!;
+  const message='unexpected status 503 Service Unavailable: 加密历史无法安全重建 (cch_session_id: private-id), url: https://private-api';
+  const completed=(id:string,status:string,error?:object)=>broker.health.observe(address,{method:'turn/completed',params:{threadId,turn:{id,status,error}}});
+  completed('failed','failed',{message});
+  const status=broker.status(actor) as any,global=broker.status() as any;
+  const mod=await (broker as any).modRead(actor,'status',{sessionId:c.sessionId,native:{pid:endpoint.pid,procStart:endpoint.procStart},revision},endpoint.epoch);
+  const expected='模型服务返回 503：加密历史无法安全重建';
+  assert.match(status.status_bar.info,new RegExp(expected));
+  assert.deepEqual(mod.status_bar,status.status_bar);
+  assert.deepEqual(global.capabilities.integrationIssues.find((row:any)=>row.code===issue.code),issue);
+  const verdict=buildDoctorVerdict({bridge:global});
+  for(const text of [formatStatus(status),formatGlobalStatus(global),JSON.stringify(verdict.issues)]){
+    assert.ok(text.includes(expected),text);
+    assert.doesNotMatch(text,/自动更新插件|子代理的结果|暂时不可用/);
+  }
+  assert.doesNotMatch(JSON.stringify([status,mod,global]),/private-id|private-api/);
+  broker.health.observe(address,{method:'turn/started',params:{threadId,turnId:'next'}});
+  completed('next','completed');
+  assert.match(formatStatus(broker.status(actor)),/子代理的结果/);
+});
+
+test('只略过同一成员的自动刷新，保留登录、额度、唤醒阻塞和需确认的刷新操作',()=>{
+  const now=600000,member={member_id:'x',name:'Codex',address:'x',host:'codex',enabled:true,state:'ready',owner:'nxbridge'} as const;
+  const health={state:'failed',error:'unexpected status 503: 无法读取历史',lastProgressAt:now} as const;
+  const issue={peerId:'x',code:'hooks_refresh_pending',state:'blocked',refresh_wait:'queue',since:1};
+  const peer={...member,member_id:'y',address:'y',name:'Y'};
+  const refresh=[issue,{...issue,peerId:'y'}];
+  const failed=projectStatus({members:[{...member,health},peer],integrationIssues:refresh},now);
+  assert.deepEqual(failed.problems.map(p=>p.member_id),['x','y']);
+  assert.match(failed.status_bar.info!,/模型服务返回 503/);
+  const waiting=projectStatus({members:[{...member,health:{...health,loginRejection:401}},peer],integrationIssues:refresh},now);
+  assert.match(waiting.status_bar.user!,/codex login/);
+  assert.deepEqual(waiting.problems.map(p=>p.member_id),['x','y']);
+  const paused=projectStatus({members:[{...member,provider_pause:{kind:'quota',scope:'account',heldCount:1,resumeAt:now+600000}}],
+    integrationIssues:[issue]},now);
+  assert.equal(paused.problems.length,1);assert.match(paused.status_bar.info!,/额度/);
+  const blocked=projectStatus({members:[member,peer],integrationIssues:[issue],
+    blockedWakes:[{subjectId:'x',recipientId:'y',failed:true,reason:'connection'}]},now);
+  assert.equal(blocked.problems.length,1);assert.match(blocked.status_bar.user!,/没能自动叫醒/);
+  for(const action of [{state:'held',retry_command:'nxbridge open codex --member x'}, {refresh_wait:'profile'},
+    {refresh_wait:'disabled'},{refresh_wait:'cache_missing'},{state:'bootstrap_required'},{state:'service_outdated'},
+    {unconfirmed:{token:'offer',messages:1,continuation:false,wake:false}}]){
+    const view=projectStatus({members:[{...member,health}],integrationIssues:[{...issue,refresh_wait:undefined,...action}]},now);
+    assert.deepEqual(view.problems.map(p=>p.owner),['user','auto']);
+    assert.match(view.status_bar.info!,/模型服务返回 503/);
+    if('retry_command'in action)assert.match(view.status_bar.user!,/nxbridge open codex --member x/);
+  }
+});
+
 test('显式设置阻止 root 后台时，启动和恢复都显示可移除的环境设置',()=>{
   const code='claude_bypass_root_env';
   for(const recovery of [undefined,{state:'blocked',precondition:code,next_at:Number.MAX_SAFE_INTEGER}]){

@@ -29,6 +29,8 @@ import {BridgeError} from '../shared/errors.js';
 import type {RuntimeNotice} from '../broker/health/contracts.js';
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
 import {formatRoomStatus} from '../integration/room-copy.js';
+import {hookClockMs} from '../shared/time-budget.js';
+import {mcpHookClientSchema} from '../broker/requests/contracts.js';
 
 class ImageCodex extends FakeAdapter {
   async imageState(peer:Peer){
@@ -1011,6 +1013,30 @@ test('旧双人配对原文在 Codex MCP 历史和取件中使用原生图片块
   const archived=blocks(await f.broker.dispatch('messages.read',{actor,message_ids:[note.id],result_format:'mcp'}),'mcp_content');
   assert.equal(archived.packet.messages[0].message,'配对图片');
   assert.ok(archived.wire.some(block=>block.type==='image'&&block.data===image.base64));
+});
+
+test('校时不中断协调器执行，旧 MCP 负耗时只省略计时，身份边界与参数校验照旧',async t=>{
+  const f=setup(t);
+  t.mock.method(f.broker,'pump',async()=>{});
+  f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,configHome:f.home});
+  const deadlines:number[]=[];
+  t.mock.method((f.broker as any).hookIdentityChecks,'verify',async(_scope:unknown,deadline:number)=>{
+    deadlines.push(deadline-performance.now());
+    return{pid:process.pid,procStart:'test',appServer:true};
+  });
+  const input={session_id:'x',turn_id:'turn',tool_use_id:'tool',hook_event_name:'PostToolUse',nxbridge_timing:{identityMs:1,registrationMs:1,elapsedBeforeBrokerMs:1}};
+  const args={thread_id:'x',hook_pid:process.pid,config_home:f.home,cwd:f.home,input,started_at:Date.now()+60000,elapsed_ms:-0.5};
+  const last=()=>f.store.setting<{event:string;timing?:{elapsedBeforeBrokerMs:number}}>('lastHook');
+  const scopes=t.mock.method(f.broker as any,'codexRootHookScopes');
+  await f.broker.dispatch('hook.client.mcp',args);
+  assert.equal(last()?.event,'PostToolUse');assert.equal(last()?.timing,undefined);
+  assert.equal(scopes.mock.callCount(),0);
+  await f.broker.dispatch('hook.client.mcp',{...args,started_at:Date.now()-60000,monotonic_start_ms:hookClockMs()-250,elapsed_ms:250});
+  assert.ok(deadlines[1]!>0&&deadlines[1]!<=8750);
+  assert.ok(last()!.timing!.elapsedBeforeBrokerMs>=250);
+  for(const elapsed_ms of [NaN,Infinity,-Infinity,undefined,null,'-1'])
+    assert.equal(mcpHookClientSchema.safeParse({...args,elapsed_ms}).success,false);
+  assert.equal(mcpHookClientSchema.safeParse({...args,hook_pid:-1}).success,false);
 });
 
 test('同一 Codex 根窗口与本机连接经投影 hook 核验后可原样取约 5 MiB 的截图，新连接仍使用预览',async t=>{

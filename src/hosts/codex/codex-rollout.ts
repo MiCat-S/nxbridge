@@ -1,4 +1,5 @@
 import {isUtf8} from 'node:buffer';
+import {win32} from 'node:path';
 import {createHash} from 'node:crypto';
 import fs,{closeSync,fstatSync,openSync,read as readAt,statSync,type BigIntStats} from 'node:fs';
 import {open,type FileHandle} from 'node:fs/promises';
@@ -10,6 +11,8 @@ import {decodeZstdRollout} from './codex-rollout-zstd.js';
 import {codexRolloutPath,zstdRolloutPath} from '../history-layout.js';
 
 const CHUNK=64*1024,SEAM_BYTES=128;
+
+export const rolloutPathKey=(file:string)=>process.platform==='win32'?win32.toNamespacedPath(file).toLowerCase():file;
 export const ROLLOUT_HEADER_BYTES=2*1024*1024,ROLLOUT_LINE_BYTES=4*1024*1024;
 export const sameRollout=(a:BigIntStats,b:BigIntStats)=>a.dev===b.dev&&a.ino===b.ino&&a.birthtimeNs===b.birthtimeNs;
 export const sameRolloutVersion=(a:BigIntStats,b:BigIntStats)=>sameRollout(a,b)&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs;
@@ -245,8 +248,10 @@ export class ReverseRolloutFrames {
   get retainedBytes():number{return (this.block?.bytes.length??0)+(this.row?.frames.retainedBytes??0);}
 
   async scan(read:RolloutRead,budget:{bytes:number;deadline:number},accept:AcceptFrame):Promise<void>{
-    while(!this.done&&budget.bytes>0&&performance.now()<budget.deadline){
+
+    while(!this.done&&performance.now()<budget.deadline){
       if(this.row){
+        if(budget.bytes<=0)return;
         const {frames,end}=this.row;
         let stopped=false;
         budget.bytes-=await scanRollout(read,frames,Math.min(end,frames.offset+budget.bytes),frame=>{
@@ -256,22 +261,20 @@ export class ReverseRolloutFrames {
         if(stopped||this.row)return;
         continue;
       }
-      if(this.search===this.floor){
-        if(!this.discardPartial)this.row={frames:new RolloutFrames(this.floor,undefined,false,true),end:this.rowEnd};
-        this.rowEnd=this.floor;
-        continue;
-      }
       const {search}=this;
       if(!this.block||search<=this.block.start||search>this.block.start+this.block.bytes.length){
+        if(budget.bytes<=0)return;
         const length=Math.min(CHUNK,budget.bytes,search-this.floor),start=search-length,bytes=await read(start,length);
         if(bytes.length!==length)throw rolloutChanged();
         this.block={start,bytes};
         budget.bytes-=length;
+        if(performance.now()>=budget.deadline)return;
       }
       const {start,bytes}=this.block;
       const newline=search===this.rowEnd&&!this.discardPartial?search-2:search-1;
       const prior=newline>=start?bytes.lastIndexOf(10,newline-start):-1;
-      if(prior<0){this.search=start;continue;}
+
+      if(prior<0&&start!==this.floor){this.search=start;continue;}
       const rowStart=start+prior+1,end=this.rowEnd;
       this.search=this.rowEnd=rowStart;
       if(this.discardPartial){this.discardPartial=false;continue;}

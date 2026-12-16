@@ -16,7 +16,7 @@ import {queueCodexWake,type CodexQueueParams} from '../hosts/codex/queue-wake.js
 import {RpcClient} from '../ipc/rpc.js';
 import {normalizedHome} from '../integration/hooks/session-bindings.js';
 import {processIdentity} from '../process/process.js';
-import {ROOM_WAKE_NOTICE,HEALTH_WAKE_NOTICE,ownChildrenWakeId,type Actor} from '../types.js';
+import {ROOM_WAKE_NOTICE,HEALTH_WAKE_NOTICE,ownChildrenWakeId,wakeReservationId,type Actor} from '../types.js';
 import type {RoomReceiveResult} from '../broker/rooms/runtime.js';
 import type {RoomServices} from '../broker/rooms/services.js';
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
@@ -515,7 +515,11 @@ for(const work of ['inbox','children'] as const)test('房间投递经原生队�
   assert.equal(sent[0]!.threadId,f.x.sessionId);
   assert.match(sent[0]!.clientUserMessageId,/^nxbridge-input:/);
   const text=sent[0]!.input[0].text;
-  if(work==='inbox')assert.equal(text,ROOM_WAKE_NOTICE);
+  if(work==='inbox'){
+    assert.equal(text.split('\n')[0],ROOM_WAKE_NOTICE);
+    assert.ok(wakeReservationId(text));
+    assert.equal(wakeReservationId('用户消息\n'+text.split('\n')[1]),undefined);
+  }
   else assert.ok(ownChildrenWakeId(text));
   consume();
   const output=await f.prompt(text);

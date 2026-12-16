@@ -16,7 +16,7 @@ import {registration} from '../tests/support/registration.js';
 import {processIdentity} from '../process/process.js';
 
 type Fixture=ReturnType<typeof coordinator>;
-async function scheduled(f:Fixture,work:()=>Promise<void>){
+export async function scheduled(f:Fixture,work:()=>Promise<void>){
   const scheduler=f.broker as unknown as {scheduling:boolean;armSchedulers():void;timer:NodeJS.Timeout};
   scheduler.scheduling=true;
   try{

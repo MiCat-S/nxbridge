@@ -144,6 +144,10 @@ test('status 文本：子代理已做完但没法确认主线程接着处理时�
   const partner=(childCompletions?:any)=>({id:'x',host:'codex',name:'Codex',state:'ready',...(childCompletions?{childCompletions}:{})});
   const text=formatStatus({paired:true,self:{id:'c',host:'claude',name:'Claude',state:'ready'},partner:partner({unconfirmed:1,needsWake:1,awaitingContext:1,batchId:'b',hold:{batchId:'b',reason:'唤醒次数已用完，自动尝试已停止'}}),pending:0,questions:0});
   assert.match(text,/子代理已做完，尚未确认主线程接着处理：唤醒次数已用完，自动尝试已停止/);assert.doesNotMatch(text,/未读|没人/);
+
+  const background=formatStatus({paired:true,self:{id:'c',host:'claude',name:'Claude',state:'ready'},partner:{...partner({unconfirmed:1,needsWake:0,awaitingContext:0,batchId:'b',hold:{batchId:'b',reason:'唤醒结果不明'}}),owner:'nxbridge'},pending:0,questions:0});
+  assert.match(background,/不用重跑子代理；暂停、审批或重新连接这类原因按各自那一项处理，其余情况由搭档决定要不要发消息让 Codex 接着做/);assert.doesNotMatch(background,/说一句继续|窗口看一眼/);
+  assert.match(text,/其余情况到你开的那个 Codex 窗口看一眼，没动就说一句继续/);
   assert.doesNotMatch(formatStatus({paired:true,self:{id:'c',host:'claude',name:'Claude',state:'ready'},partner:partner({unconfirmed:1,needsWake:0,awaitingContext:1,hold:null}),pending:0,questions:0}),/子代理/);
 
   const observing=formatStatus({paired:true,self:{id:'c',host:'claude',name:'Claude',state:'ready'},partner:partner({unconfirmed:2,needsWake:1,awaitingContext:1,batchId:'b',hold:{batchId:'b',reason:'当前原生会话不可达或尚未核验',observing:true}}),pending:0,questions:0});
@@ -189,5 +193,15 @@ test('子代理完成在核对中（observing）时不产生配对异常提醒�
   const base:any={pair:{id:'p',claude:'c',codex:'x',paused:false,archived:false,createdAt:1},peer:{id:'x',host:'codex',name:'Codex',state:'busy',enabled:true},now:2000000,version:'v',messages:[],transitioning:false,questionPending:false,integration:{scope:'s',since:1999999}};
   const hold={batchId:'b',reason:'当前原生会话不可达或尚未核验'};
   assert.ok(pairIssues({...base,integration:{...base.integration,subagentHold:hold}}).some((issue:any)=>issue.kind==='subagent_completion_held'));
+
+  const held=(owner:string)=>pairIssues({...base,peer:{...base.peer,owner},integration:{...base.integration,subagentHold:hold}}).find((issue:any)=>issue.kind==='subagent_completion_held')!.message;
+
+  assert.match(held('nxbridge'),/pause, approval or reconnect clears via its own row; if waking stopped or its result is unknown.*send Codex a short continue msg/);
+  assert.doesNotMatch(held('nxbridge'),/tell the user|won't wake/);
+  assert.match(held('user'),/tell the user to check Codex window Codex and say continue there/);
+
+  const exhausted=(owner:string)=>pairIssues({...base,peer:{...base.peer,owner},integration:{...base.integration,pickup:{exhausted:true,attempts:3}}}).find((issue:any)=>issue.kind==='pickup_exhausted')!.message;
+  assert.match(exhausted('nxbridge'),/这条提醒会转给搭档，由它决定要不要发一条简短的继续消息再试；不要重发正文/);assert.doesNotMatch(exhausted('nxbridge'),/原 Codex 窗口/);
+  assert.match(exhausted('user'),/请在原 Codex 窗口继续并调用 .*receive_messages/);
   assert.equal(pairIssues({...base,integration:{...base.integration,subagentHold:{...hold,observing:true}}}).some((issue:any)=>issue.kind==='subagent_completion_held'),false);
 });

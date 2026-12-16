@@ -103,7 +103,7 @@ export type VerifyCodexRestartDeliveries=(thread:CodexThread,children?:readonly 
 export interface CodexRestartOptions {
   identityMigration?:boolean;verificationRecovery?:boolean;lostSocketRecovery?:boolean;requesterSession?:string;
   profileReadGuard?:()=>void;claimStop?:()=>void;beforeColdResume?:()=>void;
-  wakeTurnId?:string;deliveryChildren?:readonly string[];verifyDelivery?:VerifyCodexRestartDeliveries;
+  wakeTurnId?:string;deliveryTurns?:readonly string[];deliveryChildren?:readonly string[];verifyDelivery?:VerifyCodexRestartDeliveries;
   refreshHooks?:boolean;
   beforeStop?:()=>void|Promise<void>;beforeLaunch?:()=>void|Promise<void>;beforeCommit?:()=>Promise<void>;onStopSubmitted?:()=>void;
 }
@@ -1798,7 +1798,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       const connectOld=peer.owner==='nxbridge'&&original?.kind==='owned'&&!options.identityMigration&&!options.verificationRecovery&&!options.lostSocketRecovery
         ?()=>this.attach(peer,endpoint,{prepare:()=>guard('prepare'),deadline:performance.now()+30000,onResumeSubmitted:()=>{maintenanceResumeSubmitted=true;},
           subscribeLoaded:{purpose:'maintenance',authorize:async()=>()=>guard('prepare')}}):undefined;
-      return restartCodexRuntime({peer,endpoint,home:this.home,connect:address=>this.connect(address),connectOld,...(interrupted?.sessionVerification?{profile:interrupted.sessionVerification.profile}:{}),profileReadGuard:options.profileReadGuard,claimStop,signal:this.lifetime.signal,wakeTurnId:options.wakeTurnId,deliveryChildren:options.deliveryChildren,verifyDelivery:options.verifyDelivery,beforeCommit:options.beforeCommit,onStopSubmitted:options.onStopSubmitted,onStopped:()=>this.emit('runtimeStopped',endpoint),verifyResume:async profile=>{
+      return restartCodexRuntime({peer,endpoint,home:this.home,connect:address=>this.connect(address),connectOld,...(interrupted?.sessionVerification?{profile:interrupted.sessionVerification.profile}:{}),profileReadGuard:options.profileReadGuard,claimStop,signal:this.lifetime.signal,wakeTurnId:options.wakeTurnId,deliveryTurns:options.deliveryTurns,deliveryChildren:options.deliveryChildren,verifyDelivery:options.verifyDelivery,beforeCommit:options.beforeCommit,onStopSubmitted:options.onStopSubmitted,onStopped:()=>this.emit('runtimeStopped',endpoint),verifyResume:async profile=>{
         prepared??=await this.prepareRuntimeLaunch(peer.cwd,peer.id,peer.sessionId!,original?.configHome??endpoint.configHome,options.requesterSession,original);
         await verifyCodexResumePrerequisites({home:this.home,configHome:prepared.launch.configHome,launch:prepared.launch,profile});
       },...(options.identityMigration?{

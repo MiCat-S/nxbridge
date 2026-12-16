@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import type { TurnHealth } from '../../broker/health/turn-health.js';
 import {imageAdmissionRejection, type ImageAdmissionRejection} from '../../shared/image-admission.js';
 import {providerCause} from '../../shared/provider-cause.js';
-import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
+import {diagnosticReason,serviceError} from './codex-service-error.js';
 
 export interface ModelRequestStatus {
   state:'retrying'|'failed'|'succeeded';kind:'http'|'auth'|'quota'|'network'|'timeout'|'request';
@@ -13,7 +13,7 @@ export interface ModelRequestStatus {
   imageRejection?:ImageAdmissionRejection;
 }
 
-function codexHttpStatus(error:unknown):number|undefined{
+export function codexHttpStatus(error:unknown):number|undefined{
   const info=(error as {codexErrorInfo?:Record<string,{httpStatusCode?:number}>}|null)?.codexErrorInfo;
   return info?.httpConnectionFailed?.httpStatusCode??info?.responseStreamConnectionFailed?.httpStatusCode??
     info?.responseStreamDisconnected?.httpStatusCode??info?.responseTooManyFailedAttempts?.httpStatusCode;
@@ -68,21 +68,45 @@ export function modelRequestLog(row:LogRow,turnId:string,pid:number):ModelReques
 }
 
 export const MODEL_LOG_INTERVAL_MS=5000;
+const FULL_LOG_INTERVAL_MS=30000;
 
-function logGeneration(file:string):string|undefined{
-  const part=(name:string)=>{
-    const stat=statSync(name,{bigint:true,throwIfNoEntry:false});
-    if(!stat)return '';
-    if(stat.ino)return [stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':');
-  };
-  const main=part(file),wal=part(file+'-wal');
-  if(main&&wal!==undefined)return main+'/'+wal;
+function logFile(file:string,passive:boolean):{identity?:string;generation?:string}{
+  const main=statSync(file,{bigint:true,throwIfNoEntry:false});
+  if(!main?.ino)return {};
+  const identity=[main.dev,main.ino,main.birthtimeNs].join(':');
+
+  if(!passive||process.platform==='win32')return {identity};
+  const wal=statSync(file+'-wal',{bigint:true,throwIfNoEntry:false});
+  if(wal&&!wal.ino)return {identity};
+  return {identity,generation:[identity,main.size,main.mtimeNs,main.ctimeNs,wal?.dev,wal?.ino,wal?.size,wal?.mtimeNs,wal?.ctimeNs].join(':')};
 }
 function closeLog(db:DatabaseSync):void{
   try{db.close();}catch{                             }
 }
+
+
+function readLogWindow(db:DatabaseSync,sessionId:string,turnId:string,pid:number,previous='[]'){
+  const rows=db.prepare(`SELECT e.id,e.ts,e.ts_nanos,b.target,b.process_uuid,
+    CASE WHEN b.target IN ('codex_http_client::client','codex_core::session::turn') AND instr(b.process_uuid,?)=1
+      THEN b.feedback_log_body END AS feedback_log_body
+    FROM logs e LEFT JOIN logs b ON b.thread_id=e.thread_id AND b.id=CASE
+      WHEN json_array(e.id,e.ts,e.ts_nanos) IN (SELECT value FROM json_each(?)) THEN NULL ELSE e.id END
+    WHERE e.thread_id=? ORDER BY e.ts DESC,e.ts_nanos DESC,e.id DESC LIMIT 256`).iterate('pid:'+pid+':',previous,sessionId);
+  let value:ModelRequestStatus|undefined;
+  const keys:number[][]=[];
+  for(const row of rows){
+    if(row.feedback_log_body!=null){
+      value=modelRequestLog(row as unknown as LogRow,turnId,pid);if(value)break;
+    }
+    if(typeof row.id==='number'&&typeof row.ts==='number'&&typeof row.ts_nanos==='number')keys.push([row.id,row.ts,row.ts_nanos]);
+  }
+
+  return {value,keys:keys.length>1?JSON.stringify(keys.slice(1)):undefined};
+}
+
 type LogProbe='passive'|'diagnostic'|'retry'|'failed'|'completed';
-interface LogObservation {at:number;probe:LogProbe;value?:ModelRequestStatus;completedAt?:number;generation?:string}
+interface SkippedRows {identity:string;checkedAt:number;keys:string}
+interface LogObservation {at:number;probe:LogProbe;value?:ModelRequestStatus;completedAt?:number;generation?:string;skipped?:SkippedRows}
 
 
 export class CodexModelRequests {
@@ -98,7 +122,7 @@ export class CodexModelRequests {
       for(const db of connections.values())closeLog(db);
     }
   }
-  read(home:string,sessionId:string,turnId:string,pid:number,completedAt?:number,probe:LogProbe|{progressAt:number}=completedAt===undefined?'diagnostic':'completed'):ModelRequestStatus|undefined{
+  read(home:string,sessionId:string,turnId:string,pid:number,completedAt?:number,probe:LogProbe|{progressAt:number}=completedAt===undefined?'diagnostic':'completed',explicit=false):ModelRequestStatus|undefined{
     const key=JSON.stringify([home,sessionId,turnId,pid]),cached=this.cache.get(key),now=Date.now();
     if(typeof probe==='object'){
 
@@ -109,31 +133,27 @@ export class CodexModelRequests {
 
     if(cached&&now>=cached.at){
       if(cached.completedAt!==undefined&&completedAt===cached.completedAt)return cached.value;
-      if(cached.completedAt===undefined&&now-cached.at<MODEL_LOG_INTERVAL_MS&&(cached.probe===probe||probe==='passive'))return cached.value;
+      const checkedAt=explicit&&cached.skipped?cached.skipped.checkedAt:cached.at;
+      if(cached.completedAt===undefined&&now-checkedAt<MODEL_LOG_INTERVAL_MS&&(cached.probe===probe||probe==='passive'))return cached.value;
     }
-    let db:DatabaseSync|undefined,value:ModelRequestStatus|undefined,settled:number|undefined,generation:string|undefined;
+    let db:DatabaseSync|undefined,value:ModelRequestStatus|undefined,settled:number|undefined,generation:string|undefined,skipped:SkippedRows|undefined;
     try{
       const file=path.join(home,'logs_2.sqlite');
-
-      if(probe==='passive'&&process.platform!=='win32'){
-        generation=logGeneration(file);
-        if(generation&&cached?.generation===generation&&now>=cached.at&&now-cached.at<30000&&
-          (!cached.value||cached.value.state==='succeeded'))return cached.value;
-      }
+      const info=logFile(file,probe==='passive');
+      generation=info.generation;
+      if(generation&&cached?.generation===generation&&now>=cached.at&&now-(cached.skipped?.checkedAt??cached.at)<FULL_LOG_INTERVAL_MS&&
+        (!cached.value||cached.value.state==='succeeded'))return cached.value;
+      const previous=!explicit&&cached?.probe===probe&&now>=cached.at&&cached.skipped&&cached.skipped.identity===info.identity&&
+        now-cached.skipped.checkedAt<FULL_LOG_INTERVAL_MS?cached.skipped:undefined;
       const {DatabaseSync}=createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
       db=this.connections?.get(home)??new DatabaseSync(file,{readOnly:true,timeout:50});
       this.connections?.set(home,db);
+      const result=readLogWindow(db,sessionId,turnId,pid,previous?.keys);
+      value=result.value;
 
-      const rows=db.prepare(`SELECT ts,ts_nanos,target,process_uuid,
-        CASE WHEN target IN ('codex_http_client::client','codex_core::session::turn') AND instr(process_uuid,?)=1
-          THEN feedback_log_body END AS feedback_log_body
-        FROM logs WHERE thread_id=? ORDER BY ts DESC,ts_nanos DESC,id DESC LIMIT 256`).iterate('pid:'+pid+':',sessionId);
-      for(const row of rows){
-        if(row.feedback_log_body==null)continue;
-        value=modelRequestLog(row as unknown as LogRow,turnId,pid);if(value)break;
-      }
-
-      if(completedAt!==undefined&&now-completedAt>=MODEL_LOG_INTERVAL_MS)settled=completedAt;
+      if(completedAt!==undefined){
+        if(now-completedAt>=MODEL_LOG_INTERVAL_MS)settled=completedAt;
+      }else if(info.identity&&result.keys)skipped={identity:info.identity,checkedAt:previous?.checkedAt??now,keys:result.keys};
     }catch{generation=undefined;}finally{if(db&&!this.connections)closeLog(db);}
     this.cache.delete(key);
     if(this.cache.size>=64){
@@ -142,7 +162,7 @@ export class CodexModelRequests {
       for(const [id,entry] of this.cache)if(entry.completedAt!==undefined||!entry.value||entry.value.state==='succeeded'){oldest=id;break;}
       this.cache.delete(oldest);
     }
-    this.cache.set(key,{at:now,probe,value,completedAt:settled,generation});
+    this.cache.set(key,{at:now,probe,value,completedAt:settled,generation,skipped});
     return value;
   }
 }
@@ -160,23 +180,22 @@ export function withModelRequest(health:TurnHealth,request:ModelRequestStatus|un
   result.modelRequest!.blocking=providerBlocked(result);return result;
 }
 export function modelRequestText(request:ModelRequestStatus):string{
-  const cause=request.kind==='auth'?'模型服务拒绝了登录凭据':request.kind==='quota'?'模型服务限流或额度不足':request.statusCode&&request.statusCode>=500?`模型服务暂时不可用（返回 ${request.statusCode}）`:request.statusCode?`模型服务返回 ${request.statusCode}`:request.kind==='timeout'?'模型请求超时':request.kind==='request'?'模型请求失败':'连不上模型服务';
+  const cause=request.kind==='auth'?'模型服务拒绝了登录凭据':request.kind==='quota'?'模型服务限流或额度不足':request.statusCode&&request.statusCode>=500&&request.state==='retrying'?`模型服务暂时不可用（返回 ${request.statusCode}）`:request.statusCode?`模型服务返回 ${request.statusCode}`:request.kind==='timeout'?'模型请求超时':request.kind==='request'?'模型请求失败':'连不上模型服务';
   return `${cause}，${request.state==='failed'?'本轮已停止':request.state==='succeeded'?'最近请求已成功':'正在等待重试'}（最近一次 ${new Date(request.at).toLocaleTimeString('zh-CN',{hour12:false})}）`;
 }
 
 type ModelHealth=Pick<TurnHealth,'state'|'modelRequest'|'error'>;
 
 
-function serviceRejection(error:string|undefined){
-  const start=error?.indexOf('{')??-1;
-  if(start<0)return;
-  try{
-    const value=JSON.parse(error!.slice(start));
-    const status=value?.status??value?.error?.status;
-    if(!Number.isInteger(status)||status<400||status>599)return;
-    const message=value?.error?.message??value?.message;
-    return{status,newerClient:typeof message==='string'&&/requires a newer version of Codex/i.test(message)};
-  }catch{return;}
+export function failureStatus(health:ModelHealth|undefined){
+  const request=health?.modelRequest?.state==='failed'?health.modelRequest:undefined;
+  const rejected=serviceError(health?.error);
+  const status=request?request.statusCode:rejected?.status;
+  const kind=status===429?'quota':status===401||status===403?'auth':request?.kind??(status?'http':undefined);
+  const matched=!rejected?.status||status===rejected.status;
+  const detail=kind==='http'&&matched?rejected?.message:undefined;
+  const error=!kind?(rejected?rejected.message:diagnosticReason(health?.error,300)):undefined;
+  return{status,kind,type:matched?rejected?.type:undefined,detail,error};
 }
 
 export function providerStatusCause(health:ModelHealth|undefined):{zh:string;en:string;failed:boolean}|undefined{
@@ -186,16 +205,15 @@ export function providerStatusCause(health:ModelHealth|undefined):{zh:string;en:
     if(health?.state===undefined&&request?.state==='failed'&&request.blocking===true)return{...providerCause(request),failed:true};
     return;
   }
-  const rejection=serviceRejection(health.error);
-  if(rejection?.newerClient)return{
-    zh:`模型服务返回 ${rejection.status}，说当前模型要求更新版本的 Codex；持续出现就需要升级 Codex 或换用其他模型`,
-    en:`model service returned ${rejection.status}: this model requires a newer Codex version; update Codex or change models if it persists`,failed:true,
+  const {status,kind,detail,error}=failureStatus(health);
+  if(status&&detail&&/requires a newer version of Codex/i.test(detail))return{
+    zh:`模型服务返回 ${status}，说当前模型要求更新版本的 Codex；持续出现就需要升级 Codex 或换用其他模型`,
+    en:`model service returned ${status}: this model requires a newer Codex version; update Codex or change models if it persists`,failed:true,
   };
-  if(request?.state==='failed')return{...providerCause(request),failed:true};
-  if(rejection){
-    const statusCode=rejection.status,kind=statusCode===429?'quota':[401,403].includes(statusCode)?'auth':'http';
-    return{...providerCause({kind,statusCode}),failed:true};
-  }
-  const detail=health.error&&redactDiagnosticText(health.error).replace(/\s+/g,' ').trim().slice(0,240);
-  return{zh:detail||'原因未知',en:detail||'cause unknown',failed:true};
+  if(kind==='http'&&status&&(detail||status>=500))return{
+    zh:`模型服务返回 ${status}`+(detail?'：'+detail:''),
+    en:`model service returned ${status}`+(detail?': '+detail:''),failed:true,
+  };
+  if(kind)return{...providerCause({kind,statusCode:status}),failed:true};
+  return{zh:error?.slice(0,240)||'原因未知',en:error?.slice(0,240)||'cause unknown',failed:true};
 }

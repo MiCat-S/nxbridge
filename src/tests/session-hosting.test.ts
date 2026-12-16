@@ -905,10 +905,10 @@ test('npm 的 JavaScript 入口更新会刷新专用能力缓存和恢复预检�
 
 test('原生启动入口是符号链接时，所指程序更新会刷新恢复预检指纹',{skip:process.platform==='win32'},t=>{
   const home=temporary(t),file=path.join(home,'program'),link=path.join(home,'codex');
-  writeFileSync(file,'原程序',{encoding:'utf8',mode:0o755});symlinkSync(file,link);
+  writeFileSync(file,'#!/usr/bin/env node\nconsole.log("原程序");\n',{mode:0o700});symlinkSync(file,link);
   const launch=selectHostLaunch('codex',{...DEFAULT_CONFIG,codexBinary:link},{home,configHome:home,cwd:home});
   const before=restoreBootstrapKey(launch);
   assert.ok(before);
-  writeFileSync(file,'原位置上的更新程序','utf8');
+  writeFileSync(file,'#!/usr/bin/env node\nconsole.log("原位置上的更新程序");\n','utf8');
   assert.notEqual(restoreBootstrapKey(launch),before);
 });

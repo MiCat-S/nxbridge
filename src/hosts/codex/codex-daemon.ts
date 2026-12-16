@@ -226,8 +226,8 @@ export class CodexDaemons {
   private async endDead(configHome:string,current?:DaemonDomain):Promise<void>{
     if(this.closed)return;
 
-    const endpoints=this.store.withObservation(()=>this.store.readSnapshot(()=>this.store.endpoints().filter(endpoint=>
-      !!endpoint.daemon&&(!current||endpoint.pid!==current.pid||endpoint.procStart!==current.procStart)&&sameHome(endpoint,configHome)&&
+    const endpoints=this.store.withObservation(()=>this.store.readSnapshot(()=>this.store.codexPatrolRoutes('daemon').endpoints.filter(endpoint=>
+      (!current||endpoint.pid!==current.pid||endpoint.procStart!==current.procStart)&&sameHome(endpoint,configHome)&&
       this.store.peer(endpoint.peerId).enabled!==false&&this.store.bindings.current(endpoint.peerId)?.epoch===endpoint.bindingEpoch)));
     const states=await probeProcesses(endpoints.map(endpoint=>({pid:endpoint.pid!,procStart:endpoint.procStart!,generationFormat:endpoint.generationFormat})));
     if(this.closed)return;
@@ -400,14 +400,14 @@ export class CodexDaemons {
   }
   async sync():Promise<void>{
     const homes=new Map<string,boolean|undefined>([[this.config.codexHome??codexHome(),!!(this.config.codexHome||process.env.CODEX_HOME)]]);
-    for(const endpoint of this.store.endpoints())if(endpoint.daemon&&endpoint.configHome&&!homes.has(endpoint.configHome))homes.set(endpoint.configHome,endpoint.configHomeExplicit);
+    for(const endpoint of this.store.codexPatrolRoutes('daemon').endpoints)if(endpoint.configHome&&!homes.has(endpoint.configHome))homes.set(endpoint.configHome,endpoint.configHomeExplicit);
     await Promise.all([...homes].map(async([configHome,explicit])=>{try{await this.scan(configHome,undefined,false,explicit);}catch(error){if(this.closed)return;const failure=describeError(error);if(this.failures.get(configHome)!==failure){this.failures.set(configHome,failure);this.store.event('daemon.discovery.failed',{configHome,error:failure});}}}));
   }
 
   async applySnapshot(domain:DaemonDomain,threads:CodexThread[],revision?:number):Promise<void>{
     const roots=threads.filter(thread=>interactive(thread)&&!this.endedThreads.has(this.threadKey(domain,thread.id))),loaded=new Set(roots.map(thread=>thread.id));
     const previous=new Map((this.clients.get(normalizedHome(domain.configHome))?.threads??[]).map(thread=>[thread.id,thread]));
-    const generationEndpoints=this.store.endpoints().filter(endpoint=>sameGeneration(endpoint,domain));
+    const generationEndpoints=this.store.codexPatrolRoutes('daemon').endpoints.filter(endpoint=>sameGeneration(endpoint,domain));
     const old=generationEndpoints.filter(endpoint=>this.store.bindings.current(endpoint.peerId)?.epoch===endpoint.bindingEpoch);
     const current=()=>!this.closed&&(revision===undefined||this.clients.get(normalizedHome(domain.configHome))===domain&&(domain as Connection).revision===revision);
     for(const thread of roots){
@@ -452,7 +452,7 @@ export class CodexDaemons {
       if(binding?.peerId===endpoint.peerId&&!metadata.has(binding.sessionId))metadata.set(binding.sessionId,endpoint.daemon?.forkedFromId);
     }
     const descendant=(thread:CodexThread,id:string)=>{const seen=new Set<string>();let from=thread.forkedFromId;while(from&&!seen.has(from)){if(from===id)return true;seen.add(from);from=metadata.get(from);}return false;};
-    const known=new Set(old.map(endpoint=>endpoint.peerId)),retained=this.store.endpoints().filter(endpoint=>{
+    const known=new Set(old.map(endpoint=>endpoint.peerId)),retained=this.store.codexPatrolRoutes('daemon').endpoints.filter(endpoint=>{
       if(known.has(endpoint.peerId)||!sameHome(endpoint,domain.configHome)||this.store.bindings.current(endpoint.peerId))return false;
       const binding=endpoint.bindingEpoch&&leases.get(endpoint.bindingEpoch);
       const peer=this.store.getPeer(endpoint.peerId),membership=peer&&this.store.cooperationFor(peer.id);

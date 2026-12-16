@@ -32,7 +32,10 @@ export function codexHookApproval(mode:unknown):PermissionClass{
 
 export function codexProfileEvidence(profile:SessionProfile):CodexPermissionEvidence|undefined{
   if(!profile.verified||!profile.complete)return;
-  const p=profile.settings,permission=p.permissionProfile;
+  return codexSettingsEvidence(profile.settings);
+}
+export function codexSettingsEvidence(p:SessionProfile['settings']):CodexPermissionEvidence|undefined{
+  const permission=p.permissionProfile;
   if(!permission&&!p.sandbox&&p.approvalPolicy===undefined&&p.approvalsReviewer===undefined)return;
   const sandbox=permission?.type==='disabled'?'danger-full-access':permission?.type==='managed'?'workspace-write':p.sandbox?.type??'unknown';
   return{sandbox:sandboxes[sandbox]??sandbox,approval:p.approvalPolicy==='never'?'bypass':p.approvalPolicy!==undefined?'prompting':'unknown',...(p.approvalsReviewer==='auto_review'?{autoReview:true}:p.approvalsReviewer==='user'?{autoReview:false}:{})};

@@ -129,9 +129,11 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     add('auto',240,{zh:'正在使用 Gemini 插件的窗口关闭后，更新会自动完成，无需操作。',
       en:'The Gemini plugin will update automatically when the windows using it close. No action needed.'},undefined,{since:input.agySyncSince});
   for(const replacement of input.replacements??[])add(replacement.user?'user':'auto',85,replacement,replacement.member_id);
+  const executionBlocked=new Set<string>();
   for(const {subjectId,recipientId,failed,reason} of input.blockedWakes??[]){
     const subject=members.find(member=>member.member_id===subjectId),target=members.find(member=>member.member_id===recipientId);
     if(!subject?.enabled||!target?.enabled)continue;
+    if(failed)executionBlocked.add(subjectId);
     const [zh,en]={
       policy:['Claude 的跨会话消息设置不允许','Claude inbound policy'],
       mod:['插件还没重新加载','Mod not loaded'],
@@ -290,7 +292,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       add('auto',160,restartPauseStatus(member.pause_detail),id,automaticRecovery&&!member.pause_detail?{since:recovery?.since}:undefined);
     }
     const health=member.health;
-    const blocked=input.blockedWakes?.some(row=>row.subjectId===id&&row.failed);
+    const blocked=executionBlocked.has(id);
     const attempt=input.loginAttempts?.get(id);
     const login=member.owner==='nxbridge'&&!memberIsForeground(member)&&(input.loginAttempts?attempt?.rejection:loginRejection(member.host,health));
 
@@ -298,13 +300,14 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       JSON.stringify([id,health.turnId]):undefined;
     if(retryKey)retryClocks.push(retryKey);
     const cause=!login&&!blocked&&!pause&&member.host==='codex'&&providerStatusCause(health);
+    if(login||pause||cause||health?.state==='networkRetrying'||health?.state==='silent'||health?.state==='failed')executionBlocked.add(id);
     if(login&&member.host!=='agy')add('user',12,loginProblem(member.host,login,health?.state==='failed',attempt),id);
-    else if(cause)add('auto',150,STATUS_PROJECTION_TEXT.codexCause(cause),id,!cause.failed?
+    else if(cause)add('auto',cause.failed?120:125,STATUS_PROJECTION_TEXT.codexCause(cause),id,!cause.failed?
       {since:health?.retry?.since??health?.modelRequest?.since,clockKey:retryKey} :undefined);
     else if(!blocked&&!pause&&health?.state==='failed'&&member.host!=='agy')
-      add('auto',150,STATUS_PROJECTION_TEXT.failed,id);
+      add('auto',120,STATUS_PROJECTION_TEXT.failed,id);
     else if(!pause&&health?.state==='networkRetrying')
-      add('auto',150,STATUS_PROJECTION_TEXT.reconnecting,id,{since:health.retry?.since});
+      add('auto',125,STATUS_PROJECTION_TEXT.reconnecting,id,{since:health.retry?.since});
     else if(!pause&&member.host==='codex'&&member.state==='busy'&&health?.state==='waitingTool'){
       const until=health.toolWait?.sleepUntil,since=health.toolWait?.since??health.lastProgressAt;
       const timer=until!==undefined&&until>now;
@@ -314,7 +317,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
         {zh:'正在等待工具完成，新消息可能延迟送达。',en:'Waiting for a tool. New messages may be delayed.'},id,{since,hasTimeText:timer});
     }
     else if(!pause&&health?.state==='silent')
-      add('auto',150,health.progressEvidence===false?STATUS_PROJECTION_TEXT.progressUnobserved:
+      add('auto',125,health.progressEvidence===false?STATUS_PROJECTION_TEXT.progressUnobserved:
         STATUS_PROJECTION_TEXT.silent(Math.max(0,Math.floor((now-health.lastProgressAt)/60_000))),id);
     const guard=member.completion_guard;
     if(guard?.state==='limited'&&guard.hold==='wake_budget_exhausted')
@@ -351,7 +354,10 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       copy={zh:(issue.human_message??issue.message)!,en:issue.model_message??issue.code};
     }
     const user=trusted||restart&&issue.owner==='user'||issue.code==='hooks_refresh_unavailable'||issue.error_code==='restart_incomplete'||issue.code==='codex_identity_conflict'&&!!issue.unconfirmed||
-      issue.code==='hooks_refresh_pending'&&(!!issue.unconfirmed||issue.refresh_wait==='profile'||['held','bootstrap_required','service_outdated'].includes(issue.state??''));
+      issue.code==='hooks_refresh_pending'&&(issue.owner==='user'||!!issue.unconfirmed||['profile','disabled','cache_missing'].includes(issue.refresh_wait??'')||
+        ['held','bootstrap_required','service_outdated'].includes(issue.state??''));
+
+    if(!user&&issue.code==='hooks_refresh_pending'&&issue.peerId&&executionBlocked.has(issue.peerId))continue;
 
     add(user?'user':'auto',user?30:135,copy,issue.peerId,!user?{since:issue.since,hasTimeText:issue.code==='hooks_refresh_pending',quietWithoutSince:issue.code==='hooks_refresh_pending'}:undefined);
   }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { CodexWakeSignals, CODEX_WAKE_RETRY_MS, codexWakeScope } from '../hosts/codex/codex-wake.js';
 import { codexContextReceipts } from '../hosts/codex/adapter.js';
 import {catchUpCodexTurnEvidence,readCodexTurnEvidence} from '../hosts/codex/codex-turn-evidence.js';
+import {patrolHeader,PatrolReads} from '../hosts/codex/codex-patrol-reads.js';
 import {roomNoticeScope} from '../broker/health/contracts.js';
 import {registration} from './support/registration.js';
 import { fixture } from './support/broker-fixture.js';
@@ -260,6 +261,128 @@ test('旧唤醒回合在八兆字节尾部之外时，重启预检跨批读取�
   assert.deepEqual(store.setting(key),wake);
   await target();
   assert.deepEqual(store.setting(key),{...wake,completed:true});
+});
+
+test('冷历史巡检共享硬上限，跨轮分摊并在下一轮优先处理小追加',t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const reads=new PatrolReads(),chunk=64*1024,large=8*1024*1024;
+  const first=reads.claim(large);
+  assert.equal(first,6*1024*1024);assert.equal(reads.claim(large),0);
+  assert.equal(reads.claim(275,'small'),0);
+  now+=5000;
+  const next=reads.claim(large);
+  assert.equal(next,first/2);assert.equal(reads.claim(large),next-275);
+  assert.equal(reads.claim(275,'small'),275);
+  for(let i=0;i<150;i++)assert.equal(reads.claim(chunk,'peer'+i),0);
+  now+=5000;
+  assert.equal(reads.claim(1,'later'),0);
+  for(let i=0;i<150;i++)assert.equal(reads.claim(chunk,'peer'+i),i<96?chunk:0);
+  now+=5000;
+  for(let i=96;i<150;i++)assert.equal(reads.claim(chunk,'peer'+i),chunk);
+  now+=15000;assert.equal(reads.claim(large),first);
+});
+
+test('大首行与其他读取竞争时仍能在有限轮次完成身份核验',async t=>{
+  let now=0;t.mock.method(performance,'now',()=>now);
+  const reads=new PatrolReads(),limit=6*1024*1024,chunk=64*1024;
+  const bytes=Buffer.from(JSON.stringify({type:'session_meta',payload:{id:'busy',text:'x'.repeat(3*chunk)}})+'\n');
+  const read=()=>patrolHeader(async(start,n)=>bytes.subarray(start,start+n),bytes.length,'busy',reads);
+  reads.claim(limit-chunk);
+  assert.equal(await read(),null);
+  now+=5000;
+  assert.equal(reads.claim(limit),limit-bytes.length);
+  assert.equal((await read())?.end,bytes.length);
+  assert.equal(reads.claim(1),0);
+});
+
+test('巡检无额度与回扫旧唤醒都保留扫描状态，并发维护能接续读完',async t=>{
+  const {broker,x}=fixture(t),history=(broker as any).codexWake.history,patrol=new PatrolReads();
+  t.mock.method(performance,'now',()=>0);
+  const file=path.join(temporary(t),'wake.jsonl'),targets=['first'];
+  const event=(payload:object)=>JSON.stringify({type:'event_msg',timestamp:'2026-12-01T08:34:12.000Z',payload})+'\n';
+  writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:x.sessionId}})+'\n'
+    +event({type:'task_started',turn_id:'first'})+event({type:'task_complete',turn_id:'first'})
+    +event({type:'token_count',padding:'x'.repeat(1024*1024)}).repeat(9));
+  const read=(mode:string,limit?:PatrolReads)=>history.read(x.id,'scope',file,x.sessionId,targets,()=>true,mode,limit);
+  assert.equal((await read('patrol')).caughtUp,true);
+  assert.equal(history.state(x.id),'scanning');
+  patrol.claim(8*1024*1024);
+  assert.equal((await read('patrol',patrol)).bytesRead,0);
+  assert.equal(history.state(x.id),'scanning');
+  const [deferred,verified]=await Promise.all([read('patrol',patrol),read('verify')]);
+  assert.equal(deferred.bytesRead,0);assert.ok(verified.bytesRead>0);
+  await read('verify');assert.equal(history.state(x.id),'closed');
+});
+
+test('失败和中断只证明唤醒已结束，巡检续扫与重建协调器共用边界，空闲不回扫',async t=>{
+  const {store,broker,x,c}=fixture(t);
+  store.pair(c.id,x.id);store.updatePeer(x.id,{owner:'nxbridge'});
+  const endpoint=store.endpoint(x.id)!,peer=store.peer(x.id),sessionId=x.sessionId!;
+  const scope=codexWakeScope(x,endpoint,store.cooperationFor(x.id)!);
+  const file=path.join(temporary(t),'rollout.jsonl'),targets=['failed','interrupted'];
+  const event=(payload:object)=>JSON.stringify({type:'event_msg',timestamp:'2026-12-01T08:34:12.000Z',payload})+'\n';
+  const header=JSON.stringify({type:'session_meta',payload:{id:sessionId}})+'\n';
+  const pad=event({type:'token_count',padding:'x'.repeat(1024*1024)});
+  writeFileSync(file,header+event({type:'task_started',turn_id:'failed'})+event({type:'task_complete',turn_id:'failed',status:'failed'})
+    +event({type:'task_started',turn_id:'interrupted'})+pad.repeat(9)+event({type:'turn_aborted',turn_id:'interrupted'})+pad.repeat(8));
+  const wake={scope,anchor:'anchor',attempts:1,at:1,turnId:'failed'};
+  store.setSetting('codexWake:'+x.id,wake);
+  store.setSetting('subagentCompletions:'+x.id,{scope,seen:[],pending:[],unclosed:[{id:'prior',turnId:'interrupted'}]});
+  const adapter=broker as any,history=adapter.codexWake.history;
+  const refresh=adapter.refreshDelivery(undefined,false,true);
+  const verify=()=>refresh.verify(peer,endpoint,{id:sessionId,path:file,turns:[]},undefined,()=>refresh.guard(peer,false));
+  assert.deepEqual(refresh.deliveryTurns(peer),targets);
+  await assert.rejects(verify,{code:'wake_turn_unverified'});
+  assert.equal(history.state(x.id),'scanning');
+  const checkpoint=()=>store.setting<{checkpoint:import('../hosts/codex/codex-turn-evidence.js').WakeScanCheckpoint}>('codexWakeScan:'+x.id)!.checkpoint;
+  const first=checkpoint();
+  assert.ok(first.position.offset>0&&first.position.offset<=8*1024*1024+header.length&&!first.complete);
+
+  const clock=performance.now.bind(performance);let elapsed=0;
+  t.mock.method(performance,'now',()=>clock()+elapsed);
+  for(let i=0;i<32&&history.state(x.id)==='scanning';i++){
+    elapsed+=5000;await adapter.observeCodexHistory(peer);
+  }
+  assert.equal(history.state(x.id),'closed');
+  assert.deepEqual(store.setting('codexWake:'+x.id),wake);
+  assert.equal(checkpoint().complete,true);
+  const fresh=async(suffix:string):Promise<typeof import('../hosts/codex/codex-turn-evidence.js')>=>import('../hosts/codex/codex-turn-evidence.js?'+suffix);
+  const cold=await fresh('cold'),resumed=await cold.catchUpCodexTurnEvidence(file,sessionId,undefined,targets,{checkpoint:checkpoint()});
+  assert.equal(resumed.bytesRead,0);
+  assert.deepEqual(resumed.wakeClosure?.closed,targets);
+  assert.deepEqual(resumed.completedTargets,[]);
+  const interrupted=await fresh('partial');
+  let evidence=await interrupted.catchUpCodexTurnEvidence(file,sessionId,undefined,targets,{checkpoint:first});
+  for(let i=0;i<16&&!evidence.caughtUp;i++)evidence=await interrupted.catchUpCodexTurnEvidence(file,sessionId,undefined,targets);
+  assert.deepEqual(evidence.wakeClosure?.closed,targets);
+  for(let i=0;i<3;i++)assert.equal((await history.read(x.id,scope,file,sessionId,targets,()=>true,'patrol')).bytesRead,0);
+  await verify();refresh.guard(peer,true);
+  const added=event({type:'task_started',turn_id:'new'})+event({type:'task_complete',turn_id:'new'});
+  appendFileSync(file,added);
+  const next=await fresh('extended');
+  const extended=await next.catchUpCodexTurnEvidence(process.platform==='win32'?path.toNamespacedPath(file):file,sessionId,undefined,
+    [...targets,'new'],{checkpoint:checkpoint(),requireClosure:true});
+  assert.equal(extended.bytesRead,Buffer.byteLength(added));
+  assert.deepEqual(extended.wakeClosure?.closed,[...targets,'new']);
+  appendFileSync(file,event({type:'thread_rolled_back',num_turns:1}));
+  assert.throws(()=>refresh.guard(peer,true),{code:'delivery_unsettled'});
+  const revoked=await cold.catchUpCodexTurnEvidence(file,sessionId,undefined,targets);
+  assert.deepEqual(revoked.wakeClosure?.closed,[]);
+  assert.ok(revoked.bytesRead<1024);
+  await assert.rejects(verify,{code:'wake_turn_unverified'});
+});
+
+test('失败轮次位于大历史尾部时，普通巡检不为取得成功回执而重新扫首部',async t=>{
+  const file=path.join(temporary(t),'rollout.jsonl'),sessionId='tail-failed';
+  const row=(payload:object)=>JSON.stringify({type:'event_msg',timestamp:'2026-12-01T08:34:12.000Z',payload})+'\n';
+  writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:sessionId}})+'\n'
+    +row({type:'token_count',padding:'x'.repeat(1024*1024)}).repeat(9)
+    +row({type:'task_started',turn_id:'wake'})+row({type:'task_complete',turn_id:'wake',error:{message:'失败'}}));
+  const read=()=>catchUpCodexTurnEvidence(file,sessionId,undefined,['wake']);
+  const tail=await read();
+  assert.equal(tail.caughtUp,true);assert.deepEqual(tail.completedTargets,[]);
+  assert.equal((await read()).bytesRead,0);
 });
 
 test('指定轮次在大历史的尾部时，首批即可取得完成证据',async t=>{

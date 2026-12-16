@@ -40,6 +40,31 @@ test('巡检按当前状态取成员，改行、回滚和坏记录不会污染�
   assert.deepEqual(ids('paused'),[]);
 });
 
+test('巡检保留历史共享端点和用户窗口，不共享可变快照，改归属及修复坏行立即生效',t=>{
+  const {store,x,db}=setup(t),route=store.endpoint(x.id)!;
+  const window=()=>store.codexPatrolRoutes('window'),daemon=()=>store.codexPatrolRoutes('daemon').endpoints;
+  store.updatePeer(x.id,{owner:'user',kind:'fork'});
+  store.saveEndpoint({...route,active:false,daemon:{address:'known'}});
+  store.withObservation(()=>{
+    assert.deepEqual(window().peers.map(p=>p.id),[x.id]);
+    const first=window().endpoints;
+    assert.equal(first.length,1);first[0]!.daemon!.address='未保存';
+    assert.equal(daemon()[0]!.daemon?.address,'known');
+    store.updatePeer(x.id,{kind:'subagent'});
+    assert.deepEqual(window(),{peers:[],endpoints:[]});
+    assert.equal(daemon()[0]?.active,false);
+    const stage='record:endpoint:'+x.id+':'+route.epoch;
+    db.prepare("UPDATE endpoints SET data='{' WHERE peer_id=?").run(x.id);
+    assert.deepEqual(daemon(),[]);
+    assert.ok(store.faults.status().some(row=>row.stage===stage));
+    store.saveEndpoint(route);
+    assert.deepEqual(daemon(),[]);
+    assert.ok(!store.faults.status().some(row=>row.stage===stage));
+    store.updatePeer(x.id,{kind:'root'});
+    assert.deepEqual(window().endpoints,[route]);
+  });
+});
+
 test('同步观察在零写入事务中复用行，直接 SQL、保存点回滚和成员变化立即失效',t=>{
   const {store,c,x,pair,db}=setup(t);
   assert.equal(db.prepare('PRAGMA auto_vacuum').get()?.auto_vacuum,2);

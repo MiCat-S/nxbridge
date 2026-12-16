@@ -148,14 +148,17 @@ const refreshWait={
   handoff:['后台正在交接，完成后会自动更新插件。','Handoff in progress. Plugin refresh resumes afterwards.'],
   checking:['正在核对后台是否空闲，确认后会自动更新插件。','Checking for idle. Plugin refresh resumes once confirmed.'],
   fault:['暂时读不到这个会话的状态，会自动重试。','Session status unavailable. Will retry the plugin refresh.'],
+
+  queue:['还有排队的输入，处理完后会自动更新插件。','Input queued. Plugin refresh resumes once handled.'],
+  children:['子代理的结果还在送达或等 Codex 接着处理，处理完后会自动更新插件。','Child results still arriving or awaiting their wake. Plugin refresh resumes once handled.'],
+
+  history_scan:['Codex 的会话记录比较大，正在分批读取核对，读完后会自动更新插件，不用操作。','Reading a large Codex history in rate-limited batches. Plugin refresh resumes once done. No action.'],
+
+  child_unverified:['暂时没法确认 Codex 是否接着处理了子代理的结果，所以先不重启：它继续用旧版插件，消息和结果都还在；会话记录有变化时会再核对，不用操作。',"Can't confirm Codex handled its child results, so no restart: it keeps the old plugin; messages and results are kept. Rechecks when its history changes. No action."],
+  held:['还有暂缓投递的消息，处理完后会自动更新插件。','Delivery on hold. Plugin refresh resumes once handled.'],
+  unsent:['还有消息等 Codex 继续处理，处理完后会自动更新插件。','Continuation pending. Plugin refresh resumes once done.'],
 } as const;
-const refreshOpen={
-  queue:['还有排队的输入','处理完排队的输入后退出','Input queued','handle the queued input and exit'],
-  children:['子代理的结果还没取完','让 Codex 读取子代理的结果，等它处理完再退出','Child results pending','ask Codex to read the child results and exit once done'],
-  held:['还有暂缓投递的消息','让 Codex 查看并处理 nxbridge 收件箱里的消息，等它处理完再退出','Delivery on hold','ask Codex to check its nxbridge inbox and exit once it has handled the messages'],
-  unsent:['还有消息等待继续处理','让 Codex 继续处理上次收到的消息，等它处理完再退出','Continuation pending','ask Codex to continue the last message and exit once done'],
-} as const;
-export type RefreshWait=keyof typeof refreshWait|keyof typeof refreshOpen;
+export type RefreshWait=keyof typeof refreshWait;
 
 
 export function restartProfileUnreadableStatus(exit?:RecoveryExit):{zh:string;en:string}{
@@ -192,12 +195,6 @@ export function hookRefreshIssueMessage(issue:HookRefreshIssue,human=false):stri
       wake&&(human?'没法确认上一轮消息是否处理完':'unconfirmed turn')].filter(Boolean);
     return human?`${reasons.join('，')}，插件更新卡在这里。如果可以接受相关消息可能没被处理完，请在独立终端运行 ${command}。原会话保留，不会重发。`:
       `Plugin refresh blocked by ${reasons.join(', ')}. Prior work may be incomplete. Only with explicit user approval: ${command}. Session kept. Do not resend.`;
-  }
-  if(wait&&Object.hasOwn(refreshOpen,wait)&&issue.peerId){
-    const open='nxbridge open codex --member '+issue.peerId;
-    const [reason,step,why,action]=refreshOpen[wait as keyof typeof refreshOpen];
-    return human?`${reason}。请在独立终端运行 ${open}，${step}，空闲后会自动更新插件。`:
-      `${why}. User can run ${open} outside Codex, ${action}. Plugin refresh resumes when idle.`;
   }
   const exit=issue.exit_command&&(issue.exit_scope==='pair'||issue.exit_scope==='room')?{kind:issue.exit_scope,command:issue.exit_command}:undefined;
   if(wait==='profile')return restartProfileUnreadableStatus(exit)[human?'zh':'en'];

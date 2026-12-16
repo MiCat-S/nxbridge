@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import fs,{appendFileSync,writeFileSync} from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+import {readHealthProfile,readPatrolProfile,readSessionProfile} from '../hosts/codex/codex-session-profile.js';
+import {ReverseRolloutFrames,type RolloutFrame} from '../hosts/codex/codex-rollout.js';
+import {fixtureHardLink,temporary} from './support/temporary.js';
+
+const id='thread',chunk=64*1024,reads={claim:(bytes:number)=>Math.min(bytes,chunk)};
+const row=(type:string,payload:object,at=1000)=>JSON.stringify({type,payload,timestamp:new Date(at).toISOString()})+'\n';
+const header=row('session_meta',{id,cwd:'private-directory'});
+const settings=row('turn_context',{model:'private-model',reasoning_effort:'high',approval_policy:'never',approvals_reviewer:'user',
+  permission_profile:{type:'disabled'},runtime_workspace_roots:['private-directory']});
+const padding=row('response_item',{type:'message',text:'private-text'.repeat(400)}).repeat(200);
+const compact=row('compacted',{replacement_history:[]},2000);
+const terminal=row('event_msg',{type:'task_complete',turn_id:'active'},3000);
+const usage=row('event_msg',{type:'token_count',info:{last_token_usage:{input_tokens:1200}}},3100);
+
+test('启动从已验证来源重建实际设置，跳过正文并只在来源变化时写索引',async t=>{
+  const home=temporary(t),file=path.join(home,'original.jsonl'),again=path.join(home,'again.jsonl');
+  const context=row('turn_context',{model:'first',approval_policy:'on-request',sandbox_policy:{type:'dangerFullAccess'}});
+  const applied=row('event_msg',{type:'thread_settings_applied',thread_id:id,thread_settings:{
+    model:'private-model',approval_policy:'never',permission_profile:{type:'managed'},cwd:'private-directory',runtime_workspace_roots:[],approvals_reviewer:'user'}});
+  writeFileSync(file,header+context+padding+applied+compact+usage+terminal);
+  fixtureHardLink(file,again);
+  const first=await readHealthProfile(file,id,()=>undefined);
+  assert.ok(first?.verifiedCheckpoint);assert.equal(first.verifiedSettings?.sandbox,undefined);
+  const encoded=JSON.stringify(first.verifiedCheckpoint);
+  assert.doesNotMatch(encoded,/private|approval|never|sandbox|managed|turn_context|\.jsonl/);
+  const read=fs.read;let bytes=0;
+  t.mock.method(fs,'read',((...args:any[])=>{bytes+=args[3];return Reflect.apply(read,fs,args);}) as typeof read);
+  syncBuiltinESMExports();
+  try{
+    const warm=await readHealthProfile(again,id,()=>JSON.parse(encoded));
+    assert.deepEqual(warm?.verifiedSettings,first.verifiedSettings);assert.deepEqual(warm?.usage,first.usage);
+    assert.equal(warm?.turn?.state,'ready');assert.equal(warm?.verifiedCheckpoint,undefined);
+    assert.ok(bytes<2*chunk);
+    appendFileSync(again,row('response_item',{type:'message',text:'无变化'}));
+    const unchanged=await readHealthProfile(again,id,()=>assert.fail('热缓存不查账本'));
+    assert.equal(unchanged?.verifiedCheckpoint,undefined);
+    appendFileSync(again,row('turn_context',{approval_policy:'on-request',effort:'medium'})+row('compacted',{},5000));
+    const changed=await readHealthProfile(file,id,()=>JSON.parse(encoded));
+    assert.ok(changed?.verifiedCheckpoint);assert.equal(changed.verifiedSettings?.approvalPolicy,'on-request');
+    assert.equal(changed.usage,undefined);assert.equal(changed.runtime?.effort,'medium');
+    assert.ok(bytes<3*chunk);
+    bytes=0;
+    const full=await readSessionProfile(again,id);
+    assert.ok(bytes>padding.length&&full.complete&&full.verified);
+    assert.deepEqual(full.settings,changed.verifiedSettings);
+  }finally{t.mock.restoreAll();syncBuiltinESMExports();}
+});
+
+test('启动索引损坏或原位置被改写时全读，尾行未完成时不发布权限',async t=>{
+  const home=temporary(t),file=path.join(home,'source.jsonl');
+  const history=header+padding+settings+terminal;
+  writeFileSync(file,history);
+  const cold=await readHealthProfile(file,id,()=>undefined);
+  assert.ok(cold?.verifiedCheckpoint);
+  for(const [i,mutate] of [(v:any)=>v.records.pop(),(v:any)=>v.version=0,(v:any)=>v.position.exactIno='0'].entries()){
+    const copy=path.join(home,'retry-'+i+'.jsonl');fixtureHardLink(file,copy);
+    const saved=structuredClone(cold.verifiedCheckpoint);mutate(saved);
+    const result=await readHealthProfile(copy,id,()=>saved);
+    assert.ok(result?.verifiedCheckpoint);assert.deepEqual(result.verifiedSettings,cold.verifiedSettings);
+  }
+  const moved=path.join(home,'moved.jsonl');fixtureHardLink(file,moved);
+  writeFileSync(file,history.replace('never','on-request')+usage);
+  const next=await readHealthProfile(moved,id,()=>cold.verifiedCheckpoint);
+  assert.equal(next?.verifiedSettings?.approvalPolicy,'on-request');
+  appendFileSync(file,settings.trimEnd());
+  assert.equal(await readHealthProfile(moved,id,()=>next?.verifiedCheckpoint),undefined);
+  appendFileSync(file,'\n');
+  assert.equal((await readHealthProfile(moved,id,()=>undefined))?.verifiedSettings?.approvalPolicy,'never');
+});
+
+test('逆序扫描消费已读的最后一块，时限到达后只在下一次继续，不重新读首行',async t=>{
+  let now=0,calls=0;
+  t.mock.method(performance,'now',()=>now);
+  const bytes=Buffer.from('a\nb\nc\n'),frames=new ReverseRolloutFrames(0,bytes.length),lines:string[]=[];
+  const read=async()=>{calls++;now++;return bytes;};
+  const accept=(frame:RolloutFrame)=>{if(frame.kind==='line')lines.push(frame.bytes.toString());};
+  const budget={bytes:bytes.length,deadline:1};
+  await frames.scan(read,budget,accept);
+  assert.equal(budget.bytes,0);assert.deepEqual(lines,[]);
+  await frames.scan(read,{bytes:0,deadline:2},accept);
+  assert.deepEqual(lines,['c','b','a']);assert.equal(frames.done,true);assert.equal(calls,1);
+});
+
+test('大历史巡检在最小额度内先接纳终态，重启后从检查点继续补证，不能污染完整读取',async t=>{
+  const home=temporary(t),file=path.join(home,'original.jsonl'),reopened=path.join(home,'reopened.jsonl');
+  const history=header+settings+compact+padding+terminal+usage;
+  writeFileSync(file,history,'utf8');
+  fixtureHardLink(file,reopened);
+  t.mock.method(performance,'now',()=>0);
+  const read=fs.read;let bytes=0;
+  t.mock.method(fs,'read',((...args:any[])=>{bytes+=args[3];return Reflect.apply(read,fs,args);}) as typeof read);
+  syncBuiltinESMExports();
+  try{
+    const first=await readPatrolProfile(file,id,reads);
+    assert.equal(first?.turn?.state,'ready');
+    assert.equal(first?.runtime,undefined);assert.equal(first?.usage,undefined);
+    assert.ok(first?.checkpoint&&bytes<=2*chunk+256);
+    const saved=JSON.parse(JSON.stringify(first.checkpoint));
+    let profile=await readPatrolProfile(reopened,id,reads,()=>saved);
+    assert.ok(profile?.checkpoint&&profile.checkpoint.floor<saved.floor);
+    for(let i=0;i<50&&!profile?.runtime;i++)profile=await readPatrolProfile(reopened,id,reads);
+    assert.deepEqual(profile?.runtime,{model:'private-model',effort:'high'});
+    assert.equal(profile?.turn?.id,'active');assert.equal(profile?.usage?.inputTokens,1200);
+    assert.ok(profile&&!('verifiedSettings' in profile));
+    assert.ok(profile?.checkpoint);
+    assert.doesNotMatch(JSON.stringify(profile.checkpoint),/private|approval|sandbox|disabled|active|turn_context|\.jsonl/);
+    bytes=0;
+    assert.equal((await readPatrolProfile(reopened,id,reads))?.checkpoint,undefined);
+    assert.equal(bytes,0,'已核验的空闲版本无需重新读取历史');
+    const full=await readSessionProfile(reopened,id);
+    assert.ok(full.verified&&full.complete&&bytes>=Buffer.byteLength(history));
+    assert.deepEqual(full.settings.runtimeWorkspaceRoots,['private-directory']);
+  }finally{t.mock.restoreAll();syncBuiltinESMExports();}
+});
+
+test('尾部追加立即取代旧终态和用量，半行、损坏和换库不能复用旧证明',async t=>{
+  const file=path.join(temporary(t),'patrol.jsonl');
+  writeFileSync(file,header+padding+settings+compact+terminal+usage,'utf8');
+  const profile=await readPatrolProfile(file,id,reads);
+  assert.ok(profile?.checkpoint);
+  assert.equal(profile.turn?.state,'ready');
+  appendFileSync(file,row('event_msg',{type:'task_started',turn_id:'next'},4000)+
+    row('compacted',{},4100),'utf8');
+  const next=await readPatrolProfile(file,id,reads);
+  assert.equal(next?.usage,undefined);
+  assert.equal(next?.turn?.state,'running');assert.equal(next?.turn?.id,'next');
+  appendFileSync(file,row('event_msg',{type:'turn_aborted',turn_id:'next'},4200).trimEnd(),'utf8');
+  assert.equal(await readPatrolProfile(file,id,reads),undefined);
+  appendFileSync(file,'\n','utf8');
+  assert.equal((await readPatrolProfile(file,id,reads))?.turn?.state,'paused');
+  appendFileSync(file,'{"type":"event_msg"\n','utf8');
+  assert.equal((await readPatrolProfile(file,id,reads))?.turn,undefined);
+  writeFileSync(file,row('session_meta',{id:'other'})+padding+terminal,'utf8');
+  assert.equal(await readPatrolProfile(file,id,reads,()=>profile.checkpoint),undefined);
+});
+
+test('没有压缩记录时，持续大段追加和重启仍能补齐会话开头的设置并验证最新用量',async t=>{
+  t.mock.method(performance,'now',()=>0);
+  const home=temporary(t),file=path.join(home,'active.jsonl'),reopened=path.join(home,'reopened.jsonl');
+  const quota={claim:(bytes:number)=>Math.min(bytes,4*chunk)};
+  const batch=row('response_item',{type:'message',text:'x'.repeat(3900)}).repeat(24);
+  assert.ok(batch.length>chunk);
+  writeFileSync(file,header+settings+padding+usage,'utf8');
+  fixtureHardLink(file,reopened);
+  let profile=await readPatrolProfile(file,id,quota);
+  assert.ok(profile?.checkpoint);assert.equal(profile.runtime,undefined);
+  for(let i=1;i<=12;i++){
+    const previous=profile.checkpoint;
+    appendFileSync(file,batch+row('event_msg',{type:'token_count',info:{last_token_usage:{input_tokens:i}}},4000+i),'utf8');
+    profile=await readPatrolProfile(i<3?file:reopened,id,quota,()=>previous);
+    assert.ok(profile?.checkpoint&&profile.checkpoint.floor<=previous.floor);
+    assert.equal(profile.checkpoint.position.offset,fs.statSync(file).size);
+  }
+  assert.equal(profile.checkpoint.floor,Buffer.byteLength(header));
+  assert.deepEqual(profile.runtime,{model:'private-model',effort:'high'});
+  assert.equal(profile.usage?.inputTokens,12);
+});
+
+test('超额追加仅保存完整行进度，零配额和跨重启的半行都不会发布已过期的事实',async t=>{
+  t.mock.method(performance,'now',()=>0);
+  const home=temporary(t),file=path.join(home,'growth.jsonl'),reopened=path.join(home,'reopened.jsonl');
+  writeFileSync(file,header+padding+settings+compact+terminal+usage,'utf8');
+  fixtureHardLink(file,reopened);
+  const first=await readPatrolProfile(file,id,reads);
+  assert.ok(first?.checkpoint&&first.usage&&first.runtime);
+  appendFileSync(file,row('turn_context',{model:'next-model',effort:'low',cwd:'secret'.repeat(16000)})+padding+
+    row('event_msg',{type:'task_started',turn_id:'next'},4000),'utf8');
+  const read=fs.read;let bytes=0,granted=0;
+  const limit={claim:(n:number)=>{const value=Math.min(n,chunk);granted+=value;return value;}};
+  t.mock.method(fs,'read',((...args:any[])=>{bytes+=args[3];return Reflect.apply(read,fs,args);}) as typeof read);
+  syncBuiltinESMExports();
+  try{
+    assert.equal(await readPatrolProfile(file,id,{claim:()=>0}),undefined);
+    assert.ok(bytes<=256,'无额度时只允许核对接缝');
+    assert.equal(await readPatrolProfile(file,id,limit),undefined,'未读完整的设置行不能代替前次证明');
+    const partial=await readPatrolProfile(file,id,limit);
+    assert.ok(partial?.checkpoint&&partial.checkpoint.position.offset>first.checkpoint.position.offset);
+    assert.ok(partial.checkpoint.position.offset<fs.statSync(file).size);
+    assert.equal(partial.turn,undefined);assert.equal(partial.runtime,undefined);assert.equal(partial.usage,undefined);
+    assert.doesNotMatch(JSON.stringify(partial.checkpoint),/secret|private|next-model|turn_context|jsonl/);
+    appendFileSync(file,row('event_msg',{type:'token_count',info:{last_token_usage:{input_tokens:73}}},4100),'utf8');
+    const saved=JSON.parse(JSON.stringify(partial.checkpoint));
+    const floor=saved.position.offset;
+    let profile;
+    for(let i=0;i<30;i++){
+      bytes=granted=0;
+      profile=await readPatrolProfile(reopened,id,limit,()=>saved);
+      assert.ok(bytes<=granted+1024,'恢复大设置行和追赶追加记录须共同遵守读取额度');
+      if(profile?.checkpoint)assert.ok(profile.checkpoint.position.offset>floor);
+      if(profile?.runtime)break;
+      assert.equal(profile?.turn,undefined);
+    }
+    assert.deepEqual(profile?.runtime,{model:'next-model',effort:'low'});
+    assert.equal(profile?.turn?.id,'next');assert.equal(profile?.usage?.inputTokens,73);
+  }finally{t.mock.restoreAll();syncBuiltinESMExports();}
+});

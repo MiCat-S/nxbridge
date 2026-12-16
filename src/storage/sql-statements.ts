@@ -129,12 +129,18 @@ function copyJson<T>(value:T):T{
   return result;
 }
 
-export function observedJson<T>(db:DatabaseSync,row:object,raw:string):T{
+export function observedJson<T>(db:DatabaseSync,row:object,raw:string):T;
+export function observedJson<T>(db:DatabaseSync,row:object,raw:string,include:((value:Readonly<T>)=>boolean)|undefined):T|undefined;
+export function observedJson<T>(db:DatabaseSync,row:object,raw:string,include?:(value:Readonly<T>)=>boolean):T|undefined{
   const cache=connectionState(db).observation?.decoded;
 
-  if(!cache||raw.length>4096)return JSON.parse(raw) as T;
+  if(!cache||raw.length>4096){
+    const value=JSON.parse(raw) as T;
+    return include&&!include(value)?undefined:value;
+  }
   let value=cache.get(row);
   if(value===undefined){value=JSON.parse(raw);cache.set(row,value);}
+  if(include&&!include(value as T))return;
   return copyJson(value) as T;
 }
 

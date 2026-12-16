@@ -204,9 +204,12 @@ test('启动配置拒绝非法字符串、保留环境变量和会话控制冲�
       ['-cpermissions.nxbridge_bootstrap.network.enabled=秘密'],['--disable','plugins'],['--config','model_provider=秘密'],['--']],
     agy:[['acp'],['--add-dir=秘密'],['--conversation','秘密'],['--remote-agent'],['--dangerously-skip-permissions'],['--login'],['-r'],['--resume'],['--effort','秘密'],['-i'],['--prompt-interactive']],
   };
-  for(const host of ['claude','codex','agy'] as const)for(const args of conflicts[host]){
+  for(const host of ['claude','codex','agy'] as const)for(const args of [...conflicts[host],['秘密']]){
     invalid('hosts.'+host+'.args',args);
-    assert.throws(()=>assertLaunchArgs(host,args),{code:'launch_args_conflict'});
+    assert.throws(()=>assertLaunchArgs(host,args),error=>{
+      assert.doesNotMatch(String(error),/秘密/);
+      return (error as NodeJS.ErrnoException).code==='launch_args_conflict';
+    });
   }
   assert.equal(existsSync(path.join(home,'config.managed.toml')),false);
   writeFileSync(file,'[hosts.claude.env]\nOK="秘密"\nCODEX_HOME="秘密"\n','utf8');

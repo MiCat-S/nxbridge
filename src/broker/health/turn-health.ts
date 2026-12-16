@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import {codexBridgeTool} from '../../shared/codex-tool-name.js';
 import type { RpcMessage } from '../../ipc/rpc.js';
-import {codexImageRejection,codexLoginRejection,type ModelRequestStatus} from '../../hosts/codex/codex-model-request.js';
+import {codexHttpStatus,codexImageRejection,codexLoginRejection,type ModelRequestStatus} from '../../hosts/codex/codex-model-request.js';
+import {codexTurnError} from '../../hosts/codex/codex-service-error.js';
 import type {Endpoint} from '../../types.js';
 import type {ImageAdmissionRejection} from '../../shared/image-admission.js';
 import { redactDiagnosticText } from '../../shared/diagnostic-redaction.js';
@@ -72,7 +73,9 @@ function observeTurnError(value:TurnHealth,error:any,scoped=true):void{
 
   const login=scoped&&value.state==='failed'?(error==null?value.loginRejection:codexLoginRejection(error)):undefined;
   if(login)value.loginRejection=login;else delete value.loginRejection;
-  value.error=login?loginError(login):nativeError(error?.message,1200);
+  if(login)value.error=loginError(login);
+  else if(value.state!=='failed')value.error=nativeError(error?.message,1200);
+  else if(error!=null||!scoped)value.error=codexTurnError(error?.message,codexHttpStatus(error));
 }
 export class TurnHealthTracker {
   private turns=new Map<string,{health:TurnHealth;fingerprint?:string;latestFingerprint?:string;revision:number;nativeStarted?:boolean;

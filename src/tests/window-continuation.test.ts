@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import {mkdirSync,writeFileSync} from 'node:fs';
+import {mkdirSync,symlinkSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {WindowRecovery} from '../broker/recovery/window-recovery.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {ClaudeLineage,claudeForkParent} from '../hosts/claude/claude-lineage.js';
 import {normalizedHome} from '../integration/hooks/session-bindings.js';
+import {selectHostLaunch} from '../hosts/host-launch.js';
 import {type Actor,type RegisterInput} from '../types.js';
 import type {Store} from '../storage/store.js';
 import {fixture} from './support/broker-fixture.js';
@@ -262,6 +263,22 @@ for(const reason of ['后来出现同目录成员','显式分叉','已有父链'
   assert.deepEqual(f.store.setting('nativeContinuation:'+peer.id),{sessionId:second,home,parents:reason==='已有父链'?[third,first]:[first]});
   assert.equal(f.store.bindings.current(peer.id)!.configHome,f.home,'沿袭索引按物理目录比较，启动仍保留原目录拼写');
   if(reason!=='已有父链'){assert.equal(peer.kind,'fork');assert.equal(peer.parentId,first);}
+});
+
+test('升级后从同目录的链接接续旧 Codex 父链，重新启动时保留窗口传入的登录路径',async t=>{
+  const f=setup(t),input=codexFork(f),home=normalizedHome(f.home),alias=path.join(temporary(t),'原登录');
+  symlinkSync(f.home,alias,process.platform==='win32'?'junction':'dir');
+
+  const old=f.store.register({...input,endpoint:{...input.endpoint,configHome:home}});
+  f.store.pair(f.c.id,old.id);
+  f.store.setSetting('nativeContinuation:'+old.id,{sessionId:second,home,parents:[third]});
+  const peer=await f.recover().register({...input,endpoint:{...input.endpoint,configHome:alias,configHomeExplicit:true}});
+  assert.equal(peer.id,old.id);
+  assert.deepEqual(f.store.setting('nativeContinuation:'+peer.id),{sessionId:second,home,parents:[third,first]});
+  const {configHome,configHomeExplicit}=f.store.bindings.current(peer.id)!;
+  const launch=selectHostLaunch('codex',{...DEFAULT_CONFIG,codexBinary:process.execPath},
+    {home:f.home,baseline:{PATH:''},sessionId:second,configHome,configHomeExplicit});
+  assert.equal(launch.env.CODEX_HOME,alias);
 });
 
 test('非 daemon Codex 只使用当前 rollout 根元数据的 forked_from_id',async t=>{

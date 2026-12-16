@@ -4,7 +4,7 @@ import {codexThreadState} from '../../hosts/codex/codex-thread-state.js';
 import {stageDiagnosis} from '../../shared/stage-diagnosis.js';
 import {displayTimestamp} from '../../shared/time.js';
 import {permissionGuidance} from '../../integration/mcp/permission-guidance.js';
-import {observeCodexPermission,codexProfileEvidence} from '../../hosts/codex/codex-permission.js';
+import {observeCodexPermission,codexSettingsEvidence} from '../../hosts/codex/codex-permission.js';
 import {daemonContextChanged} from '../../hosts/codex/daemon-wake.js';
 import {codexResumeCommand} from '../../hosts/codex/codex-hook-text.js';
 import {readMcpCleanup,refreshMcpCleanup} from './mcp-cleanup.js';
@@ -48,7 +48,10 @@ import {CodexDaemons,daemonPermission} from '../../hosts/codex/codex-daemon.js';
 import {CodexDirectDelivery} from '../../hosts/codex/codex-direct.js';
 import {ManagedRecovery,recoveryUserStep,type ManagedIncident} from '../recovery/managed-recovery.js';
 import {hostingGate,hostingStatus,hostingRecord} from '../recovery/session-hosting.js';
-import {readSessionProfile,sessionFile} from '../../hosts/codex/codex-session-profile.js';
+import {readHealthProfile,readPatrolProfile,sessionFile} from '../../hosts/codex/codex-session-profile.js';
+import type {HealthCheckpoint} from '../../hosts/codex/codex-health-checkpoint.js';
+import {PatrolReads} from '../../hosts/codex/codex-patrol-reads.js';
+import type {ProfilePatrolCheckpoint} from '../../hosts/codex/codex-profile-patrol.js';
 import type {Adapters} from '../coordinator.js';
 import type {TurnEndCoordinator} from '../turn-end.js';
 import {currentMemberEndpoint} from '../rooms/member-facts.js';
@@ -85,6 +88,7 @@ interface RuntimeProbeFailure {scope:string;retryAt:number}
 
 
 export class BrokerHealthCoordinator {
+  readonly patrolReads=new PatrolReads();
   private noticeAbort=new AbortController();
   private modelRequests=new CodexModelRequests();
   private offlineChildren=new Map<string,{stat:BigIntStats;record:ClaudeChildRecord}>();
@@ -572,13 +576,15 @@ export class BrokerHealthCoordinator {
       }
 
       if(!health||health.state==='ready'&&!includeCompletedRequest||peer.host!=='codex'||!peer.sessionId||!endpoint?.configHome||!endpoint.pid)return health;
+
+      if(health.state==='waitingTool'&&health.tools.length&&!health.retry&&includeCompletedRequest!==true)return health;
       const age=Date.now()-health.lastProgressAt;
       const recent=age>=0&&age<RECENT_PROGRESS_MS;
       const probe=health.state==='ready'?'completed':health.state==='failed'?'failed':health.retry||health.state==='networkRetrying'?'retry':
         includeCompletedRequest===true||!recent?'diagnostic':
         health.state==='running'&&age<MODEL_LOG_INTERVAL_MS&&health.progressEvidence&&health.observedProgressAt===health.lastProgressAt?{progressAt:health.lastProgressAt}:'passive';
       const result=withModelRequest(health,this.modelRequests.read(endpoint.configHome,peer.sessionId,health.turnId,endpoint.pid,
-        health.state==='ready'?health.lastEventAt:undefined,probe));
+        health.state==='ready'||health.state==='failed'?health.lastEventAt:undefined,probe,includeCompletedRequest===true));
       if(result.modelRequest?.blocking&&result.modelRequest.state==='retrying'){
         const issues=this.environment.store.cooperationFor(peer.id)?.kind==='room'?this.groupIssues(peer):this.services.pairAnomalies.issues(peer.id);
         const since=issues.find(issue=>issue.kind==='provider_retry'&&issue.factKey===health.turnId)?.firstSeenAt;
@@ -601,8 +607,8 @@ export class BrokerHealthCoordinator {
       this.turnHealthProbes.set(peer.id,{key,at:now});return true;
     }
 
-  private async probePendingTools(peer:Peer,endpoint:Endpoint,health:TurnHealth,file:unknown):Promise<TurnHealth|undefined>{
-      const scope=this.pendingToolScope(peer,endpoint,health),evidence=await readCodexPendingTools(file,peer.sessionId!,health.turnId);
+  private async probePendingTools(peer:Peer,endpoint:Endpoint,health:TurnHealth,file:unknown,mode?:'patrol'):Promise<TurnHealth|undefined>{
+      const scope=this.pendingToolScope(peer,endpoint,health),evidence=await readCodexPendingTools(file,peer.sessionId!,health.turnId,mode?this.patrolReads:undefined);
       if(this.hooks.stopped())return;
       const current=this.environment.store.peer(peer.id),currentEndpoint=this.environment.store.endpoint(peer.id);
       if(current.sessionId!==peer.sessionId||currentEndpoint?.epoch!==endpoint.epoch)throw new BridgeError('session_changed','工具等待核对期间目标会话已经改变。');
@@ -611,7 +617,7 @@ export class BrokerHealthCoordinator {
       if(latest&&this.pendingToolScope(current,currentEndpoint,latest)===scope){
         this.pendingToolEvidence.delete(peer.id);this.pendingToolEvidence.set(peer.id,{scope,calls:evidence?.calls??[],complete:evidence?.complete===true});
         while(this.pendingToolEvidence.size>64)this.pendingToolEvidence.delete(this.pendingToolEvidence.keys().next().value!);
-      }else if(latest?.state==='silent')this.pendingToolEvidence.set(peer.id,{scope:this.pendingToolScope(current,currentEndpoint,latest),calls:[],complete:false});
+      }
       return latest;
     }
 
@@ -635,10 +641,11 @@ export class BrokerHealthCoordinator {
       });
     }
 
-  async probeTurnHealth(peer:Peer,endpoint:Endpoint):Promise<TurnHealth|undefined>{
+  async probeTurnHealth(peer:Peer,endpoint:Endpoint,mode?:'patrol'):Promise<TurnHealth|undefined>{
     const {store}=this.environment;
       this.hooks.requireEnabled(peer);
-      const revision=this.services.health.revision(endpoint.address,peer.sessionId!),identity=this.services.incidents.scope(peer,endpoint);
+      const currentRevision=()=>this.services.health.revision(endpoint.address,peer.sessionId!);
+      const revision=currentRevision(),identity=this.services.incidents.scope(peer,endpoint);
       const sameMember=()=>this.services.incidents.scope(store.peer(peer.id),store.endpoint(peer.id))===identity;
       const priorFailure=this.failedRuntimeProbes.get(peer.id);
       let result:{thread:Awaited<ReturnType<typeof readCodexThread>>};
@@ -652,38 +659,58 @@ export class BrokerHealthCoordinator {
       const current=store.peer(peer.id),status=result.thread.status;
       if(!sameMember())throw new BridgeError('session_changed','原生状态核对期间目标会话已经改变。');
       if(status?.type&&status.type!=='notLoaded')this.confirmRuntimeProbe(current,store.endpoint(peer.id),priorFailure);
-      await this.refreshCodexPermission(current,result.thread.path);
+
+      let observedRevision:number|undefined;
+      const observe=()=>{
+        if(currentRevision()!==revision)return;
+        if(store.peer(peer.id).state==='unknown'&&status?.type)
+          store.updatePeer(peer.id,{state:status.activeFlags?.some((flag:string)=>/approval|input/i.test(flag))?'needsHuman':status.type==='active'?'busy':status.type==='idle'?'ready':status.type==='notLoaded'?'offline':'unknown'});
+        this.services.health.read(endpoint.address,result.thread,revision);
+        observedRevision=currentRevision();
+      };
+      if(mode)observe();
+      await this.refreshCodexPermission(current,result.thread.path,mode);
       if(this.hooks.stopped())return;
       if(!sameMember())
         throw new BridgeError('session_changed','历史补证期间目标会话已经改变。');
-      if(this.services.health.revision(endpoint.address,peer.sessionId!)===revision&&store.peer(peer.id).state==='unknown'&&status?.type)store.updatePeer(peer.id,{state:status.activeFlags?.some((flag:string)=>/approval|input/i.test(flag))?'needsHuman':status.type==='active'?'busy':status.type==='idle'?'ready':status.type==='notLoaded'?'offline':'unknown'});
-      let health=this.services.health.read(endpoint.address,result.thread,revision);
+      if(!mode)observe();
+      let health=this.services.health.get(endpoint.address,peer.sessionId!);
+
+      if(observedRevision!==currentRevision())return this.modelRequestHealth(peer,endpoint,health);
       const latest=result.thread.turns?.at(-1);
       if(latest?.id===health?.turnId&&typeof latest?.completedAt==='number')this.hooks.providerPauses?.observeCodex(current,endpoint,latest);
 
-      if(health&&this.shouldCheckTools(health))health=await this.probePendingTools(peer,endpoint,health,result.thread.path??endpoint.nativeSession?.transcriptPath);
+      if(health&&this.shouldCheckTools(health))health=await this.probePendingTools(peer,endpoint,health,result.thread.path??endpoint.nativeSession?.transcriptPath,mode);
       return this.modelRequestHealth(peer,endpoint,health);
     }
 
-  async refreshCodexPermission(peer:Peer,file:unknown):Promise<void>{
+  async refreshCodexPermission(peer:Peer,file:unknown,mode?:'patrol'):Promise<void>{
     const {store}=this.environment;
       if(!peer.sessionId)return;const endpoint=store.endpoint(peer.id);if(!endpoint)return;
-      const profile=await readSessionProfile(file,peer.sessionId,{allowCompressed:false});
+      const key='codexPatrolProfile:'+peer.id,verifiedKey='codexHealthProfile:'+peer.id;
+      const passive=mode&&endpoint.mode==='app-server'&&!endpoint.daemon&&peer.owner==='nxbridge'
+        &&endpoint.processKind!=='foreground'&&!endpoint.nativeSession?.interactive;
+      const profile=passive?await readPatrolProfile(file,peer.sessionId,this.patrolReads,
+        ()=>this.hooks.stopped()?undefined:store.setting<ProfilePatrolCheckpoint>(key)):
+        await readHealthProfile(file,peer.sessionId,()=>this.hooks.stopped()?undefined:store.setting<HealthCheckpoint>(verifiedKey));
 
-      if(this.hooks.stopped())return;
+      if(this.hooks.stopped()||!profile)return;
       const current=store.endpoint(peer.id),currentPeer=store.peer(peer.id);
       if(currentPeer.sessionId!==peer.sessionId||current?.epoch!==endpoint.epoch||current.bindingEpoch!==endpoint.bindingEpoch||
         current.mode!==endpoint.mode||current.address!==endpoint.address||
         current.pid!==endpoint.pid||current.procStart!==endpoint.procStart||current.runtimeId!==endpoint.runtimeId)return;
-      if(profile.verified&&profile.complete){
-        const observed=runtimeProfile(currentPeer,{model:profile.settings.model,effort:profile.settings.reasoningEffort});store.updatePeer(peer.id,observed);
-        if(endpoint.mode!=='app-server'&&profile.compaction)this.services.communicationTips.cooperation.compacted(peer,profile.compaction.id,profile.compaction.at);
-        if(profile.usage)this.services.communicationTips.cooperation.usage(peer,{tokens:profile.usage.inputTokens,at:profile.usage.at});
+      if(profile.checkpoint)store.setSetting(key,profile.checkpoint);
+      if(profile.verifiedCheckpoint)store.setSetting(verifiedKey,profile.verifiedCheckpoint);
+      if(profile.runtime){
+        const observed=runtimeProfile(currentPeer,profile.runtime);
+        if(!mode||observed.model!==currentPeer.model||observed.effort!==currentPeer.effort)store.updatePeer(peer.id,observed);
       }
-      const evidence=codexProfileEvidence(profile);
+      if(endpoint.mode!=='app-server'&&profile.compaction)this.services.communicationTips.cooperation.compacted(peer,profile.compaction.id,profile.compaction.at);
+      if(profile.usage)this.services.communicationTips.cooperation.usage(peer,{tokens:profile.usage.inputTokens,at:profile.usage.at});
+      const evidence=profile.verifiedSettings&&codexSettingsEvidence(profile.verifiedSettings);
       if(evidence){const observed=observeCodexPermission(current,peer.sessionId,evidence,'native-rollout');store.saveEndpoint(observed);store.updatePeer(peer.id,{permission:daemonPermission(observed.codexPermission??{})});}
-      if(profile.verified&&profile.complete)store.observeRuntimeModel(currentPeer,profile.settings.model);
-      if(this.services.foregroundHealth.reconcile(currentPeer,profile)==='paused')this.services.questions.cancelPeer(peer.id);
+      if(profile.runtime)store.observeRuntimeModel(currentPeer,profile.runtime.model);
+      if(profile.verifiedSettings&&this.services.foregroundHealth.reconcile(currentPeer,profile.turn)==='paused')this.services.questions.cancelPeer(peer.id);
     }
 
   private async healthNotice(pairId:string,peer:Peer,id:string,message:string,source?:RuntimeNotice['source']):Promise<'submitted'|'pending'|'unknown'|'denied'>{
@@ -817,10 +844,14 @@ export class BrokerHealthCoordinator {
     if(endpoint.configHome&&health&&!['ready','failed'].includes(health.state)){
       file??=sessionFile(endpoint.configHome,peer.sessionId!);
       if(file&&known?.file!==file)store.setSetting('codexTranscript:'+peer.id,{sessionId:peer.sessionId,file});
-      await this.refreshCodexPermission(peer,file);
-      health=this.services.foregroundHealth.get(store.peer(peer.id));
+      const scope=this.pendingToolScope(peer,endpoint,health);
+      await this.refreshCodexPermission(peer,file,'patrol');
+      if(this.hooks.stopped())return;
+      const current=store.peer(peer.id),active=store.endpoint(peer.id);
+      health=this.services.foregroundHealth.get(current,active);
+      if(!health||this.pendingToolScope(current,active,health)!==scope)return;
     }
-    if(health&&this.shouldCheckTools(health)&&this.claimTurnHealthProbe(peer,endpoint))await this.probePendingTools(peer,endpoint,health,file);
+    if(health&&this.shouldCheckTools(health)&&this.claimTurnHealthProbe(peer,endpoint))await this.probePendingTools(peer,endpoint,health,file,'patrol');
   }
 
   private async checkRoomTurnHealth(peer:Peer):Promise<void>{
@@ -830,7 +861,7 @@ export class BrokerHealthCoordinator {
     const health=this.peerHealth(peer);
     if(health&&['ready','failed'].includes(health.state)||peer.state!=='busy'&&peer.state!=='unknown'&&!health)return;
     if((!health||Date.now()-health.lastEventAt>=RECENT_PROGRESS_MS||['silent','networkRetrying'].includes(health.state))&&
-      this.claimTurnHealthProbe(peer,endpoint))await this.probeTurnHealth(peer,endpoint);
+      this.claimTurnHealthProbe(peer,endpoint))await this.probeTurnHealth(peer,endpoint,'patrol');
   }
 
   private turnNoticeTier(pair:Pair,peer:Peer,health:TurnHealth|undefined):1|3{
@@ -865,7 +896,7 @@ export class BrokerHealthCoordinator {
 
         if(!this.claimTurnHealthProbe(peer,endpoint))return;
         baselineOnly=!this.services.health.hasSnapshot(endpoint.address,peer.sessionId);
-        try{health=await this.probeTurnHealth(peer,endpoint);}catch(error){store.event('health.probe.failed',{peerId:peer.id,error:describeError(error)});return;}
+        try{health=await this.probeTurnHealth(peer,endpoint,'patrol');}catch(error){store.event('health.probe.failed',{peerId:peer.id,error:describeError(error)});return;}
       }
       if(this.hooks.stopped()||!health||store.pairFor(peer.id)?.id!==pair.id||this.noticeScope(pair,store.peer(recipient.id))!==scope||store.endpoint(peer.id)?.epoch!==endpoint.epoch)return;
       if(previous?.pairId===pair.id&&!previous.recovered&&(health.turnId!==previous.turnId||(health.observedProgressAt??0)>previous.lastProgressAt||['ready','failed','waitingTool'].includes(health.state))){

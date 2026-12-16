@@ -40,10 +40,7 @@ export async function codexRolloutForkParent(input:RegisterInput):Promise<{paren
   }catch{return{parents:[],pending:true};}
 }
 
-
-export function codexUserWindow(peer:{host:string;owner:string;kind:string}):boolean{
-  return peer.host==='codex'&&peer.owner==='user'&&['root','fork'].includes(peer.kind);
-}
+export {codexUserWindow} from '../../types.js';
 
 export function codexRuntimeChild(root:Peer,child:Peer,runtime:Endpoint,peers:Peer[],endpoints:Endpoint[]):boolean{
   const same=(peer:Peer)=>endpoints.some(ep=>ep.peerId===peer.id&&codexRuntimeEndpoint(ep,runtime));

@@ -1,0 +1,59 @@
+import type {BigIntStats} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {matchesRolloutPosition,parseCodexRolloutRecord,readRolloutSeam,rolloutHeader,rolloutPosition,
+  rolloutSeamDigest,type RolloutPosition,type RolloutRead,type RolloutSeam} from './codex-rollout.js';
+
+
+const keys=['model','reasoningEffort','approvalPolicy','approvalsReviewer','permissionProfile','sandbox','turn','usage','compaction'];
+type Range=[number,number];
+export type HealthSources=Map<string,Range>;
+export interface HealthCheckpoint {
+  version:1;sessionId:string;position:RolloutPosition;mtime:string;ctime:string;records:Range[];index:string;
+}
+export interface HealthRead {
+  load:()=>HealthCheckpoint|undefined;
+  checkpoint?:HealthCheckpoint;
+}
+export function rememberSetting(sources:HealthSources,key:string,range:Range):void{
+  if(keys.includes(key))sources.set(key,range);
+}
+
+const maxReplay=2*1024*1024;
+const ranges=(sources:HealthSources)=>[...new Map([...sources.values()].map(range=>[range[0],range])).values()].sort((a,b)=>a[0]-b[0]);
+
+const indexOf=(value:Omit<HealthCheckpoint,'index'>)=>createHash('sha256').update(JSON.stringify(value)).digest('base64url');
+
+export function healthCheckpoint(sessionId:string,sources:HealthSources,stat:BigIntStats,seam:RolloutSeam):HealthCheckpoint|undefined{
+  const records=ranges(sources);
+  if(records.reduce((n,[start,end])=>n+end-start,0)>maxReplay)return;
+  const value={version:1 as const,sessionId,position:rolloutPosition(stat,seam),mtime:String(stat.mtimeNs),ctime:String(stat.ctimeNs),records};
+  return{...value,index:indexOf(value)};
+}
+
+export async function restoreHealthCheckpoint(load:HealthRead['load'],sessionId:string,stat:BigIntStats,read:RolloutRead){
+  try{
+    const saved=load();
+    if(saved?.version!==1||saved.sessionId!==sessionId)return;
+    const {index,...value}=saved,{position,records}=value;
+    if(!position||position.exactDev!==String(stat.dev)||position.exactIno!==String(stat.ino)||
+      position.birthtimeNs!==String(stat.birthtimeNs)||!matchesRolloutPosition(position,stat)||
+      Number(stat.size)===position.offset&&(String(stat.mtimeNs)!==value.mtime||String(stat.ctimeNs)!==value.ctime)||
+      !Array.isArray(records)||records.length>keys.length||indexOf(value)!==index)return;
+    const header=await rolloutHeader(read,position.offset,sessionId);
+    if(!header)return;
+    const seam=await readRolloutSeam(read,position.offset);
+    if(seam.bytes.at(-1)!==10||rolloutSeamDigest(seam)!==position.seam)return;
+    const rows:{range:Range;row:Record<string,any>}[]=[];
+    let floor=header.end,left=maxReplay;
+    for(const range of records){
+      const [start,end]=range;
+      if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<floor||end<=start||end>position.offset||(left-=end-start)<0)return;
+      const bytes=await read(start-1,end-start+1);
+      if(bytes.length!==end-start+1||bytes[0]!==10||bytes.indexOf(10,1)!==end-start)return;
+      const row=parseCodexRolloutRecord(bytes.subarray(1,-1));
+      if(!row)return;
+      rows.push({range,row});floor=end;
+    }
+    return{header,rows,offset:position.offset};
+  }catch{return;}
+}

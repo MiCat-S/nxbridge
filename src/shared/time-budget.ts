@@ -20,7 +20,13 @@ export function hookStartedAt():number{
   return Number.isFinite(inherited)&&age>=0&&age<10000?inherited:performance.timeOrigin;
 }
 
-export const hookDeadline=(startedAt:number,budget:number)=>performance.now()+budget-Math.max(0,Date.now()-startedAt);
+
+export const hookClockMs=()=>Number(process.hrtime.bigint())/1e6;
+export const commandHookStart=(startedAt:number)=>hookClockMs()-performance.now()-(performance.timeOrigin-startedAt);
+export function hookDeadline(startedAt:number,budget:number,monotonicStart?:number){
+  const now=performance.now(),elapsed=monotonicStart===undefined?-1:hookClockMs()-monotonicStart;
+  return now+budget-(elapsed>=0?elapsed:Math.max(0,Date.now()-startedAt));
+}
 
 
 export function remainingTime(deadline:number|undefined,limit:number):number{

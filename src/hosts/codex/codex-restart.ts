@@ -42,6 +42,7 @@ interface CodexStopOptions extends SessionProfileReadOptions {
   profile?:SessionProfile;inspect?:(address:string)=>Promise<RpcClient>;verifyDelivery?:VerifyCodexRestartDeliveries;observeThread?:(thread:any)=>void;onStopped?:()=>void;onStopSubmitted?:()=>void;
   deliveryChildren?:readonly string[];
   wakeTurnId?:string;
+  deliveryTurns?:readonly string[];
   refreshHooks?:boolean;
   acquire?: (rpc:RpcClient,runtime:ManagedRuntime)=>Promise<SessionProfile>;
   borrowLostSocket?:(saved:ManagedRuntime,native:ProcessIdentity)=>Promise<RpcClient>;
@@ -151,10 +152,11 @@ export async function stopCodexRuntime(options:CodexStopOptions):Promise<{oldPid
   await timeCodexRestart('runtime_scope',()=>assertCodexRuntimeScope(rpc,id,{inspectOnly:!!options.childControl,observed:observeLoaded}));
 
   const acquired=await timeCodexRestart('acquire_subscription',()=>options.acquire?.(rpc,saved));
-  const readIdleThread=async(proveWake=false)=>{
+  const readIdleThread=async(proveWake=false,deliveryTurns?:readonly string[])=>{
     const wake=proveWake&&options.wakeTurnId;
+    const turnIds=wake?[wake]:deliveryTurns;
     const thread=await timeCodexRestart('native_thread_check',()=>readCodexThread(rpc,id,
-      wake?{turnIds:[wake],requireSummary:true,deadline:options.deadline}:{}));
+      turnIds?.length?{turnIds,requireSummary:true,deadline:options.deadline}:{}));
     inspectThread(thread,true);
     if(wake)await verifyWakeTurn(thread,wake,!!options.refreshHooks);
     return thread;
@@ -165,7 +167,7 @@ export async function stopCodexRuntime(options:CodexStopOptions):Promise<{oldPid
     const children=await timeCodexRestart('runtime_scope',()=>assertCodexRuntimeScope(rpc,id,{deliveryChildren,observed:observeLoaded,
       ...(options.childControl?{probe:(threadId,metadata)=>probeCodexChildWork(home,saved,threadId,()=>codexThreadLoaded(rpc,threadId),
         (method,beforeSend)=>options.childControl!(rpc,method,threadId,beforeSend),phaseGuard,metadata,options.signal)}:{})}));
-    const thread=await readIdleThread(!!deliveryChildren);
+    const thread=await readIdleThread(!!deliveryChildren,deliveryChildren&&options.deliveryTurns);
     return{thread,children};
   };
   let owners:OwnedProcessRecord[]|undefined,mcpWorkload:ReturnType<typeof createMcpWorkload>|undefined,inspectWorkload:(()=>Promise<void>)|undefined;

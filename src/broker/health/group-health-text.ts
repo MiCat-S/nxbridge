@@ -25,7 +25,7 @@ export function pauseText(subject:Peer,pause:ProviderPause,waiting?:boolean):str
 const guidance:Record<string,string>={
   contract_inactive:'Reply tracking is unverified. Use explicit replies and keep the original message IDs.',
   launch_failed:'Background launch failed. Messages are saved. Reassign urgent work without resending the original.',
-  subagent_completion_held:'A subagent finished but the main turn has not confirmed continuation. Keep its results and do not rerun the subagent.',
+  subagent_completion_held:'A subagent finished but the main turn has not confirmed continuation. Do not rerun the subagent. A pause, approval or reconnect clears via its own notice; if waking stopped or its result is unknown and the work matters, send Codex a short continue message (a user-opened window: tell the user to continue there).',
   history_receipt_unverified:'Native history cannot confirm delivery. Wait for a matching tool result before relying on receipt.',
   wake_queue_unverified:'The native wake queue is unverified. Messages remain available for hook pickup. Do not resend.',
   inbound_refuse:'Native permissions refused delivery. Keep the original and do not retry unchanged.',
@@ -54,8 +54,8 @@ export function roomHealthText(subject:Peer,issue:PairIssue,health:TurnHealth|un
       return prefix+(health?.modelRequest?providerCause(health.modelRequest).en+'. ':'')+
         'The host is retrying the model request. Continue independent work without resending.';
     case 'turn_failed':{
-      const cause=redactDiagnosticText(failureCause(health));
-      return prefix+`Turn ${health?.turnId??'unknown'} failed. `+(/\p{Script=Han}/u.test(cause)?'':cause+'. ')+
+      const cause=redactDiagnosticText(failureCause(health,true));
+      return prefix+`Turn ${health?.turnId??'unknown'} failed. `+(cause?cause+'. ':'')+
         'The turn stopped without replay. If the work is urgent, take it over without resending the original.';
     }
     case 'pickup_exhausted':case 'continuation_failed':{

@@ -77,6 +77,23 @@ test('确认工具等待后撤回已有静默告警，不能假称发现新进�
   const count=f.reads();for(let i=0;i<3;i++)await f.check();assert.equal(f.reads(),count);
 });
 
+for(const phase of ['原生读取','历史设置','前台钩子'] as const)test('补查时新事件先于文件证据生效，下一次核验前不采用旧路径：'+phase,async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const foreground=phase==='前台钩子',f=native(t,foreground),runtime=(f.broker as any).runtimeHealth;
+  const heartbeat=()=>foreground?f.broker.foregroundHealth.observe(f.x,'progress',f.turnId,undefined,false):
+    f.broker.health.observe(f.endpoint.address,{method:'thread/status/changed',params:{threadId:'x',status:{type:'active'}}});
+  const target=phase==='原生读取'?f.codex:runtime,method=phase==='原生读取'?'connect':'refreshCodexPermission';
+  const original=target[method].bind(target);
+  const inject=t.mock.method(target,method,async(...args:unknown[])=>{const result=await original(...args);heartbeat();return result;});
+  const scan=t.mock.method(runtime,'probePendingTools');
+  f.pending();t.mock.timers.tick(SILENCE_MS);await f.check();
+  assert.equal(scan.mock.callCount(),0);
+  assert.equal(f.health().state,'silent');assert.equal(f.health().progressEvidence,false);
+  assert.equal(f.store.events().some(event=>event.type==='health.alert'),false);
+  inject.mock.restore();t.mock.timers.tick(30001);await f.check();
+  assert.equal(f.health().state,'waitingTool');assert.deepEqual(f.health().tools,['hidden']);
+});
+
 test('补查期间的新事件使旧证据失效，下一次核验前只保留未知，不误报停滞',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});const f=native(t),progress=f.health().lastProgressAt;
   const heartbeat=()=>f.broker.health.observe(f.endpoint.address,{method:'thread/status/changed',params:{threadId:'x',status:{type:'active',activeFlags:[]}}});

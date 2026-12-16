@@ -9,7 +9,7 @@ import {isEmbeddedWake,type Actor,type Host} from '../../types.js';
 import {lineSplitter} from '../../shared/line-splitter.js';
 import {hookMemberCommand} from './hook-output.js';
 import {claudeFallbackRpcName} from '../../hosts/claude/mcp-authority.js';
-import {CLAUDE_MOD_END_REQUEST_MS,hookBudget,hookDeadline,hookStartedAt,remainingTime} from '../../shared/time-budget.js';
+import {CLAUDE_MOD_END_REQUEST_MS,commandHookStart,hookBudget,hookDeadline,hookStartedAt,remainingTime} from '../../shared/time-budget.js';
 
 export const CLAUDE_SESSION_END_METHOD='hook.session-end.claude';
 export const CLAUDE_MOD_END_METHOD='mod.session-end.claude';
@@ -40,9 +40,9 @@ async function request(home:string,method:string,params:unknown,timeout:number):
 
 type ClaudeEndInput={session_id:unknown;reason?:unknown;binding?:Actor['binding'];boundary_started_at?:number};
 async function claudeSessionEnd(input:ClaudeEndInput,method:string,limit:number,home:string,configHome:string):Promise<unknown>{
-  const started_at=hookStartedAt();
+  const started_at=hookStartedAt(),monotonic_start_ms=commandHookStart(started_at);
   if(setupDisabled(home)||typeof input.session_id==='string'&&disabledMember(home,{host:'claude',sessionId:input.session_id,configHome}))return{ended:false};
-  return request(home,method,{...input,hook_pid:process.pid,config_home:configHome,started_at},remainingTime(hookDeadline(started_at,limit),limit));
+  return request(home,method,{...input,hook_pid:process.pid,config_home:configHome,started_at,monotonic_start_ms},remainingTime(hookDeadline(started_at,limit,monotonic_start_ms),limit));
 }
 
 export async function claudeSessionEndHook(input:ClaudeEndInput,home=bridgeHome(),configHome=claudeHome()):Promise<unknown>{
@@ -61,13 +61,14 @@ export async function hookClient(host:Host,input:any,provided:(ack:()=>Promise<v
     if(!control&&disabledMember(home,{host,sessionId:input.session_id})){input.nxbridge_disabled=true;return host==='codex'&&input.hook_event_name==='UserPromptSubmit'&&isEmbeddedWake(input.prompt)?{continue:false}:{};}
     if(setupDisabled(home))return fallback();
   }catch{return fallback();}
-  const startedAt=hookStartedAt(),deadline=hookDeadline(startedAt,hookBudget(host,input.hook_event_name).request);
+  const startedAt=hookStartedAt(),monotonic_start_ms=commandHookStart(startedAt);
+  const deadline=hookDeadline(startedAt,hookBudget(host,input.hook_event_name).request,monotonic_start_ms);
   const timeout=()=>Math.max(1,deadline-performance.now());
   let reply:any;
   const peerId=process.env.NXBRIDGE_MANAGED_PEER,marker=process.env.NXBRIDGE_OWNED_LAUNCH;
   const wireInput=host==='claude'&&input.hook_event_name==='PreToolUse'&&typeof input.tool_name==='string'?
     {...input,tool_name:claudeFallbackRpcName(input.tool_name)}:input;
-  try{reply=await request(home,host==='claude'?'hook.client.claude':'hook.client',{hook_pid:process.pid,config_home:host==='claude'?claudeHome():codexHome(),cwd:process.cwd(),started_at:startedAt,elapsed_ms:performance.now(),input:wireInput,...(host==='claude'?{config_home_explicit:!!process.env.CLAUDE_CONFIG_DIR,messaging_socket:process.env.CLAUDE_CODE_MESSAGING_SOCKET||undefined,owned_launch:peerId&&marker?.startsWith('claude:')?{peerId,launchId:marker.slice(7)}:undefined}:{config_home_explicit:!!process.env.CODEX_HOME})},timeout());}
+  try{reply=await request(home,host==='claude'?'hook.client.claude':'hook.client',{hook_pid:process.pid,config_home:host==='claude'?claudeHome():codexHome(),cwd:process.cwd(),started_at:startedAt,monotonic_start_ms,elapsed_ms:performance.now(),input:wireInput,...(host==='claude'?{config_home_explicit:!!process.env.CLAUDE_CONFIG_DIR,messaging_socket:process.env.CLAUDE_CODE_MESSAGING_SOCKET||undefined,owned_launch:peerId&&marker?.startsWith('claude:')?{peerId,launchId:marker.slice(7)}:undefined}:{config_home_explicit:!!process.env.CODEX_HOME})},timeout());}
   catch(error){
     const detail=error as {hookUnsubmitted?:boolean;code?:string};
     if(detail.hookUnsubmitted||['unknown_method','-32601','starting','hook_identity_unavailable'].includes(detail.code??'')||host==='claude'&&['process_identity_unknown','native_identity_unavailable'].includes(detail.code??''))return fallback();

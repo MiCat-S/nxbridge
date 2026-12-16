@@ -9,7 +9,7 @@ import {type DeliveryHealth} from '../health/delivery.js';
 import {refreshHealth} from '../health/refresh.js';
 import type { TurnHealth } from '../health/turn-health.js';
 import { SILENCE_MS } from '../health/turn-health.js';
-import { providerBlocked } from '../../hosts/codex/codex-model-request.js';
+import { failureStatus,providerBlocked } from '../../hosts/codex/codex-model-request.js';
 import {providerCause} from '../../shared/provider-cause.js';
 import type { SyncReminder } from '../delivery/communication-tips.js';
 import {codexNamespace,pairMemberIds,partnerOf,type Endpoint,type Pair,type Peer} from '../../types.js';
@@ -66,7 +66,7 @@ export function idleHintText(issue:PairIssue):string{
 
 
 const HOOK_BLOCKED_SETTLE_MS=3*60_000;
-export function hookPairIssues(issues:readonly {code:string;message:string;state?:string;since?:number;request_id?:string;quarantined?:boolean;tier?:PairIssue['tier'];scope?:string;owner?:string;error_code?:string}[],deferOutdatedServiceNotice?:()=>boolean,idleGeneration?:()=>string|undefined,wake?:()=>{turnId?:string;at:number}|undefined):PairIssue[]{
+export function hookPairIssues(issues:readonly {code:string;message:string;state?:string;since?:number;request_id?:string;quarantined?:boolean;tier?:PairIssue['tier'];scope?:string;owner?:string;error_code?:string;refresh_wait?:string}[],deferOutdatedServiceNotice?:()=>boolean,idleGeneration?:()=>string|undefined,wake?:()=>{turnId?:string;at:number}|undefined):PairIssue[]{
   return issues.flatMap<PairIssue>(issue=>{
 
     if(issue.scope==='config'&&issue.owner==='user')return[];
@@ -79,6 +79,8 @@ export function hookPairIssues(issues:readonly {code:string;message:string;state
         message:wakeRefreshMessage(false)};
       return[];
     }
+
+    if(issue.refresh_wait==='history_scan')return{kind:issue.code,message:issue.message,factKey:'history_scan',tier:1};
     const generation=state==='waiting_idle'&&idleGeneration?.();
     if(generation)return [{kind:issue.code,message:issue.message,factKey:state,tier:1},
       {kind:'hooks_idle_hint',message:'Waiting for a safe point to refresh hooks.',tier:3,settleMs:300000,firstSeenAt:issue.since,factKey:generation}];
@@ -119,9 +121,11 @@ export function pairIssues(value:PairObservation):PairIssue[]{
   const {peer,endpoint,now,health,integration}=value,issues:PairIssue[]=[],add=(kind:string,message:string,factKey?:string,terminal?:boolean)=>issues.push({kind,message,...(factKey!==undefined?{factKey}:{}),...(terminal?{terminal}:{})});
   if(!value.pair.archived&&peer.launchFailure){add('launch_failed',`后台 ${peer.host} 启动失败：${peer.launchFailure.message}；消息已保留且未投递。修复原因后运行 nxbridge open ${peer.host} --member ${peer.id} 重试`);return issues;}
 
-  const failedTurn=()=>{if(health?.state==='failed'&&!value.questionPending)add('turn_failed',`${peer.host} turn ${health.turnId} failed${health.error?': '+health.error:''}`,JSON.stringify([peer.id,health.turnId]),true);};
+  const failedTurn=()=>{if(health?.state==='failed'&&!value.questionPending)add('turn_failed',`${peer.host} turn ${health.turnId} failed: ${failureCause(health)}`,JSON.stringify([peer.id,health.turnId]),true);};
   if(value.pair.archived||endpoint?.pendingContext)return issues;
-  if(peer.host==='codex'&&integration.subagentHold&&!integration.subagentHold.observing)add('subagent_completion_held','Codex 的子代理已做完，尚未确认主线程接着处理（'+integration.subagentHold.reason+'）；请在原 Codex 窗口继续或查看 nxbridge status/doctor；不要重跑子代理',integration.subagentHold.batchId);
+
+
+  if(peer.host==='codex'&&integration.subagentHold&&!integration.subagentHold.observing)add('subagent_completion_held',`Codex child tasks finished; main thread not confirmed to continue (${integration.subagentHold.reason}). Do not rerun the children. A pause, approval or reconnect clears via its own row; if waking stopped or its result is unknown and the work matters, ${peer.owner==='nxbridge'&&!endpoint?.daemon?'send Codex a short continue msg (it reads the results from its own history); no user action needed for this.':`tell the user to check Codex window ${peer.name} and say continue there if idle.`}`,integration.subagentHold.batchId);
 
 
   if(peer.state==='offline'){if(endpoint)failedTurn();return issues;}
@@ -150,7 +154,7 @@ export function pairIssues(value:PairObservation):PairIssue[]{
       const exhausted=continuation.attempts>=3&&!continuation.uncertain;
       add('continuation_failed','正文已进入原生持久历史，但模型续跑失败：'+(continuation.error??'续跑已达到三次尝试上限')+(exhausted?'；自动续跑已停止':continuation.uncertain?'；最近一次续跑结果未知':'；仍会自动重试')+'；请在原窗口继续，勿重发正文',JSON.stringify([continuation.scope??null,continuation.anchor]),exhausted&&!value.questionPending);
     }
-    if(integration.pickup?.exhausted)add('pickup_exhausted',`已尝试 ${integration.pickup.attempts} 次唤醒，但 Codex 尚未取件；消息正文仍在持久收件箱，自动唤醒已停止。请在原 Codex 窗口继续并调用 ${codexNamespace(endpoint)}.receive_messages，或查看 nxbridge status/doctor；不要重发正文${integration.pickup.error?'；最近唤醒错误：'+integration.pickup.error:''}`,JSON.stringify([integration.pickup.scope??null,integration.pickup.anchor??null]),!value.questionPending);
+    if(integration.pickup?.exhausted)add('pickup_exhausted',`已尝试 ${integration.pickup.attempts} 次唤醒，但 Codex 尚未取件；消息正文仍在持久收件箱，自动唤醒已停止。${peer.owner==='nxbridge'&&!endpoint?.daemon?'这条提醒会转给搭档，由它决定要不要发一条简短的继续消息再试':`请在原 Codex 窗口继续并调用 ${codexNamespace(endpoint)}.receive_messages，或查看 nxbridge status/doctor`}；不要重发正文${integration.pickup.error?'；最近唤醒错误：'+integration.pickup.error:''}`,JSON.stringify([integration.pickup.scope??null,integration.pickup.anchor??null]),!value.questionPending);
     if(integration.wakeQueueError)add('wake_queue_unverified','Codex wake queue unverified. Messages kept for hook pickup. Compatibility wake limited to once per ten minutes.');
     if(integration.hookError&&!hookTimedOut(integration.hookError)){
       if(integration.hookTrustIssue)add(integration.hookTrustIssue,hookTrustMessage(peer,integration.hookTrustIssue));
@@ -199,27 +203,24 @@ interface Incidents {scope:string;issues:PairIssue[];notices:IssueNotice[];gone?
 
 export const TURN_FAILED_SETTLE_MS=30_000;
 
-function rejection(error:string|undefined):{status:number;type?:string}|undefined{
-  const start=error?.indexOf('{')??-1;if(start<0)return;
-  let value:any;try{value=JSON.parse(error!.slice(start));}catch{return;}
-  const status=Number(value?.status??value?.error?.status);
-  return Number.isInteger(status)&&status>=400&&status<=599?{status,...(typeof value?.error?.type==='string'?{type:value.error.type}:{})}:undefined;
-}
-
-function failureStatus(health:TurnHealth|undefined):{status?:number;kind?:string;type?:string}{
-  const request=health?.modelRequest;
-  if(request?.state==='failed')return{...(request.statusCode!==undefined?{status:request.statusCode}:{}),kind:request.kind,...(rejection(health?.error)?.type?{type:rejection(health?.error)!.type}:{})};
-  const rejected=rejection(health?.error);
-  return rejected?{status:rejected.status,kind:rejected.status===429?'quota':[401,403].includes(rejected.status)?'auth':'http',...(rejected.type?{type:rejected.type}:{})}:{};
-}
-
 const refusedRequest=(failure:{status?:number;kind?:string})=>failure.kind==='http'&&failure.status!==undefined&&failure.status>=400&&failure.status<500&&![401,403,408,429].includes(failure.status);
 
-export function failureCause(health:TurnHealth|undefined):string{
-  const request=health?.modelRequest,failure=failureStatus(health),code=failure.status;
-  const cause=request?.state==='failed'&&request.kind==='timeout'?'model request timeout':request?.state==='failed'&&request.kind==='network'?'provider unreachable':failure.kind==='quota'?`provider rate limit/quota (${code??429})`:failure.kind==='auth'?`provider rejected credentials (${code??'auth'})`:code&&code>=500?`provider unavailable (${code})`:code?`provider refused the request (${code}${failure.type?' '+failure.type:''})`:request?.state==='failed'?'model request failed':undefined;
-  const error=health?.error?.replace(/\s+/g,' ').trim().slice(0,300);
-  return [cause,error?'native error: '+error:undefined].filter(Boolean).join('; ')||'cause not reported';
+function describeFailure(failure:ReturnType<typeof failureStatus>,room=false):string{
+  const {status:code,kind,type,detail,error}=failure;
+
+  const localized=room&&/\p{Script=Han}/u.test(detail??error??'');
+  if(kind==='timeout')return'model request timeout';
+  if(kind==='network')return'provider unreachable';
+  if(kind==='quota')return`provider rate limit/quota (${code??429})`;
+  if(kind==='auth')return`provider rejected credentials (${code??'auth'})`;
+  if(code){
+    const cause=code>=500?`model service returned ${code}`:`provider refused the request (${code}${type?' '+type:''})`;
+    return detail&&!localized?cause+': '+detail:cause;
+  }
+  return kind?'model request failed':localized?'':error?'native error: '+error:'cause not reported';
+}
+export function failureCause(health:TurnHealth|undefined,room=false):string{
+  return describeFailure(failureStatus(health),room);
 }
 
 
@@ -242,7 +243,7 @@ export function turnFailedText(peer:Peer,health:TurnHealth|undefined,issue:PairI
   const decide=refusedRequest(failure)
     ? 'The provider refused the request itself (4xx, e.g. "model requires a newer Codex"); this usually repeats. Tell the user the exact error (user-owned fix, e.g. upgrade Codex or switch model; do not upgrade it yourself). If the work is still needed, at most one short resume msg (such refusals are sometimes intermittent), never loop resends; or take the work over.'
     : `Decide: if you still need that work, send it one short resume msg (it continues from its own session history; do not resend the full task); or take the work over; or tell the user.${persistent?' Quota/auth errors usually persist. Wait for access to return before retrying. Do not loop resends.':''}`;
-  return `nxbridge runtime monitor (not partner reply or user msg): your partner ${peer.name} (${peer.host}) turn ${health?.turnId??'unknown'} failed (observed ${displayTimestamp(issue.firstSeenAt??Date.now())}): ${failureCause(health)}. Native retries are exhausted; it will not resume this work by itself; nothing was replayed. ${decide} Repeat failures are rate-limited.`;
+  return `nxbridge runtime monitor (not partner reply or user msg): your partner ${peer.name} (${peer.host}) turn ${health?.turnId??'unknown'} failed (observed ${displayTimestamp(issue.firstSeenAt??Date.now())}): ${describeFailure(failure)}. Native retries are exhausted; it will not resume this work by itself; nothing was replayed. ${decide} Repeat failures are rate-limited.`;
 }
 const CURRENT_MOD_PREFERENCE_MS=120_000;
 

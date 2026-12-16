@@ -3,12 +3,12 @@ import {JsonObjectProjection,decodeJsonText,type JsonProjection} from '../../sha
 export interface RolloutProjection {
   type?:string;payloadType?:string;role?:string;turnId?:string;clientAuthored?:boolean;compactionOutput?:boolean;
   eventThreadId?:string|null;eventTurnId?:string|null;
-  timestamp?:string;callId?:string;retainedTurnId?:string;sampledSequence?:number;hasContentItemKinds?:true;
+  timestamp?:string;callId?:string;retainedTurnId?:string;sampledSequence?:number;historySequence?:number|null;hasContentItemKinds?:true;
   itemType?:string;itemId?:string;itemKind?:string;itemAgentId?:string;itemAgentPath?:string;
 }
 
 enum Position { Other, Root, Payload, Native, Metadata, Retained, RetainedId, EventItem, Type, PayloadType, Role, TurnId,
-  ThreadId, EventTurnId, ClientAuthored, CompactionOutput, Timestamp, CallId, RetainedTurnId, SampledSequence, ContentItemKinds,
+  ThreadId, EventTurnId, ClientAuthored, CompactionOutput, Timestamp, CallId, RetainedTurnId, SampledSequence, HistorySequence, ContentItemKinds,
   ItemType, ItemId, ItemKind, ItemAgentId, ItemAgentPath }
 
 const fields:Partial<Record<Position,Record<string,Position>>>={
@@ -17,7 +17,7 @@ const fields:Partial<Record<Position,Record<string,Position>>>={
     call_id:Position.CallId,item:Position.EventItem,internal_chat_message_metadata_passthrough:Position.Native},
   [Position.Native]:{turn_id:Position.TurnId,content_item_kinds:Position.ContentItemKinds},
   [Position.Metadata]:{client_authored:Position.ClientAuthored,compaction_output:Position.CompactionOutput,
-    sampled_through_sequence:Position.SampledSequence,retained_source:Position.Retained},
+    sampled_through_sequence:Position.SampledSequence,history_sequence:Position.HistorySequence,retained_source:Position.Retained},
   [Position.Retained]:{id:Position.RetainedId},
   [Position.RetainedId]:{turn_id:Position.RetainedTurnId},
   [Position.EventItem]:{type:Position.ItemType,id:Position.ItemId,kind:Position.ItemKind,agent_thread_id:Position.ItemAgentId,agent_path:Position.ItemAgentPath},
@@ -63,6 +63,8 @@ export class RolloutProjectionReader implements JsonProjection {
         this.ambiguous.add(position);delete this.result.retainedTurnId;
       }else if(position===Position.SampledSequence){
         this.ambiguous.add(position);delete this.result.sampledSequence;
+      }else if(position===Position.HistorySequence){
+        this.ambiguous.add(position);this.result.historySequence=null;
       }else if(position>=Position.Timestamp&&isString(position)){
         this.ambiguous.add(position);delete this.result[strings[position]];
       }else if(position!==Position.ContentItemKinds)this.invalid=true;
@@ -77,7 +79,7 @@ export class RolloutProjectionReader implements JsonProjection {
       if(marker!=='t'&&marker!=='f')this.invalid=true;
       return true;
     }
-    if(position===Position.SampledSequence)return marker>='0'&&marker<='9';
+    if(position===Position.SampledSequence||position===Position.HistorySequence)return marker>='0'&&marker<='9';
     if(position===Position.ContentItemKinds){this.result.hasContentItemKinds=true;return false;}
     if(isString(position)){
       const key=strings[position];
@@ -94,8 +96,11 @@ export class RolloutProjectionReader implements JsonProjection {
     if(this.ambiguous.has(position))return;
     if(position===Position.ClientAuthored)this.result.clientAuthored=value==='true';
     else if(position===Position.CompactionOutput)this.result.compactionOutput=value==='true';
-    else if(position===Position.SampledSequence){
-      if(value&&/^\d+$/.test(value)&&Number.isSafeInteger(Number(value)))this.result.sampledSequence=Number(value);
+    else if(position===Position.SampledSequence||position===Position.HistorySequence){
+      const number=value&&/^\d+$/.test(value)&&Number.isSafeInteger(Number(value))?Number(value):undefined;
+
+      if(position===Position.HistorySequence)this.result.historySequence=number??null;
+      else if(number!==undefined)this.result.sampledSequence=number;
     }else if(isString(position)){
       const text=this.raw===undefined?undefined:decodeJsonText(this.raw);this.raw=undefined;
       if(text)this.result[strings[position]]=text;

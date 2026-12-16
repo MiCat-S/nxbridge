@@ -27,9 +27,9 @@ type NativeEvent='start'|'progress'|'tool_start'|'tool_end'|'human'|'ready'|'fai
 
 export class ForegroundHealth {
   constructor(private store:Store){}
-  reconcile(peer:Peer,profile:SessionProfile):'ready'|'paused'|undefined{
-    const endpoint=this.store.endpoint(peer.id),value=this.get(peer),turn=profile.turn;
-    if(peer.host!=='codex'||!value||!endpoint||!profile.verified||!profile.complete||!turn||turn.state==='running'||turn.at<value.lastEventAt||['ready','failed'].includes(value.state))return;
+  reconcile(peer:Peer,turn:SessionProfile['turn']):'ready'|'paused'|undefined{
+    const endpoint=this.store.endpoint(peer.id),value=this.get(peer);
+    if(peer.host!=='codex'||!value||!endpoint||!turn||turn.state==='running'||turn.at<value.lastEventAt||['ready','failed'].includes(value.state))return;
     const deliveryTurn=turn.state==='ready'&&turn.id===value.turnId&&value.deliveryTurn?.kind==='working'
       ?{kind:'completed' as const,at:turn.at}:undefined;
     this.store.saveEndpoint({...endpoint,nativeHealth:{...value,state:'ready',completion:turn.state==='paused'?'interrupted':'native-rollout',

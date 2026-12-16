@@ -1,4 +1,5 @@
 import {type BigIntStats} from 'node:fs';
+import {patrolHeader,type PatrolReads} from './codex-patrol-reads.js';
 import {codexBridgeTool} from '../../shared/codex-tool-name.js';
 import {injectionSourceId} from './pair-call.js';
 import { open, type FileHandle } from 'node:fs/promises';
@@ -8,7 +9,8 @@ import {codexRoomHookIdentities,type CodexRoomHookIdentity} from '../../shared/c
 import {memberRulesPullProof,type MemberRulesPullProof} from '../../shared/member-rule-pull.js';
 import {matchesCodexReadOutput} from './codex-history.js';
 import {imageOutputProjection,type ImageOutputRecord} from './codex-history-projection.js';
-import {currentRollout,matchesRolloutSeam,parseCodexRolloutRecord,readRolloutSeam,rolloutHeader,rolloutReads,rolloutRecordPrefix,RolloutCache,RolloutFrames,sameRollout,sameRolloutVersion,scanRollout,settleRollout,type RolloutFrame,type RolloutSeam} from './codex-rollout.js';
+import {matchesRolloutPosition,rolloutPathKey,rolloutPosition,rolloutSeamDigest,type RolloutPosition} from './codex-rollout.js';
+import {currentRollout,matchesRolloutSeam,parseCodexRolloutRecord,readRolloutSeam,rolloutReads,rolloutRecordPrefix,RolloutCache,RolloutFrames,sameRollout,sameRolloutVersion,scanRollout,settleRollout,type RolloutFrame,type RolloutSeam} from './codex-rollout.js';
 
 interface Final {itemId:string;text:string;at:number}
 interface Injection {messageId:string;itemId:string;historySequence:number}
@@ -35,6 +37,8 @@ export interface CodexTurnEvidence {
   memberRules?:MemberRulesPullProof[];
   reason?:string;
   completedTargets?:readonly string[];
+  wakeClosure?:{closed:readonly string[];current():boolean};
+  scanning?:true;
   closedTarget?:string;
   hookSnapshot?:{complete:boolean;covered:readonly string[];historical:readonly string[];tailGap?:HookTailGap};
 }
@@ -50,6 +54,21 @@ export interface CodexRoomHookEvidence {
 
 interface HookTurnCoverage {closed:boolean;damaged:boolean;boundary?:number;completion?:number;cleanClose?:number}
 interface HookTurnStart {turnId:string;at:number;offset:number}
+
+export interface WakeScanCheckpoint {
+  priorTurnIds?:string[];
+  version:1;file:string;sessionId:string;turns:readonly string[];position:RolloutPosition;
+  size:number;mtime:string;ctime:string;complete:boolean;
+  coverage:[string,HookTurnCoverage][];completed:string[];active?:HookTurnStart;
+  latestStart?:CodexTurnEvidence['latestStart'];
+}
+export interface WakeScanOptions {
+  patrol?:PatrolReads;
+  requireClosure?:boolean;
+  singleWindow?:boolean;
+  checkpoint?:WakeScanCheckpoint|(()=>WakeScanCheckpoint|undefined);
+  save?(checkpoint:WakeScanCheckpoint):void;
+}
 interface FullHookScan {
   turns:Map<string,HookTurnCoverage>;retained:Map<string,number>;candidates:Map<string,number>;
   overflow:Set<string>;active?:HookTurnStart;
@@ -72,7 +91,8 @@ interface Cursor {
   idleBoundary:boolean;queuedAgentMetadata:boolean;lastCompletedAt?:number;latestTurnId?:string;
   active?:ActiveTurn;turns:CodexCompletedTurn[];
   latestTurnEnd?:CodexTurnEvidence['latestTurnEnd'];
-  targets?:{completed:Set<string>;fallback?:'tail'|'queued'};
+  targets?:{completed:Set<string>;terminal:Set<string>;fallback?:'tail'|'queued';strict?:Cursor;
+    restored?:{covered:ReadonlySet<string>;prior?:ReadonlySet<string>}};
   offeredCall?:{id:string;sequence:number};offeredInjection?:Injection;
   hookFrames:Map<string,{frame:RoomHookFrame;offset:number}>;
   sampledHooks:Map<string,{frame:SampledRoomHookFrame;offset:number}>;
@@ -119,8 +139,11 @@ function resetEvidence(cursor:Cursor,invalidatedTurns?:readonly string[]):void{
   cursor.latestStart=undefined;
   cursor.latestTurnEnd=undefined;
   cursor.turns=[];
-  if(invalidatedTurns)for(const turnId of invalidatedTurns)cursor.targets?.completed.delete(turnId);
-  else cursor.targets?.completed.clear();
+  if(invalidatedTurns)for(const turnId of invalidatedTurns){
+    cursor.targets?.completed.delete(turnId);cursor.targets?.terminal.delete(turnId);
+  }else{
+    cursor.targets?.completed.clear();cursor.targets?.terminal.clear();
+  }
   clearHookCandidates(cursor);
   cursor.sampledHooks.clear();
   cursor.sampledRules.clear();
@@ -235,6 +258,7 @@ function hookTurnBoundary(cursor:Cursor,full:FullHookScan,p:any,at:number,offset
 
 function start(cursor:Cursor,p:any,at:number):void{
   if(!id(p.turn_id))return resetEvidence(cursor);
+  cursor.targets?.terminal.delete(p.turn_id);
   const earlier=cursor.active;
   if(earlier||cursor.targets?.completed.has(p.turn_id)||cursor.turns.some(turn=>turn.turnId===p.turn_id)){
 
@@ -259,6 +283,7 @@ function complete(cursor:Cursor,p:any,at:number):void{
   cursor.latestTurnId=p.turn_id;
   const failed=p.error!=null||p.status!=null&&p.status!=='completed';
   if(cursor.targets){
+    if(failed&&(!turn||at>=turn.startedAt))cursor.targets.terminal.add(p.turn_id);
     if(!failed&&(!turn||at>=turn.startedAt))cursor.targets.completed.add(p.turn_id);
     else cursor.targets.completed.delete(p.turn_id);
   }
@@ -451,10 +476,16 @@ function accept(cursor:Cursor,frame:Extract<RolloutFrame,{kind:'line'}>,sessionI
   try{row=parseCodexRolloutRecord(frame.bytes);}
   catch(error){
     if(cursor.fullHooks&&(error as {code?:string}).code==='history_invalid_utf8')return gapInHookHistory(cursor,cursor.fullHooks);
+    const strict=cursor.targets?.strict;
+    if(strict&&(error as {code?:string}).code==='history_invalid_utf8'){
+      gapInHookHistory(strict,strict.fullHooks!);return resetEvidence(cursor);
+    }
     throw error;
   }
   if(row===undefined)return;
   if(cursor.fullHooks)return acceptHookHistory(cursor,cursor.fullHooks,row,frame.start,sessionId);
+  const strict=cursor.targets?.strict;
+  if(strict)acceptHookHistory(strict,strict.fullHooks!,row,frame.start,sessionId,true);
   if(row===null)return resetEvidence(cursor);
   const p=row?.payload,queued=cursor.queuedAgentMetadata;
   cursor.queuedAgentMetadata=codexQueuedAgentMetadata(row);
@@ -478,7 +509,9 @@ function accept(cursor:Cursor,frame:Extract<RolloutFrame,{kind:'line'}>,sessionI
       return;
     }
 
-    if(p.type==='turn_aborted'&&id(p.turn_id)&&Number.isFinite(at))return resetEvidence(cursor,[p.turn_id]);
+    if(p.type==='turn_aborted'&&id(p.turn_id)&&Number.isFinite(at)){
+      resetEvidence(cursor,[p.turn_id]);cursor.targets?.terminal.add(p.turn_id);return;
+    }
 
     if(p.type==='thread_rolled_back')return resetEvidence(cursor,
       Number.isFinite(at)&&Number.isSafeInteger(p.num_turns)&&p.num_turns>=0?[]:undefined);
@@ -531,7 +564,7 @@ function acceptHookRecordType(cursor:Cursor,full:FullHookScan,type:unknown,event
   return false;
 }
 
-function acceptHookHistory(cursor:Cursor,full:FullHookScan,row:Record<string,any>|null,offset:number,sessionId:string):void{
+function acceptHookHistory(cursor:Cursor,full:FullHookScan,row:Record<string,any>|null,offset:number,sessionId:string,closureOnly=false):void{
   if(!row)return gapInHookHistory(cursor,full);
   const p=row.payload,at=typeof row.timestamp==='string'?Date.parse(row.timestamp):NaN;
   if(row.type==='event_msg'&&scopeHookEvent(cursor,full,p?.type,p?.thread_id,p?.turn_id,sessionId,offset)==='skip')return;
@@ -547,11 +580,12 @@ function acceptHookHistory(cursor:Cursor,full:FullHookScan,row:Record<string,any
     if(active)damageHookTurn(cursor,full,active.turnId);
     return;
   }
-  if(active&&at>=active.at)roomHookEvidence(cursor,p,row.metadata,offset);
+  if(!closureOnly&&active&&at>=active.at)roomHookEvidence(cursor,p,row.metadata,offset);
 }
 
 function oversized(cursor:Cursor,frame:Extract<RolloutFrame<ImageOutputRecord>,{kind:'oversize'}>,sessionId:string):void{
   const full=cursor.fullHooks;
+  if(cursor.targets?.strict)oversized(cursor.targets.strict,frame,sessionId);
   if(frame.projection&&'payload' in frame.projection){
 
     cursor.queuedAgentMetadata=false;
@@ -605,54 +639,91 @@ export async function codexWakeTurnClosed(file:string,sessionId:string,turnId:st
   return evidence.closedTarget===turnId;
 }
 
-async function readEvidence(file:unknown,sessionId:string,maxBytes:number,requested?:readonly [string,string][],targets?:readonly string[]):Promise<CodexTurnEvidence>{
+async function readEvidence(file:unknown,sessionId:string,maxBytes:number,requested?:readonly [string,string][],targets?:readonly string[],wake?:WakeScanOptions):Promise<CodexTurnEvidence>{
   if(!id(file)||!id(sessionId))return empty('unavailable');
   const fd=await open(file,'r').catch(()=>undefined);if(!fd)return empty('unavailable');
   const stat=await fd.stat({bigint:true}).catch(()=>undefined);
   if(!stat){await fd.close();return empty('unavailable');}
-  const key=JSON.stringify([file,sessionId,targets?'turns':requested?'hooks':'tail']),running=pending.get(key);
-  const query=JSON.stringify(targets??requested??null);
+  const key=JSON.stringify([rolloutPathKey(file),sessionId,targets?'turns':requested?'hooks':'tail']),running=pending.get(key);
+  const query=JSON.stringify([targets??requested,!!wake?.requireClosure,!!wake?.patrol]);
   if(running){
     await fd.close();
     if(running.query===query&&sameRolloutVersion(running.stat,stat))return running.work;
 
     await running.work;
-    return readEvidence(file,sessionId,maxBytes,requested,targets);
+    return readEvidence(file,sessionId,maxBytes,requested,targets,wake);
   }
-  const work=read(file,sessionId,key,fd,stat,maxBytes,requested,targets).finally(()=>pending.delete(key));pending.set(key,{stat,query,work});return work;
+  const work=read(file,sessionId,key,fd,stat,maxBytes,requested,targets,wake).finally(()=>pending.delete(key));pending.set(key,{stat,query,work});return work;
 }
 
 
-export async function catchUpCodexTurnEvidence(file:unknown,sessionId:string,current?:()=>boolean,targets?:readonly string[]):Promise<CodexTurnEvidence>{
+export async function catchUpCodexTurnEvidence(file:unknown,sessionId:string,current?:()=>boolean,targets?:readonly string[],wake?:WakeScanOptions):Promise<CodexTurnEvidence>{
   const requested=targets?.length?[...new Set(targets)].sort():undefined;
-  const read=(maxBytes:number)=>readEvidence(file,sessionId,maxBytes,undefined,requested);
+  const read=(maxBytes:number)=>readEvidence(file,sessionId,maxBytes,undefined,requested,wake);
   let result=await read(SCAN_BYTES),bytes=result.bytesRead;
-  while(result.status==='supported'&&!result.caughtUp&&result.bytesRead&&bytes<SCAN_BYTES&&current?.()!==false){
+  while(!wake?.singleWindow&&result.status==='supported'&&!result.caughtUp&&result.bytesRead&&bytes<SCAN_BYTES&&current?.()!==false){
     await yieldToIo();if(current?.()===false)break;
     result=await read(SCAN_BYTES-bytes);bytes+=result.bytesRead;
   }
   return{...result,bytesRead:bytes};
 }
 
-async function read(file:string,sessionId:string,key:string,fd:FileHandle,stat:BigIntStats,maxBytes:number,requested?:readonly [string,string][],targets?:readonly string[]):Promise<CodexTurnEvidence>{
+function emptyCursor(stat:BigIntStats,frames:RolloutFrames<ImageOutputRecord>,idleBoundary:boolean,full:boolean):Cursor{
+  return{stat,frames,idleBoundary,queuedAgentMetadata:false,turns:[],
+    hookFrames:new Map(),sampledHooks:new Map(),sampledRules:new Map(),
+    ...(full?{fullHooks:{turns:new Map(),retained:new Map(),candidates:new Map(),overflow:new Set()}}:{})};
+}
+
+async function resumeWakeScan(saved:WakeScanCheckpoint|undefined,file:string,sessionId:string,
+  stat:BigIntStats,read:ReturnType<typeof rolloutReads>):Promise<Cursor|undefined>{
+  if(saved?.version!==1||rolloutPathKey(saved.file)!==rolloutPathKey(file)||saved.sessionId!==sessionId||
+    !matchesRolloutPosition(saved.position,stat)||stat.size<saved.size||
+    stat.size===BigInt(saved.size)&&(stat.mtimeNs.toString()!==saved.mtime||stat.ctimeNs.toString()!==saved.ctime))return;
+  const seam=await readRolloutSeam(read,saved.position.offset);
+  if(rolloutSeamDigest(seam)!==saved.position.seam)return;
+  const frames=new RolloutFrames<ImageOutputRecord>(seam.end,undefined,false,true);
+  const cursor=emptyCursor(stat,frames,false,false),strict=emptyCursor(stat,frames,false,true);
+  cursor.seam=seam;cursor.latestStart=saved.latestStart;
+  cursor.targets={completed:new Set(saved.completed),terminal:new Set(),strict,
+    restored:{covered:new Set(saved.turns),prior:saved.priorTurnIds&&new Set(saved.priorTurnIds)}};
+  const scan=strict.fullHooks!;
+  for(const [id,value] of saved.coverage)scan.turns.set(id,{...value});
+  if(saved.active){
+    scan.active=saved.active;
+    cursor.active={turnId:saved.active.turnId,startedAt:saved.active.at,userInputs:[],pendingUserInputs:0,calls:new Map(),sawModel:false};
+  }
+  return cursor;
+}
+
+async function read(file:string,sessionId:string,key:string,fd:FileHandle,stat:BigIntStats,maxBytes:number,requested?:readonly [string,string][],targets?:readonly string[],wake?:WakeScanOptions):Promise<CodexTurnEvidence>{
   try{
     const size=Number(stat.size),read=rolloutReads(fd);let cursor=cursors.get(key);
     if(!stat.isFile()||!Number.isSafeInteger(size))return empty('unavailable');
     if(cursor&&!sameRolloutVersion(cursor.stat,stat)&&(!sameRollout(cursor.stat,stat)||stat.size<=cursor.stat.size||!cursor.seam||!await matchesRolloutSeam(read,cursor.seam))){
       cursors.delete(key);cursor=undefined;
     }
+    if(!cursor&&targets&&wake?.checkpoint)cursor=await resumeWakeScan(
+      typeof wake.checkpoint==='function'?wake.checkpoint():wake.checkpoint,file,sessionId,stat,read);
     const priorTargets=cursor?.targets;
-    const fromHeader=priorTargets?.fallback==='queued'&&targets?.some(id=>!priorTargets.completed.has(id));
+
+    const restored=priorTargets?.restored;
+
+    const missing=(id:string)=>!priorTargets?.completed.has(id)&&!priorTargets?.terminal.has(id)&&cursor?.active?.turnId!==id;
+    const fromHeader=targets&&(wake?.requireClosure&&!priorTargets?.strict||
+      priorTargets?.fallback==='queued'&&targets.some(missing)||
+      restored&&targets.some(id=>!restored.covered.has(id)&&(!restored.prior||restored.prior.has(id))));
     if(!cursor||fromHeader){
-      const header=await rolloutHeader(read,size,sessionId);if(!header)return empty('unsupported');
+      const header=await patrolHeader(read,size,sessionId,wake?.patrol);
+      if(header===null)return{...empty('supported'),scanning:true};
+      if(!header)return empty('unsupported');
       const offset=requested||fromHeader?header.end:Math.max(header.end,size-SCAN_BYTES),skip=offset>header.end&&(await read(offset-1,1))[0]!==10;
-      cursor={stat,frames:new RolloutFrames(offset,undefined,skip,requested?true:imageOutputProjection),idleBoundary:offset===header.end,queuedAgentMetadata:false,turns:[],
-        hookFrames:new Map(),sampledHooks:new Map(),sampledRules:new Map(),
-        ...(targets?{targets:{completed:new Set<string>(),...(offset>header.end?{fallback:'tail' as const}:{})}}:{}),
-        ...(requested?{fullHooks:{turns:new Map(),
-          retained:new Map(),candidates:new Map(),overflow:new Set()}}:{})};
+      const frames=new RolloutFrames<ImageOutputRecord>(offset,undefined,skip,requested||targets&&offset===header.end?true:imageOutputProjection);
+      cursor=emptyCursor(stat,frames,offset===header.end,!!requested);
+      if(targets)cursor.targets={completed:new Set(),terminal:new Set(),...(offset>header.end?{fallback:'tail' as const}:
+        {strict:emptyCursor(stat,frames,true,true)})};
     }
-    const active=cursor,{frames}=active,limit=Math.min(size,frames.offset+maxBytes);
+    const active=cursor,{frames}=active,requestedBytes=Math.min(size-frames.offset,maxBytes);
+    const limit=frames.offset+(wake?.patrol?.claim(requestedBytes,'wake:'+key)??requestedBytes);
     let bytesRead=0;let snapshotSeam=cursor.fullHooks?(cursor.seam?.end===size?cursor.seam:await readRolloutSeam(read,size)):undefined;
     if(frames.offset<limit){
       snapshotSeam??=await readRolloutSeam(read,limit);
@@ -685,8 +756,41 @@ async function read(file:string,sessionId:string,key:string,fd:FileHandle,stat:B
     const closedTarget=caughtUp&&target&&full?.turns.get(target)?.cleanClose!==undefined?target:undefined;
     const reason=complete&&full&&!caughtUp?(overflow?'原生钩子历史的回执变体超出保留范围':'原生钩子历史包含损坏记录或无法核验的轮次边界'):undefined;
     const completedTargets=targets?.filter(id=>active.targets!.completed.has(id));
-    if(caughtUp&&cursor.targets?.fallback&&targets&&completedTargets)
-      cursor.targets.fallback=completedTargets.length<targets.length?'queued':'tail';
+    if(caughtUp&&cursor.targets?.fallback&&targets)
+      cursor.targets.fallback=targets.some(id=>!active.targets!.completed.has(id)&&!active.targets!.terminal.has(id)&&active.active?.turnId!==id)?'queued':'tail';
+    const coverage=cursor.targets?.strict?.fullHooks;
+    let wakeClosure:CodexTurnEvidence['wakeClosure'];
+    if(coverage&&targets){
+      if(complete){
+        const closed=targets.filter(id=>{
+          const turn=coverage.turns.get(id);
+          return turn?.closed&&!turn.damaged&&turn.cleanClose!==undefined;
+        });
+        wakeClosure={closed,current:()=>{try{currentRollout(file,stat);return true;}catch{return false;}}};
+      }
+
+      if(wake?.save&&size>SCAN_BYTES&&frames.boundary>0&&(bytesRead||!wake.checkpoint)){
+        const seam=frames.boundary===frames.offset?cursor.seam:await readRolloutSeam(read,frames.boundary);
+        const selected=new Set(targets);
+        if(coverage.active)selected.add(coverage.active.turnId);
+        const prefix=cursor.targets?.restored;
+        let priorTurnIds:string[]|undefined;
+        if(!prefix||prefix.prior){
+          const ids=new Set(prefix?.prior);
+          for(const id of coverage.turns.keys()){
+            ids.add(id);if(ids.size>4096||id.length>128)break;
+          }
+          if(ids.size<=4096&&[...ids].every(id=>id.length<=128))priorTurnIds=[...ids];
+        }
+        wake.save({version:1,file,sessionId,turns:targets,priorTurnIds,position:rolloutPosition(stat,seam),
+          size,mtime:stat.mtimeNs.toString(),ctime:stat.ctimeNs.toString(),complete,
+          coverage:[...selected].flatMap(id=>{
+            const turn=coverage.turns.get(id);
+            return turn?[[id,{...turn}] as [string,HookTurnCoverage]]:[];
+          }),completed:completedTargets??[],
+          active:coverage.active,latestStart:active.latestStart});
+      }
+    }
     if(!cursor.fullHooks)for(const map of [cursor.hookFrames,cursor.sampledHooks])
       for(const [key,{offset}] of map)if(offset<frames.offset-SCAN_BYTES)map.delete(key);
     for(const [key,{offset}] of cursor.sampledRules)if(offset<frames.offset-SCAN_BYTES)cursor.sampledRules.delete(key);
@@ -699,16 +803,19 @@ async function read(file:string,sessionId:string,key:string,fd:FileHandle,stat:B
     const memberRules=[...cursor.sampledRules.values()].map(value=>value.proof);
     const turn=cursor.active;
     const indexes=cursor.hookFrames.size*864+hookBytes+cursor.sampledRules.size*256+
-      (full?(full.turns.size+full.overflow.size)*192:0)+(cursor.targets?.completed.size??0)*96+
+      (full?(full.turns.size+full.overflow.size)*192:0)+(coverage?.turns.size??0)*192+
+      ((cursor.targets?.completed.size??0)+(cursor.targets?.terminal.size??0))*96+
       (turn?(turn.calls.size+turn.userInputs.length+(turn.statusCalls?.size??0))*96+(turn.memberRules?.size??0)*256:0);
     const answers=cursor.turns.reduce((sum,value)=>sum+(value.final?.text.length??0)*2+value.userInputs.length*96,
       (turn?.answer?.text?.length??0)*2);
     cursors.set(key,cursor,frames.offset<size||cursor.targets?.fallback==='queued',frames.retainedBytes+indexes+answers);
     return{status:'supported',caughtUp,latestTurnId:cursor.latestTurnId,latestTurnEnd:cursor.latestTurnEnd,openTurnId:cursor.active?.turnId,
+      ...(frames.offset<size||current.size>stat.size||cursor.targets?.fallback==='queued'?{scanning:true as const}:{}),
       ...(cursor.latestStart?{latestStart:cursor.latestStart}:{}),
       ...(cursor.active?.modelSampling?{modelSampling:cursor.active.modelSampling}:{}),
       turns:[...cursor.turns],bytesRead,...(completedTargets?{completedTargets}:{}),
       ...(closedTarget?{closedTarget}:{}),
+      ...(wakeClosure?{wakeClosure}:{}),
       ...(full?{hookSnapshot:{complete,covered,historical,...(tail&&closedBeforeGap.length?{tailGap:{terminal:tail.terminal,closed:closedBeforeGap}}:{})}}:{}),
       ...(roomHooks.length?{roomHooks}:{}),...(memberRules.length?{memberRules}:{}),...(reason?{reason}:{})};
   }catch{cursors.delete(key);return empty('unavailable');}

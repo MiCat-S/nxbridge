@@ -12,7 +12,7 @@ import { hookCommand as runHookCommand } from './hook-command.js';
 import { acknowledgeRuntimeNotice, collectRuntimeNotices } from '../../broker/health/runtime-monitor.js';
 import {runtimeNoticeText,type RuntimeNotice} from '../../broker/health/contracts.js';
 import { compactedMessageIds } from '../../broker/delivery/compacted-messages.js';
-import {hookBudget,hookDeadline,hookStartedAt,remainingTime} from '../../shared/time-budget.js';
+import {commandHookStart,hookBudget,hookDeadline,hookStartedAt,remainingTime} from '../../shared/time-budget.js';
 import {claudeSessionEndHook} from './hook-client.js';
 import { disabledMember } from '../../broker/member-control.js';
 import { unverifiedHookOutput } from '../../broker/health/hook-identity.js';
@@ -24,7 +24,7 @@ import {codexHookContextBudget,hookMemberCommand} from './hook-output.js';
 export interface HookExecution {
   home?:string;configHome?:string;configHomeExplicit?:boolean;startedAt?:number;deadline?:number;
   claude?:{identity:Awaited<ReturnType<typeof claudeIdentity>>;address?:string;configHome:string;configHomeExplicit?:boolean;ownedLaunch?:{peerId:string;launchId:string}};
-  runtime?:Awaited<ReturnType<typeof codexProcessIdentity>>;identityMs?:number;elapsedMs?:number;
+  runtime?:Awaited<ReturnType<typeof codexProcessIdentity>>;identityMs?:number;elapsedMs?:number|null;
   mcpNamespace?:'claude'|'nxbridge';
   mcpForm?:boolean;
   call?:typeof callBroker;
@@ -34,7 +34,7 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   const began=performance.now(),home=execution.home??bridgeHome(),configHome=execution.configHome??codexHome();
   if(host==='claude'&&input.hook_event_name==='SessionEnd')return claudeSessionEndHook({session_id:input.session_id,reason:input.reason},home);
   const startedAt=execution.startedAt??hookStartedAt();
-  const deadline=execution.deadline??(host==='codex'?hookDeadline(startedAt,hookBudget(host,input.hook_event_name).request):undefined);
+  const deadline=execution.deadline??(host==='codex'?hookDeadline(startedAt,hookBudget(host,input.hook_event_name).request,commandHookStart(startedAt)):undefined);
   const brokerCall=<T=any>(method:string,params:unknown={},options:Parameters<typeof callBroker>[2]={})=>(execution.call??callBroker)<T>(method,params,{...options,deadline});
   const control=hookMemberCommand(input);
   const staleRegistration=(error:unknown)=>{
@@ -111,7 +111,7 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
     try{input.nxbridge_compacted_message_ids=await compactedMessageIds(input.transcript_path);}
     catch(error){process.stderr.write('nxbridge 压缩窗口读取失败：'+describeError(error)+'\n');}
   }
-  input.nxbridge_timing={identityMs,registrationMs:performance.now()-registrationStartedAt,elapsedBeforeBrokerMs:execution.elapsedMs===undefined?performance.now():execution.elapsedMs+identityMs+performance.now()-began};
+  if(execution.elapsedMs!==null)input.nxbridge_timing={identityMs,registrationMs:performance.now()-registrationStartedAt,elapsedBeforeBrokerMs:execution.elapsedMs===undefined?performance.now():execution.elapsedMs+identityMs+performance.now()-began};
   let result:any,notices:RuntimeNotice[]=[];
   try{result=await brokerCall('hook',{...input,nxbridge_rule_output_started_at:startedAt},{timeout:2000,start:input.hook_event_name==='SessionStart'});}
   catch(error){

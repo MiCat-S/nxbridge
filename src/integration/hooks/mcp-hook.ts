@@ -2,11 +2,14 @@ import type { BrokerSession } from '../../ipc/ipc.js';
 import { BridgeError, describeError } from '../../shared/errors.js';
 import { codexHome } from '../../shared/local-paths.js';
 import { delay } from '../../shared/time.js';
+import { hookClockMs } from '../../shared/time-budget.js';
 import { codexBridgeTool } from '../../shared/codex-tool-name.js';
 import { IMAGE_CODEX_MCP_LIMIT, IMAGE_LEGACY_MCP_LIMIT, IMAGE_LIMITS, inlineImageMime } from '../../media/contracts.js';
 
 export const CODEX_HOOK_TOOL='nxbridge_hook';
 const HOOK_BUDGET_MS=9000;
+const temporary=new Set(['timeout','disconnected','broker_timeout','broker_start_pending','ENOENT','ECONNREFUSED','ECONNRESET','EPIPE',
+  'starting','handoff_retry','stopping','rpc_backpressure']);
 const oversized=()=>new BridgeError('input_too_large','Codex hook 输入超过限制，未提交本次请求。');
 
 
@@ -40,37 +43,57 @@ export class McpHook {
     if(this.closed||this.recovery)return;
     this.recovery=setTimeout(()=>{
       this.recovery=undefined;
-      void this.bounded(async remaining=>{await this.connection.connect();await this.connection.request('ping',{}, {timeout:remaining()});},500).then(()=>{this.unhealthy=false;},()=>this.recover());
+
+      void this.bounded(async remaining=>{
+        await this.connection.connect();
+        await this.connection.request('ping',{}, {timeout:remaining(),beforeSend:remaining});
+      },HOOK_BUDGET_MS,undefined,true).then(()=>{this.unhealthy=false;},error=>{
+        if(temporary.has(error?.code))this.recover();
+        else this.unhealthy=false;
+      });
     },5000);this.recovery.unref();
   }
-  private async bounded<T>(execute:(remaining:()=>number)=>Promise<T>,limit=this.budget,signal?:AbortSignal):Promise<T>{
+  private async bounded<T>(execute:(remaining:()=>number)=>Promise<T>,limit=this.budget,signal?:AbortSignal,background=false):Promise<T>{
     const until=performance.now()+limit;let active=true;
     const remaining=()=>{signal?.throwIfAborted();const left=Math.ceil(until-performance.now());if(!active||this.closed||left<=0)throw new BridgeError('timeout','MCP hook 已到总截止时间，结果尚未确认。');return left;};
     let timer:NodeJS.Timeout|undefined;
     let abort:(()=>void)|undefined;
-    try{return await Promise.race([execute(remaining),new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>reject(new BridgeError('timeout','MCP hook 已到总截止时间，结果尚未确认。')),remaining());abort=()=>reject(new BridgeError('cancelled','原生宿主已取消本次 hook，结果尚未确认。'));signal?.addEventListener('abort',abort,{once:true});})]);}
+    try{return await Promise.race([execute(remaining),new Promise<never>((_resolve,reject)=>{
+      timer=setTimeout(()=>reject(new BridgeError('timeout','MCP hook 已到总截止时间，结果尚未确认。')),remaining());
+      if(background)timer.unref();
+      abort=()=>reject(new BridgeError('cancelled','原生宿主已取消本次 hook，结果尚未确认。'));
+      signal?.addEventListener('abort',abort,{once:true});
+    })]);}
     finally{active=false;clearTimeout(timer);if(abort)signal?.removeEventListener('abort',abort);}
   }
   async run(input:unknown,meta:Record<string,unknown>,requestId:string|number,receipts:Map<string|number,string>,signal?:AbortSignal,mcpForm?:boolean):Promise<unknown>{
     const event=input as Record<string,unknown>|undefined,threadId=meta.threadId;
     if(typeof threadId!=='string'||!threadId||typeof event?.session_id!=='string'||!event.session_id||event.hook_event_name!=='PostToolUse')throw new BridgeError('unverified_identity','隐藏 hook 只接受原生线程的 PostToolUse。');
-    if(this.closed||this.unhealthy)throw new BridgeError('hook_unavailable','MCP hook 正等待协调器恢复；未提交本次请求。');
-    const began=Date.now();
+    if(this.closed||this.unhealthy)return{};
+    const started_at=Date.now(),monotonic_start_ms=hookClockMs(),began=performance.now();
+    let requesting=false;
     try{return await this.bounded(async remaining=>{
       const projected=hookInput(event,threadId);
       await this.connection.connect();
 
       for(let attempt=0;;attempt++){
-        const params={hook_pid:process.pid,config_home:codexHome(),config_home_explicit:!!process.env.CODEX_HOME,cwd:process.cwd(),started_at:began,elapsed_ms:Date.now()-began,
+        const params={hook_pid:process.pid,config_home:codexHome(),config_home_explicit:!!process.env.CODEX_HOME,cwd:process.cwd(),started_at,monotonic_start_ms,elapsed_ms:performance.now()-began,
           thread_id:threadId,mcp_namespace:this.namespace,room_capability:1,image_hook_projection:1,...(mcpForm===undefined?{}:{mcp_form:mcpForm}),input:projected};
 
         const line={jsonrpc:'2.0',id:Number.MAX_SAFE_INTEGER,method:'hook.client.mcp',params,token:'0'.repeat(64)};
         if(Buffer.byteLength(JSON.stringify(line))>IMAGE_LEGACY_MCP_LIMIT.wire_bytes)throw oversized();
         const timeout=remaining();
         let reply;
-        try{reply=await this.connection.request('hook.client.mcp',params,{timeout,mutation:true});}
+        try{
+
+          reply=await this.connection.request('hook.client.mcp',params,{timeout,mutation:true,
+            beforeSend:()=>{remaining();requesting=true;}});
+        }
         catch(error){
-          const detail=error as {code?:string;uncertain?:boolean};
+          const detail=error as {code?:string;uncertain?:boolean;phase?:string};
+          if(detail.uncertain===true)requesting=true;
+          else if(detail.uncertain===false&&(detail.phase==='prepare'||['starting','stopping','handoff_retry','rpc_backpressure'].includes(detail.code??'')))
+            requesting=false;
           if(detail.code!=='starting'||detail.uncertain!==false)throw error;
 
           const left=remaining();if(attempt>=2||left<=100)return{};
@@ -80,7 +103,10 @@ export class McpHook {
         return reply.output??{};
       }
     },this.budget,signal);}catch(error){
-      if(['timeout','disconnected','broker_timeout','ENOENT','ECONNREFUSED','EPIPE'].includes((error as {code?:string}).code??'')){this.unhealthy=true;this.recover();}
+      if(temporary.has((error as {code?:string}).code??'')){
+        this.unhealthy=true;this.recover();
+        if(!requesting)return{};
+      }
       throw error;
     }
   }

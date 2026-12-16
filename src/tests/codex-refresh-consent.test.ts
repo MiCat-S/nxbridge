@@ -154,7 +154,12 @@ for(const [name,frames] of modelTraces<Frame>('refreshConsent'))test('Quint 用�
         if(!shown)assert.equal(issue()?.unconfirmed,undefined,'尚未满五分钟');
         t.mock.timers.tick(300001);
         assert.equal(stops(),0);
-        if(state.hard)assert.match(issue()!.message,/open codex --member/);
+        if(state.hard){
+          const current=issue()!;
+          assert.ok(['queue','held','child_unverified'].includes(current.refresh_wait!));
+          assert.doesNotMatch(current.message,/open codex|restart codex|--accept-unconfirmed/);
+          assert.equal(current.unconfirmed,undefined);
+        }
         break;
       case'show':
         if(state.phase==='offer')shown=token();

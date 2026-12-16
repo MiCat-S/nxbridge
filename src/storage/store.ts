@@ -13,7 +13,7 @@ import {legacyManagedPeerName} from '../shared/host-metadata.js';
 import {legacyMessageText,validateMessageText,type MessageContent} from '../shared/message-content.js';
 import type {CodexNativeWorkBlocker} from '../shared/codex-native-work.js';
 import {DEFAULT_RETENTION} from '../config/defaults.js';
-import {pairMemberIds,partnerOf,resolveRoomRecipient,type Actor,type ContextChangeReason,type ContextRotation,type RetentionConfig,type DeliveryState,type Endpoint,type Host,type Message,type Pair,type Peer,type RegisterInput,type SessionBinding} from '../types.js';
+import {codexUserWindow,pairMemberIds,partnerOf,resolveRoomRecipient,type Actor,type ContextChangeReason,type ContextRotation,type RetentionConfig,type DeliveryState,type Endpoint,type Host,type Message,type Pair,type Peer,type RegisterInput,type SessionBinding} from '../types.js';
 import { pruneHistory } from './retention.js';
 import {waitingQuestion,waitingQuestionSql} from './question-state.js';
 import { membershipRepairCandidates, reconcileMembershipEffects } from './membership-effects.js';
@@ -255,14 +255,14 @@ export class Store {
   close(): void { if(this.db.isOpen)this.db.close(); }
 
   seal():void{this.close();}
-  private decode<T>(kind:string,id:string,raw:string,row?:Row):T|undefined{
+  private decode<T>(kind:string,id:string,raw:string,row?:Row,include?:(value:Readonly<T>)=>boolean):T|undefined{
     const stage='record:'+kind+':'+id;
-    try{const value=row?observedJson<T>(this.db,row,raw):JSON.parse(raw) as T;this.faults.recovered(stage);return value;}
+    try{const value=row?observedJson<T>(this.db,row,raw,include):JSON.parse(raw) as T;this.faults.recovered(stage);return value;}
 
     catch(error){this.faults.failedOnce(stage,error);return;}
   }
-  private readPeer(row:Row):Peer|undefined{
-    const peer=this.decode<Peer>('peer',String(row.id),String(row.data),row);
+  private readPeer(row:Row,include?:(value:Readonly<Peer>)=>boolean):Peer|undefined{
+    const peer=this.decode<Peer>('peer',String(row.id),String(row.data),row,include);
     return peer?{enabled:true,...peer}:undefined;
   }
   private readQuestions(rows:Row[]):PartnerQuestion[]{return rows.flatMap(row=>{const q=this.decode<PartnerQuestion>('question',String(row.id),String(row.data),row);return q?[q]:[];});}
@@ -503,7 +503,11 @@ export class Store {
     });
   }
   checkpoint():void{this.db.exec(                          embeddedSource("sql", `PRAGMA wal_checkpoint(PASSIVE)`));}
-  peers(): Peer[] { return observedRows(this.db,'peers',()=>statement(this.db,'SELECT id,data FROM peers ORDER BY rowid').all()).flatMap(row=>{const peer=this.readPeer(row);return peer?[peer]:[];}); }
+  peers(): Peer[] {return this.selectPeers();}
+  private selectPeers(include?:(value:Readonly<Peer>)=>boolean):Peer[]{
+    const rows=observedRows(this.db,'peers',()=>statement(this.db,'SELECT id,data FROM peers ORDER BY rowid').all());
+    return rows.flatMap(row=>{const peer=this.readPeer(row,include);return peer?[peer]:[];});
+  }
   patrolPeers(state:'busy'|'paused'):Peer[]{
     const rows=statement(this.db,`SELECT id,data FROM peers WHERE ${patrolCandidate} AND ${patrolState} IN (?,'invalid') ORDER BY rowid`).all(state);
     return rows.flatMap(row=>{const peer=this.readPeer(row);return peer?.state===state?[peer]:[];});
@@ -810,12 +814,20 @@ export class Store {
     this.saveEndpoint({...endpoint,modelObservation:{sessionId:peer.sessionId,model:model||null,observedAt:observedAt??Date.now()}});
     return true;
   }
-  private readEndpoints(rows:Row[]):Endpoint[]{return rows.flatMap(row=>{
-    const endpoint=this.decode<Endpoint>('endpoint',row.peer_id+':'+row.epoch,String(row.data),row);return endpoint?[endpoint]:[];
+  private readEndpoints(rows:Row[],include?:(value:Readonly<Endpoint>)=>boolean):Endpoint[]{return rows.flatMap(row=>{
+    const endpoint=this.decode<Endpoint>('endpoint',row.peer_id+':'+row.epoch,String(row.data),row,include);return endpoint?[endpoint]:[];
   });}
-  endpoints(peerId?: string): Endpoint[] {
-    return this.readEndpoints(observedRows(this.db,peerId?'endpoints:'+peerId:'endpoints',()=>peerId?
-      statement(this.db,'SELECT * FROM endpoints WHERE peer_id=?').all(peerId):statement(this.db,'SELECT * FROM endpoints').all()));
+  private endpointRows(peerId?:string){
+    return observedRows(this.db,peerId?'endpoints:'+peerId:'endpoints',()=>peerId?
+      statement(this.db,'SELECT * FROM endpoints WHERE peer_id=?').all(peerId):statement(this.db,'SELECT * FROM endpoints').all());
+  }
+  endpoints(peerId?: string): Endpoint[] {return this.readEndpoints(this.endpointRows(peerId));}
+
+  codexPatrolRoutes(kind:'daemon'|'window'){
+    const peers=kind==='window'?this.selectPeers(peer=>!!peer?.sessionId&&codexUserWindow(peer)):[];
+    const ids=new Set(peers.map(peer=>peer.id));
+    const endpoints=this.readEndpoints(this.endpointRows(),endpoint=>kind==='daemon'?!!endpoint?.daemon:ids.has(endpoint?.peerId));
+    return{peers,endpoints};
   }
   activeEndpoints(peerId?:string):Endpoint[]{
     const sql='SELECT * FROM endpoints WHERE '+endpointMayBeActive;

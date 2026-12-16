@@ -218,7 +218,20 @@ await server.connect(new StdioServerTransport());
         assert.equal(result.restarted,true);assert.equal(result.session_id,peer.sessionId);assert.equal(result.old_pid,before.pid);
       }else{
         let aborted=false,abortedAt=0;
-        const attach=adapter.attach.bind(adapter),readiness=adapter.hookRestartReadiness.bind(adapter),attempts=t.mock.method(adapter,'restart');
+        const attach=adapter.attach.bind(adapter),readiness=adapter.hookRestartReadiness.bind(adapter),restart=adapter.restart.bind(adapter);
+
+        const blockers=new Set<string>(),retriedWhileActive:string[]=[];
+        const attempts=t.mock.method(adapter,'restart',async(...args:Parameters<typeof adapter.restart>)=>{
+          const prior=store.events(0,10000).findLast(event=>event.type==='codex.restart.result')?.data as
+            {error?:{code:string;restartPhase?:string;restartBlocker?:{pid:number;procStart:string}}}|undefined;
+          const failure=prior?.error;
+          if(failure?.code==='runtime_workload_active'&&failure.restartPhase==='before_stop'&&failure.restartBlocker){
+            const {pid,procStart}=failure.restartBlocker,identity=pid+':'+procStart;
+            if(await ownedProcessState({pid,startedAt:procStart})!=='dead')retriedWhileActive.push(identity);
+            else blockers.add(identity);
+          }
+          return restart(...args);
+        });
         const readinessChecks:{ready:boolean;subscribed:boolean}[]=[];
         const checked=t.mock.method(adapter,'hookRestartReadiness',async(...args:Parameters<typeof adapter.hookRestartReadiness>)=>{
           const subscribed=adapter.hasSubscription(args[0],args[1]),result=await readiness(...args);
@@ -264,13 +277,14 @@ await server.connect(new StdioServerTransport());
               store.events(0,10000).some(event=>event.type==='codex.hooks.refreshed'&&(event.data as {runtimeId:string}).runtimeId===before.id);
           },50000);
           assert.deepEqual(readinessChecks[0],{ready:true,subscribed:false},'实际调度必须先准入未订阅的空闲根线程，再开始重启');
-          if(attempts.mock.callCount()!==2){
+          assert.deepEqual(retriedWhileActive,[],'已知工作仍未退出时不得再次重启');
+          if(attempts.mock.callCount()!==2+blockers.size){
             const reasons=store.events(0,10000).filter(event=>event.type==='codex.restart.result')
               .map(event=>(event.data as {error?:{code?:string;message?:string}}).error)
               .filter(error=>error).map(error=>[error!.code,error!.message]);
             t.diagnostic(JSON.stringify({attempts:attempts.mock.callCount(),reasons:reasons.slice(-5)}));
           }
-          assert.equal(attempts.mock.callCount(),2,'一次中止后只按已有冷却安排重试');
+          assert.equal(attempts.mock.callCount(),2+blockers.size,'除已核实结束的独立工作外，一次中止后只按已有冷却安排重试');
         }finally{abortOnce.mock.restore();checked.mock.restore();attempts.mock.restore();}
       }
       assert.ok(trace.some(call=>call.method==='thread/resume'&&call.threadId===peer.sessionId),'重启前必须在原进程接回同一线程');

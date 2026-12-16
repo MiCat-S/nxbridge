@@ -35,7 +35,8 @@ interface Dependencies {
   admissionHeld?:(peer:Peer)=>boolean;
   presence?:(peer:Peer)=>Promise<SessionPresence>;
 }
-const replacementKey=(id:string)=>'deletedReplacement:'+id;
+const replacementFamily='deletedReplacement';
+const replacementKey=(id:string)=>replacementFamily+':'+id;
 const proofKey=(id:string)=>'sessionDeleted:'+id;
 const endpointFor=(store:Store,id:string)=>store.endpoint(id)??store.endpoints(id).sort((a,b)=>b.seenAt-a.seenAt)[0];
 const endpointScope=(ep:Endpoint)=>[ep.epoch,ep.active,ep.address,ep.pid,ep.procStart,ep.native,ep.configHome,ep.daemon,ep.processKind,ep.nativeSession];
@@ -84,9 +85,15 @@ export class DeletedSessions {
     const source=this.store.getPeer(peerId),claim=this.store.setting<Replacement>(replacementKey(peerId)),loss=source?pairLoss(this.store,source):undefined;
     return !!source&&!!claim&&!(claim.state==='failed'&&claim.nextAt===Number.MAX_SAFE_INTEGER)&&claim.memberId===targetId&&claim.sessionId===source.sessionId&&claim.lossId===loss?.id&&!loss.replacement_suppressed&&!this.store.pairFor(targetId);
   }
+  private replacementSources():Peer[]{
+    return this.store.settingKeys(replacementFamily).flatMap(key=>{
+      const peer=this.store.getPeer(key.slice(replacementFamily.length+1));
+      return peer?[peer]:[];
+    });
+  }
   pendingCreation(targetId:string):boolean{
     if(this.store.getPeer(targetId)?.sessionId)return false;
-    return this.store.peers().some(peer=>{const claim=this.store.setting<Replacement>(replacementKey(peer.id));return claim?.memberId===targetId&&claim.creationPending===true;});
+    return this.replacementSources().some(peer=>{const claim=this.store.setting<Replacement>(replacementKey(peer.id));return claim?.memberId===targetId&&claim.creationPending===true;});
   }
   reconcileCreation(sourceId:string,targetId:string,sessionId:string|null):void{
     const key=replacementKey(sourceId),claim=this.store.setting<Replacement>(key);
@@ -129,7 +136,7 @@ export class DeletedSessions {
     })]);
   }
   private async check():Promise<void>{
-    for(const source of this.store.peers())try{
+    for(const source of this.replacementSources())try{
       const key=replacementKey(source.id),claim=this.store.setting<Replacement>(key);if(!claim||claim.state==='ready'||this.ownsReservation(source.id,claim.memberId))continue;
       const selected=this.store.pairFor(source.id);
       if(selected&&partnerOf(selected,source.id)===claim.memberId&&claim.loss){

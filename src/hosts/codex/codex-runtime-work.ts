@@ -239,10 +239,10 @@ export async function assertNoPendingCodexWork(rpc:RpcClient,id:string,options:{
 }
 
 
-export async function verifyWakeTurn(thread:CodexThread,turnId:string,refresh:boolean):Promise<void>{
+export async function verifyWakeTurn(thread:CodexThread,turnId:string,refresh:boolean,covered?:readonly string[]):Promise<void>{
   const turn=thread.turns?.find(value=>value.id===turnId);
   if(turn?['completed','failed','interrupted'].includes(turn.status):
-    thread.path&&await codexWakeTurnClosed(thread.path,thread.id,turnId))return;
+    covered?covered.includes(turnId):thread.path&&await codexWakeTurnClosed(thread.path,thread.id,turnId))return;
   throw new BridgeError(refresh?'wake_turn_unverified':'delivery_unsettled','无法确认原生唤醒轮次已结束，保留原会话和消息。');
 }
 

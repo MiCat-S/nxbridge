@@ -14,6 +14,27 @@ function nativeThread(t:TestContext,thread:any):any{
   return{...thread,path:file};
 }
 
+test('后台尾部巡检只更新遥测，权限和前台结算必须经过完整核验',async t=>{
+  const f=fixture(t),file=path.join(temporary(t),'health.jsonl');
+  f.store.updatePeer(f.x.id,{owner:'nxbridge'});
+  const peer=f.store.peer(f.x.id),broker=f.broker as any,health=broker.runtimeHealth;
+  const row=(type:string,payload:object)=>JSON.stringify({type,payload,timestamp:new Date().toISOString()})+'\n';
+  writeFileSync(file,row('session_meta',{id:peer.sessionId})+row('response_item',{type:'message',text:'x'.repeat(640000)})+
+    row('turn_context',{model:'m',effort:'high',approval_policy:'never',approvals_reviewer:'user',permission_profile:{type:'disabled'}})+
+    row('event_msg',{type:'turn_aborted',turn_id:'interrupted'}));
+  const reconcile=t.mock.method(health.services.foregroundHealth,'reconcile',()=>undefined);
+  await health.refreshCodexPermission(peer,file,'patrol');
+  assert.equal(f.store.peer(peer.id).model,'m');
+  assert.equal(f.store.endpoint(peer.id)?.codexPermissionObservation,undefined);
+  assert.equal(reconcile.mock.callCount(),0);
+  health.patrolReads.claim(8*1024*1024);
+  await health.refreshCodexPermission(peer,file);
+  assert.equal(f.store.endpoint(peer.id)?.codexPermissionObservation?.source,'native-rollout');
+  assert.equal(f.store.peer(peer.id).permission,'bypass');
+  assert.equal(reconcile.mock.callCount(),1);
+  assert.ok(f.store.setting('codexHealthProfile:'+peer.id));
+});
+
 test('无法观测最新进展时撤回停滞提醒，不建议恢复；读取失败不能盖过同期原生进展',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id)!,thread=nativeThread(t,{id:'x',status:{type:'active'},turns:[{id:'t',status:'inProgress',items:[]}]});

@@ -1,13 +1,14 @@
 import {isDeepStrictEqual} from 'node:util';
 import type { Store } from '../../storage/store.js';
 import type {CodexTurnEvidence} from './codex-turn-evidence.js';
+import {CodexWakeHistory} from './codex-wake-history.js';
 export {codexWakeScope} from '../../shared/codex-delivery-scope.js';
 import {CodexSubmissionCancelled,describeError} from '../../shared/errors.js';
 import {isCodexIdentityError} from './codex-client-identity.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 
 export const CODEX_WAKE_RETRY_MS=30000,CODEX_WAKE_MAX_ATTEMPTS=3;
-export interface WakeBudget {scope:string;anchor:string;attempts:number;at:number;exhausted?:boolean}
+export interface WakeBudget {scope:string;anchor:string;attempts:number;at:number;exhausted?:boolean;notSubmitted?:true}
 interface WakeReservation extends WakeBudget {error?:string;turnId?:string;completed?:true;after?:number;through?:number}
 export const wakeReservationKey=(wake:WakeReservation)=>JSON.stringify([wake.scope,wake.anchor,wake.at,wake.turnId]);
 interface RoomWakeReservations {scope:string;items:WakeReservation[]}
@@ -17,7 +18,8 @@ interface WakeSubmission {scope:string;completed:Set<string>}
 
 export class CodexWakeSignals {
   private active=new Map<string,WakeSubmission>();
-  constructor(private store:Store,private now=Date.now){}
+  readonly history:CodexWakeHistory;
+  constructor(private store:Store,private now=Date.now){this.history=new CodexWakeHistory(store);}
   status(peerId:string):WakeReservation|undefined{return this.store.setting<WakeReservation>('codexWake:'+peerId);}
   pending(peerId:string):WakeReservation|undefined{
     const value=this.status(peerId);
@@ -108,6 +110,11 @@ export class CodexWakeSignals {
     return state!=='waiting'&&state!=='exhausted';
   }
   clear(peerId:string):void{if(this.status(peerId))this.store.setSetting('codexWake:'+peerId,null);}
+
+  settleRejectedBatch(peerId:string,expected:WakeReservation):void{
+    if(!expected.exhausted||!expected.notSubmitted||expected.turnId||expected.completed||this.active.has(peerId))return;
+    if(isDeepStrictEqual(this.pending(peerId),expected))this.store.setSetting('codexWake:'+peerId,{...expected,completed:true});
+  }
 
   supersede(peerId:string,expected:WakeReservation,start:NonNullable<CodexTurnEvidence['latestStart']>,settled:()=>boolean):boolean{
     if(this.active.has(peerId)||start.at<=expected.at||start.at>this.now()||start.turnId===expected.turnId)return false;
@@ -203,7 +210,10 @@ export class CodexWakeSignals {
           throw error;
         }
         const detail=redactDiagnosticText(describeError(error)).slice(0,1200);
-        slot.save({...value,error:detail});this.store.event('wake.unknown',{peerId,error:detail});
+
+        const rejected=!value.turnId&&(error as {uncertain?:boolean}|null)?.uncertain===false&&(state==='fresh'||previous?.notSubmitted);
+        slot.save({...value,error:detail,...(rejected?{notSubmitted:true as const}:{})});
+        this.store.event(rejected?'wake.rejected':'wake.unknown',{peerId,error:detail});
         if(identity)throw error;
       }
     }finally{this.active.delete(peerId);}

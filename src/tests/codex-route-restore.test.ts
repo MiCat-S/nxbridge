@@ -84,7 +84,9 @@ for(const pending of ['wake','continuation','notice'] as const)test('身份迁�
   }});
   await (broker as unknown as {checkCodexIdentities():Promise<void>}).checkCodexIdentities();
   assert.equal(stopped,false);assert.deepEqual(store.setting(key),reservation);
-  assert.match(identityHold(store,peer)!.message,/还没确认是否送到/);
+  const hold=identityHold(store,peer)!;
+  assert.equal(hold.delivery,pending);
+  assert.match(hold.message,/还没确认是否送到.*没有重启后台 Codex/);
   assert.deepEqual(store.faults.status(),[]);
 });
 

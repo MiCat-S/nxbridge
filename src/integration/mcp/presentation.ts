@@ -26,7 +26,7 @@ function globalMemberTag(peers:readonly Peer[],peerId:string):string{
   return dir||duplicate?`${label}（${suffix}）`:label;
 }
 
-function hookNotices(issues:any[]|undefined,name:(peerId:string)=>string|undefined):string[]{
+function hookNotices(issues:any[]|undefined,name:(peerId:string)=>string|undefined,projected?:ReadonlySet<string>):string[]{
   const seen=new Set<string>(),lines:string[]=[];
   for(const issue of issues??[]){
     if(issue?.code==='claude_mod_restart'&&issue.human_message){
@@ -48,6 +48,8 @@ function hookNotices(issues:any[]|undefined,name:(peerId:string)=>string|undefin
       const label=name(issue.peerId);
       lines.push((label?`后台 Codex「${label}」：`:'')+mcpCleanupMessage(issue.processes,true));
     }else if(issue?.code==='hooks_refresh_pending'&&issue.peerId){
+
+      if(projected?.has(issue.peerId))continue;
       if(seen.has('refresh:'+issue.peerId))continue;seen.add('refresh:'+issue.peerId);
       const label=name(issue.peerId);
       lines.push((label?`后台 Codex「${label}」：`:'')+hookRefreshIssueMessage(issue,true));
@@ -178,7 +180,7 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
     ...[status.self,status.partner].flatMap(restartPauseNotice),
 
 
-    ...[status.self,status.partner].flatMap(p=>{const hold=p?.childCompletions?.hold;if(!hold?.reason)return[];return hold.observing?[`Codex 的子代理已做完，正在核对主线程有没有接着处理（${hold.reason}），不用操作`]:[`Codex 的子代理已做完，尚未确认主线程接着处理：${hold.reason}。没动的话到原 Codex 窗口说一句继续，不用重跑子代理`];}),
+    ...[status.self,status.partner].flatMap(p=>{const hold=p?.childCompletions?.hold;if(!hold?.reason)return[];return hold.observing?[`Codex 的子代理已做完，正在核对主线程有没有接着处理（${hold.reason}），不用操作`]:[`Codex 的子代理已做完，尚未确认主线程接着处理：${hold.reason}。不用重跑子代理；暂停、审批或重新连接这类原因按各自那一项处理，`+(p.owner==='nxbridge'&&!memberIsForeground(p)?'其余情况由搭档决定要不要发消息让 Codex 接着做':'其余情况到你开的那个 Codex 窗口看一眼，没动就说一句继续')];}),
 
     ...completionGuardNotices([status.self,status.partner]),
     ]),
@@ -188,7 +190,9 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
     ...(problems?[]:status.identityIssues??[]).map((issue:{message:string;human_message?:string})=>issue.human_message??issue.message),
     ...(status.communicationTips?[`发送提示：长报告 ${status.communicationTips.firings.report} 次，引用复用 ${status.communicationTips.firings.reuse} 次；最近 ${status.communicationTips.window.samples} 条字符中位数 ${status.communicationTips.window.median}，P90 ${status.communicationTips.window.p90}`]:[]),
   ].join('\n');const extra=problems?(status.paired?[]:statusProblemLines(problems,[asMember(status.self)].filter(Boolean))):continuationLines(status);
-  return terminalText(summary+extra.map(line=>'\n'+line).join('')+(formationLine&&(!enrollment||!status.paired)?'\n'+formationLine:'')+hookNotices(status.integrationIssues,id=>[status.self,status.partner].find((p:any)=>p?.id===id)?.name).map(line=>'\n'+line).join('')+(status.profile_warnings??[]).map((warning:string)=>'\n搭档默认设置：'+warning).join('')+(status.resources?.summary?'\n'+status.resources.summary:'')+(status.claudeBackground?.available===false?'\n'+status.claudeBackground.notice:''));
+  const members=[status.self,status.partner];
+  const notices=hookNotices(status.integrationIssues,id=>members.find(p=>p?.id===id)?.name,problems?new Set(members.map(p=>p?.id)):undefined);
+  return terminalText(summary+extra.map(line=>'\n'+line).join('')+(formationLine&&(!enrollment||!status.paired)?'\n'+formationLine:'')+notices.map(line=>'\n'+line).join('')+(status.profile_warnings??[]).map((warning:string)=>'\n搭档默认设置：'+warning).join('')+(status.resources?.summary?'\n'+status.resources.summary:'')+(status.claudeBackground?.available===false?'\n'+status.claudeBackground.notice:''));
 }
 
 function continuationLines(status:{problems?:{code?:string;zh:string;quiet?:boolean}[]}):string[]{
@@ -244,7 +248,18 @@ export function formatGlobalStatus(status:any):string{
   sections.push(...lost.map(loss=>terminalText('原配对 '+loss.pair_id+' 被意外解除：「'+loss.member_name+'」与「'+loss.partner_name+'」，原因：'+lossReason(loss.reason)+(loss.actor?'（'+loss.actor+'）':'')+'。\n'+lossRestore(loss))));
   sections.push(...Object.entries(status.capabilities?.frozen_profiles??{}).flatMap(([host,profile]:[string,any])=>profileText(profile)?[`新建的后台 ${hostLabel(host as Host)} 固定用：${profileText(profile)}（${new Date(profile.at).toLocaleString('zh-CN',{hour12:false})} 记下）`]:[]));
   sections.push(...(status.capabilities?.profile_warnings??[]).map((warning:string)=>terminalText('搭档默认设置：'+warning)));
-  sections.push(...hookNotices(status.capabilities?.integrationIssues,id=>status.peers.some((peer:Peer)=>peer.id===id)?globalMemberTag(status.peers,id):undefined));
+  const issues=status.capabilities?.integrationIssues;
+
+  if(Array.isArray(status.problems)){
+    const refreshing=new Set(issues?.filter((issue:any)=>issue.code==='hooks_refresh_pending').map((issue:any)=>issue.peerId));
+    const others=status.peers.filter((p:Peer&{departed?:boolean})=>refreshing.has(p.id)&&!projected.has(p.id)&&
+      !('departed'in p)&&['root','fork'].includes(p.kind)).map((p:Peer)=>({...p,member_id:p.id}));
+    const ids=new Set(others.map((p:Peer)=>p.id));
+    sections.push(...statusProblemLines(status.problems.filter((problem:any)=>ids.has(problem.member_id)&&
+      problem.code!=='continuation_pair_conflict'&&problem.code!=='lineage_choice'),others).map(terminalText));
+    for(const member of others)projected.add(member.id);
+  }
+  sections.push(...hookNotices(issues,id=>status.peers.some((peer:Peer)=>peer.id===id)?globalMemberTag(status.peers,id):undefined,projected));
   sections.push(...retirementNotices(status));
   sections.push(...(status.capabilities?.runtime_duplicates??[]).map((value:{member_id:string;retained_runtime_id:string|null;others:{retirement_hold?:string}[]})=>
     terminalText(`托管 Codex「${globalMemberTag(status.peers,value.member_id)}」有 ${value.others.length} 个待核验的运行时代次。${value.retained_runtime_id?'账本已指明原端点。':''}${value.others.some(other=>other.retirement_hold==='runtime_duplicate_endpoint_unverified')?'部分代次的监听归属尚无法核验，已保留后台。':''}运行 nxbridge repair --member ${value.member_id} 查看。`)));

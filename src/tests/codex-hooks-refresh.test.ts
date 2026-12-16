@@ -31,18 +31,31 @@ import {rememberOwnedChild,releaseOwnedProcess} from '../process/owned-processes
 import {ownedProcessState} from '../process/process-stop.js';
 import {hookRefreshIssueMessage} from '../hosts/codex/codex-hook-text.js';
 
-test('插件刷新需要打开会话时，按原因给出对应操作和同一成员的命令',()=>{
-  const peerId=randomUUID(),command='nxbridge open codex --member '+peerId;
+test('插件刷新等 Codex 自己处理完时，只说在等什么、会自动更新，不让用户打开会话',()=>{
+  const peerId=randomUUID();
   for(const [refresh_wait,zh,en] of [
-    ['queue','处理完排队的输入','handle the queued input'],
-    ['children','读取子代理的结果','read the child results'],
-    ['held','处理 nxbridge 收件箱','check its nxbridge inbox'],
-    ['unsent','继续处理上次收到的消息','continue the last message'],
+    ['queue','还有排队的输入','Input queued'],
+    ['children','子代理的结果还在送达或等 Codex 接着处理','Child results still arriving or awaiting their wake'],
+    ['held','还有暂缓投递的消息','Delivery on hold'],
+    ['unsent','还有消息等 Codex 继续处理','Continuation pending'],
   ] as const){
-    for(const [human,action] of [[true,zh],[false,en]] as const){
+    for(const [human,reason,resumes] of [[true,zh,'会自动更新插件'],[false,en,'Plugin refresh resumes']] as const){
       const text=hookRefreshIssueMessage({refresh_wait,peerId},human);
-      assert.ok(text.includes(command)&&text.includes(action),text);
+      assert.ok(text.startsWith(reason)&&text.includes(resumes),text);
+      assert.doesNotMatch(text,/nxbridge open|独立终端|outside Codex/);
     }
+  }
+
+  for(const human of [true,false]){
+    const text=hookRefreshIssueMessage({refresh_wait:'history_scan',peerId},human);
+    assert.match(text,human?/正在分批读取核对，读完后会自动更新插件，不用操作/:/rate-limited batches\. Plugin refresh resumes once done\. No action\./);
+    assert.doesNotMatch(text,/nxbridge |卡住|没法确认|stuck|unconfirmed/);
+  }
+
+  for(const human of [true,false]){
+    const text=hookRefreshIssueMessage({refresh_wait:'child_unverified',peerId},human);
+    assert.match(text,human?/先不重启：它继续用旧版插件，消息和结果都还在；会话记录有变化时会再核对，不用操作/:/no restart: it keeps the old plugin; messages and results are kept\. Rechecks when its history changes\. No action\./);
+    assert.doesNotMatch(text,/nxbridge |自动更新插件|refresh resumes|accept-unconfirmed/);
   }
 });
 
@@ -306,12 +319,51 @@ test('原生快照之后因新任务中止，不借自身历史变化重新触�
   assert.equal(reads,1);assert.equal(writes,1);assert.equal(f.controller.runtimeIssues([f.x.id])[0]!.state,'blocked');
 });
 
+test('长历史补读独立计时，不沿用旧唤醒的错误、命令和提醒，恢复后重新计时',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=harness(t);
+  let scanning=false;
+  Object.assign(f.hooks,{wakeHistory:()=>scanning?'scanning':'unverified'});
+  f.hooks.restart=async()=>{throw Object.assign(new BridgeError('wake_turn_unverified','唤醒待确认'),{restartPhase:'before_stop'});};
+  const issue=()=>f.controller.runtimeIssues([f.x.id])[0]!;
+  f.mark();await f.sweep();
+  assert.equal(issue().error_code,'wake_turn_unverified');
+  t.mock.timers.tick(600_000);
+  const start=Date.now();scanning=true;await f.sweep();
+  t.mock.timers.tick(320_000);f.reload();await f.sweep();
+  const busy=issue();
+  assert.equal(busy.refresh_wait,'history_scan');assert.equal(busy.since,start);
+  assert.equal(busy.error_code,undefined);assert.equal(busy.unconfirmed,undefined);
+  assert.deepEqual(hookPairIssues([busy],undefined,()=>'g',()=>({at:1,turnId:'old'})).map(row=>row.tier),[1]);
+  const finished=Date.now();scanning=false;await f.sweep();
+  t.mock.timers.tick(1000);f.reload();await f.sweep();
+  assert.equal(issue().since,finished);assert.equal(issue().error_code,'wake_turn_unverified');
+});
+
+test('其他安装标记损坏时仍记录历史扫描时间，暂停不被扫描重新计时',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=harness(t);f.mark();
+  const marker=codexHookRefreshRecords(f.home)[0]!.file;
+  writeFileSync(path.join(path.dirname(marker),randomUUID()+'.json'),'{损坏');
+  let scan=true;Object.assign(f.hooks,{wakeHistory:()=>scan?'scanning':undefined});
+  const issue=()=>f.controller.runtimeIssues([f.x.id])[0]!;
+  const start=Date.now();await f.sweep();t.mock.timers.tick(30000);
+  assert.equal(issue().refresh_wait,'history_scan');assert.equal(issue().since,start);
+  f.store.updatePeer(f.x.id,{state:'paused'});
+  const paused=Date.now();await f.sweep();t.mock.timers.tick(45000);
+  assert.equal(issue().refresh_wait,'paused');assert.equal(issue().since,paused);
+  scan=false;await f.sweep();assert.equal(issue().since,paused);
+});
+
 test('旧唤醒阻挡插件刷新满五分钟只被动提醒，不重新提交',async t=>{
   const f=harness(t);
   f.hooks.restart=async()=>{throw Object.assign(new BridgeError('wake_turn_unverified','唤醒待确认'),{restartPhase:'before_stop'});};
   f.mark();await f.sweep();
   const issues=f.controller.runtimeIssues([f.x.id]);
   const pending=()=>({turnId:'original-turn',at:1000});
+
+  const scanning=hookPairIssues([{code:'hooks_refresh_pending',message:'m',state:'waiting_idle',refresh_wait:'history_scan',since:1}],undefined,()=>'g');
+  assert.deepEqual(scanning.map(row=>[row.kind,row.tier,row.factKey]),[['hooks_refresh_pending',1,'history_scan']]);
   const issue=hookPairIssues(issues,undefined,undefined,pending)[0]!;
   const since=Math.max(issues[0]!.since??0,pending().at);
   assert.equal(issueTier(issue,f.x,since+299999,undefined,{}),1);
@@ -1294,7 +1346,7 @@ for(const [name,frames] of modelTraces<RefreshFrame>('refreshScheduler'))test('Q
         case'tick':
           await f.controller.refresh();await flush();
           assert.equal(issue()?.refresh_wait,state.gate);
-          if(queued)assert.match(issue()!.message,/nxbridge open codex --member/);
+          if(queued){assert.match(issue()!.message,/还有排队的输入/);assert.doesNotMatch(issue()!.message,/nxbridge open/);}
           break;
         case'patrol':case'edge':
           f.advance(60_000);f.progress();

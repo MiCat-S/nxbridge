@@ -93,6 +93,11 @@ export interface Peer {
   enabled?: boolean;
 }
 
+
+export function codexUserWindow(peer:{host:string;owner:string;kind:string}):boolean{
+  return peer.host==='codex'&&peer.owner==='user'&&['root','fork'].includes(peer.kind);
+}
+
 export interface CodexPermissionEvidence {sandbox?:string;approval?:PermissionClass;autoReview?:boolean}
 export interface Endpoint {
   nativeSession?:{transcriptPath?:string;interactive?:boolean;userSurface?:'composer'|'desktop'|'vscode';agyImage?:string};
@@ -302,7 +307,14 @@ export const completionWakeId=(prompt:unknown):string|undefined=>typeof prompt==
 export const OWN_CHILDREN_WAKE_NOTICE='nxbridge: own child results pending';
 export const ownChildrenWakeMarker=(id:string):string=>'[nxbridge own_children_wake='+id+']';
 export const ownChildrenWakeId=(prompt:unknown):string|undefined=>typeof prompt==='string'&&prompt.startsWith(OWN_CHILDREN_WAKE_NOTICE+'\n')?/^\[nxbridge own_children_wake=([\da-f-]+)\]$/.exec(prompt.slice(OWN_CHILDREN_WAKE_NOTICE.length+1))?.[1]:undefined;
-export const isEmbeddedWake=(prompt:unknown):boolean=>typeof prompt==='string'&&(pickupNotices.has(prompt)||prompt===HEALTH_WAKE_NOTICE||completionWakeId(prompt)!==undefined||ownChildrenWakeId(prompt)!==undefined);
+export const wakeReservationMarker=(id:string):string=>'[nxbridge wake_reservation='+id+']';
+export function wakeReservationId(prompt:unknown):string|undefined{
+  if(typeof prompt!=='string')return;
+  const end=prompt.indexOf('\n');
+  if(end<0||!(pickupNotices.has(prompt.slice(0,end))||prompt.slice(0,end)===HEALTH_WAKE_NOTICE))return;
+  return /^\[nxbridge wake_reservation=([\da-f-]+)\]$/.exec(prompt.slice(end+1))?.[1];
+}
+export const isEmbeddedWake=(prompt:unknown):boolean=>typeof prompt==='string'&&(pickupNotices.has(prompt)||prompt===HEALTH_WAKE_NOTICE||completionWakeId(prompt)!==undefined||ownChildrenWakeId(prompt)!==undefined||wakeReservationId(prompt)!==undefined);
 
 
 export function legacyPartnerHost(host:Host):import('./shared/host-metadata.js').PluginHost|undefined{
