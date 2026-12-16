@@ -263,6 +263,7 @@ export class RoomLedger {
       JOIN room_messages m ON m.id=d.message_id
       WHERE d.room_id=? AND d.eligibility<>'cancelled'
       AND d.state IN ('accepted','sending','runtimeQueued','held','unknown')
+      AND (d.state<>'unknown' OR ${visibleDelivery})
       AND NOT (d.peer_id=? AND d.state='accepted' AND d.attempts=0 AND ${PASSIVE_ROOM_COPY_SQL})`)
       .all(roomId,completingPeerId).map(row=>({peerId:row.peer_id as string,state:row.state as RoomDeliveryState,epoch:row.delivery_epoch as string|null}));
   }

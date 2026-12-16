@@ -368,7 +368,30 @@ for (const state of ['deferred', 'held'] as const) {
   });
 }
 
-test('投递结果不明只在 T3 窗口离线时放行，查询中重新上线会保留房间', async t => {
+test('T3 窗口仍在线时，旧连接等待回执期间保留房间，超时转为历史记录后可以归档', async t => {
+  const {broker, store, source, partner, room, send, codex} = t3RoomFixture(t);
+  const sent = send('旧连接上尝试投递的任务');
+  const copy = store.rooms.deliveryFor(sent.message.id, partner.id)!;
+  for (const other of sent.deliveries) if (other.peerId !== partner.id) store.rooms.transition(other, 'contextObserved');
+  assert.ok(store.rooms.claim(copy, 'previous'));
+  store.rooms.recordClosedGeneration(copy.membershipId, partner.id, 'previous');
+  const deadline = store.rooms.closedDeadline(copy.messageId, copy.membershipId)!;
+  const poll = monitor(t, broker, async () => 'settled');
+  store.rooms.expireClosedClaims(copy.membershipId, deadline - 1);
+  await broker.t3AutoUnpair.sweep();
+  assert.equal(store.rooms.delivery(copy)?.state, 'sending');
+  assert.deepEqual(poll.calls(), []);
+  store.rooms.expireClosedClaims(copy.membershipId, deadline);
+  poll.advance();
+  await broker.t3AutoUnpair.sweep();
+  assert.deepEqual(poll.calls(), ['t3-room']);
+  assert.equal(store.rooms.room(room.id)?.archived, true);
+  assert.ok(store.endpoint(source.id)?.active);
+  assert.equal(store.rooms.delivery(copy)?.state, 'unknown');
+  assert.equal(codex.delivered.length, 0);
+});
+
+test('尚未转为历史记录的结果不明投递只在 T3 窗口离线时放行，查询中重新上线会保留房间', async t => {
   const {broker, store, source, partner, room, send, codex} = t3RoomFixture(t);
   const sent = send('已尝试交给 Codex', true);
   const copy = store.rooms.deliveryFor(sent.message.id, partner.id)!;
