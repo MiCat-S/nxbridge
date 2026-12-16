@@ -1,8 +1,10 @@
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import type {Profiler} from 'node:inspector';
 import path from 'node:path';
 import {createHistogram,performance,PerformanceObserver,type PerformanceEntry} from 'node:perf_hooks';
 import {setImmediate} from 'node:timers/promises';
+import {windowsPowerShell} from '../shared/windows-tools.js';
 import {fileGroup,installProbes} from './probes.js';
 
 
@@ -51,6 +53,15 @@ function ioDelta(before:ReturnType<typeof procIo>,after:ReturnType<typeof procIo
   const procSelfIo=Object.fromEntries(Object.keys(before.values).map(key=>[key,after.values[key]!-before.values[key]!]));
 
   return {blocks,procSelfIo,probeReadBytes:before.probeBytes};
+}
+
+
+function windowsReadBytes(){
+  const command=`$ErrorActionPreference='Stop';(Get-CimInstance -ClassName Win32_Process -Filter 'ProcessId=${process.pid}' -Property ReadTransferCount).ReadTransferCount`;
+  const value=execFileSync(windowsPowerShell(),['-NoProfile','-NonInteractive','-Command',command],
+    {encoding:'utf8',windowsHide:true,timeout:10000}).trim();
+  if(!/^\d+$/.test(value))throw Error('读取本进程 ReadTransferCount 失败。');
+  return Number(value);
 }
 
 function samples(profile:Profiler.Profile){
@@ -132,18 +143,27 @@ async function profileRun(run:()=>Promise<object>){
 let active=false;
 
 
-export async function measure(home:string,instrumented:boolean,run:()=>Promise<void>):Promise<object>{
+export async function measure(home:string,instrumented:boolean,run:()=>Promise<void>,reportReads=false):Promise<object>{
   if(active)throw new Error('同一进程不能并行测量多个阶段。');
   active=true;
   try{
     const initial=disk(home);
     async function window(){
+
+      const windows=reportReads&&process.platform==='win32'?windowsReadBytes():undefined;
       const before=process.memoryUsage(),usage=process.resourceUsage(),io=procIo();
       const cpu=process.cpuUsage(),start=performance.now();
       await run();
       const wallMs=performance.now()-start,{user,system}=process.cpuUsage(cpu);
       const counters=ioDelta(io,procIo(),usage);
-      return {wallMs,io:counters,cpu:{userMs:user/1000,systemMs:system/1000,corePercent:wallMs?(user+system)/10/wallMs:null},
+      function readRate(){
+        const bytes=windows!==undefined?windowsReadBytes()-windows:
+          (counters.procSelfIo?.rchar??NaN)-(counters.probeReadBytes??0);
+        if(!Number.isSafeInteger(bytes)||bytes<0)throw Error('当前平台无法取得可靠的进程读取计数。');
+
+        return{source:windows!==undefined?'ReadTransferCount':'/proc/self/io:rchar',bytes,MBps:bytes/1000/wallMs};
+      }
+      return {wallMs,io:reportReads?{...counters,read:readRate()}:counters,cpu:{userMs:user/1000,systemMs:system/1000,corePercent:wallMs?(user+system)/10/wallMs:null},
         memory:{before,after:process.memoryUsage(),processPeakRssBytes:process.resourceUsage().maxRSS*1024}};
     }
     const measurements=instrumented?await profileRun(window):await window();

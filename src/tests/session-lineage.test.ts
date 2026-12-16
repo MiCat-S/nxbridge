@@ -87,6 +87,24 @@ test('两端清空、分支、切回旧会话均保留窗口成员与搭档，�
   assert.throws(()=>store.register(window('claude','new',10)),{code:'stale_context'});
 });
 
+test('房间上下文通知跟随原双方资格，重新加入或收件窗口切换后不可见',t=>{
+  const store=new Store(':memory:');t.after(()=>store.close());
+  const c=store.register(window('claude','c',10)),x=store.register(window('codex','x',11));
+  const other=store.register(window('codex','other',12)),room=store.rooms.create([c.id,x.id,other.id]);
+  const change=(id:string)=>store.register(window('claude',id,10,{contextStart:true,contextReason:'reset'}));
+  change('first');
+  assert.equal(store.contextNotices(x.id).length,1);
+  store.rooms.leave(room.id,c.id);store.rooms.join(room.id,c.id);
+  assert.deepEqual(store.contextNotices(x.id),[]);
+  change('second');
+  assert.deepEqual(store.contextNotices(x.id).map(n=>n.sessionId),['second']);
+  store.register(window('codex','changed',11,{contextStart:true,contextReason:'switch'}));
+  assert.deepEqual(store.contextNotices(x.id),[]);
+  assert.deepEqual(store.contextNotices(other.id).map(n=>n.sessionId),['second','changed']);
+  store.rooms.leave(room.id,other.id);store.rooms.join(room.id,other.id);
+  assert.deepEqual(store.contextNotices(other.id),[]);
+});
+
 test('新会话原因未知仍在原配对内，结束旧上下文不暂停配对',t=>{
   const store=new Store(':memory:');t.after(()=>store.close());
   const c=store.register(window('claude','c',10)),x=store.register(window('codex','x',11));store.pair(c.id,x.id);

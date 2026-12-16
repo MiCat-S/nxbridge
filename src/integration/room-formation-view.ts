@@ -1,6 +1,6 @@
 import {HOST_METADATA} from '../shared/host-metadata.js';
 import {formationRuleReasons} from '../shared/room-formation.js';
-import type {RoomFormationCandidate,RoomFormationMemberReceipt,RoomFormationPlan,RoomFormationReceipt,RoomFormationSlot} from '../shared/room-formation.js';
+import type {RoomFormationCandidate,RoomFormationMemberReceipt,RoomFormationPlan,RoomFormationProfiles,RoomFormationReceipt,RoomFormationSlot} from '../shared/room-formation.js';
 import {applyStatusVisibility} from '../shared/status-visibility.js';
 import type {AgyEnrollmentView,StatusProblem} from './room-copy.js';
 
@@ -16,6 +16,14 @@ export function roomClientNotice(host:RoomFormationSlot['host'],windows:{name:st
       en:label+' window “'+title+'” can’t join a room yet. The plugin may still be loading. Reopen the picker shortly. If it stays this way, the plugin may be outdated. '+(command?'Close that window and reopen it with '+command+'.':'Reopen that window.')};
   });
   return {zh:rows.map(row=>row.zh).join('\n'),en:rows.map(row=>row.en).join('\n')};
+}
+
+export function blockedLaunchText(host:RoomFormationSlot['host'],issue:NonNullable<RoomFormationSlot['status_text']>){
+  const label=HOST_METADATA[host].label,command='nxbridge config set hosts.'+host+'.enabled false';
+  return{
+    zh:issue.zh+'不需要 '+label+' 的话，也可以在独立终端运行 '+command+'（以后组房间都不再带它），再重新选一次。',
+    en:issue.en+' If you do not need '+label+', run '+command+' in an independent terminal to exclude it from future rooms, then reopen the room form.',
+  };
 }
 
 export function formationQuestions(plan:RoomFormationPlan){
@@ -49,6 +57,10 @@ function formationOption(slot:RoomFormationSlot,{key,kind,facts}:RoomFormationCa
 export const blockedFormation=(plan:RoomFormationPlan)=>plan.slots.some(slot=>slot.mode==='unavailable')||
   !!plan.reason_code&&plan.reason_code!=='formation_pending';
 
+
+export const shouldRefreshFormation=(plan:RoomFormationPlan,profiles?:RoomFormationProfiles)=>
+  plan.status==='pending'&&(!!profiles||blockedFormation(plan)||!plan.slots.some(slot=>slot.mode==='choose'));
+
 const holdText:Record<string,{zh:string;en:string}>={
   ...formationRuleReasons,
   waiting_rules:{zh:'成员还在确认协作规则',en:'members are confirming the collaboration rules'},
@@ -65,6 +77,11 @@ const holdText:Record<string,{zh:string;en:string}>={
   inventory_unverified:{zh:'还没查清有哪些可用的会话',en:'Available sessions could not be verified'},
   lineage_choice:{zh:'这个对话可能还在另一个窗口里开着，无法确定该接回哪个成员。请关闭多余的窗口，重新选择成员。可以在 Codex 里输入 nxbridge room，在 Claude 里输入 /nxbridge room，或请 Gemini 打开房间选择框',en:"This conversation may still be open in another window. Close any extra windows and pick members again. Type nxbridge room in Codex or /nxbridge room in Claude, or ask Gemini to open the room picker"},
   room_paused:{zh:'房间已暂停',en:'the room was paused'},
+  launch_command_missing:{zh:'找不到配置里设置的启动程序，请核对设置的命令或程序路径',en:'Check the configured launch command'},
+  launch_command_invalid:{zh:'配置里设置的启动程序无法运行，请核对程序路径',en:'Check the configured program path'},
+  launch_profile_missing:{zh:'原来用的程序或配置目录已不存在，请恢复到原位置，或正常打开一次这个程序让 nxbridge 记下新位置',en:'Restore the original program and configuration directory'},
+  agy_unavailable:{zh:'找不到 Gemini（agy）程序，装在非默认位置的话请设置 hosts.agy.binary',en:'Check the agy installation and launch settings'},
+  invalid_config:{zh:'启动用的配置文件无法读取，请检查后再选一次',en:'Check the host configuration file'},
 };
 
 export function formationHoldText(code:string|undefined,language:'zh'|'en'):string{
@@ -73,12 +90,25 @@ export function formationHoldText(code:string|undefined,language:'zh'|'en'):stri
 
 type FormationStatusView=Pick<RoomFormationPlan,'status'|'reason_code'|'reason_member'|'status_text'>&{draft_pending?:boolean;since?:number};
 export function blockedFormationText(plan:Pick<RoomFormationPlan,'reason_code'|'reason_member'|'status_text'>):string{
-  if(plan.reason_code==='rules_codex_session_start_required')return plan.status_text?.zh??formationHoldText(plan.reason_code,'zh');
+  if(plan.status_text)return plan.status_text.zh;
+  if(plan.reason_code==='rules_codex_session_start_required')return formationHoldText(plan.reason_code,'zh');
   const reason=formationHoldText(plan.reason_code,'zh'),member=oneLine(plan.reason_member??'房间成员');
   return plan.reason_code?.startsWith('rules_')?`这次组不成房间：${member}换不上新规则（${reason}）。`:`组队暂缓。${reason}。`;
 }
 
+export function promotionChoiceText(expired:boolean,recipient?:string,expiresAt?:number){
+  const name=recipient&&oneLine(recipient);
+  const zh=name?'之前发给「'+name+'」的消息':'之前的消息',en=name?'The earlier message to “'+name+'”':'The earlier message';
+  if(expired)return{zh:zh+'一直没能确认送达，这次没有组好房间，原配对照常可用。还想组房间就再选一次。',
+    en:en+' was still unconfirmed at the deadline. The room was not formed. The pair still works. Pick again to form a room.'};
+  const deadline=expiresAt===undefined?'':new Date(expiresAt).toTimeString().slice(0,5);
+  return{zh:zh+'还没确认送达。你的选择已保存，确认后会自动组好房间'+(deadline?'（最晚等到 '+deadline+'）':'')+'，原配对照常可用。',
+    en:en+' is unconfirmed. Choice saved. The room forms automatically on confirmation'+(deadline?' by '+deadline:'')+'. The pair still works.'};
+}
+
 export function formationStateText(plan:FormationStatusView,language:'zh'|'en',enrollment?:{zh:string;en:string;owner:'auto'|'user'}):string|undefined{
+  if(plan.reason_code==='room_promotion_expired'&&plan.status==='expired')return (plan.status_text??promotionChoiceText(true,plan.reason_member))[language];
+  if(plan.status==='queued'&&plan.reason_code?.startsWith('room_promotion_')&&plan.status_text)return plan.status_text[language];
   if((plan.status==='pending'||plan.status==='blocked')&&plan.reason_code==='rules_codex_session_start_required')
     return plan.status_text?.[language]??formationHoldText(plan.reason_code,language);
   const reason=formationHoldText(plan.reason_code,language);
@@ -88,7 +118,7 @@ export function formationStateText(plan:FormationStatusView,language:'zh'|'en',e
     const waiting=plan.reason_code==='waiting_rules'?`等${oneLine(plan.reason_member??'房间成员')}换上新规则后自动完成，无需操作`:`${reason}。条件满足后自动完成，无需操作`;
     return (enrollment?.zh??`已排队：${waiting}。`)+(plan.draft_pending?(enrollment?.owner==='user'?'你的消息已保存。':'你的消息已保存，房间组好后自动发出。'):'');
   }
-  if(plan.status==='blocked')return language==='zh'?blockedFormationText(plan):`The room plan is blocked. ${reason}.`;
+  if(plan.status==='blocked')return plan.status_text?.[language]??(language==='zh'?blockedFormationText(plan):`The room plan is blocked. ${reason}.`);
 }
 
 
@@ -96,7 +126,7 @@ export function formationStatusProblem(plan:FormationStatusView|undefined,enroll
   const zh=enrollment?.status_text?.zh??(plan&&formationStateText(plan,'zh'));
   const en=enrollment?.status_text?.en??(plan&&formationStateText(plan,'en'));
   if(!zh||!en)return;
-  const owner=enrollment?.owner??(plan?.status==='blocked'||plan?.reason_code==='rules_codex_session_start_required'?'user':'auto');
+  const owner=enrollment?.owner??(plan?.status==='blocked'||plan?.reason_code==='room_promotion_expired'||plan?.reason_code==='rules_codex_session_start_required'?'user':'auto');
   const problem={owner,zh,en};
   const since=enrollment?enrollment.since:plan?.status==='queued'?plan.since:undefined;
   return owner==='auto'?applyStatusVisibility(problem,{since},now):problem;

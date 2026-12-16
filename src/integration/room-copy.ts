@@ -3,6 +3,7 @@
 
 
 
+import {launchEntryText,type LaunchEntryIssue} from '../shared/launch-entry.js';
 import type {AgyRecoveryBlock,AgyTurnProgress} from '../hosts/agy/contracts.js';
 import type {ProviderPause} from '../broker/rooms/agy-provider-state.js';
 import type {ProfileSources} from '../broker/profiles/frozen-profile.js';
@@ -11,7 +12,8 @@ import type {MemberRulesGap} from '../shared/member-rule-capability.js';
 import type {RoomMemberView} from '../shared/room-model.js';
 import {providerCause} from '../shared/provider-cause.js';
 import {AI_GUIDANCE_TEXT_TABLE} from './ai-guidance-text.js';
-import {CLAUDE_LAUNCH_DIAGNOSTICS,claudeLaunchGuidance,claudeRootDiagnostic} from '../shared/claude-launch-text.js';
+import {AGY_RECREATION_USED} from '../shared/agy-launch-text.js';
+import {CLAUDE_LAUNCH_DIAGNOSTICS,claudeLaunchGuidance,claudeReplacementStep,claudeRootDiagnostic,isClaudeCreationDiagnostic} from '../shared/claude-launch-text.js';
 import {LAUNCH_VERSION_PROBE_TEXT} from '../hosts/launch-failure.js';
 import {exitWaitingStep,type RecoveryExit} from '../shared/recovery-exit.js';
 import {QUIET_MS,visibleStatusProblems,type StatusVisibility} from '../shared/status-visibility.js';
@@ -223,6 +225,16 @@ export const AGY_REASONS:Record<string,AgyReason>={
   agy_quota:{en:'out of quota',zh:'的额度暂时用完了'},
 
   agy_previous_unresolved:{en:'held: an earlier agy process/session step is unverified',zh:'上一次的进程或会话操作还没确认'},
+  agy_sid_unsaved:{en:'could not write the new background session ID to the local file. Free disk space or fix write permissions. nxbridge retries in about 5 minutes.',
+    zh:'新建的 Gemini 后台会话编号暂时写不进本机文件（可能是磁盘满了或没有写入权限）。腾出空间或修好权限后，nxbridge 会在约 5 分钟内重试保存。'},
+  agy_sid_memory:{en:'could only keep the new background session ID in memory. Free disk space or fix write permissions. Do not restart nxbridge before it saves the ID.',
+    zh:'新建的 Gemini 后台会话编号暂时只保存在内存里。腾出空间或修好权限后，nxbridge 会在约 5 分钟内重试保存，期间不要重启 nxbridge。'},
+  agy_sid_lost:{en:'could not save the new background session ID. Recreation is on hold until it is safe. Messages are queued.',
+    zh:'新建的 Gemini 后台会话编号没能保存，还确认不了重新创建是否安全；发给它的消息先存着。'},
+  agy_recreating:{en:'A member requested a new Gemini background session. Checking the previous process and message history.',
+    zh:'已收到重新创建 Gemini 后台会话的申请，正在核对原进程和消息记录。'},
+  agy_recreation_used:AGY_RECREATION_USED,
+  agy_empty_retry_used:{en:'got no session ID after one automatic retry. Messages are queued',zh:'自动重试一次后仍未收到会话编号，消息已保留'},
   agy_open_conflict:{en:'held: saved agy program/dir/session conflicts with this launch',zh:'保存的程序、目录或会话和这次启动对不上'},
   agy_session_unverified:{en:'held: opened session is not the expected one',zh:'打开的会话和预期的不一致'},
   agy_protocol_version:{en:'unusable: agy version is not ACP v1',zh:'暂时无法使用：agy 版本不支持所需的协议（ACP v1）'},
@@ -267,7 +279,7 @@ export const AGY_REASONS:Record<string,AgyReason>={
   agy_refusal:{en:'its model refused the msg',zh:'的模型拒绝处理这条消息'},
   agy_cancelled:{en:'cancelled its turn; outcome unknown, not auto-replayed',zh:'取消了这一轮，这条消息有没有处理过不确定，不会自动重发'},
 };
-const PERMANENT:readonly string[]=['agy_previous_unresolved','agy_open_conflict','agy_session_unverified','agy_protocol_version','agy_resume_unsupported'];
+const PERMANENT:readonly string[]=['agy_previous_unresolved','agy_open_conflict','agy_session_unverified','agy_sid_unsaved','agy_sid_memory','agy_protocol_version','agy_resume_unsupported'];
 
 const AGY_GENERIC:AgyReason={en:'unreachable',zh:'暂时连不上'};
 export function agyReason(code:string|undefined):AgyReason{
@@ -309,7 +321,7 @@ export function roomErrorText(code:string,params:RoomErrorParams={}):RoomErrorTe
 
 
 
-export interface AgyFailureFacts {code:string;httpStatus?:number;model?:string;profileSource?:ProfileSources['model'];partial:boolean;at?:number;phase?:'open'|'turn';authNeedsLogin?:true}
+export interface AgyFailureFacts {code:string;entry?:LaunchEntryIssue;httpStatus?:number;upstreamStatus?:string;model?:string;profileSource?:ProfileSources['model'];partial:boolean;at?:number;phase?:'open'|'turn';authNeedsLogin?:true}
 
 export interface AgyStatusInput {state:string;code?:string;nextAt?:number;now:number;member?:string;host?:Host;recoveryPossible?:true;retryIncidentId?:string;progress?:AgyTurnProgress;
   turnFailure?:AgyFailureFacts;providerPause?:ProviderPause;recommendedModel?:string;memberId?:string;rearmPending?:boolean;modelSelectionProtected?:boolean}
@@ -318,6 +330,18 @@ export const AGY_REARM={zh:'在 Claude 输入框输入 /nxbridge on agy 让它�
 
 const AGY_REARM_PENDING={zh:'已收到你的 on 指令，等它手上的事做完就重置并继续',en:'re-arm requested by the user; applies once it is idle (running tool/turn finishes)'} as const;
 function agyHoldReason(code:string,reason:AgyReason,rearmPending?:boolean,retryIncidentId?:string,memberId?:string):AgyReason{
+  if(code==='agy_sid_lost'&&retryIncidentId&&memberId)return{
+    zh:'新建的 Gemini 后台会话编号没能保存，nxbridge 重启后已接不回那个会话。房间成员可以申请重新创建一个（原来那个会话会闲置在 Gemini 的会话列表里，不会重复处理消息）。',
+    en:'The background session ID was lost after restart. The old session will stay idle in Gemini. To create one replacement without replaying messages, use recover_partner action=retry target_member_id='+memberId+' incident_id='+retryIncidentId+' and a reason.',
+  };
+  if(code==='agy_empty_retry_used'){
+    if(rearmPending)return{zh:'已收到恢复请求，正在核验原进程是否退出。',en:'Checking that the previous process exited before retrying.'};
+    if(retryIncidentId&&memberId)return{
+      zh:reason.zh+'。房间成员可以申请再次创建。',
+      en:reason.en+'. To try again, use recover_partner action=retry target_member_id='+memberId+' incident_id='+retryIncidentId+' and a reason.',
+    };
+    return{zh:reason.zh+'。'+AGY_REARM.zh+'。',en:reason.en+'. '+AGY_REARM.en};
+  }
   if(!Object.hasOwn(agyRecoveryCauses,code))return reason;
   const cause=agyRecoveryCauses[code as AgyRecoveryBlock];
   if(rearmPending)return{zh:cause.zh+'：消息先保留，'+AGY_REARM_PENDING.zh,en:cause.en+'; msgs kept; '+AGY_REARM_PENDING.en};
@@ -331,8 +355,10 @@ function agyHoldReason(code:string,reason:AgyReason,rearmPending?:boolean,retryI
 const AGY_FATE={partial:{zh:'它处理到一半停下了，已做的部分保留，剩下的不会自动接着做',en:'stopped partway; work so far kept; rest not auto-resumed'},
   unseen:{zh:'上一轮收到的消息没有看到它处理，不会自动重发',en:'no work seen on the last msg; not auto-resent'}} as const;
 
-function agyFailureCause({code,httpStatus,model}:AgyFailureFacts):AgyReason{
+function agyFailureCause({code,httpStatus,upstreamStatus,model}:AgyFailureFacts):AgyReason{
   if(code==='agy_permission_denied')return providerCause({statusCode:403});
+  if(code==='agy_provider_error'&&upstreamStatus==='DEADLINE_EXCEEDED')
+    return{zh:'模型请求超时（模型服务没有及时响应）',en:"model request timed out (model service didn't respond in time)"};
   if(code==='agy_provider_error')return providerCause(httpStatus?{statusCode:httpStatus}:{kind:'request'});
   if(code==='agy_quota')return providerCause({kind:'quota',...(httpStatus?{statusCode:httpStatus}:{})});
   if(code==='agy_model_not_found')return model?{zh:`模型「${clip(model,80)}」在当前模型服务上不可用（返回 404）`,en:`model '${clip(model,80)}' unavailable on its model service (404)`}
@@ -378,6 +404,7 @@ function agyQuotaAlternative(pause:ProviderPause,id:string,profileTool:string):{
 }
 const agyRetryLine=(member:string,code:string,wait:{en:string;zh:string})=>{
   const reason=agyReason(code);
+  if(['agy_sid_unsaved','agy_sid_memory','agy_recreating'].includes(code))return{en:member+': '+reason.en,zh:member+' '+reason.zh};
   return{en:`${member}: ${reason.en}; msgs kept, auto-retry ${wait.en}`,zh:`${member} ${reason.zh}；发给它的消息先保存着，nxbridge ${wait.zh}${PERMANENT.includes(code)?'再':'自动'}重试`};
 };
 
@@ -460,6 +487,7 @@ export function agyStatusText({state,code,nextAt,now,member='Gemini',host='agy',
 
   const failure=turnFailure&&(!code||code===turnFailure.code)?turnFailure:undefined;
   if(failure&&(state==='held'||state==='offline'||state==='ready')){
+    if(failure.entry)return launchEntryText(failure.entry,'room');
 
     const pause=providerPause&&(failure.at===undefined||providerPause.observedAt===failure.at)?providerPause:undefined;
 
@@ -608,15 +636,15 @@ const STATE_ZH:Record<string,string>={ready:'就绪',busy:'工作中',needsHuman
 const HOST_LABEL:Record<string,string>={claude:'Claude',codex:'Codex',agy:'Gemini'};
 const hostName=(host:unknown)=>typeof host==='string'?HOST_LABEL[host]??host:'成员';
 interface MemberView {partner_profile?:{tier_notice?:{message:string}};member_id?:string;name?:string;label?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;user_window?:string;in_foreground?:boolean;backgroundMode?:string;takeoverCommand?:string;worker?:{phase?:string};launch_failure?:Partial<RoomMemberView['launch_failure']>;launchFailure?:{code?:string;at?:number};mod_reload_restart?:{status_text?:{zh:string}};model?:string;unavailable_recommendations?:readonly string[];claude_context_hold?:{zh:string;en:string};recovery?:MemberRecoveryView;hosting?:MemberHostingView}
-interface MemberRecoveryView {state?:string;precondition?:string;error?:string;user_step?:string;next_at?:number;since?:number;recycle?:{status_text?:string}}
-interface MemberHostingView {phase?:string;reason?:string;user_step?:string;since?:number;held_unsent?:number;delivery_hold?:{code?:string;status?:string;since?:number}}
+interface MemberRecoveryView {state?:string;precondition?:string;error?:string;user_step?:string;next_at?:number;since?:number;action?:string;recycle?:{status_text?:string;action?:string}}
+interface MemberHostingView {phase?:string;reason?:string;user_step?:string;since?:number;held_unsent?:number;delivery_hold?:{code?:string;status?:string;model?:string;since?:number}}
 export interface OpenCandidateMember {
   id?:string;member_id?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;sessionId?:string|null;
   in_foreground?:boolean;user_window?:string;backgroundMode?:string;takeoverCommand?:string;
-  worker?:{phase?:string};launchFailure?:{code?:string;at?:number};launch_failure?:MemberView['launch_failure'];recovery?:{state?:string};
+  worker?:{phase?:string};launchFailure?:{code?:string;at?:number};launch_failure?:MemberView['launch_failure'];recovery?:MemberRecoveryView;
 }
-export interface StatusProblem extends StatusVisibility {member_id?:string;owner:'user'|'auto';zh:string;en:string}
-export interface AgyEnrollmentView {state:'waiting_rules';owner:StatusProblem['owner'];status_text:Pick<StatusProblem,'zh'|'en'>;since?:number;plan_id?:string}
+export interface StatusProblem extends StatusVisibility {member_id?:string;code?:string;owner:'user'|'auto'|'ai';zh:string;en:string}
+export interface AgyEnrollmentView {state:'waiting_rules';owner:'user'|'auto';status_text:Pick<StatusProblem,'zh'|'en'>;since?:number;plan_id?:string}
 export const agyEnrollmentUnverified=(memberId:string)=>({
   owner:'user',
   status_text:{zh:`加 Gemini 的计划还在，但暂时没能核对当前的房间成员，所以还没接着加入。要重新选择，在独立终端运行 nxbridge room grow --member ${memberId}。`,
@@ -638,7 +666,6 @@ export const STATUS_EN={
 };
 export const roomPauseStatusText=(id:string)=>`房间已暂停（在终端运行 nxbridge room resume --room ${id} 恢复）`;
 export const statusBarMore=(count:number)=>`（另有 ${count} 项见 /nxbridge）`;
-const UNRETRYABLE_LAUNCH_OPEN=new Set(['claude_release_unresolved']);
 
 export function memberIsForeground(member:OpenCandidateMember):boolean{
   return Boolean(member.in_foreground||member.user_window==='here'||member.worker?.phase==='user'||member.worker?.phase==='handoff');
@@ -649,12 +676,11 @@ export function roomMemberWindow(member:OpenCandidateMember):'fg'|'bg'|undefined
   if(member.user_window==='background'||member.host==='agy'&&member.owner==='nxbridge')return 'bg';
 }
 
-export function memberOpenCommand(member:OpenCandidateMember,options:{paused?:boolean;allowUnretryableLaunch?:boolean}={}):string|undefined{
+export function memberOpenCommand(member:OpenCandidateMember,options:{paused?:boolean}={}):string|undefined{
   const id=member.id??member.member_id;
   if(!id||options.paused||member.enabled===false||member.host_enabled===false||memberIsForeground(member))return undefined;
-  if(member.recovery?.state==='exhausted')return undefined;
-  const failCode=member.launchFailure?.code??member.launch_failure?.code;
-  if(failCode&&!(options.allowUnretryableLaunch&&UNRETRYABLE_LAUNCH_OPEN.has(failCode)))return undefined;
+  if(member.recovery?.state==='exhausted'||member.recovery?.precondition==='claude_release_unresolved')return undefined;
+  if(member.launchFailure?.code??member.launch_failure?.code)return undefined;
   if(member.owner!=='nxbridge')return undefined;
   if(member.host==='agy'&&!member.sessionId&&!member.takeoverCommand)return undefined;
   if(member.host!=='codex'&&member.host!=='claude'&&member.host!=='agy')return undefined;
@@ -687,10 +713,12 @@ export function memberRecoveryHostingLines(member:{host?:string;owner?:string;re
   const lines:string[]=[],who=member.owner==='nxbridge'?`后台 ${hostName(member.host)}`:hostName(member.host),r=member.recovery,h=member.hosting;
 
   const inner=(text:string)=>text.replace(/[。.；;]+$/,'');
-  if(r?.state==='recovering'){
+  if(r?.precondition==='claude_release_unresolved'&&(r.state==='blocked'||r.state==='unknown')&&!r.recycle?.status_text){
+    lines.push(CLAUDE_LAUNCH_DIAGNOSTICS.unresolved.zh+(stripStatusSelfPointer(r.user_step)??''));
+  }else if(r?.state==='recovering'){
     lines.push(`后台 ${hostName(member.host)} 正在自动恢复。`);
   }else if(r?.state==='exhausted'){
-    lines.push(...[`后台 ${hostName(member.host)} 暂时没能恢复。`,r.error,stripStatusSelfPointer(r.user_step)].filter((value):value is string=>Boolean(value&&value.trim())));
+    lines.push(...[`后台 ${hostName(member.host)} 暂时没能恢复。`,r.error,r.action==='retry'?'成员可以再试一次，稍后也会自动重试。':stripStatusSelfPointer(r.user_step)].filter((value):value is string=>Boolean(value&&value.trim())));
   }else if(r?.state==='blocked'){
     if(r.recycle?.status_text){
       const text=stripStatusSelfPointer(r.recycle.status_text);if(text)lines.push(text);
@@ -770,7 +798,7 @@ const LAUNCH_FAILURE_TEXT:Record<string,{en:string;zh:string}>={
 
 export function pairLaunchFailureText(code:string,command:string,detail?:string,claude?:NonNullable<RoomMemberView['launch_failure']>['claude']){
   const known=claudeLaunchGuidance(code,claude)??(Object.hasOwn(LAUNCH_FAILURE_TEXT,code)?LAUNCH_FAILURE_TEXT[code]:undefined);
-  if(claudeRootDiagnostic(code))return known!;
+  if(claudeRootDiagnostic(code)||isClaudeCreationDiagnostic(code))return known!;
   const reason=detail?.trim().replace(/^启动失败[：:]\s*/,'').replace(/[。.]+$/,'');
   const zh=known?.zh??(reason?'启动失败：'+reason+'。':'启动失败，未能取得具体原因。');
   const en=known?.en??`Launch failed (${code}).`;
@@ -778,10 +806,11 @@ export function pairLaunchFailureText(code:string,command:string,detail?:string,
     en:en+(!known&&reason?' Diagnostic: '+reason+'.':'')+' Messages are saved. After correcting the cause, the user can retry with '+command+'.'};
 }
 
-export function launchFailureText(code:string|undefined,roomId?:string,member?:Pick<MemberView,'member_id'|'host'|'launch_failure'>&{exit?:RecoveryExit}):{en:string;zh:string}|undefined{
+export function launchFailureText(code:string|undefined,roomId?:string,member?:Pick<MemberView,'member_id'|'host'|'name'|'launch_failure'>&{exit?:RecoveryExit}):{en:string;zh:string}|undefined{
   if(!code)return undefined;
-  const guidance=claudeLaunchGuidance(code,member?.launch_failure?.claude);
-  if(guidance){
+  if(member?.launch_failure?.entry)return launchEntryText(member.launch_failure.entry,roomId?'room':undefined);
+  const guidance=claudeLaunchGuidance(code,member?.launch_failure?.claude,undefined,member?.name);
+  if(guidance&&code!=='claude_creation_exhausted'){
     if(code!=='claude_bypass_consent_required')return guidance;
     return{zh:guidance.zh+'原消息已保留。'+(roomId?'房间启用时，确认后会自动继续。':''),
       en:guidance.en+' Messages are saved.'+(roomId?' Verification continues automatically in an enabled room.':'')};
@@ -791,13 +820,17 @@ export function launchFailureText(code:string|undefined,roomId?:string,member?:P
     return{zh:base.zh+'房间启用期间，nxbridge 会按原设置自动重试，保留原成员和原任务。',
       en:base.en+' While the room is enabled, nxbridge retries with backoff for the same member and work.'};
   }
-  const copy=LAUNCH_FAILURE_TEXT[code]??{en:`Launch did not complete (${code}).`,zh:'暂时没有启动成功。'};
-  if(!member?.member_id||!['claude_start_pending','claude_launch_unverified','claude_release_unresolved','process_identity_unknown'].includes(code))return copy;
+  const copy=guidance??LAUNCH_FAILURE_TEXT[code]??{en:`Launch did not complete (${code}).`,zh:'暂时没有启动成功。'};
+  if(!member?.member_id)return copy;
   const exit=member.exit??(roomId?{kind:'room' as const,command:`nxbridge room leave --room ${roomId} --member ${member.member_id}`}:undefined);
   if(!exit)return copy;
+  if(code==='claude_release_unresolved'||code==='claude_creation_exhausted'){
+    const step=claudeReplacementStep(code,exit);
+    return{zh:copy.zh+step.zh,en:copy.en+' '+step.en};
+  }
+  if(!['claude_start_pending','claude_launch_unverified','process_identity_unknown'].includes(code))return copy;
   const name=hostName(member.host),next=exit.kind==='room'?{zh:`之后再加一个新的 ${name} 成员。`,en:` Then add a new ${name} member.`}:undefined;
-  const lead=code==='claude_release_unresolved'?{zh:'要继续协作，',en:'To continue collaboration, '}:{zh:'要结束等待，',en:'To end the wait, '};
-  return{zh:copy.zh+lead.zh+exitWaitingStep(exit)+(next?.zh??''),en:copy.en+' '+lead.en+exitWaitingStep(exit,false)+'.'+(next?.en??'')};
+  return{zh:copy.zh+'要结束等待，'+exitWaitingStep(exit)+(next?.zh??''),en:copy.en+' To end the wait, '+exitWaitingStep(exit,false)+'.'+(next?.en??'')};
 }
 interface NativeRequestView {kind?:string;expires_at?:number;label?:string;tool_only?:boolean}
 
@@ -913,7 +946,9 @@ export function statusProblemLines(problems:readonly StatusProblem[],members:rea
   const byId=new Map(members.map(member=>[member.member_id,member]));
   return visibleStatusProblems(problems).map(problem=>{
     const member=problem.member_id&&byId.get(problem.member_id);
-    return member?`${memberName(member)}（ID ${problem.member_id}）：${problem.zh}`:problem.zh;
+    if(!member)return problem.zh;
+    return member.name&&problem.zh.includes('「'+member.name+'」')?`${problem.zh}（ID ${problem.member_id}）`:
+      `${memberName(member)}（ID ${problem.member_id}）：${problem.zh}`;
   });
 }
 interface GlobalRoomPeer {
@@ -963,6 +998,29 @@ export function nativeRequestNotice({id,kind,label='Gemini'}:{id:string;kind:'pe
 }
 
 export const NATIVE_REQUEST_EXPIRED_MESSAGE='request already ended (answered elsewhere or expired); nothing to do';
+export type NativeDecisionEnd='expired'|'changed'|'withdrawn'|'invalid';
+export function nativeDecisionEnded(kind:'permission'|'form',reason:NativeDecisionEnd,saved=true){
+  if(reason==='withdrawn')return nativeRequestWithdrawal(kind,true);
+  const permission=kind==='permission',what=permission?'你的选择':'你的回答';
+  if(reason==='invalid')return{
+    zh:permission?'保存的选择已不在这个请求的选项里，没有生效。':'保存的回答不符合这个问题的要求，没有生效。',
+    en:'The saved '+(permission?'selection is no longer available':'answer no longer fits the form')+'. It did not take effect. Tell the user once.',
+  };
+  return{
+    zh:reason==='expired'?(permission?'这个待批准的操作已过期，你的选择没有生效。':'这个问题已过期，你的回答没有生效。'):
+      '原来的请求已经作废，'+what+'没有生效。',
+    en:'The original '+(permission?'approval':'question')+(reason==='expired'?' expired.':' ended or changed context.')+
+      (saved?' The saved ':' The ')+(permission?'selection':'answer')+' did not take effect. Tell the user once.',
+  };
+}
+export function nativeRequestWithdrawal(kind:'permission'|'form',late=false,sessionChanged=false){
+  const permission=kind==='permission';
+  return{
+    zh:(sessionChanged?'成员已更换会话，':'成员已离开房间，')+'这个'+(permission?'待批准的操作':'待填写的问题')+'已取消'+(late?(permission?'，你的选择没有生效':'，你的回答没有生效'):''),
+    en:(sessionChanged?'The member changed sessions. ':'The member left the room. ')+'This pending '+(permission?'approval':'question')+' was cancelled.'+
+      (late?' Your '+(permission?'selection':'answer')+' did not take effect.':''),
+  };
+}
 
 
 
@@ -1005,10 +1063,15 @@ export function roomContextNotice(name:string,change:'cleared'|'branched'|'chang
 }
 
 export const roomImagesLine=(refs:readonly string[])=>`[nxbridge images: ${refs.map(ref=>'img:'+ref).join(', ')}; originals via read_messages; forward w/ these refs]`;
+export const roomImagesRevokedLine=(refs:readonly string[])=>`[Image access ended before delivery. Images omitted. Keep refs ${refs.map(ref=>'img:'+ref).join(', ')}. Wait for access before fetching.]`;
 
 export const AGY_UNKNOWN_TOOL_MESSAGE='not a room tool; Gemini uses room tools only';
 
 export const IMAGE_COPY={notInlined:'images not inlined; re-read by ref via read_messages:',notCleared:'receiver not yet cleared for images; refs kept:',defaultLabel:'image'} as const;
+
+export function imagePreviewLabel(original:{id:string;label:string;width:number;height:number},preview:{width:number;height:number},file:string):string{
+  return `${original.label} (img:${original.id}) — preview ${preview.width}×${preview.height}, original ${original.width}×${original.height}. Fine text may be lost. Original file ${file}`;
+}
 
 export const HOOK_DENY_REASONS={
   subagent:'subagent: report to parent; root session calls nxbridge tools',

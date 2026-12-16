@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
 import {mod} from '../integration/mod/mod-control.js';
+import {BridgeError} from '../shared/errors.js';
 import {VERSION} from '../version.js';
 import {MOD_REVISION} from '../mod-revision.js';
 import {modDiagnosticsSchema,modReadDiagnosticsSchema} from '../broker/requests/contracts.js';
@@ -30,6 +31,30 @@ test('回执与状态拒绝均记录原因；失效租约仍能带回诊断，�
   await broker.dispatch('register',{...input,question_diagnostics:[{...trace[0],body:'不得保存正文'}]});
   const traces=store.events(0,1000).filter(e=>e.type==='mod.question_source').map(e=>(e.data as any).trace);
   assert.deepEqual(traces,[trace,[trace[0]]],'保留合法诊断字段，剔除正文等未知字段');
+});
+
+test('表单辅助程序登记阶段断线可重试，租约过期后不能再写，答案发出后的断线保持未知',async t=>{
+  const {store,broker,c}=fixture(t),endpoint=store.endpoint(c.id)!;
+  const native={pid:endpoint.pid!,parentPid:1,name:'claude',startedAt:endpoint.procStart!};
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const calls:string[]=[],input={operation:'question-user_submit',sessionId:c.sessionId,inbox:endpoint.address,
+    request_id:'inline',lease:'same',lease_expires_at:now+5000,retry:true,turnId:'user'};
+  let phase='登记';
+  const execution={home:broker.home,configHome:broker.home,identity:{pid:native.pid,native,record:{sessionId:c.sessionId!,cwd:c.cwd,procStart:native.startedAt}},
+    request:async<T>(method:string,_params?:unknown,options?:{writeAhead?:()=>void})=>{
+      if(phase==='到期'&&method==='question.user.submit')now=input.lease_expires_at;
+      options?.writeAhead?.();
+      calls.push(method);
+      if(phase==='登记'||method==='question.user.submit')throw Object.assign(new BridgeError('disconnected','断线'),{uncertain:true});
+      return{} as T;
+    }};
+  await assert.rejects(mod(input,execution),{code:'native_request_reattaching'});
+  phase='到期';
+  await assert.rejects(mod(input,execution),{code:'native_request_reattaching'});
+  phase='提交';
+  await assert.rejects(mod({...input,retry:false},execution),{code:'disconnected',uncertain:true});
+  assert.deepEqual(calls,['register','register','register','question.user.submit']);
 });
 
 test('Mod 辅助程序的读取诊断经过真实入口独立存储并展示，不触发回执失败告警',async t=>{

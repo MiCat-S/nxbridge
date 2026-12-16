@@ -45,13 +45,14 @@ test('实际 2c 发布包以多条忙碌和空闲原会话接班，更新结果�
   const {stdout,stderr}=await execute(process.execPath,['--import',new URL('./update-probe-delay.js',import.meta.url).href,
     path.join(publish,'nxbridge.mjs'),'update','--from',publish,'--bin-dir',bin],
     {cwd:PACKAGE_ROOT,env:publishEnvironment(f.home,bin),windowsHide:true,timeout:65000,maxBuffer:8*1024*1024});
-  const result=JSON.parse(stdout),final=await f.call('ping');
+  const result=JSON.parse(stdout);
+  await f.assertTransferred(result);
+  const final=await f.call('ping');
   t.diagnostic(JSON.stringify({oldBuild:old.runtime.buildId,newBuild:buildId,routes:routeCount,stateSize,busy,elapsedMs:Math.round(performance.now()-began),
     reported:{brokerRestarted:result.brokerRestarted,handoff:result.handoff,notes:result.notes},final:{pid:final.pid,handoff:final.handoff},progress:stderr}));
   assert.match(stderr,/fixture\.readiness_probe_delayed/,'未注入实际状态查询的回执延迟，不能声称覆盖过短查询超时');
   assert.equal(result.installed,true);assert.equal(result.runtime.buildId,buildId);
   assert.equal(result.brokerRestarted,true,JSON.stringify({reported:result.handoff,actual:final.handoff,notes:result.notes}));
-  assert.deepEqual(result.handoff,{supported:true,used:true,transferred:routeCount,held:0});
   assert.equal(final.handoff.transferred,routeCount);assert.equal(final.handoff.held,0);
   assert.equal(f.requests.length,requests,'更新不能再开启模型轮次');
   assert.deepEqual(await probeProcesses(f.endpoints.map(endpoint=>({pid:endpoint.pid,procStart:endpoint.procStart}))),f.endpoints.map(()=>'alive'));

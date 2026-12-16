@@ -5,7 +5,7 @@ import {ElicitRequestFormParamsSchema} from '@modelcontextprotocol/sdk/types.js'
 import {z} from 'zod';
 import type {RoomFormationPlan} from '../../shared/room-formation.js';
 import {modelProfileEffortJson,modelProfileSchema} from '../../broker/profiles/partner-profile.js';
-import {blockedFormation,formationHoldText,formationQuestions,formationReceiptModel,formationStateText,priorFormationPrompt} from '../room-formation-view.js';
+import {shouldRefreshFormation,formationHoldText,formationQuestions,formationReceiptModel,formationStateText,priorFormationPrompt} from '../room-formation-view.js';
 import {confirmFormation,formationCode,type FormationDisplay,type FormationOutcome,type FormationRequired,type FormationRpc} from '../room-formation-confirm.js';
 import {errors} from './model-error.js';
 
@@ -35,7 +35,7 @@ export async function prepareMcpFormation(input:z.infer<typeof formationChooseIn
     if(!plan_id)return await rpc<FormationOutcome>('room.formation.prepare',{...(mode?{mode}:{}),...(requested_profiles?{requested_profiles}:{})});
     const plan=await rpc<RoomFormationPlan>('room.formation.get',{plan_id});
     if(plan.status==='queued'||plan.status==='blocked')return {...plan,pending_plan:true};
-    if(plan.status!=='pending'||!requested_profiles&&!blockedFormation(plan))return plan;
+    if(!shouldRefreshFormation(plan,requested_profiles))return plan;
     return await rpc<RoomFormationPlan>('room.formation.refresh',{plan_id,version:plan.version,
       ...(requested_profiles?{requested_profiles}:{})});
   }catch(error){
@@ -56,7 +56,7 @@ export async function elicitRoomFormation(server:Pick<Server,'getClientCapabilit
   const display:FormationDisplay|undefined=!fromSend&&!agyForeground&&supportsMcpForm(server)?async(plan,expiresAt,retryNotice)=>{
     const timeout=expiresAt-Date.now();
     if(timeout<=0||options.signal?.aborted)return{action:'dismiss'};
-    const questions=formationQuestions(plan);
+    const questions=formationQuestions(plan),skip='skip_formation';
     const management=plan.status==='queued'||plan.status==='blocked';
     const form=ElicitRequestFormParamsSchema.parse({mode:'form',message:management?formationStateText(plan,'zh'):
       [draftPrompt,retryNotice,'请选择这个房间要使用的会话。'].filter(Boolean).join('\n'),requestedSchema:management?{
@@ -66,7 +66,8 @@ export async function elicitRoomFormation(server:Pick<Server,'getClientCapabilit
     }:{
       type:'object',required:questions.map(({slot})=>slot.slot_id),
       properties:Object.fromEntries(questions.map(({slot,title,options})=>[slot.slot_id,{type:'string',title,
-        oneOf:options.map(option=>({const:option.key,title:option.label+(option.description?' · '+option.description:'')}))}])),
+        oneOf:[...options.map(option=>({const:option.key,title:option.label+(option.description?' · '+option.description:'')})),
+          {const:skip,title:'这次先不组房间'}]}])),
     }});
     try{
       const result=await server.elicitInput(form,{...options,timeout,maxTotalTimeout:timeout});
@@ -75,13 +76,18 @@ export async function elicitRoomFormation(server:Pick<Server,'getClientCapabilit
         return result.action==='accept'&&result.content?.action==='cancel'?{action:'decline'}:
           result.action==='accept'&&result.content?.action==='repick'?{action:'repick'}:{action:'dismiss'};
       }
-      if(result.action==='decline')return{action:'decline'};
+
+      if(result.action==='accept'&&questions.some(({slot})=>result.content?.[slot.slot_id]===skip))return{action:'decline'};
       return result.action==='accept'&&result.content?{action:'accept',content:result.content}:{action:'dismiss'};
     }catch{return{action:'dismiss'};}
   }:undefined;
   const manage=!fromSend&&pendingPlan;
   let {plan,receipt,reason}=await confirmFormation(formationNeeded(initial)?initial.plan:initial,rpc,'mcp',
-    options.signal?.aborted?undefined:display,manage);
+    options.signal?.aborted?undefined:display,manage,earlier).catch(error=>{
+      if(earlier&&formationCode(error)==='formation_draft_rejected')
+        error.model_message=(error.model_message??error.code)+' This failure concerns the earlier draft. Your latest message was neither sent nor queued.';
+      throw error;
+    });
   const terminal=memberId?`nxbridge room form --member ${memberId} --plan ${plan.plan_id}`:'nxbridge room form --member <member_id>';
   const skipped=earlier?' Your latest message was neither sent nor queued.':'';
   const prior={...(pendingPlan?{pending_plan:true}:{}),...(pendingDraft?{pending_draft:true}:{}),
@@ -130,7 +136,9 @@ export async function elicitRoomFormation(server:Pick<Server,'getClientCapabilit
     reason==='candidate_not_ready'?errors.formation_candidate_not_ready:
     reason==='held'?'A native form is already open for this plan.':
     reason==='changed'?'The plan changed while the form was open. Use choose_partner with this plan ID to review the current choices.':
-    reason==='dismissed'?'The form closed without a decision. Use choose_partner with this plan ID to reopen it.':
+    reason==='dismissed'?plan.terminal_command?
+      `Still no choice. Do not reopen automatically. The user can continue in an independent terminal with \`${plan.terminal_command}\`.`:
+      'No choice received. Ask in chat whether to reopen this plan once with choose_partner. Only the user may pick in the form.':
     'Room formation is pending.';
   return{status:'formation_required',plan:visible,...(reason?{reason}:{}),...prior,
     message:message+draftState};

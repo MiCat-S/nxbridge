@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {writeFileSync} from 'node:fs';
+import {appendFileSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test,{type TestContext} from 'node:test';
+import {modelTraces} from './support/model-traces.js';
+import {directScope} from '../hosts/codex/codex-direct.js';
+import {assertCodexWorkIdle,assertNoPendingCodexWork} from '../hosts/codex/codex-runtime-work.js';
+import type {CodexRefreshDelivery} from '../broker/lifecycle/codex-refresh-delivery.js';
+import {RpcClient} from '../ipc/rpc.js';
+import {BridgeError,RuntimeRecoveryHold} from '../shared/errors.js';
 import {saveRoomBatch} from '../broker/rooms/runtime.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {saveManagedRuntime} from '../hosts/managed-runtimes.js';
@@ -120,7 +126,12 @@ test('子线程核验期间出现新的未知投递时保留根唤醒预约',asy
 
 test('同一广播的退役事实按成员代次隔离，恢复事实只列有界编号且不含正文',async t=>{
   const f=setup(t),first=f.claim('retained-first');f.store.rooms.transition(first.copy(),'unknown');
-  const copy=first.copy();f.store.recordLegacyCodexRetirement(f.store.peer(f.x.id),f.store.endpoint(f.x.id)!,new Map([[copy.messageId,copy]]));
+  const copy=first.copy(),original=f.store.peer(f.x.id);
+  f.store.updatePeer(f.x.id,{enabled:false});
+  f.store.recordLegacyCodexRetirement(original,f.store.endpoint(f.x.id)!,new Map([[copy.messageId,copy]]));
+  assert.equal(f.store.rooms.isRetiredUnknown(copy,original.sessionId!),false);
+  f.store.updatePeer(f.x.id,{enabled:true});
+  f.store.recordLegacyCodexRetirement(original,f.store.endpoint(f.x.id)!,new Map([[copy.messageId,copy]]));
   const other=f.store.rooms.deliveryFor(first.message.id,f.third.id)!;
   assert.ok(f.store.rooms.claim(other,'third',0));
   f.store.rooms.transition(other,'unknown');
@@ -138,8 +149,8 @@ test('同一广播的退役事实按成员代次隔离，恢复事实只列有�
 
 for(const subscribed of [false,true])for(const pending of [false,true])test('巡检只为待投递工作重接缺少订阅的活动端点：'+subscribed+'/'+pending,async t=>{
   const f=setup(t),endpoint=f.store.endpoint(f.x.id)!;
-  if(pending)f.store.rooms.accept({roomId:f.room.id,senderId:f.c.id,expectedRevision:f.store.rooms.room(f.room.id)!.revision,
-    callId:'pending-reconnect',body:'实际待投递工作',addressees:[{peerId:f.x.id,replyRequired:false}]});
+  const mail=pending?f.store.rooms.accept({roomId:f.room.id,senderId:f.c.id,expectedRevision:f.store.rooms.room(f.room.id)!.revision,
+    callId:'pending-reconnect',body:'实际待投递工作',addressees:[{peerId:f.x.id,replyRequired:false}]}).message:undefined;
   saveManagedRuntime(f.broker.home,{id:randomUUID(),peerId:f.x.id,sessionId:'x',owner:managedMarker(f.broker.home),kind:'owned',
     state:'ready',endpoint:endpoint.address,pid:endpoint.pid!,procStart:endpoint.procStart!,createdAt:Date.now()});
   let subscribedNow=subscribed;t.mock.method(f.codex,'hasSubscription',()=>subscribedNow);
@@ -149,7 +160,30 @@ for(const subscribed of [false,true])for(const pending of [false,true])test('巡
   for(let pass=0;pass<3;pass++)await (f.broker as any).restoreOwnedCodexRoutes();
   const expected=!subscribed&&pending?1:0;
   assert.equal(ingress,expected);assert.equal(f.codex.attached.length,expected);
+  if(mail&&expected){
+    await (f.broker as any).roomServices.runtime.jobs.get(f.x.id);
+    assert.equal(f.store.rooms.deliveryFor(mail.id,f.x.id)?.attempts,1);
+    assert.equal(f.codex.injected.length,1);
+  }
   assert.equal(f.codex.created.length,0);assert.equal(f.codex.ensured,0);
+});
+
+test('启动后的普通恢复不能因为单条旁观积压而冷恢复房间成员',async t=>{
+  const f=setup(t),id=f.x.id,endpoint=f.store.endpoint(id)!;
+  saveManagedRuntime(f.broker.home,{id:randomUUID(),peerId:id,sessionId:'x',owner:managedMarker(f.broker.home),kind:'owned',
+    state:'ready',endpoint:endpoint.address,pid:endpoint.pid!,procStart:endpoint.procStart!,createdAt:Date.now()});
+  const packet=f.store.rooms.accept({roomId:f.room.id,senderId:f.c.id,expectedRevision:f.store.rooms.room(f.room.id)!.revision,
+    callId:'passive',body:'旁观内容',addressees:[{peerId:f.third.id,replyRequired:false}]}).message;
+  let checked=0,resumed=0;
+  f.codex.hasSubscription=()=>false;
+  Object.assign(f.codex,{attach:async(_peer:Peer,_target:Endpoint,options:{beforeColdResume:()=>void})=>{
+    checked++;options.beforeColdResume();resumed++;
+  }});
+  const route=f.broker as any;
+  await route.restoreOwnedCodexRoutes([id],'startup');
+  await route.memberLifecycle.schedulePairedRecovery(id,true);
+  assert.equal(checked,1);assert.equal(resumed,0);assert.equal(route.memberLifecycle.retryPending(id),false);
+  assert.equal(f.store.rooms.deliveryFor(packet.id,id)?.attempts,0);
 });
 
 for(const hook of [false,true])test('当前会话的完整历史不能证明另一会话的房间尝试缺席：'+hook,async t=>{
@@ -163,4 +197,146 @@ for(const hook of [false,true])test('当前会话的完整历史不能证明另�
   };
   await assert.rejects(f.broker.dispatch('codex.restart',{peer_id:f.x.id}),{code:'delivery_unsettled'});
   assert.equal(stopped,0);assert.deepEqual(packet.copy(),before);assert.equal(f.codex.delivered.length,0);
+});
+
+for(const [name,frames] of modelTraces<{stopped:boolean;proof:string}>('refreshDelivery'))test('Quint 维护投递核验 '+name,async t=>{
+  const f=setup(t),peer=f.store.peer(f.x.id),endpoint=f.store.endpoint(peer.id)!,thread=f.history(peer.sessionId!);
+  const member=f.store.cooperationFor(peer.id)!,scope=codexWakeScope(peer,endpoint,member);
+  const direct='codexDirect:'+peer.id,wake='codexWake:'+peer.id,child='subagentCompletions:'+peer.id;
+  const old={...endpoint,epoch:'previous',active:false,pid:2147483647,procStart:'1',managedSessionId:peer.sessionId!};
+  let gate:CodexRefreshDelivery=(f.broker as any).refreshDelivery();
+  let packet:ReturnType<typeof f.claim>|undefined,queued=false,active=false,submitting=false;
+  const rpc=new RpcClient(message=>queueMicrotask(()=>rpc.receive({id:message.id,result:{
+    data:queued&&message.method==='thread/queue/list'?[{id:'input'}]:[]}})),()=>{});
+  t.after(()=>rpc.close());
+  const delivery=()=>gate.guard(peer,false);
+  let queuedId:string|undefined;
+  const preserved=()=>{
+    if(!queuedId)return;
+    const copy=f.store.rooms.deliveryFor(queuedId,peer.id)!;
+    assert.equal(copy.state,'accepted');assert.equal(copy.attempts,0);assert.equal(copy.eligibility,'ready');
+  };
+  for(const {event,state} of frames){
+    switch(event){
+      case'init':case'oldResult':case'timeout':case'quiet':case'recheck':case'reopen':break;
+      case'orphanWake':case'priorWake':
+        if(event==='priorWake')f.store.saveEndpoint(old);
+        f.store.setSetting(wake,{scope:codexWakeScope(peer,old,member),anchor:'msg',turnId:'turn',attempts:1,at:1});
+        break;
+      case'probe':
+        await assert.rejects(gate.verify(peer,endpoint,thread,undefined,delivery),error=>
+          error instanceof BridgeError&&error.code==='delivery_unsettled'&&(error instanceof RuntimeRecoveryHold)===(state.proof==='retry'));
+        break;
+      case'priorExit':{
+        const proof=await (f.broker as any).priorWakeProof(peer,endpoint,true);
+        assert.ok(proof);
+        gate=(f.broker as any).refreshDelivery(proof);
+        await gate.verify(peer,endpoint,thread,undefined,delivery);
+        break;
+      }
+      case'unsent':
+        queuedId=f.store.rooms.accept({roomId:member.id,senderId:f.c.id,expectedRevision:f.store.rooms.room(member.id)!.revision,
+          body:name,callId:name,addressees:[{peerId:f.third.id,replyRequired:false}]}).message.id;
+        preserved();assert.equal(f.store.refreshCopies(peer).length,0);
+        assert.equal(f.store.refreshCopies({...peer,kind:'subagent'}).length,1);break;
+      case'attempted':
+        packet=f.claim(name);assert.ok(f.store.rooms.transition(packet.copy(),'accepted'));
+        assert.equal(packet.copy().attempts,1);break;
+      case'park':{
+        const value=f.store.setting<object>(direct)!;
+        f.store.setSetting(direct,{...value,attempts:[],parked:[packet!.message.id]});break;
+      }
+      case'sending':case'held':case'unknown':case'prior':case'direct':case'partial':{
+        packet??=f.claim(name);
+        const {message,token,copy}=packet;
+        if(event==='sending')break;
+        f.store.rooms.transition(copy(),event==='held'?'held':'unknown');
+        if(event==='prior')saveRoomBatch(f.store,{membershipId:member.membershipId!,sessionId:'prior',epoch:endpoint.epoch,transport:'codex'},
+          token,[{id:message.id,claim:{attempts:1,epoch:endpoint.epoch}}]);
+        if(event==='partial')appendFileSync(thread.path!,JSON.stringify({type:'response_item',payload:{
+          type:'function_call',namespace:'claude',name:'receive_messages',call_id:'nxbridge-room-'+token.id}})+'\n','utf8');
+        if(event==='direct'||event==='partial')f.store.setSetting(direct,{
+          scope:JSON.stringify([directScope(member.id,member.membershipId!),JSON.stringify([peer.sessionId,endpoint.epoch])]),
+          attempts:[{id:message.id,roomReceipt:token,callId:'nxbridge-room-'+token.id,expected:{attempts:1,epoch:endpoint.epoch}}]});
+        break;
+      }
+      case'hidden':(f.store.rooms as any).markPastDelivery(packet!.copy());break;
+      case'archivedHeld':f.store.rooms.leave(member.id,peer.id);break;
+      case'retired':f.store.rooms.recordVerifiedRetirement(packet!.copy(),{sessionId:thread.id});break;
+      case'changed':{
+        if(packet){
+
+          assert.ok(f.store.rooms.transition(packet.copy(),'contextObserved'));
+          packet=f.claim(name+'-new');
+          assert.ok(f.store.rooms.transition(packet.copy(),'unknown'));
+        }else f.store.setSetting(wake,{scope,anchor:'msg',turnId:'later',attempts:2,at:2});
+        break;
+      }
+      case'receipt':case'continuation':
+        if(event==='receipt')f.store.rooms.transition(packet!.copy(),'contextObserved');
+
+        f.store.setSetting(direct,{scope:JSON.stringify([directScope(member.id,member.membershipId!),JSON.stringify([peer.sessionId,endpoint.epoch])]),
+          attempts:[],continuation:{at:0,anchor:'msg',attempts:0}});break;
+      case'continued':(f.broker as any).codexDirect.continued(peer,endpoint,'new');break;
+      case'childCopy':f.store.setSetting(child,{scope,pending:[{key:'child',offered:true,notified:true}]});break;
+      case'none':f.store.setSetting(child,null);f.store.setSetting(wake,null);break;
+      case'queue':queued=true;break;
+      case'active':queued=false;active=true;break;
+      case'submitting':submitting=true;(f.broker as any).codexWakeWork.set(peer.id,Promise.resolve());break;
+      case'idle':submitting=false;active=false;(f.broker as any).codexWakeWork.delete(peer.id);break;
+      case'wake':case'retryWake':case'uncertainWake':
+        f.store.setSetting(wake,{scope,anchor:'msg',at:1,attempts:event==='wake'?1:3,...(event==='retryWake'?{error:'reply lost',exhausted:true}:{}),
+          ...(event==='uncertainWake'?{error:'timeout'}:{turnId:'turn'})});break;
+      case'terminal':case'history':case'priorAbsent':{
+        const loaded=new Set([thread.id,...(event==='priorAbsent'?[]:['prior'])]);
+        const verify=async()=>{
+          delivery();
+          await gate.verify(peer,endpoint,{...thread,turns:[{id:'turn',status:'interrupted',items:[]}]},loaded,delivery);
+        };
+        if(submitting||state.proof==='none'||state.proof==='parked')await assert.rejects(verify,{code:'delivery_unsettled'});
+        else await verify();
+        break;
+      }
+      case'stop':{
+        const stop=async()=>{
+          assertCodexWorkIdle({...thread,status:{type:active?'active':'idle'}});
+          await assertNoPendingCodexWork(rpc,thread.id);
+          gate.guard(peer,true);
+        };
+        if(state.stopped)await stop();
+        else await assert.rejects(stop,{code:active?'session_busy':'delivery_unsettled'});
+        preserved();break;
+      }
+      default:assert.fail(event);
+    }
+  }
+  assert.equal(f.codex.delivered.length,0);
+});
+
+test('房间调用只留下输出时，内存预约已消失也不能为批次中任一领取证明缺席',async t=>{
+  const f=setup(t),a=f.claim('a'),b=f.claim('b'),ep=f.store.endpoint(f.x.id)!;
+  for(const packet of [a,b])assert.ok(f.store.rooms.transition(packet.copy(),'unknown'));
+  saveRoomBatch(f.store,{membershipId:a.copy().membershipId,sessionId:'x',epoch:ep.epoch,transport:'codex'},a.token,
+    [a,b].map(p=>({id:p.message.id,claim:{attempts:1,epoch:ep.epoch}})));
+  const thread=f.history('x');
+  appendFileSync(thread.path!,JSON.stringify({type:'response_item',payload:{
+    type:'function_call_output',output:'{}',call_id:'nxbridge-room-'+a.token.id}})+'\n','utf8');
+  const peer=f.store.peer(f.x.id),copies=new Map(f.store.refreshCopies(peer).map(copy=>[copy.id,copy]));
+  const absent=await (f.broker as any).verifyCodexRestartHistory(peer,thread,()=>{},undefined,undefined,copies);
+  const retire=await (f.broker as any).verifyCodexRestartHistory(peer,thread,()=>{});
+  for(const packet of [a,b]){
+    assert.equal(absent.has(packet.message.id),false);
+    assert.equal(retire.has(packet.message.id),true);
+    assert.equal(packet.copy().state,'unknown');
+  }
+});
+
+test('维护不能用空历史核销无原资格的消息，或让旧房间尝试覆盖新回执',async t=>{
+  const f=setup(t),packet=f.claim('unattributed'),peer=f.store.peer(f.x.id);
+  f.store.rooms.transition(packet.copy(),'unknown');
+  f.store.setSetting('roomBatch:'+packet.message.id,null);
+  const gate:CodexRefreshDelivery=(f.broker as any).refreshDelivery();
+  await assert.rejects(gate.verify(peer,f.store.endpoint(peer.id)!,f.history('x'),new Set(['x']),()=>{}),{code:'delivery_unsettled'});
+  assert.throws(()=>gate.guard(peer,true),{code:'delivery_unsettled'});
+  assert.equal(packet.copy().state,'unknown');
 });

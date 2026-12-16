@@ -62,6 +62,24 @@ test('未停止的迁移可在换配对或宿主能力更新后继续核验，�
   const again=migrations.observe(peer,'third-pair',endpoint,['old'])!;assert.equal(again.attempts,1);assert.equal(migrations.due(again),false);
 });
 
+test('成员重入撤销旧迁移预约，已提交的停止额度仍跟随会话',t=>{
+  const f=fixture(t),rooms=f.store.rooms,room=rooms.create([f.c.id,f.x.id]);
+  const peer=f.store.updatePeer(f.c.id,{owner:'nxbridge'}),endpoint=f.store.endpoint(peer.id)!;
+  const migrations=new TransportMigrations(f.store);
+  const observe=()=>migrations.observe(peer,room.id,endpoint,['old'])!;
+  const old=observe();
+  rooms.leave(room.id,peer.id);rooms.join(room.id,peer.id);
+  assert.equal(migrations.due(old),false);
+  assert.throws(()=>migrations.claim(old,peer,endpoint,room.id),{code:'migration_changed'});
+  const current=observe();assert.notEqual(current.id,old.id);
+  migrations.claim(current,peer,endpoint,room.id);migrations.launching(current);
+  rooms.leave(room.id,peer.id);rooms.join(room.id,peer.id);
+  assert.throws(()=>migrations.launchGuard(current),{code:'migration_uncertain'});
+  const retired=observe();
+  assert.equal(retired.attempts,1);assert.equal(migrations.due(retired),false);
+  assert.equal(migrations.current(peer),undefined);
+});
+
 test('迁移盘点只选择当前自有连接和控制端点，Windows 与原生 Codex 固定地址不会触发迁移',t=>{
   const f=fixture(t),home=f.c.cwd,peer={...f.c,owner:'nxbridge' as const},endpoint={...f.store.endpoint(peer.id)!,address:path.join(home,'legacy','inbox.sock')};
   assert.deepEqual(ownedTransportPaths(home,peer,endpoint,()=>assert.fail('Windows 不读取归属'),'win32'),[]);

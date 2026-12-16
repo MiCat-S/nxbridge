@@ -11,3 +11,10 @@ export function nativeT3ThreadId(env = process.env): string | undefined {
     home && (!path.isAbsolute(home) || path.relative(t3DesktopHome, home))) return;
   return id && t3ThreadIdPattern.test(id) ? id : undefined;
 }
+
+export function t3HookInput(event: Record<string, unknown>): Record<string, unknown> {
+  const {nxbridge_t3_thread_id: _, ...input} = event;
+  const id = nativeT3ThreadId();
+  if (id) input.nxbridge_t3_thread_id = id;
+  return input;
+}

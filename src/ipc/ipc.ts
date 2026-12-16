@@ -24,10 +24,13 @@ import { backgroundRetryContext, recordBackgroundState, requireBackgroundRetry }
 import { randomUUID } from 'node:crypto';
 import { reserveBrokerStartup, startupHeldElsewhere, currentStartupToken, withWorkerSocketStartup, type StartupReservation } from '../broker/broker-startup.js';
 import { remainingTime } from '../shared/time-budget.js';
+import {formCallError} from '../shared/native-submission.js';
 import {QUESTION_POLL_RPC_MS} from '../shared/question-poll-budget.js';
 import { CUSTODY_ENV, type CustodyDescriptor } from '../broker/custody-protocol.js';
 import {readBrokerUpgradePending} from './broker-upgrade.js';
 import {scheduleBrokerUpgradeResume} from './broker-upgrade-trigger.js';
+import {withUpgradeStatus} from './broker-upgrade-status.js';
+import {updateStep} from './broker-upgrade-retry.js';
 import {requireSocketAddressUnbound} from './unix-socket.js';
 import { parseCustodyPrepareReason } from '../shared/custody-rejection.js';
 import { CLI_PATH } from '../shared/package-location.js';
@@ -76,10 +79,13 @@ export function installationEnabled(home:string):boolean{
   return!existsSync(state)||!readJson<{disabled?:boolean}>(state).disabled;
 }
 export function requireBrokerUpgradeComplete(home:string,deadline?:number):void{
-  if(readBrokerUpgradePending(home)){
-    scheduleBrokerUpgradeResume(home,id=>pendingBrokerRuntime(home,id),deadline);
-    throw new BridgeError('broker_upgrade_pending','旧协调器切换尚未完成，本次未启动新写入者；AI 可运行 nxbridge update 继续核验和恢复。');
-  }
+  if(!readBrokerUpgradePending(home))return;
+  const target=scheduleBrokerUpgradeResume(home,id=>pendingBrokerRuntime(home,id),deadline);
+  if(target?.notice)throw Object.assign(new BridgeError('broker_upgrade_pending',target.notice.zh),
+    {operation:'broker.upgrade.wait',status_text:target.notice,model_message:target.notice.en});
+  if(target)
+    throw Object.assign(new BridgeError('broker_upgrade_pending','正在切换到新版本，后台会自动重试，不需要你操作。'),{operation:'broker.upgrade.resume'});
+  throw new BridgeError('broker_upgrade_pending','无法核验升级目标，本次没有启动或切换协调器。'+updateStep);
 }
 async function pingBroker(home:string,timeout=500,deadline?:number):Promise<RpcClient>{
   const rpc=await connectBroker(home,remainingTime(deadline,timeout));
@@ -223,9 +229,17 @@ export async function brokerCall<T=any>(method:string,params:unknown={},options:
   const home=options.home??bridgeHome(),connectionOptions={reserved:options.reserved,deadline:connectionDeadline,custody:options.custody};
   const connect=()=>connectBroker(home,remainingTime(connectionDeadline,Math.min(options.timeout??2000,2000)));
   let c:RpcClient;
-  if(options.start===false)c=await connect();else c=await ensureBroker(home,connectionOptions);
-  const timeout=brokerRequestTimeout(method,options.timeout);
-  try{return await c.request<T>(method,params,{timeout:options.deadline===undefined?timeout:remainingTime(options.deadline,timeout??Infinity),mutation:options.mutation,writeAhead:options.writeAhead});}finally{c.close();}
+  try{c=options.start===false?await connect():await ensureBroker(home,connectionOptions);}
+  catch(error){throw formCallError(method,error,true);}
+  try{
+    const timeout=brokerRequestTimeout(method,options.timeout);
+    let budget:number|undefined;
+    try{budget=options.deadline===undefined?timeout:remainingTime(options.deadline,timeout??Infinity);}
+    catch(error){throw formCallError(method,error,true);}
+    const value=await c.request<T>(method,params,{timeout:budget,mutation:options.mutation,writeAhead:options.writeAhead})
+      .catch(error=>{throw formCallError(method,error,false);});
+    return method==='status'?await withUpgradeStatus(home,params,value,pendingBrokerRuntime,c,options.deadline):value;
+  }finally{c.close();}
 }
 
 
@@ -244,8 +258,11 @@ export class BrokerSession extends EventEmitter {
       this.rpc=rpc;rpc.once('disconnected',()=>{if(this.rpc!==rpc)return;this.rpc=undefined;if(!this.closed)this.emit('disconnected');});return rpc;
     }).finally(()=>{this.opening=undefined;});
   }
-  async request<T=any>(method:string,params:unknown={},options:{timeout?:number;mutation?:boolean}={}):Promise<T>{
-    return(await this.connect()).request<T>(method,params,{...options,timeout:brokerRequestTimeout(method,options.timeout)});
+  async request<T=any>(method:string,params:unknown={},options:{timeout?:number;mutation?:boolean;beforeSend?:()=>void}={}):Promise<T>{
+    const rpc=await this.connect().catch(error=>{throw this.closed?error:formCallError(method,error,true);});
+    const value=await rpc.request<T>(method,params,{...options,timeout:brokerRequestTimeout(method,options.timeout)})
+      .catch(error=>{throw formCallError(method,error,false);});
+    return method==='status'?withUpgradeStatus(this.home,params,value,pendingBrokerRuntime,rpc):value;
   }
   close():void{this.closed=true;this.rpc?.close();this.rpc=undefined;}
 }
@@ -268,7 +285,10 @@ export function localRpcServer(secret:string,handler:(method:string,params:unkno
         send({jsonrpc:'2.0',id:request.id,result});
       },error=>{
         if(privateChannel){
-          send({jsonrpc:'2.0',id:request.id,error:{code:error instanceof BridgeError?error.code:'handoff_failed',message:'交接请求未完成。'}});
+
+          const uncertain=error instanceof DeliveryError&&error.uncertain;
+          send({jsonrpc:'2.0',id:request.id,error:{code:!uncertain&&error instanceof BridgeError?error.code:'handoff_failed',
+            message:'交接请求未完成。',...(uncertain?{data:{uncertain:true}}:{})}});
           return;
         }
         const validation=error instanceof z.ZodError,detail=modelError(error),restartBlocker=(error as {restartBlocker?:{pid:number;procStart:string;image?:string}}|null)?.restartBlocker;

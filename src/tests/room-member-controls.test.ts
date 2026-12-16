@@ -2,11 +2,33 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
+import {roomControlMember} from '../broker/member-control-target.js';
+import {modelError} from '../integration/mcp/model-error.js';
 import {managedRecoveryKey,type ManagedIncident} from '../broker/recovery/managed-recovery.js';
 import {hostingRecord,writeHosting} from '../broker/recovery/session-hosting.js';
 import type {Actor,Peer} from '../types.js';
 
 const actor=(peer:Peer):Actor=>({host:peer.host,memberId:peer.id,sessionId:peer.sessionId!,callId:'成员操作'});
+
+test('同房间前缀冲突只展示筛选后的候选，完整编号优先',t=>{
+  const {store,c,x}=fixture(t);
+  store.rooms.create([c.id,x.id]);
+  const peers=[{...c,id:'12345678-c'},{...x,id:'12345678-a'},{...x,id:'12345678-ab'},{...x,id:'other'}];
+  t.mock.method(store,'cooperationMembers',()=>peers.map(peer=>peer.id));
+  t.mock.method(store,'peer',(id:string)=>peers.find(peer=>peer.id===id)!);
+  t.mock.method(store,'cooperationFor',()=>({id:'room'}));
+  const select=(target_member_id:string)=>roomControlMember(store,peers[0]!,{target_member_id},{otherOnly:true});
+  assert.throws(()=>select('12345678'),error=>{
+    const {message,code}=modelError(error);
+    assert.equal(code,'target_required');
+    assert.match(message,/"12345678-a"/);assert.match(message,/"12345678-ab"/);
+    assert.doesNotMatch(message,/12345678-c|"other"/);
+    return true;
+  });
+  assert.equal(select('12345678-a').id,'12345678-a');
+  assert.equal(select('othe').id,'other');
+  assert.throws(()=>select('oth'),{code:'invalid_target'});
+});
 
 for(const hosts of [['claude','codex'],['claude','agy'],['codex','agy'],['claude','codex','agy']] as const){
   test(`${hosts.join('、')}房间按成员定位设置和恢复，旧别名只能选唯一成员`,async t=>{
@@ -23,7 +45,7 @@ for(const hosts of [['claude','codex'],['claude','agy'],['codex','agy'],['claude
           await assert.rejects(broker.dispatch(method,{actor:actor(caller)}),err=>{
             const error=err as {code:string;model_message:string};
             assert.equal(error.code,'target_required');
-            for(const peer of alternatives)assert.ok(error.model_message.includes(peer.id));
+            for(const {id,name,host,state} of alternatives)assert.ok(error.model_message.includes(JSON.stringify({id,name,host,state})));
             assert.ok(!error.model_message.includes(caller.id));assert.doesNotMatch(error.model_message,/status/);
             return true;
           });
@@ -35,6 +57,8 @@ for(const hosts of [['claude','codex'],['claude','agy'],['codex','agy'],['claude
         assert.equal((profile as {member_id:string}).member_id,target.id);
         const recovery=await broker.dispatch('partner.recover',selector);
         assert.equal((recovery as {member_id:string}).member_id,target.id);
+        const short=await broker.dispatch('partner.recover',{...selector,target_member_id:target.id.slice(0,8)});
+        assert.equal((short as {member_id:string}).member_id,target.id);
         if(target.host==='agy')await assert.rejects(broker.dispatch('partner.recover',{...selector,action:'retry'}),{code:'recovery_unsupported'});
       }
       assert.equal(store.cooperationFor(caller.id)?.id,room.id);
@@ -64,6 +88,10 @@ test('目标宿主相同仍按成员 ID 区分，旧事件及托管记录受成�
   const hosted=await broker.dispatch('hosting.status',{target_member_id:other.id});
   assert.equal((hosted as {hosting:{member_id:string}}).hosting.member_id,other.id);
   assert.equal((await broker.dispatch('partner.recover',selector) as {incident:{id:string}}).incident.id,incident.id);
+  store.setSetting(managedRecoveryKey(other.id),{...incident,state:'closed'});
+  const preview=await broker.dispatch('partner.recover',selector) as {incident?:unknown;recovery?:unknown};
+  assert.equal(preview.incident,undefined);assert.equal(preview.recovery,undefined);
+  store.setSetting(managedRecoveryKey(other.id),incident);
   const switched=await broker.dispatch('member.switch',{...selector,enabled:false,user_requested:true}) as {member_id:string;message:string};
   assert.equal(switched.member_id,other.id);
   assert.match(switched.message,/^Codex「.*」的 nxbridge 已关闭/);

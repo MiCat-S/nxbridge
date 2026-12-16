@@ -1,9 +1,10 @@
 import {randomUUID} from 'node:crypto';
 import {BridgeError} from '../../shared/errors.js';
+import {TOPIC_RELEASE_TIMING} from '../../shared/room-model.js';
 import type {Room,RoomAcceptance,RoomAddressee,RoomDeliveryKey,RoomIntent,RoomMember,RoomMessage,RoomTopic,RoomTopicPlan,RoomTopicRelease} from '../../shared/room-model.js';
 
 
-export const TOPIC_RELEASE_TIMING={quietMs:15000,awaitingReplyMs:90000,maxHeldMs:300000} as const;
+export {TOPIC_RELEASE_TIMING};
 
 export interface RoomTopicInput {
   room:Room;

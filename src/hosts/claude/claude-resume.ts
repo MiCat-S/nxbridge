@@ -2,6 +2,7 @@ import path from 'node:path';
 import {realpathSync} from 'node:fs';
 import {BridgeError} from '../../shared/errors.js';
 import {sameDirectory} from '../../shared/files.js';
+import {isStandaloneClaudeImage} from '../../process/host-entry.js';
 import type {HostLaunch} from '../host-launch.js';
 
 export const CLAUDE_RESUME_FLAG_HOLD='claude_resume_flags_unsupported';
@@ -20,11 +21,13 @@ function knownForkingOption(prefix:readonly string[]):string|undefined{
 export function assertClaudeResumeOptions(launch:HostLaunch,nativeImage?:string):void{
   if(launch.method!=='command')return;
   const {command,prefix}=launch.executable;
-  const isOfficialScript=/\/node_modules\/@anthropic-ai\/claude-code\/(?:cli\.js|cli-wrapper\.cjs)$/i.test((prefix[0]??'').replaceAll('\\','/'));
-  const direct=/^claude(?:\.exe)?(?:\.old\.\d+)?$/i.test(path.basename(command))||
-    !!nativeImage&&sameDirectory(command,nativeImage);
+  const interpreter=command===process.execPath||/^node(?:js)?(?:\.exe)?$/i.test(path.basename(command));
+  const index=interpreter&&prefix[0]==='--'?1:0;
+  const isOfficialScript=/\/@anthropic-ai\/claude-code\/(?:cli\.js|cli-wrapper\.cjs)$/i.test((prefix[index]??'').replaceAll('\\','/'));
+  const direct=isStandaloneClaudeImage(command)||/^claude(?:\.exe)?(?:\.old\.\d+)?$/i.test(path.basename(command))||
+    !interpreter&&!!nativeImage&&sameDirectory(command,nativeImage);
   if(!direct&&!isOfficialScript)return;
-  const option=knownForkingOption(isOfficialScript?prefix.slice(1):prefix);
+  const option=knownForkingOption(isOfficialScript?prefix.slice(index+1):prefix);
   if(option)throw new BridgeError(CLAUDE_RESUME_FLAG_HOLD,option);
 }
 

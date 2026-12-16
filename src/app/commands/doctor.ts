@@ -6,6 +6,7 @@ import {loadConfig} from '../../config/load.js';
 import {DEFAULT_CONFIG} from '../../config/defaults.js';
 import {hostEnabled} from '../../config/host-enabled.js';
 import {runCli} from '../../process/host-command.js';
+import {launchEnvironment} from '../../hosts/launch-env.js';
 import { brokerCall } from '../../ipc/ipc.js';
 import { configClient } from '../../hosts/codex/stdio-codex.js';
 import {describeError} from '../../shared/errors.js';
@@ -30,6 +31,7 @@ import { managedRuntimes, managedRuntimeState } from '../../hosts/managed-runtim
 import { backgroundState } from '../../hosts/background-state.js';
 import { inspectCodexRegistration,installedCodexNamespace } from '../../hosts/codex/codex-registration.js';
 import { hookTrustMessage } from '../../hosts/codex/codex-hook-trust.js';
+import { codexRestartProfilePath } from '../../hosts/codex/codex-restart-profile.js';
 import { configHomeKey, configHookTrustMessage, hookRefreshIssueMessage, hookRefreshUnavailableMessage, hookRefreshUnavailableReason, isStaleUserWindows, mcpCleanupMessage, staleUserWindowsMessage, userWindowReloadText } from '../../hosts/codex/codex-hook-text.js';
 import type { TargetSelector } from '../../broker/pairing/admin-target.js';
 import { inspectBrokerOutageLedger,outageLedgerDiagnosticText } from '../../broker/broker-outage.js';
@@ -60,7 +62,7 @@ export function doctorRoomRoster(rooms:unknown):DoctorRoomRoster[]|undefined{
 export function doctorGeminiInUse(config:ReturnType<typeof loadConfig>,rooms:DoctorRoomRoster[]|undefined):boolean|undefined{
   if(!hostEnabled(config,'agy'))return false;
   const source=config.partnerProfiles?.agy?.source;
-  if(config.enabledHosts?.agy===true||config.agyBinary||config.agyCommand?.length||source&&source!=='recommended')return true;
+  if(config.enabledHosts?.agy===true||config.agyBinary||config.agyCommand?.length||config.agyArgs?.length||Object.keys(config.agyEnv??{}).length||source&&source!=='recommended')return true;
   return rooms?.some(room=>room.members.some(member=>member.host==='agy'&&member.enabled!==false));
 }
 type GeminiDiagnostic=AgyHostDiagnostic&{enabled:boolean;plugin?:AgyPluginState|'unverified';
@@ -72,7 +74,7 @@ export async function diagnoseGeminiHost(config:ReturnType<typeof loadConfig>,ho
   const member=rooms?.some(room=>room.members.some(value=>value.host==='agy'))===true;
   const host=enabled||member?await inspect(config,home,cwd,execute):{state:'disabled' as const};
   if(host.state!=='available')return {...host,enabled};
-  const env=prependWindowsSystem32(process.env);
+  const base=launchEnvironment('agy',config,process.env),env=prependWindowsSystem32(base);
 
   const [plugin,login]=await Promise.all([
     inspectAgyPlugin(host.executable,home,cwd,env,execute).catch(()=>'unverified' as const),
@@ -80,7 +82,7 @@ export async function diagnoseGeminiHost(config:ReturnType<typeof loadConfig>,ho
       .then(()=>'signed_in' as const,error=>error?.code===1&&!/unknown (?:flag|option)|not (?:defined|supported)/i.test(error.stderr??'')
         ?'signed_out' as const:'unverified' as const),
   ]);
-  return {...host,enabled,plugin,login,...(process.platform==='win32'?{cmdPathUnsafe:env!==process.env}:{})};
+  return {...host,enabled,plugin,login,...(process.platform==='win32'?{cmdPathUnsafe:env!==base}:{})};
 }
 const outageLedgerReport=(home:string)=>{
   const outageLedgerIssue=inspectBrokerOutageLedger(home);
@@ -254,7 +256,10 @@ export async function diagnose(
         if(isStaleUserWindows(issue))return{...issue,message:staleUserWindowsMessage(issue.config_home,issue.trust??'unknown',issue.user_windows,true)};
         if(issue.code==='mcp_cleanup_incomplete'&&Array.isArray(issue.processes)&&issue.processes.length)return{...issue,message:mcpCleanupMessage(issue.processes,true)};
         if(issue.code==='hooks_refresh_unavailable'&&issue.file)return{...issue,message:hookRefreshUnavailableMessage(hookRefreshUnavailableReason(issue.reason),issue.file,true,issue.archive_key)};
-        if(issue.code==='hooks_refresh_pending')return{...issue,message:hookRefreshIssueMessage(issue,true)};
+        if(issue.code==='hooks_refresh_pending'){
+          const file=issue.refresh_wait==='profile'&&issue.peerId?codexRestartProfilePath(home,issue.peerId):undefined;
+          return{...issue,...(file?{file}:{}),message:hookRefreshIssueMessage(issue,true)+(file?'\n重启记录文件 '+file:'')};
+        }
         const peer=s.peers.find((peer:any)=>peer.id===issue.peerId);
         return peer&&(issue.code==='hooks_trust_required'||issue.code==='hooks_restart_required')?{...issue,message:hookTrustMessage(peer,issue.code,true)}:issue;
       });
@@ -265,7 +270,7 @@ export async function diagnose(
     ['codexCapabilities',()=>diagnoseCodexCapabilities(config,home,cwd)],
   ];
   const pending=probes.map(([,run])=>run());
-  const background=section(()=>probeClaudeBackground(args=>runCli('claude',args,{config,home})));
+  const background=section(()=>probeClaudeBackground(args=>runCli('claude',args,{config,home}),config));
   const checks=await Promise.allSettled(pending);
   checks.forEach((r,i)=>{result[probes[i]![0]]=r.status==='fulfilled'?r.value:{error:describeError(r.reason)};});
   const bridge=result.bridge as {rooms?:DoctorRoomRoster[]}|undefined;

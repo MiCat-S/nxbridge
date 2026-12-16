@@ -23,8 +23,14 @@ test('专用端点选择按原生角色与精确参数，支持程序别名且�
   for(const options of [['--listen',address],['--listen='+address]])
     assert.deepEqual(codexStartupArguments(['codex','app-server',...options]),{appServer:true,appServerListener:address});
   for(const args of [['codex','app-server','--listen',address,'--listen=stdio://'],
-    ['codex','-p','--listen='+address,'app-server'],['codex','app-server','--','--listen='+address]])
+    ['codex','-p','--listen='+address,'app-server'],['codex','app-server','--','--listen='+address]]){
     assert.deepEqual(codexStartupArguments(args),{appServer:true});
+    assert.equal(codexDedicatedEndpointArguments(args,address),false);
+  }
+  assert.equal(codexDedicatedEndpointArguments(['codex','--add-dir','app-server','exec','--listen',address],address),false);
+  assert.ok(codexDedicatedEndpointArguments(['codex','--add-dir','另一目录','app-server','--listen',address],address));
+  assert.ok(codexDedicatedEndpointArguments(['codex','--color','never','--no-daemon','app-server','--listen',address],address));
+  assert.equal(codexDedicatedEndpointArguments(['codex','--color','app-server','--listen',address],address),false);
 });
 
 test('Darwin 参数按内核边界读取，并区分退出、换代和查询失败',async()=>{
@@ -168,5 +174,6 @@ test('只有同格式有效代次不同才能证明 PID 复用，旧时间格式
   assert.equal(compareGeneration('Mon Jan  1 00:00:01 2001','darwin-lstart',mac,'darwin-lstart'),'dead');
   assert.equal(compareGeneration('Sun Feb 31 03:24:30 2026','darwin-lstart',mac,'darwin-lstart'),'unknown');
   const live=await processIdentity(process.pid);
+  assert.deepEqual(await probeProcesses([{pid:live.pid,procStart:live.startedAt,generationFormat}],0),['unknown']);
   assert.deepEqual(await probeProcesses([{pid:live.pid,procStart:live.startedAt,generationFormat}],1500,performance.now()-1),['unknown']);
 });

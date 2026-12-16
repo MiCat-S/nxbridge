@@ -132,6 +132,25 @@ test('等待时间明确很长的额度暂停立即显示，常驻事实和用�
   assert.match(login.status_bar.user??'',/需要登录/);
 });
 
+test('同一轮重试间有真实进展才重置计时，跳过中间的轮询也不会带回旧起点',()=>{
+  const member={member_id:'x',name:'Codex',address:'codex',host:'codex',state:'busy',enabled:true} as const;
+  for(const polled of [true,false]){
+    const quietClock=new StatusQuietClock();
+    const status=(at:number,lastProgressAt:number,retry:boolean,progressEvidence=true)=>projectStatus({quietClock,members:[{...member,
+      health:{state:'running',turnId:'turn',lastProgressAt,progressEvidence,modelRequest:retry?
+        {state:'retrying',kind:'http',at,source:'native-log',statusCode:503,blocking:true}:undefined}}]},at);
+    status(now,now,true);
+    status(now+500,now+500,false,false);
+    assert.equal(status(now+1000,now,true).problems[0]?.since,now);
+    const progress=now+2000;
+    if(polled)status(progress,progress,false);
+    const next=now+QUIET_MS+1000,again=status(next,progress,true);
+    assert.equal(again.problems[0]?.since,next);
+    assert.equal(again.problems[0]?.quiet,true);
+    assert.equal(again.status_bar.info,undefined);
+  }
+});
+
 test('模型重试同轮改变错误类型不重置计时，安静问题不计入状态栏更多数量',()=>{
   const clock=new StatusQuietClock(),member={member_id:'x',name:'Codex',address:'codex',host:'codex',state:'offline',enabled:true} as const;
   const health={state:'running' as const,turnId:'turn',lastProgressAt:now,modelRequest:{state:'retrying' as const,kind:'quota' as const,at:now,source:'native-log' as const,statusCode:429,blocking:true}};

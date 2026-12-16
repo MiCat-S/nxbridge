@@ -22,13 +22,18 @@ const resultFailures=new Map<unknown,string>([
   ['error_max_structured_output_retries','Claude 多次生成无效的结构化输出'],
 ]);
 
-function resultOutcome(message:{subtype?:unknown;is_error?:unknown;terminal_reason?:unknown;api_error_status?:unknown;api_error_type?:unknown;api_error_code?:unknown}):Pick<TurnHealth,'state'|'completion'|'error'>|undefined{
+function resultOutcome(message:{subtype?:unknown;is_error?:unknown;terminal_reason?:unknown;api_error_status?:unknown;api_error_type?:unknown;api_error_code?:unknown}):Pick<TurnHealth,'state'|'completion'|'error'|'loginRejection'>|undefined{
   const {subtype,is_error,terminal_reason,api_error_status,api_error_type,api_error_code}=message;
   const status=typeof api_error_status==='number'&&Number.isInteger(api_error_status)&&api_error_status>=400&&api_error_status<=599?api_error_status:undefined;
 
   const apiFailure=terminal_reason==='api_error'||status!==undefined||typeof api_error_type==='string'&&api_error_type.length>0||typeof api_error_code==='string'&&api_error_code.length>0;
   const reason=terminalFailures.get(terminal_reason)??(apiFailure?`Claude API 请求失败${status===undefined?'':`（HTTP ${status}）`}`:resultFailures.get(subtype));
-  if(is_error===true||reason||typeof subtype==='string'&&subtype.startsWith('error_'))return{state:'failed',completion:'failed',error:reason??unknownFailure};
+  if(is_error===true||reason||typeof subtype==='string'&&subtype.startsWith('error_')){
+
+    const loginRejection=status===401?401:api_error_status==null&&
+      (api_error_type==='authentication_error'||api_error_code==='authentication_failed')?'authentication_failed':undefined;
+    return{state:'failed',completion:'failed',error:reason??unknownFailure,...(loginRejection?{loginRejection}:{})};
+  }
   const interrupted=subtype==='interrupted'||terminal_reason==='aborted_streaming'||terminal_reason==='aborted_tools';
   if(is_error===false||is_error===undefined&&(subtype==='success'||interrupted)){
     return{state:'ready',completion:interrupted?'interrupted':'success'};
@@ -38,6 +43,8 @@ function resultOutcome(message:{subtype?:unknown;is_error?:unknown;terminal_reas
 
 export function normalizeClaudeTurnHealth(value:TurnHealth):TurnHealth{
   if(value.state!=='failed')return value;
+
+  if(value.error==='Claude API 请求失败（HTTP 401）'&&!value.loginRejection)value={...value,loginRejection:401};
   const legacyError=value.error==='Claude 原生 turn 失败（success）'||value.error==='Claude 原生 turn 失败（unknown）';
   if(!legacyError&&value.completion!=='success')return value;
   return{...value,completion:'failed',error:legacyError?unknownFailure:value.error??unknownFailure};

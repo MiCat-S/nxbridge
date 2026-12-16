@@ -6,7 +6,7 @@ import {BridgeError} from '../shared/errors.js';
 import {IMAGE_COPY} from '../integration/room-copy.js';
 import {atomicWriteFileAsync} from '../storage/atomic-file.js';
 import {IMAGE_LIMITS, type ImageCatalog, type ImageSendSelection, type ImageSnapshotAccess, type TrustedPromptBatch} from './contracts.js';
-import {inspectCapturedImage} from './image-decoder.js';
+import {imagePreview, inspectCapturedImage} from './image-decoder.js';
 
 const STAGING_TTL_MS = 24 * 60 * 60 * 1000;
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -22,6 +22,7 @@ async function remove(filename: string): Promise<void> {
 
 export class ImageSnapshots implements ImageSnapshotAccess {
   private readonly directory: string;
+  readonly preview = imagePreview;
 
   constructor(home: string, private readonly catalog: ImageCatalog) {
     this.directory = path.join(home, 'media', 'snapshots');
@@ -33,9 +34,9 @@ export class ImageSnapshots implements ImageSnapshotAccess {
     return path.join(this.directory, asset.id + '.' + suffix);
   }
 
-  async read(asset: ImageAsset): Promise<Buffer> {
+  async read(asset: ImageAsset, signal?: AbortSignal): Promise<Buffer> {
 
-    try { return await readFile(this.file(asset)); }
+    try { return await readFile(this.file(asset),{signal}); }
     catch (error) { if (!absent(error)) throw error; throw missing(); }
   }
 

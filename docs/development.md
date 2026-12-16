@@ -18,7 +18,7 @@
 | `src/storage/` | 账本、事务、日志与数据保留 |
 | `src/shared/` | 多处共用、不依赖具体功能的小工具 |
 | `src/tests/`、`src/native-tests/` | 普通测试与使用实际官方 CLI 的原生测试；共用夹具在 `src/tests/support/` |
-| `plugins/claude/`、`plugins/codex/`、`plugins/agy/` | Claude、Codex 与 Antigravity CLI（`agy`）插件源文件（`plugins/agy/` 为前台 `agy` 窗口提供 MCP 与 hooks；未装插件时，后台 Gemini 仍由 `src/hosts/agy/` 经 ACP 驱动并按次生成临时 hook 目录）。三端成员的协作规则统一维护在 `src/integration/member-rules.ts`；模型特点与命令速查经 Claude、Codex 插件的 `skills/partner/` 交付 |
+| `plugins/claude/`、`plugins/codex/`、`plugins/agy/` | Claude、Codex 与 Antigravity CLI（`agy`）插件源文件（`plugins/agy/` 为前台 `agy` 窗口提供 MCP 与 hooks；未装插件时，后台 Gemini 仍由 `src/hosts/agy/` 经 ACP 驱动并按次生成临时 hook 目录）。三端成员的协作规则统一维护在 `src/integration/member-rules.ts`；模型特点与命令速查经 Claude、Codex 插件的 `skills/partner/` 交付，`plugins/agy/skills/partner/` 只带命令速查 |
 | `tools/` | 构建、打包、版本同步、依赖方向检查、测试运行与诊断脚本 |
 | `docs/` | 使用说明、行为说明、本开发说明、命令速查（`cli-ops.md`）和模型特点（`collaboration.md`，供 AI 读取） |
 | `publish/` | 构建生成的发行版，不进仓库；由 GitHub Actions 构建，打版本标签时附到 Releases |
@@ -72,7 +72,7 @@ Codex 插件包里的文件一旦有字节变化，用户就要在 Codex 里用 
 本仓库定期合并官方 main。下面这些行为是本仓库有意与官方不同的地方，合并时即使官方代码能干净合入，也要核对没有被改回去：
 
 - **第一次发信自动组房间（2026-12-14 起）：** 官方在同目录有现成窗口或可接回的后台会话时，弹出原生表单让用户选。本仓库的第一次发信不看现有会话、不弹表单，给每个启用的宿主新建后台成员后立即组房间并发出原消息；用户想用自己的窗口时，在第一次发信前自己打开 `/nxbridge room`。成员看到的提示和协作规则（`src/integration/member-rules.ts`、`plugins/claude/hooks/register.js` 的 ListAgents 提示）也按这个行为写，不提“用户在表单里选”。
-- **第一次发信的消息和房间一起提交（2026-12-14 起）：** 官方把第一次发信的草稿存进组房间计划、选好后再发；草稿发不出去（例如 nxref 找不到）时计划留着，之后每次发信都会先重发这条旧草稿而失败。本仓库把房间、启动预留和原消息放在同一事务里，失败整体回滚、错误由这次发信返回；旧版本留下的未发出草稿在新房间组成时作废。
+- **第一次发信的消息和房间一起提交（2026-12-14 起）：** 官方在保存组房间计划前检查引用和图片，遇到旧版本留下的无效草稿时会关闭旧计划，并拒绝当次新消息。本仓库把房间、启动预留和原消息放在同一事务里，失败整体回滚并返回具体原因。只有新消息成功提交后，才作废可以被替换的旧草稿。
 - **`hosts.claude.sdk_user_prompt` 也决定用户窗口（2026-12-14 起）：** 官方的这个设置只让 SDK 输入算本人的普通输入，提问路由和 `user_window` 仍只认 Claude 输入框、桌面端和 VS Code，所以 T3 Code 里的提问会被转给其他成员。本仓库在设置打开时把 SDK 用户轮次记为用户窗口，原生提问直接交给宿主显示；命令、配置确认和配对码的本人核验不变。
 - **子代理答案按宿主和原生会话保存（2026-12-14 起）：** `nxref:agent:` 引用按宿主和原生会话号找，不按成员编号；T3 Code 中断后重开进程、登记成新成员时，之前的子代理答案仍可引用。
 

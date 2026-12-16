@@ -12,11 +12,12 @@ async function mac(secret,value){
   inner.set(bytes(value),64);outer.set(new Uint8Array(await crypto.subtle.digest('SHA-256',inner)),64);
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',outer)),value=>value.toString(16).padStart(2,'0')).join('');
 }
-async function exchange($,transport,body,maximum,admit){
+async function exchange($,transport,body,maximum,admit,current){
   const text=json(body),signature=await mac(transport.secret,text),stop=new AbortController();
   try{
 
     const budget=admit(maximum);
+    if(current&&!current())return;
     const response=await Promise.race([$.http.fetch(transport.url,{method:'POST',headers:{'Content-Type':'application/json','X-Nxbridge-Id':transport.id,Authorization:'HMAC '+signature},body:text}),$.clock.sleep(budget,{signal:stop.signal}).then(()=>{throw Error('Mod write timeout');})]);
     if(typeof response.text!=='string'||bytes(response.text).length>2*1024*1024)throw Error('Mod write response invalid');
     const envelope=JSON.parse(response.text);
@@ -25,7 +26,7 @@ async function exchange($,transport,body,maximum,admit){
   }finally{stop.abort();}
 }
 
-export async function smallWrite($,context,input,admission){
+export async function smallWrite($,context,input,admission,current){
   const transport=writeTransport(context);
   if(!transport||!operations.has(input.operation)||context.contextStart!==false)return{handled:false};
   if(input.operation==='send'&&(input.via||input.image_refs?.length))return{handled:false};
@@ -40,8 +41,10 @@ export async function smallWrite($,context,input,admission){
     ticket=ready.ticket;
   }catch{clearWrite(context,transport);return{handled:false};}
   let result;
-  try{result=await exchange($,transport,{phase:'commit',nonce,ticket,input},input.operation==='turn-stop-check'||input.operation==='turn-completed'?4500:9000,budget);}
+  try{result=await exchange($,transport,{phase:'commit',nonce,ticket,input},input.operation==='turn-stop-check'||input.operation==='turn-completed'?4500:9000,budget,current);}
   catch(error){clearWrite(context,transport);throw Object.assign(error,{uncertain:true,model_message:'connection lost or confirmation timeout; outcome unknown, may have applied; check delivery before retry; resend may duplicate'});}
+
+  if(!result)return{handled:true};
   if(result.admitted===false){clearWrite(context,transport);return{handled:false};}
   if(result.error)throw Object.assign(new Error(result.error.message),result.error,{model_message:result.error.message});
   if(result.status===200){

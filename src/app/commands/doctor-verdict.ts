@@ -1,4 +1,6 @@
 import {stageDiagnosis} from '../../shared/stage-diagnosis.js';
+import {launchEntryText} from '../../shared/launch-entry.js';
+import {upgradePendingNotice} from '../../ipc/broker-upgrade-retry.js';
 
 
 
@@ -9,8 +11,9 @@ import {hostLabel,type Host} from '../../types.js';
 import {launchFailureText,memberRecoveryHostingLines,recoveryAutoWait,recoveryOwnsLaunchStep,stripStatusSelfPointer,type StatusProblem} from '../../integration/room-copy.js';
 import {providerStatusCause} from '../../hosts/codex/codex-model-request.js';
 import {CLAUDE_BACKGROUND_NOTICE} from '../../hosts/claude/claude-capability.js';
+import {isClaudeCreationDiagnostic} from '../../shared/claude-launch-text.js';
 import type {OutageLedgerIssue} from '../../broker/broker-outage.js';
-import {visibleStatusProblems} from '../../shared/status-visibility.js';
+import {QUIET_MS,visibleStatusProblems} from '../../shared/status-visibility.js';
 
 const DIAGNOSTIC_EVIDENCE_TEXT={
   runtimeDriftStep:(buildId?:string)=>({
@@ -530,6 +533,8 @@ export function buildRepairVerdict(result:any,options:{fromDoctor?:boolean}={}):
   if(result?.preview===false){
     if(result.error){
       const msg=clipText(result.message??result.error);
+      if(result.error==='broker_upgrade_pending')return{ok:false,action_needed:true,summary_zh:msg,
+        summary_en:'Cannot verify the upgrade target. Run nxbridge update in a normal '+(process.platform==='win32'?'PowerShell window':'terminal')+' outside AI tools.',next_command:'nxbridge update',items};
 
       const transient=REPAIR_TRANSIENT_CODES.has(String(result.error));
       items.push({severity:'error',zh:`原因：${msg}`,en:VERDICT_TEXT_TABLE.repairErrorItem(String(result.error),msg)});
@@ -540,6 +545,10 @@ export function buildRepairVerdict(result:any,options:{fromDoctor?:boolean}={}):
       const pids=result.legacyStopped.map((v:any)=>v.pid).filter(Number.isSafeInteger);
       items.push({severity:'info',zh:`已停止旧协调器（PID ${pids.join('、')}）`,en:VERDICT_TEXT_TABLE.repairStoppedLegacyItem(pids)});
     }
+    if(result.brokerUpgradePending)return{ok:true,action_needed:false,
+      summary_zh:upgradePendingNotice.zh,summary_en:upgradePendingNotice.en,items};
+    if(result.upgradeCompleted)return{ok:true,action_needed:false,summary_zh:'已确认新版协调器正在运行，升级完成。',
+      summary_en:'The new broker is serving. Upgrade complete.',items};
     if(result.repaired){
       const pidNote=broker.serving?.pid?`（当前 PID ${broker.serving.pid}）`:'';
       return{ok:true,action_needed:false,summary_zh:`协调器修复完成，当前状态：${stateZh}${pidNote}。`,summary_en:VERDICT_TEXT_TABLE.repairApplied,items};
@@ -668,7 +677,9 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
   }
   if(!options.current){
     const gemini=report.geminiHost;
-    if(gemini?.state==='unverified'){
+    if(gemini?.state==='unverified'&&gemini.reason==='configured_entry_invalid'&&gemini.entry){
+      addIssue({severity:'warning',area:'Gemini',code:'agy_unavailable',...launchEntryText(gemini.entry,'doctor')});
+    }else if(gemini?.state==='unverified'){
       const copy=gemini.reason==='roster_unavailable'?DIAGNOSTIC_EVIDENCE_TEXT.geminiRosterUnavailable:DIAGNOSTIC_EVIDENCE_TEXT.geminiVersionUnverified;
       unchecked.push({section:'gemini',...copy});
     }else if(gemini?.state==='not_installed'){
@@ -693,7 +704,10 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
   }
 
 
-  if(typeof report.configError==='string'&&report.configError.trim()){
+  if(report.configuration?.problem?.code==='config_error'){
+    const {zh,en}=report.configuration.problem;
+    addIssue({severity:'error',area:'配置',code:'config_error',zh,en});
+  }else if(typeof report.configError==='string'&&report.configError.trim()){
     const msg=clipText(report.configError);
     addIssue({severity:'error',area:'配置',code:'config_error',zh:`配置文件读取失败：${msg}`,en:VERDICT_TEXT_TABLE.configLoadFailed(msg),step_zh:'按上面写的文件和位置改正配置并保存；保存后 nxbridge 会自动读取新配置。',step_en:VERDICT_TEXT_TABLE.stepFixConfig});
   }
@@ -791,6 +805,10 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     if(report.launches.selections&&typeof report.launches.selections==='object'){
       for(const [host,sel] of Object.entries<any>(report.launches.selections)){
         if(sel&&typeof sel.error==='string'&&sel.error.trim()){
+          if(sel.entry){
+            addIssue({severity:'error',area:'启动入口',code:`launch_selection_${host}`,...launchEntryText(sel.entry,'doctor')});
+            continue;
+          }
           const label=hostLabel(host as Host);
           const msg=clipText(sel.error,200);
           addIssue({severity:'error',area:'启动入口',code:`launch_selection_${host}`,zh:`${label} 启动入口检查失败：${msg}`,en:VERDICT_TEXT_TABLE.launchSelectionError(label,clipText(sel.error,160)),step_zh:`检查 ${label} 是否可正常运行 --version，或在独立终端运行 nxbridge config set hosts.${host}.binary <程序完整路径> 指定可用入口。`,step_en:VERDICT_TEXT_TABLE.stepFixLaunchEntry(host)});
@@ -934,7 +952,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     for(const problem of visibleStatusProblems(problems)){
       if(!problem?.zh||!problem.en)continue;
       const member=members.find(value=>problem.member_id&&(value.id??value.member_id)===problem.member_id);
-      const name=member?`${member.name??hostLabel(member.host)}（ID ${problem.member_id}）`:problem.member_id;
+      const name=member?.name&&problem.zh.includes('「'+member.name+'」')?undefined:member?`${member.name??hostLabel(member.host)}（ID ${problem.member_id}）`:problem.member_id;
       addIssue({severity:problem.owner==='user'?'error':'info',area:'成员状态',code:'member_problem',
         zh:name?`${name}：${problem.zh}`:problem.zh,en:problem.en});
     }
@@ -945,15 +963,16 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     const refresh=peer.mod_reload_restart?.status_text;
     if(refresh?.zh){
       addIssue({severity:peer.mod_reload_restart.state==='failed'?'warning':'info',area:'成员状态',code:'claude_mod_restart',zh:refresh.zh,en:refresh.en});
-    }else if((code||peer.launchFailure?.message)&&!recoveryOwnsLaunchStep(peer.recovery)){
-      const paired=options.current?report.status?.paired:bridge?.pairs?.some((pair:any)=>pair.claude===id||pair.codex===id);
-      const copy=launchFailureText(code,roomId,{member_id:id,host:peer.host,launch_failure:peer.launch_failure??peer.launchFailure,
+    }else if((code||peer.launchFailure?.message)&&!recoveryOwnsLaunchStep(peer.recovery)&&
+      !(code==='claude_policy_unverified'&&Date.now()-(peer.launch_failure??peer.launchFailure).at<QUIET_MS)){
+      const paired=options.current?report.status?.room?.kind==='pair'||report.status?.paired:bridge?.pairs?.some((pair:any)=>pair.claude===id||pair.codex===id);
+      const copy=launchFailureText(code,roomId,{member_id:id,host:peer.host,name:peer.name,launch_failure:peer.launch_failure??peer.launchFailure,
         ...(paired&&!roomId?{exit:{kind:'pair' as const,command:`nxbridge unpair --member ${id}`}}:{})});
       const pending=['formation_origin_disabled','formation_activation_held','formation_permission_changed','claude_policy_unverified','session_unverified'].includes(code);
-      const authoritative=pending||['autonomous_policy_unavailable','claude_start_pending','claude_release_unresolved','process_identity_unknown','claude_background_unavailable','claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted'].includes(code);
+      const authoritative=pending||isClaudeCreationDiagnostic(code)||['autonomous_policy_unavailable','claude_start_pending','claude_release_unresolved','process_identity_unknown','claude_background_unavailable','claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted'].includes(code);
       const msg=authoritative?copy?.zh:peer.launchFailure?.message??copy?.zh;
       addIssue({severity:pending?'info':'error',area:'成员启动',code:code??'launch_failed',
-        zh:`${hostLabel(peer.host)}「${peer.name??id}」：${msg}`,
+        zh:peer.name&&msg?.includes('「'+peer.name+'」')?msg:`${hostLabel(peer.host)}「${peer.name??id}」：${msg}`,
         en:copy?.en??VERDICT_TEXT_TABLE.memberLaunchFailed(hostLabel(peer.host),String(peer.name??id),code??'unknown')});
     }
     for(const line of memberRecoveryHostingLines({...peer,hosting:undefined})){
@@ -969,7 +988,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
   };
   if(options.current){
     if(Array.isArray(report.problems))addProblems(report.problems,report.status?.members);
-    else for(const member of report.status?.members??[report.status?.self,report.status?.partner])showFallbackMember(member,report.status?.room?.id);
+    else for(const member of report.status?.members??[report.status?.self,report.status?.partner])showFallbackMember(member,report.status?.room?.kind==='pair'?undefined:report.status?.room?.id);
   }
   if(bridge){
     if(bridge.runtimeMatchesDisk===false){
@@ -989,7 +1008,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       }
       for(const inc of bridge.capabilities?.incidents??[]){
         if(inc?.userText){
-          addIssue({severity:inc.action?.owner==='user'?'error':'warning',area:'传输事故',code:String(inc.code??'incident'),zh:clipText(inc.userText,200),en:VERDICT_TEXT_TABLE.transportIncident(String(inc.code??'incident'),clipText(inc.message??inc.userText,160)),...(inc.action?.owner==='user'&&inc.action.text?{step_zh:stripStatusSelfPointer(inc.action.text)}:undefined)});
+          addIssue({severity:inc.action?.owner==='user'?'error':'warning',area:'传输事故',code:String(inc.code??'incident'),zh:inc.action?.text===inc.userText?inc.userText:clipText(inc.userText,200),en:VERDICT_TEXT_TABLE.transportIncident(String(inc.code??'incident'),clipText(inc.message??inc.userText,160)),...(inc.action?.owner==='user'&&inc.action.text&&inc.action.text!==inc.userText?{step_zh:stripStatusSelfPointer(inc.action.text)}:undefined)});
         }
       }
       for(const peer of bridge.peers??[]){
@@ -998,7 +1017,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       }
     }
     for(const idIssue of bridge.capabilities?.identityIssues??[]){
-        if(idIssue?.message)addIssue({severity:'error',area:'Codex 身份',code:'codex_identity',zh:clipText(idIssue.message,200),en:VERDICT_TEXT_TABLE.codexIdentityIssue(clipText(idIssue.message,160))});
+        if(idIssue?.message)addIssue({severity:'error',area:'Codex 身份',code:'codex_identity',zh:idIssue.human_message??idIssue.message,en:VERDICT_TEXT_TABLE.codexIdentityIssue(idIssue.model_message??idIssue.message)});
       }
       for(const dup of bridge.capabilities?.runtime_duplicates??[]){
         const preview=bridge.runtimePreviews?.find((value:any)=>value?.peer_id===dup.member_id&&value.preview===true&&Array.isArray(value.runtimes));
@@ -1095,7 +1114,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
           ...(info.status==='older-than-tested'&&tested?{
             step_zh:`把 ${label} 升级到 nxbridge 测试过的版本（${tested}）或更新的版本。`,
             step_en:VERDICT_TEXT_TABLE.stepUpgradeHost(label,Array.isArray(info.testedVersions)?info.testedVersions.join(', '):''),
-          }:info.status==='older-than-tested'?{}:fixEntry),
+          }:info.status==='older-than-tested'||sel?.entry||host==='agy'&&report.geminiHost?.entry?{}:fixEntry),
         });
       }
     }

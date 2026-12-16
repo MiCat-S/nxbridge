@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {mkdirSync,readFileSync,readdirSync,writeFileSync,existsSync,utimesSync} from 'node:fs';
-import {createRequire} from 'node:module';
+import {nativeCodexBinary} from './codex-binary-fixture.js';
 import {once} from 'node:events';
 import {stripVTControlCharacters} from 'node:util';
 import {stringify} from 'smol-toml';
@@ -20,7 +20,6 @@ import {temporarySocketDirectory} from '../tests/support/temporary.js';
 import {readCompleteJsonl} from '../tests/support/jsonl.js';
 import {overrideEnvironment} from '../tests/support/environment.js';
 import {delay} from '../shared/time.js';
-import {resolveCli} from '../process/host-command.js';
 import {processIdentity} from '../process/process.js';
 import {privateDirectory} from '../process/permissions.js';
 import {spawnContainedCommand} from '../process/contained-command.js';
@@ -128,7 +127,7 @@ test('原生压缩后可直接读取会话配置，直至恢复时才还原明�
 });
 
 test('真实 Codex MCP 用户问题按本轮来源和宿主表单能力处理',{timeout:90000},async t=>{
-  const binary=terminalBinary(process.env.NXBRIDGE_TEST_CODEX_BINARY);
+  const binary=nativeCodexBinary(process.env.NXBRIDGE_TEST_CODEX_BINARY);
   let terminal:Terminal|undefined,home:string|undefined,phase:'init'|'typed'|'member'='init',typedHook:{event:string;turnId:string}|undefined;
   const questions=[{id:'choice',header:'发布范围',question:'NATIVE_CODEX_QUESTION',isOther:false,
     options:[{label:'A',description:'选择甲'},{label:'B',description:'选择乙'}]}];
@@ -217,15 +216,6 @@ test('真实 Codex MCP 用户问题按本轮来源和宿主表单能力处理',{
   t.diagnostic(JSON.stringify({nativePid:terminal.identity.pid,formAdvertised:available,typed:typed.status,member:member.status,realModelCalls:0}));
 });
 
-function terminalBinary(configured:string|undefined):string{
-  const cli=resolveCli('codex',configured);
-  if(!cli.prefix.length)return cli.command;
-  const require=createRequire(cli.prefix[0]!);
-  const packageFile=require.resolve('@openai/codex-win32-'+process.arch+'/package.json');
-  const triple=(process.arch==='arm64'?'aarch64':'x86_64')+'-pc-windows-msvc';
-  return path.join(path.dirname(packageFile),'vendor',triple,'bin','codex.exe');
-}
-
 test('真实嵌入式终端在原进程内消费队列，并拒绝运行中的同目录 daemon',{skip:process.platform!=='win32',timeout:100000},async t=>{
   let terminal:NativeTerminal|undefined,daemon:Awaited<ReturnType<typeof spawnContainedCommand>>|undefined,daemonDone:Promise<unknown>|undefined;
   const stopDaemon=async()=>{
@@ -233,7 +223,7 @@ test('真实嵌入式终端在原进程内消费队列，并拒绝运行中的�
     await daemonDone;daemon=undefined;daemonDone=undefined;
   };
   const f=await localFixture(t,async()=>{try{await stopDaemon();}finally{await terminal?.close();}});
-  const binary=terminalBinary(f.config.codexBinary);
+  const binary=nativeCodexBinary(f.config.codexBinary);
   terminal=await NativeTerminal.start(f.root,f.home,binary,['--no-daemon','--no-alt-screen'],f.root,{...process.env,...f.env,TERM:'xterm-256color',COLORTERM:'truecolor'});
   const sessions=path.join(f.codexHome,'sessions');
   const rollouts=()=>existsSync(sessions)?readdirSync(sessions,{recursive:true,withFileTypes:true}).filter(entry=>entry.isFile()&&entry.name.endsWith('.jsonl')).map(entry=>path.join(entry.parentPath,entry.name)):[];

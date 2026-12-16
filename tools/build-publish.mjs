@@ -130,10 +130,13 @@ async function copy(directory,target){
 await copy(path.join(root,'plugins'),path.join(output,'plugins'));
 const markdown=source=>readFileSync(path.join(root,source),'utf8').replaceAll('\r\n','\n').replace(/<!--[\s\S]*?-->/g,'').trim()+'\n';
 writeFileSync(path.join(output,'nxbridge-collaboration.md'),markdown('docs/collaboration.md'),'utf8');
-
-for(const host of ['claude','codex']){
+for(const host of ['claude','codex','agy']){
   const plugin=path.join(output,'plugins',host),references=path.join(plugin,'skills','partner','references');
-  for(const name of ['cli-ops','collaboration'])writeFileSync(path.join(references,name+'.md'),markdown('docs/'+name+'.md'),'utf8');
+  mkdirSync(references,{recursive:true});
+  writeFileSync(path.join(references,'cli-ops.md'),markdown('docs/cli-ops.md'),'utf8');
+  if(host==='agy')continue;
+  writeFileSync(path.join(references,'collaboration.md'),markdown('docs/collaboration.md'),'utf8');
+
   const file=path.join(plugin,'.mcp.json'),config=JSON.parse(readFileSync(file,'utf8'));
   const name=host==='codex'?'nxbridge':'bridge',legacy=host==='codex'?'claude':'codex';
   if(!config.mcpServers[name]||Object.keys(config.mcpServers).length!==1)throw Error(host+' 应只注册一个成员服务');

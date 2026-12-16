@@ -1,10 +1,10 @@
 import {createHash} from 'node:crypto';
-import {BridgeError} from '../../shared/errors.js';
+import {BridgeError,legacyPairExitError} from '../../shared/errors.js';
 import type {
   Room,RoomAcceptance,RoomAddressee,RoomAttachment,RoomDelivery,RoomDeliveryKey,RoomIntent,RoomMember,RoomMemberFacts,RoomMemberView,RoomMessage,RoomTopicPlan
 } from '../../shared/room-model.js';
 import type {Store} from '../../storage/store.js';
-import {IMAGE_LIMITS} from '../../media/contracts.js';
+import {IMAGE_CODEX_MCP_LIMIT,IMAGE_LEGACY_MCP_LIMIT,IMAGE_LIMITS,IMAGE_ROUTE_LIMITS} from '../../media/contracts.js';
 import {hostLabel,type Actor,type Host,type Peer} from '../../types.js';
 import {requireMemberEnabled} from '../member-control.js';
 import {roomImageSelection,type PreparedRoomImages} from './images.js';
@@ -67,6 +67,7 @@ export interface RoomCoordinatorPorts {
   rosterChanged?(room:Room,peerIds:string[]):void;
   memberFacts?(peer:Peer):RoomMemberFacts;
   memberHealth?(peer:Peer):RoomMemberView['health'];
+  ownedClaudeLaunchFailure?(peer:Peer):Peer['launchFailure'];
   providerFacts?(peer:Peer):Pick<RoomMemberView,'provider_pause'|'turn_failure'|'health_issues'>;
   unavailableRecommendations?(peer:Peer):RoomMemberView['unavailable_recommendations'];
   memberFactsChanged?(room:Room,change:RoomMemberFactChange):void;
@@ -74,6 +75,9 @@ export interface RoomCoordinatorPorts {
   snapshot?(context:RoomContext,accepted:RoomAcceptance,actor:Actor):void;
   readBody?(message:RoomMessage):string;
 }
+
+
+type RosterDetails=boolean|((peer:Peer)=>Pick<RoomMemberView,'provider_pause'|'turn_failure'|'health_issues'|'unavailable_recommendations'>);
 
 interface RoomMemberObservation extends RoomMemberFacts {sessionId:string|null}
 export interface RoomMemberFactChange {
@@ -90,6 +94,12 @@ const routingConflict=()=>new BridgeError('invalid_room_route','收件人、回�
 const respondersNotAddressed=()=>new BridgeError('required_responders_not_addressed','指定负责答复的成员必须是本条消息的收件人。');
 const pairCallId=(actor:Actor)=>`${actor.sessionId}:${actor.callId}`;
 const actorScope=(actor:Actor)=>JSON.stringify([actor.sessionId,actor.binding?.epoch??null,actor.via??null]);
+
+
+export function hasAcceptedSend(store:Store,senderId:string,actor:Actor):boolean{
+  return !!(store.rooms.messageByCall(senderId,actor.callId,actorScope(actor))||
+    store.rooms.messageByCall(senderId,pairCallId(actor))||store.messageByCall(senderId,pairCallId(actor)));
+}
 
 function memberAddressError(raw:string,ambiguous:boolean,members:readonly string[]):BridgeError{
   return Object.assign(new BridgeError(ambiguous?'ambiguous_room_member':'unknown_room_member',
@@ -179,7 +189,9 @@ export class RoomCoordinator {
   constructor(private store:Store,private ports:RoomCoordinatorPorts){}
 
   get capabilities(){return{room:true,...(this.ports.formation?{formation:1 as const,formation_queue:true as const}:{}),images:!!this.ports.imageAttachments,...(this.ports.imageAttachments?{imageLimits:{
-    per_image_bytes:IMAGE_LIMITS.originalBytes,total_bytes:IMAGE_LIMITS.aggregateBytes,count:IMAGE_LIMITS.count}}:{})};}
+    per_image_bytes:IMAGE_LIMITS.originalBytes,total_bytes:IMAGE_LIMITS.aggregateBytes,count:IMAGE_LIMITS.count,
+    inline_raw_bytes:IMAGE_LIMITS.inlineBytes,inline_by_host:IMAGE_ROUTE_LIMITS,
+    codex_mcp:IMAGE_CODEX_MCP_LIMIT,codex_mcp_legacy:IMAGE_LEGACY_MCP_LIMIT}}:{})};}
 
   context(actor:Actor,peer=this.store.resolve(actor),allowChild=false):RoomContext{
     if(!peer)throw new BridgeError('unregistered','当前会话尚未登记。');
@@ -193,7 +205,7 @@ export class RoomCoordinator {
     return{room,member,peer};
   }
 
-  status(actor:Actor,withHealth=true){
+  status(actor:Actor,withHealth:RosterDetails=true){
     const peer=this.store.resolve(actor);
     if(!peer)throw new BridgeError('unregistered','当前会话尚未登记。');
     if(actor.via||!['root','fork'].includes(peer.kind))throw new BridgeError('subagent_denied','此房间入口只接受当前根会话。');
@@ -204,7 +216,7 @@ export class RoomCoordinator {
     return{capabilities:this.capabilities,room,self_member_id:peer.id,members:this.memberViews(room.id,peer.host,withHealth)};
   }
 
-  memberViews(roomId:string,viewerHost?:Host,withHealth=true,statusPeers?:ReadonlyMap<string,Peer>):RoomMemberView[]{
+  memberViews(roomId:string,viewerHost?:Host,withHealth:RosterDetails=true,statusPeers?:ReadonlyMap<string,Peer>):RoomMemberView[]{
     const members=this.store.rooms.members(roomId);
 
     const partial=statusPeers&&members.some(member=>!statusPeers.has(member.peerId));
@@ -213,20 +225,23 @@ export class RoomCoordinator {
       if(!current)return [];
       const address=partial?current.id:roomAlias(this.store,roomId,current.id);
       const hostEnabled=this.ports.hostEnabled?.(current.host)??true;
-      const unavailable=this.ports.unavailableRecommendations?.(current);
-      const health=withHealth?this.ports.memberHealth?.(current):undefined;
+      const details=typeof withHealth==='function'?withHealth(current):undefined;
+      const unavailable=details?undefined:this.ports.unavailableRecommendations?.(current);
+      const health=withHealth===true?this.ports.memberHealth?.(current):undefined;
 
-      const activation=current.launchFailure&&this.store.setting<FormationActivation>(formationActivationKey(current.id));
+      const failure=this.ports.ownedClaudeLaunchFailure?.(current)??current.launchFailure;
+      const activation=failure&&this.store.setting<FormationActivation>(formationActivationKey(current.id));
       const nextAt=activation?.membershipId===member.id&&activation.roomId===roomId&&!activation.launchPark&&
         activation.state!=='blocked'&&activation.nextAt&&activation.nextAt<Number.MAX_SAFE_INTEGER?activation.nextAt:undefined;
       return{member_id:current.id,membership_id:member.id,name:roomMemberName(current),host:current.host,state:current.state,enabled:current.enabled!==false&&hostEnabled,
         ...(unavailable?.length?{unavailable_recommendations:unavailable}:{}),
         ...(health?{health}:{}),
-        ...this.ports.providerFacts?.(current),
+        ...(details??this.ports.providerFacts?.(current)),
         ...(this.ports.hostEnabled?{host_enabled:hostEnabled}:{}),
-        ...(current.launchFailure?{launch_failure:{code:current.launchFailure.code??'launch_failed',at:current.launchFailure.at,
+        ...(failure?{launch_failure:{code:failure.code??'launch_failed',at:failure.at,
           ...(nextAt?{next_at:nextAt}:{}),
-          ...(current.launchFailure.claude?{claude:current.launchFailure.claude}:{})}}:{}),
+          ...(failure.entry?{entry:failure.entry}:{}),
+          ...(failure.claude?{claude:failure.claude}:{})}}:{}),
         ...this.memberFacts(current),address,reply_syntax:viewerHost==='claude'?`nxbridge:${address}#<id8>`:`to=${address}, in_reply_to=<message_id>`};
     });
   }
@@ -483,6 +498,12 @@ export class RoomCoordinator {
     this.ports.rosterChanged?.(room,ids);
   }
 
+  adopted(room:Room):void{
+    const ids=this.store.cooperationMembers(room.id);
+    for(const id of ids)this.store.selections.invalidate(id);
+    this.ports.rosterChanged?.(room,ids);
+  }
+
   async roster(change:RoomRosterChange,actor:Actor|undefined,proof:unknown):Promise<Room>{
     await this.ports.authorizeRoster(change,actor,proof);
     const ids=change.action==='create'?change.peerIds:this.store.rooms.members(change.roomId).map(m=>m.peerId);
@@ -512,10 +533,10 @@ export class RoomCoordinator {
           next=ledger.create(ids);break;
         case'join':ledger.join(change.roomId,change.peerId,change.revision);next=ledger.room(change.roomId)!;break;
         case'leave':
-          if(room!.kind!=='room')throw new BridgeError('legacy_pair','当前配对使用原有解除入口。');
+          if(room!.kind!=='room')throw legacyPairExitError(change.roomId);
           ledger.leave(change.roomId,change.peerId,change.revision);next=ledger.room(change.roomId)!;break;
         case'archive':
-          if(room!.kind!=='room')throw new BridgeError('legacy_pair','当前配对使用原有解除入口。');
+          if(room!.kind!=='room')throw legacyPairExitError(change.roomId);
           next=ledger.archive(change.roomId);break;
         default:
           ledger.setPaused(change.roomId,change.action==='pause');next=ledger.room(change.roomId)!;

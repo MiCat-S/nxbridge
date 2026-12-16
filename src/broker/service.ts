@@ -5,7 +5,6 @@ import {createHostAdapters} from './host-adapters.js';
 import {BridgeError,describeError} from '../shared/errors.js';
 import {bridgeHome,ipcAddress} from '../shared/local-paths.js';
 import {ensureHome,removeDanglingCodexSockets} from '../ipc/home.js';
-import {loadConfig} from '../config/load.js';
 import {ConfigurationReload} from '../config/config-reload.js';
 import {installationEnabled,listenServiceBroker,serviceOrigin,requireBrokerUpgradeComplete,type ServiceOrigin} from '../ipc/ipc.js';
 import {neutralEnvironmentAsync} from '../process/environment.js';
@@ -17,7 +16,7 @@ import {ResourceHealth,resourceSampler} from './health/resource-health.js';
 import {Broker} from './coordinator.js';
 import {CustodyHolder} from './custody-holder.js';
 import {validateCustodyStartup} from './custody-client.js';
-import type {ParkedCustody} from './broker-custody.js';
+import {releaseSealedBroker,type ParkedCustody} from './broker-custody.js';
 import {CUSTODY_ENV,CUSTODY_PROTOCOL,emptyCustodyResult,parseCustodyDescriptor} from './custody-protocol.js';
 import {brokerStartupDiagnostics} from './startup-diagnostics.js';
 import {STARTUP_SERVING_METHODS} from './startup-routes.js';
@@ -167,7 +166,7 @@ async function serveOwnedBroker(home:string,writer:BrokerOwner,origin:ServiceOri
       if(options.expectedBroker&&(options.expectedBroker.pid!==process.pid||options.expectedBroker.generation!==undefined&&options.expectedBroker.generation!==runtime?.record.generation))throw new BridgeError('broker_changed','协调器代次已改变，未停止新的协调器。');
 
       if(options.reason!=='uninstall'||installationEnabled(home))await assertStartupReservation(home,options.startupToken);
-      if(sealing)throw new BridgeError('handoff_busy','协调器正在交接。');
+      if(sealing||irreversible)throw new BridgeError('handoff_busy','协调器正在交接。');
       if(stopping||closing)throw new BridgeError('stopping','协调器正在关闭。');
       holder?.close();
       const actor=options.reason+(options.requester?' (requester pid '+options.requester.pid+', '+options.requester.command+')':'');
@@ -177,8 +176,9 @@ async function serveOwnedBroker(home:string,writer:BrokerOwner,origin:ServiceOri
       try{return{stopping:true,notes:await stopping,...(nativeRetirementNotes?.length?{nativeRetirementNotes}:{})};}
       finally{setTimeout(()=>void close().catch(reportClose),20);}
     }
-    const result=await broker.dispatch(method,params,{connected:()=>!socket.destroyed&&socket.writable});
-    return method==='ping'?{...result as object,handoff:{protocol:CUSTODY_PROTOCOL,...custodyResult,...(!fullyStarted?{pending:true}:{})}}:result;
+    const result=await broker.dispatch(method,params,{connected:()=>!socket.destroyed&&socket.writable,connection:socket});
+    return method==='ping'?{...result as object,handoff:{protocol:CUSTODY_PROTOCOL,busyPreflight:true,
+      upgradeHold:broker.upgradeHold,...custodyResult,...(!fullyStarted?{pending:true}:{})}}:result;
   },writer),startupToken,true);if(!listening)return false;server=listening;}
   catch(error){
     trace?.mark('listen','failed');
@@ -196,19 +196,24 @@ async function serveOwnedBroker(home:string,writer:BrokerOwner,origin:ServiceOri
 
     checkWriter();
     store=Store.openBroker(path.join(home,'nxbridge.db'));
-    const configurationReload=new ConfigurationReload(home),config=loadConfig(home);
+    await store.prepareMemberships(checkWriter);
+    if(closing)return displaced;
+    const configurationReload=new ConfigurationReload(home),config=configurationReload.load();
     const removedSockets=removeDanglingCodexSockets(home);if(removedSockets.length)store.event('socket.dangling.cleaned',{paths:removedSockets});
     if(closing)return displaced;
     const windowsIndependent=process.platform!=='win32'||ownedProcesses(home).records.some(value=>value.role==='broker'&&value.windowsIndependent&&value.identity.pid===process.pid&&value.identity.startedAt===ownership!.identity.startedAt);
     const resources=new ResourceHealth(resourceSampler(home));
     broker=new Broker(store,config,createHostAdapters({config,home,startupBroker:{pid:ownership.identity.pid,startedAt:ownership.identity.startedAt,generationFormat:ownership.identity.generationFormat}}),home,origin,{entry:runtime.record.entry,generation:runtime.record.generation,buildId:runtime.record.buildId,windowsIndependent},resources,configurationReload,()=>holder?.inProgress===true);
-    broker.installRoomSupport(MEMBER_RULES);
+    broker.installRoomSupport(MEMBER_RULES,true);
     holder=new CustodyHolder(home,ownership.identity,options=>{
       if(closing||stopping)throw new BridgeError('stopping','协调器正在关闭。');
       const pending=(async()=>{
-        const parked=await broker!.sealForHandoff({...options,commit:()=>{options.commit();irreversible=true;}});
-        try{store=undefined;clearInterval(ownershipWatch);await boundServer.close();writer.release();return parked;}
-        catch(error){parked.close();throw error;}
+        const parked=await broker!.sealForHandoff({...options,commit:()=>{
+          if(closing||stopping)throw new BridgeError('stopping','协调器正在关闭。');
+          checkWriter();options.commit();irreversible=true;
+        }});
+        store=undefined;clearInterval(ownershipWatch);
+        return releaseSealedBroker(parked,boundServer,writer);
       })();
       sealing=pending;
       return pending.finally(()=>{sealing=undefined;});
@@ -216,11 +221,9 @@ async function serveOwnedBroker(home:string,writer:BrokerOwner,origin:ServiceOri
     const claim=async()=>incoming?.claim?.();
     const acquisition=await(trace?trace.measure('claim',claim):claim());
     if(acquisition)custodyResult=acquisition.result;
-    try{
-      if(closing)return displaced;
-      started=broker.start(acquisition,trace,()=>{ready=true;});await started;
-    }
-    finally{if(acquisition){custodyResult=acquisition.result;acquisition.close();}}
+    if(closing){acquisition?.close();return displaced;}
+
+    started=broker.start(acquisition,trace,()=>{ready=true;});await started;
     if(closing)return displaced;
     writer.update('serving',endpoint);
     trace?.mark('ready','end',undefined,runtime.record.generation);

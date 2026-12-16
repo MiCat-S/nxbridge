@@ -4,15 +4,53 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {ElicitRequestSchema, type ElicitRequest, type ElicitResult} from '@modelcontextprotocol/sdk/types.js';
 import {serveMcp} from '../integration/mcp/server.js';
-import {BrokerSession} from '../ipc/ipc.js';
+import {brokerCall,BrokerSession,listenBroker} from '../ipc/ipc.js';
+import {ensureHome} from '../ipc/home.js';
+import {atomicJson} from '../shared/files.js';
+import path from 'node:path';
+import {fixture as brokerFixture} from './support/broker-fixture.js';
 import {RpcClient} from '../ipc/rpc.js';
 import {temporary} from './support/temporary.js';
+import {modelTraces} from './support/model-traces.js';
 import {BridgeError} from '../shared/errors.js';
 import {resolveInlineQuestion,resolveNativeRequest} from '../integration/mcp/native-request.js';
 
 const requestId='room-native-request',meta={threadId:'root',sessionId:'root'},message='后台成员请求权限';
 const schema={type:'object',properties:{option:{type:'string',enum:['allow','reject'],enumNames:['允许','拒绝']}},required:['option']};
 type FormHandler=(request:ElicitRequest)=>Promise<ElicitResult>|ElicitResult;
+
+test('真实连接经过排空中的 ping 和升级标记，恢复后只向新服务提交同一份用户决定',async t=>{
+  const {broker}=brokerFixture(t),home=broker.home;
+  const control=broker as unknown as {handoff?:string};
+  await ensureHome(home);
+  const state=path.join(home,'setup-state.json'),seen:string[]=[];
+  const server=await listenBroker(home,async(method,params)=>{
+    seen.push(method);
+    if(method==='native-user.answer'&&!control.handoff)return{applied:true};
+    return broker.dispatch(method,params);
+  });
+  const client=new BrokerSession(home);
+  try{
+    await client.connect();
+    control.handoff='draining';
+    atomicJson(state,{brokerUpgradePending:{buildId:'fixture-native',createdAt:Date.now()}});
+    await assert.rejects(brokerCall('ping',{},{home}),{code:'broker_upgrade_pending'});
+    await assert.rejects(brokerCall('native-user.answer',{},{home,mutation:true}),{code:'native_request_reattaching'});
+    assert.deepEqual(seen.filter(method=>method!=='ping'),[]);
+    await assert.rejects(client.request('native-user.answer',{},{mutation:true}),{code:'native_request_reattaching'});
+    const abort=new AbortController(),answers:unknown[]=[];
+    const submit=resolveNativeRequest({getClientCapabilities:()=>({elicitation:{}}),
+      elicitInput:async()=>({action:'accept',content:{option:'allow'}})},requestId,async<T>(method:string,params:unknown)=>{
+      if(method==='native-user.claim')return{lease:'same',expires_at:Date.now()+10000,message,requested_schema:schema} as T;
+      assert.equal(method,'native-user.answer');answers.push(params);
+      try{return await brokerCall<T>(method,params,{home,mutation:true});}
+      finally{control.handoff=undefined;atomicJson(state,{});abort.abort();}
+    },{signal:abort.signal});
+    assert.deepEqual(await submit,{applied:true});
+    assert.equal(answers.length,2);assert.deepEqual(answers[1],answers[0]);
+    assert.equal(seen.filter(method=>method==='native-user.answer').length,2);
+  }finally{control.handoff=undefined;client.close();await server.close();}
+});
 
 test('MCP 使用整段表单租约，已返回的原生答案由协调器判定时效',async t=>{
   const now=Date.now(),expires_at=now+300_000;
@@ -30,6 +68,49 @@ test('MCP 使用整段表单租约，已返回的原生答案由协调器判定�
   assert.deepEqual(calls,['native-user.claim','native-user.answer']);assert.deepEqual(result,{applied:true});
 });
 
+test('工具取消后只为明确失效的用户输入补发原窗口通知，不转发选择或租约',async()=>{
+  for(const inline of [false,true])for(const code of ['native_request_expired','disconnected']){
+    const controller=new AbortController(),notifications:unknown[]=[];
+    const claim={lease:'secret',kind:'permission' as const,expires_at:Date.now()+60000,message,requested_schema:schema,feedback_scope:'same'};
+    const rpc=async<T>(method:string,params:Record<string,unknown>)=>{
+      if(method==='native-user.claim')return claim as T;
+      if(method==='native-user.unapplied'){notifications.push(params);return{queued:true} as T;}
+      assert.equal(method,inline?'question.user.submit':'native-user.answer');
+      controller.abort();
+      throw new BridgeError(code,'未取得答复');
+    };
+    const server={getClientCapabilities:()=>({elicitation:{}}),elicitInput:async()=>({action:'accept' as const,content:{option:'allow'}})};
+    const {kind,...form}=claim,options={signal:controller.signal};
+    await assert.rejects(inline?resolveInlineQuestion(server,{request_id:requestId,inline_form:form},rpc,options):
+      resolveNativeRequest(server,requestId,rpc,options),{code});
+    assert.deepEqual(notifications,code==='disconnected'?[]:[{request_id:requestId,feedback_scope:'same',kind:inline?'form':kind,reason:'changed'}]);
+  }
+});
+
+test('接管时只重交原表单的同一份决定，结果未知时不再次作答',async()=>{
+  const claim={lease:'same',expires_at:Date.now()+30_000,message,requested_schema:schema};
+  const answers:Record<string,unknown>[]=[];
+  let shown=0;
+  const server={getClientCapabilities:()=>({elicitation:{}}),elicitInput:async()=>{
+    shown++;
+    return{action:'accept' as const,content:{option:'reject'}};
+  }};
+  const send=async<T>(method:string,params:Record<string,unknown>)=>{
+    if(method==='native-user.claim')return claim as T;
+    if(method==='native-user.release')return{pending:true} as T;
+    answers.push(params);
+    if(answers.length===1)throw new BridgeError('native_request_reattaching','正在接管。');
+    if(answers.length>2)throw new BridgeError('disconnected','提交结果未知。');
+    return{applied:true} as T;
+  };
+  assert.deepEqual(await resolveNativeRequest(server,requestId,send,{}),{applied:true});
+  assert.equal(shown,1);
+  assert.equal(answers.length,2);
+  assert.deepEqual(answers[1],answers[0]);
+  await assert.rejects(resolveNativeRequest(server,requestId,send,{}),{code:'disconnected'});
+  assert.equal(answers.length,3);
+});
+
 for(const reason of ['form_shape_unsupported','window_form_unavailable'] as const)test('内联表单不可显示时向原租约记录准确原因：'+reason,async()=>{
   const calls:{method:string;params:Record<string,unknown>}[]=[],invalid=reason==='form_shape_unsupported';
   const result=await resolveInlineQuestion({getClientCapabilities:()=>invalid?{elicitation:{form:{}}}:undefined,
@@ -39,6 +120,51 @@ for(const reason of ['form_shape_unsupported','window_form_unavailable'] as cons
   {signal:new AbortController().signal});
   assert.deepEqual(calls,[{method:'question.user.submit',params:{request_id:'inline-question',lease:'original-lease',action:'cancel',reason}}]);
   assert.equal((result as {reason:string}).reason,reason);
+});
+
+for(const [name,frames] of modelTraces<{stage:string;lease:string}>('nativeDismissal')){
+  if(frames[0]?.event!=='inline')continue;
+  test('内联关窗遇到交接只发一次取消，明确拒收才反馈待答 '+name,async()=>{
+    const calls:Record<string,unknown>[]=[];
+    let rejectCancel!:(error:BridgeError)=>void,stage='sending';
+    const closed=resolveInlineQuestion({getClientCapabilities:()=>({elicitation:{}}),elicitInput:async()=>assert.fail()},
+      {request_id:'inline',inline_form:{lease:'original',expires_at:Date.now()+10000,message:'选择',requested_schema:schema}},
+      async(method,params)=>{
+        assert.equal(method,'question.user.submit');
+        calls.push(params);
+        return new Promise<never>((_,reject)=>{rejectCancel=reject;});
+      },{signal:AbortSignal.abort()});
+    for(const {event,state} of frames){
+      if(event!=='inline'&&event!=='dismiss'){
+        const code=event==='handoff'?'handoff_retry':event==='disconnected'?'disconnected':'native_request_reattaching';
+        const error=Object.assign(new BridgeError(code,'交接中的关窗'),{uncertain:event==='ambiguous'});
+        rejectCancel(error);
+        if(state.stage==='unknown'){
+          await assert.rejects(closed,value=>value===error);
+          stage='unknown';
+        }else{
+          const result=await closed as {status:string;request_id:string;reason:string;message:string;model_text:string;user_text:string};
+          stage=result.status;
+          assert.equal(result.request_id,'inline');
+          assert.equal(result.reason,'form_interrupted');
+          assert.equal(result.message,result.model_text);
+          assert.match(result.model_text,/plain text/);
+          assert.match(result.user_text,/未收到答案/);
+          assert.doesNotMatch(JSON.stringify(result),/original|inline_form/);
+        }
+      }
+      assert.equal(stage,state.stage,event);
+      assert.deepEqual(calls,[{request_id:'inline',lease:state.lease,action:'cancel'}]);
+    }
+  });
+}
+
+test('宿主直接返回 decline 不替用户拒绝原生问题，转由当前对话询问',async()=>{
+  const result=await resolveInlineQuestion({getClientCapabilities:()=>({elicitation:{}}),elicitInput:async()=>({action:'decline'})},
+    {request_id:'inline',inline_form:{lease:'lease',expires_at:Date.now()+10000,message:'选择',requested_schema:schema}},
+    async<T>(_method:string,params:Record<string,unknown>)=>{assert.equal(params.action,'cancel');return{status:'cancelled'} as T;},
+    {}) as {reason:string;message:string};
+  assert.equal(result.reason,'form_dismissed');assert.match(result.message,/plain text/);
 });
 
 test('新版 MCP 取消旧协调器的内联租约时省略不支持的原因字段，模型仍得到文字提问指引',async()=>{

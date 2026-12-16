@@ -16,7 +16,7 @@ export const custodyPrepareSchema=z.object({protocol:z.literal(CUSTODY_PROTOCOL)
 const descriptorSchema=custodyPrepareSchema.omit({startupToken:true}).extend({updateId:updateIdSchema,ticket:z.string().regex(/^[0-9a-f]{64}$/),expiresAt:z.number().int().positive()});
 export type CustodyDescriptor=z.infer<typeof descriptorSchema>;
 export type CustodyGeneration=z.infer<typeof generationSchema>;
-export type CustodyResult={used:boolean;transferred:number;held:number};
+export type CustodyResult={used:boolean;transferred:number;held:number;pendingRoutes?:number};
 export const sameGeneration=(a:CustodyGeneration,b:CustodyGeneration)=>a.pid===b.pid&&a.startedAt===b.startedAt;
 export const emptyCustodyResult=():CustodyResult=>({used:false,transferred:0,held:0});
 

@@ -248,6 +248,7 @@ test('Step-4 私有回执索引：重试代次隔离、非 UUID 通知投递与�
   await new Promise(r=>setTimeout(r,20));
   assert.equal(delivered.length,1);
   const tok1=delivered[0]!.nativeUuid!;
+  assert.equal(f.store.setting('roomReceipt:'+tok1),undefined);
   assert.equal(f.store.rooms.deliveryFor(m1.message.id,f.c.id)?.state,'accepted');
   assert.equal(f.store.rooms.deliveryFor(m1.message.id,f.c.id)?.attempts,1);
   runtime.poll();
@@ -302,6 +303,8 @@ test('AGY member_facts 仅在首投、变化或恢复时发送；预算省略或
   let nextOutcome:'ok'|'fail'='ok';
   let needRecovery=false;
   const route:AgyRoute={roomId:f.room.id,memberId:f.g.id,membershipId:f.store.rooms.membership(f.room.id,f.g.id)!.id,generation:'gen-1',sessionId:'agy-s1'};
+
+  f.store.deactivate(f.g.id);
   f.store.updatePeer(f.g.id,{sessionId:route.sessionId});
   const opened:AgyOpenResult={route,capabilities:{protocolVersion:1,loadSession:true,resumeSession:false,closeSession:true,images:false},state:'ready',permission:'bypass'};
   const agyAdapter={
@@ -357,6 +360,7 @@ test('AGY member_facts 仅在首投、变化或恢复时发送；预算省略或
 
   nextOutcome='fail';
   await sendToAgy('a1','第一次失败');
+  assert.equal(f.store.endpoint(f.g.id)?.epoch,route.generation);
   assert.equal(prompts.length,1);
   assert.ok(JSON.parse(prompts[0]!).member_facts,'首投应携带 member_facts');
 

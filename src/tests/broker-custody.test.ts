@@ -4,7 +4,11 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {Broker,type Adapters} from '../broker/coordinator.js';
 import {reserveBrokerStartup} from '../broker/broker-startup.js';
-import type {ParkedCustody} from '../broker/broker-custody.js';
+import {UpgradeFence} from '../broker/upgrade-fence.js';
+import type {CustodyAcquisition,ParkedCustody} from '../broker/broker-custody.js';
+import {ownedCodexLease} from '../hosts/codex/codex-owned-routes.js';
+import {acquireCodexGroups} from '../hosts/codex/codex-handoff.js';
+import {modelTraces} from './support/model-traces.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {Questions} from '../integration/mcp/questions.js';
 import {Store} from '../storage/store.js';
@@ -18,6 +22,8 @@ import {waitForPartnerQuestion} from '../integration/mcp/question-wait.js';
 import {once} from 'node:events';
 import {WebSocketServer,type WebSocket} from 'ws';
 import {CodexAdapter} from '../hosts/codex/adapter.js';
+import {AgyAdapter} from '../hosts/agy/adapter.js';
+import type {RoomServices} from '../broker/rooms/services.js';
 import {StartupRoutes} from '../broker/startup-routes.js';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -40,18 +46,30 @@ class HandoffAdapter extends FakeAdapter{
   pending=false;
   paused=false;
   failure?:Error;
-  promoted:string[]=[];
+  promoted:readonly string[]=[];
   pauseHandoff(){this.paused=true;return{pending:()=>this.pending,resume:()=>{this.paused=false;}};}
   async prepareHandoff(){}
   parkHandoff():ParkedCustody{
     if(this.failure)throw this.failure;
     return{offers:[],live:()=>false,release:()=>{},close:()=>{}};
   }
-  async acquireHandoff(){return{promoted:this.promoted,transferred:this.promoted.length,held:0};}
+  async acquireHandoff(...[custody,,settled]:Parameters<CodexAdapter['acquireHandoff']>){
+    for(const offer of custody.offers)settled?.([offer.memberId],this.promoted.includes(offer.memberId));
+    return{promoted:this.promoted,transferred:this.promoted.length,held:custody.offers.length-this.promoted.length};
+  }
   async connect(address:string){
     this.connected.push(address);
     return{request:async(...args:any[])=>({thread:{id:args[1]?.threadId,status:{type:'idle'},turns:[]}})};
   }
+}
+function incoming(f:ReturnType<typeof fixture>,ids=[f.x.id]):CustodyAcquisition{
+  const controller=new AbortController();
+  return {offers:ids.map(id=>({id,groupId:id,...ownedCodexLease({peer:f.store.peer(id),endpoint:f.store.endpoint(id)!})!})),
+    signal:controller.signal,verify:async()=>true,resolve:async()=>{},close:()=>controller.abort()};
+}
+
+async function caughtUp(f:ReturnType<typeof fixture>,id=f.x.id){
+  await (f.broker as unknown as {startupCatchups:Map<string,Promise<void>>}).startupCatchups.get(id);
 }
 
 function fixture(t:TestContext,handoffInProgress=()=>false,runtime?:ConstructorParameters<typeof Broker>[5]){
@@ -104,6 +122,126 @@ test('交接预约与准备期间只暂缓过时协调器的模型提醒，状�
   assert.equal(broker.deliveryHealth.peek(pair.id,f.c.id).some(notice=>notice.factKey==='service_outdated'),false);
   offering=false;
   observe();observe();assert.equal(alertCount(),2);
+});
+
+function publishedUpgrade(home:string){
+  const buildId='new',directory=path.join(home,'runtime',buildId),entry=path.join(directory,'nxbridge.mjs');
+  const owner=managedMarker(home),intent={buildId,createdAt:Date.now()-300000};
+  mkdirSync(directory,{recursive:true});mkdirSync(path.join(home,'bin'),{recursive:true});
+  writeFileSync(entry,'','utf8');
+  writeFileSync(path.join(directory,'.nxbridge-runtime.json'),JSON.stringify({owner}));
+  writeFileSync(path.join(directory,'publish.json'),JSON.stringify({owner:'nxbridge-publish-v1',buildId,version:'fixture',files:{'nxbridge.mjs':'test'},dependencies:{}}));
+  writeFileSync(path.join(home,'bin','runtime.json'),JSON.stringify({owner,buildId,directory,entry}));
+  writeFileSync(path.join(home,'setup-state.json'),JSON.stringify({brokerUpgradePending:intent}));
+  return intent;
+}
+
+for(const during of [false,true])test('原生操作在预取'+(during?'期间':'之前')+'提交时，其他成员不停派，最后结算触发升级',async t=>{
+  const {broker,store,x,home,codex}=fixture(t);
+  const intent=publishedUpgrade(home),controls=broker.adapters.codex.nativeControls,epoch=controls.epoch;
+  const changes:boolean[]=[],rooms={handoffReady:()=>true,drain:(value:boolean)=>changes.push(value),nativeBusy:()=>!!controls.pending};
+  const internal=broker as unknown as {roomServices?:typeof rooms;upgradeFence:UpgradeFence;handoffRoutes():unknown[];
+    upgradeStatus(ids:string[]):{waiting_for?:string;operation?:string}};
+  let wakes=0,release:(()=>void)|undefined;
+  internal.upgradeFence=new UpgradeFence(home,rooms,()=>intent,()=>{wakes++;});
+  const start=()=>{release=controls.begin({memberId:x.id,operation:'restart'});};
+  const prefetched=t.mock.method(codex,'prepareHandoff',async()=>{await yieldToIo();start();});
+  const pause=t.mock.method(codex,'pauseHandoff');
+  t.mock.method(internal,'handoffRoutes',()=>[{peer:x,endpoint:store.endpoint(x.id)}]);
+  internal.roomServices=rooms;
+  if(!during)start();
+  await assert.rejects(broker.sealForHandoff({buildId:intent.buildId,updateId:'busy',signal:new AbortController().signal,
+    commit:()=>assert.fail('不可转交的提交尚未完成')}),{code:'handoff_busy'});
+  assert.equal(prefetched.mock.callCount(),Number(during));assert.equal(pause.mock.callCount(),0);
+  assert.deepEqual(changes,[]);assert.equal(controls.epoch,epoch);assert.ok(controls.current(epoch));
+  internal.roomServices=undefined;
+  const other=store.register(registration('codex','other-actor'));
+  const partner=store.register(registration('claude','another'));
+  store.pair(partner.id,other.id);
+  const scoped=internal.upgradeStatus([other.id,partner.id]);
+  assert.equal(scoped.waiting_for,undefined);assert.equal(scoped.operation,'restart','其他房间只显示操作类型，不透露成员身份');
+  const local=internal.upgradeStatus([x.id]);
+  assert.ok(local.waiting_for);assert.equal(local.operation,'restart');
+  const status=await broker.dispatch('status',{}) as {problems:{zh:string;quiet?:boolean}[]};
+  const rows=status.problems.filter(value=>value.zh.includes('正在升级'));
+  assert.equal(rows.length,1);assert.equal(rows[0]!.quiet,false);
+  assert.ok(rows[0]!.zh.startsWith(`nxbridge 正在升级，等 ${local.waiting_for} 重启结束后自动完成，无需操作`));
+  assert.match(rows[0]!.zh,/（已持续 \d+ 分钟）。$/);
+  const finish=broker.adapters.claude.nativeControls.begin({memberId:partner.id,operation:'settings'});
+  release!();release!();assert.equal(wakes,0);finish();finish();assert.equal(wakes,1);
+});
+
+test('已核验的升级跨交接重试保留同一时限，超时立即放行并保留原生转交门禁',async t=>{
+  const {broker,store,x,home}=fixture(t,()=>false,{entry:'old',generation:'before',buildId:'old',windowsIndependent:true});
+  const intent=publishedUpgrade(home),{buildId}=intent;
+  const peer=store.updatePeer(x.id,{owner:'nxbridge'}),endpoint={...store.endpoint(x.id)!,configHome:home};
+  store.saveEndpoint(endpoint);
+  broker.pairAnomalies.integration(peer,{hookError:'hooks refresh',hookRuntime:codexRuntimeRoute(endpoint),hookTrustIssue:'hooks_restart_required'});
+  let idle=false,now=0,paused=false;
+  const changes:boolean[]=[],rooms={handoffReady:()=>idle,drain:(value:boolean)=>{paused=value;changes.push(value);}};
+  const internal=broker as unknown as {roomServices:typeof rooms;upgradeFence:UpgradeFence;codexHooks:CodexHooks;
+    upgradeIdle():boolean;admitted:number;hookReceipts:Map<string,unknown>};
+  const {codexHooks}=internal;
+  const issue=codexHooks.runtimeIssues([peer.id])[0]!;
+  assert.equal(issue.state,'service_upgrading');assert.equal(issue.since,intent.createdAt);assert.equal(issue.retry_command,undefined);
+  assert.doesNotMatch(issue.message,/nxbridge update/);assert.throws(()=>codexHooks.guard(peer,endpoint),{code:'handoff_retry'});
+  internal.roomServices=rooms;
+  internal.upgradeFence=new UpgradeFence(home,{...rooms,handoffReady:()=>internal.upgradeIdle()},()=>intent,()=>assert.fail('已有交接请求'),()=>now);
+  const seal=(updateId:string,signal=new AbortController().signal)=>broker.sealForHandoff({updateId,signal,buildId,commit:()=>assert.ok(idle)});
+  const abort=new AbortController(),first=assert.rejects(seal('one',abort.signal),{code:'handoff_drain_interrupted'});
+  await yieldToIo();abort.abort();await first;assert.equal(paused,true);
+
+  const second=assert.rejects(seal('two'),{code:'handoff_busy'});
+  await yieldToIo();now+=120000;await second;assert.equal(paused,false);
+  changes.length=0;
+  const routes=t.mock.method(broker as any,'handoffRoutes',()=>[{peer,endpoint}]);
+  const prepare=t.mock.method(broker.adapters.codex,'prepareHandoff',async()=>{});
+  await assert.rejects(seal('three'),{code:'handoff_busy'});assert.deepEqual(changes,[]);
+  assert.equal(routes.mock.callCount(),0);assert.equal(prepare.mock.callCount(),0);
+  routes.mock.restore();prepare.mock.restore();
+  await broker.dispatch('ping',{});
+  idle=true;
+
+  internal.admitted++;
+  const clear=t.mock.method(globalThis,'clearTimeout'),timer=setTimeout(()=>assert.fail('旧回执定时器没有撤销'),5000);
+  internal.hookReceipts.set('pending',{timer});
+  assert.equal(internal.upgradeIdle(),true);
+  try{(await seal('four')).close();assert.equal(internal.hookReceipts.size,0);assert.ok(clear.mock.calls.some(call=>call.arguments[0]===timer));}
+  finally{clearTimeout(timer);}
+  assert.throws(()=>store.setSetting('late','blocked'));
+});
+
+test('房间长操作在私有交接凭据到期前明确暂缓，沿用原停派预算',async t=>{
+  const {home,broker}=fixture(t),intent=publishedUpgrade(home);
+  let idle=false;
+  const changes:boolean[]=[],rooms={handoffReady:()=>idle,drain:(paused:boolean)=>changes.push(paused)};
+  const internal=broker as unknown as {roomServices:typeof rooms;upgradeFence:UpgradeFence};
+  internal.roomServices=rooms;
+  const request=()=>broker.sealForHandoff({updateId:'rooms',buildId:intent.buildId,signal:new AbortController().signal,
+    commit:()=>assert.ok(idle)});
+  await assert.rejects(request(),{code:'handoff_busy'});
+  assert.equal(internal.upgradeFence.since,intent.createdAt);
+  assert.deepEqual(changes,[true]);await broker.dispatch('ping',{});
+  idle=true;(await request()).close();assert.deepEqual(changes,[true]);
+});
+
+test('旧入口接手已停派的房间后只有本次封存能放行，旧升级计时器不得抢先放行',async t=>{
+  const {broker,home}=fixture(t);
+  const changes:boolean[]=[],rooms={handoffReady:()=>false,drain:(value:boolean)=>changes.push(value)};
+  const internal=broker as unknown as {roomServices:typeof rooms;upgradeFence:UpgradeFence};
+  internal.roomServices=rooms;
+  const intent={buildId:'new',createdAt:1};
+  t.mock.timers.enable({apis:['setTimeout']});
+  const fence=internal.upgradeFence=new UpgradeFence(home,rooms,()=>undefined);
+  fence.begin(intent);
+  const abort=new AbortController();
+  const sealing=assert.rejects(broker.sealForHandoff({updateId:'legacy',signal:abort.signal,commit:()=>assert.fail()}),
+    {code:'handoff_drain_interrupted'});
+  t.mock.timers.tick(1000);
+  assert.deepEqual(changes,[true]);
+  abort.abort();t.mock.timers.tick(20);await sealing;
+  assert.deepEqual(changes,[true,false]);
+  t.mock.timers.reset();
 });
 
 test('交接进行时同步巡检阶段给身份查询留出 I/O，常态阶段不等待',async t=>{
@@ -169,7 +307,81 @@ test('房间先排空时工具仍可结算；取消交接恢复派工，再次�
   assert.equal(committed,true);
 });
 
-test('封存等待公开请求和 Mod 的实际内层工作，丢弃迟到生产者写入',async t=>{
+test('不可转交的启停超过预算即撤销全局停派，结算后可以正常交接',async t=>{
+  const f=fixture(t),changes:boolean[]=[];
+  const internal=f.broker as unknown as {roomServices:{drain(value:boolean):void;handoffReady():boolean}};
+  internal.roomServices={drain:value=>changes.push(value),handoffReady:()=>true};
+  f.codex.pending=true;
+  await assert.rejects(f.broker.sealForHandoff({updateId:'starting',signal:new AbortController().signal,
+    commit:()=>assert.fail('不可转交的提交尚在进行')}),{code:'handoff_busy'});
+  assert.deepEqual(changes,[true,false]);assert.equal(f.codex.paused,false);
+  await f.broker.dispatch('ping',{});
+  f.codex.pending=false;
+  (await f.broker.sealForHandoff({updateId:'started',signal:new AbortController().signal,commit:()=>{}})).close();
+  assert.deepEqual(changes,[true,false,true]);
+});
+
+test('房间回执读取挂起时封存已领取原文，迟到结果不能改写接班者账本',async t=>{
+  const f=fixture(t),entered=barrier(),resume=barrier();
+  f.store.unpair(f.pair.id);
+  const y=f.store.register(registration('codex','room-y'));
+  for(const peer of [f.c,f.x,y])f.store.updatePeer(peer.id,{state:'ready'});
+  const room=f.store.rooms.create([f.c.id,f.x.id,y.id]);
+  Object.assign(f.broker.adapters,{agy:new AgyAdapter(f.home,{},async()=>{throw Error('夹具不启动宿主');})});
+  f.broker.installRoomSupport();
+  const {runtime}=(f.broker as unknown as {roomServices:RoomServices}).roomServices;
+  const send=(callId:string)=>f.store.rooms.accept({roomId:room.id,senderId:f.c.id,callId,body:callId,
+    expectedRevision:f.store.rooms.room(room.id)!.revision,addressees:[{peerId:f.x.id,replyRequired:false}]}).message;
+  const initial=send('submitted');
+  const pickup=runtime.received({host:'codex',sessionId:'x',callId:'pickup'},f.store.peer(f.x.id));
+  assert.ok('room_receipt' in pickup&&pickup.room_receipt);
+  const receipt=pickup.room_receipt;
+  f.codex.reconcile=async()=>{entered.open();await resume.wait;return[{messageId:initial.id,turnId:'old',itemId:'old',roomReceipt:receipt}];};
+  runtime.poll({only:f.x.id});
+  const reading=f.broker.reconcile(f.x.id);await entered.wait;
+  const queued=send('unsubmitted');
+  try{
+    (await f.broker.sealForHandoff({updateId:'room-read',signal:AbortSignal.timeout(5000),commit:()=>{}})).close();
+    const next=new Store(f.file);
+    try{
+      next.recover();
+      const actual=()=>[initial,queued].map(({id})=>{const copy=next.rooms.deliveryFor(id,f.x.id)!;return [copy.state,copy.attempts];});
+      const expected=[['unknown',1],['accepted',0]];
+      assert.deepEqual(actual(),expected);
+      resume.open();assert.equal(await reading,false);
+      assert.deepEqual(actual(),expected);assert.equal(f.codex.injected.length,0);
+    }finally{next.close();}
+  }finally{resume.open();await reading;}
+});
+
+for(const submitted of [false,true])test('Claude 配对投递在封存时'+(submitted?'已提交不能重发':'尚未提交退回待发'),async t=>{
+  const f=fixture(t),entered=barrier(),resume=barrier();
+  f.store.updatePeer(f.c.id,{state:'ready'});f.store.updatePeer(f.x.id,{state:'ready'});
+  const original=f.store.accept(f.pair,f.x,'原文','pair-send'),sent:string[]=[];
+  const broker=f.broker as unknown as {deliverPair(id:string,messages:ReturnType<Store['pendingFacts']>,recovery:Promise<boolean>):Promise<boolean>};
+  f.claude.deliver=async(_peer,_endpoint,message)=>{
+    if(!submitted){entered.open();await resume.wait;}
+    if(!await message.beforeSubmit!())return{state:'expired',evidence:'已撤销'};
+    sent.push(message.id);entered.open();await resume.wait;
+    return{state:'runtimeQueued',evidence:'原生迟到回执'};
+  };
+  const delivery=broker.deliverPair(f.c.id,f.store.pendingFacts(f.c.id),Promise.resolve(true));
+  try{
+    await Promise.race([entered.wait,delivery.then(()=>assert.fail('未进入原生发送'))]);
+    assert.equal(f.store.message(original.id).state,'sending');
+    (await f.broker.sealForHandoff({updateId:'inbox',signal:AbortSignal.timeout(5000),commit:()=>{}})).close();
+    const next=new Store(f.file);
+    try{
+      next.recover();
+      const restored=next.message(original.id);
+      assert.equal(restored.state,submitted?'unknown':'accepted');assert.equal(restored.attempts,1);
+      resume.open();await delivery;
+      assert.deepEqual(sent,submitted?[original.id]:[]);assert.deepEqual(next.message(original.id),restored);
+    }finally{next.close();}
+  }finally{resume.open();await delivery;}
+});
+
+test('封存宽限内允许公开请求和 Mod 的实际内层工作结算，丢弃迟到生产者写入',async t=>{
   const f=fixture(t),actual=barrier(),outer=barrier(),entered=barrier();
 
   const broker=f.broker as unknown as {dispatchRequest(method:string,raw:unknown):Promise<unknown>;dispatchAdmitted(method:string,raw:unknown):Promise<unknown>};
@@ -306,7 +518,7 @@ test('实际 IPC 问题等待跨封存后完成正常长轮询并继续等待同
   }finally{await listener.close();await next.stop();store.close();}
 });
 
-for(const overflow of [false,true])test(`实际用户窗口连接在${overflow?'观察达到上限':'取消排空'}后保留审批、完成和读件回执`,async()=>{
+for(const overflow of [false,true])test(`实际用户窗口连接在${overflow?'大帧到达并撤销':'取消排空'}后保留审批、完成和读件回执`,async t=>{
   const temp=temporaryDirectory(),home=temp.directory,store=new Store(':memory:'),codex=new CodexAdapter(DEFAULT_CONFIG,home);
   const native=new WebSocketServer({host:'127.0.0.1',port:0});await once(native,'listening');
   const broker=new Broker(store,DEFAULT_CONFIG,{codex,claude:new FakeAdapter()} as unknown as Adapters,home);
@@ -323,9 +535,12 @@ for(const overflow of [false,true])test(`实际用户窗口连接在${overflow?'
       ['thread/read','thread/resume'].includes(message.method)?{thread:{id:'user-window',cwd:home,status:{type:active?'active':'idle'}}}:{data:[]};
     socket.send(JSON.stringify({id:message.id,result}));
   }));
-  const preparing=barrier(),continueSeal=barrier(),abort=new AbortController();
-  const secondPreparing=barrier(),continueSecondSeal=barrier(),abortSecond=new AbortController();
-  codex.prepareHandoff=async()=>{preparing.open();await continueSeal.wait;};
+  const preparing=barrier(),abort=new AbortController(),abortSecond=new AbortController();
+  const pause=codex.pauseHandoff.bind(codex);
+  codex.pauseHandoff=()=>{
+    const paused=pause();
+    preparing.open();return{...paused,pending:()=>true};
+  };
   let sealing:Promise<unknown>|undefined,secondSealing:Promise<unknown>|undefined;
   try{
     const x=store.register(registration('codex','user-window',{cwd:home,endpoint:{mode:'app-server',address:endpoint,epoch:endpoint,pid:null,procStart:null}}));
@@ -333,7 +548,10 @@ for(const overflow of [false,true])test(`实际用户窗口连接在${overflow?'
     const message=store.accept(pair,c,'原消息','test-receipt');store.claim(message.id);store.transition(message.id,'runtimeQueued');
     const rpc=await codex.attach(x,store.endpoint(x.id)!);
     assert.deepEqual(writes.splice(0),['resume']);
-    sealing=assert.rejects(broker.sealForHandoff({updateId:'user-rollback',signal:abort.signal,commit:()=>assert.fail('排空不能提交')}),{code:overflow?'handoff_observations_busy':'handoff_drain_interrupted'});
+
+    const now=performance.now();
+    t.mock.method(performance,'now',()=>now);
+    sealing=assert.rejects(broker.sealForHandoff({updateId:'user-rollback',signal:abort.signal,commit:()=>assert.fail('排空不能提交')}),{code:'handoff_drain_interrupted'});
     await preparing.wait;
     const send=(method:string,fields:Record<string,unknown>,id?:string)=>connected!.send(JSON.stringify({id,method,params:{threadId:x.sessionId,...fields}}));
     active=true;send('turn/started',{turn:{id:'real-turn'}});
@@ -347,18 +565,19 @@ for(const overflow of [false,true])test(`实际用户窗口连接在${overflow?'
     assert.deepEqual(observed,[]);
     send('item/completed',{turnId:'real-turn',item:{id:'get',type:'functionCallOutput',namespace:'claude',name:'receive_messages',output:JSON.stringify({messages:[{message_id:message.id}]})}});
     active=false;send('turn/completed',{turn:{id:'real-turn',status:'completed'}});
-    if(overflow)send('thread/fixture-observation',{turnId:'real-turn',data:'x'.repeat(4*1024*1024)});
     await rpc.request('config/read');
-    if(!overflow){assert.equal(store.message(message.id).state,'runtimeQueued');abort.abort();}
-    else{
-      codex.prepareHandoff=async()=>{secondPreparing.open();await continueSecondSeal.wait;};
-      secondSealing=assert.rejects(broker.sealForHandoff({updateId:'next-drain',signal:abortSecond.signal,commit:()=>assert.fail('第二次排空不能提交')}),{code:'handoff_drain_interrupted'});
-      void secondSealing.catch(()=>{});await Promise.race([secondPreparing.wait,secondSealing]);
+    assert.equal(store.message(message.id).state,'runtimeQueued');
+    if(overflow){
+      const received=once(rpc,'notification');
+      send('thread/fixture-observation',{turnId:'real-turn',data:'x'.repeat(4*1024*1024)});
+      assert.equal((await received)[0].method,'thread/fixture-observation');
     }
-    continueSeal.open();await sealing;
-    if(secondSealing){
+    const blocked=rpc.request('config/read');
+    abort.abort();await sealing;await blocked;
+    if(overflow){
+      secondSealing=assert.rejects(broker.sealForHandoff({updateId:'next-drain',signal:abortSecond.signal,commit:()=>assert.fail('第二次排空不能提交')}),{code:'handoff_drain_interrupted'});
       await assert.rejects(broker.dispatch('ping',{}),{code:'handoff_retry'});
-      abortSecond.abort();continueSecondSeal.open();await secondSealing;
+      abortSecond.abort();await secondSealing;
     }
     assert.deepEqual(observed,['turn/started','item/commandExecution/requestApproval','error','item/agentMessage/delta','error','item/completed','turn/completed',...(overflow?['thread/fixture-observation']:[])]);
     assert.equal(broker.health.get(endpoint,x.sessionId!)?.state,'ready',JSON.stringify(store.events().filter(e=>e.type==='pump.failed')));
@@ -366,8 +585,8 @@ for(const overflow of [false,true])test(`实际用户窗口连接在${overflow?'
     assert.equal(codex.listenerCount('native')>0,true);assert.equal((await codex.connect(endpoint))===rpc,true);
     assert.deepEqual(writes,[]);
   }finally{
-    abort.abort();continueSeal.open();await sealing?.catch(()=>{});
-    abortSecond.abort();continueSecondSeal.open();await secondSealing?.catch(()=>{});
+    abort.abort();await sealing?.catch(()=>{});
+    abortSecond.abort();await secondSealing?.catch(()=>{});
     await broker.stop();store.close();for(const socket of native.clients)socket.terminate();await new Promise<void>(resolve=>native.close(()=>resolve()));await temp.cleanup();
   }
 });
@@ -426,7 +645,7 @@ test('接班补证期间仍响应 IPC，新原生轮次胜过先前探针，控�
   f.store.saveEndpoint({...endpoint,mode:'app-server',address:'隔离原生连接'});
   f.codex.promoted=[f.x.id];
   const raced=barrier(),resume=barrier();holdNativeProbe(f,raced,resume);
-  const start=f.broker.start({offers:[],signal:new AbortController().signal,verify:async()=>false,resolve:async()=>{}});
+  const start=f.broker.start(incoming(f));
   await raced.wait;
   try{
     assert.equal((await f.broker.dispatch('ping',{}) as any).pid,process.pid);
@@ -434,7 +653,7 @@ test('接班补证期间仍响应 IPC，新原生轮次胜过先前探针，控�
     f.codex.emit('native',{address:'隔离原生连接',message:{method:'turn/started',params:{threadId:'x',turn:{id:'newer'}}}});
     assert.equal(f.store.peer(f.x.id).state,'ready');
   }finally{resume.open();}
-  await start;assert.equal((await f.broker.dispatch('ping',{}) as any).pid,process.pid);assert.equal(f.store.peer(f.x.id).state,'busy');
+  await start;await caughtUp(f);assert.equal((await f.broker.dispatch('ping',{}) as any).pid,process.pid);assert.equal(f.store.peer(f.x.id).state,'busy');
 });
 
 test('慢路由认领不挡住查询和既有配对排队，控制与 hook 不等待认领，也不隐式创建搭档',async t=>{
@@ -442,8 +661,8 @@ test('慢路由认领不挡住查询和既有配对排队，控制与 hook 不�
   await bindNativeFixture(f);
   f.codex.acquireHandoff=async()=>{entered.open();await resume.wait;return{promoted:[],transferred:0,held:0};};
   const original=f.store.accept(f.pair,f.c,'原投递','original');f.store.claim(original.id);
-  const start=f.broker.start({offers:[],signal:new AbortController().signal,verify:async()=>false,resolve:async()=>{}},undefined,serving.open);
-  await serving.wait;await entered.wait;
+  const start=f.broker.start(incoming(f),undefined,serving.open);
+  await serving.wait;await entered.wait;await start;
   try{
     assert.equal((await f.broker.dispatch('ping',{}) as any).pid,process.pid);
     assert.equal(f.store.message(original.id).state,'unknown');
@@ -453,13 +672,109 @@ test('慢路由认领不挡住查询和既有配对排队，控制与 hook 不�
     assert.equal(f.store.message(first.message_id).attempts,0);
     assert.equal((await f.broker.dispatch('status',{actor}) as any).paired,true);
     await f.broker.dispatch('receive',{...actor,callId:'startup-receive'});
-    for(const method of ['hook.client','broker.handoff.prepare','shutdown','codex.restart','codex.restart.target'])
-      await assert.rejects(f.broker.dispatch(method,{}),{code:'starting'});
+    const {startupRoutes,memberLifecycle}=f.broker as unknown as {startupRoutes:StartupRoutes;memberLifecycle:BrokerLifecycleCoordinator};
+    assert.equal(startupRoutes.claiming(f.x.id),true);assert.equal(startupRoutes.claimCheck(f.x.id),false);
+    assert.equal(await memberLifecycle.schedulePairedRecovery(f.x.id,true),false);
+    await assert.rejects(f.question(),{code:'starting'});
     f.store.register(registration('claude','unpaired'));
-    await assert.rejects(f.broker.dispatch('send',{actor:{host:'claude',sessionId:'unpaired',callId:'new'},message:'不能创建新搭档'}),{code:'starting'});
+    await assert.rejects(f.broker.dispatch('send',{actor:{host:'claude',sessionId:'unpaired',callId:'new'},message:'不能创建新搭档'}),{code:'partner_missing'});
     assert.equal(f.store.pairs().length,1);assert.equal(f.codex.created.length,0);assert.equal(f.claude.created.length,0);
     assert.deepEqual(f.codex.injected,[]);assert.deepEqual(f.codex.woken,[]);
   }finally{resume.open();await start;}
+});
+
+test('上一代的认领在再次交接暂停时完成，撤销暂停后仍晋升且只核对一次',async t=>{
+  const f=fixture(t),acquired=barrier(),paused=barrier(),settled=barrier(),abort=new AbortController();
+  await bindNativeFixture(f);
+  f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
+  f.codex.acquireHandoff=async(_custody,_trace,notify)=>{
+    await acquired.wait;notify!([f.x.id],true);settled.open();
+    return{promoted:[f.x.id],transferred:1,held:0};
+  };
+  const pause=f.codex.pauseHandoff.bind(f.codex);
+  f.codex.pauseHandoff=()=>{const result=pause();paused.open();return result;};
+  const custody=incoming(f),internal=f.broker as unknown as {startupRoutes:StartupRoutes};
+  const begin=t.mock.method(internal.startupRoutes,'begin');
+  await f.broker.start(custody);
+  f.codex.pending=true;
+  const sealing=assert.rejects(f.broker.sealForHandoff({signal:abort.signal,updateId:'interrupted',
+    commit:()=>assert.fail('不得越过可撤销区段')}),{code:'handoff_drain_interrupted'});
+  try{
+    await paused.wait;acquired.open();await settled.wait;await yieldToIo();
+    assert.equal(internal.startupRoutes.claiming(f.x.id),true);
+    assert.equal(custody.signal.aborted,false);
+  }finally{acquired.open();abort.abort();await sealing;f.codex.pending=false;}
+  await caughtUp(f);
+  assert.equal(custody.signal.aborted,true);assert.equal(begin.mock.callCount(),1);
+  assert.equal(internal.startupRoutes.blocked(f.x.id),false);
+  await f.broker.dispatch('ping',{});
+});
+
+test('审批阻塞一组时按 Quint 轨迹独立认领、投递另一组，迟到认领不能晋升',async t=>{
+  const frames=modelTraces<{phase:string;a:string;b:string}>('brokerHandoff').find(([name])=>name==='approval')![1];
+  const f=fixture(t),native=await bindNativeFixture(f);
+  const other=f.store.register(registration('codex','slow')),sender=f.store.register(registration('claude','other'));
+  f.store.pair(sender.id,other.id);
+  for(const peer of [f.x,other]){
+    f.store.updatePeer(peer.id,{owner:'nxbridge',state:'ready'});
+    f.store.saveEndpoint({...f.store.endpoint(peer.id)!,address:'unix://'+peer.id,runtimeId:peer.id,pid:native.pid,procStart:native.startedAt});
+  }
+  const custody=incoming(f,[f.x.id,other.id]);
+  for(const offer of custody.offers)offer.profile={sessionId:offer.sessionId,offset:1,complete:true,verified:true,meta:{},settings:{}};
+  const fast=barrier(),slow=barrier(),connected=barrier(),complete=barrier();
+  const reading=barrier(),history=barrier();
+  holdNativeProbe(f,reading,history);
+  const promoted=new Set<string>(),closed=new Set<string>();
+  f.codex.hasSubscription=peer=>promoted.has(peer.id);
+  f.codex.acquireHandoff=async(client,measure,settled)=>acquireCodexGroups(client,async ([offer])=>{
+    const id=offer!.memberId;
+    return{acquire:async()=>{await (id===f.x.id?fast:slow).wait;},validate:()=>{},promote:()=>{promoted.add(id);},
+      close:async()=>{closed.add(id);}};
+  },measure,undefined,undefined,(ids,active)=>{
+    settled!(ids,active);
+    if(active)connected.open();
+  }).finally(complete.open);
+  const b=f.broker as unknown as {startupRoutes:StartupRoutes};
+  const send=(sessionId:string)=>f.broker.dispatch('send',{actor:{host:'claude',sessionId,callId:'deliver-'+sessionId},message:'交接期间的原文'}) as Promise<{message_id:string}>;
+  const serving=frames.findIndex(row=>row.state.phase==='serving');
+  assert.ok(serving>0);
+  await f.broker.start(custody);
+  try{
+    const queued=await send('other');
+    let sent:string|undefined;
+    for(const {event,state} of frames.slice(serving)){
+      if(event==='aconnected'){fast.open();await connected.wait;await reading.wait;}
+      if(event==='ahistory'){history.open();await caughtUp(f);}
+      if(event==='adeliver'){
+        sent??=(await send('c')).message_id;
+        await f.broker.pump();
+        assert.equal(f.store.message(sent).attempts,state.a==='catchup'?0:1);
+        assert.equal(f.codex.injected.filter(call=>call.output.includes(sent!)).length,state.a==='catchup'?0:1);
+      }
+      if(event==='tick'&&state.b==='held'){custody.close!();await complete.wait;assert.ok(closed.has(other.id));}
+      if(event==='blate'||event==='bconnected'){slow.open();await yieldToIo();}
+      if(state.b==='attaching'){
+        assert.equal(b.startupRoutes.claiming(other.id),true);assert.equal(f.store.message(queued.message_id).attempts,0);
+      }
+      if(state.a==='ready'||state.a==='delivered')assert.equal(b.startupRoutes.blocked(f.x.id),false);
+      assert.equal(promoted.has(other.id),false);
+      assert.equal(promoted.has(f.x.id),state.a!=='attaching');
+    }
+  }finally{history.open();fast.open();slow.open();custody.close!();await complete.wait;}
+});
+
+test('认领与历史核对使用同一静默起点，认领中不能提前降级或被周期修复抢走',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const routes=new StartupRoutes(()=>{});t.after(()=>routes.close());
+  routes.reserve(['waiting']);routes.fail('waiting');
+  assert.equal(routes.claimCheck('waiting'),false);
+  t.mock.timers.tick(290000);
+  assert.equal(routes.status()[0]!.quiet,true);
+  routes.begin(['waiting']);routes.fail('waiting');
+  t.mock.timers.tick(10000);
+  const row=routes.status()[0]!;
+  assert.equal(row.phase,'degraded');assert.equal(row.quiet,false);
+  assert.match(row.status_text.zh,/5 分钟/);assert.match(row.status_text.en,/5 min/);
 });
 
 test('认领期间的交接失败写入既有故障事件与阶段记录，不带原始错误正文',async t=>{
@@ -469,7 +784,7 @@ test('认领期间的交接失败写入既有故障事件与阶段记录，不�
     f.codex.emit('handoffFailed',{memberId:f.x.id,stage:'route_resume',code:'policy_verification_failed'});
     entered.open();await resume.wait;return{promoted:[],transferred:0,held:1};
   };
-  const start=f.broker.start({offers:[],signal:new AbortController().signal,verify:async()=>false,resolve:async()=>{}});
+  const start=f.broker.start(incoming(f));
   await entered.wait;
   try{
     const stage='handoff_route_resume:'+f.x.id,fault=f.store.faults.status().find(value=>value.stage===stage);
@@ -489,14 +804,18 @@ test('补证期间 hook 立即回退，稍后的原生历史结算回执；早�
   const original=f.store.accept(f.pair,f.c,'hook 之前已提交','native-output');f.store.claim(original.id);
   const transcript=path.join(f.home,'native-hook-history.jsonl');
 
-  f.codex.reconcile=async peer=>(await readCodexHistory(transcript,peer.sessionId!)).receipts;
+  const historyRead=t.mock.method(f.codex,'reconcile',async (peer:typeof f.x)=>
+    (await readCodexHistory(transcript,peer.sessionId!)).receipts);
   holdNativeProbe(f,entered,resume);
   await ensureHome(f.home);
   const server=await listenBroker(f.home,(method,params)=>f.broker.dispatch(method,params));
-  const start=f.broker.start({offers:[],signal:new AbortController().signal,verify:async()=>false,resolve:async()=>{}});
+  const start=f.broker.start(incoming(f));
   await entered.wait;
   let queued:string|undefined;
   try{
+
+    await f.broker.pump();
+    assert.equal(historyRead.mock.callCount(),0);
     const at=new Date().toISOString(),history=[
       {type:'session_meta',payload:{id:f.x.sessionId}},
       {type:'event_msg',timestamp:at,payload:{type:'task_started',turn_id:'native-turn'}},
@@ -514,9 +833,10 @@ test('补证期间 hook 立即回退，稍后的原生历史结算回执；早�
     assert.deepEqual(JSON.parse(result.stdout),{});assert.equal(existsSync(transcript),true);assert.equal(f.store.message(original.id).state,'unknown');
     const saved:any=await f.broker.dispatch('send',{actor:{host:'claude',sessionId:'c',callId:'catchup-queue'},message:'补证期间新消息'});
     queued=saved.message_id;await f.broker.pump();
+    assert.equal(historyRead.mock.callCount(),0);
     assert.equal(f.store.message(queued!).attempts,0);assert.equal(f.codex.injected.length,0);assert.equal(f.codex.woken.length,0);
   }finally{
-    resume.open();await start;await server.close();
+    resume.open();await start;await caughtUp(f);await server.close();
   }
   assert.equal(f.store.message(original.id).state,'contextObserved');assert.equal(f.store.message(original.id).attempts,1);
   await f.broker.pump();assert.equal(f.store.message(queued!).attempts,1);
@@ -530,7 +850,7 @@ test('原生历史超过启动等待预算后显式降级，新投递继续而�
   f.codex.promoted=[f.x.id];
   const old=f.store.accept(f.pair,f.c,'旧未知投递','unknown-before');f.store.claim(old.id);
   holdNativeProbe(f,entered,resume);
-  const start=f.broker.start({offers:[],signal:new AbortController().signal,verify:async()=>false,resolve:async()=>{}});
+  const start=f.broker.start(incoming(f));
   await entered.wait;
   try{
     await start;
@@ -566,7 +886,7 @@ test('首次回执核对只读到一片时，后续协调器对账沿同一游�
   assert.equal(f.codex.woken.length,0);assert.equal(f.codex.injected.length,0);assert.equal(f.codex.created.length,0);
 });
 
-test('普通重启的完成核对不阻止投递，新的原生轮次撤掉门禁后交接仍等待旧读取退出',async t=>{
+test('普通重启的完成核对不阻止投递，新的原生轮次撤掉门禁后交接脱离旧读取',async t=>{
   const f=fixture(t),entered=barrier(),resume=barrier();
   await bindNativeFixture(f);
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
@@ -578,7 +898,8 @@ test('普通重启的完成核对不阻止投递，新的原生轮次撤掉门�
     peerId:peer.id,sessionId:peer.sessionId!,pid:endpoint.pid!,procStart:endpoint.procStart!,configHome:f.home,createdAt:Date.now()});
   f.store.setSetting('turnEndFact:'+peer.id,{version:1,pairId:f.pair.id,sessionId:peer.sessionId,scope:turnNativeScope(peer,endpoint),state:'completed',turnId:'before-restart',at:Date.now(),reason:'unverified'});
   const reader=f.broker.turnEnds as unknown as {read(peer:typeof f.x,current?:()=>boolean):Promise<boolean>};
-  t.mock.method(reader,'read',async(_peer:typeof f.x,current?:()=>boolean)=>{entered.open();await resume.wait;assert.equal(current?.(),false);return true;});
+  const finished=barrier();
+  t.mock.method(reader,'read',async(_peer:typeof f.x,current?:()=>boolean)=>{entered.open();await resume.wait;assert.equal(current?.(),false);finished.open();return true;});
   const old=f.store.accept(f.pair,f.c,'旧回执','receipt-before-check');f.store.claim(old.id);
   f.codex.reconcile=async()=>[{messageId:old.id,turnId:'before-restart',itemId:'persisted-receipt'}];
   const start=f.broker.start();await Promise.all([start,entered.wait]);
@@ -594,10 +915,35 @@ test('普通重启的完成核对不阻止投递，新的原生轮次撤掉门�
     assert.deepEqual(f.broker.turnEnds.startupStatus(),[]);
     let committed=false;
     const sealing=f.broker.sealForHandoff({updateId:'completion-still-checking',signal:new AbortController().signal,commit:()=>{committed=true;}});
-    await delay(30);
-    try{assert.equal(committed,false);}finally{resume.open();(await sealing).close();}
+    (await sealing).close();
     assert.equal(committed,true);
+    const next=new Store(f.file);
+    try{
+      next.setSetting('generation','next');resume.open();await finished.wait;
+      assert.equal(next.setting('generation'),'next');assert.equal(next.message(saved.message_id).attempts,1);
+    }finally{next.close();}
   }finally{resume.open();await start;}
+});
+
+test('巡检首次发起的慢恢复只占用本成员，其他配对仍能核验身份',async t=>{
+  const f=fixture(t),entered=barrier(),resume=barrier(),id=randomUUID();
+  const other=f.store.register(registration('codex','peer2',{state:'ready'}));
+  f.store.pair(f.store.register(registration('claude','sender2')).id,other.id);
+  f.store.saveEndpoint({...f.store.endpoint(other.id)!,address:'unix://other'});
+  f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
+  const endpoint={...f.store.endpoint(f.x.id)!,runtimeId:id};
+  f.store.saveEndpoint(endpoint);
+  saveManagedRuntime(f.home,{id,owner:managedMarker(f.home),kind:'owned',state:'ready',endpoint:endpoint.address,
+    peerId:f.x.id,sessionId:f.x.sessionId!,pid:endpoint.pid!,procStart:endpoint.procStart!,configHome:f.home,createdAt:Date.now()});
+  f.store.accept(f.pair,f.c,'等订阅恢复','restore');
+  f.codex.hasSubscription=peer=>peer.id!==f.x.id;
+  const b=f.broker as unknown as {restoreManagedIngress():Promise<void>;checkCodexIdentities():Promise<void>};
+  const restore=t.mock.method(b,'restoreManagedIngress',async()=>{entered.open();await resume.wait;});
+  const first=b.checkCodexIdentities();
+  try{
+    await entered.wait;await first;await b.checkCodexIdentities();
+    assert.equal(restore.mock.callCount(),1);assert.deepEqual(f.codex.connected,['unix://other','unix://other']);
+  }finally{resume.open();await first;await yieldToIo();}
 });
 
 test('关闭协调器等待正在进行的原生路由补证',async t=>{
@@ -659,8 +1005,8 @@ for(const died of [false,true])test(died?'交接后运行时已退出的路由�
   f.codex.promoted=[f.x.id];
   let subscribed=false;
   t.mock.method(f.codex,'hasSubscription',()=>subscribed);
-  await f.broker.start({offers:[],signal:new AbortController().signal,verify:async()=>false,resolve:async()=>{}});assert.equal(b.startupRoutes.blocked(f.x.id),true);
   const recover=t.mock.method(b.memberLifecycle as unknown as {recoverPairedPeer(id:string,pending:boolean):Promise<boolean>},'recoverPairedPeer',async()=>true);
+  await f.broker.start(incoming(f));await caughtUp(f);assert.equal(b.startupRoutes.blocked(f.x.id),true);
   await b.memberLifecycle.schedulePairedRecovery(f.x.id,false);assert.ok(recover.mock.callCount()>0);
 
   await f.broker.pump();

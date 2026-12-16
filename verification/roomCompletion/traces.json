@@ -1,0 +1,1128 @@
+{
+  "specHash": "dbf483a190c0b2f388b0b06501ff5089f3a9d1dd704083d75284a7ef9623ec04",
+  "runs": {
+    "append": [
+      {
+        "event": "init",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "endIdle",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "due"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 1
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "append",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "noticeEnd",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      }
+    ],
+    "busy": [
+      {
+        "event": "init",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "lateBusy",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "activeAgain",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "append",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "noticeEnd",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "endIdle",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      }
+    ],
+    "changed": [
+      {
+        "event": "init",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "lateIdle",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "late"
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "due"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 1
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "activeAgain",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      }
+    ],
+    "exhausted": [
+      {
+        "event": "init",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 1
+          },
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 2
+          },
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 3
+          },
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "endIdle",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 3
+          },
+          "phase": "due"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 4
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 4
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "uncertain",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 4
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "passiveWake",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 4
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "a12",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 4
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "oldHuman",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 4
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 4
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 4
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "lateHuman",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 4
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "human",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "unproven",
+            "used": 0
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "unproven",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      }
+    ],
+    "idle": [
+      {
+        "event": "init",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "endIdle",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "due"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 1
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "started",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "inert",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "inert",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "spent"
+        }
+      }
+    ],
+    "restart": [
+      {
+        "event": "init",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "endIdle",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "due"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 1
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "knownUnsent",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "human",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      }
+    ],
+    "retry": [
+      {
+        "event": "init",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "endIdle",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "due"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 1
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "knownUnsent",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "retry"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "retry"
+        }
+      },
+      {
+        "event": "newAdmission",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "due"
+        }
+      },
+      {
+        "event": "oneOfManySettled",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "due"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 1
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "started",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "started",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "inert",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "inert",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "spent"
+        }
+      }
+    ],
+    "stale": [
+      {
+        "event": "init",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "endIdle",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "due"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 1
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "started",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "human",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "started",
+            "used": 0
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "started",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "inert",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "staleReceipt",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      }
+    ],
+    "zero": [
+      {
+        "event": "init",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "waiting"
+        }
+      },
+      {
+        "event": "endIdle",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "due"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 1
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "zero",
+        "state": {
+          "b": {
+            "cap": 0,
+            "config": 0,
+            "current": true,
+            "lease": "held",
+            "used": 1
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "raise",
+        "state": {
+          "b": {
+            "cap": 0,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 1
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "lateHuman",
+        "state": {
+          "b": {
+            "cap": 0,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 1
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "b": {
+            "cap": 0,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "human",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "lower",
+        "state": {
+          "b": {
+            "cap": 2,
+            "config": 2,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      },
+      {
+        "event": "raise",
+        "state": {
+          "b": {
+            "cap": 2,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "appendOnly"
+        }
+      }
+    ]
+  }
+}

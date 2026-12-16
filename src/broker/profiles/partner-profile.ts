@@ -25,6 +25,14 @@ export interface PartnerProfileIntent {
   catalogMiss?:boolean;
   observedModel?:{model:string;sessionId:string;source?:ProfileSources['model']};
   effectiveAtRequest?:ProfileObservation;
+  authorization?:{roomId:string;membershipId:string;issuer?:{id:string;membershipId:string}};
+
+  lastApplied?:Omit<PartnerProfileIntent,'lastApplied'|'authorization'|'submitting'>;
+  submitting?:true;
+}
+function confirmed(intent:PartnerProfileIntent){
+  delete intent.lastApplied;delete intent.authorization;delete intent.submitting;
+  return intent;
 }
 const family='partnerProfile';
 const key=(peer:Peer)=>family+':'+peer.id;
@@ -136,13 +144,23 @@ export class PartnerProfiles {
   }
   context(peer:Peer):string{const endpoint=this.store.endpoint(peer.id);return JSON.stringify([peer.sessionId,endpoint?.epoch,endpoint?.pid,endpoint?.procStart]);}
   clear(peer:Peer):void{this.store.setSetting(key(peer),null);}
+  private authorization(peer:Peer,caller?:Peer):PartnerProfileIntent['authorization']{
+    const room=this.store.cooperationFor(peer.id);
+
+    if(!room?.membershipId)return;
+    const origin=caller&&this.store.cooperationFor(caller.id);
+    if(caller&&(!origin?.membershipId||origin.id!==room.id))
+      throw new BridgeError('room_membership_changed','设置发起者已经离开当前房间。');
+    return{roomId:room.id,membershipId:room.membershipId,
+      ...(caller&&origin?.membershipId?{issuer:{id:caller.id,membershipId:origin.membershipId}}:{})};
+  }
   waiting(peer:Peer,error:unknown):void{const intent=this.intent(peer);if(intent)this.store.setSetting(key(peer),{...intent,error:{code:String((error as BridgeError).code??'profile_unverified'),message:describeError(error)}});}
   initialize(peer:Peer):void{
     if(peer.owner!=='nxbridge'||peer.sessionId||this.intent(peer))return;
     const {profile:requested,sources}=resolveProfileDefaults(this.home,this.config,peer.host);
-    this.store.setSetting(key(peer),{requested,sources,source:'defaults',status:'pending',...(freezesProfile(this.config,peer.host)?{capture:true}:{}),at:Date.now()} satisfies PartnerProfileIntent);
+    this.store.setSetting(key(peer),{requested,sources,source:'defaults',status:'pending',authorization:this.authorization(peer),...(freezesProfile(this.config,peer.host)?{capture:true}:{}),at:Date.now()} satisfies PartnerProfileIntent);
   }
-  set(peer:Peer,profile:ModelProfile,reset=false):void{
+  set(peer:Peer,profile:ModelProfile,reset=false,caller?:Peer):void{
     const old=this.intent(peer),changed=profileFields.filter(field=>profile[field]!==undefined);
     const defaults=!peer.sessionId&&(reset||!old)?resolveProfileDefaults(this.home,this.config,peer.host,reset?{}:profile):{profile:reset?{}:old?.requested??{},sources:reset?{}:old?.sources??{}};
     const requested={...defaults.profile,...(reset?{}:profile)},explicitFields=reset?[]:[...new Set([...(old?.explicitFields??[]),...changed])];
@@ -151,7 +169,10 @@ export class PartnerProfiles {
     const retained=peer.sessionId&&peer.host==='codex'&&!reset&&changed.length===1&&changed[0]==='serviceTier'&&old?.context!==undefined&&!this.needsVerification(peer,old)
       ? {context:old.context,...(old.resolved?{resolved:{...old.resolved,...profile}}:{})}:{};
     const inheritedEffort=peer.host==='agy'&&profile.model!==undefined&&profile.effort===undefined&&requested.effort!==undefined;
-    this.store.setSetting(key(peer),{requested,sources,explicitFields,...(inheritedEffort?{inheritedEffort:true}:{}),source:reset?'defaults':'explicit',status:hasProfile(requested)?'pending':'applied',at:Math.max(Date.now(),(old?.at??0)+1),effectiveAtRequest:Object.fromEntries(profileFields.filter(field=>peer[field]!==undefined).map(field=>[field,peer[field]])),...(observedModel?{observedModel}:{}),...(peer.sessionId?{sessionId:peer.sessionId}:{}),...(!peer.sessionId&&freezesProfile(this.config,peer.host)&&!explicitFields.includes('model')?{capture:true,...(explicitFields.includes('effort')?{captureEffort:false as const}:{})}:{}),...retained} satisfies PartnerProfileIntent);
+    const pending=hasProfile(requested),lastApplied=old?.status==='applied'?confirmed({...old}):old?.lastApplied;
+    this.store.setSetting(key(peer),{requested,sources,explicitFields,...(inheritedEffort?{inheritedEffort:true}:{}),source:reset?'defaults':'explicit',
+      status:pending?'pending':'applied',...(pending?{authorization:this.authorization(peer,caller),lastApplied}:{}),
+      at:Math.max(Date.now(),(old?.at??0)+1),effectiveAtRequest:Object.fromEntries(profileFields.filter(field=>peer[field]!==undefined).map(field=>[field,peer[field]])),...(observedModel?{observedModel}:{}),...(peer.sessionId?{sessionId:peer.sessionId}:{}),...(!peer.sessionId&&freezesProfile(this.config,peer.host)&&!explicitFields.includes('model')?{capture:true,...(explicitFields.includes('effort')?{captureEffort:false as const}:{})}:{}),...retained} satisfies PartnerProfileIntent);
   }
 
   awaitingCatalog(intent:PartnerProfileIntent):boolean{
@@ -217,7 +238,7 @@ export class PartnerProfiles {
     const applied=profileMatches(verificationProfile(peer,resolved),actual);
     this.store.setSetting(key(peer),{...intent,requested,resolved,sessionId:peer.sessionId,sources:{...intent.sources,...Object.fromEntries(changed.map(field=>[field,actual[field]===null?'host':'explicit']))},
       explicitFields:[...new Set([...(intent.explicitFields??[]),...changed])].filter(field=>actual[field]!==null),source:'explicit',at:Math.max(observedAt,intent.at+1),capture:false,
-      ...(applied?{status:'applied',context:this.context(peer),blocked:false,failedAt:undefined,error:undefined}:{}),
+      ...(applied?{status:'applied',context:this.context(peer),blocked:false,failedAt:undefined,error:undefined,authorization:undefined,lastApplied:undefined,submitting:undefined}:{}),
       ...(adopted.model?{observedModel:{model:adopted.model,sessionId:peer.sessionId,source:'explicit'}}:{})} satisfies PartnerProfileIntent);
     this.store.event('partner.profile.foreground_adopted',{peerId:peer.id,sessionId:peer.sessionId,fields:changed,observedAt});return true;
   }
@@ -233,7 +254,7 @@ export class PartnerProfiles {
     if((intent.status==='pending'||intent.status==='unknown'||intent.status==='failed'&&intent.blocked)&&observation){
 
       const started=peer.host==='codex'&&!intent.sessionId&&!!peer.sessionId&&(hasProfile(required)||!!observation.model);
-      if(profileMatches(started?required:expected,observation)){intent.status='applied';intent.resolved={...expected};intent.sessionId=peer.sessionId??undefined;intent.error=undefined;intent.blocked=false;changed=true;}
+      if(profileMatches(started?required:expected,observation)){confirmed(intent);intent.status='applied';intent.resolved={...expected};intent.sessionId=peer.sessionId??undefined;intent.error=undefined;intent.blocked=false;changed=true;}
     }
     if((intent.status==='applied'||retainsVerification(peer,intent))&&hasProfile(expected)&&observation&&profileMatches(required,observation)){const context=this.context(peer);if(intent.context!==context){intent.context=context;changed=true;}}
     if(observation?.model&&this.rememberObservedModel(peer,intent,observation.model))changed=true;
@@ -258,14 +279,15 @@ export class PartnerProfiles {
     const resolved={...expected,...Object.fromEntries(profileFields.filter(field=>actual[field]!==undefined&&actual[field]!==null).map(field=>[field,actual[field]]))};
     const observedModel=actual.model&&peer.sessionId?{model:actual.model,sessionId:peer.sessionId,source:expected.model===actual.model&&!unavailable.includes('model')?(intent.sources?.model??(intent.source==='explicit'?'explicit' as const:undefined)):'host' as const}:intent.observedModel;
     const warnings=(intent.warnings??[]).filter(warning=>warning!==verificationMessage(peer));if(mismatch)warnings.push(verificationMessage(peer));
-    this.store.setSetting(key(peer),{...intent,status:'applied',resolved,observedModel,warnings:warnings.length?warnings:undefined,sessionId:peer.sessionId??undefined,context:this.context(peer),blocked:false,failedAt:undefined,error:undefined,
+    this.store.setSetting(key(peer),{...confirmed(intent),status:'applied',resolved,observedModel,warnings:warnings.length?warnings:undefined,sessionId:peer.sessionId??undefined,context:this.context(peer),blocked:false,failedAt:undefined,error:undefined,
       unavailableRecommendations:unavailable.length?unavailable:undefined});
     this.observed(this.store.peer(peer.id),actual);
   }
   failed(peer:Peer,error:unknown):void{
     const intent=this.intent(peer),code=String((error as BridgeError).code??'profile_change_failed');
+    if(intent)delete intent.submitting;
     if(intent&&code==='profile_verification_failed'){
-      this.store.setSetting(key(peer),{...intent,status:'applied',context:this.context(peer),blocked:false,error:undefined,failedAt:undefined,
+      this.store.setSetting(key(peer),{...confirmed(intent),status:'applied',context:this.context(peer),blocked:false,error:undefined,failedAt:undefined,
         warnings:[...new Set([...(intent.warnings??[]),verificationMessage(peer)])]});return;
     }
     const failure=error as {uncertain?:boolean;phase?:string;catalogMiss?:boolean};
@@ -284,6 +306,7 @@ export class PartnerProfiles {
     return retainsVerification(peer,intent)?{serviceTier:intent.requested.serviceTier}:intent.requested;
   }
   needsReconciliation(peer:Peer,intent:PartnerProfileIntent):boolean{
+    if(intent.submitting)return true;
     if(intent.status==='applied')return intent.context!==this.context(peer);
     return intent.status==='failed'&&(intent.blocked!==false||this.needsVerification(peer,intent));
   }

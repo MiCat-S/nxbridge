@@ -10,7 +10,7 @@ import { normalizedHome, windowKey } from '../integration/hooks/session-bindings
 import { codexIdentity } from '../integration/mcp/server.js';
 import {fixture, lifecycle} from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
-import { temporary } from './support/temporary.js';
+import { temporary, temporaryAlias } from './support/temporary.js';
 import type { Actor, Endpoint } from '../types.js';
 import type { CodexThread } from '../hosts/codex/adapter.js';
 
@@ -33,6 +33,35 @@ test('共享进程内按原生线程及项目分别登记，线程元数据覆�
   const raw=codexIdentity({threadId:'b',sessionId:'b','x-codex-turn-metadata':{sandbox_mode:'read-only'}},'/stale-cwd',{...f.domain,appServer:true,managedDaemon:true});
   assert.ok(raw.registration.endpoint.daemon);assert.equal(raw.registration.permission,'prompting');
   assert.notEqual(windowKey(ba),windowKey({...ba,configHome:temporary(t)}));
+});
+
+test('共享 daemon 的目录别名复用同一传输，线程登记保留原拼写，后续列表不覆盖登录',async t=>{
+  const f=await setup(t),alias=temporaryAlias(t),actual=fs.realpathSync.native(alias),root=thread('alias');
+  mkdirSync(path.join(alias,'app-server-daemon'));
+  writeFileSync(path.join(alias,'app-server-daemon','daemon.pid'),JSON.stringify({pid:f.domain.pid}));
+  const rpc={closed:false,close(){this.closed=true;},request:async()=>({thread:root})};
+  const connection={...f.domain,configHome:actual,rpc,at:0,revision:0,threads:[root]};
+  (f.client as any).clients.set(normalizedHome(actual),connection);
+  await f.client.applySnapshot(connection,[root]);
+  const prior=f.store.find('codex',root.id)!,lease=f.store.bindings.current(prior.id)!;
+  assert.equal(lease.configHome,actual);
+  const input=await f.client.registration(alias,f.domain,root.id,true,true);
+  assert.equal(input.endpoint.configHome,alias);
+  assert.equal(input.endpoint.configHomeExplicit,true);
+  assert.equal(input.endpoint.epoch,daemonRegistration(root,connection).endpoint.epoch);
+  const peer=f.store.register(input),binding=f.store.bindings.current(peer.id)!;
+  assert.equal(peer.id,prior.id);
+  assert.equal(binding.epoch,lease.epoch);
+  assert.equal(binding.configHome,alias);
+  assert.equal(binding.configHomeExplicit,true);
+  assert.equal(windowKey({...binding,configHome:actual}),binding.key);
+  assert.equal(f.store.bindings.context(peer.id,binding.epoch)?.configHome,alias);
+  await f.client.applySnapshot(connection,[{...root,name:'更新名称'}],connection.revision);
+  assert.equal(f.store.endpoint(peer.id)?.configHome,alias);
+  assert.equal(f.store.endpoint(peer.id)?.configHomeExplicit,true);
+  assert.equal(f.store.bindings.current(peer.id)?.epoch,binding.epoch);
+  f.store.register(daemonRegistration(root,connection));
+  assert.equal(f.store.endpoint(peer.id)?.configHome,alias,'旧客户端缺少登录证据，不能改写已核验的别名');
 });
 
 test('daemon MCP 登记保存实际表单能力，普通登记保留而明确变化立即生效',async t=>{

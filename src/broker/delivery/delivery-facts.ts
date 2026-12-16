@@ -1,6 +1,7 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {statement} from '../../storage/sql-statements.js';
 import {openRoomReply} from '../../storage/room-reply-facts.js';
+import {visibleDelivery} from '../../storage/room-past-delivery.js';
 import {ledgerVersion,pairRoomDispatchSource} from '../../storage/schema-rooms.js';
 import {ROOM_SCHEMA_VERSION} from '../../shared/room-schema-version.js';
 
@@ -36,6 +37,7 @@ export function deliveryIssueRows(db:DatabaseSync,pairId:string,recipient:string
         SELECT history.accepted_order FROM room_messages history CROSS JOIN message_recipients seen ON seen.message_id=history.id
         WHERE history.room_id=? AND +seen.peer_id=? AND +seen.state IN ('contextObserved','responded')
         ORDER BY history.accepted_order DESC LIMIT 1),0))
+      AND ${visibleDelivery}
     ORDER BY m.accepted_order`).all(pairId,recipient,pairId,recipient);
   return statement(db,'SELECT '+messageFactColumns+" FROM messages WHERE pair_id=? AND recipient=? AND (state IN ('accepted','sending','runtimeQueued','held') OR state IN ('unknown','refused','expired') AND rowid>COALESCE((SELECT MAX(rowid) FROM messages WHERE pair_id=? AND recipient=? AND state IN ('contextObserved','responded')),0)) ORDER BY rowid").all(pairId,recipient,pairId,recipient);
 }

@@ -1,0 +1,1807 @@
+{
+  "specHash": "40eb9a0abe50dd2842767124c99a588937ebbf98ba290ef5331308a88db38947",
+  "runs": {
+    "busy": [
+      {
+        "event": "init",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 2,
+          "count": 0,
+          "delay": 4,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 0,
+          "delay": 4,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 3,
+          "count": 0,
+          "delay": 8,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 0,
+          "delay": 8,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 4,
+          "count": 0,
+          "delay": 16,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "active": false,
+          "attempts": 4,
+          "count": 0,
+          "delay": 16,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 4,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 5,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "active": false,
+          "attempts": 5,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 5,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 6,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      }
+    ],
+    "cold": [
+      {
+        "event": "init",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": true,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "census",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 1,
+          "delay": 2,
+          "fault": "census",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 1,
+          "delay": 0,
+          "fault": "census",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 2,
+          "count": 1,
+          "delay": 4,
+          "fault": "census",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "refused",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 1,
+          "delay": 4,
+          "fault": "refused",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 1,
+          "delay": 0,
+          "fault": "refused",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 3,
+          "count": 1,
+          "delay": 8,
+          "fault": "refused",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "refused",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 2,
+          "delay": 8,
+          "fault": "refused",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 2,
+          "delay": 0,
+          "fault": "refused",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 4,
+          "count": 2,
+          "delay": 16,
+          "fault": "refused",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "refused",
+        "state": {
+          "active": false,
+          "attempts": 4,
+          "count": 3,
+          "delay": 3600,
+          "fault": "refused",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 4,
+          "count": 3,
+          "delay": 0,
+          "fault": "refused",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": false,
+          "attempts": 4,
+          "count": 3,
+          "delay": 0,
+          "fault": "refused",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": true,
+          "attempts": 5,
+          "count": 3,
+          "delay": 3600,
+          "fault": "refused",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "uncoded",
+        "state": {
+          "active": false,
+          "attempts": 5,
+          "count": 1,
+          "delay": 30,
+          "fault": "uncoded",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 5,
+          "count": 1,
+          "delay": 0,
+          "fault": "uncoded",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 6,
+          "count": 1,
+          "delay": 30,
+          "fault": "uncoded",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "uncoded",
+        "state": {
+          "active": false,
+          "attempts": 6,
+          "count": 2,
+          "delay": 30,
+          "fault": "uncoded",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 6,
+          "count": 2,
+          "delay": 0,
+          "fault": "uncoded",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 7,
+          "count": 2,
+          "delay": 30,
+          "fault": "uncoded",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "uncoded",
+        "state": {
+          "active": false,
+          "attempts": 7,
+          "count": 3,
+          "delay": 3600,
+          "fault": "uncoded",
+          "legacy": 0,
+          "owner": "none"
+        }
+      }
+    ],
+    "death": [
+      {
+        "event": "init",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "repair",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 1,
+          "delay": 2,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 1,
+          "delay": 0,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 2,
+          "count": 1,
+          "delay": 4,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "repair",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 2,
+          "delay": 4,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 2,
+          "delay": 0,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 3,
+          "count": 2,
+          "delay": 8,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "repair",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 3,
+          "delay": 3600,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 3,
+          "delay": 3600,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "unreadable",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 3,
+          "delay": 3600,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": true,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "bootstrap",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 1,
+          "delay": 2,
+          "fault": "bootstrap",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 1,
+          "delay": 2,
+          "fault": "bootstrap",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 1,
+          "delay": 0,
+          "fault": "bootstrap",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 2,
+          "count": 1,
+          "delay": 4,
+          "fault": "bootstrap",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "bootstrap",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 2,
+          "delay": 4,
+          "fault": "bootstrap",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 2,
+          "delay": 0,
+          "fault": "bootstrap",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 3,
+          "count": 2,
+          "delay": 8,
+          "fault": "bootstrap",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "bootstrap",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 3,
+          "delay": 3600,
+          "fault": "bootstrap",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 3,
+          "delay": 3600,
+          "fault": "bootstrap",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 3,
+          "delay": 3600,
+          "fault": "bootstrap",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "new"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": true,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "new"
+        }
+      }
+    ],
+    "legacyBusy": [
+      {
+        "event": "init",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 1,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 1,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 2,
+          "count": 0,
+          "delay": 4,
+          "fault": "",
+          "legacy": 1,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 0,
+          "delay": 4,
+          "fault": "",
+          "legacy": 2,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 2,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 3,
+          "count": 0,
+          "delay": 8,
+          "fault": "",
+          "legacy": 2,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 3,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 3,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": true,
+          "attempts": 4,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 3,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "active": false,
+          "attempts": 4,
+          "count": 0,
+          "delay": 60,
+          "fault": "",
+          "legacy": 4,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 4,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 4,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": true,
+          "attempts": 5,
+          "count": 0,
+          "delay": 60,
+          "fault": "",
+          "legacy": 4,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "legacyBusy",
+        "state": {
+          "active": false,
+          "attempts": 5,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 5,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 6,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "legacyBusy",
+        "state": {
+          "active": false,
+          "attempts": 6,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 6,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 7,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "active": false,
+          "attempts": 7,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 7,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 8,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "legacyBusy",
+        "state": {
+          "active": false,
+          "attempts": 8,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 8,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 8,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      }
+    ],
+    "legacy": [
+      {
+        "event": "init",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": true,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 1,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 1,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 2,
+          "count": 0,
+          "delay": 4,
+          "fault": "",
+          "legacy": 1,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 0,
+          "delay": 4,
+          "fault": "",
+          "legacy": 2,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 2,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 3,
+          "count": 0,
+          "delay": 8,
+          "fault": "",
+          "legacy": 2,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 3,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 3,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 3,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": true,
+          "attempts": 4,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 3,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "active": false,
+          "attempts": 4,
+          "count": 0,
+          "delay": 60,
+          "fault": "",
+          "legacy": 4,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": false,
+          "attempts": 4,
+          "count": 0,
+          "delay": 60,
+          "fault": "",
+          "legacy": 4,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 4,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 4,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": true,
+          "attempts": 5,
+          "count": 0,
+          "delay": 60,
+          "fault": "",
+          "legacy": 4,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "active": false,
+          "attempts": 5,
+          "count": 0,
+          "delay": 120,
+          "fault": "",
+          "legacy": 5,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 5,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 5,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": true,
+          "attempts": 6,
+          "count": 0,
+          "delay": 120,
+          "fault": "",
+          "legacy": 5,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "active": false,
+          "attempts": 6,
+          "count": 0,
+          "delay": 120,
+          "fault": "",
+          "legacy": 5,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": false,
+          "attempts": 6,
+          "count": 0,
+          "delay": 120,
+          "fault": "",
+          "legacy": 5,
+          "owner": "old"
+        }
+      }
+    ],
+    "race": [
+      {
+        "event": "init",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "repair",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 1,
+          "delay": 2,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 1,
+          "delay": 0,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 2,
+          "count": 1,
+          "delay": 4,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "repair",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 2,
+          "delay": 4,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 2,
+          "delay": 0,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 3,
+          "count": 2,
+          "delay": 8,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "repair",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": true,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "none"
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "new"
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "new"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": true,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "new"
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": true,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      }
+    ],
+    "transient": [
+      {
+        "event": "init",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 1,
+          "count": 0,
+          "delay": 2,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "repair",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 1,
+          "delay": 2,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 1,
+          "count": 1,
+          "delay": 0,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 2,
+          "count": 1,
+          "delay": 4,
+          "fault": "repair",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "bootstrap",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 1,
+          "delay": 4,
+          "fault": "bootstrap",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 2,
+          "count": 1,
+          "delay": 0,
+          "fault": "bootstrap",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 3,
+          "count": 1,
+          "delay": 8,
+          "fault": "bootstrap",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "changed",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 0,
+          "delay": 8,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 3,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 4,
+          "count": 0,
+          "delay": 16,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "active": false,
+          "attempts": 4,
+          "count": 0,
+          "delay": 16,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "active": false,
+          "attempts": 4,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "active": true,
+          "attempts": 5,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "crash",
+        "state": {
+          "active": false,
+          "attempts": 5,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "activity",
+        "state": {
+          "active": false,
+          "attempts": 5,
+          "count": 0,
+          "delay": 30,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      },
+      {
+        "event": "update",
+        "state": {
+          "active": false,
+          "attempts": 0,
+          "count": 0,
+          "delay": 0,
+          "fault": "",
+          "legacy": 0,
+          "owner": "old"
+        }
+      }
+    ]
+  }
+}

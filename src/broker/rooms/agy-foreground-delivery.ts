@@ -35,7 +35,7 @@ export class AgyForegroundDelivery {
   }
 
   constructor(private store:Store,private instructions:RoomInstructions,private runtime:RoomRuntime,
-    private ports:Pick<RoomServicePorts,'allowed'|'wakeWork'|'body'|'notices'>,private duties?:RoomReplyDuties){}
+    private ports:Pick<RoomServicePorts,'allowed'|'wakeWork'|'body'|'notices'|'syncTip'>,private duties?:RoomReplyDuties){}
 
   private ruleCursor({peer,input,transcriptRoot}:AgyForegroundContext,rule:{id:string;text:string},initial:boolean){
     let cursor=this.cursors.get(peer.id);
@@ -117,7 +117,7 @@ export class AgyForegroundDelivery {
     const state:Turn={...turn,sessionId,epoch,membershipId,invocation,watermark:turn?.watermark??watermark};
     if(!this.ports.wakeWork(pending).length){
       this.store.setSetting(key,state);
-      const notice=this.notice(context);
+      const notice=this.notice(context)??this.ports.syncTip?.(peer);
       return notice?{inject_text:notice}:{};
     }
     const batchId=randomUUID(),batch=selectAgyBatch(this.store,pending);

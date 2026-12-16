@@ -1,8 +1,9 @@
+import {isDeepStrictEqual} from 'node:util';
 import type { Store } from '../../storage/store.js';
 import type {CodexTurnEvidence} from './codex-turn-evidence.js';
-import type {Endpoint,Peer} from '../../types.js';
-import type {CooperationMembership} from '../../shared/room-model.js';
-import {describeError} from '../../shared/errors.js';
+export {codexWakeScope} from '../../shared/codex-delivery-scope.js';
+import {CodexSubmissionCancelled,describeError} from '../../shared/errors.js';
+import {isCodexIdentityError} from './codex-client-identity.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 
 export const CODEX_WAKE_RETRY_MS=30000,CODEX_WAKE_MAX_ATTEMPTS=3;
@@ -12,12 +13,6 @@ export const wakeReservationKey=(wake:WakeReservation)=>JSON.stringify([wake.sco
 interface RoomWakeReservations {scope:string;items:WakeReservation[]}
 interface WakeSlot {read():WakeReservation|undefined;save(value:WakeReservation|undefined):void}
 interface WakeSubmission {scope:string;completed:Set<string>}
-
-
-export function codexWakeScope(peer:Peer,endpoint:Endpoint,room:Pick<CooperationMembership,'id'>&Partial<CooperationMembership>):string{
-  return JSON.stringify([room.id,peer.sessionId,endpoint.epoch,endpoint.bindingEpoch,
-    ...(room.kind==='room'&&!room.legacyMember?[room.membershipId]:[])]);
-}
 
 
 export class CodexWakeSignals {
@@ -46,13 +41,13 @@ export class CodexWakeSignals {
     return [...new Set(values.flatMap(value=>!value.completed&&value.turnId?[value.turnId]:[]))];
   }
 
-  complete(peerId:string,scope:string,turnId:string):boolean{
+  complete(peerId:string,scope:string,turnId:string,expected?:WakeReservation):boolean{
     if(!turnId)return false;
     const active=this.active.get(peerId);
 
     if(active?.scope===scope)active.completed.add(turnId);
     const wake=this.pending(peerId),room=this.roomReservations(peerId,scope);
-    const matches=(value:WakeReservation)=>value.scope===scope&&value.turnId===turnId&&!value.completed;
+    const matches=(value:WakeReservation)=>value.scope===scope&&value.turnId===turnId&&!value.completed&&(!expected||isDeepStrictEqual(value,expected));
     const common=!!wake&&matches(wake),roomMatch=room.some(matches);
     if(!common&&!roomMatch)return false;
     this.store.transaction(()=>{
@@ -80,10 +75,10 @@ export class CodexWakeSignals {
     }
     return{hasBudget};
   }
-  private disposition(previous:WakeReservation|undefined,scope:string,anchor:string):'fresh'|'retry'|'waiting'|'exhaust'|'exhausted'{
+  private disposition(previous:WakeReservation|undefined,scope:string,anchor:string,recheck?:(at:number)=>void):'fresh'|'retry'|'waiting'|'exhaust'|'exhausted'{
     if(previous?.scope!==scope||previous.anchor!==anchor)return'fresh';
     if(previous.exhausted)return'exhausted';
-    if(this.now()-previous.at<CODEX_WAKE_RETRY_MS)return'waiting';
+    if(this.now()-previous.at<CODEX_WAKE_RETRY_MS){recheck?.(previous.at+CODEX_WAKE_RETRY_MS);return'waiting';}
     return previous.attempts>=CODEX_WAKE_MAX_ATTEMPTS?'exhaust':'retry';
   }
   private pickupFloor(peerId:string,previous:WakeReservation|undefined,first?:string):number{
@@ -97,28 +92,22 @@ export class CodexWakeSignals {
   pickupPending(peerId:string,previous:WakeReservation|undefined):boolean{
     return previous?.through!==undefined&&!previous.exhausted&&this.store.hasPendingInRange(peerId,previous.after??0,previous.through);
   }
-  pairPickup(peerId:string,scope:string,first?:string):{anchor:string;after:number}|undefined{
-    if(this.active.has(peerId))return;
+  pairPickup(peerId:string,scope:string,first?:string,recheck?:(at:number)=>void):{anchor:string;after:number}|undefined{
+    if(this.active.has(peerId)){recheck?.(0);return;}
     const saved=this.status(peerId),previous=saved?.scope===scope?saved:undefined;
     const after=this.pickupFloor(peerId,previous,first);
     const id=after||first===undefined?this.store.firstPendingId(peerId,after):first;
     if(!id)return;
     const anchor=previous&&this.pickupPending(peerId,previous)?previous.anchor:id;
-    const state=this.disposition(previous,scope,anchor);
+    const state=this.disposition(previous,scope,anchor,recheck);
     if(state!=='waiting'&&state!=='exhausted')return{anchor,after};
   }
-  ready(peerId:string,scope:string,target:string|WakeBudget):boolean{
-    if(this.active.has(peerId))return false;
-    const state=typeof target==='string'?this.disposition(this.status(peerId),scope,target):this.disposition(target,scope,target.anchor);
+  ready(peerId:string,scope:string,target:string|WakeBudget,recheck?:(at:number)=>void):boolean{
+    if(this.active.has(peerId)){recheck?.(0);return false;}
+    const state=typeof target==='string'?this.disposition(this.status(peerId),scope,target,recheck):this.disposition(target,scope,target.anchor,recheck);
     return state!=='waiting'&&state!=='exhausted';
   }
   clear(peerId:string):void{if(this.status(peerId))this.store.setSetting('codexWake:'+peerId,null);}
-  // Drop a reservation nothing waits on any more; never while a submission for this member is still in flight.
-  release(peerId:string):boolean{
-    const value=this.status(peerId);
-    if(!value||this.active.has(peerId))return false;
-    this.clear(peerId);this.store.event('wake.released',{peerId,attempts:value.attempts,turnId:value.turnId});return true;
-  }
 
   supersede(peerId:string,expected:WakeReservation,start:NonNullable<CodexTurnEvidence['latestStart']>,settled:()=>boolean):boolean{
     if(this.active.has(peerId)||start.at<=expected.at||start.at>this.now()||start.turnId===expected.turnId)return false;
@@ -131,6 +120,22 @@ export class CodexWakeSignals {
       this.store.event('wake.superseded',{peerId,turnId:current.turnId,laterTurnId:start.turnId});
     });
     return true;
+  }
+
+  refreshReservations(peerId:string):WakeReservation[]{
+    const common=this.pending(peerId),room=this.store.setting<RoomWakeReservations>('roomCodexWake:'+peerId);
+    return [...(common?[common]:[]),...(room?.items??[]).filter(item=>!item.completed)];
+  }
+
+  retireUnconfirmed(peerId:string,expected:readonly WakeReservation[]):void{
+    const matches=(item:WakeReservation)=>expected.some(old=>isDeepStrictEqual(old,item));
+    const common=this.pending(peerId);
+    if(common&&matches(common))this.clear(peerId);
+    const key='roomCodexWake:'+peerId,room=this.store.setting<RoomWakeReservations>(key);
+    if(room){
+      const items=room.items.filter(item=>item.completed||!matches(item));
+      if(items.length!==room.items.length)this.store.setSetting(key,{scope:room.scope,items});
+    }
   }
   restartCandidate(peerId:string,scope:string):WakeReservation|undefined{
     const value=this.pending(peerId);
@@ -191,8 +196,15 @@ export class CodexWakeSignals {
       }
       catch(error){
         const value=pending();if(!value)return;
+        if(error instanceof CodexSubmissionCancelled&&!value.turnId){slot.save(saved);return;}
+        const identity=isCodexIdentityError(error);
+        if(!value.turnId&&identity&&(error as {uncertain?:boolean}).uncertain===false){
+          slot.save(saved);
+          throw error;
+        }
         const detail=redactDiagnosticText(describeError(error)).slice(0,1200);
         slot.save({...value,error:detail});this.store.event('wake.unknown',{peerId,error:detail});
+        if(identity)throw error;
       }
     }finally{this.active.delete(peerId);}
   }

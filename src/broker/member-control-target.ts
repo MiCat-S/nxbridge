@@ -48,13 +48,16 @@ export function roomControlMember(store:Store,caller:Peer,selector:Pick<Selector
     return includeSelf||!!selector.target_member_id||peer.id!==caller.id;
   });
 
-  const candidates=()=>matches.length?'Eligible target_member_id values: '+matches.map(peer=>peer.host+'='+peer.id).join(', ')+'.':'No eligible target.';
-  if(!selector.target_member_id&&matches.length>1)
-    throw Object.assign(ambiguousTarget(matches,{command,ambiguousHeader}),{model_message:'Several members match. '+candidates()+' Use only the intended member.'});
-  const target=selector.target_member_id?matches.find(peer=>peer.id===selector.target_member_id):matches[0];
-  if(target)return target;
+  const candidates=(peers:Peer[])=>peers.length?'Eligible target_member_id values: '+JSON.stringify(peers.map(({id,name,host,state})=>({id,name,host,state})))+'.':'No eligible target.';
+  const id=selector.target_member_id;
+  const exact=id&&matches.find(peer=>peer.id===id);
+  if(exact)return exact;
+  const selected=id?matches.filter(peer=>id.length>=4&&peer.id.startsWith(id)):matches;
+  if(selected.length>1)
+    throw Object.assign(ambiguousTarget(selected,{command,ambiguousHeader}),{model_message:'Several members match. '+candidates(selected)+' Use only the intended member.'});
+  if(selected.length)return selected[0]!;
   if(selector.target_member_id||host&&membership)throw Object.assign(new BridgeError('invalid_target','目标与当前房间或成员选择不一致。'),
-    {model_message:'Target does not match the current room selection. '+candidates()});
+    {model_message:'Use the full member ID or a unique prefix of at least 4 characters in this room. '+candidates(matches)+(matches.length?' Retry only with the intended member ID.':'')});
   if(membership)throw new BridgeError('no_member_match','当前房间里没有符合条件的可操作成员。');
   throw new BridgeError('unpaired','当前窗口没有可操作的房间成员。');
 }

@@ -12,6 +12,8 @@ interface Observation {
 const statements=new WeakMap<DatabaseSync,{cache:Map<string,StatementSync>;transaction:boolean;observation?:Observation;retained?:Observation;tracked?:boolean}>();
 
 const MAX_STATEMENTS=256;
+
+const MAX_RETAINED_ROWS=8192;
 function connectionState(db:DatabaseSync){
   let state=statements.get(db);
   if(!state){state={cache:new Map(),transaction:false};statements.set(db,state);}
@@ -33,26 +35,47 @@ export function requireSqliteTransaction(db:DatabaseSync,transaction:boolean):vo
 export function trackObservedWrites(db:DatabaseSync,rooms:boolean):void{
   const state=connectionState(db);
   if(state.tracked)return;
-  db.function('invalidate_observation',()=>{
-    (state.observation??state.retained)?.rows.clear();
+  db.function('invalidate_observation',{varargs:true},(...keys)=>{
+    const rows=(state.observation??state.retained)?.rows;
+    if(rows?.size)for(const key of keys)if(typeof key==='string')rows.delete(key);
     return null;
   });
 
-  db.function('invalidate_setting',key=>{
-    (state.observation??state.retained)?.rows.delete('setting:'+key);
-    return null;
-  });
-  db.exec(                          embeddedSource("sql", `
-    CREATE TEMP TRIGGER observe_setting_insert AFTER INSERT ON main.settings BEGIN SELECT invalidate_setting(NEW.key); END;
-    CREATE TEMP TRIGGER observe_setting_delete AFTER DELETE ON main.settings BEGIN SELECT invalidate_setting(OLD.key); END;
-    CREATE TEMP TRIGGER observe_setting_update AFTER UPDATE ON main.settings BEGIN
-      SELECT invalidate_setting(OLD.key);
-      SELECT invalidate_setting(NEW.key) WHERE NEW.key<>OLD.key;
-    END;`));
-  const tables=['peers','endpoints','window_bindings','questions',...(rooms?['rooms','room_members']:['pairs'])];
-  for(const table of tables)for(const op of ['INSERT','UPDATE','DELETE']){
-    db.exec(`CREATE TEMP TRIGGER observe_${table}_${op} AFTER ${op} ON main.${table}
-      BEGIN SELECT invalidate_observation(); END`);
+  db.exec(                          embeddedSource("sql", `PRAGMA recursive_triggers=ON`));
+  for(const op of ['INSERT','UPDATE','DELETE']){
+    const row=op==='DELETE'?'OLD':'NEW';
+    const values=(column:string)=>op==='UPDATE'?`OLD.${column},NEW.${column}`:`${row}.${column}`;
+    const changed=(...columns:string[])=>op==='UPDATE'?columns.map(c=>`OLD.${c} IS NOT NEW.${c}`).join(' OR '):'1';
+
+    const invalidate=(keys:(source:string)=>string,...columns:string[])=>`SELECT invalidate_observation(${keys(row)});`+
+      (op==='UPDATE'&&columns.length?`SELECT invalidate_observation(${keys('OLD')}) WHERE ${changed(...columns)};`:'');
+    const watch=(table:string,body:string,when='1')=>db.exec(`CREATE TEMP TRIGGER observe_${table}_${op}
+      AFTER ${op} ON main.${table} WHEN ${when} BEGIN ${body} END`);
+    watch('settings',invalidate(r=>`'setting:'||${r}.key`,'key'));
+    watch('questions',`SELECT invalidate_observation('activeQuestions');`);
+    watch('endpoints',invalidate(r=>`'endpoints','activeEndpoints','endpoints:'||${r}.peer_id,'activeEndpoints:'||${r}.peer_id`,'peer_id'));
+    watch('window_bindings',invalidate(r=>`'bindings','window:'||${r}.key,'binding:'||${r}.peer_id`,'key','peer_id'));
+    const peer=invalidate(r=>`'peers','peer:'||${r}.id`,'id');
+    if(!rooms){
+      watch('peers',peer);
+      watch('pairs',invalidate(r=>`'pairs','pairFor:'||${r}.claude,'pairFor:'||${r}.codex`,'claude','codex'));
+      continue;
+    }
+
+    const partners=(source:string,where:string)=>`
+      SELECT invalidate_observation('pairs','pairFor:'||m.peer_id)
+      FROM ${source} CROSS JOIN room_members m ON m.room_id=r.id AND m.left_at IS NULL
+      WHERE ${where} AND r.kind='pair' AND r.archived=0;`;
+    watch('peers',peer+partners('room_members self CROSS JOIN rooms r ON r.id=self.room_id',
+      `(${changed('id','host')}) AND self.peer_id IN (${values('id')}) AND self.left_at IS NULL`));
+    watch('room_members',invalidate(r=>`'cooperationFor:'||${r}.peer_id,'pairFor:'||${r}.peer_id`,'peer_id')+
+      partners('rooms r',`r.id IN (${values('room_id')})`));
+
+    watch('rooms',`
+      SELECT invalidate_observation('pairs') WHERE 'pair' IN (${values('kind')});
+      SELECT invalidate_observation('cooperationFor:'||peer_id,'pairFor:'||peer_id)
+      FROM room_members WHERE room_id IN (${values('id')}) AND left_at IS NULL;`,
+      changed('id','kind','paused','archived','created_at','rowid'));
   }
   state.tracked=true;
 }
@@ -69,7 +92,13 @@ export function withSqliteObservation<T>(db:DatabaseSync,work:()=>T):T{
   try{return work();}
   finally{
     state.observation=undefined;
-    if(retain&&scope.rows.size<=4096)state.retained=scope;
+    if(retain){
+      if(scope.rows.size>MAX_RETAINED_ROWS){
+        const keys=scope.rows.keys();
+        while(scope.rows.size>MAX_RETAINED_ROWS)scope.rows.delete(keys.next().value!);
+      }
+      state.retained=scope;
+    }
   }
 }
 
@@ -78,6 +107,8 @@ export function observedRows<T extends Rows>(db:DatabaseSync,key:string,read:()=
   const {observation:scope,transaction}=connectionState(db);
   if(!scope)return read();
   if(transaction)assertSqliteTransaction(db);
+
+  if(key.includes('\0'))return read();
   if(scope.verifyVersion){
     const version=Number(statement(db,'PRAGMA data_version').get()!.data_version);
     if(version!==scope.version)scope.rows.clear();

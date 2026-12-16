@@ -1,70 +1,52 @@
-import test,{type TestContext} from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdirSync,writeFileSync,appendFileSync,readFileSync,existsSync,symlinkSync} from 'node:fs';
+import {mkdirSync,renameSync,unlinkSync,writeFileSync,appendFileSync,readFileSync,existsSync,symlinkSync} from 'node:fs';
+import {modelTraces} from './support/model-traces.js';
+import {AgyAdapter} from '../hosts/agy/adapter.js';
+import type {RoomServices} from '../broker/rooms/services.js';
 import {CodexHooks} from '../broker/lifecycle/codex-hooks.js';
 import {RoomFormation} from '../broker/rooms/formation.js';
 import {CodexHookTrust,type HookTrust} from '../hosts/codex/codex-hook-trust.js';
-import {captureCodexHookRefresh,publishCodexHookRefresh,codexHookRefreshRecords} from '../hosts/codex/codex-hook-refresh.js';
+import {captureCodexHookRefresh,publishCodexHookRefresh,codexHookRefreshRecords,CodexHookRefreshReader,completeCodexHookRefresh} from '../hosts/codex/codex-hook-refresh.js';
 import {CodexUserHookGenerations} from '../hosts/codex/codex-user-hook-generations.js';
 import {managedMarker} from '../install/installation.js';
 import {commitCache,recoverSetup} from '../install/setup-journal.js';
-import {saveManagedRuntime,removeManagedRuntime,runtimeFor} from '../hosts/managed-runtimes.js';
+import {saveManagedRuntime,runtimeFor} from '../hosts/managed-runtimes.js';
 import {codexRuntimeRoute} from '../hosts/codex/codex-lineage.js';
+import {codexRestartProfilePath,codexRestartSourceId} from '../hosts/codex/codex-restart-profile.js';
 import {BridgeError,DeliveryError} from '../shared/errors.js';
 import {CodexNativeWorkError,type CodexNativeWorkBlocker} from '../shared/codex-native-work.js';
 import {hookPairIssues,issueTier} from '../broker/pairing/pair-anomalies.js';
 import {roomHealthText} from '../broker/health/group-health-text.js';
 import {processIdentity} from '../process/process.js';
-import {createHash} from 'node:crypto';
 import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import type {Endpoint,Peer} from '../types.js';
-import {fixture as brokerFixture} from './support/broker-fixture.js';
+import {fixture,harness,cache,attachRefreshBroker,activeRefreshEndpoint} from './support/codex-refresh.js';
 import {registration} from './support/registration.js';
 import {temporary} from './support/temporary.js';
 import {rememberOwnedChild,releaseOwnedProcess} from '../process/owned-processes.js';
 import {ownedProcessState} from '../process/process-stop.js';
 import {hookRefreshIssueMessage} from '../hosts/codex/codex-hook-text.js';
 
-function fixture(t:TestContext){const value=brokerFixture(t);return{...value,home:value.broker.home};}
-
-function cache(home:string){mkdirSync(path.join(home,'plugins','cache','nxbridge-local','nxbridge','local'),{recursive:true});}
-function native(f:ReturnType<typeof fixture>,peer:Peer,configHome=f.home){
-  f.store.updatePeer(peer.id,{owner:'nxbridge',cwd:configHome,state:'ready'});
-  const old=f.store.endpoint(peer.id);if(old)f.store.deactivate(peer.id,old.epoch);
-  const id=randomUUID(),endpoint={...old!,seenAt:(old?.seenAt??0)+1,active:true,peerId:peer.id,mode:'app-server' as const,address:'unix://'+id,epoch:id,runtimeId:id,pid:2147482000,procStart:id,configHome};
-  f.store.saveEndpoint(endpoint);
-  saveManagedRuntime(f.home,{id,kind:'owned',owner:managedMarker(f.home),state:'ready',peerId:peer.id,sessionId:peer.sessionId!,endpoint:endpoint.address,pid:endpoint.pid,procStart:endpoint.procStart,configHome,createdAt:1,dedicated:true});
-  return endpoint;
-}
-function harness(t:TestContext){
-  const f=fixture(t);cache(f.home);native(f,f.x);f.store.pair(f.c.id,f.x.id);
-  let trustValue:HookTrust='trusted',nativeReady=true,nativeProgress=0,now=0,pump:Promise<void>|undefined;
-  let controller:CodexHooks;
-  const jobs=new Set<Promise<void>>(),requests=new Set<string>(),calls:{peerId:string;endpoint:Endpoint}[]=[];
-  const trust=new CodexHookTrust(async()=>trustValue);
-  const hooks={
-    paused:()=>false,enabled:()=>true,autoRefresh:()=>true,servingBuildId:():string|undefined=>undefined,afterPump:()=>pump,inFlight:(requestId:string)=>requests.has(requestId),endpoint:(peer:Peer)=>f.store.endpoint(peer.id),evidence:(peer:Peer)=>f.broker.pairAnomalies.evidence(peer),
-    progress:(peer:Peer)=>[peer.state,peer.pauseReason,nativeReady,nativeProgress],workProgress:()=>[nativeReady,nativeProgress],readiness:async(_peer:Peer,_endpoint:Endpoint):Promise<{ready:boolean;progress?:unknown;blocker?:CodexNativeWorkBlocker;error?:string;code?:string}>=>({ready:nativeReady,progress:nativeProgress}),changed:()=>{},
-    track:(work:Promise<void>)=>{jobs.add(work);void work.then(()=>jobs.delete(work),()=>jobs.delete(work));},
-    restart:async(peer:Peer,endpoint:Endpoint,onRequest:(id:string)=>void):Promise<{restarted?:boolean;text?:string}>=>{
-      calls.push({peerId:peer.id,endpoint});onRequest(randomUUID());replace(peer,endpoint);controller.completed(peer);return{restarted:true};
-    },
-  };
-  function replace(peer:Peer,endpoint:Endpoint){const old=runtimeFor(f.home,{id:endpoint.runtimeId})!;removeManagedRuntime(old);return native(f,peer,endpoint.configHome);}
-  const create=()=>new CodexHooks(f.store,{...DEFAULT_CONFIG,codexHome:f.home},f.home,trust,hooks,()=>now);
-  controller=create();
-  const settle=async()=>{while(jobs.size)await Promise.all([...jobs]);};
-  const sweep=async()=>{await controller.refresh();await settle();};
-  const mark=()=>publishCodexHookRefresh(f.home,captureCodexHookRefresh(f.home,f.home,randomUUID()));
-  const add=()=>{const peer=f.store.register(registration('codex',randomUUID(),{cwd:f.home}));native(f,peer);const partner=f.store.register(registration('claude',randomUUID(),{cwd:f.home}));f.store.pair(partner.id,peer.id);return f.store.peer(peer.id);};
-  t.after(settle);
-  return{...f,trust,hooks,calls,requests,mark,add,replace,settle,sweep,get controller(){return controller;},reload(){controller=create();return controller;},advance(milliseconds:number){now+=milliseconds;},setPump(value:Promise<void>){pump=value;},ready(value:boolean){nativeReady=value;},progress(){nativeProgress++;},setTrust(value:HookTrust){trustValue=value;writeFileSync(path.join(f.home,'config.toml'),value+' '+randomUUID(),'utf8');}};
-}
+test('插件刷新需要打开会话时，按原因给出对应操作和同一成员的命令',()=>{
+  const peerId=randomUUID(),command='nxbridge open codex --member '+peerId;
+  for(const [refresh_wait,zh,en] of [
+    ['queue','处理完排队的输入','handle the queued input'],
+    ['children','读取子代理的结果','read the child results'],
+    ['held','处理 nxbridge 收件箱','check its nxbridge inbox'],
+    ['unsent','继续处理上次收到的消息','continue the last message'],
+  ] as const){
+    for(const [human,action] of [[true,zh],[false,en]] as const){
+      const text=hookRefreshIssueMessage({refresh_wait,peerId},human);
+      assert.ok(text.includes(command)&&text.includes(action),text);
+    }
+  }
+});
 
 test('维护只保留活跃地址的重试预算与当前项目的 hook 观察结果',async t=>{
   const f=harness(t),broker=f.broker as unknown as {maintain():void;recordMaintenance?:Promise<void>;
@@ -165,12 +147,12 @@ test('状态起点来自最早的 Codex 刷新记录，重试和重载保留旧�
   for(const [,attempt] of saved.entries)delete attempt.startedAt;
   f.store.setSetting('codexHookRestarts',saved);
   f.advance(120_000);f.progress();f.reload();await f.sweep();
-  assert.equal(f.controller.runtimeIssues([f.x.id])[0]?.since,undefined);
+  assert.equal(f.controller.runtimeIssues([f.x.id])[0]?.since,first.createdAt,'旧预约缺少时间仍可从原安装标记恢复');
   f.store.setSetting('codexHookRestarts',{version:1,entries:[]});
   const {createdAt:_since,...legacy}=first;
   publishCodexHookRefresh(f.home,{...legacy,id:randomUUID()});
-  f.reload();
-  assert.equal(f.controller.runtimeIssues([f.x.id])[0]?.since,undefined);
+  f.reload();await f.sweep();
+  assert.equal(f.controller.runtimeIssues([f.x.id])[0]?.since,first.createdAt,'后续无时间戳标记不重置已知起点');
 });
 
 test('离开配对的后台不安排刷新或显示刷新故障，保留旧进程交由回收状态说明',async t=>{
@@ -512,7 +494,7 @@ for(const condition of ['intact','old_broker_alive','generation_changed','profil
   f.mark();
   f.store.setSetting('codexHookRestarts',{version:1,entries:[[JSON.stringify(codexRuntimeRoute(endpoint)),{peerId:f.x.id,sessionId:f.x.sessionId,source:codexRuntimeRoute(endpoint),configHome:f.home,progress:'old-format',held:true,submitted:true,requestId,...(condition==='stop_submitted'?{phase:'stopping'}:{})}]]});
   f.store.event('codex.restart.requested',{requestId,hooksRefresh:true,peerId:f.x.id,sessionId:f.x.sessionId,expectedRuntime:codexRuntimeRoute(endpoint),brokerPid:condition==='old_broker_alive'?identity.pid:2147483001,brokerGeneration:condition==='old_broker_alive'?identity.startedAt:'old-broker'});
-  if(condition==='profile_unreadable')writeFileSync(path.join(f.home,'run','codex-restart-'+createHash('sha256').update(f.x.id).digest('hex')+'.json'),'{损坏的停止凭据','utf8');
+  if(condition==='profile_unreadable')writeFileSync(codexRestartProfilePath(f.home,f.x.id),'{损坏的停止凭据','utf8');
   f.hooks.readiness=async()=>({ready:false,blocker:{kind:'child_terminal',threadId:'child',processId:'fixture-terminal',verdict:'unverified'}});
   f.reload();await f.sweep();assert.equal(f.calls.length,0);
   if(condition==='pruned_request'){
@@ -525,6 +507,12 @@ for(const condition of ['intact','old_broker_alive','generation_changed','profil
     assert.equal(f.controller.deliveryHold(f.x.id),undefined);assert.equal(f.controller.runtimeIssues([f.x.id])[0]!.state,'blocked');
     assert.equal(f.store.restartRequest(requestId)?.error?.restartPhase,'before_stop');
   }else assert.equal(f.controller.deliveryHold(f.x.id),'restart_incomplete');
+  if(condition==='profile_unreadable'){
+    const issue=f.controller.runtimeIssues([f.x.id])[0]!;
+    assert.equal(issue.refresh_wait,'profile');assert.equal(issue.retry_command,undefined);
+    assert.equal(issue.exit_command,'nxbridge unpair --member '+f.x.id);
+    assert.match(issue.message,/Cannot read.*Don't run it yourself/);
+  }
   assert.equal(f.store.endpoint(f.x.id)?.pid,identity.pid);assert.equal(f.store.peer(f.x.id).sessionId,'x');
 });
 
@@ -585,6 +573,8 @@ test('用户窗口记录损坏仅报告诊断，不阻止已有后台的安全�
 
 test('信任前不重启，忙碌与原生后台任务结束后才按原会话刷新，标记不会循环',async t=>{
   const f=harness(t);f.mark();f.setTrust('required');await f.sweep();assert.equal(f.calls.length,0);
+  assert.deepEqual(f.controller.runtimeIssues([f.x.id]),[]);
+  assert.ok(f.controller.configIssues([f.x.id]).some(item=>item.code==='hooks_trust_required'));
   f.setTrust('trusted');f.store.updatePeer(f.x.id,{state:'busy'});await f.sweep();assert.equal(f.calls.length,0);
   f.store.updatePeer(f.x.id,{state:'ready'});f.ready(false);await f.sweep();assert.equal(f.calls.length,0);
   f.ready(true);await f.sweep();assert.equal(f.calls.length,1);assert.equal(f.calls[0]!.peerId,f.x.id);assert.equal(codexHookRefreshRecords(f.home).length,0);
@@ -593,6 +583,7 @@ test('信任前不重启，忙碌与原生后台任务结束后才按原会话�
 
 for(const change of ['leave','rejoin'] as const)test('原生空闲核验期间离开或重入不继承旧成员的自动刷新：'+change,async t=>{
   const f=harness(t),room=f.store.cooperationFor(f.x.id)!;
+  await activeRefreshEndpoint(f);
   f.store.rooms.join(room.id,f.store.placeholder('agy',f.home).id);
   const membership=f.store.cooperationFor(f.x.id)!,readiness=f.hooks.readiness;
   f.mark();f.store.updatePeer(f.x.id,{state:'offline'});
@@ -615,13 +606,15 @@ for(const group of [false,true])test('正常卸载的离线后台在当前协作
     f.store.rooms.join(room.id,f.store.placeholder('agy',f.home).id);
     assert.equal(f.store.pairFor(f.x.id),undefined);
   }
-  f.mark();f.store.updatePeer(f.x.id,{state:'offline'});f.ready(false);
+  await activeRefreshEndpoint(f);f.mark();f.store.updatePeer(f.x.id,{state:'offline'});f.ready(false);
   await f.sweep();assert.equal(f.calls.length,0);
   assert.equal(f.controller.runtimeIssues([f.x.id])[0]?.state,'waiting_idle');
   f.ready(true);f.progress();await f.sweep();assert.equal(f.calls.length,1);
   f.mark();f.store.updatePeer(f.x.id,{state:'offline'});
   const room=f.store.cooperationFor(f.x.id)!;
-  f.store.rooms.leave(room.id,f.x.id);await f.sweep();
+  if(group)f.store.rooms.leave(room.id,f.x.id);
+  else f.store.unpair(room.id);
+  await f.sweep();
   assert.equal(f.calls.length,1);assert.deepEqual(f.controller.runtimeIssues([f.x.id]),[]);
 });
 
@@ -650,13 +643,15 @@ test('停止前拒绝只在实际历史或信任进展后重试，失效信任�
   f.setTrust('required');assert.doesNotThrow(()=>f.controller.guard(next,f.store.endpoint(next.id)!));
 });
 
-for(const rollback of [false,true])test('房间主线程的旧子结果唤醒在历史完成后结算，信息摘要不再卡住自动刷新：'+rollback,async t=>{
+for(const ending of ['completed','rolled_back','failed','interrupted'])test('房间轮询保留旧子结果唤醒，历史确认结束后可自动刷新：'+ending,async t=>{
   const f=harness(t),pair=f.store.cooperationFor(f.x.id)!;
   f.store.rooms.join(pair.id,f.store.placeholder('agy',f.home).id);
   assert.equal(f.store.cooperationFor(f.x.id)?.kind,'room');
   assert.equal(f.store.pairFor(f.x.id),undefined,'覆盖没有旧配对兼容对象的真实房间');
+  Object.assign(f.broker.adapters,{agy:new AgyAdapter(f.home,{},async()=>{throw new Error('此夹具不启动原生后台。');})});
+  f.broker.installRoomSupport({MEMBER_RULES_REVISION:'mr:wake-fixture',composeMemberRules:()=> 'current neutral rules',familySection:()=>''});
   const production=(f.broker as any).codexHooks.hooks;
-  Object.assign(f.hooks,{progress:production.progress,workProgress:production.workProgress});
+  Object.assign(f.hooks,{progress:production.progress,workProgress:production.workProgress,risk:production.risk});
   (f.broker as any).codexHooks=f.controller;
 
   const identity=await processIdentity(process.pid),endpoint={...f.store.endpoint(f.x.id)!,pid:identity.pid,procStart:identity.startedAt,address:'ws://127.0.0.1:54321'};
@@ -668,7 +663,8 @@ for(const rollback of [false,true])test('房间主线程的旧子结果唤醒在
   f.store.setSetting('codexTranscript:'+f.x.id,{sessionId:f.x.sessionId,file});
   const key='codexWake:'+f.x.id,scope=JSON.stringify([pair.id,f.x.sessionId,endpoint.epoch,endpoint.bindingEpoch]);
   f.store.setSetting(key,{scope,anchor:randomUUID(),attempts:1,at,turnId});
-  f.broker.deliveryHealth.enqueue(pair.id,f.x.id,{id:'old-restart-summary',kind:'bridge_restart',state:'pending',message:'协调器已重启，旧消息已经检查'});
+  const summary=ending==='completed'||ending==='rolled_back';
+  if(summary)f.broker.deliveryHealth.enqueue(pair.id,f.x.id,{id:'old-restart-summary',kind:'bridge_restart',state:'pending',message:'协调器已重启，旧消息已经检查'});
   let attempts=0,stops=0;
   f.hooks.restart=async(peer,current,onRequest)=>{
     attempts++;const requestId=randomUUID();onRequest(requestId);
@@ -676,22 +672,29 @@ for(const rollback of [false,true])test('房间主线程的旧子结果唤醒在
       hooks_refresh:true,preserve_pause:true,expected_runtime:codexRuntimeRoute(current)}) as Promise<any>;
   };
   (f.codex as any).restart=async(peer:Peer,current:Endpoint,guard:(stage?:'prepare')=>void,options:any)=>{
-    guard('prepare');await options.verifyDelivery({id:peer.sessionId,path:file,turns:[]});guard();
-    await options.beforeCommit?.();await options.beforeStop?.();guard();options.onStopSubmitted?.();stops++;
+    guard('prepare');await options.beforeStop();await options.beforeCommit();
+    await options.verifyDelivery({id:peer.sessionId,path:file,turns:[]});guard();
+    await options.beforeStop();guard();options.claimStop();options.onStopSubmitted();stops++;
     const replacement=f.replace(peer,current);
     return{oldPid:current.pid,pid:replacement.pid,resumed:{model:'gpt-6.1-sol',reasoningEffort:'xhigh'}};
   };
+  (f.broker as unknown as {roomServices:RoomServices}).roomServices.runtime.poll({only:f.x.id});
+  assert.equal(f.store.setting<{turnId:string}>(key)?.turnId,turnId);
   f.mark();await f.sweep();
   assert.equal(attempts,1);assert.equal(stops,0,'只有空闲状态、没有精确结束证据时不能清除预约');
   assert.equal(f.store.setting<any>(key)?.completed,undefined);
-  appendFileSync(file,row({type:'task_complete',turn_id:turnId},1000),'utf8');
-  if(rollback)appendFileSync(file,row({type:'thread_rolled_back',num_turns:1},1500),'utf8');
-  await f.broker.pump();await f.sweep();
+  const terminal=ending==='interrupted'?{type:'turn_aborted',turn_id:turnId}:
+    {type:'task_complete',turn_id:turnId,status:ending==='failed'?'failed':'completed'};
+  appendFileSync(file,row(terminal,1000),'utf8');
+  if(ending==='rolled_back')appendFileSync(file,row({type:'thread_rolled_back',num_turns:1},1500),'utf8');
+  await f.broker.pump();
+  if(!summary)f.advance(610000);
+  await f.sweep();
   assert.equal(stops,1,'历史补证推进实际状态后自动刷新，不需要手动重试或改账本');
   assert.equal(f.store.peer(f.x.id).sessionId,f.x.sessionId);
   assert.notEqual(f.store.endpoint(f.x.id)?.epoch,endpoint.epoch);
   assert.equal(f.store.setting<any>(key)?.completed,true);
-  assert.equal(f.broker.deliveryHealth.noticeState(pair.id,f.x.id,'old-restart-summary'),'pending','信息提示保留，不伪造投递');
+  if(summary)assert.equal(f.broker.deliveryHealth.noticeState(pair.id,f.x.id,'old-restart-summary'),'pending','信息提示保留，不伪造投递');
   assert.equal(f.store.events().filter(event=>event.type==='wake.completed').length,1);
 });
 
@@ -800,16 +803,106 @@ test('活进程阻塞结论只在同一份就绪证据内复用，新进展或�
   }
 });
 
+for(const until of ['rollback','sealed','retry','target'] as const)test('过期的 hooks 检查不能写入失败记录或启动会话 '+until,async t=>{
+  const f=harness(t),next=f.add(),read=f.hooks.readiness;
+  let epoch=1,paused=false,held=false;
+  Object.assign(f.hooks,{epoch:()=>epoch,paused:()=>paused,blocked:(id:string)=>id===f.x.id&&held});
+  f.hooks.readiness=async(peer,endpoint)=>{
+    if(peer.id!==f.x.id)return read(peer,endpoint);
+    if(until==='target')held=true;
+    if(until==='rollback'||until==='sealed')epoch+=2;
+    if(until==='sealed')paused=true;
+    throw new BridgeError(until==='retry'?'handoff_retry':'timeout','迟到的检查');
+  };
+  f.mark();await f.sweep();
+  assert.ok(!f.calls.some(value=>value.peerId===f.x.id));
+  assert.ok(!f.store.events().some(row=>row.type==='codex.hooks.readiness_held'));
+  assert.doesNotMatch(JSON.stringify(f.store.setting('codexHookRestarts')??{}),/hooks_readiness_unavailable|handoff_retry/);
+  if(until==='target')assert.ok(f.calls.some(value=>value.peerId===next.id));
+  held=paused=false;f.hooks.readiness=read;await f.sweep();
+  assert.ok(f.calls.some(value=>value.peerId===f.x.id));
+});
+
+test('临时接管已经交还，接管前读取的空闲结果仍须丢弃，其他成员独立刷新',async t=>{
+  const f=harness(t),other=f.add(),read=f.hooks.readiness,controls=f.broker.adapters.codex.nativeControls;
+  Object.assign(f.hooks,{observeTarget:(id:string)=>controls.observe(id)});
+  f.hooks.readiness=async(peer,endpoint)=>{
+    const result=await read(peer,endpoint);
+    if(peer.id===f.x.id)controls.claimed(peer.id);
+    return result;
+  };
+  f.mark();await f.sweep();assert.deepEqual(f.calls.map(value=>value.peerId),[other.id]);
+  f.hooks.readiness=read;await f.sweep();assert.equal(f.calls[1]?.peerId,f.x.id);
+});
+
+for(const phase of ['预检','已预约','提交中','已停止'] as const)test('交接撤销自动刷新时按原代次持久化预算和停止证明：'+phase,async t=>{
+  const f=harness(t),other=f.add(),id=f.x.id,request=randomUUID();
+  let epoch=0,starts=0;
+  Object.assign(f.hooks,{epoch:()=>epoch});
+  f.hooks.readiness=async peer=>({ready:peer.id===id});
+  f.hooks.restart=async(_peer,_endpoint,onRequest)=>{
+    if(++starts===1){
+      onRequest(randomUUID());
+      throw Object.assign(new BridgeError('native_prepare_failed','原维护失败'),{restartPhase:'before_stop',restartMaintenanceResumeSubmitted:true});
+    }
+    if(phase==='预检'){
+
+      f.controller.completed(other);epoch++;
+    }else{
+      onRequest(request);f.controller.requested(request);
+      if(phase!=='已预约')f.controller.committing(request);
+      if(phase==='已停止')f.controller.stopping(request);
+    }
+    throw Object.assign(new BridgeError('handoff_retry','交接'),{restartPhase:'before_stop'});
+  };
+  const saved=()=>f.store.setting<{entries:[string,{peerId:string;maintenanceResumeFailures:number;requestId:string;held:boolean}][]}>('codexHookRestarts')!.entries.find(([,entry])=>entry.peerId===id)![1];
+  f.mark();await f.sweep();const before=saved();
+  f.advance(60000);f.progress();await f.sweep();assert.equal(starts,2);
+  if(phase==='已停止'){
+    assert.equal(saved().requestId,request);assert.equal(saved().held,true);
+  }else assert.deepEqual(saved(),before);
+  assert.equal(saved().maintenanceResumeFailures,1);
+  f.reload();assert.equal(f.controller.deliveryHold(id),phase==='已停止'?'restart_incomplete':undefined);
+});
+
+for(const phase of ['committing','stopping'])test('重载交接前的拒绝保留维护预算和已经提交的停止证明，'+phase,async t=>{
+  const f=harness(t),requestId=randomUUID(),source=codexRuntimeRoute(f.store.endpoint(f.x.id)!);
+  const prior={peerId:f.x.id,sessionId:f.x.sessionId,source,configHome:f.home,progress:'before',
+    maintenanceResumeFailures:2,held:true,submitted:true,requestId,phase};
+  f.mark();f.store.setSetting('codexHookRestarts',{version:1,entries:[[JSON.stringify(source),prior]]});
+  f.store.event('codex.restart.result',{requestId,error:{code:'handoff_retry',message:'交接',restartPhase:'before_stop'}});
+  f.hooks.autoRefresh=()=>false;f.reload();await f.sweep();
+  const actual=f.store.setting<{entries:[string,typeof prior][]}>('codexHookRestarts')!.entries[0]![1];
+  assert.equal(actual.maintenanceResumeFailures,2);assert.equal(actual.held,phase==='stopping');
+  assert.equal(actual.requestId,phase==='stopping'?requestId:undefined);
+});
+
+test('收到自动重启请求前交接并回滚，原检查不能使用新代次的权限',async t=>{
+  const f=harness(t);let epoch=0;
+  Object.assign(f.hooks,{epoch:()=>epoch});
+  f.hooks.restart=async(_peer,_endpoint,onRequest)=>{
+    const id=randomUUID();onRequest(id);
+    f.controller.checkRequest(id);epoch+=2;
+    f.controller.checkRequest(id);assert.fail('不能提交旧代次的停止请求');
+  };
+  f.mark();await f.sweep();
+  assert.equal(f.controller.deliveryHold(f.x.id),undefined);
+  assert.ok(!f.store.events().some(row=>row.type==='codex.hooks.refresh_held'));
+});
+
+
 test('自动停止前遇到协调器交接，仍在原会话存活时拒绝，不把交接留到停止后处理',async t=>{
-  const f=harness(t),controller=(f.broker as any).codexHooks,trust=(f.broker as any).hookTrust;
-  f.store.pair(f.c.id,f.x.id);f.mark();t.mock.method(controller,'schedule',()=>{});t.mock.method(trust,'read',async()=> 'trusted');
-  await controller.refresh();let stopSubmitted=false;
+  const f=harness(t);f.mark();attachRefreshBroker(f);
+  let stopSubmitted=false,checked=false;
   (f.codex as any).restart=async(_peer:Peer,_endpoint:Endpoint,guard:()=>void,options:any)=>{
-    assert.equal(typeof options.beforeStop,'function');await Promise.resolve();(f.broker as any).handoff='draining';
+    assert.equal(typeof options.beforeStop,'function');await options.beforeCommit();checked=true;(f.broker as any).handoff='draining';
     await options.beforeStop();guard();options.onStopSubmitted();stopSubmitted=true;throw Error('不得执行到这里');
   };
-  const peer=f.store.peer(f.x.id),endpoint=f.store.endpoint(f.x.id)!;
-  await assert.rejects(f.broker.dispatch('codex.restart',{peer_id:peer.id,session_id:peer.sessionId,expected_runtime:codexRuntimeRoute(endpoint),preserve_pause:true,hooks_refresh:true}),error=>(error as any).code==='handoff_retry'&&(error as any).restartPhase==='before_stop');
+  const endpoint=f.store.endpoint(f.x.id)!;
+  f.hooks.paused=()=>(f.broker as any).producersPaused;
+  await f.sweep();assert.ok(checked);
+  const result=f.store.events().find(row=>row.type==='codex.restart.result');
+  assert.match(JSON.stringify(result),/handoff_retry/);assert.match(JSON.stringify(result),/before_stop/);
   assert.equal(stopSubmitted,false);assert.equal(runtimeFor(f.home,{id:endpoint.runtimeId})!.value.pid,endpoint.pid);
 });
 
@@ -826,17 +919,18 @@ test('未发出的预约在重建时释放，已登记但被事件保留策略�
 });
 
 test('旧进程已停止后才开始交接，仍完成已经承诺的同会话恢复',async t=>{
-  const f=harness(t),controller=(f.broker as any).codexHooks,trust=(f.broker as any).hookTrust;
-  f.store.pair(f.c.id,f.x.id);f.mark();t.mock.method(controller,'schedule',()=>{});t.mock.method(trust,'read',async()=> 'trusted');await controller.refresh();
+  const f=harness(t);f.mark();attachRefreshBroker(f);
   let launched=false;
   (f.codex as any).restart=async(_peer:Peer,_endpoint:Endpoint,_guard:()=>void,options:any)=>{
-    await options.beforeStop();options.onStopSubmitted();(f.broker as any).handoff='draining';
+    await options.beforeCommit();await options.beforeStop();options.claimStop();options.onStopSubmitted();(f.broker as any).handoff='draining';
     await options.beforeLaunch();launched=true;
     return{oldPid:123,pid:456,endpoint:'replacement',resumed:{model:'原模型',reasoningEffort:'low'},notes:[]};
   };
   const peer=f.store.peer(f.x.id),endpoint=f.store.endpoint(f.x.id)!;
-  const result=await f.broker.dispatch('codex.restart',{peer_id:peer.id,session_id:peer.sessionId,expected_runtime:codexRuntimeRoute(endpoint),preserve_pause:true,hooks_refresh:true}) as any;
-  assert.equal(launched,true);assert.equal(result.restarted,true);assert.equal(result.session_id,peer.sessionId);
+  await assert.rejects(f.broker.dispatch('codex.restart',{peer_id:peer.id,session_id:peer.sessionId,expected_runtime:codexRuntimeRoute(endpoint),preserve_pause:true,hooks_refresh:true}),{code:'handoff_retry'});
+  await f.sweep();assert.equal(launched,true);
+  const result=f.store.events().find(row=>row.type==='codex.restart.result');
+  assert.match(JSON.stringify(result),/"restarted":true/);assert.equal(f.store.peer(peer.id).sessionId,peer.sessionId);
 });
 
 test('独立后台不可用时只给 bootstrap，不运行原生就绪检查；恢复能力后继续',async t=>{
@@ -877,8 +971,7 @@ test('停止前拒绝保留真实原因，只给人工路径能够绕过的自�
 });
 
 test('仍有安装标记的离线路由只等待重连，不要求接管且不提前消费活后台标记',async t=>{
-  const f=harness(t);f.mark();
-  const original=f.store.endpoint(f.x.id)!;
+  const f=harness(t),original=await activeRefreshEndpoint(f);f.mark();
   f.hooks.endpoint=peer=>(f.broker as any).runtimeEndpoint(peer.id);
   f.store.deactivate(f.x.id,original.epoch);f.store.updatePeer(f.x.id,{state:'offline'});
   await f.sweep();
@@ -1027,9 +1120,274 @@ test('同会话核验解除本次刷新占用并保留原有暂停，设置未�
   }
 });
 
+test('刷新记录复用仅限未变的文件，替换、损坏、修复及删除立即可见',t=>{
+  const f=harness(t),reader=new CodexHookRefreshReader(),errors:string[]=[];
+  const read=()=>reader.records(f.home,file=>errors.push(file));
+  f.mark();
+  const {file,value}=read()[0]!;
+  assert.deepEqual(read()[0]?.value,value);
+  const changed={...value,configHome:value.configHome+'2'};
+  atomicJson(file,changed);
+  assert.deepEqual(read()[0]?.value,changed);
+  writeFileSync(file,'{}','utf8');
+  assert.deepEqual(read(),[]);assert.deepEqual(errors,[file]);
+  atomicJson(file,value);
+  const repaired=read()[0]!;
+  assert.deepEqual(repaired.value,value);
+  f.mark();assert.equal(read().length,2);
+  completeCodexHookRefresh(repaired);
+  assert.equal(read().length,1);assert.notEqual(read()[0]?.file,file);
+});
+
 test('损坏的安装标记不抛出整个巡检或删除诊断文件，其他协调器功能继续可用',async t=>{
   const f=harness(t);f.mark();const file=codexHookRefreshRecords(f.home)[0]!.file;writeFileSync(file,'{ 损坏的记录','utf8');
   await f.sweep();assert.equal(f.calls.length,0);assert.equal(readFileSync(file,'utf8'),'{ 损坏的记录');
   assert.ok(f.controller.configIssues().some(issue=>issue.code==='hooks_refresh_unavailable'&&'reason'in issue&&issue.reason==='records_invalid'));
+  assert.deepEqual(f.controller.configIssues([f.c.id],true,true),[]);
+  assert.deepEqual(f.controller.configNoticeIssues(f.c.id),[]);
+  const diagnostic=f.controller.configIssues([f.x.id]).find(item=>item.code==='hooks_refresh_unavailable')!;
+  assert.ok('human_message'in diagnostic&&/[\u4e00-\u9fff]/.test(diagnostic.human_message)&&diagnostic.message===diagnostic.model_message);
   assert.equal(f.controller.deliveryHold(f.x.id),undefined);assert.doesNotThrow(()=>f.broker.status());
+});
+
+test('没有插件刷新时，损坏的重启档案仍按当前配对或房间提示用户，暂停期间保留原消息',t=>{
+  const f=harness(t),id=f.x.id,pair=f.store.pairFor(id)!,file=codexRestartProfilePath(f.home,id);
+  writeFileSync(file,'{"private":"未完成的设置','utf8');
+  assert.throws(()=>codexRestartSourceId(f.home,id,f.x.sessionId!),{
+    code:'restart_profile_unverified',message:/^(?!.*(?:doctor|未完成的设置|codex-restart-)).*设置文件无法读取/,
+    model_message:/Cannot read the saved pre-restart settings/,
+  });
+  const check=(command:string)=>{
+    const status=f.broker.status() as any;
+    const hold=status.peers.find((peer:Peer)=>peer.id===id).hosting.delivery_hold;
+    assert.equal(hold.code,'restart_profile_unverified');
+    assert.ok(hold.status.includes(command)&&hold.model.includes(command));
+    assert.match(hold.status,/设置文件无法读取.*权限.*原会话和消息/);
+    assert.match(hold.model,/Cannot read.*Don't run it yourself/);
+    assert.doesNotMatch(hold.status+hold.model,/doctor|codex-restart-|未完成的设置|restart codex/);
+    const rows=status.problems.filter((row:{member_id?:string;zh:string})=>row.member_id===id&&row.zh.includes('重启'));
+    assert.deepEqual(rows,[{member_id:id,owner:'user',zh:hold.status,en:hold.model}]);
+  };
+  check('nxbridge unpair --member '+id);
+  const message=f.store.accept(pair,f.c,'暂停投递','damaged-profile');
+  const received=f.broker.receive({host:'codex',sessionId:'x',callId:'damaged-profile'});
+  assert.deepEqual(received,{messages:[],status:'held',reason:'restart_profile_unverified'});
+  f.store.updatePeer(id,{state:'paused',pauseReason:'restart_incomplete'});
+  f.broker.enableRooms();
+  const room=f.store.rooms.adoptPair(pair.id,f.store.rooms.room(pair.id)!.revision);
+  check(`nxbridge room leave --room ${room.id} --member ${id}`);
+  assert.equal(f.store.rooms.deliveryFor(message.id,id)?.state,'accepted');
+  assert.equal(f.store.peer(id).pauseReason,'restart_incomplete');
+  assert.equal(readFileSync(file,'utf8'),'{"private":"未完成的设置');
+});
+
+test('损坏的重启记录只隔离所属后台，修复后恢复刷新，状态查询不写事件',async t=>{
+  const f=harness(t),other=f.add(),file=codexRestartProfilePath(f.home,f.x.id);
+  f.mark();writeFileSync(file,'{损坏的记录','utf8');
+  await f.sweep();assert.deepEqual(f.calls.map(call=>call.peerId),[other.id]);
+  const count=f.store.events().length;
+  const issue=f.controller.runtimeIssues([f.x.id],true)[0]!;
+  assert.equal(issue.error_code,'restart_profile_unverified');assert.match(issue.message,/设置文件无法读取.*权限.*原会话和消息.*nxbridge unpair --member/);
+  assert.doesNotMatch(issue.message,/doctor|codex-restart-|restart codex/);
+  assert.equal(issue.retry_command,undefined);
+  assert.equal(f.store.events().length,count);
+  assert.equal(readFileSync(file,'utf8'),'{损坏的记录');
+  writeFileSync(file,'null','utf8');await f.sweep();assert.equal(f.calls.length,1);
+  unlinkSync(file);await f.sweep();assert.equal(f.calls[1]?.peerId,f.x.id);
+});
+
+test('当前房间的离线代次已退出，删除仅属于原代次的标记',async t=>{
+  const f=harness(t);f.mark();f.store.updatePeer(f.x.id,{state:'offline'});
+  await f.sweep();assert.equal(f.calls.length,0);assert.equal(codexHookRefreshRecords(f.home).length,0);
+});
+
+test('每个后台分别读取刷新状态，单个目标的损坏不影响其他成员',async t=>{
+  const f=harness(t),other=f.add();f.mark();f.ready(false);await f.sweep();
+  const read=f.hooks.endpoint;f.hooks.endpoint=peer=>{if(peer.id===f.x.id)throw Error('原生记录损坏');return read(peer);};
+  const count=f.store.events().length,issues=f.controller.runtimeIssues([f.x.id,other.id],true);
+  assert.deepEqual(issues.map(issue=>issue.refresh_wait),['fault','checking']);
+  assert.equal(f.store.events().length,count);
+});
+
+test('信任不明时区分禁用、缓存缺失、原生超时和未知原因',async t=>{
+  const f=harness(t);f.mark();f.setTrust('unknown');await f.sweep();
+  const row=()=>f.controller.runtimeIssues([f.x.id],true)[0]!;
+  assert.match(row().message,/doctor/);
+  f.setTrust('trusted');
+  assert.equal(row().refresh_wait,'trust_pending');
+  assert.doesNotMatch(row().message,/doctor/);
+  assert.equal(f.trust.current(f.home,f.home),'unknown');
+  const pending=f.trust.check(f.home,f.home);
+  assert.match(row().message,/正在核对插件权限.*自动更新/);
+  await pending;
+  f.setTrust('required');
+  assert.equal(row().refresh_wait,'trust_pending');
+  await f.sweep();assert.equal(row(),undefined);
+  assert.ok(f.controller.configIssues([f.x.id]).some(item=>item.code==='hooks_trust_required'));
+  f.setTrust('unknown');
+  writeFileSync(path.join(f.home,'config.toml'),'[plugins."nxbridge@nxbridge-local"]\nenabled=false','utf8');
+  await f.sweep();assert.match(row().message,/插件页启用/);
+  t.mock.method(f.trust as any,'read',async()=>{throw new DeliveryError('timeout','超时',false);});
+  f.setTrust('unknown');await f.sweep();assert.match(row().message,/超时.*自动复查/);
+  renameSync(path.join(f.home,'plugins'),path.join(f.home,'previous-plugins'));assert.match(row().message,/nxbridge update/);
+});
+
+interface RefreshFrame {phase:string;gate:string;strikes:number;late:boolean}
+for(const [name,frames] of modelTraces<RefreshFrame>('refreshScheduler'))test('Quint 插件自动刷新 '+name,async t=>{
+  const f=harness(t),id=f.x.id;
+  let epoch=0,blocked=false,fault=false,queued=false,request='',stops=0;
+  let read:(()=>void)|undefined,finish:((result:Error|boolean)=>void)|undefined;
+  const flush=()=>new Promise<void>(resolve=>setImmediate(resolve));
+  const owner=await processIdentity(process.pid);
+  const endpoint={...f.store.endpoint(id)!,pid:owner.pid,procStart:owner.startedAt};
+  f.store.saveEndpoint(endpoint);saveManagedRuntime(f.home,{...runtimeFor(f.home,{id:endpoint.runtimeId})!.value,pid:owner.pid,procStart:owner.startedAt});
+  const oldProgress=f.hooks.progress;
+  f.hooks.progress=peer=>{if(fault&&peer.id===id)throw Error('独立记录故障');return oldProgress(peer);};
+  Object.assign(f.hooks,{epoch:()=>epoch,blocked:()=>blocked});
+  f.hooks.readiness=async peer=>{
+    if(peer.id!==id)return{ready:true};
+    if(queued)return{ready:false,blocker:{kind:'queue',threadId:peer.sessionId!}};
+    await new Promise<void>(resolve=>read=resolve);return{ready:true};
+  };
+  const normal=f.hooks.restart;
+  f.hooks.restart=async(peer,route,onRequest)=>{
+    if(peer.id!==id)return normal(peer,route,onRequest);
+    request=randomUUID();onRequest(request);
+    f.store.event('codex.restart.requested',{requestId:request,hooksRefresh:true,peerId:id,sessionId:peer.sessionId,
+      expectedRuntime:codexRuntimeRoute(route),brokerPid:2147483001,brokerGeneration:'old-broker'});
+    f.controller.requested(request);
+    const result=await new Promise<boolean|Error>(resolve=>finish=resolve);
+    if(result instanceof Error)throw result;
+    if(result){f.replace(peer,route);f.controller.completed(peer);}
+    return{restarted:result};
+  };
+  const release=async(result:Error|boolean)=>{
+    const complete=finish;finish=undefined;assert.ok(complete);complete(result);await flush();
+  };
+  const enter=async()=>{
+    const complete=read;read=undefined;assert.ok(complete);complete();await flush();
+  };
+  const issue=()=>f.controller.runtimeIssues([id],true)[0];
+  const old=()=>new DeliveryError('timeout','结果不明',true);
+  f.mark();
+  try{
+    for(const {event,state} of frames){
+      switch(event){
+        case'init':break;
+        case'oldHeld':{
+          request=randomUUID();f.requests.add(request);
+          f.store.setSetting('codexHookRestarts',{version:1,entries:[[JSON.stringify(codexRuntimeRoute(endpoint)),{
+            peerId:id,sessionId:f.x.sessionId,source:codexRuntimeRoute(endpoint),configHome:f.home,progress:'old',held:true,
+            submitted:true,phase:'committing',requestId:request,maintenanceResumeFailures:2,maintenanceResumeFailureRequestId:randomUUID()}]]});
+          f.reload();break;
+        }
+        case'oldBudget':{
+          f.store.setSetting('codexHookRestarts',{version:1,entries:[[JSON.stringify(codexRuntimeRoute(endpoint)),{
+            peerId:id,sessionId:f.x.sessionId,source:codexRuntimeRoute(endpoint),configHome:f.home,progress:'old',held:false,
+            maintenanceResumeFailures:3,maintenanceResumeFailureRequestId:randomUUID()}]]});
+          break;
+        }
+        case'legacyUpgrade':{
+          const original=f.hooks.endpoint;
+          if(state.phase==='uncertain')f.hooks.endpoint=()=>undefined;
+          f.reload();f.hooks.autoRefresh=()=>false;await f.sweep();f.hooks.autoRefresh=()=>true;f.hooks.endpoint=original;
+          assert.equal(issue()?.maintenance_attempts??0,state.strikes);
+          break;
+        }
+        case'fault':fault=true;break;
+        case'otherPeer':{
+          const other=f.add();f.mark();await f.controller.refresh();await flush();
+          assert.equal(f.calls[0]?.peerId,other.id);break;
+        }
+        case'busy':f.store.updatePeer(id,{state:'busy'});break;
+        case'queue':queued=true;break;
+        case'unknown':f.setTrust('unknown');break;
+        case'ready':blocked=false;fault=false;queued=false;f.store.updatePeer(id,{state:'ready'});f.setTrust('trusted');await f.trust.check(f.home,f.home);break;
+        case'tick':
+          await f.controller.refresh();await flush();
+          assert.equal(issue()?.refresh_wait,state.gate);
+          if(queued)assert.match(issue()!.message,/nxbridge open codex --member/);
+          break;
+        case'patrol':case'edge':
+          f.advance(60_000);f.progress();
+          if(event==='edge'&&issue())f.controller.nativeEdge(endpoint.address);else await f.controller.refresh();
+          await flush();
+          assert.equal(!!read,state.phase==='reading',event);break;
+        case'read':await enter();assert.ok(finish);break;
+        case'commit':
+          if(state.phase==='committing'){
+            f.controller.checkRequest(request);f.controller.committing(request);
+            assert.equal(f.controller.deliveryHold(id),'restart_in_progress');
+          }else{
+            assert.throws(()=>f.controller.checkRequest(request),{code:'handoff_retry'});
+            await release(Object.assign(new BridgeError('handoff_retry','权限已变化'),{restartPhase:'before_stop'}));
+          }
+          break;
+        case'stop':
+          if(state.phase==='stopped'){
+            f.controller.checkRequest(request);f.controller.stopping(request);stops++;
+            assert.equal(issue()?.state,'restarting');
+          }else assert.equal(stops,0);
+          break;
+        case'lost':await release(old());break;
+        case'handoff':epoch++;blocked=true;break;
+        case'oldCallback':if(read)await enter();assert.equal(finish,undefined);break;
+        case'fail':case'unsubmitted':
+          if(event==='unsubmitted'&&f.requests.delete(request)){
+            const original=f.hooks.endpoint;
+            f.hooks.endpoint=()=>undefined;
+            f.store.event('codex.restart.result',{requestId:request,error:{code:'native_prepare_failed',message:'未提交停止',
+              restartPhase:'before_stop',restartMaintenanceResumeSubmitted:true}});
+            await f.sweep();f.hooks.endpoint=original;
+            assert.equal(issue()?.maintenance_attempts,state.strikes);break;
+          }
+          await release(Object.assign(new BridgeError('native_prepare_failed','维护核验未通过'),{restartPhase:'before_stop',restartMaintenanceResumeSubmitted:true}));
+          assert.equal(issue()?.maintenance_attempts,state.strikes);break;
+        case'reboot':
+          if(finish){epoch++;f.requests.add(request);await release(old());}
+          f.reload();break;
+        case'intact':
+          f.requests.delete(request);
+          f.ready(false);f.hooks.autoRefresh=()=>false;await f.controller.refresh();f.hooks.autoRefresh=()=>true;
+          assert.equal(f.controller.deliveryHold(id),undefined);break;
+        case'mark':f.mark();break;
+        case'build':
+          mkdirSync(path.join(f.home,'bin'),{recursive:true});
+          atomicJson(path.join(f.home,'bin','runtime.json'),{owner:managedMarker(f.home),buildId:'next'});
+          f.hooks.servingBuildId=()=>'next';break;
+        case'clean':
+          for(const record of codexHookRefreshRecords(f.home))completeCodexHookRefresh(record);
+          if(finish)await release(false);
+          await f.controller.refresh();await flush();
+          if(state.phase==='done')assert.equal(f.store.setting<any>('codexHookRestarts')?.entries.length??0,0);
+          break;
+        case'verified':
+          if(finish)await release(true);
+          else f.controller.verified(f.store.peer(id),randomUUID());
+          assert.equal(f.controller.deliveryHold(id),undefined);break;
+        default:assert.fail(event);
+      }
+      if(state.phase==='uncertain'||state.phase==='stopped'&&!finish)assert.equal(f.controller.deliveryHold(id),'restart_incomplete',event);
+    }
+    assert.equal(stops,Number(frames.some(frame=>frame.state.phase==='stopped')));
+  }finally{
+    epoch++;
+    read?.();await flush();finish?.(old());await flush();
+  }
+});
+
+test('一台后台的原生读取悬挂，另一台仍能更新，排队变化也能重新触发核验',async t=>{
+  const f=harness(t),other=f.add(),route=f.store.endpoint(f.x.id)!;
+  let queued=true,resume!:()=>void;
+  f.hooks.readiness=async peer=>{
+    if(peer.id===f.x.id&&queued){
+      await new Promise<void>(resolve=>resume=resolve);
+      return{ready:false,blocker:{kind:'queue',threadId:peer.sessionId!}};
+    }
+    return{ready:true};
+  };
+  f.mark();await f.controller.refresh();await new Promise(resolve=>setImmediate(resolve));
+  try{assert.deepEqual(f.calls.map(call=>call.peerId),[other.id]);}
+  finally{queued=false;f.controller.nativeEdge(route.address);resume();}
+  await f.settle();assert.deepEqual(f.calls.map(call=>call.peerId),[other.id,f.x.id]);
 });

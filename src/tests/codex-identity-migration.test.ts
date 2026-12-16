@@ -1,6 +1,11 @@
-import test from 'node:test';
+import test,{type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import {modelTraces} from './support/model-traces.js';
+import {CodexIdentities,type IdentityProbe} from '../broker/lifecycle/codex-identity.js';
+import {saveRoomBatch} from '../broker/rooms/batch-receipt.js';
+import {codexWakeScope,directMemberScope} from '../shared/codex-delivery-scope.js';
+import type {CodexDeliveryGate} from '../broker/delivery/codex-delivery-gate.js';
 import {fixture, lifecycle} from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
 import { temporary } from './support/temporary.js';
@@ -15,13 +20,79 @@ import { generationFormat, processIdentity } from '../process/process.js';
 import { differentGeneration } from './support/process-generation.js';
 import { once } from 'node:events';
 import { WebSocketServer } from 'ws';
-import { CodexAdapter, connectAppServer } from '../hosts/codex/adapter.js';
+import { CodexAdapter, connectAppServer,type CodexRestartOptions } from '../hosts/codex/adapter.js';
+import {AgyAdapter} from '../hosts/agy/adapter.js';
 import { Broker, type Adapters } from '../broker/coordinator.js';
 import { Store } from '../storage/store.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { formatGlobalStatus, formatStatus } from '../integration/mcp/presentation.js';
 import path from 'node:path';
 import { appendFileSync, writeFileSync } from 'node:fs';
+
+for(const [name,steps] of modelTraces<{held:boolean;target:string;probe:string;aged:boolean}>('membershipIdentity'))
+test('Quint 连接核验只作用于原成员和原生代次 '+name,async t=>{
+  const {broker,x,c,store,codex}=fixture(t),home=broker.home;
+  let endpoint=store.endpoint(x.id)!;
+  const ports=broker as unknown as {identities:CodexIdentities;codexDelivery:CodexDeliveryGate;
+    migrateCodexIdentity(probe:IdentityProbe,error:BridgeError):Promise<void>};
+  const pair=store.pair(c.id,x.id),extra=store.register(registration('claude','extra'));
+  const promote=()=>store.rooms.join(pair.id,extra.id);
+  if(steps.some(step=>step.event==='leave'))promote();
+  store.updatePeer(x.id,{owner:'nxbridge'});
+  saveManagedRuntime(home,{id:randomUUID(),peerId:x.id,owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,
+    pid:process.pid,procStart:(await processIdentity(process.pid)).startedAt,createdAt:Date.now()});
+  let identities=ports.identities,probe:IdentityProbe|undefined,old:IdentityProbe|undefined,conflict:BridgeError|undefined;
+  let idle=false,stops=0;
+  Object.assign(codex,{restart:async(peer:Peer,source:Endpoint,guard:()=>void)=>{
+    guard();
+    if(!idle)throw new BridgeError('session_busy','原生工作未结束');
+    stops++;
+    store.adopt(peer.id,registration('codex','x',{endpoint:{...source,address:'unix://new',epoch:'new'}}));
+    return{oldPid:1,pid:2,resumed:{}};
+  }});
+  for(const {event,state} of steps){
+    const peer=store.peer(x.id);
+    switch(event){
+      case'init':break;
+      case'user':store.updatePeer(x.id,{owner:'user'});break;
+      case'daemon':endpoint={...endpoint,daemon:{address:endpoint.address}};store.saveEndpoint(endpoint);break;
+      case'begin':
+        probe=identities.begin(peer,endpoint);assert.ok(probe);idle=false;break;
+      case'otherError':identities.finish(probe!);old=probe;probe=undefined;break;
+      case'unverified':case'conflict':
+        conflict=new BridgeError(event==='unverified'?'codex_identity_unverified':'codex_identity_conflict','身份尚待核实');
+        identities.hold(probe!,conflict.code,conflict.message);identities.finish(probe!);old=probe;probe=undefined;break;
+      case'verified':identities.verified(probe!);old=probe;probe=undefined;conflict=undefined;break;
+      case'oldResult':identities.verified(old!);identities.hold(old!,'codex_identity_conflict','迟到');break;
+      case'promote':promote();idle=false;break;
+      case'restart':
+        identities=new CodexIdentities(store,(p,e,m)=>lifecycle(broker).observeCodexRoute(p,e,m));identities.repair(x.id);break;
+      case'tick':{const at=Date.now()+300001;t.mock.method(Date,'now',()=>at);break;}
+      case'leave':store.rooms.leave(pair.id,x.id);break;
+      case'rejoin':store.rooms.join(pair.id,x.id);break;
+      case'binding':store.saveEndpoint({...endpoint,bindingEpoch:'new'});break;
+      case'replaceEndpoint':store.saveEndpoint({...endpoint,procStart:'new'});break;
+      case'authorize':case'idle':idle=true;break;
+      case'unsafe':idle=false;break;
+      case'migrate':{
+        const attempt=identities.begin(peer,endpoint);
+        if(attempt){
+          try{await ports.migrateCodexIdentity(attempt,conflict!);}
+          catch(error){assert.equal(error,conflict);}
+          finally{identities.finish(attempt);}
+        }
+        assert.equal(stops,state.target==='gone'&&store.endpoint(x.id)?.epoch==='new'?1:0);
+        break;
+      }
+      default:assert.fail(event);
+    }
+    const issue=identities.issue(x.id);
+    assert.equal(!!issue,state.held,event);
+    assert.equal(ports.codexDelivery.hold(store.peer(x.id))?.code==='identity_unverified',state.held,event);
+    assert.equal(!!issue&&Date.now()-issue.since>=300000,state.aged,event);
+    assert.equal(!!probe&&identities.current(probe),state.probe==='pending',event);
+  }
+});
 
 test('冷恢复的关闭证据来自实际 WebSocket 结束事件',async t=>{
   const home=temporary(t),adapter=new CodexAdapter(DEFAULT_CONFIG,home),server=new WebSocketServer({host:'127.0.0.1',port:0});
@@ -156,6 +227,146 @@ for(const outcome of ['无关闭证据','重试成功','命名权限重试成功
   }
 });
 
+test('同批握手完成时重新核对各自的运行时代次，慢握手只影响自己的阻挡',async t=>{
+  const {broker,store,codex}=fixture(t),home=broker.home;
+  const ports=broker as unknown as {identities:CodexIdentities;checkCodexIdentities():Promise<void>};
+  const rows=['changed','ready','slow'].map(name=>{
+    const c=store.register(registration('claude','c-'+name)),input=registration('codex',name,{state:'ready'});
+    input.endpoint.address='unix://'+name;
+    const peer=store.register(input);
+    store.pair(c.id,peer.id);
+    const x=store.updatePeer(peer.id,{owner:'nxbridge'}),endpoint=store.endpoint(x.id)!;
+    const runtime={id:randomUUID(),peerId:x.id,owner:managedMarker(home),kind:'owned' as const,state:'ready' as const,
+      endpoint:endpoint.address,pid:process.pid,procStart:'原代次',createdAt:Date.now()};
+    saveManagedRuntime(home,runtime);
+    const probe=ports.identities.begin(x,endpoint)!;
+    ports.identities.hold(probe,'codex_identity_conflict','等待真实连接');
+    ports.identities.finish(probe);
+    return{runtime,held:()=>!!store.setting('codexIdentity:'+x.id)};
+  });
+  let resume!:()=>void;
+  const wait=new Promise<void>(resolve=>{resume=resolve;});
+  const connect=codex.connect.bind(codex);
+  codex.connect=async address=>{
+    if(address==='unix://slow')await wait;
+    else if(address==='unix://changed')queueMicrotask(()=>saveManagedRuntime(home,{...rows[0]!.runtime,procStart:'新代次'}));
+    return connect(address);
+  };
+  const checking=ports.checkCodexIdentities();
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  try{assert.deepEqual(rows.map(row=>row.held()),[true,false,true]);}
+  finally{resume();await checking;}
+  assert.deepEqual(rows.map(row=>row.held()),[true,false,false]);
+});
+
+
+async function pumpAndSettle(broker:Broker){
+  await broker.pump();
+  await (broker as unknown as {runtimeHealth:{waitForIdle():Promise<void>}}).runtimeHealth.waitForIdle();
+}
+
+function registerMigration(store:Store,peer:Peer,old:Endpoint){
+  const next={...old,address:'unix://migrated',epoch:'migrated',runtimeId:randomUUID(),procStart:'next',pid:process.pid};
+  store.adopt(peer.id,registration('codex',peer.sessionId!,{state:'ready',endpoint:next}));
+  return{endpoint:next.address,oldPid:1,pid:next.pid,procStart:next.procStart,runtimeId:next.runtimeId,resumed:{}};
+}
+
+function reservedIdentity(t:TestContext,room:boolean){
+  const {broker,store,c,x,codex}=fixture(t),pair=store.pair(c.id,x.id),file=path.join(broker.home,'history.jsonl');
+  if(room){
+    store.rooms.join(pair.id,store.register(registration('claude','extra')).id);
+    Object.assign(broker.adapters,{agy:new AgyAdapter(broker.home,{},async()=>assert.fail('此夹具不启动原生后台'))});
+    broker.installRoomSupport();
+  }
+  const peer=store.updatePeer(x.id,{owner:'nxbridge'}),member=store.cooperationFor(x.id)!;
+  const endpoint={...store.endpoint(x.id)!,nativeSession:{transcriptPath:file}};
+  store.saveEndpoint(endpoint);
+  saveManagedRuntime(broker.home,{id:randomUUID(),peerId:x.id,sessionId:peer.sessionId!,owner:managedMarker(broker.home),
+    kind:'owned',state:'ready',endpoint:endpoint.address,pid:endpoint.pid!,procStart:endpoint.procStart!,createdAt:Date.now()});
+  codex.connect=async()=>{throw new BridgeError('codex_identity_conflict','原身份冲突');};
+  const check=async()=>{
+    await (broker as unknown as {checkCodexIdentities():Promise<void>}).checkCodexIdentities();
+    assert.deepEqual(store.faults.status(),[]);assert.deepEqual(codex.delivered,[]);assert.deepEqual(codex.woken,[]);
+  };
+  const issue=()=>(broker as unknown as {identities:CodexIdentities}).identities.issue(peer.id);
+  return{broker,store,peer,member,codex,endpoint,file,check,issue};
+}
+
+for(const mode of ['配对','房间','没有轮次编号','轮次未结束','预约已更换','目标仍未结算'] as const)
+test('身份迁移独立核实旧唤醒，不借用其他轮次或替代预约 '+mode,async t=>{
+  const room=mode==='房间',{broker,store,peer,member,codex,endpoint,check,issue}=reservedIdentity(t,room);
+  const scope=codexWakeScope(peer,endpoint,member),key=(room?'roomCodexWake:':'codexWake:')+peer.id;
+  const wake={scope,anchor:'wake',attempts:3,at:1,exhausted:true,...(mode==='没有轮次编号'?{}:{turnId:'turn'})};
+  const initial=room?{scope,items:[wake]}:wake,replaced={...wake,at:2};
+  store.setSetting(key,initial);
+  if(mode==='目标仍未结算')broker.deliveryHealth.enqueue(member.id,peer.id,{id:wake.anchor,kind:'old',tier:3,state:'pending',message:'待提交'});
+  let stopped=false,prepared=false;
+  Object.assign(codex,{restart:async(target:Peer,old:Endpoint,guard:(stage?:'prepare')=>void,options:CodexRestartOptions)=>{
+    guard('prepare');prepared=true;
+    assert.throws(()=>guard(),{code:'delivery_unsettled'});
+    await options.verifyDelivery!({id:'x',cwd:target.cwd,turns:[{id:'turn',status:mode==='轮次未结束'?'inProgress':'interrupted'}]});
+    if(mode==='预约已更换')store.setSetting(key,replaced);
+    guard();stopped=true;return registerMigration(store,target,old);
+  }});
+  await check();
+  assert.equal(prepared,!['没有轮次编号','目标仍未结算'].includes(mode));
+  assert.equal(stopped,mode==='配对'||room);
+  if(stopped){
+    const completed={...wake,completed:true};
+    assert.deepEqual(store.setting(key),room?{scope,items:[completed]}:completed);
+  }else{
+    assert.deepEqual(store.setting(key),mode==='预约已更换'?replaced:initial);
+    assert.match(issue()!.human_message,/新消息提醒/);
+  }
+});
+
+for(const mode of ['续跑','停放续跑','配对通知','房间通知','另一轮未采样','另一调用','同一基准轮次','错会话','错开始线程','错结束线程','尚未续跑','手动续接'] as const)
+test('身份迁移只按原调用的回执和后续采样结算直投预约 '+mode,async t=>{
+  const room=mode==='房间通知',notice=mode.endsWith('通知');
+  const {broker,store,peer,member,codex,endpoint,file,check,issue}=reservedIdentity(t,room);
+  const health=broker.deliveryHealth,at=Date.now()-1000,id=randomUUID(),key='codexDirect:'+peer.id;
+  const scope=JSON.stringify([directMemberScope(member),JSON.stringify([peer.sessionId,endpoint.epoch])]);
+  const token=room?{id:randomUUID(),anchor:id}:undefined,callId='nxbridge-'+(token?'room-'+token.id:id);
+  let noticeAttempt:string|undefined;
+  if(notice){
+    health.enqueue(member.id,peer.id,{id,kind:'old',tier:3,state:'pending',message:'原通知'});
+    noticeAttempt=health.prepare(member.id,peer.id,id)!.attemptId;
+    if(token)saveRoomBatch(store,{membershipId:member.membershipId!,sessionId:'x',epoch:endpoint.epoch,
+      transport:'codex',noticeAttempts:{[id]:noticeAttempt!}},token,[],[id]);
+  }
+  const value=notice?{scope,attempts:[{id,notice:true,noticeAttempt,roomReceipt:token,callId,at}]}:
+    {scope,attempts:[],continuation:{anchor:callId,sources:[{id}],baseline:mode==='同一基准轮次'?'next':'before',
+      ...(mode==='尚未续跑'||mode==='手动续接'?{attempts:0,at:0}:mode==='停放续跑'?{at,attempts:3,uncertain:false,parkedUncertain:true}:{at,attempts:1,uncertain:true})}};
+  store.setSetting(key,value);
+  const original=store.setting(key);
+  const call_id=mode==='另一调用'?callId+'.2':callId;
+  const output=JSON.stringify(notice?{notices:[{notice_id:id}],room_receipt:token}:{messages:[{message_id:id}]});
+  const row=(n:number,payload:object,type='response_item',sampled?:number)=>({timestamp:new Date(at+n).toISOString(),type,payload,
+    metadata:{history_sequence:n,sampled_through_sequence:sampled}});
+  writeFileSync(file,[row(0,{id:mode==='错会话'?'other':'x'},'session_meta'),
+    row(1,{type:'function_call',name:'receive_messages',namespace:'nxbridge',call_id}),
+    row(2,{type:'function_call_output',call_id,id:'out',output}),
+    row(3,{type:'task_started',turn_id:'next',thread_id:mode==='错开始线程'?'other':'x'},'event_msg'),
+    row(4,{type:'reasoning'},'response_item',mode==='另一轮未采样'||mode==='尚未续跑'?1:2),
+    row(5,{type:'task_complete',turn_id:'next',thread_id:mode==='错结束线程'?'other':'x'},'event_msg')].map(value=>JSON.stringify(value)+'\n').join(''),'utf8');
+  let stopped=false;
+  Object.assign(codex,{restart:async(target:Peer,old:Endpoint,guard:()=>void)=>{
+    guard();stopped=true;return registerMigration(store,target,old);
+  }});
+  await check();
+  assert.equal(stopped,notice||mode==='续跑'||mode==='停放续跑'||mode==='手动续接');
+  if(stopped){
+    assert.deepEqual(store.setting(key),{scope,attempts:[]});
+    if(notice)assert.equal(health.noticeState(member.id,peer.id,id),'submitted');
+  }else{
+    assert.deepEqual(store.setting(key),original);
+    assert.match(issue()!.human_message,/继续工作的请求/);assert.match(issue()!.model_message,/continuation/);
+    if(mode==='尚未续跑'){
+      assert.match(issue()!.human_message,/接着处理/);assert.doesNotMatch(issue()!.human_message,/accept-unconfirmed/);
+    }
+  }
+});
+
 for(const state of ['runtimeQueued','unknown','sending','held','partial','wrong-session'] as const)test('身份迁移只凭同一会话的原生证据保留未知，不重投旧消息：'+state,async t=>{
   const f=fixture(t),home=f.broker.home,pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id)!,history=path.join(home,'history.jsonl');
   f.store.updatePeer(f.x.id,{owner:'nxbridge'});
@@ -169,9 +380,9 @@ for(const state of ['runtimeQueued','unknown','sending','held','partial','wrong-
     guard('prepare');prepared=true;
     assert.throws(()=>guard(),{code:'delivery_unsettled'},'完整历史核验前仍不能授权停止');
     await options.verifyDelivery({id:state==='wrong-session'?'other':'x',path:history,turns:[]});guard();migrated=true;f.codex.attachFailure=undefined;
-    f.store.adopt(peer.id,registration('codex','x',{state:'ready',endpoint:{...old,address:'unix://migrated',epoch:'migrated'}}));return{oldPid:1,pid:2,resumed:{}};
+    return registerMigration(f.store,peer,old);
   };
-  await f.broker.pump();await f.broker.pump();
+  await pumpAndSettle(f.broker);
   const allowed=state==='unknown'||state==='runtimeQueued';assert.equal(prepared,true);assert.equal(migrated,allowed);assert.equal(f.store.message(stranded.id).state,allowed?'unknown':oldState);assert.equal(f.store.message(stranded.id).attempts,1);
   assert.equal(f.codex.delivered.some(m=>m.id===stranded.id),false);assert.equal(f.store.message(fresh.id).state,allowed?'contextObserved':'accepted');assert.equal(f.codex.created.length,0);
   if(allowed)assert.equal(f.codex.delivered.filter(m=>m.id===fresh.id).length,1);
@@ -180,6 +391,36 @@ for(const state of ['runtimeQueued','unknown','sending','held','partial','wrong-
     assert.match(evidence??'',/队列已核验为空.*保留为未知.*不自动重发/);
     assert.doesNotMatch(evidence??'',/历史.*均无/);
   }
+});
+
+for(const afterStop of [false,true])test('身份迁移核验后的重试不得继承旧停机证明，原运行时已停止='+afterStop,async t=>{
+  const f=fixture(t),{store,broker,x,c,codex}=f,home=broker.home,pair=store.pair(c.id,x.id),endpoint=store.endpoint(x.id)!;
+  store.updatePeer(x.id,{owner:'nxbridge'});
+  saveManagedRuntime(home,{id:randomUUID(),peerId:x.id,owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,
+    pid:process.pid,procStart:(await processIdentity(process.pid)).startedAt,createdAt:Date.now()});
+  const history=path.join(home,'history.jsonl'),message=store.accept(pair,c,'核验后重试','replace');
+  writeFileSync(history,JSON.stringify({type:'session_meta',payload:{id:'x'}})+'\n','utf8');
+  store.claim(message.id);store.transition(message.id,'unknown');
+  store.accept(pair,c,'触发托管连接核验','trigger');
+  let verified=false,stopped=false;
+  codex.attachFailure=new BridgeError('codex_identity_conflict','旧身份');
+  codex.connect=async()=>{throw codex.attachFailure;};
+  (codex as any).restart=async(peer:Peer,old:Endpoint,guard:()=>void,options:any)=>{
+    await options.verifyDelivery({id:'x',path:history,turns:[]});
+    guard();verified=true;
+    if(afterStop)stopped=true;
+    await broker.dispatch('retry',{message_id:message.id});
+    assert.ok(store.claim(message.id));
+    store.transition(message.id,'runtimeQueued','新领取独立进入原生队列');
+    if(!afterStop){guard();stopped=true;}
+    return registerMigration(store,peer,old);
+  };
+  await pumpAndSettle(broker);
+  assert.ok(verified);assert.equal(stopped,afterStop);
+  const current=store.rooms.deliveryFor(message.id,x.id)!;
+  assert.equal(current.attempts,2);
+  assert.equal(current.state,'runtimeQueued');
+  assert.equal(store.setting('roomLegacyDelivery:'+message.id),undefined);
 });
 
 for(const polluted of [false,true])for(const legacy of [false,true])test('托管原生调用在 broker 重启后恢复同代次路由，不把后台误建为前台'+(polluted?'（已有错误 embedded 记录）':'')+(legacy?'（旧 MCP 无类型）':''),async t=>{
@@ -202,7 +443,8 @@ for(const phase of ['startup','maintenance','disabled'] as const)test('没有原
   f.store.saveEndpoint({peerId:f.x.id,mode:'embedded',address:'',epoch:'old-ingress',pid:process.pid,procStart:identity.startedAt,processKind:'app-server',seenAt:Date.now(),active:true});
   saveManagedRuntime(home,{id:randomUUID(),peerId:f.x.id,owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,pid:process.pid,procStart:identity.startedAt,createdAt:Date.now()});
   const message=f.store.accept(pair,f.c,'空闲时恢复，不要求目标调用 MCP','idle-recovery'),before=f.store.endpoints(f.x.id);
-  if(phase==='startup')await f.broker.start();await f.broker.pump();
+  if(phase==='startup')await f.broker.start();
+  await pumpAndSettle(f.broker);
   if(phase==='disabled'){assert.deepEqual(f.store.endpoints(f.x.id),before);assert.equal(f.store.message(message.id).state,'accepted');assert.equal(f.store.message(message.id).attempts,0);}
   else{assert.equal(f.store.endpoint(f.x.id)?.mode,'app-server');assert.equal(f.store.peer(f.x.id).launchFailure,undefined);assert.equal(f.store.message(message.id).state,'contextObserved');assert.equal(f.codex.delivered.filter(m=>m.id===message.id).length,1);}
   assert.equal(f.store.pairFor(f.x.id)?.id,pair.id);assert.equal(f.codex.created.length,0);assert.equal(f.codex.ensured,0);
@@ -213,21 +455,21 @@ for(const inactive of [false,true])test('旧专用身份冲突先保持消息，
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'busy'});
   saveManagedRuntime(home,{id:randomUUID(),peerId:f.x.id,owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,pid:process.pid,procStart:(await processIdentity(process.pid)).startedAt,createdAt:Date.now()});
   if(inactive){f.store.deactivate(f.x.id);f.store.updatePeer(f.x.id,{state:'offline'});}
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
   let migrated=false,restarts=0,busy=true;
   f.codex.attachFailure=new BridgeError('codex_identity_conflict','旧身份');
   f.codex.connect=async()=>{if(!migrated)throw new BridgeError('codex_identity_conflict','旧身份');return{request:async()=>({})};};
   (f.codex as any).restart=async(peer:Peer,old:Endpoint,guard:()=>void,options:any)=>{
     restarts++;guard();assert.equal(options.identityMigration,true);assert.equal(options.requesterSession,'c');
     if(busy)throw new BridgeError('session_busy','原生轮次仍忙碌');
-    migrated=true;f.codex.attachFailure=undefined;f.store.adopt(peer.id,registration('codex',peer.sessionId!,{state:'ready',endpoint:{...old,address:'unix://migrated',epoch:'migrated'}}));
-    return{endpoint:'unix://migrated',oldPid:1,pid:2,resumed:{}};
+    migrated=true;f.codex.attachFailure=undefined;return registerMigration(f.store,peer,old);
   };
   const message=f.store.accept(pair,f.c,'升级期间只保留原消息','migration');
-  await f.broker.pump();assert.equal(restarts,1);assert.equal(f.codex.injected.length,0);assert.equal(f.store.message(message.id).attempts,0);assert.equal(f.store.message(message.id).state,'accepted');
+  await pumpAndSettle(f.broker);assert.equal(restarts,1);assert.equal(f.codex.injected.length,0);assert.equal(f.store.message(message.id).attempts,0);assert.equal(f.store.message(message.id).state,'accepted');
   assert.equal(f.store.peer(f.x.id).launchFailure,undefined,'等待原生空闲是身份迁移保持状态，不是后台启动失败');
   assert.match((f.broker.status() as any).capabilities.identityIssues[0].message,/仍忙碌/);
-  busy=false;lifecycle(f.broker).clearRetryDelay(f.x.id);f.store.updatePeer(f.x.id,{state:'offline'});
-  await f.broker.pump();await f.broker.pump();
+  busy=false;t.mock.timers.tick(30001);f.store.updatePeer(f.x.id,{state:'offline'});
+  await pumpAndSettle(f.broker);
   assert.equal(restarts,2);assert.equal(f.store.peer(f.x.id).sessionId,'x');assert.equal(f.codex.created.length,0);
   assert.equal(f.codex.delivered.filter(m=>m.id===message.id).length,1);assert.equal(f.store.message(message.id).attempts,1);
   assert.deepEqual((f.broker.status() as any).capabilities.identityIssues,[]);
@@ -264,6 +506,9 @@ test('真实 WebSocket 远程端点固定旧 originator 时只握手，不发业
   assert.deepEqual(methods,['initialize','initialized','initialize']);
   const result=await broker.dispatch('status',{actor:{host:'claude',sessionId:c.sessionId,callId:'status'},model_view:true}) as any;
   assert.ok(result.integrationIssues.some((issue:any)=>issue.code==='codex_identity_conflict'&&issue.message.includes('投递已暂停')));
-  assert.match(formatGlobalStatus(broker.status()),/投递已暂停/);
-  assert.match(formatStatus(broker.status({host:'claude',sessionId:c.sessionId!,callId:'status'})),/投递已暂停/);
+  const views=()=>[formatGlobalStatus(broker.status()),formatStatus(broker.status({host:'claude',sessionId:c.sessionId!,callId:'status'}))];
+  for(const view of views())assert.doesNotMatch(view,/投递已暂停|还没确认 Codex/);
+  const later=Date.now()+300001;
+  t.mock.method(Date,'now',()=>later);
+  for(const view of views())assert.equal(view.match(/还没确认 Codex/g)?.length,1,view);
 });

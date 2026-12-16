@@ -5,6 +5,7 @@ import { brokerCall } from '../../ipc/ipc.js';
 import {claudeIdentity,claudeRegistration} from '../../hosts/claude/identity.js';
 import {claudeSessionEndMod} from '../hooks/hook-client.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
+import {formCallError,nativeRequestReattaching,retryFormSubmission} from '../../shared/native-submission.js';
 import {type Actor} from '../../types.js';
 import {bridgeHome,claudeHome} from '../../shared/local-paths.js';
 import { currentLaunchCapture } from '../../hosts/launch-profiles.js';
@@ -32,7 +33,7 @@ function switchParams(input:any){
   return{target,target_member_id,host:z.enum(['claude','codex','agy']).optional().parse(input.host),enabled,user_requested:true as const,...(human?{origin:'composer' as const,composer_credential:input.composer_credential}:{})};
 }
 
-export interface ModExecution {home:string;configHome:string;identity:Awaited<ReturnType<typeof claudeIdentity>>;request:typeof brokerCall}
+export interface ModExecution {home:string;configHome:string;configHomeExplicit?:boolean;identity:Awaited<ReturnType<typeof claudeIdentity>>;request:typeof brokerCall}
 
 export function claudeModConfigHome(cwd:unknown):string{
   const override=process.env.CLAUDE_CONFIG_DIR;
@@ -68,7 +69,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     const credential=await openModReadReceipt(home,configHome,identity,input.mod_revision);
     return{credential,...(readModReadReceipt(home,credential).composer?{composer:true}:{})};
   }
-  const registration=claudeRegistration(identity,z.string().min(1).parse(input.inbox),true,execution?{configHome}:undefined,configHome);
+  const registration=claudeRegistration(identity,z.string().min(1).parse(input.inbox),true,execution?{configHome,configHomeExplicit:execution.configHomeExplicit}:undefined,configHome);
   if(!execution)registration.t3ThreadId=nativeT3ThreadId();
   const disabled=disabledMember(home,{host:'claude',sessionId:identity.record.sessionId,pid:identity.pid,procStart:registration.endpoint.procStart??undefined,configHome});
   if(disabled){
@@ -121,7 +122,23 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   if(input.operation==='monitor-enqueue')return queueRuntimeNotice(home,identity.record.sessionId,native,z.object({key:z.string(),epoch:z.string()}).parse(binding),z.string().min(1).parse(input.inbox),z.string().min(1).max(128).parse(input.notice_id),z.string().min(1).max(128).parse(input.mod_revision),observation||decision?permission:undefined);
 
   const passive=['register','prompt','state','observe','tip-agent','tip-sync','ref-capture','turn-stop-check','turn-completed','native-user-status'].includes(input.operation);
-  const request=<T=any>(method:string,params:any,options:Parameters<typeof brokerCall>[2]={})=>rawRequest<T>(method,params,{...options,...(passive?{start:false,timeout:options?.timeout??2000}:{})});
+
+  const submission=({'native-user-answer':'native-user.answer','native-user-release':'native-user.release',
+    'native-user-claim':'native-user.claim','question-user_submit':'question.user.submit','question-answer_user':'question.answer_user'} as Record<string,string>)[input.operation];
+  const deadline=performance.now()+18_000,retryUntil=Date.now()+8_000;
+  const request=<T=any>(method:string,params:any,options:Parameters<typeof brokerCall>[2]={}):Promise<T>=>{
+    const send=(writeAhead?:()=>void)=>rawRequest<T>(method,params,{...options,...(writeAhead?{writeAhead}:{}),...(passive?{start:false,timeout:options?.timeout??2000}:{}),
+      ...(submission?{deadline}:{})});
+    if(!submission||method!=='register'&&method!==submission)return send();
+    const attempt=async(guard?:()=>void)=>{
+      try{return await send(guard);}
+      catch(error){throw formCallError(submission,error,method==='register');}
+    };
+    return input.lease_expires_at!==undefined||submission==='native-user.claim'?attempt(input.retry===true&&Number.isFinite(input.lease_expires_at)?()=>{
+      if(Date.now()>=input.lease_expires_at)throw nativeRequestReattaching();
+    }:undefined):
+      retryFormSubmission(attempt,retryUntil,nativeRequestReattaching);
+  };
 
   if(input.operation==='monitor'||input.operation==='monitor-prepare'){
     let deferred=false;
@@ -129,14 +146,14 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     return{notices,...(deferred?{deferred:true}:{})};
   }
   if(input.operation==='monitor-ack'){
-    await acknowledgeRuntimeNotice(home,'claude',identity.record.sessionId,native,z.string().parse(input.notice_id),z.enum(['submitted','denied','unknown','not_submitted']).parse(input.state),typeof input.error==='string'?input.error:undefined,undefined,undefined,binding);return{recorded:true};
+    await acknowledgeRuntimeNotice(home,'claude',identity.record.sessionId,native,z.string().parse(input.notice_id),z.enum(['submitted','denied','unknown','not_submitted']).parse(input.state),typeof input.error==='string'?input.error:undefined,undefined,undefined,binding,typeof input.attempt_id==='string'?input.attempt_id:undefined);return{recorded:true};
   }
   registration.contextStart=input.operation==='context-start'||input.contextStart===true;
   if(registration.contextStart)registration.boundaryStartedAt=z.number().finite().optional().parse(input.boundary_started_at)??performance.timeOrigin;
   if(binding)registration.expectedBinding=binding;
   if(input.operation==='context-start'&&input.recovery_boundary!==undefined)registration.expectedContextRecovery=modContextRecoverySchema.parse(input.recovery_boundary);
   if(['reset','switch','fork','unknown'].includes(input.contextReason))registration.contextReason=input.contextReason;
-  const registered=await request<{binding?:Actor['binding'];owner?:'user'|'nxbridge'}>('register',{...registration,mod_operation:input.operation,
+  const registered=await request<{binding?:Actor['binding'];owner?:'user'|'nxbridge';turnFloor?:number}>('register',{...registration,mod_operation:input.operation,
     ...(registration.contextStart&&!input.agentId&&!input.via&&input.context_recovery_credential?{contextRecoveryCredential:input.context_recovery_credential}:{}),
     ...(input.mod_diagnostics?{mod_diagnostics:input.mod_diagnostics}:{}),...(input.mod_read_diagnostics?{mod_read_diagnostics:input.mod_read_diagnostics}:{}),...(input.question_diagnostics?{question_diagnostics:input.question_diagnostics}:{})});
 
@@ -172,14 +189,15 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
       return request('room.formation.'+operation,{actor:{...actor,formationCapability},plan_id:input.plan_id,
         ...(['form','commit'].includes(operation)?{version:input.version}:{}),
         ...(operation!=='form'?{lease_id:input.lease_id}:{}),...(operation==='commit'?{selections:input.selections}:{}),
+        ...(operation==='release'&&input.unanswered===true?{unanswered:true}:{}),
         ...(operation==='cancel'&&input.reopen===true?{reopen:true}:{}),source:'mod',credential:input.read_credential},{mutation:true,timeout:45000});
     }
     case'image-capture':return request('image.capture',{actor:{...actor,turnId:input.turn_id??actor.turnId},credential:input.read_credential,input:input.input??input},{mutation:true});
     case'native-user-status':case'native-user-claim':case'native-user-answer':case'native-user-release':{
       const operation=input.operation.slice('native-user-'.length);
-      return request('native-user.'+operation,{actor,source:'mod',credential:input.read_credential,...(operation==='status'?{}:{request_id:input.request_id}),
+      return request('native-user.'+operation,{actor,source:'mod',credential:input.read_credential,...(operation==='status'?{feedback_id:input.feedback_id}:{request_id:input.request_id}),
         ...(['answer','release'].includes(operation)?{lease:input.lease}:{}),...(operation==='release'&&input.reason?{reason:input.reason}:{}),
-        ...(operation==='answer'?{action:input.action,content:input.content,annotations:input.annotations}:{})},{mutation:operation!=='status'});
+        ...(operation==='answer'?{action:input.action,content:input.content,annotations:input.annotations}:{})},{mutation:operation!=='status'||!!input.feedback_id});
     }
     case'read-messages':{
       const health=registration.endpoint.nativeHealth;
@@ -201,11 +219,11 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     case'status-human':return{text:formatStatus(await request('status',{actor}))};
     case'observe':return request('observe',{actor,message_id:input.message_id,message_ids:input.message_ids,room_receipt:input.room_receipt,
       credential:input.read_credential,turn_id:input.turn_id,item_id:input.item_id,receipt_token:input.receipt_token,state:input.state,admission:input.admission},{mutation:true});
-    case'state':return request('peer.state',{actor,state:input.state,model:input.model,effort:input.effort});
+    case'state':return request('peer.state',{actor,state:input.state,turnSeq:input.turnSeq,turnFloor:nativeHealth?.turnFloor,model:input.model,effort:input.effort});
     case'prompt':{
       const {human_origin,human_turn_id,human_input_at}=input;
       const human=human_origin!==undefined||human_turn_id!==undefined||human_input_at!==undefined?claudeHumanPromptSchema.parse({human_origin,human_turn_id,human_input_at}):{};
-      return request('peer.prompt',{actor,...human,composer_credential:input.composer_credential},{mutation:true});
+      return request('peer.prompt',{actor,...human,turnSeq:input.turnSeq,turnFloor:nativeHealth?.turnFloor,composer_credential:input.composer_credential},{mutation:true});
     }
     case'turn-stop-check':return request('peer.turn.stop',{actor,...stop},{mutation:true,timeout:1500,start:false});
     case'turn-completed':{
@@ -240,6 +258,8 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     readTransport=await request('mod.read.open',{actor,credential:input.read_credential},{start:false,timeout:2000});
   }catch{                        }
   const response=modResponse(input,value,{sessionId:identity.record.sessionId,binding:registered.binding});
-  return readTransport&&response&&typeof response==='object'?{...response,readTransport}:response;
+  if(!response||typeof response!=='object')return response;
+  const turnFloor='context'in response?registered.turnFloor:undefined;
+  return readTransport||turnFloor!==undefined?{...response,...(readTransport?{readTransport}:{}),...(turnFloor!==undefined?{turnFloor}:{})}:response;
 }
 

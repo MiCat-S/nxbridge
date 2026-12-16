@@ -1,115 +1,119 @@
-import {existsSync,realpathSync} from 'node:fs';
-import {homedir} from 'node:os';
-import path from 'node:path';
 import {createHash} from 'node:crypto';
 import type {BridgeConfig,Peer} from '../../types.js';
-import {resolveCli} from '../../process/host-command.js';
+import {assertLaunchArgs} from '../../config/launch-options.js';
+import {configuredEntry} from '../launch-entry-error.js';
+import {LaunchEntryError,type LaunchEntryIssue} from '../../shared/launch-entry.js';
 import {BridgeError} from '../../shared/errors.js';
 import {executeContainedCommand} from '../../process/contained-command.js';
-import {prependWindowsSystem32} from './hook-bundle.js';
-import {neutralEnvironmentAsync} from '../../process/environment.js';
-import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
+import {environmentPath,neutralEnvironment,neutralEnvironmentAsync} from '../../process/environment.js';
+import {commandDiagnostics} from '../../shared/diagnostic-redaction.js';
+import {launchEnvironment,launchOptionsKey} from '../launch-env.js';
+import type {AgyWindow} from './contracts.js';
+import {matchesExecutableImage,prependWindowsSystem32} from './hook-bundle.js';
+import {installedAgy,nativeAgyImage,preferredAgyImage} from './native-installation.js';
+import {agyCommandKey} from './runtime-record.js';
 
 export interface AgyLaunch {
   executable:string;
   prefix:readonly string[];
+  args:readonly string[];
   launchKey:string;
   customLaunch:boolean;
   expectedNativeImage?:string;
 }
 type AgyEntrySource='command'|'binary'|'path';
-class MissingAgyEntry extends BridgeError{
-  constructor(readonly source:AgyEntrySource,readonly executable?:string){
-    super('agy_unavailable',source==='command'?'未找到当前配置的 AGY 启动命令，请改用程序完整路径。':'未找到当前系统用户安装或配置的 AGY 原生程序。');
+
+
+function discoveryEnvironment(config:BridgeConfig,base:NodeJS.ProcessEnv):NodeJS.ProcessEnv{
+  if(process.platform==='win32'){
+    const persistent=environmentPath(neutralEnvironment().env),local=environmentPath(base);
+    if(persistent&&local!==persistent)base={...base,PATH:[local,persistent].filter(Boolean).join(';')};
   }
+  return launchEnvironment('agy',config,base);
 }
 
 
-function installedAgy(configured?:string):string|undefined{
-  const filename=process.platform==='win32'?'agy.exe':'agy';
-  const installed=process.platform==='win32'?
-    path.join(process.env.LOCALAPPDATA??path.join(homedir(),'AppData','Local'),'agy','bin',filename):
-    path.join(homedir(),'.local','bin',filename);
-  const directories=(process.env.PATH??'').split(path.delimiter).filter(directory=>path.isAbsolute(directory));
-  const candidates=configured?[configured]:[...directories.map(directory=>path.join(directory,filename)),installed];
-  return candidates.find(candidate=>path.isAbsolute(candidate)&&existsSync(candidate));
+function selectAgy(config:BridgeConfig,env:NodeJS.ProcessEnv,home?:string,preferred?:string):AgyLaunch{
+  const args=config.agyArgs??[];
+  assertLaunchArgs('agy',args);
+  const command=config.agyCommand&&configuredEntry('agy',config,home,env,'command');
+  const direct=command&&nativeAgyImage(command.command);
+  const binary=!direct&&config.agyBinary?configuredEntry('agy',config,home,env,'binary'):undefined;
+  const expectedNativeImage=direct??(binary?nativeAgyImage(binary.command):
+    installedAgy(env,preferred??(home?preferredAgyImage(home,env):undefined)));
+  const entry=command??binary;
+  const executable=entry?.command??expectedNativeImage;
+  if(!executable)throw new BridgeError('agy_unavailable','找不到 Gemini（agy）程序。装在非默认位置的话，请在独立终端运行 nxbridge config set hosts.agy.binary <agy 的完整路径>。');
+
+  const customLaunch=!!command||!!binary?.prefix.length;
+  const selected={executable,prefix:entry?.prefix??[],args,customLaunch,expectedNativeImage};
+  return {...selected,launchKey:agyCommandKey(selected,launchOptionsKey('agy',config))};
 }
 
-export function agyLaunch(config:BridgeConfig):AgyLaunch{
-  const command=config.agyCommand;
-  let executable:string,prefix:readonly string[];
-  if(command){
-    const [name,...args]=command;
-    let file=name!;
-    if(!path.isAbsolute(file)){
+export function agyLaunch(config:BridgeConfig,home?:string,preferred?:string):AgyLaunch{
+  return selectAgy(config,launchEnvironment('agy',config,neutralEnvironment().env),home,preferred);
+}
 
-      if(!/[\\/]/.test(file)){
-        const suffixes=process.platform==='win32'?['','.exe','.js','.mjs','.cjs']:[''];
-        const found=(process.env.PATH??'').split(path.delimiter).filter(Boolean)
-          .flatMap(directory=>suffixes.map(suffix=>path.join(directory,file+suffix))).find(existsSync);
-        if(!found)throw new MissingAgyEntry('command',name);
-        file=found;
-      }
-      file=path.resolve(file);
-    }
 
-    if(!existsSync(file))throw new MissingAgyEntry('command',file);
-    const resolved=resolveCli('agy',file);
-    executable=resolved.command;prefix=[...resolved.prefix,...args];
-  }else{
-    const found=installedAgy(config.agyBinary);
-    if(!found)throw new MissingAgyEntry(config.agyBinary?'binary':'path',config.agyBinary);
-    executable=found;prefix=[];
-  }
-  const expected=installedAgy(config.agyBinary);
-  const expectedNativeImage=expected&&/^agy(?:\.exe)?$/i.test(path.basename(expected))?realpathSync(expected):undefined;
-
-  const launchKey=createHash('sha256').update(JSON.stringify([executable,prefix])).digest('hex');
-  return{executable,prefix,launchKey,customLaunch:!!command,...(expectedNativeImage?{expectedNativeImage}:{})};
+export function agyWindowLaunch(config:BridgeConfig,window:Pick<AgyWindow,'nativeImage'>,base:NodeJS.ProcessEnv){
+  const env=discoveryEnvironment(config,base);
+  const launch=selectAgy(config,env,undefined,typeof window.nativeImage==='string'?window.nativeImage:undefined);
+  if(window.nativeImage&&launch.expectedNativeImage!==window.nativeImage)
+    throw new BridgeError('session_changed','这个终端找不到后台用的 Gemini 程序。请把 '+String(window.nativeImage).replace(/[\\/][^\\/]*$/,'')+' 加入这个终端的 PATH 后重试。');
+  return {...launch,env};
 }
 
 export function agyLaunchFingerprint(config:BridgeConfig,peer:Pick<Peer,'model'|'effort'>):string{
 
-  return createHash('sha256').update(JSON.stringify([config.agyCommand,config.agyBinary,peer.model,peer.effort])).digest('hex');
+  const key=launchOptionsKey('agy',config);
+  return createHash('sha256').update(JSON.stringify([config.agyCommand,config.agyBinary,peer.model,peer.effort,...(key?[key]:[])])).digest('hex');
 }
 
 export type AgyHostDiagnostic=
   | {state:'disabled'}
   | {state:'not_installed';reason?:'configured_entry_missing';source?:AgyEntrySource;executable?:string}
   | {state:'available';version:string;executable:string}
+  | {state:'unverified';reason:'configured_entry_invalid';entry:LaunchEntryIssue}
   | {state:'unverified';reason:'custom_command'|'version_failed'|'roster_unavailable';executable?:string};
 
 
 export async function inspectAgyHost(config:BridgeConfig,home:string,cwd:string,
-  execute:typeof executeContainedCommand=executeContainedCommand):Promise<AgyHostDiagnostic>{
-  let launch:AgyLaunch;
-  try{launch=agyLaunch(config);}
-  catch(error){
-    if(!(error instanceof MissingAgyEntry))return {state:'unverified',reason:'version_failed'};
-    return {state:'not_installed',source:error.source,
-      ...(error.executable?{reason:'configured_entry_missing',executable:error.executable}:{})};
+  execute:typeof executeContainedCommand=executeContainedCommand,purpose:'host'|'plugin'='host'):Promise<AgyHostDiagnostic>{
+  let launch:AgyLaunch,env:NodeJS.ProcessEnv;
+  try{
+    env=discoveryEnvironment(config,process.env);
+    launch=selectAgy(config,env,home);
+  }catch(error){
+    if(error instanceof LaunchEntryError&&(error.entry.reason||error.entry.configError))
+      return{state:'unverified',reason:'configured_entry_invalid',entry:error.entry};
+    if(error instanceof LaunchEntryError)return{state:'not_installed',source:error.entry.key==='hosts.agy.command'?'command':'binary',
+      reason:'configured_entry_missing',executable:error.entry.value};
+    if(error instanceof BridgeError&&error.code==='agy_unavailable')return{state:'not_installed',source:'path'};
+    return {state:'unverified',reason:'version_failed'};
   }
   const executable=launch.expectedNativeImage;
   try{
-    if(!executable||launch.prefix.length||launch.customLaunch&&realpathSync(launch.executable)!==executable)
+    if(!executable||purpose==='host'&&(launch.prefix.length||!matchesExecutableImage(launch.executable,executable)))
       return {state:'unverified',reason:'custom_command',executable:launch.executable};
     const {stdout,stderr}=await execute(executable,['--version'],{
-      role:'version',cwd,home,env:prependWindowsSystem32(process.env),timeout:5000,maxBuffer:16*1024,
+      role:'version',cwd,home,env:prependWindowsSystem32(env),timeout:5000,maxBuffer:16*1024,
     });
-    const version=redactDiagnosticText((stdout.trim()||stderr.trim()).split(/\r?\n/,1)[0]??'').slice(0,160);
+    const diagnostics=commandDiagnostics([...launch.prefix,...launch.args],env,Object.keys(config.agyEnv??{}));
+    const version=diagnostics.text((stdout.trim()||stderr.trim()).split(/\r?\n/,1)[0]??'').slice(0,160);
     if(version)return {state:'available',version,executable};
   }catch{                               }
   return {state:'unverified',reason:'version_failed',executable};
 }
 
-export async function readAgyUsage(config:BridgeConfig,home:string,cwd:string):Promise<unknown>{
-  const launch=agyLaunch(config);
-  if(launch.customLaunch||!launch.expectedNativeImage)return;
-  const env=process.platform==='win32'?(await neutralEnvironmentAsync({NXBRIDGE_HOME:home},true)).env:process.env;
+export async function readAgyUsage(config:BridgeConfig,home:string,cwd:string,image?:string,
+  execute:typeof executeContainedCommand=executeContainedCommand):Promise<unknown>{
+  const launch=agyLaunch(config,home,image);
+  if(launch.customLaunch||!launch.expectedNativeImage||image&&launch.expectedNativeImage!==image)return;
+  const base=(await neutralEnvironmentAsync({NXBRIDGE_HOME:home},true)).env;
+  const env=launchEnvironment('agy',config,base);
   if(Object.entries(env).some(([key,value])=>value&&
-    /^(?:GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_VERTEXAI|GOOGLE_CLOUD_PROJECT|GOOGLE_CLOUD_LOCATION|GOOGLE_APPLICATION_CREDENTIALS|(?:GEMINI|GOOGLE|AGY).*BASE_URL)$/i.test(key)))return;
-  const {stdout}=await executeContainedCommand(launch.executable,['usage','--json'],{
-    role:'agy-usage',
-    cwd,home,env:prependWindowsSystem32(env),timeout:15000,maxBuffer:256*1024});
+    /^(?:GEMINI_API_KEY|GOOGLE_API_KEY|AGY_ADC_AUTH|GOOGLE_GENAI_USE_VERTEXAI|GOOGLE_CLOUD_PROJECT|GOOGLE_CLOUD_LOCATION|GOOGLE_APPLICATION_CREDENTIALS|(?:GEMINI|GOOGLE|AGY).*BASE_URL)$/i.test(key)))return;
+  const {stdout}=await execute(launch.expectedNativeImage,['usage','--json'],{
+    role:'agy-usage',cwd,home,env:prependWindowsSystem32(env),timeout:15000,maxBuffer:256*1024});
   return JSON.parse(stdout);
 }

@@ -3,10 +3,12 @@ import { brokerCall } from '../../ipc/ipc.js';
 import {delay,displayTimestamp} from '../../shared/time.js';
 import {describeError} from '../../shared/errors.js';
 import {QUIET_MS} from '../../shared/status-visibility.js';
+import {isClaudeCreationDiagnostic} from '../../shared/claude-launch-text.js';
 import {providerStatusCause} from '../../hosts/codex/codex-model-request.js';
 import {memberDisplayName} from '../../shared/host-metadata.js';
 import {hostLabel,type DeliveryState,type Host,type Message,type Peer} from '../../types.js';
 import type { PartnerQuestion } from './questions.js';
+import {waitingQuestion} from '../../storage/question-state.js';
 import {completionGuardText} from '../../broker/turn-end-text.js';
 import {formatGlobalRoomRows,formatRoomStatus,statusProblemLines,launchFailureText,memberIsForeground,memberOpenCommand,memberRecoveryHostingLines,recoveryOwnsLaunchStep,roomMemberIds} from '../room-copy.js';
 import {formationStatusProblem} from '../room-formation-view.js';
@@ -113,8 +115,6 @@ function profileNotice(member:any):string[]{
   return[`${who}没能确认是否已换成${wanted}，消息照常收发。`];
 }
 
-const UNRETRYABLE_LAUNCH=new Set(['claude_release_unresolved']);
-
 
 function permissionChangeNotice(member:any):string[]{
   const change=member?.permission_change,text=change?.status_text;
@@ -137,20 +137,26 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
 
   const historyRecovery=(p:any)=>{const r=p?.hosting?.history_recovery;return Number.isSafeInteger(r?.fragments)&&r.fragments>0
     ?[`后台 ${hostLabel(p.host)} 的会话记录里${r.fragments>1?`有 ${r.fragments} 段`:'有一段'}是以前意外中断（比如机器重启或进程被结束）时没写完的内容，恢复时和 Codex 自己一样跳过了；会话按最后一份完整的记录接着跑，当时还没保存好的进度可能已经丢了。`]:[];};
-  const openCommand=(p:any)=>options.showTarget&&p.backgroundMode!=='child'?memberOpenCommand(p,{paused:Boolean(status.paused),allowUnretryableLaunch:true}):undefined;
+  const openCommand=(p:any)=>options.showTarget&&p.backgroundMode!=='child'?memberOpenCommand(p,{paused:Boolean(status.paused)}):undefined;
   const childSuffix=(p:any)=>{
     if(p.backgroundMode==='child'){
-      const open=memberOpenCommand(p,{paused:Boolean(status.paused),allowUnretryableLaunch:true});
+      const open=memberOpenCommand(p,{paused:Boolean(status.paused)});
       return ' · 托管子进程'+(open&&p.takeoverCommand?'；转前台：'+p.takeoverCommand:'');
     }
     const open=openCommand(p);
     return open?` · 转前台：${open}`:'';
   };
   const globalTitle=(p:any)=>`${hostLabel(p.host)}（${memberIsForeground(p)||p.owner!=='nxbridge'?'窗口':'后台'}）`;
+
+  const pendingQuestions=Array.isArray(status.questions)?status.questions.filter((q:PartnerQuestion&{user_routing?:object})=>
+    waitingQuestion({status:q.status,userRouting:q.userRouting??q.user_routing})).length:0;
   const launchNotice=(p:any)=>{
     if(!p.launchFailure||recoveryOwnsLaunchStep(p.recovery))return'';
-    if(UNRETRYABLE_LAUNCH.has(p.launchFailure.code))return' · 没法自动恢复：'+
-      launchFailureText(p.launchFailure.code,undefined,{member_id:p.id,host:p.host,exit:{kind:'pair',command:'nxbridge unpair --member '+p.id}})!.zh;
+    const code=p.launchFailure.code;
+    if(code==='claude_release_unresolved'||isClaudeCreationDiagnostic(code)){
+      const copy=launchFailureText(code,undefined,{member_id:p.id,host:p.host,exit:{kind:'pair',command:'nxbridge unpair --member '+p.id}})!;
+      return(code==='claude_release_unresolved'?' · 没法自动恢复：':' · ')+copy.zh;
+    }
     return' · 启动失败：'+p.launchFailure.message+'；消息已保留。修复后重试：nxbridge open '+p.host+' --member '+p.id;
   };
   const line=(title:string,p:any)=>`${title}：${p.name} · ${labels[p.state]??p.state}${options.showTarget&&p.id?' · ID '+p.id:''}${problems?'':launchNotice(p)}${!problems&&p.context?.transitioning?' · 正在切换对话，消息等新对话开始后送达':''}${p.model?' · '+p.model:''}${p.effort!==undefined?' / '+p.effort:''}${p.serviceTier!==undefined?' / 服务档位 '+(p.serviceTier??'未确认'):''}${profileSourceText(p)}${problems?'':health(p)}${childSuffix(p)}`;
@@ -177,9 +183,9 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
     ...completionGuardNotices([status.self,status.partner]),
     ]),
     ...(enrollment&&formationLine?[formationLine]:[]),
-    `待处理消息：${status.pending}；待处理问题：${status.questions?.length??0}`,
+    `待处理消息：${status.pending}；待处理问题：${pendingQuestions}`,
     ...(status.expired_question_notices??[]),
-    ...(status.identityIssues??[]).map((issue:{message:string})=>'Codex 客户端身份：'+issue.message),
+    ...(problems?[]:status.identityIssues??[]).map((issue:{message:string;human_message?:string})=>issue.human_message??issue.message),
     ...(status.communicationTips?[`发送提示：长报告 ${status.communicationTips.firings.report} 次，引用复用 ${status.communicationTips.firings.reuse} 次；最近 ${status.communicationTips.window.samples} 条字符中位数 ${status.communicationTips.window.median}，P90 ${status.communicationTips.window.p90}`]:[]),
   ].join('\n');const extra=problems?(status.paired?[]:statusProblemLines(problems,[asMember(status.self)].filter(Boolean))):continuationLines(status);
   return terminalText(summary+extra.map(line=>'\n'+line).join('')+(formationLine&&(!enrollment||!status.paired)?'\n'+formationLine:'')+hookNotices(status.integrationIssues,id=>[status.self,status.partner].find((p:any)=>p?.id===id)?.name).map(line=>'\n'+line).join('')+(status.profile_warnings??[]).map((warning:string)=>'\n搭档默认设置：'+warning).join('')+(status.resources?.summary?'\n'+status.resources.summary:'')+(status.claudeBackground?.available===false?'\n'+status.claudeBackground.notice:''));
@@ -210,11 +216,12 @@ export function formatGlobalStatus(status:any):string{
   const sections=pairs.map((pair:any,index:number)=>{
     const claude=status.peers.find((p:Peer)=>p.id===pair.claude),codex=status.peers.find((p:Peer)=>p.id===pair.codex);
     if(!claude||!codex)return terminalText(`配对 ${index+1} · Claude ${pair.claude} · Codex ${pair.codex}（成员记录不完整，配对已保留）`);
-    return `配对 ${index+1} · ${terminalText(claude.cwd)}\n`+formatStatus({paired:true,expired_question_notices:pair.expired_question_notices,paused:pair.paused,self:claude,partner:codex,agy_enrollment:pair.agy_enrollment,...(Array.isArray(pair.problems)?{problems:pair.problems}:{}),pending:pair.pending??status.messages.filter((m:Message)=>m.pairId===pair.id&&['accepted','sending','runtimeQueued','held','unknown'].includes(m.state)).length,questions:status.questions.filter((q:PartnerQuestion)=>q.pairId===pair.id&&['pending','awaiting_user','needs_user'].includes(q.status))},{showTarget:true,perspective:'global'});
+    return `配对 ${index+1} · ${terminalText(claude.cwd)}\n`+formatStatus({paired:true,expired_question_notices:pair.expired_question_notices,paused:pair.paused,self:claude,partner:codex,agy_enrollment:pair.agy_enrollment,...(Array.isArray(pair.problems)?{problems:pair.problems}:{}),pending:pair.pending??status.messages.filter((m:Message)=>m.pairId===pair.id&&['accepted','sending','runtimeQueued','held','unknown'].includes(m.state)).length,questions:status.questions.filter((q:PartnerQuestion)=>q.pairId===pair.id)},{showTarget:true,perspective:'global'});
   });
 
   sections.push(...formatGlobalRoomRows(status.rooms,status.peers).map(terminalText));
   sections.push(...continuationLines(status));
+  for(const problem of status.problems??[])if((problem.code==='broker_upgrade_pending'||problem.code==='config_error')&&!problem.quiet)sections.push(terminalText(problem.zh));
   const projectedRoomMembers=new Set(roomMemberIds(status.rooms?.filter((room:any)=>Array.isArray(room.problems))));
   sections.push(...status.peers.filter((peer:any)=>!projectedRoomMembers.has(peer.id)&&!pairs.some((pair:any)=>pair.claude===peer.id)).flatMap((peer:any)=>peer.claude_context_hold?.zh?[terminalText(peer.claude_context_hold.zh)]:[]));
 
@@ -224,9 +231,15 @@ export function formatGlobalStatus(status:any):string{
     const formation=formationStatusProblem(peer.formation_plan,peer.agy_enrollment);
     return formation&&!formation.quiet?[terminalText(`${globalMemberTag(status.peers,peer.id)} · ${formation.zh}`)]:[];
   }));
-  sections.push(...(status.capabilities?.identityIssues??[]).map((issue:{message:string})=>terminalText('Codex 客户端身份：'+issue.message)));
-  sections.push(...(status.capabilities?.startupRoutes??[]).map((route:{memberId:string;reason:string})=>
-    terminalText('会话核对：「'+globalMemberTag(status.peers,route.memberId)+'」'+route.reason)));
+  const projected=new Set([...projectedRoomMembers,...pairs.filter((pair:any)=>Array.isArray(pair.problems)).map((pair:any)=>pair.codex)]);
+  sections.push(...(status.capabilities?.identityIssues??[]).flatMap((issue:{peerId?:string;message:string;human_message?:string})=>
+    issue.peerId&&projected.has(issue.peerId)?[]:[terminalText(issue.human_message??issue.message)]));
+
+  sections.push(...(status.capabilities?.startupRoutes??[]).flatMap((route:{memberId:string;reason:string;quiet?:boolean;status_text?:{zh?:string;memberNamed?:boolean}})=>{
+    if(route.quiet===true)return [];
+    const label=route.status_text?.memberNamed?'':'「'+globalMemberTag(status.peers,route.memberId)+'」';
+    return[terminalText('会话核对：'+label+(route.status_text?.zh||route.reason))];
+  }));
   const lost=[...new Map((status.lostPairs??[]).map((loss:any)=>[loss.pair_id,loss])).values()] as any[];
   sections.push(...lost.map(loss=>terminalText('原配对 '+loss.pair_id+' 被意外解除：「'+loss.member_name+'」与「'+loss.partner_name+'」，原因：'+lossReason(loss.reason)+(loss.actor?'（'+loss.actor+'）':'')+'。\n'+lossRestore(loss))));
   sections.push(...Object.entries(status.capabilities?.frozen_profiles??{}).flatMap(([host,profile]:[string,any])=>profileText(profile)?[`新建的后台 ${hostLabel(host as Host)} 固定用：${profileText(profile)}（${new Date(profile.at).toLocaleString('zh-CN',{hour12:false})} 记下）`]:[]));

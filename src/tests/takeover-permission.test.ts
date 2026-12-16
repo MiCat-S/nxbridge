@@ -72,6 +72,7 @@ function setup(t:TestContext){
 
 test('最后一个持有者关闭后接受已核验的权限，重建协调器不追加提醒',async t=>{
   const f=setup(t),first=f.open();
+  assert.deepEqual([...f.choices().patrolIds()],[f.peer().id]);
   f.store.setSetting('codexForegroundWindows',[{endpoint:f.endpoint().address,sessionId:f.peer().sessionId,foreground:childState()}]);
   f.states.set(gate().pid,'dead');f.states.set(childState().pid,'unknown');
   f.setCurrent(f.policy('never',20));assert.equal(await f.close(),false);
@@ -82,7 +83,9 @@ test('最后一个持有者关闭后接受已核验的权限，重建协调器�
   const firstOffer=f.delivery.peek(f.pair.id,f.c.id)[0]!;
   assert.equal(firstOffer.wake,false);assert.equal(firstOffer.source,'takeover_permission_change');assert.ok(firstOffer.message.includes(first.id));
   f.delivery.prepare(f.pair.id,f.c.id,firstOffer.id);
-  f.reopenBroker();await f.choices().synchronize(f.peer().id);
+  f.reopenBroker();
+  assert.deepEqual([...f.choices().patrolIds()],[f.peer().id],'关窗后仍需发现持久的权限记录');
+  await f.choices().synchronize(f.peer().id);
   assert.equal(f.notices().length,0);assert.equal(f.choices().view(f.peer())?.state,'pending');
 });
 
@@ -574,6 +577,35 @@ test('搭档工具只让有效配对的独立窗口按变更编号结算原权�
   assert.equal(f.writes(),0);
 });
 
+for(const phase of ['open','closing','legacy','queued','submitted'] as const)test('配对权限不得传入升级后的房间 '+phase,async t=>{
+  const f=setup(t),id=f.peer().id,change=f.open(),key='takeoverPermission:'+id;
+  f.setCurrent(f.policy('never',20));
+  if(phase!=='open'){
+    f.readable(phase!=='closing');await f.close();
+    if(phase==='legacy'){
+      const state=f.store.setting<{choice:{subject?:unknown}}>(key)!;
+      delete state.choice.subject;f.store.setSetting(key,state);
+    }else if(phase!=='closing'){
+      f.choices().decide(f.peer(),change.id,'restore',f.c);
+      if(phase==='submitted'){f.ambiguous();await f.choices().synchronize(id);}
+    }
+  }
+  const other=f.store.register(registration('agy','other'));
+  f.store.rooms.promotePair(f.pair.id,other.id,f.store.rooms.room(f.pair.id)!.revision);
+  if(phase==='open')await f.close();
+  f.reopenBroker();f.readable(true);await f.choices().synchronize(id);
+  assert.equal(f.choices().accepted(id)?.final.policy.approval,'never');
+  assert.equal(f.choices().view(f.peer()),undefined);
+  assert.throws(()=>f.choices().decide(f.peer(),change.id,'restore',other),{code:'permission_choice_changed'});
+  if(phase==='submitted'){
+    assert.ok(f.choices().holdsDelivery(id));
+    f.setCurrent(f.policy('on-request',30));await f.choices().synchronize(id);
+    assert.equal(f.choices().holdsDelivery(id),false);
+    assert.equal(f.choices().view(f.peer()),undefined);
+  }
+  assert.equal(f.writes(),phase==='submitted'?1:0);assert.equal(f.probeFrames(),0);
+});
+
 test('多成员房间的权限恢复跟随指定发起成员，重入后需要当前请求',async t=>{
   const f=setup(t),agy=f.store.register(registration('agy','room-agy'));
   f.store.rooms.promotePair(f.pair.id,agy.id,f.store.rooms.room(f.pair.id)!.revision);
@@ -592,6 +624,29 @@ test('多成员房间的权限恢复跟随指定发起成员，重入后需要�
   await f.choices().synchronize(f.peer().id);
   assert.equal(f.choices().view(f.peer())?.state,'restored');
   assert.equal(f.writes(),1);
+});
+
+for(const phase of ['closing','queued','submitted'] as const)test('房间成员重入后只结清旧权限证据，不再次提出恢复选择 '+phase,async t=>{
+  const f=setup(t),rooms=f.store.rooms;
+  rooms.adoptPair(f.pair.id,rooms.room(f.pair.id)!.revision);
+  const change=f.open(),id=f.peer().id;
+  f.setCurrent(f.policy('never',20));f.readable(phase!=='closing');await f.close();
+  if(phase!=='closing'){
+    f.choices().decide(f.peer(),change.id,'restore',f.c);
+    if(phase==='submitted'){f.ambiguous();await f.choices().synchronize(id);}
+  }
+  rooms.leave(f.pair.id,id);rooms.join(f.pair.id,id);
+  f.reopenBroker();f.readable(true);await f.choices().synchronize(id);
+  assert.equal(f.choices().accepted(id)?.final.policy.approval,'never');
+  assert.equal(f.choices().view(f.peer()),undefined);
+  assert.throws(()=>f.choices().decide(f.peer(),change.id,'restore',f.c),{code:'permission_choice_changed'});
+  if(phase==='submitted'){
+    assert.equal(f.choices().holdsDelivery(id),true);
+    f.setCurrent(f.policy('on-request',30));await f.choices().synchronize(id);
+    assert.equal(f.choices().holdsDelivery(id),false);
+    assert.equal(f.choices().view(f.peer()),undefined);
+  }
+  assert.equal(f.writes(),phase==='submitted'?1:0);assert.equal(f.probeFrames(),0);
 });
 
 test('只读探测按宿主报告的原会话路径核对更新回执，不提交模型或权限设置',async t=>{

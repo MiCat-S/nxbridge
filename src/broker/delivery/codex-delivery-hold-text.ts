@@ -2,9 +2,13 @@
 
 
 
-export type CodexDeliveryHoldCode='disabled'|'pair_paused'|'startup_route_pending'|'context_transition'|'hosting_transition'|'session_conflict'|'restart_in_progress'|'peer_retiring'|'owned_subscription_waiting'|'session_busy'|'subagent_active'|'pending_user'|'runtime_unavailable'|'peer_paused'|'takeover_unverified'|'hosting_window_closed'|'hosting_awaiting_window'|'hosting_blocked'|'restart_incomplete'|'permission_restore_unverified'|'provider_paused';
+import {restartProfileUnreadableStatus} from '../../hosts/codex/codex-hook-text.js';
+import type {RecoveryExit} from '../../shared/recovery-exit.js';
 
-const texts:Record<CodexDeliveryHoldCode,{status:string;model:string}>={
+export type CodexDeliveryHoldCode='disabled'|'pair_paused'|'startup_route_pending'|'context_transition'|'hosting_transition'|'session_conflict'|'restart_in_progress'|'peer_retiring'|'owned_subscription_waiting'|'session_busy'|'subagent_active'|'pending_user'|'runtime_unavailable'|'peer_paused'|'takeover_unverified'|'hosting_window_closed'|'hosting_awaiting_window'|'hosting_blocked'|'restart_incomplete'|'restart_profile_unverified'|'permission_restore_unverified'|'provider_paused'|'identity_unverified';
+
+const texts:Record<Exclude<CodexDeliveryHoldCode,'restart_profile_unverified'>,{status:string;model:string}>={
+  identity_unverified:{status:'还没确认 Codex 连接的是原会话，消息已保留。会自动重试，确认后继续投递。',model:'Codex session not verified. Messages held until automatic verification succeeds.'},
   provider_paused:{status:'等待模型供应商恢复，待投递消息仍在队列',model:'Provider pause is active. Pending messages stay queued.'},
 
   permission_restore_unverified:{status:'权限改回结果还没核对清，消息先保留，核对清再送',model:'held: permission restore submitted, result unconfirmed; nxbridge reconciles automatically from fresh evidence (no resend); delivers once reconciled'},
@@ -51,8 +55,12 @@ const texts:Record<CodexDeliveryHoldCode,{status:string;model:string}>={
   restart_incomplete:{status:'上次重启没能按原设置完成（例如审批策略），为安全先暂停投递；在独立终端运行 nxbridge restart codex 按原设置重新启动，核对通过后会自动恢复投递。',model:'held: last restart did not complete with the original settings (e.g. approval policy); safety pause; do NOT run nxbridge resume. Tell the user: run nxbridge restart codex in an independent terminal to restart with the original settings; delivery resumes once verified.'},
 };
 
-export interface CodexDeliveryHoldContext {peerId?:string;roomId?:string;kind?:'pair'|'room'}
+export interface CodexDeliveryHoldContext {peerId?:string;roomId?:string;kind?:'pair'|'room';exit?:RecoveryExit}
 export function codexDeliveryHoldText(code:CodexDeliveryHoldCode,context?:CodexDeliveryHoldContext):{status:string;model:string}{
+  if(code==='restart_profile_unverified'){
+    const {zh:status,en:model}=restartProfileUnreadableStatus(context?.exit);
+    return{status,model};
+  }
   const peerSuffix=context?.peerId?` --member ${context.peerId}`:'';
   if(code==='pair_paused'){
     if(context?.kind==='room'){

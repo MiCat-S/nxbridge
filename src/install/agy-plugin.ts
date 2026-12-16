@@ -1,21 +1,26 @@
-import {copyFileSync,lstatSync,mkdtempSync,readdirSync,readFileSync,rmdirSync,rmSync,unlinkSync} from 'node:fs';
+import {copyFileSync,lstatSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmdirSync,rmSync,unlinkSync} from 'node:fs';
 import path from 'node:path';
 import type {BridgeConfig} from '../types.js';
 import {inspectAgyHost} from '../hosts/agy/launch.js';
+import {launchEnvironment} from '../hosts/launch-env.js';
 import {agyPluginCommand,agyPluginDirectory,readAgyPlugin,type AgyPluginRun} from '../hosts/agy/plugin.js';
 import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {BridgeError} from '../shared/errors.js';
 import {managedMarker,matchesManagedMarker} from './installation.js';
+import {windowsDirectoryBusy} from '../process/windows/windows-hook-identity.js';
 
-export interface AgyPluginControl {run:AgyPluginRun;directory:string;version:string;previouslyInstalled?:boolean}
+export interface AgyPluginControl {run:AgyPluginRun;directory:string;version:string;previouslyInstalled?:boolean;busy?:()=>Promise<boolean>}
 
 export async function nativeAgyPlugin(config:BridgeConfig,controlHome:string):Promise<AgyPluginControl|undefined>{
-  const cwd=process.cwd(),host=await inspectAgyHost({...config,agyCommand:undefined},controlHome,cwd);
+  const cwd=process.cwd(),host=await inspectAgyHost(config,controlHome,cwd,undefined,'plugin');
   if(host.state!=='available')return;
-  return{run:agyPluginCommand(host.executable,controlHome,cwd),directory:agyPluginDirectory(process.env),version:host.version};
+  const env=launchEnvironment('agy',config,process.env),directory=agyPluginDirectory(env);
+  return{run:agyPluginCommand(host.executable,controlHome,cwd,env),directory,version:host.version,
+    ...(process.platform==='win32'?{busy:()=>windowsDirectoryBusy(controlHome,directory)}:{})};
 }
 
-const assets=['plugin.json','hooks.json','mcp_config.json','bridge.cjs'];
+const coreAssets=['plugin.json','hooks.json','mcp_config.json','bridge.cjs'];
+const assets=[...coreAssets,'skills/partner/SKILL.md','skills/partner/references/cli-ops.md'];
 const conflict=()=>new BridgeError('agy_plugin_conflict','Gemini 里的同名插件不属于本次安装，已保留原目录。');
 
 
@@ -52,10 +57,17 @@ export async function installAgyPlugin(control:AgyPluginControl,home:string,runt
 
   const staging=mkdtempSync(path.join(home,'agy-plugin-'));
   try{
-    for(const file of assets)copyFileSync(path.join(runtime,'plugins','agy',file),path.join(staging,file));
+    const source=path.join(runtime,'plugins','agy');
+
+    const files=lstatSync(path.join(source,'skills'),{throwIfNoEntry:false})?assets:coreAssets;
+    for(const file of files){
+      const target=path.join(staging,file);
+      mkdirSync(path.dirname(target),{recursive:true});
+      copyFileSync(path.join(source,file),target);
+    }
     atomicJson(path.join(staging,'runtime.json'),{home:path.resolve(home),owner:managedMarker(home)});
     const current=()=>{
-      try{return [...assets,'runtime.json'].every(file=>{
+      try{return [...files,'runtime.json'].every(file=>{
         const target=path.join(control.directory,file);
         return lstatSync(target).isFile()&&readFileSync(target).equals(readFileSync(path.join(staging,file)));
       });}catch{return false;}
@@ -64,7 +76,17 @@ export async function installAgyPlugin(control:AgyPluginControl,home:string,runt
     const contentChanged=!before||!current();
     let installed=before;
     if(contentChanged){
-      await control.run(['install',staging]);
+
+      const busy=()=>control.previouslyInstalled&&control.busy?.();
+      const deferred={host:'agy',mode:'deferred' as const,paths:[control.directory],contentChanged:false,enabled:before?.enabled};
+      if(await busy())return deferred;
+      try{await control.run(['install',staging]);}
+      catch(error){
+
+        const failure=error as {code?:number;stderr?:string};
+        if(failure.code===1&&failure.stderr?.includes('moving the installed plugin')&&await busy())return deferred;
+        throw error;
+      }
       installed=await inventory(control,home);
       if(!installed||!current())throw new BridgeError('agy_plugin_unverified','Gemini 未能确认插件已更新，安装记录已保留。');
 
@@ -94,9 +116,20 @@ export async function uninstallAgyPlugin(control:AgyPluginControl|undefined,home
   if(listed)throw new BridgeError('agy_plugin_unverified','Gemini 的 nxbridge 插件目录仍在，已保留安装记录。');
 
   verifyOwner(directory,home);
-  const files=readdirSync(directory);
-  if(files.some(file=>file!=='runtime.json'&&(!assets.includes(file)||!lstatSync(path.join(directory,file)).isFile())))throw conflict();
-  for(const file of files)if(file!=='runtime.json')unlinkSync(path.join(directory,file));
+  const files:string[]=[],folders:string[]=[];
+  function inspect(prefix:string){
+    for(const entry of readdirSync(path.join(directory,prefix),{withFileTypes:true})){
+      const file=prefix+entry.name;
+      if(file==='runtime.json')continue;
+      if(entry.isFile()&&assets.includes(file))files.push(file);
+      else if(entry.isDirectory()&&assets.some(asset=>asset.startsWith(file+'/'))){
+        inspect(file+'/');folders.push(file);
+      }else throw conflict();
+    }
+  }
+  inspect('');
+  for(const file of files)unlinkSync(path.join(directory,file));
+  for(const folder of folders)rmdirSync(path.join(directory,folder));
   unlinkSync(path.join(directory,'runtime.json'));
   rmdirSync(directory);
 }

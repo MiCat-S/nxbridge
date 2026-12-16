@@ -7,7 +7,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as delay} from 'node:timers/promises';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import type {AgyMemberScope} from '../hosts/agy/contracts.js';
-import type {CodexAdapter} from '../hosts/codex/adapter.js';
+import {CodexAdapter} from '../hosts/codex/adapter.js';
+import type {RoomWakeGrant} from '../hosts/host-contract.js';
 import {CODEX_WAKE_MAX_ATTEMPTS,CODEX_WAKE_RETRY_MS} from '../hosts/codex/codex-wake.js';
 import {daemonRegistration} from '../hosts/codex/codex-daemon.js';
 import {observeDaemonContext} from '../hosts/codex/daemon-wake.js';
@@ -19,6 +20,8 @@ import {ROOM_WAKE_NOTICE,HEALTH_WAKE_NOTICE,ownChildrenWakeId,type Actor} from '
 import type {RoomReceiveResult} from '../broker/rooms/runtime.js';
 import type {RoomServices} from '../broker/rooms/services.js';
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
+import {Store} from '../storage/store.js';
+import {temporary} from './support/temporary.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 
@@ -362,9 +365,9 @@ function appServerChildren(t:TestContext,legacy=false){
   return{...f,settle,restartBlock,key:'codexWake:'+f.x.id};
 }
 
-test('房间子结果唤醒在父轮次读取后释放原生预约，租约内保留且不重发',async t=>{
+test('房间子结果唤醒在父轮次结束后结算原生预约，租约内保留且不重发',async t=>{
   const f=appServerChildren(t),sent:string[]=[];
-  const file=path.join(f.broker.home,'room-parent.jsonl'),row=(type:string,payload:unknown)=>JSON.stringify({type,payload})+'\n';
+  const file=path.join(f.broker.home,'room-parent.jsonl'),row=(type:string,payload:unknown)=>JSON.stringify({timestamp:new Date().toISOString(),type,payload})+'\n';
   writeFileSync(file,row('session_meta',{id:f.x.sessionId})+row('event_msg',{type:'task_started',turn_id:'parent-native'}),'utf8');
   Object.assign(f.codex,{wakeSubagents:async(_p:unknown,_e:unknown,_signal:unknown,authorize:()=>Promise<boolean>,message:()=>string)=>{
     if(await authorize()){sent.push(message());return 'parent-native';}
@@ -382,24 +385,34 @@ test('房间子结果唤醒在父轮次读取后释放原生预约，租约内�
     type:'message',role:'assistant',content:[{type:'output_text',text:'读取后的父轮次'}]}),'utf8');
   await hook('Stop',{turn_id:'parent-native'});
   await f.settle();
-  assert.equal(f.store.setting(f.key),undefined);
-  assert.equal(f.store.events().filter(event=>event.type==='wake.released').length,1);
+  assert.deepEqual(f.store.setting(f.key),reserved,'读取和 Stop 都不代替轮次结束证据');
+  appendFileSync(file,row('event_msg',{type:'task_complete',turn_id:'parent-native'}));
+  await f.settle();
+  assert.deepEqual(f.store.setting(f.key),{...reserved,completed:true});
+  assert.equal(f.store.events().filter(event=>event.type==='wake.completed').length,1);
   assert.equal(sent.length,1,'释放预约不重发子结果唤醒');
   assert.notEqual(await f.restartBlock(),'delivery_unsettled');
 });
 
-test('房间成员换过后台后，旧运行时留下的子结果唤醒预约在空闲时释放',async t=>{
-  const f=appServerChildren(t);
-  const stale={scope:JSON.stringify([f.room.id,f.x.sessionId,'旧运行时',null,'旧成员资格']),anchor:'old-batch',attempts:1,at:1,turnId:'old-turn'};
-  f.store.setSetting(f.key,stale);
-  assert.equal(await f.restartBlock(),'delivery_unsettled');
-  await f.settle();
-  assert.equal(f.store.setting(f.key),undefined);
-  assert.equal(await f.restartBlock(),undefined);
-  assert.equal(f.codex.woken.length,0);
+test('从 0.1.18 重开房间账本只清理已经离开的成员资格，原成员旧进程仍需核实',t=>{
+  const db=path.join(temporary(t),'nxbridge.db');
+  let store=new Store(db);
+  t.after(()=>store.close());
+  const members=['departed','previous'].map(id=>store.register(registration('codex',id)));
+  const room=store.rooms.create(members.map(peer=>peer.id));
+  const [departed,previous]=members.map(peer=>{
+    const key='codexWake:'+peer.id,membership=store.cooperationFor(peer.id)!.membershipId;
+    const scope=JSON.stringify([room.id,peer.sessionId,'old',null,peer.sessionId==='departed'?'old-membership':membership]);
+    const value={scope,anchor:'old-batch',attempts:1,at:1,turnId:'old-turn'};
+    store.setSetting(key,value);
+    return{key,value};
+  });
+  store.close();store=new Store(db);
+  assert.equal(store.setting(departed!.key),undefined);
+  assert.deepEqual(store.setting(previous!.key),previous!.value);
 });
 
-test('房间子结果唤醒租约过期但唤醒的那一轮仍在运行时保留预约，轮次结束后才释放',async t=>{
+test('房间子结果唤醒租约过期但唤醒的那一轮仍在运行时保留预约，空闲后也要核实结束',async t=>{
   const f=appServerChildren(t),peer=()=>f.store.peer(f.x.id),scope=f.broker.subagentCompletions.context(peer())!;
   assert.ok(scope);
   f.store.setSetting('subagentCompletions:'+f.x.id,{scope,seen:[],pending:[],
@@ -411,11 +424,11 @@ test('房间子结果唤醒租约过期但唤醒的那一轮仍在运行时保�
   assert.deepEqual(f.store.setting(f.key),reservation,'唤醒的那一轮还在运行，不释放');
   f.store.updatePeer(f.x.id,{state:'ready'});
   await f.settle();
-  assert.equal(f.store.setting(f.key),undefined);
+  assert.deepEqual(f.store.setting(f.key),reservation);
   assert.equal(f.codex.woken.length,0);
 });
 
-test('配对升级为房间时，旧消息唤醒预约先迁入房间预约，空闲释放不会让同一消息重复唤醒',async t=>{
+test('配对升级为房间时，旧消息唤醒预约迁入房间预约，不重复唤醒',async t=>{
   const f=setup(t,'claude',false,true),pair=f.store.pairFor(f.x.id)!,services=(f.broker as any).roomServices,key='codexWake:'+f.x.id;
   Object.assign(f.broker,{pump:async()=>{}});
   const message=f.store.accept(pair,f.c,'升级前已唤醒过的来信','legacy-wake');
@@ -426,7 +439,7 @@ test('配对升级为房间时，旧消息唤醒预约先迁入房间预约，�
   const deadline=performance.now()+3000;
   while(!services.runtime.handoffReady()&&performance.now()<deadline)await delay(5);
   assert.deepEqual(f.store.setting<{items:unknown[]}>('roomCodexWake:'+f.x.id)?.items,[reservation]);
-  assert.equal(f.store.events().filter(event=>event.type==='wake.released').length,0);
+  assert.equal(f.codex.woken.length,0);
 });
 test('异会话子任务日志不能登记为父房间的历史来源',async t=>{
   const f=setup(t),file=path.join(f.broker.home,'different-room-parent.jsonl');
@@ -564,6 +577,11 @@ test('空闲旁观 AGY 的既有巡检使用当前阈值，忙碌时继续留在
   runtime.poll();await Promise.resolve();
   assert.deepEqual(scheduled,[]);
   f.broker.config.passiveWakeMinutes=1;
+  runtime.poll();await Promise.resolve();
+  assert.deepEqual(scheduled,[],'没有已登记会话和在线端点时，不因旁观消息单独启动后台');
+  f.store.updatePeer(bystander.peerId,{sessionId:'passive-observer'});
+  f.store.saveEndpoint({peerId:bystander.peerId,mode:'agy-acp',address:'agy:observer',epoch:'observer',
+    runtimeId:'observer',pid:null,procStart:null,seenAt:Date.now(),active:true});
   f.store.updatePeer(bystander.peerId,{state:'busy'});
   runtime.poll();await Promise.resolve();
   assert.deepEqual(scheduled,[]);
@@ -650,6 +668,37 @@ test('嵌入房间重复空轮次有上限，旧收件不会挡住真正的新�
   assert.ok(ownChildrenWakeId(sent.at(-1)?.input[0].text));
 });
 
+for(const outcome of ['未提交','缺少轮次','已提交'])test('专用 App Server 取件按实际原生结果结算房间预约：'+outcome,async t=>{
+  const f=setup(t),endpoint={...f.endpoint,mode:'app-server' as const,address:'unix://isolated'};
+  f.store.saveEndpoint(endpoint);
+  const adapter=new CodexAdapter(f.broker.config,f.broker.home);
+  const calls:string[]=[],grants:string[]=[];
+  const rpc=new RpcClient(request=>{
+    calls.push(request.method!);
+    rpc.receive({id:request.id,result:outcome==='缺少轮次'?{}:{turn:{id:'原生轮次'}}});
+  },()=>{});
+  t.after(()=>{adapter.close();rpc.close();});
+  t.mock.method(adapter as any,'attachThread',async()=>rpc);
+  Object.assign(f.codex,{wake:async(...args:Parameters<CodexAdapter['wake']>)=>{
+    if(outcome!=='未提交')return adapter.wake(...args);
+    assert.ok(await args[3]!());
+    return undefined;
+  }});
+  const original=f.send('app-server');
+  const broker=f.broker as unknown as {
+    signalRoomCodexWake(peer:typeof f.x,ep:typeof endpoint,guard:()=>boolean,ids:string[],admit:()=>RoomWakeGrant):Promise<boolean>;
+  };
+  await broker.signalRoomCodexWake(f.x,endpoint,()=>true,[original.id],()=>({
+    sent:id=>grants.push(id??'结果未知'),unsent:()=>grants.push('未提交'),
+  }));
+  assert.deepEqual(calls,outcome==='未提交'?[]:['turn/start']);
+  assert.deepEqual(grants,[outcome==='已提交'?'原生轮次':outcome==='缺少轮次'?'结果未知':'未提交']);
+  const saved=f.store.setting<{items:{turnId?:string;error?:string}[]}>('roomCodexWake:'+f.x.id);
+  if(outcome==='未提交')assert.equal(saved,undefined);
+  else if(outcome==='缺少轮次')assert.ok(saved?.items[0]?.error);
+  else assert.equal(saved?.items[0]?.turnId,'原生轮次');
+});
+
 test('托管 App Server 的取件唤醒同样限制空轮次重试',async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const f=setup(t),endpoint={...f.endpoint,mode:'app-server' as const,address:'ws://127.0.0.1:7342',runtimeId:'owned-room-codex'};
@@ -662,7 +711,8 @@ test('托管 App Server 的取件唤醒同样限制空轮次重试',async t=>{
     assert.equal(target.runtimeId,endpoint.runtimeId);
     if(await authorize?.()){
       sent.push(typeof message==='function'?message():message!);
-      started?.('owned-room-turn-'+sent.length);
+      const id='owned-room-turn-'+sent.length;
+      started?.(id);return id;
     }
   }} satisfies {wake:CodexAdapter['wake']});
   const original=f.send('owned-app-server-unread');

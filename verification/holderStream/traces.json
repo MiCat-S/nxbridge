@@ -1,0 +1,3509 @@
+{
+  "specHash": "f380749e811ce9efa18483971cfa805ca1c70f1ddd3bd7bf56f4bd0f7ddada91",
+  "runs": {
+    "activeClose": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "oldClose",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "stopping",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "unknown"
+        }
+      }
+    ],
+    "close": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "written",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 1,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 1,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 1,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 1,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 1,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 2,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 1,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "oldClose",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 2,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 1,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "none",
+          "closeState": "stopping",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 1,
+          "left": false,
+          "request": "unknown"
+        }
+      }
+    ],
+    "crossedApproval": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": -1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "written",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 1,
+          "lease": -1,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "approve",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": -1,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "output",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": -1,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "progress",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": -1,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "oldAnswer",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": -1,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "skip",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 2,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 2,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": -2,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 2,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 3,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "oldAck",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 2,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 3,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "duplicate",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 2,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 3,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 2,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 3,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 3,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "oldAnswer",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 3,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "writing",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 3,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "writing",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 2,
+          "lease": 3,
+          "left": false,
+          "request": "sent"
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "writing",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 3,
+          "lease": 3,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "answered",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "answered",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 4,
+          "lease": 3,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 3,
+          "approval": "answered",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 4,
+          "lease": 3,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 3,
+          "applied": 3,
+          "approval": "answered",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 4,
+          "lease": 3,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 3,
+          "applied": 4,
+          "approval": "answered",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 4,
+          "lease": 3,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 4,
+          "applied": 4,
+          "approval": "answered",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 4,
+          "lease": 3,
+          "left": false,
+          "request": "ended"
+        }
+      }
+    ],
+    "departingWrite": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "approve",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "writing",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "depart",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "writing",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 2,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "writing",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 2,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "uncertain",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "unknown",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 2,
+          "approval": "unknown",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "departed",
+          "ack": 2,
+          "applied": 2,
+          "approval": "unknown",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "access": "departed",
+          "ack": 2,
+          "applied": 2,
+          "approval": "unknown",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "access": "departed",
+          "ack": 2,
+          "applied": 2,
+          "approval": "unknown",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 3,
+          "lease": 2,
+          "left": true,
+          "request": "ended"
+        }
+      }
+    ],
+    "exit": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "unseen"
+        }
+      }
+    ],
+    "exitTimeout": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "oldTimeout",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "exitTimeout",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": -2,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "observe",
+        "state": {
+          "access": "evidence",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 3,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "access": "evidence",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 3,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "access": "evidence",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 3,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "evidence",
+          "ack": 0,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 3,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "evidence",
+          "ack": 1,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 3,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "wrongAck",
+        "state": {
+          "access": "evidence",
+          "ack": 1,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 3,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "oldRetire",
+        "state": {
+          "access": "evidence",
+          "ack": 1,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 3,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "access": "evidence",
+          "ack": 1,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "stopping",
+          "closed": true,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 3,
+          "left": false,
+          "request": "unseen"
+        }
+      }
+    ],
+    "image": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "approve",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": -1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "image",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": -1,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 2,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "writing",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "uncertain",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "unknown",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 3,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "unknown",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 3,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": -1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "output",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 0,
+          "lease": -1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "invalid",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 1,
+          "lease": -1,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "output",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      }
+    ],
+    "lostReply": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "approve",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "writing",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "writing",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": -1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "unknown",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": -1,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "answered",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "unknown",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": -1,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "unknown",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "unknown",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 2,
+          "approval": "unknown",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "unknown",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "unknown"
+        }
+      }
+    ],
+    "prefix": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 1,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "replayFailed",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": -1,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "open",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 2,
+          "approval": "none",
+          "closeState": "waiting",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "none",
+          "closeState": "stopping",
+          "closed": true,
+          "evidence": "none",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "ended"
+        }
+      }
+    ],
+    "provider": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "providerIdle",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "providerUnknown"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "providerUnknown"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "providerUnknown"
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "none",
+          "closeState": "stopping",
+          "closed": false,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "providerUnknown"
+        }
+      }
+    ],
+    "refusal": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "approve",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": -1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "refusal",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "ended",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": -1,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "written",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "ended",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": -1,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "ended",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 1,
+          "approval": "ended",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 1,
+          "approval": "ended",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "control",
+          "ack": 1,
+          "applied": 2,
+          "approval": "ended",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "ended",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "access": "control",
+          "ack": 2,
+          "applied": 2,
+          "approval": "ended",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 2,
+          "left": false,
+          "request": "ended"
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "invalid",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "notProcessed"
+        }
+      },
+      {
+        "event": "written",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "notProcessed"
+        }
+      }
+    ],
+    "reservation": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": -1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 2,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 2,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 2,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "oldSend",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 2,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 2,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 3,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "oldDetach",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 3,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 3,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 3,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "failure",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 3,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "written",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 3,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 3,
+          "left": false,
+          "request": "unknown"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 1,
+          "lease": 3,
+          "left": false,
+          "request": "unknown"
+        }
+      }
+    ],
+    "reservedDeparture": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "approve",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "reserved",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "reserved",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": -1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "depart",
+        "state": {
+          "access": "departed",
+          "ack": 0,
+          "applied": 0,
+          "approval": "reserved",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 2,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "absent",
+        "state": {
+          "access": "departed",
+          "ack": 0,
+          "applied": 0,
+          "approval": "reserved",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 2,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "departed",
+          "ack": 0,
+          "applied": 1,
+          "approval": "reserved",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 2,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "reserved",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 2,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "reserved",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 2,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "absent",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 2,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "observe",
+        "state": {
+          "access": "evidence",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 3,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "access": "evidence",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 3,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "access": "evidence",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 3,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "depart",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 3,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "oldWithdraw",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 3,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "writing",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 3,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "answered",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "answered",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 3,
+          "left": true,
+          "request": "writing"
+        }
+      }
+    ],
+    "withdraw": [
+      {
+        "event": "init",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "unseen"
+        }
+      },
+      {
+        "event": "query",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "checked"
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "none",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "none",
+          "issued": 0,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "approve",
+        "state": {
+          "access": "control",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 1,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "observe",
+        "state": {
+          "access": "evidence",
+          "ack": 0,
+          "applied": 0,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "evidence",
+          "ack": 0,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "evidence",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "access": "evidence",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "access": "evidence",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 2,
+          "left": false,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "depart",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 3,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "oldWithdraw",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 3,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "pending",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 3,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "writing",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 3,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "writing",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 1,
+          "lease": 3,
+          "left": true,
+          "request": "writing"
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "writing",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 2,
+          "lease": 3,
+          "left": true,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "answered",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 1,
+          "approval": "answered",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 3,
+          "lease": 3,
+          "left": true,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "departed",
+          "ack": 1,
+          "applied": 2,
+          "approval": "answered",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 3,
+          "lease": 3,
+          "left": true,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "departed",
+          "ack": 2,
+          "applied": 2,
+          "approval": "answered",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 3,
+          "lease": 3,
+          "left": true,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "replay",
+        "state": {
+          "access": "departed",
+          "ack": 2,
+          "applied": 3,
+          "approval": "answered",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 3,
+          "lease": 3,
+          "left": true,
+          "request": "ended"
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "access": "departed",
+          "ack": 3,
+          "applied": 3,
+          "approval": "answered",
+          "closeState": "open",
+          "closed": false,
+          "evidence": "activity",
+          "issued": 3,
+          "lease": 3,
+          "left": true,
+          "request": "ended"
+        }
+      }
+    ]
+  }
+}

@@ -34,7 +34,10 @@ test('提示只观察本安装未到期的预约，从缺失到释放都不改�
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   t.mock.timers.tick(BROKER_STARTUP_LEASE_MS+1);
   assert.equal(pending(),false);
-  await assert.rejects(crash.assertCurrent(performance.now()+1000),{code:'broker_reservation_lost'});
+
+  const now=performance.now(),clock=t.mock.method(performance,'now',()=>now);
+  try{await assert.rejects(crash.assertCurrent(now+1000),{code:'broker_reservation_lost'});}
+  finally{clock.mock.restore();}
 });
 
 test('连续读不到预约只暂缓一个期限，实际读到预约后才重新计算',async t=>{

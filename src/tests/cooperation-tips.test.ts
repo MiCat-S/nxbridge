@@ -17,7 +17,7 @@ test('账本状态变化通知双方，事件不为通知重复读取正文或�
   const messageReads=t.mock.method(store,'message'),questionReads=t.mock.method(store,'question');
   const message=store.accept(pair,c,'只读取必要正文','notify');both();assert.equal(messageReads.mock.callCount(),1);
   store.transition(message.id,'runtimeQueued');both();assert.equal(messageReads.mock.callCount(),2);
-  store.retireQueuedDelivery(message.id,'原生队列已消失');both();assert.equal(messageReads.mock.callCount(),2);
+  store.retireQueuedDelivery(store.pairAttempt(message.id)!,'原生队列已消失');both();assert.equal(messageReads.mock.callCount(),2);
   const q=broker.questions.create(pair,x,{host:'codex',sessionId:'x',callId:'q-notify'},{questions:[{id:'q',header:'问题',question:'需要什么？'}]}) as {request_id:string};
   const question=store.question(q.request_id),reads=questionReads.mock.callCount();changes.length=0;store.saveQuestion({...question,status:'timed_out'});both();assert.equal(questionReads.mock.callCount(),reads);
   store.setPaused(true,pair.id);both();store.setPaused(false,pair.id);both();store.unpair(pair.id);both();store.restorePair(pair.id);both();

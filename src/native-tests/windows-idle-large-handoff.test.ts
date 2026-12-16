@@ -216,7 +216,7 @@ test('Windows 大历史空闲路由在热交接与普通重启后清除会话核
       const result:BrokerUpdate|void=changed.value;
       if(result){
         assert.equal(result.restarted,true,String(result.error));
-        assert.deepEqual(result.handoff,{supported:true,used:true,transferred:routes,held:0});
+        await fixture.assertTransferred(result);
         assert.equal(result.servingGeneration?.pid,ready.identity.pid);
         assert.equal(result.servingGeneration?.generation,ready.identity.runtime.generation);
         await waitForExit(old);

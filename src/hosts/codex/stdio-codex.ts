@@ -44,8 +44,8 @@ async function openConfigTransport(config:BridgeConfig,home:string,role:'hook-tr
   const args=[...launch.executable.prefix,'--no-daemon','app-server','--listen','stdio://'];
   const release=await acquireHostControl(launch.executable.command,signal?performance.now()+15000:undefined,signal);
   let diagnostic:ReturnType<typeof commandDiagnostics>|undefined;
-  const diagnosticText=(text:string)=>(diagnostic??=commandDiagnostics(args,launch.env)).text(text);
-  const failure=(error:unknown)=>hostControlFailure('codex',args,error,launch.env);
+  const diagnosticText=(text:string)=>(diagnostic??=commandDiagnostics(args,launch.env,launch.envKeys)).text(text);
+  const failure=(error:unknown)=>hostControlFailure('codex',args,error,launch.env,launch.envKeys);
   let child:ChildProcess;
   try{child=await spawnContainedCommand(launch.executable.command,args,{role,home,cwd:launch.cwd,env:launch.env,stdio:['pipe','pipe','pipe']});}catch(error){release();throw failure({code:'host_ownership_unknown',detail:String(error)});}
   const stderr=diagnosticTail(),stdout=diagnosticTail(),output=()=>({stderr:stderr.value(),stdout:stdout.value()});

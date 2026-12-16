@@ -15,7 +15,7 @@ export const formationCode=(error:unknown)=>(error as {code?:string}|undefined)?
 const retryable=(error:unknown)=>['formation_changed','formation_expired'].includes(formationCode(error)??'');
 const unavailable=['formation_human_required','user_terminal_required'];
 
-export async function confirmFormation(initial:RoomFormationPlan,rpc:FormationRpc,source:'mcp'|'terminal',display?:FormationDisplay,manage=true):Promise<FormationResult>{
+export async function confirmFormation(initial:RoomFormationPlan,rpc:FormationRpc,source:'mcp'|'terminal',display?:FormationDisplay,manage=true,earlier=false):Promise<FormationResult>{
   let plan=initial,retryNotice:string|undefined;
   for(let attempt=0;attempt<2;attempt++){
     const queued=plan.status==='queued'||plan.status==='blocked';
@@ -27,18 +27,25 @@ export async function confirmFormation(initial:RoomFormationPlan,rpc:FormationRp
     const ref={plan_id:plan.plan_id,version:plan.version},sourceRef={...ref,source};
     const leased=()=>({plan_id:ref.plan_id,lease_id:lease!.lease_id,source});
     const latest=()=>rpc<RoomFormationPlan>('room.formation.get',{plan_id:ref.plan_id}).catch(()=>undefined);
-    const release=()=>lease?rpc<RoomFormationPlan>('room.formation.release',leased()).catch(()=>undefined):undefined;
+    const release=(unanswered=false)=>lease?rpc<RoomFormationPlan>('room.formation.release',{
+      ...leased(),...(unanswered&&source==='mcp'?{unanswered:true}:{}),
+    }).catch(()=>undefined):undefined;
+    const dismissed=async():Promise<FormationResult>=>{
+      const current=await release(true)??await latest()??plan;
+      return current.status==='pending'?{plan:current,reason:'dismissed'}:{plan:current,receipt:current.receipt};
+    };
     try{
       lease=await rpc<RoomFormationForm>('room.formation.form',sourceRef);
+      if(earlier&&!formationQuestions(lease.plan).length){await release();return{plan,reason:'changed'};}
       const answer=await display(lease.plan,lease.expires_at,retryNotice);
       if(answer.action==='decline'){
         plan=await rpc<RoomFormationPlan>('room.formation.cancel',leased());
         return{plan,receipt:plan.receipt};
       }
       if(answer.action==='dismiss'||queued&&answer.action==='accept'){
-        const released=await release();
-        if(queued){plan=released??await latest()??plan;return{plan,receipt:plan.receipt};}
-        return{plan,reason:'dismissed'};
+        if(!queued)return dismissed();
+        plan=await release()??await latest()??plan;
+        return{plan,receipt:plan.receipt};
       }
       if(answer.action==='repick'){
         plan=await rpc<RoomFormationPlan>('room.formation.cancel',{...leased(),reopen:true});
@@ -51,9 +58,7 @@ export async function confirmFormation(initial:RoomFormationPlan,rpc:FormationRp
         const key=Object.hasOwn(content,slot.slot_id)?content[slot.slot_id]:undefined;
         return typeof key==='string'&&options.some(option=>option.key===key)?[[slot.slot_id,key]]:[];
       }));
-      if(Object.keys(selections).length!==slots.length){
-        await release();return{plan,reason:'dismissed'};
-      }
+      if(Object.keys(selections).length!==slots.length)return dismissed();
 
       const result=await rpc<RoomFormationCommit>('room.formation.commit',{...sourceRef,lease_id:lease.lease_id,selections});
       return 'members' in result?{plan:{...plan,status:'committed',receipt:result},receipt:result}:{plan:result};
@@ -79,7 +84,7 @@ export async function confirmFormation(initial:RoomFormationPlan,rpc:FormationRp
       try{
         plan=await rpc<RoomFormationPlan>('room.formation.get',{plan_id:ref.plan_id});
 
-        if(plan.status==='pending'&&plan.version===ref.version)
+        if(!earlier&&plan.status==='pending'&&plan.version===ref.version)
           plan=await rpc<RoomFormationPlan>('room.formation.refresh',{plan_id:plan.plan_id,version:plan.version});
       }catch(refreshError){
         if(!retryable(refreshError))throw refreshError;

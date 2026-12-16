@@ -607,6 +607,7 @@ test('MCP 待读投影覆盖所有宿主（含 AGY）与 mcp_content 工具结�
 
   const codex=await makeServer('codex',{
     receive:{mcp_content:[{type:'text',text:'{"messages":[]}'}]},
+    'messages.read':{mcp_content:[{type:'text',text:'{"messages":[]}'},{type:'image',mimeType:'image/png',data:'AA=='}],mcp_hint:{pending_inbound:'当前摘要'}},
   });
   const codexRecv=await codex.client.callTool({name:'receive_messages',arguments:{},_meta:{threadId:'root',sessionId:'root'}}) as {content:{type:string;text?:string}[]};
   assert.equal(codexRecv.content.length,2);
@@ -618,4 +619,12 @@ test('MCP 待读投影覆盖所有宿主（含 AGY）与 mcp_content 工具结�
   assert.deepEqual(JSON.parse(codexBindingRebound.content[1]!.text!),changedHint,'binding 重绑后恢复完整待读明细');
   const codexSessionRebound=await codex.client.callTool({name:'receive_messages',arguments:{},_meta:{threadId:'root-2',sessionId:'root-2'}}) as {content:{type:string;text?:string}[]};
   assert.deepEqual(JSON.parse(codexSessionRebound.content[1]!.text!),changedHint,'session 重绑后恢复完整待读明细');
+  const queried=codex.calls.filter(c=>c.method==='messages.pending-hint').length;
+  const read=await codex.client.callTool({name:'read_messages',arguments:{message_ids:['message']},_meta:{threadId:'root',sessionId:'root'}}) as {content:{type:string;text?:string}[]};
+  assert.equal(read.content[1]!.type,'image');
+  assert.deepEqual(JSON.parse(read.content[2]!.text!),{pending_inbound:'当前摘要'});
+  assert.equal(codex.calls.filter(c=>c.method==='messages.pending-hint').length,queried);
+  currentHint={pending_inbound:'\\'.repeat(10*1024)};
+  const oversize=await agy.client.callTool({name:'read_messages',arguments:{message_ids:['abc']}}) as {content:{type:string}[]};
+  assert.deepEqual(oversize.content.map(item=>item.type),['text','image'],'未读摘要二次转义超过预留字节，只保留原始结果');
 });

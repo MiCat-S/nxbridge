@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {appendFileSync,existsSync,mkdirSync,renameSync,utimesSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
+import type {DatabaseSync} from 'node:sqlite';
 import {readCodexHistory,type HistoryCursor} from '../hosts/codex/codex-history.js';
 import {readCodexPendingTools} from '../hosts/codex/codex-pending-tools.js';
 import {readSessionProfile,sessionFile} from '../hosts/codex/codex-session-profile.js';
@@ -145,18 +146,40 @@ async function checkBoundaries(home:string,lap:number){
   assert.ok(damaged.status==='supported'&&!damaged.complete&&!damaged.receipts.length);
 }
 
-function seedProfiles(home:string){
+export function seedLaunchProfiles(home:string,shape:'files'|'live'){
+  const live=shape==='live';
   const env={BENCH_DATA:''};
-  const observations=Array.from({length:484},(_,i):LaunchProfile=>({
+
+  const observations=Array.from({length:live?603:484},(_,i):LaunchProfile=>({
     id:uuid(500+i),host:'codex',exe:path.join(home,'codex'),version:'1.0.0',configHome:home,cwd:home,env,
     sourceSession:uuid(1000+i),sourcePid:10000+i,sourceGeneration:String(i),capturedAt:epoch+i,dropped:[],
   }));
-  const state:ProfileState={version:1,profiles:observations.slice(-1),observations,sourceObservations:observations,preferred:{}};
-  const serialize=()=>JSON.stringify(state,null,2)+'\n';
+  const state:ProfileState={version:1,profiles:observations.slice(live?-68:-1),observations,sourceObservations:live?undefined:observations,preferred:{}};
+  const serialize=()=>JSON.stringify(state,null,live?0:2)+'\n';
 
-  const extra=2500000-Buffer.byteLength(serialize()),copies=2*observations.length+1;
+  const extra=(live?1400000:2500000)-Buffer.byteLength(serialize()),copies=state.profiles.length+observations.length+(state.sourceObservations?.length??0);
   env.BENCH_DATA='x'.repeat(Math.floor(extra/copies));
   writeFileSync(launchProfilesFile(home),serialize()+' '.repeat(extra%copies),{flag:'wx'});
+}
+
+
+export function seedModelLogs(db:DatabaseSync){
+  db.exec(`PRAGMA page_size=4096; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+    CREATE TABLE logs(id INTEGER PRIMARY KEY,thread_id TEXT,target TEXT,ts INTEGER,ts_nanos INTEGER,
+      process_uuid TEXT,feedback_log_body TEXT);
+    WITH RECURSIVE history(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM history WHERE n<11000)
+    INSERT INTO logs(thread_id,target,ts,ts_nanos,process_uuid,feedback_log_body)
+    SELECT 'past-'||(n%375),'codex_core::session',n,0,'pid:0:past',hex(zeroblob(1450)) FROM history;`);
+  const insert=db.prepare('INSERT INTO logs(thread_id,target,ts,ts_nanos,process_uuid,feedback_log_body) VALUES(?,?,?,?,?,?)');
+  return(threadId:string,turnId:string,started:boolean)=>{
+    const at=Date.now();
+    insert.run(threadId,started?'codex_http_client::client':'codex_core::session',Math.floor(at/1000),(at%1000)*1e6,
+      'pid:'+process.pid+':bench',started?`turn{turn.id=${turnId}}:http{api.path="/responses"}: Request completed method=POST status=200`:'增量');
+  };
+}
+
+function seedProfiles(home:string){
+  seedLaunchProfiles(home,'files');
 
   const runtimes=path.join(home,'runtime-snapshot');
   mkdirSync(runtimeDirectory(runtimes),{recursive:true});

@@ -2,23 +2,60 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './support/broker-fixture.js';
 import {DeliveryHealth} from '../broker/health/delivery.js';
-import {emptyDeliveryCounts} from '../broker/health/contracts.js';
+import {deliveryHealthKey,emptyDeliveryCounts,type RuntimeNotice} from '../broker/health/contracts.js';
 
 const unknown=()=>({state:'unknown' as const,reasons:['receipt unverified'],checked_at:Date.now()});
 
+test('配对旧代次不再计入活跃摘要，重启保护和迟到回执仍读取原始尝试',t=>{
+  const {store,c,x}=fixture(t),pair=store.pair(c.id,x.id);
+  const message=store.accept(pair,c,'原文','past'),copy=store.rooms.deliveryFor(message.id,x.id)!;
+  assert.ok(store.rooms.claim(copy,'old'));
+  store.transition(message.id,'unknown');
+  store.rooms.recordClosedGeneration(copy.membershipId,x.id,'other');
+  assert.equal(store.pairPendingCount(pair.id),1);
+  store.rooms.recordClosedGeneration(copy.membershipId,x.id,'old');
+  assert.equal(store.pairPendingCount(pair.id),0);
+  assert.equal(store.deliveryCounts(pair.id,c.id,'active').unknown,0);
+  assert.equal(store.deliveryAdmissionCounts(pair.id,c.id).unknown,0);
+  assert.equal(store.incomingDeliveryCounts(x.id).unknown,0);
+  assert.deepEqual(store.unsettledDeliveryFacts(pair.id,c.id),[]);
+  assert.deepEqual(store.deliveryIssueFacts(pair.id,x.id),[]);
+  assert.equal(store.deliveryCounts(pair.id,c.id).unknown,1);
+  assert.equal(store.uncertain()[0]?.id,message.id);
+  store.retryPair(message.id);
+  assert.ok(store.rooms.claim(copy,'old'));
+  store.transition(message.id,'unknown');
+  assert.equal(store.pairPendingCount(pair.id),1);
+  store.transition(message.id,'contextObserved');
+  assert.equal(store.message(message.id).state,'contextObserved');
+});
+
 test('反复故障只保留当前投递提醒、未决回执和独立来源',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),health=f.broker.deliveryHealth;
-  const key='turnHealthDelivery:'+pair.id+':'+f.c.id;
+  const key=deliveryHealthKey(pair.id,f.c.id);
+  health.enqueue(pair.id,f.c.id,{id:'current',kind:'runtime',message:'等待原批次的回执',state:'pending'});
+  const sent=health.prepare(pair.id,f.c.id,'current')!;
+  assert.ok(sent.attemptId);
+  health.acknowledge(pair.id,f.c.id,sent.id,'unknown',undefined,sent.attemptId);
+  const read=()=>f.store.setting<{id:string;notices:RuntimeNotice[]}>(key)!;
+  const ledger=read();
+
   const held={kind:'runtime',incidentId:'old',message:'等待回执',id:'late',admitted:true,state:'unknown'};
   const other={...held,id:'separate',state:'submitted',source:'managed_recovery'};
-  f.store.setSetting(key,{id:'old',active:false,reasons:[],checkedAt:0,notices:[held,other]});
+  const retained=[held,other,...ledger.notices];
+  f.store.setSetting(key,{...ledger,notices:retained});
   for(let i=0;i<40;i++){
     health.observe(pair,f.c,f.x,emptyDeliveryCounts(),unknown(),true,undefined,true);
     health.observe(pair,f.c,f.x,emptyDeliveryCounts(),{state:'reachable',reasons:[],checked_at:Date.now()});
   }
-  const {notices}=f.store.setting<{notices:unknown[]}>(key)!;
-  assert.equal(notices.length,3);assert.deepEqual(notices.slice(0,2),[held,other]);
-  assert.equal(health.outcome(pair.id,f.c.id,held.id,'submitted').length,1);
+  const {id,notices}=read();
+  assert.deepEqual(notices.slice(0,-1),retained);
+  assert.equal(notices.at(-1)?.kind,'runtime');
+  assert.equal(notices.at(-1)?.incidentId,id);
+  assert.deepEqual(health.outcome(pair.id,f.c.id,held.id,'submitted'),[],'旧回执不作用于当前成员');
+  assert.equal(health.noticeState(pair.id,f.c.id,held.id),'submitted');
+  assert.equal(health.currentNoticeState(pair.id,f.c.id,sent.id),'unknown');
+  assert.deepEqual(health.acknowledge(pair.id,f.c.id,sent.id,'submitted',undefined,sent.attemptId).map(n=>n.id),[sent.id]);
 });
 
 test('无消息和回复依赖时只观察可达性；新依赖仍按自己的时钟升级，结清后撤回',t=>{

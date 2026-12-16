@@ -11,7 +11,7 @@ import {writeConfiguration} from '../config/configuration.js';
 import {childCall,claudeChild,ensureClaudeChild,stopClaudeChild,type ClaudeChildRecord} from '../hosts/claude/claude-child.js';
 import {ClaudeAdapter,type ClaudeReleaseGeneration} from '../hosts/claude/adapter.js';
 import {saveClaudeBackground} from '../hosts/claude/claude-capability.js';
-import {NATIVE_RESUME_HANDBACK,nativeOwnership,saveNativeOwnership} from '../process/owned-native.js';
+import {NATIVE_RESUME_HANDBACK,nativeOwnership,saveNativeOwnership,type NativeOwnership} from '../process/owned-native.js';
 import {ensureHome} from '../ipc/home.js';
 import {liveProcess,processIdentity,type ProcessIdentity} from '../process/process.js';
 import {delay} from '../shared/time.js';
@@ -29,6 +29,7 @@ type WorkerStatus=ClaudeChildRecord&{outputDropped?:{count:number;at:number}};
 const nativeSource=String.raw`
 const fs=require('node:fs'),path=require('node:path'),readline=require('node:readline');
 const args=process.argv.slice(2),value=flag=>{const at=args.indexOf(flag);return at<0?undefined:args[at+1];};
+if(process.env.FIXTURE_ARGUMENTS)fs.appendFileSync(process.env.FIXTURE_ARGUMENTS,JSON.stringify(args)+'\n');
 if(args.includes('--version'))process.stdout.write('2.1.328 (Claude Code)\n');
 else if(args.includes('--nxbridge-capability-probe')){process.stderr.write("error: unknown option '--nxbridge-capability-probe'\n");process.exitCode=1;}
 else{
@@ -123,6 +124,28 @@ test('真实 Claude worker 采用原生回读，支持宿主强度并保留实�
   await stopClaudeChild(f.home,claudeChild(f.home,f.peer.id)!);
 });
 
+test('托管 Claude 仅在 -p 会话应用一次附加参数，命令前缀和成员设置按层合并',linux,async t=>{
+  const f=await managedWorker(t,true),trace=path.join(f.configHome,'arguments.jsonl');
+  const claudeCommand=[...f.config.claudeCommand,'--settings','{"command":true,"merged":"前缀"}'];
+  const claudeArgs=['--add-dir',f.home,'--settings','{"merged":"会话","model":"自定义"}'];
+  const claudeEnv={FIXTURE_ARGUMENTS:trace};
+  writeConfiguration(f.home,[{key:'hosts.claude.command',value:claudeCommand},{key:'hosts.claude.args',value:claudeArgs},
+    {key:'hosts.claude.env',value:claudeEnv}],'setup');
+  const active=await ensureClaudeChild(f.home,{...f.config,claudeCommand,claudeArgs,claudeEnv},f.peer,undefined,undefined,undefined,{modelProfile:{model:'成员选择'}});
+  try{
+    const calls=readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line) as string[]);
+    const sessions=calls.filter(args=>args.includes('-p'));
+    assert.equal(sessions.length,1);assert.ok(calls.length>1);
+    for(const args of calls)assert.equal(args.filter(arg=>arg==='--add-dir').length,args.includes('-p')?1:0);
+    const args=sessions[0]!;
+    assert.equal(args.filter(arg=>arg==='--settings').length,1);
+    assert.deepEqual(JSON.parse(args[args.indexOf('--settings')+1]!),{command:true,merged:'会话',model:'成员选择'});
+    assert.equal(active.configHomeExplicit,true);assert.equal(active.registration?.endpoint.configHomeExplicit,true);
+    assert.equal(active.executable,claudeCommand[1]);
+    assert.ok(!JSON.stringify(active).includes(trace));
+  }finally{await stopClaudeChild(f.home,active);}
+});
+
 test('恢复包装器改写原生配置目录时，不认领其中同一会话的登记',linux,async t=>{
   const {home,config,configHome,otherHome,peer}=await managedWorker(t,true,true),adapter=new ClaudeAdapter(config,home);
   t.after(()=>adapter.close());
@@ -167,6 +190,47 @@ for(const action of ['create','wake'] as const)test(`已交还的原生回执让
   await adapter.release(peer);
   assert.equal(claudeChild(home,peer.id)?.phase,'released');
   assert.equal(await gone(active.native),true);
+});
+
+test('切换 worker 时拒绝未交还、创建预约和不属于原会话的回执',linux,async t=>{
+  const {home,config,configHome,peer}=await managedWorker(t),adapter=new ClaudeAdapter(config,home);
+  t.after(()=>adapter.close());
+  saveClaudeBackground(home,config,{available:false,checkedAt:Date.now()});
+  const receipt:NativeOwnership={version:1,id:'原生恢复回执',home,peerId:peer.id,configHome,sessionId:peer.sessionId,
+    phase:'failed',failure:NATIVE_RESUME_HANDBACK+'测试交接',handle:'fedcba98',createdAt:Date.now()};
+  const blocked:NativeOwnership[]=[
+    {...receipt,failure:'启动器退出'},
+    {...receipt,sessionId:'其他会话'},
+    {...receipt,submission:{stage:'prepared',attempt:1,cwd:peer.cwd}},
+    {...receipt,submission:{stage:'submitted',attempt:1,reservation:'新建预约',cwd:peer.cwd}},
+  ];
+  for(const value of blocked){
+    saveNativeOwnership(value);
+    await assert.rejects(adapter.create(peer),{code:'creation_evidence_missing'});
+    assert.deepEqual(nativeOwnership(home,peer.id),value);
+  }
+  saveNativeOwnership(receipt);
+  await assert.rejects(adapter.create({...peer,sessionId:null}),{code:'creation_evidence_missing'});
+  saveNativeOwnership({...receipt,phase:'unproven'});
+  await assert.rejects(adapter.create(peer),{code:'resume_identity_mismatch'});
+  assert.equal(claudeChild(home,peer.id),undefined);
+});
+
+test('worker 创建期间出现新的原生启动时保留新记录，未提交子进程',linux,async t=>{
+  const {home,config,configHome,peer}=await managedWorker(t),adapter=new ClaudeAdapter(config,home);
+  t.after(()=>adapter.close());
+  saveClaudeBackground(home,config,{available:false,checkedAt:Date.now()});
+  const receipt:NativeOwnership={version:1,id:'原生恢复回执',home,peerId:peer.id,configHome,sessionId:peer.sessionId,
+    phase:'failed',failure:NATIVE_RESUME_HANDBACK+'测试交接',handle:'fedcba98',createdAt:Date.now()};
+  const successor:NativeOwnership={version:1,id:'后继启动',home,peerId:peer.id,configHome,phase:'intent',createdAt:Date.now()};
+  const replace=()=>saveNativeOwnership(successor);
+  await assert.rejects(adapter.create(peer,replace),{code:'process_record_changed'});
+  assert.deepEqual(nativeOwnership(home,peer.id),successor);assert.equal(claudeChild(home,peer.id),undefined);
+  saveNativeOwnership({...receipt,submission:{stage:'submitted',attempt:1,cwd:peer.cwd,submittedAt:Date.now()}});
+  await assert.rejects(adapter.create(peer,undefined,'unknown',replace),{code:'process_record_changed'});
+  assert.deepEqual(nativeOwnership(home,peer.id),successor);
+  const failed=claudeChild(home,peer.id);
+  assert.equal(failed?.phase,'failed');assert.equal(failed.worker,undefined);
 });
 
 for(const copiedHistory of [false,true])test(`worker 恢复沿用交接目录（${copiedHistory?'另一个目录也有相同会话':'只有原目录有会话'}）`,linux,async t=>{

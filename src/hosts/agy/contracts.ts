@@ -3,6 +3,8 @@ import type {OwnedIdentity} from '../../process/process-stop.js';
 import type {ImageAdmissionRejection} from '../../shared/image-admission.js';
 import type {NativeFormValue,NativePermissionOption,NativeUserDecision,NativeUserRequestContent} from '../../shared/native-user.js';
 import type {AgyProviderError} from './stdio.js';
+import type {AgyCustodyPort,AgyCustodySnapshot,AgyReattachOptions} from './custody.js';
+export type {AgyCustodyPort,AgyCustodySnapshot,AgyReattachOptions,AgyCustodyPrompt,AgyCustodyRequest} from './custody.js';
 
 export interface AgyMemberScope {
   roomId: string;
@@ -15,12 +17,27 @@ export interface AgyRoute extends AgyMemberScope {
   sessionId: string;
 }
 
+
+export interface AgyClosedRoute extends AgyRoute {
+  ownerMode?: 'acp' | 'foreground';
+  process?: OwnedIdentity;
+  bindingEpoch?: string;
+}
+
+export interface AgyOpeningHolder extends AgyMemberScope {
+  generation:string;
+  process:OwnedIdentity;
+}
+export interface AgyOpeningReceipt extends AgyOpeningHolder {sessionId:string}
+
 export interface AgyWindow {
   gated:true;
   peer:Peer;
   leaseId:string;
   configHome:string;
   launchKey:string;
+
+  nativeImage?:string;
 }
 
 export interface AgyCapabilities {
@@ -48,16 +65,29 @@ export interface AgyOpenInput {
   cwd: string;
   executable: string;
   prefix?:readonly string[];
+
+  args?:readonly string[];
+  launchKey?:string;
   customLaunch?:boolean;
 
   expectedNativeImage?:string;
   env?: NodeJS.ProcessEnv;
+  configureEnvironment?:(base:NodeJS.ProcessEnv)=>NodeJS.ProcessEnv;
   extraEnv?: Readonly<Record<string, string>>;
   addDirs?: readonly string[];
   mcpServers?: readonly AgyStdioMcpServer[];
 
   authorize?: () => void;
-  beforeCreate?: () => void;
+
+  authorizeEmptyRetry?: (previousGeneration:string) => void;
+
+  prepareCreate?: (previousGeneration:string,generation:string) => void;
+  beforeCreate?: (generation:string) => void;
+
+  stageReceipt?: (receipt:AgyOpeningReceipt) => () => void;
+
+  recreate?:AgyOpeningHolder;
+  consumeRecreation?:()=>void;
   signal?:AbortSignal;
 }
 
@@ -112,7 +142,7 @@ interface AgyPromptWork {
   content: readonly AgyPromptContent[];
   contextRecovery?: true;
 
-  beforeSubmit: () => boolean | Promise<boolean>;
+  beforeSubmit: (commandId?:number) => boolean | Promise<boolean>;
 
   receipt: (receipt: AgyPromptReceipt) => void | Promise<void>;
 }
@@ -123,6 +153,8 @@ export type AgyPermissionOption=NativePermissionOption;
 interface AgyNativeRequestScope {
   route: AgyRoute;
   requestKey: string;
+  requestSeq?:number;
+  receivedAt?:number;
   origin: AgyPromptOrigin | null;
 }
 
@@ -132,15 +164,19 @@ export type AgyNativeDecision=NativeUserDecision;
 
 export type AgyNativeReplyReceipt =
   | {state: 'submitted'}
+  | {state: 'not_submitted'; code:string}
   | {state: 'unknown'; code: string};
 
 export interface AgyNativeReplyInput {
   decision: AgyNativeDecision;
-  beforeSubmit: () => boolean | Promise<boolean>;
+  beforeSubmit: (commandId?:number) => boolean | Promise<boolean>;
   receipt: (receipt: AgyNativeReplyReceipt) => void | Promise<void>;
 }
 
 export interface AgyRuntimeEvents {
+  custody?:AgyCustodyPort;
+  contextUsage?(route:AgyRoute,tokens:number):void;
+  generationClosed?(route:AgyClosedRoute):void;
   toolActivity?(route:AgyRoute):void;
   stateChanged?(route: AgyRoute, state: AgyReadyState): void;
   profileObserved?(route:AgyRoute,profile:ModelProfile):void;
@@ -163,6 +199,11 @@ export interface AgyAcpHostIdentity {readonly pid:number;readonly startedAt:stri
 export interface AgyHostOps {
   openOwned(input: AgyOpenInput): Promise<AgyOpenResult>;
 
+  reattachOwned?(snapshot:AgyCustodySnapshot,options:AgyReattachOptions):Promise<AgyOpenResult|undefined>;
+  detachOwned?(scope:AgyMemberScope):void;
+  needsReplacement?(route:AgyRoute):boolean;
+  retireOwned?(route:AgyRoute,ended?:boolean):Promise<boolean>;
+
   activateOwned(route:AgyRoute):void;
   sendOwned(route: AgyRoute, input: AgyPromptInput): Promise<AgyPromptReceipt>;
 
@@ -181,8 +222,15 @@ export interface AgyHostOps {
 
   reconnectReady?(route:AgyRoute):boolean;
 
-  rearmOwned?(scope:AgyMemberScope,authorize:()=>void,expectedSessionId?:string):Promise<boolean>;
+  rearmOwned?(scope:AgyMemberScope,authorize:()=>void,expectedSessionId?:string,emptyGeneration?:string):Promise<boolean>;
+  openingGeneration?(scope:AgyMemberScope):string|undefined;
+  restoreReceipt?(receipt:AgyOpeningReceipt):void;
+  emptyHolder?(scope:AgyMemberScope,closed:boolean):AgyOpeningHolder|undefined;
+  closeEmptyHolder?(holder:AgyOpeningHolder):boolean;
+  exhaustedOpening?(scope:AgyMemberScope):string|undefined;
   ownedSession(scope:AgyMemberScope):string|undefined;
+
+  ownedExecutable?(scope:AgyMemberScope):string|undefined;
   ownedTranscriptRoot?(scope:AgyMemberScope):AgyTranscriptRoot|undefined;
   ownedProcess(route:AgyRoute):AgyOwnedProcess|undefined;
   previousProcessState(scope:AgyMemberScope):Promise<'none'|'alive'|'dead'|'unknown'>;

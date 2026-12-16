@@ -4,7 +4,7 @@ import path from 'node:path';
 import {RoomFormation,type RoomFormationActivationRecord,type RoomFormationHostPolicy,
   type RoomFormationInventoryRequest,type RoomFormationPorts} from '../broker/rooms/formation.js';
 import {formationActivation,formationCreationPermission,reserveFormationActivation,sourcePermission} from '../broker/rooms/formation-activation.js';
-import {BridgeError} from '../shared/errors.js';
+import {BridgeError,DeliveryError} from '../shared/errors.js';
 import {HOSTS} from '../shared/host-metadata.js';
 import type {RoomFormationChoice,RoomFormationPlan} from '../shared/room-formation.js';
 import {Store} from '../storage/store.js';
@@ -13,6 +13,7 @@ import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {registration} from './support/registration.js';
 import {temporaryDirectory} from './support/temporary.js';
 import {legacyFormationWait} from './support/legacy-formation.js';
+import {modelTraces} from './support/model-traces.js';
 import {AGY_TYPED_PROOF,answerTypedFormation,openTypedFormation} from '../broker/rooms/agy-typed-formation.js';
 
 function fixture(t:TestContext,initiator:Host='claude'){
@@ -51,6 +52,24 @@ function fixture(t:TestContext,initiator:Host='claude'){
   return{store,self,register,actor,hostPolicies,proof,waiting,unsupported,reservations,uncertain,observed,slots,ports,
     formation:new RoomFormation(store,ports)};
 }
+
+test('用户指定的入口失效时保留候选位置和修复步骤，已有的可信窗口仍可选择',async t=>{
+  const f=fixture(t),actor=f.actor('入口'),policy=f.hostPolicies.find(p=>p.host==='codex')!;
+  const hint={zh:'请改正 hosts.codex.command 的程序路径。',en:'Correct hosts.codex.command.'};
+  Object.assign(policy,{installed:false,canCreate:false,creationReasonCode:'launch_command_missing',creationIssue:hint});
+  const plan=await f.formation.prepare(actor);
+  assert.equal(f.slots(plan).codex!.mode,'unavailable');
+  const blocked=f.slots(plan).codex!.status_text!;
+  assert.ok(blocked.zh.startsWith(hint.zh));
+  assert.match(blocked.zh,/nxbridge config set hosts\.codex\.enabled false.*以后组房间/);
+  await assert.rejects(f.formation.claim(actor,plan,f.proof),{code:'launch_command_missing',message:blocked.zh});
+  f.register('codex','原窗口');
+  const refreshed=await f.formation.refresh(actor,plan);
+  assert.deepEqual(f.slots(refreshed).codex!.candidates.map(c=>c.kind),['attach']);
+  assert.deepEqual(f.slots(refreshed).codex!.status_text,hint);
+  const form=await f.formation.claim(actor,refreshed,f.proof);
+  await f.formation.commit(actor,{...form,selections:{codex:f.slots(refreshed).codex!.candidates[0]!.key}},f.proof);
+});
 
 function typedFixture(t:TestContext){
   const f=fixture(t,'agy'),actor={...f.actor('typed'),formationCapability:2 as const};
@@ -376,9 +395,15 @@ test('托管成员不能在离房后以原成员身份发起新组队',async t=>
   assert.equal(f.store.rooms.list().length,1);
 });
 
-test('曾主动离房的宿主必须经原生明确选择才创建新的成员',async t=>{
+for(const prune of [false,true])test('曾主动离房的宿主必须经原生明确选择才创建新的成员'+(prune?'，历史已回收':''),async t=>{
   const f=fixture(t),former=f.register('codex','departed'),room=f.store.rooms.create([f.self.id,former.id]);
   f.store.rooms.leave(room.id,former.id,room.revision);f.store.updatePeer(former.id,{state:'offline'});
+  if(prune){
+    f.store.deactivate(former.id);
+    f.store.maintain({historyMaxAgeMs:1,peerMaxIdleMs:1},Date.now()+1000);
+    assert.equal(f.store.rooms.members(room.id,true).length,1);
+    assert.equal(f.store.getPeer(former.id),undefined);
+  }
   const actor=f.actor('grow-after-leave'),plan=await f.formation.prepare(actor,{mode:'grow'}),slots=f.slots(plan);
   assert.equal(slots.codex?.mode,'choose');assert.equal(slots.agy?.mode,'auto_create');
   assert.deepEqual(slots.codex?.candidates.map(value=>value.kind),['new']);
@@ -388,6 +413,103 @@ test('曾主动离房的宿主必须经原生明确选择才创建新的成员',
   const receipt=await f.formation.commit(actor,{...form,selections:{codex:slots.codex!.candidates[0]!.key}},f.proof);
   assert.notEqual(receipt.members.find(value=>value.host==='codex')?.member_id,former.id);
   assert.equal(f.store.rooms.members(room.id).length,3);
+});
+
+for(const [name,steps] of modelTraces<{proof:string;choice:string;room:boolean;joined:boolean;aged:boolean}>('membershipPromotion'))
+test('Quint 原配对投递与限时扩员 '+name,async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000});
+  const f=fixture(t),target=f.register('codex','paired'),pair=f.store.pair(f.self.id,target.id);
+  const msg=f.store.accept(pair,f.self,'原配对消息','private');
+  const attempt=f.store.claimPair(msg.id);assert.ok(attempt);
+  const actor={...f.actor('grow'),formationCapability:2 as const};
+  f.hostPolicies.find(policy=>policy.host==='agy')!.canAutoCreate=false;
+  const first=await f.formation.prepare(actor,{mode:'grow'}),form=await f.formation.claim(actor,first,f.proof);
+  const choice={...form,selections:{agy:f.slots(first).agy!.candidates[0]!.key}};
+  let formation=f.formation;
+  for(const {event,state} of steps){
+    switch(event){
+      case'init':break;
+      case'choose':
+        if(Date.now()>=first.expires_at)await assert.rejects(formation.submit(actor,first,choice,f.proof),{code:'formation_expired'});
+        else await formation.submit(actor,first,choice,f.proof);
+        break;
+      case'auto':
+        if(!f.store.rooms.promotionHold(pair.id))f.store.rooms.adoptPair(pair.id,f.store.rooms.room(pair.id)!.revision);
+        break;
+      case'advance':await formation.advance(()=>true);break;
+      case'clock':t.mock.timers.tick(300001);break;
+      case'deadline':{
+        t.mock.timers.tick(first.expires_at-Date.now());
+        const saved=f.store.roomFormationPlans.get(first.plan_id)!;
+        if(saved.status==='queued'){
+          assert.equal(formation.inspect(actor,first.plan_id).status,'expired');
+          assert.equal(formation.status(f.self)?.reason_code,'room_promotion_expired');
+          assert.equal(formation.waiting(actor),undefined);
+          await assert.rejects(formation.claim(actor,first,f.proof),{code:'formation_expired'});
+          assert.equal(f.store.roomFormationPlans.get(first.plan_id)?.status,'queued','读取不写入名单事务');
+        }
+        await formation.advance(()=>true);break;
+      }
+      case'restart':f.store.recover();formation=new RoomFormation(f.store,f.ports);break;
+      case'queue':case'hold':f.store.settlePairAttempt(msg.id,attempt,event==='queue'?'runtimeQueued':'held');break;
+      case'wrongReceipt':f.store.settlePairAttempt(msg.id,{...attempt,attempts:attempt.attempts+1},'contextObserved');break;
+      case'unattributed':
+        f.store.deleteSetting('pairDelivery:'+msg.id);
+        f.store.transition(msg.id,'unknown');break;
+      case'unknown':f.store.transition(msg.id,'unknown');break;
+      case'receipt':
+        if(f.store.rooms.room(pair.id)?.kind==='pair')f.store.transition(msg.id,'contextObserved');
+        else assert.ok(f.store.rooms.observeLegacyCodexDelivery(target.id,target.sessionId!,msg.id,'同一原生会话的回执',attempt));
+        break;
+      case'replace':{
+        const endpoint=f.store.endpoint(f.self.id)!;
+        f.store.deactivate(f.self.id,endpoint.epoch);f.store.saveEndpoint({...endpoint,epoch:'successor'});
+        await formation.advance(()=>true);break;
+      }
+      case'retire':{
+        const peer=f.store.updatePeer(target.id,{owner:'nxbridge'});
+        const prior=f.store.pairAttempt(msg.id)!;
+        const proof=prior.state==='runtimeQueued'?f.store.retireQueuedDelivery(prior,'已核验旧队列为空')!:prior;
+        f.store.recordLegacyCodexRetirement(peer,f.store.endpoint(peer.id)!,new Map([[msg.id,proof]]));break;
+      }
+      default:assert.fail(event);
+    }
+    const room=f.store.rooms.room(pair.id)!;
+    assert.equal(room.kind==='room',state.room,event);
+    assert.equal(f.store.rooms.members(room.id).length===3,state.joined,event);
+    const saved=f.store.roomFormationPlans.get(first.plan_id)!;
+    if(state.choice==='waiting'){
+      assert.equal(saved.status,'queued',event);
+      const status=formation.status(f.self);
+      if(state.room)assert.equal(status,undefined,'升级后不再提示原配对');
+      else{
+        const deadline=new Date(first.expires_at).toTimeString().slice(0,5);
+        assert.match(status?.status_text?.zh??'',/发给「paired」.*自动组好房间/);
+        assert.ok(status?.status_text?.zh.includes('最晚等到 '+deadline));
+        assert.ok(status?.status_text?.en.includes(deadline));
+      }
+    }
+    if(state.choice==='expired'){
+      const view=formation.inspect(actor,first.plan_id);
+      assert.equal(view.status,'expired',event);
+      if(saved.status==='expired')assert.match(view.status_text?.zh??'',/发给「paired」.*没有组好房间.*原配对照常可用/);
+    }
+    if(state.choice==='cancelled')assert.ok(['blocked','cancelled'].includes(saved.status),event);
+    assert.equal(f.store.rooms.deliveries(msg.id).length,1,event);
+  }
+  assert.equal(f.reservations.length,Number(steps.at(-1)!.state.joined));
+  if(steps.at(-1)!.state.choice==='expired'&&formation.inspect(actor,first.plan_id).reason_code==='room_promotion_expired'){
+    const retiredAt=f.store.roomFormationPlans.get(first.plan_id)!.retiredAt!;
+    t.mock.timers.setTime(retiredAt+3599999);
+    assert.equal(formation.status(f.self)?.reason_code,'room_promotion_expired');
+    t.mock.timers.tick(1);
+    assert.equal(formation.status(f.self),undefined);
+    assert.equal(formation.inspect(actor,first.plan_id).reason_code,'room_promotion_expired');
+    t.mock.timers.setTime(retiredAt+1000);
+    f.store.unpair(pair.id);
+    f.store.pair(f.self.id,f.register('codex','新搭档').id);
+    assert.equal(formation.status(f.self),undefined);
+  }
 });
 
 test('旧配对中的未知原文允许按 join 模式加入成员，未知原文仍只归原收件人',async t=>{
@@ -407,6 +529,19 @@ test('旧配对中的未知原文允许按 join 模式加入成员，未知原�
   assert.equal(f.store.rooms.room(pair.id)?.kind,'room');
   assert.deepEqual(f.store.rooms.deliveryFor(old.id,target.id),oldDelivery);
   assert.equal(f.store.rooms.deliveryFor(old.id,added.member_id!),undefined);
+});
+
+test('同一计划第二次未作答才给独立终端入口，重复释放或已被取代的租约不计数',async t=>{
+  const f=fixture(t),actor=f.actor('unanswered');
+  f.register('codex','offered');
+  const plan=await f.formation.prepare(actor);
+  const stale=await f.formation.claim(actor,plan,f.proof),first=await f.formation.claim(actor,plan,f.proof);
+  for(const form of [stale,first,first])assert.equal((await f.formation.release(actor,form,true)).terminal_command,undefined);
+  const second=await f.formation.claim(actor,plan,f.proof);
+  const released=await f.formation.release(actor,second,true);
+  assert.equal(released.status,'pending');
+  assert.equal(released.terminal_command,`nxbridge room form --member ${actor.memberId} --plan ${plan.plan_id}`);
+  assert.ok(!JSON.stringify(released).includes(second.lease_id));
 });
 
 test('表单释放、刷新、取消及源窗口换代不会泄露租约或改变成员',async t=>{
@@ -451,6 +586,37 @@ test('接受原草稿的事务失败会一起撤销成员、启动预留和回�
   assert.equal(f.reservations.length,0);assert.equal(f.formation.inspect(actor,plan.plan_id).status,'pending');
   f.ports.acceptDraft=accept;
   assert.equal((await f.formation.commitAutomatic(actor,plan)).draft_sent,true);
+});
+
+test('确定的草稿失败在保存点中撤销整个组队，过期调用不能重新提交',async t=>{
+  const f=fixture(t),actor=f.actor('invalid'),request={draft:{message:'提交期间失效'}};
+  const plan=await f.formation.prepare(actor,request),accept=f.ports.acceptDraft;
+  f.ports.acceptDraft=input=>{accept(input);throw new BridgeError('ref_missing','引用已过期。');};
+  await assert.rejects(f.formation.commitAutomatic(actor,plan),{code:'formation_draft_rejected',uncertain:false});
+  assert.equal(f.store.rooms.list().length,0);assert.equal(f.store.peers().length,1);
+  assert.equal(f.reservations.length,0);assert.equal(f.formation.replay(actor,request)?.status,'expired');
+  f.ports.acceptDraft=accept;
+  await assert.rejects(f.formation.commitAutomatic(actor,plan),{code:'formation_expired'});
+  const next=f.actor('replacement'),replacement=await f.formation.prepare(next,{draft:{message:'替代消息'}});
+  const receipt=await f.formation.commitAutomatic(next,replacement);
+  assert.deepEqual(f.store.rooms.history(receipt.room_id).map(message=>message.body),['替代消息']);
+});
+
+test('结果未明、图片采集中或其他阶段的错误均不能结束已保存的原调用',async t=>{
+  const f=fixture(t),actor=f.actor('uncertain'),request={draft:{message:'原稿'}};
+  const plan=await f.formation.prepare(actor,request);
+  const {reserve,acceptDraft}=f.ports;
+  f.ports.reserve=()=>{throw new BridgeError('ref_missing','与正文无关。');};
+  await assert.rejects(f.formation.commitAutomatic(actor,plan),{code:'ref_missing'});
+  f.ports.reserve=reserve;
+  f.ports.acceptDraft=()=>{throw new BridgeError('ref_pending','图片采集中。');};
+  await assert.rejects(f.formation.commitAutomatic(actor,plan),{code:'ref_pending'});
+  f.ports.acceptDraft=()=>{throw new DeliveryError('ref_missing','结果未明。',true);};
+  await assert.rejects(f.formation.commitAutomatic(actor,plan),{code:'ref_missing',uncertain:true});
+  assert.equal(f.formation.inspect(actor,plan.plan_id).status,'pending');
+  f.ports.acceptDraft=acceptDraft;
+  await assert.rejects(f.formation.prepare(f.actor('new'),{draft:{message:'新稿'}}),{code:'formation_pending'});
+  assert.deepEqual(f.store.rooms.list(),[]);
 });
 
 test('同一观察端点后面的原生进程换代会使当前表单失效',async t=>{

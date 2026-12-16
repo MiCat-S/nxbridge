@@ -61,7 +61,10 @@ export function userQuestionFeedback(reason:UserQuestionHold,deadline:number,res
       model_text:"not shown: this client cannot display native forms. If you are in the user's window, ask the user in plain text in your reply. No user answer has been recorded.",
       user_text:`问题已保存：要回答的窗口显示不了问题表单，暂时没法弹出（${displayTimestamp(deadline)}前有效）。`,
     };
-    case 'native_form_interrupted':return{
+    case 'native_form_interrupted':return presentation.inline?{
+      model_text:'No answer was recorded. Ask the user in plain text in this conversation. Do not infer a decision.',
+      user_text:'表单未收到答案，AI 会在当前对话中直接询问。',
+    }:{
       model_text:'not answered: the native form closed before the answer was saved. Keep working and re-ask when the user can answer.',
       user_text:'表单已关闭，未收到答案。如仍需决定，请重新提出。',
     };

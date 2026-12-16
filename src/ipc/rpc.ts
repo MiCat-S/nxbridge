@@ -97,10 +97,14 @@ export class RpcClient extends EventEmitter {
   respond(id:string|number,result:unknown):void {if(!this.closed){this.beforeWireSend();this.sendWire({jsonrpc:'2.0',id,result});}}
   disconnected(reason='连接已断开。',code='disconnected'):void {
     if(this.closed)return;this.closed=true;
+    this.rejectPending(reason,code);this.emit('disconnected');
+  }
+
+  protected rejectPending(reason:string,code:string):void{
 
     for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(Object.assign(new DeliveryError(code,reason,p.mutation),{operation:p.method}));}
     while(circuits.size>256)circuits.delete(circuits.keys().next().value!);
-    this.pending.clear();this.late.clear();this.emit('disconnected');
+    this.pending.clear();this.late.clear();
   }
   close():void {this.disconnected();this.closeWire();}
 }

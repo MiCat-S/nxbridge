@@ -2,12 +2,13 @@ import {fstatSync,closeSync,type BigIntStats} from 'node:fs';
 import {codexBridgeNamespace,codexBridgeTool} from '../../shared/codex-tool-name.js';
 import {zstdRolloutPath} from '../history-layout.js';
 import type {RoomReceiptToken} from '../host-contract.js';
+import {HISTORY_IMAGE_BYTES,HISTORY_LINE_BYTES,imageOutputProjection,type ImageOutputRecord} from './codex-history-projection.js';
 import {currentZstdRollout,openRolloutSync,RolloutCache,ROLLOUT_HEADER_BYTES,rolloutMetadata,scanZstdRollout,type RolloutFrame,currentRollout,matchesRolloutPosition,matchesRolloutSeam,observeRolloutHeader,parseCodexRolloutRecord,readRolloutSeam,rolloutChanged,rolloutPosition,rolloutReads,rolloutRecordPrefix,rolloutSeamDigest,RolloutFrames,sameRollout,sameRolloutVersion,scanRollout,settleRollout,type RolloutPosition,type RolloutRead,type RolloutSeam} from './codex-rollout.js';
 
 export interface CodexToolReceipt {messageId:string;roomReceipt?:RoomReceiptToken}
 export interface HistoryReceipt extends CodexToolReceipt {turnId:string;itemId:string;callId:string}
 export type HistoryCursor=RolloutPosition;
-export interface HistoryEvidence {status:'supported'|'unsupported'|'unavailable';receipts:HistoryReceipt[];calls:string[];complete?:boolean;pending?:true;reason?:string;cursor?:HistoryCursor;bytesRead?:number;checkpoint?:HistoryCheckpoint}
+export interface HistoryEvidence {status:'supported'|'unsupported'|'unavailable';receipts:HistoryReceipt[];calls:string[];complete?:boolean;pending?:true;scanning?:true;reason?:string;cursor?:HistoryCursor;bytesRead?:number;checkpoint?:HistoryCheckpoint}
 type ReadTool='receive_messages'|'read_messages';
 interface Call {count:number;receive:boolean;turnId:string;tool?:ReadTool}
 interface Output {count:number;ids:string[];itemId:string;afterCall:boolean;roomReceipts?:CodexToolReceipt[];orderedReceipts?:CodexToolReceipt[]}
@@ -18,11 +19,12 @@ interface HistoryTurns {floor?:number;starts:number[];calls:Map<string,number>;o
 interface ObservedHistory {evidence:HistoryEvidence;outputEnds?:ReadonlyMap<string,number>;archive?:true;turns?:HistoryTurns;ordinary?:ReadonlyMap<string,boolean>}
 interface HistoryRead extends ObservedHistory {stat?:BigIntStats}
 interface Cache {
-  stat:BigIntStats;frames:RolloutFrames;invalid:boolean;damaged?:true;turnId:string;calls:Map<string,Call>;outputs:Map<string,Output>;
+  stat:BigIntStats;frames:RolloutFrames<ImageOutputRecord>;invalid:boolean;damaged?:true;turnId:string;calls:Map<string,Call>;outputs:Map<string,Output>;
   seek?:HistorySeek;seam?:RolloutSeam;result?:ObservedHistory;outputEnds?:Map<string,number>;origin?:HistoryCursor;
-  turns?:HistoryTurns;ordinary?:Map<string,boolean>;
+  turns?:HistoryTurns;ordinary?:Map<string,boolean>;suffixCalls?:Map<string,number>;
 }
-const READ_BYTES=8*1024*1024,LINE_BYTES=2*1024*1024,READ_MS=75;
+const READ_BYTES=8*1024*1024,READ_MS=75;
+const historyFrames=(offset:number,skip=false)=>new RolloutFrames(offset,HISTORY_LINE_BYTES,skip,imageOutputProjection);
 const SEEK_CHUNK=256*1024,SEEK_SUFFIX=16*1024;
 const CATCH_UP_BATCHES=4,CATCH_UP_MS=1500;
 const caches=new RolloutCache<Cache>(),pending=new Map<string,{stat:BigIntStats;query:string;work:Promise<ObservedHistory>}>();
@@ -52,7 +54,7 @@ async function seekSince(read:RolloutRead,cache:Cache,started:number):Promise<nu
 
           if(row?.type==='event_msg'&&['task_started','turn_started'].includes(row.payload?.type)&&Date.parse(row.timestamp)<seek.since){
             cache.turns!.floor=Date.parse(row.timestamp);
-            cache.frames=new RolloutFrames(left+line,LINE_BYTES);delete cache.seek;return bytesRead;
+            cache.frames=historyFrames(left+line);delete cache.seek;return bytesRead;
           }
         }
       }
@@ -60,7 +62,7 @@ async function seekSince(read:RolloutRead,cache:Cache,started:number):Promise<nu
     }
     seek.before=left;seek.suffix=Buffer.from(window.subarray(0,SEEK_SUFFIX));
   }
-  if(seek.before===seek.headerEnd){cache.frames=new RolloutFrames(seek.headerEnd,LINE_BYTES);delete cache.seek;}
+  if(seek.before===seek.headerEnd){cache.frames=historyFrames(seek.headerEnd);delete cache.seek;}
   return bytesRead;
 }
 
@@ -75,6 +77,13 @@ function irrelevantLargeLine(head:Buffer,cache:Cache):boolean{
 export function codexMessageReadTool(name:unknown,namespace:unknown):ReadTool|undefined{
   const tool=codexBridgeTool(name,namespace);
   if(tool==='receive_messages'||tool==='read_messages')return tool;
+}
+
+export function matchesCodexReadOutput(item:{name?:unknown;namespace?:unknown},expected?:ReadTool):boolean{
+  const namespace=item.namespace===undefined?'claude':item.namespace;
+  if(item.name===undefined)return codexBridgeNamespace(namespace);
+  const tool=codexMessageReadTool(item.name,namespace);
+  return !!tool&&(!expected||expected===tool);
 }
 
 export function codexOutputReceiptIds(output:unknown):string[]{
@@ -114,7 +123,8 @@ function damagedLine(cache:Cache):void{
 
   for(const [id,call] of cache.calls)if(call.receive&&!cache.outputs.has(id))cache.calls.set(id,{...call,receive:false});
 }
-function accept(cache:Cache,line:Buffer,end:number,archive=false):void{
+function accept(cache:Cache,frame:Extract<RolloutFrame,{kind:'line'}>,archive=false):void{
+  const line=frame.bytes;
   const row=parseCodexRolloutRecord(line);if(row===undefined)return;
   if(row===null){damagedLine(cache);return;}
 
@@ -124,8 +134,10 @@ function accept(cache:Cache,line:Buffer,end:number,archive=false):void{
 
     if(archive||line.length<=SEEK_SUFFIX)cache.turns?.starts.push(Date.parse(row.timestamp));
   }
-  if(row.type!=='response_item')return;
-  const item=row.payload;if(!item||typeof item!=='object'){cache.invalid=true;return;}
+  if(row.type==='response_item')acceptItem(cache,row.payload,frame);
+}
+function acceptItem(cache:Cache,item:Record<string,any>,frame:RolloutFrame<ImageOutputRecord>):void{
+  if(!item||typeof item!=='object'){cache.invalid=true;return;}
   if(item.type!=='function_call'&&item.type!=='function_call_output'||typeof item.call_id!=='string'||!item.call_id)return;
   const {ordinary,turns}=cache,callId=item.call_id,oldCall=cache.calls.get(callId);
   const tool=item.type==='function_call'?codexMessageReadTool(item.name,item.namespace):undefined;
@@ -139,19 +151,20 @@ function accept(cache:Cache,line:Buffer,end:number,archive=false):void{
   if(item.type==='function_call'){
     turns?.calls.set(callId,turns.starts.length);
     const count=(oldCall?.count??(ordinary?.has(callId)?1:0))+1;
+    cache.suffixCalls?.set(callId,frame.start);
     cache.calls.set(callId,{count,receive:tool!==undefined,turnId:cache.turnId,...(tool?{tool}:{})});
     return;
   }
   turns?.outputs.set(callId,turns.starts.length);
   const old=cache.outputs.get(callId),call=oldCall;
-
-  const namespace=item.namespace===undefined?'claude':item.namespace;
-  const outputTool=codexMessageReadTool(item.name,namespace);
-  const valid=item.name===undefined?codexBridgeNamespace(namespace):!!outputTool&&(!call?.tool||call.tool===outputTool);
+  const projected=frame.kind==='oversize';
+  const valid=(!projected||call?.receive)&&matchesCodexReadOutput(item,call?.tool);
   const receipts=valid?codexToolOutputReceipts(item.output,call?.count===1&&!call.receive&&!old):[];
   cache.outputs.set(item.call_id,{count:(old?.count??0)+1,afterCall:cache.calls.has(item.call_id),itemId:typeof item.id==='string'?item.id:item.call_id,
     ids:receipts.map(receipt=>receipt.messageId),...(receipts.some(receipt=>receipt.roomReceipt)?{orderedReceipts:receipts}:{})});
-  if(receipts.length&&call?.receive)cache.outputEnds?.set(item.call_id,end);
+  if(receipts.length&&call?.receive)cache.outputEnds?.set(item.call_id,frame.end);
+
+  if(projected)cache.suffixCalls?.delete(callId);
 }
 function outputReceipts(output:Output):CodexToolReceipt[]{
   if(output.orderedReceipts)return output.orderedReceipts;
@@ -162,17 +175,20 @@ function outputReceipts(output:Output):CodexToolReceipt[]{
     return{messageId,...(roomReceipt?{roomReceipt}:{})};
   });
 }
-function acceptFrame(cache:Cache,frame:RolloutFrame,archive=false):void{
-  if(frame.kind==='line')accept(cache,frame.bytes,frame.end,archive);
+function acceptFrame(cache:Cache,frame:RolloutFrame<ImageOutputRecord>,archive=false):void{
+  if(frame.kind==='line')accept(cache,frame,archive);
   else if(frame.kind==='oversize'){
     if(frame.nul)damagedLine(cache);
+    else if(frame.projection&&'payload' in frame.projection)acceptItem(cache,frame.projection.payload,frame);
     else if(!irrelevantLargeLine(frame.head,cache))cache.invalid=true;
   }
 }
 function verifiedReceipts(cache:Cache):HistoryReceipt[]{
   const receipts:HistoryReceipt[]=[];
+  const floor=Number(cache.stat.size)-receiptSuffixBytes;
   for(const [callId,value] of cache.outputs){
     const call=cache.calls.get(callId);if(!call?.receive||call.count!==1||value.count!==1||!value.afterCall)continue;
+    if(cache.suffixCalls&&((cache.suffixCalls.get(callId)??floor)<floor||(cache.outputEnds?.get(callId)??0)<=floor))continue;
     for(const receipt of outputReceipts(value))receipts.push({...receipt,callId,turnId:call.turnId,itemId:value.itemId});
   }
   return receipts;
@@ -195,7 +211,7 @@ async function readArchive(file:string,sessionId:string,key:string,fd:number,sta
     currentZstdRollout(file,stat);
     return {...cached.result,evidence:{...cached.result.evidence,bytesRead:0}};
   }
-  const frames=new RolloutFrames(0,LINE_BYTES);
+  const frames=historyFrames(0);
   const turns:HistoryTurns={starts:[],calls:new Map(),outputs:new Map()};
   const cache:Cache={stat,frames,invalid:false,turnId:'persisted-history',calls:new Map(),outputs:new Map(),ordinary:new Map(),turns};
   let verified=false,result:ObservedHistory;
@@ -258,11 +274,15 @@ export async function catchUpCodexHistory(filename:unknown,sessionId:string,sinc
   const started=performance.now(),options={since};
   let scan=await readHistory(filename,sessionId,options);
   if(scan.archive||scan.evidence.status!=='supported'||scan.evidence.complete||performance.now()-started>=CATCH_UP_MS)return scan.evidence;
-  const suffix=await readHistory(filename,sessionId,{receiptSuffix:true});
   for(let batch=1;batch<CATCH_UP_BATCHES&&performance.now()-started<CATCH_UP_MS&&scan.evidence.status==='supported'&&!scan.evidence.complete&&scan.evidence.bytesRead;batch++)
     scan=await readHistory(filename,sessionId,options);
   const result=scan.evidence;
-  if(result.status!=='supported'||result.complete||!suffix.evidence.receipts.length||!scan.stat||!suffix.stat||!sameRolloutVersion(scan.stat,suffix.stat))return result;
+  if(result.status!=='supported'||result.complete||!scan.stat||performance.now()-started>=CATCH_UP_MS)return result;
+  const tail={receiptSuffix:true as const};
+  let suffix=await readHistory(filename,sessionId,tail);
+  for(let batch=1;batch<CATCH_UP_BATCHES&&suffix.evidence.scanning&&performance.now()-started<CATCH_UP_MS;batch++)
+    suffix=await readHistory(filename,sessionId,tail);
+  if(suffix.evidence.scanning||!suffix.evidence.receipts.length||!suffix.stat||!sameRolloutVersion(scan.stat,suffix.stat))return result;
 
   const seen=new Set(result.calls);
   const boundary=result.cursor?.offset??0;
@@ -301,17 +321,19 @@ async function read(filename:string,sessionId:string,key:string,options:ReadOpti
         if(cursor.offset<header.end||(await read(cursor.offset-1,1))[0]!==10||cursor.seam!==undefined&&cursor.seam!==rolloutSeamDigest(await readRolloutSeam(read,cursor.offset)))return{evidence:staleCursor()};
         offset=cursor.offset;
       }else if(options.receiptSuffix){
-        offset=Math.max(header.end,size-receiptSuffixBytes);skip=(await read(offset-1,1))[0]!==10;
+
+        offset=Math.max(header.end,size-receiptSuffixBytes-HISTORY_IMAGE_BYTES-SEEK_SUFFIX-2);
+        skip=(await read(offset-1,1))[0]!==10;
       }else if(options.tail){
         const start=Math.max(header.end,size-65536),tail=await read(start,size-start),last=tail.lastIndexOf(10);
         if(last<0&&start!==header.end)return{evidence:{status:'unavailable',receipts:[],calls:[],complete:false,reason:'持久历史尾部尚无可核验的完整行边界'}};
         offset=start+last+1;
       }
-      cache={stat,frames:new RolloutFrames(offset,LINE_BYTES,skip),invalid:false,turnId:options.resume?.turnId??'persisted-history',calls:new Map(options.resume?.calls),outputs:new Map(options.resume?.outputs)};
+      cache={stat,frames:historyFrames(offset,skip),invalid:false,turnId:options.resume?.turnId??'persisted-history',calls:new Map(options.resume?.calls),outputs:new Map(options.resume?.outputs)};
 
       if(!options.checkpoint&&!options.resume)cache.ordinary=new Map();
       if(options.cursor)cache.origin={...options.cursor};
-      if(options.receiptSuffix)cache.outputEnds=new Map();
+      if(options.receiptSuffix){cache.outputEnds=new Map();cache.suffixCalls=new Map();}
       if(options.since!==undefined&&!cursor){
         cache.turns={starts:[],calls:new Map(),outputs:new Map()};
         cache.seek={before:size,headerEnd:header.end,suffix:Buffer.alloc(0),since:options.since};
@@ -331,13 +353,15 @@ async function read(filename:string,sessionId:string,key:string,options:ReadOpti
     const weight=frames.retainedBytes+(cache.seek?.suffix.length??0)+(cache.ordinary?.size??0)*96+
       (cache.turns?.starts.length??0)*8+(cache.calls.size+cache.outputs.size+receipts.length)*256;
     caches.set(key,cache,!!cache.seek||frames.offset<size,weight);
-    if(cache.seek)return cache.result={evidence:{status:'supported',receipts:[],calls:[],complete:false,bytesRead:seekBytes}};
+    if(cache.seek)return cache.result={evidence:{status:'supported',receipts:[],calls:[],complete:false,bytesRead:seekBytes,
+      ...(seekBytes?{scanning:true as const}:{})}};
     const extra={complete:!cache.damaged&&!options.receiptSuffix&&frames.offset>=size&&current.size===stat.size&&!frames.partial,
       cursor:saved?rolloutPosition(stat,saved):undefined,bytesRead:seekBytes+frames.offset-before};
     if(cache.invalid)return cache.result={evidence:{status:'unsupported',receipts:[],calls:[],...extra,complete:false,reason:'原生持久历史格式、行大小或目标线程无法完整核验'}};
 
     return cache.result={turns:cache.turns,ordinary:cache.ordinary,evidence:{status:'supported',receipts,calls:[...new Set([...cache.calls.keys(),...cache.outputs.keys()])],...extra,
-      ...(!cache.damaged&&(frames.partial||current.size!==stat.size)?{pending:true as const}:{}),
+      ...(!cache.damaged&&frames.offset<size&&extra.bytesRead?{scanning:true as const}:
+        !cache.damaged&&(frames.partial||current.size!==stat.size)?{pending:true as const}:{}),
       ...(cache.damaged?{reason:'原生持久历史有损坏行，无法据此证明消息未提交'}:options.checkpoint&&extra.cursor&&!extra.complete?{checkpoint:{cursor:extra.cursor,turnId:cache.turnId,calls:[...cache.calls],outputs:[...cache.outputs]}}:{})},
       outputEnds:cache.outputEnds?new Map(cache.outputEnds):undefined};
   }catch(error){caches.delete(key);return{evidence:unreadable(error)};}

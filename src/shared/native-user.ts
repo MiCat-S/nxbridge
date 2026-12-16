@@ -40,10 +40,22 @@ export type NativeUserDecision=
   | {kind:'form';action:'decline'}
   | {kind:'form';action:'cancel';unrenderable?:true}
   | {kind:'form';action:'accept';content:Readonly<Record<string,NativeFormValue>>;annotations?:Record<string,unknown>};
+export interface NativeFormLease {id:string;expiresAt:number}
+
+export interface NativeApprovalPresentation {
+  current():boolean;
+  requestId:string;
+  lease?:NativeFormLease;
+  nativeFormRequired?:true;
+  leaseChanged(lease?:NativeFormLease,reason?:'unrenderable'):void;
+  decide(decision:NativeUserDecision):void;
+  detached():void;
+}
 export interface NativeUserInput {
   origin:UserWindowOrigin;
   request:NativeUserRequestContent&{route:{roomId:string;memberId:string;membershipId?:string;generation?:string;sessionId?:string};requestKey?:string;origin?:unknown};
   expiresAt:number;
   signal:AbortSignal;
-  questionPresentation?:{requestId:string;toolOnly?:true;leaseChanged?:(lease?:{id:string;expiresAt:number})=>void};
+  questionPresentation?:{requestId:string;toolOnly?:true;claimState?():{canClaim:boolean;lease?:NativeFormLease};leaseChanged?:(lease?:NativeFormLease)=>void};
+  approvalPresentation?:NativeApprovalPresentation;
 }

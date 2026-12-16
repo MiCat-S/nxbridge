@@ -11,25 +11,26 @@ export const startupRecoveryFamilies=[
 ] as const;
 export const memberMapKeys=['windowRecoveryPending','processRetirements','legacyTakeoverMigration:v2'] as const;
 const peerFamilies=[
+  'nativeFeedback','formerMember','partnerProfileEvidence',
   ...startupRecoveryFamilies,
   'claudeReplacement','claudeReplacementStage','claudeReplacementRetire','claudeReplacementReceipt',
   'claudeContextHold','modReloadRestart','roomImageExposure','roomImageRejections',
   'agyRoomStatus','agyTypedPrompts','checkpoint','claudeAutoFallback','claudeHealth','claudeReceiptFloor','claudeTurnStart','codexDirect','codexFailedRecovery',
-  'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence',
+  'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence','codexIdentityConsent',
   'codexRecycleAt','codexRecycleCandidate','codexRecycleDeliveredTurn','codexRecycleUserLine','codexTranscript',
   'codexWake','communicationTips','communicationTurn','completionWakeBudget','cooperation','cooperationUnpaired',
-  'daemonContinuity','embeddedWake','functionalDelivery','healthNoticeAdmission','hookCallFailure','idleNotice',
+  'daemonContinuity','deliveryOnset','embeddedWake','functionalDelivery','functionalDeliveryScope','healthNoticeAdmission','hookCallFailure','idleNotice',
   'integration','legacyTakeoverReturned','managedLaunchSourceReported','memberRuleDelivery','memberRulesAdoption','modReceiptDiagnostic','modReadDiagnostic','modReload','ownedClaudePolicy','pairChange','pairIssues',
   'partnerProfile','pendingHintTurn','providerRecovery','providerPause','providerPauseProof','providerPauseBypass','providerPauseFailure','groupHealthFacts',
-  'questionHumanTurn','recoveryRevision','replyContract','roomFormationActivation','roomReplyCompletion','runtimeIncident',
+  'questionHumanTurn','recoveryRevision','replyContract','roomFormationActivation','roomReplyCompletion','roomReplyIdle','runtimeIncident',
   'subagentCompletions','transportMigration','turnEndFact','turnEndForeground','turnEndIntervention',
-  'turnEndOrigins','turnEndStop','roomDeliveryStatus','roomCodexWake','roomBatchHookBoundary',
+  'turnEndOrigins','turnEndStop','roomDeliveryStatus','roomCodexWake','roomBatchHookBoundary','roomPassiveWake',
 ] as const;
-const cachedPeerFamilies=['receive','ref:agent','subagentCompletionSeen'] as const;
-const pairFamilies=['brokerDegraded','daemonWakeConsent','turnHealthIncident','explicitPairChoice'] as const;
+const cachedPeerFamilies=['receive','ref:agent','subagentCompletionSeen','agyOpeningReceipt','agyRecreation'] as const;
+const pairFamilies=['brokerDegraded','daemonWakeConsent','turnHealthIncident','explicitPairChoice','roomCompletionBudget','roomLeftHosts'] as const;
 export const explicitPairChoiceKey=(pairId:string)=>'explicitPairChoice:'+pairId;
 const pairMemberFamilies=['turnHealthDelivery'] as const;
-const messageFamilies=['agyOrigin','claudeApproval','communicationTip:message','syncTip:message','ref:message','roomBatch','roomLegacyDelivery','roomReply'] as const;
+const messageFamilies=['agyOrigin','claudeApproval','communicationTip:message','syncTip:message','ref:message','pairDelivery','pairEnvelope','roomBatch','roomLegacyDelivery','roomPastDelivery','roomReply'] as const;
 const legacyMessageAliases=['communicationTip:message','syncTip:message'] as const;
 const agedFamilies=['codexRecovery','roomReplyCall','roomReplyTurn'] as const;
 const hookAttemptsKey='codexHookRestarts',hookArchiveFamily=hookAttemptsKey+'.invalid';
@@ -57,17 +58,6 @@ const implicitPartnerFamily='implicitPartner';
 export const implicitPartnerKey=(sourceId:string)=>implicitPartnerFamily+':'+sourceId;
 const formationActivationFamily='roomFormationActivation';
 export const formationActivationKey=(peerId:string)=>formationActivationFamily+':'+peerId;
-export function submittedFormationPeers(db:DatabaseSync):string[]{
-  return statement(db,`SELECT key,value FROM settings WHERE key>=? AND key<?
-    AND CASE WHEN json_valid(value) THEN json_extract(value,'$.kind')='new' AND json_extract(value,'$.state')='submitted' END`)
-    .all(...familyRange(formationActivationFamily)).flatMap(row=>{
-      const activation=JSON.parse(String(row.value)) as {source?:{peerId?:string};originScope?:string};
-
-      let source:unknown=activation.source?.peerId;
-      if(!source&&activation.originScope)try{source=JSON.parse(activation.originScope)?.[0];}catch{}
-      return [String(row.key).slice(formationActivationFamily.length+1),...(typeof source==='string'?[source]:[])];
-    });
-}
 
 export const implicitPartnerMayHaveStarted=(value:ImplicitPartnerReservation)=>value.creationPending!==false;
 export function implicitPartnerReplacement(reservation:ImplicitPartnerReservation,replacement:ReplacementReference|undefined){

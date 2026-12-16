@@ -23,7 +23,7 @@ export function writeMemberControls(home:string,store:Store):void{
   atomicJson(filename(home),value);
 }
 
-export function memberEnabled(store:Store,peer:Peer):boolean{
+export function memberEnabled(store:Pick<Store,'getPeer'>,peer:Peer):boolean{
   if(peer.enabled===false)return false;
   if(!peer.rootPeerId)return true;
   const root=store.getPeer(peer.rootPeerId);return !!root&&root.enabled!==false;

@@ -13,7 +13,7 @@ import {claudeChildFile} from '../hosts/claude/claude-child.js';
 import { acquireHostControl } from '../hosts/host-control.js';
 import { selectHostLaunch } from '../hosts/host-launch.js';
 import { runCli } from '../process/host-command.js';
-import { bindNativeLaunch, captureNativeProcess, forgetNativeOwnership, nativeOwnership, saveNativeOwnership, type NativeOwnership } from '../process/owned-native.js';
+import { bindNativeLaunch, captureNativeProcess, forgetNativeOwnership, nativeOwnership, saveNativeOwnership, saveNativeReceipt, submitNativeLaunch, type NativeOwnership } from '../process/owned-native.js';
 import { currentLinuxBootId, forgetOwnedProcess, ownedProcesses, processRegistryDirectory, rememberOwnedChild, releaseOwnedProcess, recordOwnedProcess, type OwnedProcessRecord } from '../process/owned-processes.js';
 import { saveClaudeBackground } from '../hosts/claude/claude-capability.js';
 import { atomicJson } from '../shared/files.js';
@@ -126,6 +126,8 @@ for(const entry of ['identity','discover','capture'] as const)test('原生登记
         procStart:f.identity.startedAt,procStartTicks:f.identity.procStart??'',commandLine:'',
       })});
       assert.equal(result.record.sessionId,f.record.sessionId);assert.equal(result.pid,f.identity.pid);
+      assert.equal(result.native.startedAt,f.identity.startedAt);
+      if(process.platform!=='win32')assert.equal('image' in result.native,false,'按会话登记核验代次不应补读映像');
     }else if(entry==='discover')assert.equal((await f.adapter.discover(f.record.sessionId,f.peer.id))?.endpoint.pid,f.identity.pid);
     else assert.equal((await captureNativeProcess(f.proof,f.agent,undefined,performance.now()+2000)).native?.startedAt,f.identity.startedAt);
     assert.ok(reads()>=3);assert.equal(liveProcess(f.identity.pid),true);
@@ -237,6 +239,20 @@ for(const [epoch,label] of [['current','当前启动'],['previous','上次启动
       for(const record of ownedProcesses(f.home).records)if(record.id!==f.processProof.id)forgetOwnedProcess(record);
     }
   });
+
+test('Linux 旧绑定补写启动代号只允许原进程复核，不接受换代或启动代号丢失',{skip:process.platform!=='linux'},async t=>{
+  const f=await fixture(t),invalid={code:'claude_launch_unverified'};
+  await captureNativeProcess(f.proof,f.agent);
+  const current=nativeOwnership(f.home,f.peer.id)!;
+  assert.ok(current.bootId);assert.equal(current.bootId,currentLinuxBootId());
+  await assert.rejects(captureNativeProcess({...f.proof,bootId:'previous-boot'},f.agent),invalid);
+  await assert.rejects(captureNativeProcess({...f.proof,native:{pid:f.identity.pid,startedAt:'old-generation'}},f.agent),invalid);
+  await assert.rejects(captureNativeProcess(f.proof,{...f.agent,pid:undefined}),invalid);
+  assert.deepEqual(nativeOwnership(f.home,f.peer.id),current);
+  saveNativeOwnership(f.proof);
+  await assert.rejects(captureNativeProcess(current,f.agent),invalid);
+  assert.deepEqual(nativeOwnership(f.home,f.peer.id),f.proof);
+});
 
 for(const transferred of [false,true])test(`没有启动绑定时，Claude 唤醒和停止只接受仍有效的原生进程归属（${transferred?'已转交':'启动代号变化'}）`,async t=>{
   const f=await fixture(t),peer={...f.peer,owner:'nxbridge' as const,sessionId:f.record.sessionId};
@@ -666,6 +682,28 @@ test('Windows 控制容器准备期间 Claude 被转交，不会提交停止命�
   assert.equal(changes,1);assert.equal(existsSync(sentinel),false);assert.equal(liveProcess(f.identity.pid),true);
 });
 
+test('无管理器的 Claude 旧进程回收在实际停止时阻止封存，迟到核验不得提交',async t=>{
+  const f=await fixture(t),peer={...f.peer,owner:'nxbridge' as const,sessionId:f.record.sessionId};
+  saveNativeOwnership({...f.proof,handle:undefined});
+  const old=new ClaudeAdapter(DEFAULT_CONFIG,f.home);
+  try{
+    const late=old.release(peer);
+    assert.equal(old.handoffPending,false);old.sealForHandoff();
+    await assert.rejects(late,{code:'handoff_sealed'});
+    assert.equal(nativeOwnership(f.home,peer.id)?.id,f.proof.id);
+    assert.equal(await ownedProcessState(f.identity),'alive');
+  }finally{old.close();}
+  let submitted=false,settled=0;
+  await f.adapter.release(peer,undefined,{
+
+    guard:()=>queueMicrotask(()=>{submitted||=f.adapter.handoffPending;}),
+    settled:()=>{settled++;},
+  });
+  assert.equal(submitted,true);assert.equal(settled,1);
+  assert.equal(f.adapter.handoffPending,false);assert.equal(nativeOwnership(f.home,peer.id),undefined);
+  await assertExited(f);
+});
+
 test('普通官方停止在最终提交前重新核对用户接入，失败后保留进程和归属',async t=>{
   const f=await fixture(t),{adapter,sentinel,peer}=await stopFixture(t,f);
   let check=0,commit=0;
@@ -846,10 +884,12 @@ test('Linux 重启后保留用户转交；允许原会话恢复一次并核对�
   f.adapter.list=async()=>submitted?[f.agent]:[];
   t.mock.method(f.adapter as any,'submitLaunch',async(_peer:unknown,intent:NativeOwnership,_launch:unknown,args:string[])=>{
     submitted++;assert.deepEqual(args,['--resume',peer.sessionId,'--bg']);assert.equal(intent.bootId,bootId);assert.notEqual(intent.id,previous.id);
-    const accepted={...intent,handle:f.agent.id};saveNativeOwnership(accepted);return accepted;
+    assert.equal(intent.submission?.stage,'prepared');assert.ok(intent.executable);
+    return saveNativeReceipt(submitNativeLaunch(intent,intent.executable),f.agent.id!);
   });
   await f.adapter.wake(peer);await f.adapter.wake(peer);
   assert.equal(submitted,1);assert.equal(nativeOwnership(f.home,f.peer.id)?.bootId,bootId);
+  assert.equal(nativeOwnership(f.home,f.peer.id)?.submission?.stage,'submitted');
 });
 
 test('托管 Claude 发现与人工副本登记复用同次原生核验，端点来自实际会话',async t=>{

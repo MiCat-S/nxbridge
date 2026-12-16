@@ -24,8 +24,27 @@ const environmentQuery=()=>{
 const sessionVariable=/^(?:CLAUDECODE(?:_|$)|CLAUDE_CODE_(?:SESSION|PARENT_SESSION|AGENT_ID|MESSAGING|PLUGIN_ROOT|HOOK|IPC|SSE|TASK_ID)|CODEX_(?:THREAD|SESSION|PARENT|PLUGIN_ROOT|HOOK|SANDBOX|INTERNAL_|MANAGED_BY_|MANAGED_PACKAGE_ROOT$|ORIGINATOR)|NXBRIDGE_(?!HOME$))/i;
 
 
+export function environmentValue(env:NodeJS.ProcessEnv,name:string):string|undefined{
+  return env[name]??(process.platform==='win32'?Object.entries(env).find(([key])=>key.toUpperCase()===name.toUpperCase())?.[1]:undefined);
+}
 export function environmentPath(env:NodeJS.ProcessEnv):string{
-  return env.PATH??(process.platform==='win32'?Object.entries(env).find(([key])=>key.toUpperCase()==='PATH')?.[1]:undefined)??'';
+  return environmentValue(env,'PATH')??'';
+}
+
+
+export function launchDirectories(env:NodeJS.ProcessEnv):string[]{
+  const windows=process.platform==='win32';
+  const user=environmentValue(env,windows?'USERPROFILE':'HOME')||homedir();
+  const dirs=[path.join(user,'.local','bin')];
+  if(windows){
+    const local=environmentValue(env,'LOCALAPPDATA')||path.join(user,'AppData','Local');
+    dirs.push(path.join(environmentValue(env,'APPDATA')||path.join(user,'AppData','Roaming'),'npm'),
+      path.join(local,'agy','bin'),path.join(local,'Microsoft','WindowsApps'));
+  }else{
+    if(process.platform==='darwin')dirs.push('/opt/homebrew/bin');
+    dirs.push('/usr/local/bin','/usr/bin','/bin');
+  }
+  return dirs;
 }
 
 
@@ -108,9 +127,14 @@ function neutralFrom(persistent:NodeJS.ProcessEnv,overrides:NodeJS.ProcessEnv):E
   return{env,report:{source:process.platform==='win32'?'windows-persistent':'unix-inherited-filtered',dropped:Object.keys(before).filter(key=>after[key]===undefined),replaced:Object.keys(before).filter(key=>after[key]!==undefined&&after[key]!==before[key]),inheritedLoopbackProxy:loopbackProxyNames(input).filter(key=>{const name=process.platform==='win32'?key.toUpperCase():key;return after[name]!==before[name];})}};
 }
 
-export function configHomeFor(host:Host,env:NodeJS.ProcessEnv):string{
-  const {homeVariable,homeDirectory}=HOST_METADATA[host];
-  return path.resolve((homeVariable?env[homeVariable]:undefined)??path.join(env.USERPROFILE??env.HOME??homedir(),homeDirectory));
+export function defaultConfigHomeFor(host:Host,env:NodeJS.ProcessEnv):string{
+  const home=process.platform==='win32'?environmentValue(env,'USERPROFILE')||environmentValue(env,'HOME'):env.HOME||env.USERPROFILE;
+  return path.resolve(home||homedir(),HOST_METADATA[host].homeDirectory);
+}
+
+export function configHomeFor(host:Host,env:NodeJS.ProcessEnv,cwd=process.cwd()):string{
+  const key=HOST_METADATA[host].homeVariable,value=key&&environmentValue(env,key);
+  return value?(path.isAbsolute(value)?value:path.resolve(cwd,value)):defaultConfigHomeFor(host,env);
 }
 
 export function referencedAuthEnvironment(host:Host,home:string,current=process.env):NodeJS.ProcessEnv{
@@ -126,5 +150,9 @@ export function referencedAuthEnvironment(host:Host,home:string,current=process.
     const filename=path.join(home,file);if(!existsSync(filename))continue;
     try{walk(file.endsWith('.toml')?parse(readFileSync(filename,'utf8')):JSON.parse(readFileSync(filename,'utf8')));}catch{                     }
   }
-  return Object.fromEntries([...names].filter(name=>current[name]!==undefined).map(name=>[name,current[name]]));
+  const values=process.platform==='win32'?upper(current):current;
+  return Object.fromEntries([...names].flatMap(name=>{
+    const value=values[process.platform==='win32'?name.toUpperCase():name];
+    return value!==undefined&&!sessionVariable.test(name)&&!/^(?:NXBRIDGE_|NODE_OPTIONS$|npm_)/i.test(name)?[[name,value]]:[];
+  }));
 }

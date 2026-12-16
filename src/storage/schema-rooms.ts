@@ -18,6 +18,10 @@ const roomReplyDutyIndex=`CREATE INDEX IF NOT EXISTS room_reply_duty
 
 export const endpointMayBeActive="CASE WHEN json_valid(data) THEN json_extract(data,'$.active')<>0 ELSE 1 END";
 const endpointActiveIndex=`CREATE INDEX IF NOT EXISTS endpoint_active ON endpoints(peer_id,epoch) WHERE ${endpointMayBeActive}`;
+
+export const patrolState="CASE WHEN json_valid(data) THEN json_extract(data,'$.state') ELSE 'invalid' END";
+export const patrolCandidate=`${patrolState} IN ('busy','paused','invalid')`;
+const patrolIndex=`CREATE INDEX IF NOT EXISTS peer_patrol ON peers(${patrolState}) WHERE ${patrolCandidate}`;
 export const pairRoomMessageColumns=`m.accepted_order AS rowid,m.id,m.room_id AS pair_id,m.sender_id AS sender,
   d.peer_id AS recipient,m.in_reply_to,m.original_reply_to,m.reply_source,d.reply_required AS reply_expected,
   m.via,m.call_id,d.state,m.created_at,d.updated_at,d.evidence,d.error,d.attempts,d.delivery_epoch,m.snapshot_required`;
@@ -52,6 +56,7 @@ export function repairRoomSchema(db:DatabaseSync):void{
   db.exec(roomReceiptPendingIndex);
   db.exec(roomReplyDutyIndex);
   db.exec(endpointActiveIndex);
+  db.exec(patrolIndex);
   db.exec(                          embeddedSource("sql", `
     CREATE INDEX IF NOT EXISTS active_rooms ON rooms(archived,kind,created_at);
     CREATE INDEX IF NOT EXISTS room_sender_order ON room_messages(room_id,sender_membership_id,accepted_order DESC);
@@ -143,6 +148,7 @@ function createRooms(db:DatabaseSync):void{
     ${roomReceiptPendingIndex};
     ${roomReplyDutyIndex};
     ${endpointActiveIndex};
+    ${patrolIndex};
     CREATE TABLE topic_participants(topic_id TEXT NOT NULL,room_id TEXT NOT NULL,membership_id TEXT NOT NULL,
       joined_at INTEGER NOT NULL,PRIMARY KEY(topic_id,membership_id),
       FOREIGN KEY(room_id,topic_id) REFERENCES work_topics(room_id,id) ON DELETE CASCADE,

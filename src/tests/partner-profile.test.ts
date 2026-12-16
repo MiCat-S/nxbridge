@@ -42,6 +42,47 @@ function owned(t:Parameters<typeof fixture>[0]){
   return{...f,calls};
 }
 
+for(const role of ['issuer','target'] as const)test('仅原设置的发起者和目标资格有效时允许变更，离房方 '+role,async t=>{
+  const f=owned(t),peer=f.store.peer(f.x.id),profiles=f.broker.profiles,rooms=f.store.rooms;
+  const pair=f.store.pairFor(peer.id)!,other=f.store.register(registration('agy','profile-other'));
+  const room=rooms.promotePair(pair.id,other.id,rooms.room(pair.id)!.revision);
+  profiles.set(peer,{model:'old'},false,f.c);
+  profiles.applied(peer,{model:'old',effort:'low'});
+  const confirmed=profiles.intent(peer);
+  profiles.set(peer,{model:'pending'},false,f.c);
+  profiles.set(peer,{effort:'high'},false,f.c);
+  const pending=profiles.intent(peer),departing=role==='issuer'?f.c.id:peer.id;
+  rooms.leave(room.id,other.id);rooms.setPaused(room.id,true);rooms.setPaused(room.id,false);
+  assert.deepEqual(profiles.intent(peer),pending);
+  assert.throws(()=>f.store.transaction(()=>{
+    rooms.leave(room.id,departing);
+    assert.deepEqual(profiles.intent(peer),confirmed);
+    throw Error('回滚离房');
+  }),/回滚离房/);
+  assert.deepEqual(profiles.intent(peer),pending);
+  rooms.leave(room.id,departing);rooms.join(room.id,departing);
+  await (f.broker as any).profileCoordination.apply(peer);
+  assert.deepEqual(profiles.intent(peer),confirmed);assert.deepEqual(f.calls,[]);
+});
+
+test('提交设置期间重入只留待核实记录，迟到的结果不会覆盖新资格',async t=>{
+  const f=owned(t),peer=f.store.peer(f.x.id),profiles=f.broker.profiles,rooms=f.store.rooms;
+  const pair=f.store.pairFor(peer.id)!;
+  rooms.adoptPair(pair.id,rooms.room(pair.id)!.revision);
+  profiles.set(peer,{model:'pending'},false,f.c);
+  const authorization=profiles.intent(peer)?.authorization;
+  (f.codex as any).setProfile=async()=>{
+    f.calls.push({model:'pending'});
+    rooms.leave(pair.id,peer.id);rooms.join(pair.id,peer.id);
+    return{model:'pending'};
+  };
+  await (f.broker as any).profileCoordination.apply(peer);
+  await (f.broker as any).profileCoordination.apply(peer);
+  assert.equal(f.calls.length,1);assert.equal(profiles.intent(peer),undefined);
+  assert.deepEqual(f.store.setting<{authorization:unknown}>('partnerProfileEvidence:'+peer.id)?.authorization,authorization);
+  assert.equal(f.store.peer(peer.id).model,'old');
+});
+
 test('状态只汇总现存成员的档位提示，清除后下一次查询立即生效',t=>{
   const f=owned(t),saved={requested:{},status:'pending',source:'defaults',at:1,warnings:['档位暂不可用']};
   f.store.setSetting('partnerProfile:deleted',saved);
@@ -367,7 +408,11 @@ test('设置回读期间关闭成员不确认过期结果，失败后释放跨�
   const failed=await pending as any;
   assert.equal(failed.status,'failed');assert.equal(failed.error.code,'session_changed');assert.equal(failed.effective.model,'old');
   assert.equal(lifecycle(f.broker).isRestarting(f.x.id),false);
+  let reads=0;
+  (f.codex as any).readProfile=async()=>{reads++;return{model:'observed',effort:'low'};};
   adapter.setProfile=original;f.store.updatePeer(f.x.id,{enabled:true});
+  await (f.broker as any).profileCoordination.synchronize(f.x.id);
+  assert.equal(reads,1);assert.equal(f.store.peer(f.x.id).model,'observed');assert.deepEqual(f.calls,[]);
   const applied=await f.broker.dispatch('partner.profile',{actor,action:'set',model:'fresh'}) as any;
   assert.equal(applied.status,'applied');assert.equal(applied.effective.model,'fresh');
 });

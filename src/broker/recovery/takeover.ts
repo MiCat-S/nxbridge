@@ -18,9 +18,10 @@ import {codexDeliveryHoldText} from '../delivery/codex-delivery-hold-text.js';
 import type {TakeoverPermissionEvidence} from '../../hosts/takeover-permission.js';
 import type {TakeoverPermissions} from './takeover-permission.js';
 import type {PartnerProfiles} from '../profiles/partner-profile.js';
+import {closeAgyForeground,recordClosedAgyGeneration} from '../rooms/agy-closure.js';
 
-export interface Takeover {id:string;peerId:string;pairId:string;membershipId?:string|null;sessionId:string;kind:'remote'|'child';startedAt:number;endpoint?:Endpoint;foreground?:{pid:number;procStart:string};controller?:{pid:number;procStart:string};handle?:string;nextObservation?:number;handoffId?:string;adopted?:{endpoint?:Endpoint;retirementChecked?:boolean};permissionBaseline?:TakeoverPermissionEvidence;
-  agy?:{configHome:string;ready?:true;wrapper?:true;release?:true;gated?:true;group?:number;job?:WindowJob};
+export interface Takeover {id:string;peerId:string;pairId:string;cooperationKind?:'room'|'pair';membershipId?:string|null;sessionId:string;kind:'remote'|'child';startedAt:number;endpoint?:Endpoint;foreground?:{pid:number;procStart:string};controller?:{pid:number;procStart:string};handle?:string;nextObservation?:number;handoffId?:string;adopted?:{endpoint?:Endpoint;retirementChecked?:boolean};permissionBaseline?:TakeoverPermissionEvidence;
+  agy?:{configHome:string;ready?:true;wrapper?:true;release?:true;gated?:true;group?:number;job?:WindowJob;endpointEpoch?:string;bindingEpoch?:string};
   claude?:{generation:string;ready:boolean};
 }
 interface WindowJob {name:string;holder:{pid:number;startedAt:string}}
@@ -137,9 +138,10 @@ export class Takeovers {
       const occupied=this.store.bindings.get(windowKey(window));
       if(occupied?.active&&occupied.peerId!==peer.id)throw new BridgeError('session_changed','核验期间该窗口已登记其他成员。');
       const foreground={pid:window.pid,procStart:window.procStart};
-      const bound={...current,foreground,agy:{...agy,wrapper:undefined,job:undefined,group:undefined}};
-      this.store.setSetting(key(peer.id),bound);
       const adopted=this.store.adopt(peer.id,input);
+      const bound={...current,foreground,agy:{...agy,wrapper:undefined,job:undefined,group:undefined,
+        endpointEpoch:input.endpoint.epoch,bindingEpoch:this.store.bindings.current(peer.id)?.epoch}};
+      this.store.setSetting(key(peer.id),bound);
       if(bound.agy.release)this.agyBound?.(adopted,bound);
       return this.store.peer(adopted.id);
     });
@@ -148,7 +150,7 @@ export class Takeovers {
   begin(peer:Peer,endpoint?:Endpoint,handoffId?:string,controller?:Takeover['controller'],handle?:string,permissionBaseline?:TakeoverPermissionEvidence,agy?:Takeover['agy']):Takeover{
     const pair=this.store.cooperationFor(peer.id);if(!pair||!peer.sessionId)throw new BridgeError('session_changed','接管目标已改变。');
     if(this.get(peer.id))throw new BridgeError('foreground_active','原接管仍未结束，请返回已经打开的窗口。');
-    const value:Takeover={id:randomUUID(),peerId:peer.id,pairId:pair.id,membershipId:pair.membershipId,sessionId:peer.sessionId,kind:handoffId||agy?'child':'remote',startedAt:Date.now(),endpoint,handoffId,controller,handle,permissionBaseline,agy};
+    const value:Takeover={id:randomUUID(),peerId:peer.id,pairId:pair.id,cooperationKind:pair.kind,membershipId:pair.membershipId,sessionId:peer.sessionId,kind:handoffId||agy?'child':'remote',startedAt:Date.now(),endpoint,handoffId,controller,handle,permissionBaseline,agy};
     return this.store.transaction(()=>{
       this.permissions?.opened(value,peer);
       this.store.setSetting(key(peer.id),value);this.store.event('takeover.requested',{peerId:peer.id,leaseId:value.id,sessionId:peer.sessionId});return value;
@@ -206,7 +208,8 @@ export class Takeovers {
       this.store.setSetting(key(peerId),claimed);this.store.event('takeover.spawned',{peerId,leaseId:id,pid:foreground.pid});
     });
   }
-  async returned(peerId:string,id:string,outcome?:TakeoverReturn,settle?:(lease:Takeover,peer:Peer)=>void):Promise<boolean>{
+  async returned(peerId:string,id:string,outcome?:TakeoverReturn,
+    settle?:(lease:Takeover,peer:Peer,exited:{foreground?:Takeover['foreground'];endpoint?:Endpoint})=>void):Promise<boolean>{
     const value=this.get(peerId);if(!value)return true;if(value.id!==id)return false;
     if(value.agy){
 
@@ -222,22 +225,42 @@ export class Takeovers {
           if(!windowsCompletionMatches(containerCompletionFile(this.home,value.id),{windowsJob:name,windowsHolder:holder}))return false;
         }else if(value.agy.wrapper&&(!value.agy.group||!windowGroupEnded(value.agy.group)))return false;
       }
-      const current=this.get(peerId);
-      if(current?.id!==id||current.agy?.ready!==value.agy.ready||current.agy?.wrapper!==value.agy.wrapper||current.foreground?.pid!==value.foreground?.pid||
-        current.foreground?.procStart!==value.foreground?.procStart)return false;
-      this.store.transaction(()=>{
-        this.store.setSetting(key(peerId),null);
+      const current=this.get(peerId),{foreground,agy}=value;
+      if(current?.id!==id||current.membershipId!==value.membershipId||current.pairId!==value.pairId||current.sessionId!==value.sessionId||
+        !current.agy||current.agy.endpointEpoch!==agy.endpointEpoch||current.agy.bindingEpoch!==agy.bindingEpoch||
+        current.agy.ready!==agy.ready||current.agy.wrapper!==agy.wrapper||current.foreground?.pid!==foreground?.pid||
+        current.foreground?.procStart!==foreground?.procStart)return false;
+      return this.store.transaction(()=>{
         const peer=this.store.peer(peerId);
-        if(value.agy?.ready&&takeoverMembershipMatches(this.store,value)&&peer.sessionId===value.sessionId){
-          this.store.deactivate(peerId);
-          const binding=this.store.bindings.current(peerId);
-          if(binding)this.store.bindings.save({...binding,active:false});
-          if(peer.state!=='paused')this.store.updatePeer(peerId,{state:'offline'});
-          if(peer.owner==='nxbridge'&&value.foreground)this.profiles?.foregroundReturned(current,peer);
+        const original=agy.ready&&takeoverMembershipMatches(this.store,value)&&peer.sessionId===value.sessionId;
+        if(original&&foreground){
+          if(agy.endpointEpoch){
+
+            try{
+              recordClosedAgyGeneration(this.store,{memberId:peerId,membershipId:value.membershipId,sessionId:value.sessionId,
+                ownerMode:'foreground',generation:agy.endpointEpoch,bindingEpoch:agy.bindingEpoch,
+                process:{pid:foreground.pid,startedAt:foreground.procStart,generationFormat}});
+            }catch(error){
+              if(error instanceof BridgeError&&error.code==='session_changed')return false;
+              throw error;
+            }
+          }else{
+
+            for(const ep of this.store.endpoints(peerId))
+              if(ep.mode==='agy-foreground'&&ep.pid===foreground.pid&&ep.procStart===foreground.procStart&&
+                ep.bindingEpoch&&this.store.bindings.context(peerId,ep.bindingEpoch)?.sessionId===value.sessionId)
+                closeAgyForeground(this.store,value.membershipId,ep,value.sessionId);
+          }
         }
-        this.store.event('takeover.returned',{peerId,leaseId:id,backend:value.agy?.ready?'dead':'unknown'});
+        if(current.membershipId)this.store.rooms.recordSettlement(current.membershipId);
+        this.store.setSetting(key(peerId),null);
+        if(original&&!this.store.activeEndpoints(peerId).length&&!this.store.bindings.current(peerId)){
+          if(peer.state!=='paused')this.store.updatePeer(peerId,{state:'offline'});
+          if(peer.owner==='nxbridge'&&foreground)this.profiles?.foregroundReturned(current,peer);
+        }
+        this.store.event('takeover.returned',{peerId,leaseId:id,backend:agy.ready?'dead':'unknown'});
+        return true;
       });
-      return true;
     }
     const backend=value.endpoint?.pid&&value.endpoint.procStart?{pid:value.endpoint.pid,procStart:value.endpoint.procStart}:undefined;
     const identityKey=(holder:Takeover['foreground'])=>holder?holder.pid+':'+holder.procStart:'';
@@ -272,7 +295,11 @@ export class Takeovers {
     if(current?.id!==id||current.claude?.ready!==value.claude?.ready||identityKey(current.foreground)!==identityKey(value.foreground)||holderSet()!==before)return false;
     this.store.transaction(()=>{
       const peer=this.store.peer(peerId);
-      settle?.(current,peer);
+
+      const native=value.endpoint?.native;
+      settle?.(current,peer,{foreground:tui==='dead'?value.foreground:undefined,
+        endpoint:server==='dead'&&(!native||native.pid===backend?.pid&&native.procStart===backend.procStart)?value.endpoint:undefined});
+      if(current.membershipId)this.store.rooms.recordSettlement(current.membershipId);
       this.store.setSetting(key(peerId),null);
 
       const observed=!!current.foreground||windows().some(window=>window.sessionId===current.sessionId);
@@ -292,7 +319,10 @@ export function recordManagedAdoption(store:Store,peer:Peer,input:RegisterInput,
   if(peer.host==='codex'&&hostingRecord(store,peer)?.released){writeHosting(store,peer,{phase:undefined,verified:true,reason:undefined});return;}
   if(store.setting(key(peer.id)))throw new BridgeError('foreground_active','原接管尚未结束，未覆盖其租约。');
   const pair=store.cooperationFor(peer.id);if(!pair||!peer.sessionId)throw new BridgeError('session_changed','原房间已改变。');
-  const window=registrationWindow(input),endpoint=store.endpoint(peer.id);
+
+  const window=registrationWindow(input),endpoint=window?store.activeEndpoints(peer.id).find(ep=>
+    ep.mode===input.endpoint.mode&&ep.address===input.endpoint.address&&ep.pid===window.pid&&ep.procStart===window.procStart&&
+    ep.configHome&&sameDirectory(ep.configHome,window.configHome)):store.endpoint(peer.id);
   const lease:Takeover={id:randomUUID(),peerId:peer.id,pairId:pair.id,membershipId:pair.membershipId,sessionId:peer.sessionId,kind:'remote',startedAt:Date.now(),...(endpoint?{endpoint}:{}),...(window?{foreground:{pid:window.pid,procStart:window.procStart}}:{}),adopted:{endpoint:original}};
   store.setSetting(key(peer.id),lease);store.setSetting('managedAdopted:'+peer.id,{at:Date.now(),sessionId:peer.sessionId});store.event('takeover.adopted',{peerId:peer.id,leaseId:lease.id,sessionId:peer.sessionId});
 }

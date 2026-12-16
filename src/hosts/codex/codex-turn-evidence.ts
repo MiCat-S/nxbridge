@@ -1,10 +1,13 @@
 import {type BigIntStats} from 'node:fs';
 import {codexBridgeTool} from '../../shared/codex-tool-name.js';
+import {injectionSourceId} from './pair-call.js';
 import { open, type FileHandle } from 'node:fs/promises';
 import {setImmediate as yieldToIo} from 'node:timers/promises';
 import { codexChildResult, codexQueuedAgentMetadata } from './codex-subagent-read.js';
 import {codexRoomHookIdentities,type CodexRoomHookIdentity} from '../../shared/codex-room-hook-frame.js';
 import {memberRulesPullProof,type MemberRulesPullProof} from '../../shared/member-rule-pull.js';
+import {matchesCodexReadOutput} from './codex-history.js';
+import {imageOutputProjection,type ImageOutputRecord} from './codex-history-projection.js';
 import {currentRollout,matchesRolloutSeam,parseCodexRolloutRecord,readRolloutSeam,rolloutHeader,rolloutReads,rolloutRecordPrefix,RolloutCache,RolloutFrames,sameRollout,sameRolloutVersion,scanRollout,settleRollout,type RolloutFrame,type RolloutSeam} from './codex-rollout.js';
 
 interface Final {itemId:string;text:string;at:number}
@@ -65,7 +68,7 @@ interface ActiveTurn extends Omit<CodexCompletedTurn,'completedAt'> {
 
 interface Cursor {
   latestStart?:CodexTurnEvidence['latestStart'];
-  stat:BigIntStats;frames:RolloutFrames;seam?:RolloutSeam;
+  stat:BigIntStats;frames:RolloutFrames<ImageOutputRecord>;seam?:RolloutSeam;
   idleBoundary:boolean;queuedAgentMetadata:boolean;lastCompletedAt?:number;latestTurnId?:string;
   active?:ActiveTurn;turns:CodexCompletedTurn[];
   latestTurnEnd?:CodexTurnEvidence['latestTurnEnd'];
@@ -313,7 +316,7 @@ function evidenceOfInjection(cursor:Cursor,p:any,m:any,at:number):void{
     cursor.offeredCall={id:callId,sequence:m.history_sequence};
   }else if(p.type==='function_call_output'&&id(p.id)&&offered?.id===callId&&offered.sequence<m.history_sequence){
 
-    cursor.offeredInjection={messageId:callId.slice('nxbridge-'.length),itemId:p.id,historySequence:m.history_sequence};
+    cursor.offeredInjection={messageId:injectionSourceId(callId),itemId:p.id,historySequence:m.history_sequence};
     cursor.offeredCall=undefined;
   }
 }
@@ -469,7 +472,11 @@ function accept(cursor:Cursor,frame:Extract<RolloutFrame,{kind:'line'}>,sessionI
   if(!p||typeof p.type!=='string')return;
   const at=typeof row.timestamp==='string'?Date.parse(row.timestamp):NaN;
   if(row.type==='event_msg'){
-    if(cursor.targets&&p.thread_id!==undefined&&p.thread_id!==sessionId)return;
+
+    if(p.thread_id!==undefined&&p.thread_id!==sessionId){
+      if(!id(p.thread_id))resetEvidence(cursor);
+      return;
+    }
 
     if(p.type==='turn_aborted'&&id(p.turn_id)&&Number.isFinite(at))return resetEvidence(cursor,[p.turn_id]);
 
@@ -479,7 +486,7 @@ function accept(cursor:Cursor,frame:Extract<RolloutFrame,{kind:'line'}>,sessionI
     if(startEvents.has(p.type)){
       if(!Number.isFinite(at))return resetEvidence(cursor);
       start(cursor,p,at);
-      if(cursor.active&&(p.thread_id===undefined||p.thread_id===sessionId)){
+      if(cursor.active){
         const previous=cursor.latestStart,turnId=cursor.active.turnId;
         cursor.latestStart={turnId,at,...(previous&&previous.turnId!==turnId&&previous.at<=at?{previousAt:previous.at}:{})};
       }
@@ -543,8 +550,17 @@ function acceptHookHistory(cursor:Cursor,full:FullHookScan,row:Record<string,any
   if(active&&at>=active.at)roomHookEvidence(cursor,p,row.metadata,offset);
 }
 
-function oversized(cursor:Cursor,frame:Extract<RolloutFrame,{kind:'oversize'}>,sessionId:string):void{
+function oversized(cursor:Cursor,frame:Extract<RolloutFrame<ImageOutputRecord>,{kind:'oversize'}>,sessionId:string):void{
   const full=cursor.fullHooks;
+  if(frame.projection&&'payload' in frame.projection){
+
+    cursor.queuedAgentMetadata=false;
+    const {payload,metadata,timestamp}=frame.projection;
+    if(cursor.active||!cursor.offeredCall||payload.call_id!==cursor.offeredCall.id)return;
+    const at=timestamp?Date.parse(timestamp):NaN;
+    if(!Number.isFinite(at)||metadata.compaction_output||!matchesCodexReadOutput(payload,'receive_messages'))return resetEvidence(cursor);
+    return evidenceOfInjection(cursor,payload,metadata,at);
+  }
   if(full){
     const projection=frame.projection;
     if(!projection?.type)return gapInHookHistory(cursor,full);
@@ -630,7 +646,7 @@ async function read(file:string,sessionId:string,key:string,fd:FileHandle,stat:B
     if(!cursor||fromHeader){
       const header=await rolloutHeader(read,size,sessionId);if(!header)return empty('unsupported');
       const offset=requested||fromHeader?header.end:Math.max(header.end,size-SCAN_BYTES),skip=offset>header.end&&(await read(offset-1,1))[0]!==10;
-      cursor={stat,frames:new RolloutFrames(offset,undefined,skip,!!requested),idleBoundary:offset===header.end,queuedAgentMetadata:false,turns:[],
+      cursor={stat,frames:new RolloutFrames(offset,undefined,skip,requested?true:imageOutputProjection),idleBoundary:offset===header.end,queuedAgentMetadata:false,turns:[],
         hookFrames:new Map(),sampledHooks:new Map(),sampledRules:new Map(),
         ...(targets?{targets:{completed:new Set<string>(),...(offset>header.end?{fallback:'tail' as const}:{})}}:{}),
         ...(requested?{fullHooks:{turns:new Map(),

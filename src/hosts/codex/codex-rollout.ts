@@ -127,11 +127,17 @@ export function rolloutRecordPrefix(head:Buffer):{type?:string;timestamp?:string
 }
 
 
-export type RolloutFrame={start:number;end:number}&({kind:'line';bytes:Buffer}|{kind:'oversize';head:Buffer;nul:boolean;projection?:RolloutProjection|null}|{kind:'prefix'});
-type AcceptFrame=(frame:RolloutFrame)=>void|false;
+export type RolloutFrame<T=never>={start:number;end:number}&({kind:'line';bytes:Buffer}|{kind:'oversize';head:Buffer;nul:boolean;projection?:RolloutProjection|T|null}|{kind:'prefix'});
+type AcceptFrame<T=never>=(frame:RolloutFrame<T>)=>void|false;
+interface ProjectionReader<T> {
+  readonly retainedBytes?:number;
+  push(bytes:Buffer):void;
+  finish():T|undefined;
+  clone():ProjectionReader<T>;
+}
 
 
-export async function scanZstdRollout(file:string,stat:BigIntStats,read:RolloutRead,frames:RolloutFrames,accept:AcceptFrame,check?:()=>void):Promise<void>{
+export async function scanZstdRollout<T>(file:string,stat:BigIntStats,read:RolloutRead,frames:RolloutFrames<T>,accept:AcceptFrame<T>,check?:()=>void):Promise<void>{
   currentZstdRollout(file,stat);
   let stopped=false;
   await decodeZstdRollout(read,Number(stat.size),bytes=>{
@@ -143,20 +149,22 @@ export async function scanZstdRollout(file:string,stat:BigIntStats,read:RolloutR
 }
 
 
-export class RolloutFrames {
+export class RolloutFrames<T=never> {
   offset:number;
   boundary:number;
   private parts:Buffer[]=[];
-  private oversize?:{head:Buffer;nul:boolean;carry:Buffer;invalidUtf8:boolean;projection?:RolloutProjectionReader};
-  constructor(start:number,private limit=ROLLOUT_LINE_BYTES,private skippingPrefix=false,private projectOversize=false){this.offset=this.boundary=start;}
+  private oversize?:{head:Buffer;nul:boolean;carry:Buffer;invalidUtf8:boolean;projection?:ProjectionReader<RolloutProjection|T>};
+  constructor(start:number,private limit=ROLLOUT_LINE_BYTES,private skippingPrefix=false,
+    private projectOversize:boolean|(()=>ProjectionReader<T>)=false){this.offset=this.boundary=start;}
   get partial():boolean{return this.skippingPrefix||this.offset!==this.boundary;}
-  get retainedBytes():number{return this.skippingPrefix?0:this.oversize?.head.length??this.offset-this.boundary;}
-  clone():RolloutFrames{
+  get retainedBytes():number{return this.skippingPrefix?0:this.oversize?
+    this.oversize.head.length+(this.oversize.projection?.retainedBytes??0):this.offset-this.boundary;}
+  clone():RolloutFrames<T>{
     const copy=new RolloutFrames(this.boundary,this.limit,this.skippingPrefix,this.projectOversize);
     copy.offset=this.offset;copy.parts=[...this.parts];
     copy.oversize=this.oversize&&{...this.oversize,projection:this.oversize.projection?.clone()};return copy;
   }
-  push(bytes:Buffer,accept:AcceptFrame):void{
+  push(bytes:Buffer,accept:AcceptFrame<T>):void{
     for(let from=0;from<bytes.length;){
       const next=bytes.indexOf(10,from),to=next<0?bytes.length:next;
 
@@ -170,11 +178,12 @@ export class RolloutFrames {
     }
   }
 
-  finish(accept:AcceptFrame):void|false{
+  finish(accept:AcceptFrame<T>):void|false{
     const {boundary:start,offset:end,oversize}=this;
     const invalid=oversize&&(oversize.invalidUtf8||oversize.carry.length>0);
-    if(invalid&&!this.projectOversize)throw invalidUtf8();
-    const frame:RolloutFrame=this.skippingPrefix?{kind:'prefix',start,end}:oversize?{kind:'oversize',start,end,head:oversize.head,nul:oversize.nul,
+
+    if(invalid&&this.projectOversize!==true)throw invalidUtf8();
+    const frame:RolloutFrame<T>=this.skippingPrefix?{kind:'prefix',start,end}:oversize?{kind:'oversize',start,end,head:oversize.head,nul:oversize.nul,
       ...(this.projectOversize?{projection:!invalid&&!oversize.nul?oversize.projection?.finish()??null:null}:{})}
       :{kind:'line',start,end,bytes:this.parts.length===1?this.parts[0]!:Buffer.concat(this.parts)};
     this.boundary=end;this.parts=[];this.oversize=undefined;this.skippingPrefix=false;
@@ -187,7 +196,8 @@ export class RolloutFrames {
       if(this.offset-this.boundary+bytes.length<=this.limit)return;
       const head=Buffer.allocUnsafe(Math.min(CHUNK,this.offset-this.boundary+bytes.length));
       let written=0;for(const part of this.parts){written+=part.copy(head,written,0,head.length-written);if(written===head.length)break;}
-      this.oversize={head,nul:false,carry:Buffer.alloc(0),invalidUtf8:false,...(this.projectOversize?{projection:new RolloutProjectionReader()}:{})};
+      const projection=typeof this.projectOversize==='function'?this.projectOversize():this.projectOversize?new RolloutProjectionReader():undefined;
+      this.oversize={head,nul:false,carry:Buffer.alloc(0),invalidUtf8:false,projection};
       for(const part of this.parts)this.checkOversize(part);
       this.parts=[];
     }else this.checkOversize(bytes);
@@ -207,7 +217,7 @@ export class RolloutFrames {
 }
 
 
-export async function scanRollout(read:RolloutRead,frames:RolloutFrames,end:number,accept:AcceptFrame,deadline=Infinity):Promise<number>{
+export async function scanRollout<T>(read:RolloutRead,frames:RolloutFrames<T>,end:number,accept:AcceptFrame<T>,deadline=Infinity):Promise<number>{
   const start=frames.offset;let yieldedAt=start,yieldedTime=performance.now();
   const scratch=end-start>CHUNK?Buffer.allocUnsafe(CHUNK):undefined;
   let stopped=false;

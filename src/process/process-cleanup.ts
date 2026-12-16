@@ -1,11 +1,12 @@
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { existsSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { Store } from '../storage/store.js';
 import { CodexAdapter } from '../hosts/codex/adapter.js';
 import { ClaudeAdapter } from '../hosts/claude/adapter.js';
 import { ownedProcessState } from './process-stop.js';
 import { forgetOwnedProcess, ownedProcesses, ownedRecordState, predatesLinuxBoot, processRegistryDirectory, processRegistryRoot, releaseOwnedProcess, transferOwnedPeerToUser, retireDeadOwnedProcess, migrateRetiredCompletions, purgeableOrphanCompletion } from './owned-processes.js';
-import { forgetNativeOwnership, isNativeResumeObservation, nativeOwnershipRecords, saveNativeOwnership, type NativeOwnership } from './owned-native.js';
+import { forgetNativeOwnership, isNativeResumeObservation, nativeLaunchUnsubmitted, nativeOwnershipRecords, saveNativeOwnership, type NativeOwnership } from './owned-native.js';
 import { migrateLegacyOwnership } from './legacy-owned.js';
 import { managedRuntimes, managedRuntimeNativeState, removeManagedRuntime } from '../hosts/managed-runtimes.js';
 import {BridgeError,describeError} from '../shared/errors.js';
@@ -147,6 +148,7 @@ export async function releaseOwnedOfflineStatus(home:string,config:BridgeConfig,
   notes:string[];pending:boolean;settledClaude?:NativeRetirementRef[];ledgerIssue?:OfflineLedgerIssue;
 }>{
   const notes:string[]=[],information:string[]=[],filename=path.join(home,'nxbridge.db');let store:Store|undefined;
+  const archiveDeadline=performance.now()+6000;
   let ledgerIssue:OfflineLedgerIssue|undefined;
   const settledClaude:NativeRetirementRef[]=[];
   const heldClaude=new Set<string>();
@@ -221,7 +223,16 @@ export async function releaseOwnedOfflineStatus(home:string,config:BridgeConfig,
       !!value.peerId&&(heldClaude.has(value.peerId)||peers.some(peer=>peer.id===value.peerId&&peer.owner==='user'))||
       nativeProofs.some(binding=>binding.id===value.proof.launchId||!predatesLinuxBoot(binding.bootId)&&[binding.native,binding.supervisor].some(identity=>
         identity?.pid===value.identity.pid&&identity.startedAt===value.identity.startedAt));
-    for(const record of ownedProcesses(home).records.filter(value=>!value.releasedToUser&&['host-control','proxy','claude-worker','claude-child','test-daemon'].includes(value.role)&&!protectedProcess(value)))
+    const releasable=()=>ownedProcesses(home).records.filter(value=>!value.releasedToUser&&['host-control','proxy','claude-worker','claude-child','test-daemon'].includes(value.role)&&!protectedProcess(value));
+    let records=releasable();
+
+    const remainingMs=archiveDeadline-performance.now();
+    if(remainingMs>0&&records.some(record=>record.role==='host-control'&&record.proof.kind==='spawn'&&
+      /^agy-holder:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(record.proof.launchId??''))){
+      await delay(remainingMs);
+      records=releasable();
+    }
+    for(const record of records)
       try{await releaseOwnedProcess(record);}catch(error){notes.push(`自有进程 ${record.identity.pid} 回收未完成：${describeError(error)}`);}
     const remaining=ownedProcesses(home);notes.push(...remaining.notes);
     for(const record of remaining.records)if(!record.releasedToUser&&await ownedRecordState(record)!=='dead')notes.push(`保留进程 ${record.identity.pid}/${record.identity.startedAt}：归属证据位于 ${processRegistryDirectory(home)}${ledgerIssue?'。':'，请从外部终端重试卸载。'}`);
@@ -279,8 +290,10 @@ export async function pruneProcessOwnership(home:string,purge=false):Promise<{di
         block(`保留 Claude ${binding.peerId} 的启动归属：尚未通过原生清单核验预约已经停止。`);
         continue;
       }
-      if(detached&&(binding.releasedToUser&&purge||binding.phase==='failed'||binding.phase==='intent'&&predatesLinuxBoot(binding.bootId)))forgetNativeOwnership(binding);
-      else retain(`保留 Claude ${binding.peerId} 的启动归属：${binding.phase==='intent'?'启动结果尚未核验':'仍有对应进程或用户窗口'}。`,
+
+      const settledResume=!!binding.sessionId&&(binding.phase==='failed'||binding.phase==='intent'&&predatesLinuxBoot(binding.bootId));
+      if(detached&&(binding.releasedToUser?purge:settledResume||nativeLaunchUnsubmitted(binding)))forgetNativeOwnership(binding);
+      else retain(`保留 Claude ${binding.peerId} 的启动归属：${detached&&!binding.releasedToUser?'启动结果尚未核验':'仍有对应进程或用户窗口'}。`,
         binding.releasedToUser===true,'native-'+binding.peerId+'.json');
     }catch(error){block(`Claude ${binding.peerId} 的归属清理未完成：${describeError(error)}`);}
   }

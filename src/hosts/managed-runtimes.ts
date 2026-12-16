@@ -47,9 +47,13 @@ export function provedManagedSessionLaunch(peerId:string|undefined,sessionId:str
 }
 
 export function managedSessionLaunchAffinity(peerId:string|undefined,sessionId:string|undefined,prior:ManagedRuntime|undefined,affinity?:LaunchProfileAffinity):LaunchProfileAffinity{
-  if(prior&&provedManagedSessionLaunch(peerId,sessionId,prior))
-    return {executable:prior.executable,profileId:prior.profileId,profileSource:prior.profileSource};
-  return {executable:affinity?.executable??prior?.executable,profileId:affinity?.profileId??prior?.profileId,profileSource:affinity?.profileSource};
+
+  const confirmed=prior&&provedManagedSessionLaunch(peerId,sessionId,prior)?prior:affinity;
+  const legacy=!confirmed&&prior&&prior.peerId===peerId&&prior.sessionId===sessionId&&(prior.state==='ready'||prior.launchReady)?prior:undefined;
+  const source=confirmed??legacy;
+  return {executable:source?.executable,profileId:source?.profileId,profileSource:confirmed?.profileSource,
+    ...(source?.configHomeExplicit===undefined?{}:{configHomeExplicit:source.configHomeExplicit}),
+    ...(source?.configHomeKey?{configHomeKey:source.configHomeKey}:{})};
 }
 
 function preserveRuntimeReadiness(runtime:ManagedRuntime):ManagedRuntime{
@@ -86,9 +90,9 @@ export function managedRuntimeToken(home:string,endpoint:string):string|undefine
   if(!/^[a-f0-9]{64}$/i.test(token))throw new BridgeError('runtime_token_invalid','托管后台的认证凭证损坏，已保留该后台；请等它正常退出后重新创建。');
   return token;
 }
-export async function assertManagedRuntimeEndpoint(home:string,endpoint:string,verified?:{pid:number;procStart:string}):Promise<void>{
+export async function assertManagedRuntimeEndpoint(home:string,endpoint:string,verified?:{pid:number;procStart:string},validate?:()=>void):Promise<void>{
   if(!/^ws:\/\/127\.0\.0\.1:\d+$/.test(endpoint))return;
-  const records=await reconcileManagedRuntimeConflicts(home,{endpoint});
+  const records=await reconcileManagedRuntimeConflicts(home,{endpoint},{validate});
   const runtime=runtimeFor(home,{endpoint},records.records)?.value;if(!runtime?.authenticatedLoopback)return;
   const known=records.states.get(runtime.id)??(verified&&verified.pid===runtime.pid&&verified.procStart===runtime.procStart?'alive':undefined);
   if(runtime.state==='failed'||!runtime.pid||!runtime.procStart||await managedRuntimeNativeState(home,runtime,known)!=='alive')throw new BridgeError('runtime_endpoint_unverified','认证后台的原生进程代次未确认存活，未连接或发送凭证。');
@@ -193,13 +197,13 @@ export function managedRuntimes(home:string):RuntimeRecord[]{
   return structuredClone(records);
 }
 
-export function managedLaunchRuntime(home:string,pid:number,procStart:string):Pick<ManagedRuntime,'id'|'executable'>|undefined{
+export function managedLaunchRuntime(home:string,pid:number,procStart:string):Pick<ManagedRuntime,'id'|'executable'|'configHome'|'configHomeExplicit'>|undefined{
   let match:ManagedRuntime|undefined;
   for(const {value} of runtimeSnapshot(home))if(value.pid===pid&&value.procStart===procStart){
     if(match)throw new BridgeError('runtime_ambiguous','该原生进程有多个托管记录，未记录启动环境。');
     match=value;
   }
-  return match&&{id:match.id,executable:match.executable};
+  return match&&{id:match.id,executable:match.executable,configHome:match.configHome,configHomeExplicit:match.configHomeExplicit};
 }
 function matchesSelector(value:ManagedRuntime,selector:RuntimeSelector):boolean{
   return (selector.peerId===undefined||value.peerId===selector.peerId)&&(selector.endpoint===undefined||value.endpoint===selector.endpoint)&&(selector.id===undefined||value.id===selector.id);

@@ -11,7 +11,7 @@ async function main():Promise<void>{
   await dispatchCommand(command,args);
 }
 
-const MACHINE_COMMANDS=new Set(['mod','question-control','mcp','hook','agy-hook','service','service-launch','service-resume-upgrade','claude-worker']);
+const MACHINE_COMMANDS=new Set(['mod','question-control','mcp','hook','agy-hook','agy-holder','service','service-launch','service-resume-upgrade','claude-worker']);
 
 main().catch(async error=>{
   const {cliErrorOutput}=await import('./integration/mcp/model-error.js');

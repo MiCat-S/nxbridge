@@ -1,5 +1,5 @@
 import path from 'node:path';
-import {existsSync,readdirSync,unlinkSync} from 'node:fs';
+import {existsSync,readdirSync,statSync,unlinkSync,type BigIntStats} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
 import {managedRuntimes} from '../managed-runtimes.js';
 import {atomicJson,readJson,sameDirectory} from '../../shared/files.js';
@@ -39,13 +39,37 @@ export function publishCodexHookRefresh(home:string,value:CodexHookRefresh):void
   atomicJson(file,value,{exclusive:true});
 }
 
+type CachedRefresh={stat:BigIntStats;value:CodexHookRefresh};
+
+
+export class CodexHookRefreshReader {
+  private previous=new Map<string,CachedRefresh>();
+  records(home:string,onError:(file:string,error:unknown)=>void):CodexHookRefreshRecord[]{
+    const next=new Map<string,CachedRefresh>();
+    const records=readRecords(home,onError,{previous:this.previous,next});
+    this.previous=next;
+    return records;
+  }
+}
+
 export function codexHookRefreshRecords(home:string,onError?:(file:string,error:unknown)=>void):CodexHookRefreshRecord[]{
+  return readRecords(home,onError);
+}
+
+function readRecords(home:string,onError?:(file:string,error:unknown)=>void,cache?:{previous:Map<string,CachedRefresh>;next:Map<string,CachedRefresh>}):CodexHookRefreshRecord[]{
   const root=directory(home);
   return(existsSync(root)?readdirSync(root):[]).filter(name=>/^[a-f0-9-]{36}\.json$/i.test(name)).map(name=>{
     const file=path.join(root,name);
     try{
+      const stat=cache&&cache.next.size<256?statSync(file,{bigint:true}):undefined,cached=cache?.previous.get(file);
+      if(cache&&stat&&cached&&cached.stat.dev===stat.dev&&cached.stat.ino===stat.ino&&cached.stat.size===stat.size&&
+        cached.stat.mtimeNs===stat.mtimeNs&&cached.stat.ctimeNs===stat.ctimeNs){
+        cache.next.set(file,cached);
+        return[{file,value:cached.value}];
+      }
       const value=readJson<CodexHookRefresh>(file);
       if(value.version!==1||value.id+'.json'!==name||typeof value.configHome!=='string'||!Array.isArray(value.runtimes)||value.runtimes.some(runtime=>!runtime||typeof runtime.id!=='string'||typeof runtime.endpoint!=='string'))throw new BridgeError('hooks_refresh_record_invalid','Codex 插件刷新记录版本或身份无效：'+file);
+      if(cache&&stat?.ino)cache.next.set(file,{stat,value});
       return[{file,value}];
     }catch(error){if(!onError)throw error;onError(file,error);return[];}
   }).flat();

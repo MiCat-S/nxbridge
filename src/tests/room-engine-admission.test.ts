@@ -111,8 +111,11 @@ for(const formed of [false,true])test(`当前未知原文允许${formed?'通过�
   f.store.updatePeer(target.id,{owner:'nxbridge'});
   f.store.recordLegacyCodexRetirement(f.store.peer(target.id),f.store.endpoint(target.id)!,new Map([[message.id,original]]));
   assert.equal(f.store.rooms.retainedUnknownFacts(original.membershipId,input.sessionId).total,1);
+  const contacts=t.mock.fn();
+  f.store.onRoomDelivery=contacts;
   assert.equal(f.store.rooms.observeLegacyCodexDelivery(target.id,'unrelated-session',message.id,'错误来源'),false);
   assert.equal(f.store.rooms.observeLegacyCodexDelivery(target.id,input.sessionId,message.id,'同一原生会话的迟到回执'),true);
+  assert.equal(contacts.mock.callCount(),0,'配对升级前的回执不能更新新房间的联系记录');
   assert.equal(f.store.rooms.deliveryFor(message.id,joinedId),undefined);
 });
 
@@ -155,10 +158,15 @@ test('无窗口租约的托管 Codex 仅采纳与旧尝试完全一致的原生�
   const f=install(t);f.store.updatePeer(f.x.id,{owner:'nxbridge'});
   const target=f.store.peer(f.x.id),pair=f.store.pair(f.c.id,target.id);f.prepare(f.c,target);
   const message=f.store.accept(pair,f.c,'托管旧信','owned-old');
-  assert.ok(f.store.claim(message.id));
+
+  assert.ok(f.store.rooms.claim(f.store.rooms.deliveryFor(message.id,target.id)!,null));
   f.store.transition(message.id,'unknown','原生回执丢失');
   const copy=f.store.rooms.deliveryFor(message.id,target.id)!,endpoint=f.store.endpoint(target.id)!;
   assert.equal(copy.epoch,null);
+  f.store.rooms.setPaused(pair.id,true);
+  f.store.recordLegacyCodexRetirement(target,endpoint,new Map([[message.id,copy]]));
+  f.store.rooms.setPaused(pair.id,false);
+  assert.equal(f.store.rooms.isRetiredUnknown(copy,target.sessionId!),false);
   f.store.recordLegacyCodexRetirement(target,endpoint,new Map([[message.id,{...copy,attempts:copy.attempts+1}]]));
   assert.deepEqual(f.admission.poll(),[]);
   f.store.recordLegacyCodexRetirement(target,endpoint,new Map([[message.id,copy]]));

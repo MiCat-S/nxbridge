@@ -17,6 +17,17 @@ function fixture(t:TestContext){
   return{file,append,read:()=>readCodexPendingTools(file,session,turn)};
 }
 
+test('内置时钟按实际调用时间计算等待期限，同名工具和损坏参数不投影期限或原文',async t=>{
+  const f=fixture(t);
+  const sleep=(id:string,args:string,namespace='clock')=>row({type:'function_call',call_id:id,name:'sleep',namespace,arguments:args});
+  f.append(start(),sleep('wait','{"duration_ms":43192000}'),sleep('bad','敏感参数'),sleep('string','{"duration_ms":"1"}'),
+    sleep('foreign','{"duration_ms":1}','other'),sleep('invalid','{"duration_ms":-1}'));
+  const result=await f.read();
+  assert.deepEqual(result,{complete:true,calls:[{id:'wait',at:base,sleepUntil:base+43192000},...['bad','string','foreign','invalid'].map(id=>({id,at:base}))]});
+  f.append(output('wait'));
+  assert.equal((await f.read())?.calls.some(call=>call.sleepUntil!==undefined),false);
+});
+
 test('模型已生成函数或自定义调用不代表工具结束；只保留当前轮次的在途编号',async t=>{
   const f=fixture(t);f.append(start(),call('function'),call('custom','custom_tool_call'),call('other','function_call','older'));
   let value=await f.read();assert.equal(value?.complete,true);

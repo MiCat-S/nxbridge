@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Store } from '../storage/store.js';
 import {isEmbeddedWake} from '../types.js';
-import {describeError} from '../shared/errors.js';
+import {CodexSubmissionCancelled,describeError} from '../shared/errors.js';
 
 interface NativeWake {id:string;clientId:string}
 export type WakeQueue = {items:NativeWake[];error?:never}|{items?:never;error:string};
@@ -36,10 +36,17 @@ export class EmbeddedWakeSignals {
   private active=new Set<string>();
   constructor(private store:Store,private read=readWakeQueue){}
   private key(peerId:string):string{return'embeddedWake:'+peerId;}
-  private canCheck(previous:OutstandingWake|undefined,scope:string):boolean{
-    return previous?.scope!==scope||Date.now()>=Math.max(previous.at+WAKE_SPACING_MS,(previous.checkedAt??0)+QUEUE_RECHECK_MS);
+  private canCheck(previous:OutstandingWake|undefined,scope:string,recheck?:(at:number)=>void):boolean{
+    if(previous?.scope!==scope)return true;
+    const at=Math.max(previous.at+WAKE_SPACING_MS,(previous.checkedAt??0)+QUEUE_RECHECK_MS);
+    if(Date.now()>=at)return true;
+    recheck?.(at);
+    return false;
   }
-  ready(peerId:string,scope:string):boolean{return !this.active.has(peerId)&&this.canCheck(this.store.setting(this.key(peerId)),scope);}
+  ready(peerId:string,scope:string,recheck?:(at:number)=>void):boolean{
+    if(this.active.has(peerId)){recheck?.(0);return false;}
+    return this.canCheck(this.store.setting(this.key(peerId)),scope,recheck);
+  }
   consumed(peerId:string,roomScope?:string):void{
     const key=this.key(peerId);
     if(roomScope===undefined){this.store.setSetting(key,null);return;}
@@ -60,14 +67,17 @@ export class EmbeddedWakeSignals {
         this.store.setSetting(key,{...previous,checkedAt:at});return queue.error;
       }
       const reservation:OutstandingWake={scope,at};this.store.setSetting(key,reservation);
+      const withdraw=()=>{
+        const current=this.store.setting<OutstandingWake>(key);
+        if(current?.scope===scope&&current.at===reservation.at)this.store.setSetting(key,previous??null);
+      };
       try{
-        if(await submit()===false){
-          const current=this.store.setting<OutstandingWake>(key);
-          if(current?.scope===scope&&current.at===reservation.at)this.store.setSetting(key,previous??null);
-          return null;
-        }
+        if(await submit()===false){withdraw();return null;}
       }
       catch(error){
+        if(error instanceof CodexSubmissionCancelled){
+          withdraw();if(retryOwnsFailure)throw error;return null;
+        }
         if(retryOwnsFailure)throw error;
         this.store.event('wake.unknown',{peerId,error:describeError(error)});return queue.error??'原生唤醒提交结果未知；保留预约，核对队列后再重试。';
       }

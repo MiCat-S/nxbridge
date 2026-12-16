@@ -1,5 +1,5 @@
 import type {CooperationMembership} from '../../shared/room-model.js';
-import type {Endpoint,ModelProfile,Peer} from '../../types.js';
+import type {Endpoint,LaunchProfileAffinity,ModelProfile,Peer} from '../../types.js';
 import {MOD_REVISION} from '../../mod-revision.js';
 import {approvalDuration,claudeObservedPermission,claudePermissionClass} from '../../hosts/claude/claude-inbound.js';
 import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagCopy} from '../../hosts/claude/claude-resume.js';
@@ -26,7 +26,7 @@ export interface OwnedModRefresh {
   membershipId:CooperationMembership['membershipId'];
   scope:string;
   source:SourceGeneration;
-  affinity?:{configHome:string;executable?:string;profileId?:string;modelProfile?:ModelProfile};
+  affinity?:LaunchProfileAffinity&{configHome:string;modelProfile?:ModelProfile};
   nativeLaunchId?:string;
   workerLaunchId?:string;
   launchPendingSince?:number;

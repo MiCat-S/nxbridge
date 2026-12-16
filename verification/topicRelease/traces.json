@@ -1,0 +1,623 @@
+{
+  "specHash": "3be46d1a70e4ce7412f8bc99d92c7fdf2a897bdc88607097a157eaf72d540859",
+  "runs": {
+    "broadcast": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "broadcast",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 0,
+          "pending": true,
+          "quiet": 0,
+          "x": "ready",
+          "y": "ready"
+        }
+      },
+      {
+        "event": "claimX",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 0,
+          "pending": true,
+          "quiet": 0,
+          "x": "attempted",
+          "y": "ready"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "age": 0,
+          "closed": true,
+          "deadline": 0,
+          "pending": true,
+          "quiet": 0,
+          "x": "attempted",
+          "y": "ready"
+        }
+      }
+    ],
+    "cap": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "churn299",
+        "state": {
+          "age": 299,
+          "closed": false,
+          "deadline": 300,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 299,
+          "closed": false,
+          "deadline": 300,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "idle1",
+        "state": {
+          "age": 300,
+          "closed": false,
+          "deadline": 300,
+          "pending": true,
+          "quiet": 1,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 300,
+          "closed": false,
+          "deadline": 0,
+          "pending": true,
+          "quiet": 1,
+          "x": "ready",
+          "y": "ready"
+        }
+      }
+    ],
+    "churn": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "churn299",
+        "state": {
+          "age": 299,
+          "closed": false,
+          "deadline": 300,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 299,
+          "closed": false,
+          "deadline": 300,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "churn300",
+        "state": {
+          "age": 300,
+          "closed": false,
+          "deadline": 300,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 300,
+          "closed": false,
+          "deadline": 0,
+          "pending": true,
+          "quiet": 0,
+          "x": "ready",
+          "y": "ready"
+        }
+      }
+    ],
+    "cleared": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "followX",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "ready",
+          "y": "held"
+        }
+      },
+      {
+        "event": "leaveY",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "ready",
+          "y": "gone"
+        }
+      },
+      {
+        "event": "idle90",
+        "state": {
+          "age": 90,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 90,
+          "x": "ready",
+          "y": "gone"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 90,
+          "closed": false,
+          "deadline": 0,
+          "pending": true,
+          "quiet": 90,
+          "x": "ready",
+          "y": "gone"
+        }
+      }
+    ],
+    "follow": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "followX",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "ready",
+          "y": "held"
+        }
+      },
+      {
+        "event": "claimX",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "attempted",
+          "y": "held"
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "attempted",
+          "y": "held"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "age": 0,
+          "closed": true,
+          "deadline": 0,
+          "pending": true,
+          "quiet": 0,
+          "x": "attempted",
+          "y": "ready"
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 0,
+          "pending": true,
+          "quiet": 0,
+          "x": "attempted",
+          "y": "ready"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 0,
+          "pending": true,
+          "quiet": 0,
+          "x": "attempted",
+          "y": "ready"
+        }
+      }
+    ],
+    "left": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "leaveY",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "gone"
+        }
+      },
+      {
+        "event": "senderLeft",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 15,
+          "pending": false,
+          "quiet": 0,
+          "x": "held",
+          "y": "gone"
+        }
+      },
+      {
+        "event": "idle15",
+        "state": {
+          "age": 15,
+          "closed": false,
+          "deadline": 15,
+          "pending": false,
+          "quiet": 15,
+          "x": "held",
+          "y": "gone"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 15,
+          "closed": false,
+          "deadline": 0,
+          "pending": false,
+          "quiet": 15,
+          "x": "ready",
+          "y": "gone"
+        }
+      }
+    ],
+    "pending": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "idle89",
+        "state": {
+          "age": 89,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 89,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 89,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 89,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "idle90",
+        "state": {
+          "age": 90,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 90,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 90,
+          "closed": false,
+          "deadline": 0,
+          "pending": true,
+          "quiet": 90,
+          "x": "ready",
+          "y": "ready"
+        }
+      }
+    ],
+    "quiet": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "idle14",
+        "state": {
+          "age": 14,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 14,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 14,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 14,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "idle15",
+        "state": {
+          "age": 15,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 15,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 15,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 15,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "age": 15,
+          "closed": false,
+          "deadline": 15,
+          "pending": false,
+          "quiet": 15,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 15,
+          "closed": false,
+          "deadline": 0,
+          "pending": false,
+          "quiet": 15,
+          "x": "ready",
+          "y": "ready"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 15,
+          "closed": false,
+          "deadline": 0,
+          "pending": false,
+          "quiet": 15,
+          "x": "ready",
+          "y": "ready"
+        }
+      }
+    ],
+    "refused": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 90,
+          "pending": true,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "refuse",
+        "state": {
+          "age": 0,
+          "closed": false,
+          "deadline": 15,
+          "pending": false,
+          "quiet": 0,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "idle14",
+        "state": {
+          "age": 14,
+          "closed": false,
+          "deadline": 15,
+          "pending": false,
+          "quiet": 14,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 14,
+          "closed": false,
+          "deadline": 15,
+          "pending": false,
+          "quiet": 14,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "idle15",
+        "state": {
+          "age": 15,
+          "closed": false,
+          "deadline": 15,
+          "pending": false,
+          "quiet": 15,
+          "x": "held",
+          "y": "held"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 15,
+          "closed": false,
+          "deadline": 0,
+          "pending": false,
+          "quiet": 15,
+          "x": "ready",
+          "y": "ready"
+        }
+      }
+    ]
+  }
+}

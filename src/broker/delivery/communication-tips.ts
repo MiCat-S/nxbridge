@@ -27,6 +27,7 @@ type Channel='partner'|'agent';
 interface Sample {chars:number;nxref:boolean;channel:Channel;tip?:TipKind}
 interface Totals {samples:number;chars:number;nxref:number}
 interface TipState {
+  membershipId?:string|null;
   total:Totals;partnerSends:number;agentPrompts:number;firings:Record<TipKind,number>;
   following:Record<TipKind,Totals>;recent:Sample[];
   lastFired:Partial<Record<TipKind,number>>;lastTip?:{kind:TipKind;sequence:number};turns:string[];
@@ -156,11 +157,13 @@ export class CommunicationTips {
   syncReminder(peer:Peer,minutes:number){return this.cooperation.reminder(peer,minutes);}
   recordRoom(input:RoomCommunicationTipInput):string|undefined{
     const {peer,message,deliveries,callId,turnId,unreadPending,includeUnreadTip}=input;
+    if(message.senderId!==peer.id||message.senderMembershipId!==this.store.cooperationFor(peer.id)?.membershipId)return;
     const staticTips=this.store.transaction(()=>{
       const receiptKey='communicationTip:message:'+message.id;
       const receipt=this.store.setting<{tip?:string;tips?:string[]}>(receiptKey);
       if(receipt)return receipt.tips??(receipt.tip?[receipt.tip]:[]);
       const key='communicationTips:'+peer.id,state=this.store.setting<TipState>(key)??initial();
+      state.membershipId=message.senderMembershipId;
       const cached=state.calls.find(row=>row.id===callId);
       if(cached)return cached.tip?cached.tip.split('\n'):[];
       const text=message.body,chars=Array.from(text),sample:Sample={chars:chars.length,nxref:text.includes('nxref:'),channel:'partner'};
@@ -243,6 +246,7 @@ export class CommunicationTips {
     return this.store.transaction(()=>{
       const receiptKey=excludeMessage?'communicationTip:message:'+excludeMessage:undefined,receipt=receiptKey?this.store.setting<{tip?:string}>(receiptKey):undefined;if(receipt)return receipt.tip;
       const key='communicationTips:'+peer.id,state=this.store.setting<TipState>(key)??initial();
+      state.membershipId=this.store.cooperationFor(peer.id)?.membershipId??null;
       const cached=state.calls.find(row=>row.id===callId);if(cached)return cached.tip;
       const chars=Array.from(text),sample:Sample={chars:chars.length,nxref:text.includes('nxref:'),channel};
       const sequence=state.total.samples+1;

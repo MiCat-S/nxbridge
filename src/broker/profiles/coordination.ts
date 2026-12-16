@@ -26,6 +26,8 @@ interface ProfileLifecycle {
   stopped:boolean;enabled:boolean;preparing:boolean;restarting:boolean;retiring:boolean;takingOver:boolean;
 }
 interface ProfileHooks {
+  sealed?():boolean;
+  paused?():boolean;
   lifecycle:(id:string)=>ProfileLifecycle;
   beginChange:(id:string)=>()=>void;
   pump:()=>Promise<void>;
@@ -60,38 +62,52 @@ export class PartnerProfileCoordination {
     const scope=(peer:Peer)=>{const ep=store.endpoint(peer.id);return JSON.stringify([peer.sessionId,ep?.mode,ep?.epoch,ep?.pid,ep?.procStart,ep?.address,ep?.bindingEpoch,ep?.runtimeId,ep?.native?.pid,ep?.native?.procStart]);};
     const context=scope(peer);
     const current=(checkLifecycle=true)=>{
+      if(this.hooks.sealed?.())return;
       const target=store.getPeer(peer.id);
       if(!target||target.owner!=='nxbridge')return;
       const latest=this.profiles.intent(target);
-      if(!store.membershipMatches(peer.id,membership)||scope(target)!==context||latest?.at!==intent.at||latest.status!==intent.status||JSON.stringify(latest.requested)!==requested)return;
+      if(!store.membershipMatches(peer.id,membership)||scope(target)!==context||latest?.at!==intent.at||latest.status!==intent.status||
+        latest.authorization?.issuer?.membershipId!==intent.authorization?.issuer?.membershipId||JSON.stringify(latest.requested)!==requested)return;
       if(checkLifecycle){
         const state=this.hooks.lifecycle(peer.id);
         if(state.stopped||!state.enabled||!ownRestart&&state.restarting||state.retiring||state.takingOver||store.cooperationFor(peer.id)?.paused)return;
       }
       return target;
     };
-    const guard=()=>{if(!current())throw new BridgeError('session_changed','设置核验期间会话、归属或所选设置已经改变。');};
+    const guard=()=>{
+      if(this.hooks.paused?.())throw new BridgeError('session_busy','协调器正在交接，设置保留到恢复后核验。');
+      if(!current())throw new BridgeError('session_changed','设置核验期间会话、归属或所选设置已经改变。');
+    };
     return{current,guard};
   }
   async apply(peer:Peer):Promise<void>{
     const {store,adapters}=this.environment,intent=this.profiles.intent(peer),room=store.cooperationFor(peer.id),endpoint=store.endpoint(peer.id);
-    if(!intent||intent.status!=='pending'&&!(peer.host==='agy'&&this.profiles.awaitingCatalog(intent))||
-      (!intent.sessionId&&peer.host!=='agy')||!hasProfile(intent.requested)||peer.owner!=='nxbridge'||!this.ready(peer)||!endpoint||!room||room.paused)return;
+    if(!intent||intent.submitting||intent.status!=='pending'&&!(peer.host==='agy'&&this.profiles.awaitingCatalog(intent))||
+      (intent.sessionId?intent.sessionId!==peer.sessionId:peer.host!=='agy')||!hasProfile(intent.requested)||peer.owner!=='nxbridge'||!this.ready(peer)||!endpoint||!room||room.paused)return;
     const state=this.hooks.lifecycle(peer.id);
     if(state.stopped||!state.enabled||state.preparing||state.restarting||state.retiring||state.takingOver||hostingGate(store,peer))return;
     let optionalRecommendations=peer.host==='agy'?(['model','effort'] as const).filter(field=>intent.sources?.[field]==='recommended'):[];
     if(peer.host==='agy'){
-      if(intent.sessionId&&intent.sessionId!==peer.sessionId)return;
       const plan=adapters.agy.profilePlan?.(peer,endpoint,intent.requested,intent.inheritedEffort,optionalRecommendations);
       if(!this.profiles.prepareAgy(peer,intent,plan))return;
       if(plan?.combined)optionalRecommendations=[];
     }
     const {current,guard}=this.operation(peer,intent,true),release=this.hooks.beginChange(peer.id);
+    let acknowledged=false;
     try{
       guard();
-      const actual=await adapters[peer.host].setProfile(peer,endpoint,this.profiles.pendingUpdate(peer,intent),guard,{optionalRecommendations});guard();
+
+      store.setSetting('partnerProfile:'+peer.id,{...intent,submitting:true});
+      const actual=await adapters[peer.host].setProfile(peer,endpoint,this.profiles.pendingUpdate(peer,intent),guard,{optionalRecommendations});
+      acknowledged=true;guard();
       this.profiles.applied(peer,actual,peer.host==='agy');this.hooks.applied?.(store.peer(peer.id));store.event('partner.profile.applied',{peerId:peer.id,sessionId:peer.sessionId,...actual});
-    }catch(error){const target=current(false);if(target&&!['session_busy','agy_profile_busy'].includes((error as BridgeError).code)){
+    }catch(error){const target=current(false);if(target){
+
+      const code=(error as BridgeError).code;
+      if(acknowledged&&(code!=='session_changed'||this.hooks.lifecycle(peer.id).enabled))return;
+      if(['session_busy','agy_profile_busy'].includes(code)&&!(error as {uncertain?:boolean}).uncertain){
+        store.setSetting('partnerProfile:'+peer.id,intent);return;
+      }
 
       const actual=(error as {effectiveProfile?:ModelProfile;lastObservedProfile?:ModelProfile});
       const observed=actual.effectiveProfile??actual.lastObservedProfile;
@@ -121,9 +137,14 @@ export class PartnerProfileCoordination {
     }}
   }
   async synchronize(id:string):Promise<void>{
-    if(this.profileStages.has(id))return;
+    if(this.profileStages.has(id)||this.hooks.paused?.())return;
     this.profileStages.add(id);
-    try{await this.verifyInitial(this.environment.store.peer(id));await this.reconcile(this.environment.store.peer(id));await this.apply(this.environment.store.peer(id));}
+    try{
+      const {store}=this.environment;
+      await this.verifyInitial(store.peer(id));
+      if(!this.hooks.paused?.())await this.reconcile(store.peer(id));
+      if(!this.hooks.paused?.())await this.apply(store.peer(id));
+    }
     finally{this.profileStages.delete(id);}
   }
   async returned(peer:Peer,lease:Takeover):Promise<void>{
@@ -175,7 +196,7 @@ export class PartnerProfileCoordination {
       if((error as BridgeError).code==='profile_verification_failed')this.profiles.failed(current,error);else this.profiles.waiting(current,error);
     }}
   }
-  async command(peer:Peer,action:'get'|'set'|'reset',profile:ModelProfile):Promise<unknown>{
+  async command(peer:Peer,action:'get'|'set'|'reset',profile:ModelProfile,caller?:Peer):Promise<unknown>{
     if(profile.serviceTier!==undefined&&(peer.host!=='codex'||action!=='set'))throw new BridgeError('invalid_arguments','service_tier 只能用于修改 Codex 后台搭档。');
     if(action==='get'){
       const intent=this.profiles.intent(peer);
@@ -195,7 +216,7 @@ export class PartnerProfileCoordination {
           (replace?`Only on explicit user request, use partner_profile action=replace for a NEW room member without prior context (native user confirmation). Manual alternative only if the user accepts a NEW session without the old context, tell them to run in an independent terminal: nxbridge room leave --room ${room!.id} --member ${peer.id}; nxbridge retire --member ${peer.id}; wait for verified retirement completion, then nxbridge room grow --member ${origin!.id}${profile.model!==undefined?' --model claude=<model>':''}${profile.effort!==undefined?' --effort claude=<effort>':''}. Replace profile placeholders; the user picks the new member.`:
             room?.kind==='room'?'return to a user-owned member of this room before replacing the native background member; the replacement is a new session without prior context':'set the profile when creating a new bg member')});
       }
-      this.profiles.set(peer,codexProfileSchema.parse(profile),action==='reset');await this.apply(peer);
+      this.profiles.set(peer,codexProfileSchema.parse(profile),action==='reset',caller);await this.apply(peer);
       queueMicrotask(()=>void this.hooks.pump());
     }
     return{member_id:peer.id,host:peer.host,session_id:peer.sessionId,...this.profiles.view(this.environment.store.peer(peer.id))};

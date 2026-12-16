@@ -24,8 +24,22 @@ function setup(t:TestContext){
   const refresh=(issues:PairIssue[],pause?:ProviderPause)=>group.refresh({id:room.id,kind:'room',subject:store.peer(x.id),
     membershipId:store.rooms.membership(room.id,x.id)!.id,peers,issues,pause});
   const pending=(member:Peer)=>delivery.peek(room.id,member.id);
-  return {...f,y,room,delivery,send,refresh,pending};
+  return {...f,y,room,delivery,group,send,refresh,pending};
 }
+
+test('端点重叠期间不显示或改写原代次的故障，只有原端点恢复时才能继续使用',t=>{
+  const {store,x,refresh,group}=setup(t),peer=store.peer(x.id),endpoint=store.endpoint(x.id)!;
+  refresh([{kind:'provider_retry',message:'原代次的故障'}]);
+  const original=group.issues(peer);
+  assert.equal(original.length,1);
+  const other={...endpoint,epoch:'另一代次'};
+  store.saveEndpoint(other);refresh([]);
+  assert.deepEqual(group.issues(peer),[]);
+  store.deactivate(x.id,other.epoch);
+  assert.deepEqual(group.issues(peer),original);
+  store.deactivate(x.id);store.saveEndpoint(other);
+  assert.deepEqual(group.issues(peer),[]);
+});
 
 test('插件刷新等待同一唤醒回执时，只给有依赖的发件人一次被动提醒',t=>{
   const {x,c,y,send,refresh,pending}=setup(t);

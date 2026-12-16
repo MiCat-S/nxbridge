@@ -1,0 +1,975 @@
+{
+  "specHash": "17927a8371c8a24555b664b217dd1a2bca370d7260040f1ce540a6a117b3679c",
+  "runs": {
+    "age": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "identity",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "identity",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "thirty",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "identity",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "identity",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "identity",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "uncertain",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "identity",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "safe",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "identity",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "age": 30,
+          "gate": "takeover",
+          "phase": "waiting",
+          "proof": "identity",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "safe",
+        "state": {
+          "age": 30,
+          "gate": "takeover",
+          "phase": "waiting",
+          "proof": "identity",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "identity",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "ready",
+          "proof": "grant",
+          "rearmed": true
+        }
+      }
+    ],
+    "authority": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "paused",
+        "state": {
+          "age": 0,
+          "gate": "paused",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "off",
+        "state": {
+          "age": 0,
+          "gate": "off",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "otherHold",
+        "state": {
+          "age": 0,
+          "gate": "otherHold",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "age": 0,
+          "gate": "takeover",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "oldLease",
+        "state": {
+          "age": 0,
+          "gate": "takeover",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "oldPid",
+        "state": {
+          "age": 0,
+          "gate": "takeover",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "oldSession",
+        "state": {
+          "age": 0,
+          "gate": "takeover",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "oldReservation",
+        "state": {
+          "age": 0,
+          "gate": "takeover",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "age": 0,
+          "gate": "takeover",
+          "phase": "waiting",
+          "proof": "grant",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "gate": "takeover",
+          "phase": "waiting",
+          "proof": "grant",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "age": 0,
+          "gate": "takeover",
+          "phase": "gone",
+          "proof": "grant",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "gate": "takeover",
+          "phase": "gone",
+          "proof": "grant",
+          "rearmed": false
+        }
+      }
+    ],
+    "crash": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "persistGrant",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "grant",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "grant",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "ready",
+          "proof": "grant",
+          "rearmed": true
+        }
+      }
+    ],
+    "disabled": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "ready",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "off",
+        "state": {
+          "age": 0,
+          "gate": "off",
+          "phase": "ready",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "newGeneration",
+        "state": {
+          "age": 0,
+          "gate": "off",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "age": 0,
+          "gate": "off",
+          "phase": "waiting",
+          "proof": "grant",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "gate": "off",
+          "phase": "waiting",
+          "proof": "grant",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "grant",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "ready",
+          "proof": "grant",
+          "rearmed": true
+        }
+      }
+    ],
+    "generation": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "thirty",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "newGeneration",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "oldLease",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "newReservation",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "oldReservation",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "ready",
+          "proof": "grant",
+          "rearmed": true
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "permission",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "permission",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "inbound",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "inbound",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "inbound",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "delayedFailure",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "ready",
+          "proof": "grant",
+          "rearmed": true
+        }
+      }
+    ],
+    "offer": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "permission",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "permission",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "permission",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "thirty",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "permission",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "permission",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "permission",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "uncertain",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "permission",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "safe",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "permission",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "age": 30,
+          "gate": "takeover",
+          "phase": "waiting",
+          "proof": "permission",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "safe",
+        "state": {
+          "age": 30,
+          "gate": "takeover",
+          "phase": "waiting",
+          "proof": "permission",
+          "rearmed": false
+        }
+      }
+    ],
+    "once": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "denied",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "due",
+          "proof": "denied",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "denied",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "denied",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "ready",
+          "proof": "grant",
+          "rearmed": true
+        }
+      }
+    ],
+    "pause": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "paused",
+        "state": {
+          "age": 0,
+          "gate": "paused",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "gate": "paused",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "ready",
+          "proof": "grant",
+          "rearmed": true
+        }
+      }
+    ],
+    "refusal": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "mod",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "denied",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "denied",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "oldGrant",
+        "state": {
+          "age": 0,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "denied",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "denied",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "restricted",
+        "state": {
+          "age": 5,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "restricted",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "thirty",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "restricted",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "safe",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "waiting",
+          "proof": "restricted",
+          "rearmed": false
+        }
+      },
+      {
+        "event": "grant",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "due",
+          "proof": "grant",
+          "rearmed": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 30,
+          "gate": "open",
+          "phase": "ready",
+          "proof": "grant",
+          "rearmed": true
+        }
+      }
+    ]
+  }
+}

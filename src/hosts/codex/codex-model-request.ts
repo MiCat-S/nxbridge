@@ -1,4 +1,5 @@
 import path from 'node:path';
+import {statSync} from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { createRequire } from 'node:module';
 import type { TurnHealth } from '../../broker/health/turn-health.js';
@@ -12,15 +13,24 @@ export interface ModelRequestStatus {
   imageRejection?:ImageAdmissionRejection;
 }
 
+function codexHttpStatus(error:unknown):number|undefined{
+  const info=(error as {codexErrorInfo?:Record<string,{httpStatusCode?:number}>}|null)?.codexErrorInfo;
+  return info?.httpConnectionFailed?.httpStatusCode??info?.responseStreamConnectionFailed?.httpStatusCode??
+    info?.responseStreamDisconnected?.httpStatusCode??info?.responseTooManyFailedAttempts?.httpStatusCode;
+}
+
+
+export function codexLoginRejection(error:unknown):TurnHealth['loginRejection']{
+  if(codexHttpStatus(error)===401)return 401;
+  if((error as {codexErrorInfo?:unknown}|null)?.codexErrorInfo==='unauthorized')return 'authentication_failed';
+}
+
 export function codexImageRejection(error:unknown):ImageAdmissionRejection|undefined{
   if(!error||typeof error!=='object')return;
-  const value=error as {message?:unknown;additionalDetails?:unknown;codexErrorInfo?:Record<string,{httpStatusCode?:number}>};
+  const value=error as {message?:unknown;additionalDetails?:unknown};
   const message=typeof value.message==='string'?value.message:'';
   const details=typeof value.additionalDetails==='string'?value.additionalDetails:'';
-  const info=value.codexErrorInfo;
-  const status=info?.httpConnectionFailed?.httpStatusCode??info?.responseStreamConnectionFailed?.httpStatusCode??
-    info?.responseStreamDisconnected?.httpStatusCode??info?.responseTooManyFailedAttempts?.httpStatusCode??
-    Number(/^unexpected status (400|415|422)\b/i.exec(message)?.[1]);
+  const status=codexHttpStatus(error)??Number(/^unexpected status (400|415|422)\b/i.exec(message)?.[1]);
   return imageAdmissionRejection(status,message+' '+details);
 }
 interface LogRow {ts:number;ts_nanos:number;target:string;process_uuid:string;feedback_log_body:string}
@@ -57,9 +67,26 @@ export function modelRequestLog(row:LogRow,turnId:string,pid:number):ModelReques
   }
 }
 
+export const MODEL_LOG_INTERVAL_MS=5000;
+
+function logGeneration(file:string):string|undefined{
+  const part=(name:string)=>{
+    const stat=statSync(name,{bigint:true,throwIfNoEntry:false});
+    if(!stat)return '';
+    if(stat.ino)return [stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':');
+  };
+  const main=part(file),wal=part(file+'-wal');
+  if(main&&wal!==undefined)return main+'/'+wal;
+}
+function closeLog(db:DatabaseSync):void{
+  try{db.close();}catch{                             }
+}
+type LogProbe='passive'|'diagnostic'|'retry'|'failed'|'completed';
+interface LogObservation {at:number;probe:LogProbe;value?:ModelRequestStatus;completedAt?:number;generation?:string}
+
 
 export class CodexModelRequests {
-  private cache=new Map<string,{at:number;value?:ModelRequestStatus}>();
+  private cache=new Map<string,LogObservation>();
   private connections?:Map<string,DatabaseSync>;
 
   batch<T>(work:()=>T):T{
@@ -68,16 +95,33 @@ export class CodexModelRequests {
     try{return work();}
     finally{
       this.connections=undefined;
-      for(const db of connections.values())db.close();
+      for(const db of connections.values())closeLog(db);
     }
   }
-  read(home:string,sessionId:string,turnId:string,pid:number):ModelRequestStatus|undefined{
+  read(home:string,sessionId:string,turnId:string,pid:number,completedAt?:number,probe:LogProbe|{progressAt:number}=completedAt===undefined?'diagnostic':'completed'):ModelRequestStatus|undefined{
     const key=JSON.stringify([home,sessionId,turnId,pid]),cached=this.cache.get(key),now=Date.now();
-    if(cached&&now-cached.at<5000)return cached.value;
-    let db:DatabaseSync|undefined,value:ModelRequestStatus|undefined;
+    if(typeof probe==='object'){
+
+      if(!cached?.value||cached.value.at<probe.progressAt)return;
+      if(cached.value.state==='succeeded')return cached.value;
+      probe='diagnostic';
+    }
+
+    if(cached&&now>=cached.at){
+      if(cached.completedAt!==undefined&&completedAt===cached.completedAt)return cached.value;
+      if(cached.completedAt===undefined&&now-cached.at<MODEL_LOG_INTERVAL_MS&&(cached.probe===probe||probe==='passive'))return cached.value;
+    }
+    let db:DatabaseSync|undefined,value:ModelRequestStatus|undefined,settled:number|undefined,generation:string|undefined;
     try{
+      const file=path.join(home,'logs_2.sqlite');
+
+      if(probe==='passive'&&process.platform!=='win32'){
+        generation=logGeneration(file);
+        if(generation&&cached?.generation===generation&&now>=cached.at&&now-cached.at<30000&&
+          (!cached.value||cached.value.state==='succeeded'))return cached.value;
+      }
       const {DatabaseSync}=createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
-      db=this.connections?.get(home)??new DatabaseSync(path.join(home,'logs_2.sqlite'),{readOnly:true,timeout:50});
+      db=this.connections?.get(home)??new DatabaseSync(file,{readOnly:true,timeout:50});
       this.connections?.set(home,db);
 
       const rows=db.prepare(`SELECT ts,ts_nanos,target,process_uuid,
@@ -88,8 +132,17 @@ export class CodexModelRequests {
         if(row.feedback_log_body==null)continue;
         value=modelRequestLog(row as unknown as LogRow,turnId,pid);if(value)break;
       }
-    }catch{}finally{if(!this.connections)db?.close();}
-    this.cache.delete(key);this.cache.set(key,{at:now,value});while(this.cache.size>64)this.cache.delete(this.cache.keys().next().value!);
+
+      if(completedAt!==undefined&&now-completedAt>=MODEL_LOG_INTERVAL_MS)settled=completedAt;
+    }catch{generation=undefined;}finally{if(db&&!this.connections)closeLog(db);}
+    this.cache.delete(key);
+    if(this.cache.size>=64){
+
+      let oldest=this.cache.keys().next().value!;
+      for(const [id,entry] of this.cache)if(entry.completedAt!==undefined||!entry.value||entry.value.state==='succeeded'){oldest=id;break;}
+      this.cache.delete(oldest);
+    }
+    this.cache.set(key,{at:now,probe,value,completedAt:settled,generation});
     return value;
   }
 }
@@ -101,6 +154,8 @@ export function providerBlocked(health:TurnHealth|undefined):boolean{
 export function withModelRequest(health:TurnHealth,request:ModelRequestStatus|undefined):TurnHealth{
   if(!request)return health;
   const result:TurnHealth={...health,modelRequest:{...request,state:request.state!=='retrying'?request.state:health.state==='failed'||request.at<health.lastProgressAt||health.state==='ready'?'failed':'retrying'}};
+
+  if(health.state==='failed'&&request.state==='failed'&&request.statusCode===401)result.loginRejection=401;
   if(!result.imageRejection&&health.state==='failed'&&request.state==='failed'&&request.imageRejection)result.imageRejection=request.imageRejection;
   result.modelRequest!.blocking=providerBlocked(result);return result;
 }

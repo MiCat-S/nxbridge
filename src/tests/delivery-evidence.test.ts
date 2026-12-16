@@ -5,6 +5,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { Broker, type Adapters } from '../broker/coordinator.js';
+import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
 import { CodexAdapter, codexContextReceipts } from '../hosts/codex/adapter.js';
 import { readCodexHistory } from '../hosts/codex/codex-history.js';
 import { Store } from '../storage/store.js';
@@ -83,6 +84,32 @@ for(const tool of ['read_messages','claude.read_messages','mcp__claude__read_mes
   await f.broker.dispatch('hook',{actor:{host:'codex',sessionId:'x',callId:'hook-read'},session_id:'x',hook_event_name:'PostToolUse',tool_name:tool,tool_response:{messages:[{message_id:message.id,message:'原投递结果未知'}]}});
   const foreign=tool==='mcp__other__read_messages'||tool==='functions.read_messages';
   assert.equal(f.store.message(message.id).state,foreign?'unknown':'contextObserved');assert.equal(f.store.message(message.id).attempts,1);
+});
+
+for(const change of ['disabled','archive','otherEndpoint','retry'] as const)test('旧配对取件回执只结算原上下文，不影响冻结或重试：'+change,async t=>{
+  const {broker,store,c,x}=fixture(t),pair=store.pair(c.id,x.id),message=store.accept(pair,c,'原文','original');
+  const actor={host:'codex' as const,sessionId:'x',callId:'pickup'};
+  const result=broker.receive(actor);
+  assert.equal(store.message(message.id).state,'unknown');
+  const contact=t.mock.method(broker.communicationTips,'partnerReceived');
+  if(change==='disabled')store.updatePeer(c.id,{enabled:false});
+  if(change==='archive')store.unpair(pair.id);
+  if(change==='otherEndpoint'){
+    const ep=store.endpoint(x.id)!;
+    store.deactivate(x.id);store.saveEndpoint({...ep,epoch:'新端点'});
+  }
+  if(change==='retry')t.mock.method((broker as unknown as {runtimeHealth:BrokerHealthCoordinator}).runtimeHealth,'refreshCodexPermission',async()=>{
+    if(store.message(message.id).state==='unknown'){
+      store.retryPair(message.id);
+      broker.receive({...actor,callId:'retry'});
+    }
+  });
+  await broker.dispatch('hook',{actor,session_id:'x',hook_event_name:'PostToolUse',tool_name:'claude.receive_messages',tool_response:result});
+  const current=store.message(message.id);
+  assert.equal(current.state,change==='disabled'||change==='otherEndpoint'?'unknown':'contextObserved');
+  assert.equal(current.attempts,1);
+  assert.equal(contact.mock.callCount(),Number(change==='retry'));
+  if(change==='archive'||change==='disabled')assert.equal(store.setting('functionalDelivery:'+x.id),undefined);
 });
 
 test('真实 RPC 的原生输出回执先于 ACK 或断连错误，也不会降回 queued/unknown 或重发',async t=>{

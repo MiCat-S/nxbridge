@@ -22,6 +22,8 @@ export async function migrateLegacyOwnership(home:string,store:Store):Promise<st
     }
     const run=path.join(home,'run');
     if(existsSync(run))for(const name of readdirSync(run).filter(value=>/^runtime-.*\.json$/.test(value))){
+
+      if(name.startsWith('runtime-agy-'))continue;
       const value=readJson<{owner?:string;pid?:number;generation?:string}>(path.join(run,name));
       if(value.owner===managedMarker(home)&&value.pid&&value.generation)snapshot.push({role:'broker',pid:value.pid,generation:value.generation,source:'runtime'});
     }

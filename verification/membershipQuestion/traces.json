@@ -1,0 +1,1694 @@
+{
+  "specHash": "8878e77bf3fb93af4648f911337931e1dfec8de64f494da1b2b73daf4ceda3e1",
+  "runs": {
+    "answered": [
+      {
+        "event": "init",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "memberAnswer",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "memberAnswer",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "queued",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "sent",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "loseTarget",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "sent",
+          "status": "answered",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "sent",
+          "status": "answered",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "event": "init",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "queued",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "sent",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": false,
+          "opinion": "queued",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "sent",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "disableWindow",
+        "state": {
+          "off": false,
+          "opinion": "queued",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "sent",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": true
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "sent",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "sent",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": true
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": false,
+          "opinion": "sent",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "sent",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": true
+        }
+      }
+    ],
+    "fallback": [
+      {
+        "event": "init",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "fallback",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "needsUser",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "off": true,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "needsUser",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "off": true,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "none",
+          "status": "needsUser",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "loseTarget",
+        "state": {
+          "off": true,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "queued",
+          "status": "cancelled",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "off": true,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "queued",
+          "status": "cancelled",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "queued",
+          "status": "cancelled",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "sent",
+          "status": "cancelled",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "sent",
+          "status": "cancelled",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      }
+    ],
+    "fresh": [
+      {
+        "event": "init",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "interrupted",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "freshUser",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "wrongLease",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "queued",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "sent",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      }
+    ],
+    "frozen": [
+      {
+        "event": "init",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "fallback",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "needsUser",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "none",
+          "status": "needsUser",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "none",
+          "status": "needsUser",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "needsUser",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "off": true,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "off": true,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "queued",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "sent",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": false
+        }
+      }
+    ],
+    "interrupted": [
+      {
+        "event": "init",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "interrupted",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "wrongLease",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "interrupted",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "disableWindow",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "interrupted",
+          "target": true,
+          "toast": false,
+          "windowOff": true
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "interrupted",
+          "target": true,
+          "toast": false,
+          "windowOff": true
+        }
+      },
+      {
+        "event": "enableWindow",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "interrupted",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "off": true,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "interrupted",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": true,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "queued",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "queued",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "sent",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": true,
+          "result": "queued",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": false,
+          "opinion": "queued",
+          "origin": true,
+          "past": true,
+          "paused": true,
+          "result": "queued",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "off": false,
+          "opinion": "queued",
+          "origin": true,
+          "past": true,
+          "paused": true,
+          "result": "queued",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": false,
+          "opinion": "queued",
+          "origin": true,
+          "past": true,
+          "paused": true,
+          "result": "queued",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "off": false,
+          "opinion": "queued",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "queued",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "sent",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "sent",
+          "status": "expired",
+          "target": true,
+          "toast": true,
+          "windowOff": false
+        }
+      }
+    ],
+    "lease": [
+      {
+        "event": "init",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "continue",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "needsUser",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "needsUser",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "needsUser",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "wrongLease",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "queued",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "sent",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      }
+    ],
+    "lost": [
+      {
+        "event": "init",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "continue",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "needsUser",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "needsUser",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "loseTarget",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "queued",
+          "status": "cancelled",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "queued",
+          "status": "cancelled",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "sent",
+          "status": "cancelled",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": false,
+          "past": false,
+          "paused": false,
+          "result": "sent",
+          "status": "cancelled",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": false,
+          "past": false,
+          "paused": false,
+          "result": "sent",
+          "status": "cancelled",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": false,
+          "past": false,
+          "paused": false,
+          "result": "sent",
+          "status": "cancelled",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      }
+    ],
+    "origin": [
+      {
+        "event": "init",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "queued",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "loseOrigin",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": false,
+          "past": false,
+          "paused": true,
+          "result": "withdrawn",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": false,
+          "past": false,
+          "paused": false,
+          "result": "withdrawn",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": false,
+          "past": false,
+          "paused": false,
+          "result": "withdrawn",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": false,
+          "past": false,
+          "paused": false,
+          "result": "withdrawn",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      }
+    ],
+    "saved": [
+      {
+        "event": "init",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "wrongLease",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "queued",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": true,
+          "result": "queued",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": true,
+          "result": "queued",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": true,
+          "result": "queued",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "queued",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "sent",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "sent",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": true,
+          "paused": false,
+          "result": "sent",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      }
+    ],
+    "submitted": [
+      {
+        "event": "init",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "pending",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "none",
+          "status": "form",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "userAnswer",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "queued",
+          "status": "answered",
+          "target": true,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "loseTarget",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "queued",
+          "status": "answered",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": true,
+          "result": "queued",
+          "status": "answered",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "queued",
+          "status": "answered",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "sent",
+          "status": "answered",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      },
+      {
+        "event": "dispatch",
+        "state": {
+          "off": false,
+          "opinion": "none",
+          "origin": true,
+          "past": false,
+          "paused": false,
+          "result": "sent",
+          "status": "answered",
+          "target": false,
+          "toast": false,
+          "windowOff": false
+        }
+      }
+    ]
+  }
+}

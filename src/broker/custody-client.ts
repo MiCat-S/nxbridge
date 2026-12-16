@@ -15,9 +15,9 @@ async function connectCustody(home:string,descriptor:CustodyDescriptor,deadline:
   return connectLocalRpc(address,descriptor.ticket,remainingTime(deadline,2000),2*1024*1024);
 }
 
-export async function custodyCall<T>(home:string,descriptor:CustodyDescriptor,method:'status'|'seal'|'abort',deadline:number,timeout=1500):Promise<T>{
+export async function custodyCall<T>(home:string,descriptor:CustodyDescriptor,method:'status'|'seal'|'abort',deadline:number,timeout=1500,writeAhead?:()=>void):Promise<T>{
   const rpc=await connectCustody(home,descriptor,deadline);
-  try{return await rpc.request<T>(method,{}, {timeout:remainingTime(deadline,timeout)});}finally{rpc.close();}
+  try{return await rpc.request<T>(method,{}, {timeout:remainingTime(deadline,timeout),writeAhead});}finally{rpc.close();}
 }
 
 const invalid=()=>new BridgeError('handoff_descriptor_invalid','协调器交接凭据或候选运行时已改变。');
@@ -55,7 +55,9 @@ export class SuccessorCustody implements CustodyAcquisition {
   private readonly acquisitionDeadline:number;
   private readonly timer:NodeJS.Timeout;
   private readonly stopped=new AbortController();
-  private transferred=new Set<string>();
+  private readonly pending:Set<string>;
+  private inflight=0;
+  private readonly waiting:(()=>void)[]=[];
 
   static async claim(home:string,descriptor:CustodyDescriptor,identity:CustodyGeneration):Promise<SuccessorCustody|undefined>{
     const {acquisitionDeadline}=custodyDeadlines(descriptor.expiresAt);
@@ -70,33 +72,49 @@ export class SuccessorCustody implements CustodyAcquisition {
   private constructor(descriptor:CustodyDescriptor,private rpc:RpcClient,offers:CustodyOffer[]){
     const {deadline,acquisitionDeadline}=custodyDeadlines(descriptor.expiresAt);
     this.deadline=deadline;this.acquisitionDeadline=acquisitionDeadline;this.offers=offers;
-    this.signal=this.stopped.signal;this.result.used=true;this.result.held=offers.length;
+    this.signal=this.stopped.signal;this.result.used=true;
+    this.pending=new Set(offers.map(offer=>offer.id));
+    if(this.pending.size)this.result.pendingRoutes=this.pending.size;
     this.timer=setTimeout(()=>this.stopped.abort(),Math.max(0,acquisitionDeadline-performance.now()));
     rpc.once('disconnected',()=>this.stopped.abort());
   }
 
+
+  private async request<T>(method:string,params:unknown,deadline:number):Promise<T>{
+    if(this.inflight>=16)await new Promise<void>(resolve=>this.waiting.push(resolve));
+    else this.inflight++;
+    try{return await this.rpc.request<T>(method,params,{timeout:remainingTime(deadline,1500)});}
+    finally{
+      const next=this.waiting.shift();
+      if(next)next();else this.inflight--;
+    }
+  }
+
   async verify(id:string):Promise<boolean>{
     if(this.signal.aborted)return false;
-    try{return (await this.rpc.request<{live:boolean}>('verify',{id},{timeout:remainingTime(this.acquisitionDeadline,1500)})).live&&!this.signal.aborted;}
+    try{return (await this.request<{live:boolean}>('verify',{id},this.acquisitionDeadline)).live&&!this.signal.aborted;}
     catch{return false;}
   }
 
   async resolve(ids:readonly string[],outcome:'transferred'|'held'):Promise<void>{
     if(!ids.length)return;
     const deadline=outcome==='transferred'?this.acquisitionDeadline:this.deadline;
-    const send=()=>this.rpc.request('resolve',{ids,outcome},{timeout:remainingTime(deadline,1500)});
+    const send=()=>this.request('resolve',{ids,outcome},deadline);
     try{await send();}
     catch(error){
 
       if(this.rpc.closed||(error as {code?:string}).code!=='timeout')throw error;
       await send();
     }
-    if(outcome==='transferred'){
-      for(const id of ids)this.transferred.add(id);
-      this.result.transferred=this.transferred.size;this.result.held=this.offers.length-this.result.transferred;
-    }
   }
 
-  close():void{clearTimeout(this.timer);this.rpc.close();}
-  complete({transferred,held}:{transferred:number;held:number}):void{Object.assign(this.result,{transferred,held});}
+  settled(ids:readonly string[],outcome:'transferred'|'held'):void{
+    for(const id of ids)if(this.pending.delete(id))this.result[outcome]++;
+    if(this.pending.size)this.result.pendingRoutes=this.pending.size;
+    else delete this.result.pendingRoutes;
+  }
+  close():void{
+    clearTimeout(this.timer);this.stopped.abort();this.rpc.close();
+    if(this.pending.size)this.settled([...this.pending],'held');
+  }
 }

@@ -1,4 +1,5 @@
 import { loopbackAllowed, proxyEnvironment } from './mod-proxy.js';
+import { observeTurnFloor } from './turn-state.js';
 
 const states=new WeakMap();
 const maxResponseBytes=256*1024;
@@ -75,8 +76,11 @@ export async function smallRead($,context,operation,current){
       const response=await $.http.fetch(transport.url,{method:'POST',headers:{'Content-Type':'application/json','X-Nxbridge-Id':transport.id,Authorization:'Bearer '+transport.secret},body});
       const text=response.text;
       if(response.status!==200||typeof text!=='string'||text.length>maxResponseBytes||encode(text).byteLength>maxResponseBytes)throw Error('mod_read_unavailable');
-      if(state.transport!==transport||context.binding?.epoch!==transport.bindingEpoch||!await current())throw Error('mod_read_unavailable');
-      return{handled:true,value:JSON.parse(text)};
+      if(!await current()||state.transport!==transport||context.binding?.epoch!==transport.bindingEpoch)throw Error('mod_read_unavailable');
+
+      const value=JSON.parse(text);
+      if(value?.turnFloor!==undefined){observeTurnFloor(context,value.turnFloor);delete value.turnFloor;}
+      return{handled:true,value};
     }catch{if(state.transport===transport)state.transport=undefined;return{handled:false};}
   }).finally(()=>{if(state.slots[operation]===work)delete state.slots[operation];});
   state.slots[operation]=work;

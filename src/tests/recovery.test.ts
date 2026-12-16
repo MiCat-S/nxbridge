@@ -7,6 +7,7 @@ import path from 'node:path';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { WebSocketServer } from 'ws';
+import { codexWakeScope } from '../hosts/codex/codex-wake.js';
 import { CodexAdapter } from '../hosts/codex/adapter.js';
 import { exitedOwnedCodexRoute } from '../hosts/codex/codex-owned-routes.js';
 import { Broker, type Adapters } from '../broker/coordinator.js';
@@ -208,6 +209,16 @@ test('巡检只有持服务写入权时才回收独立重复代次，发信号�
   const owner=await acquireBrokerOwner(home);
   try{
     owner.update('serving');
+    const old={...bound,active:false,epoch:'previous',managedSessionId:peer.sessionId!,
+      address:duplicate.endpoint!,runtimeId:duplicate.id,pid:other.pid,procStart:other.startedAt};
+    f.store.saveEndpoint(old);
+    const wake={scope:codexWakeScope(peer,old,f.store.cooperationFor(peer.id)!),anchor:'child',attempts:1,at:1,turnId:'old-turn'};
+    f.store.setSetting('codexWake:'+peer.id,wake);
+    await patrol();assert.equal(calls,0,'原唤醒属于仍在运行的重复后台');
+    const exitedEndpoint={...old,epoch:'exited',address:'unix://previous',runtimeId:'exited',pid:2147483647,procStart:'1'};
+    f.store.saveEndpoint(exitedEndpoint);
+    f.store.setSetting('codexWake:'+peer.id,{...wake,scope:codexWakeScope(peer,exitedEndpoint,f.store.cooperationFor(peer.id)!)});
+    f.store.faults.recovered('duplicate_codex_runtime:'+duplicate.id);
     await patrol();assert.equal(calls,1);assert.equal(child.signalCode,null);assert.equal(child.exitCode,null);
     changed=false;removeManagedRuntime(runtimeFor(home,{id:collision.id})!);f.store.faults.recovered('duplicate_codex_runtime:'+duplicate.id);
     await patrol();assert.equal(calls,2);assert.equal(runtimeFor(home,{id:duplicate.id})?.value.nativeExited,true);
@@ -289,6 +300,42 @@ test('一组配对有待发消息且恢复缓慢时消息泵仍处理新来信�
     release();await completePump(resumed);await(f.broker as any).pumping;assert.equal(f.store.message(queued.id).state,'runtimeQueued');assert.equal(lifecycle(f.broker).isRestoring(f.c.id),false);
     assert.deepEqual(f.claude.delivered.map(message=>message.id),[incoming.id,queued.id]);
   }finally{release();await Promise.all([first,second,recovery]);}
+});
+
+test('托管订阅接回和轮次探测共用慢连接时，另一配对连续两次来信均不等连接',async t=>{
+  const {broker,c,x,codex,store}=fixture(t),pair=store.pair(c.id,x.id),endpoint=store.endpoint(x.id)!;
+  const other=store.register(registration('claude','other')),sender=store.register(registration('codex','other-sender',{endpoint:{...endpoint,address:'unix://other',epoch:'other'}}));
+  const otherPair=store.pair(other.id,sender.id);
+  store.updatePeer(x.id,{owner:'nxbridge',state:'unknown'});
+  saveManagedRuntime(broker.home,{id:randomUUID(),owner:managedMarker(broker.home),peerId:x.id,sessionId:'x',
+    kind:'owned',state:'ready',endpoint:endpoint.address,pid:endpoint.pid!,procStart:endpoint.procStart!,createdAt:Date.now()});
+  const mail=store.accept(pair,c,'慢恢复原文','slow');
+  let release!:()=>void,started!:()=>void,subscribed=false,attaches=0;
+  const gate=new Promise<void>(resolve=>release=resolve),entered=new Promise<void>(resolve=>started=resolve);
+  Object.assign(codex,{reconcileOwnedRoute:(route:{peer:{id:string}},prepare:()=>Promise<unknown>)=>
+    route.peer.id===x.id&&!subscribed?prepare():undefined});
+  codex.hasSubscription=peer=>peer.id!==x.id||subscribed;
+  const attach=codex.attach.bind(codex);
+  codex.attach=async(peer,ep)=>{attaches++;started();await gate;const result=await attach(peer,ep);subscribed=true;return result;};
+  const connect=codex.connect.bind(codex);
+  let probes=0;
+  codex.connect=async address=>{if(address===endpoint.address){probes++;await gate;}return connect(address);};
+  const pumping=broker.pump(),recovery=lifecycle(broker).recoveryWork(x.id);
+  try{
+    await completePump(entered);await completePump(pumping);
+    const health=(broker as any).runtimeHealth;
+    assert.equal(probes,1);
+    health.resetTurnCheck();health.turnHealthProbes.clear();
+    await completePump(health.checkTurnHealth());
+    assert.equal(probes,1,'慢探测已经超过限频窗口时，不得再次进入同一成员的检查');
+    for(const key of ['one','two']){
+      const next=store.accept(otherPair,sender,'其他配对的来信',key);
+      await completePump(broker.pump());assert.equal(store.message(next.id).state,'runtimeQueued');
+    }
+    assert.equal(attaches,1);assert.equal(store.message(mail.id).attempts,0);
+  }finally{release();await Promise.all([pumping,recovery]);}
+  await (broker as any).runtimeHealth.waitForIdle();
+  assert.equal(store.message(mail.id).state,'contextObserved');assert.equal(store.message(mail.id).attempts,1);
 });
 
 test('路由提前失败后异步恢复故障仍由成员边界接收，消息保留且不会触发重试环',async t=>{

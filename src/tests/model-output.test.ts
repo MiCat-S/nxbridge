@@ -19,6 +19,11 @@ import { temporary } from './support/temporary.js';
 
 const exact='2026-12-07T04:05:06.999Z',second='2026-12-07T04:05:06Z',at=Date.parse(exact);
 
+test('Gemini 恢复事件仅有编号时仍能交给模型，不伪造托管重试记录',()=>{
+  const value={member_id:'g',incident:{incident_id:'当前事件'},recovery:{retryIncidentId:'当前事件'}};
+  assert.deepEqual(modelToolResult('recover_partner',value),value);
+});
+
 test('模型观测缺省保留、显式清空、换模型清除旧 effort，数字零不丢',async t=>{
   const {store,broker,x}=fixture(t),actor={host:'codex',sessionId:'x',callId:'profile'};
   assert.deepEqual(runtimeProfile({model:'a',effort:0},{}),{model:'a',effort:0});

@@ -1,6 +1,9 @@
 import type { FieldObservation } from './storage/observed-fields.js';
 import { HOST_METADATA, type Host } from './shared/host-metadata.js';
+import { BridgeError } from './shared/errors.js';
 export type { Host, PluginHost } from './shared/host-metadata.js';
+export interface LaunchProfileSource {sessionId:string;kind:'captured'|'daemon'|'managed'|'owned'}
+export interface LaunchProfileAffinity {executable?:string;profileId?:string;profileSource?:LaunchProfileSource;configHomeExplicit?:boolean;configHomeKey?:string}
 export interface ModelProfile {model?:string;effort?:string|number;serviceTier?:string}
 export type PartnerProfileSource='recommended'|'host'|'frozen';
 export type PeerState = 'ready' | 'busy' | 'needsHuman' | 'offline' | 'unknown' | 'paused' | 'starting';
@@ -19,6 +22,7 @@ export type ContextChangeReason = 'reset' | 'switch' | 'fork' | 'unknown';
 export interface WindowIdentity {
   host: Host;
   configHome: string;
+  configHomeExplicit?: boolean;
   pid: number;
   procStart: string;
   threadId?: string;
@@ -79,14 +83,20 @@ export interface Peer {
   activityAt?: number;
   rootPeerId?: string;
   rootBinding?: {key:string;epoch:string};
-  launchFailure?: {at:number;code?:string;message:string;claude?:{configHome?:string;policySource?:'policy'|'user'|'project'|'local';policyFile?:string;inbound?:Pick<NativeInbound,'policy'|'source'>}};
+  launchFailure?: {at:number;code?:string;message:string;entry?:import('./shared/launch-entry.js').LaunchEntryIssue;claude?:{
+    configHome?:string;policySource?:'policy'|'user'|'project'|'local';policyFile?:string;inbound?:Pick<NativeInbound,'policy'|'source'>;
+    missing?:'mod'|'permission'|'inbound'|'identity';
+    alsoInbound?:true;
+    denied?:'ask'|'deny';
+    recovery?:'eligible'|'unverified'|'unsettled'|'held'|'history'|'busy'|'permission'|'used'|'attached'|'backoff';
+  }};
   enabled?: boolean;
   t3ThreadId?: string;
 }
 
 export interface CodexPermissionEvidence {sandbox?:string;approval?:PermissionClass;autoReview?:boolean}
 export interface Endpoint {
-  nativeSession?:{transcriptPath?:string;interactive?:boolean;sdkUserPrompt?:boolean;userSurface?:'composer'|'desktop'|'vscode'};
+  nativeSession?:{transcriptPath?:string;interactive?:boolean;sdkUserPrompt?:boolean;userSurface?:'composer'|'desktop'|'vscode';agyImage?:string};
   modelObservation?:{sessionId:string;model:string|null;observedAt?:number};
   managedSessionId?:string;
   codexPermissionObservation?:FieldObservation<CodexPermissionEvidence>;
@@ -103,6 +113,8 @@ export interface Endpoint {
   mcpNamespace?: 'nxbridge'|'claude';
   mcpForm?: boolean;
   configHome?: string;
+
+  configHomeExplicit?: boolean;
   launchProfileId?: string;
   generationFormat?:import('./process/process.js').GenerationFormat;
   native?: {pid:number;procStart:string;generationFormat?:import('./process/process.js').GenerationFormat};
@@ -128,6 +140,10 @@ export interface Endpoint {
   neutralRulesGap?:import('./shared/member-rule-capability.js').MemberRulesGap;
   imageReceiver?:import('./integration/mod/mod-protocol.js').NativeImageReceiver;
   nativeHealth?: import('./broker/health/turn-health.js').TurnHealth;
+
+  claudeTurnFloor?:number;
+
+  claudeTurnSettled?:number;
   pendingContext?: boolean;
 }
 
@@ -228,6 +244,12 @@ export interface BridgeConfig {
   claudeHome?: string;
   codexCommand?: string[];
   claudeCommand?: string[];
+  codexArgs?: string[];
+  claudeArgs?: string[];
+  agyArgs?: string[];
+  codexEnv?: Record<string,string>;
+  claudeEnv?: Record<string,string>;
+  agyEnv?: Record<string,string>;
   agyRooms?: boolean;
   enabledHosts?: Partial<Record<Host,boolean>>;
   claudeSdkUserPrompt?: boolean;
@@ -286,14 +308,21 @@ export const ownChildrenWakeId=(prompt:unknown):string|undefined=>typeof prompt=
 export const isEmbeddedWake=(prompt:unknown):boolean=>typeof prompt==='string'&&(pickupNotices.has(prompt)||prompt===HEALTH_WAKE_NOTICE||completionWakeId(prompt)!==undefined||ownChildrenWakeId(prompt)!==undefined);
 
 
-export function otherHost(host: Host): import('./shared/host-metadata.js').PluginHost {
+export function legacyPartnerHost(host:Host):import('./shared/host-metadata.js').PluginHost|undefined{
   switch(host){
     case 'claude':return 'codex';
     case 'codex':return 'claude';
-    case 'agy':throw new Error('AGY 使用多人房间，请指定房间成员。');
+    case 'agy':return;
   }
   const unsupported:never=host;
-  throw new Error(`宿主没有配对规则：${unsupported}`);
+  throw new BridgeError('invalid_pair',`宿主没有配对规则：${unsupported}`);
+}
+
+
+export function otherHost(host:Host){
+  const partner=legacyPartnerHost(host);
+  if(!partner)throw new BridgeError('invalid_pair','Gemini 使用多人房间，请通过组房间入口选择成员。');
+  return partner;
 }
 
 export function hostLabel(host: Host) { return HOST_METADATA[host].label; }

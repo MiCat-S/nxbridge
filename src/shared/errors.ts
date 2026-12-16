@@ -1,8 +1,13 @@
 export const referenceDeny=(reason:string)=>`nxref not expanded: ${reason}; fix ref or inline text`;
 
+export interface ConfigurationLocation {file:string;line:number;key?:string}
+
 export class BridgeError extends Error {
   constructor(public code: string, message: string) { super(message); this.name = 'BridgeError'; }
 }
+
+export const legacyPairExitError=(id:string)=>new BridgeError('legacy_pair',
+  `这是老的两人配对，请用 nxbridge unpair --pair ${id} 解除配对（暂停用 nxbridge pause --pair ${id}）。`);
 
 const repairFields=['repair_command','previous_member','current_member','original_partner'] as const;
 export type RepairFields=Partial<Record<typeof repairFields[number],string>>;
@@ -18,6 +23,12 @@ export class RegistrationRace extends BridgeError {
 
 export class DeliveryError extends BridgeError {
   constructor(code: string, message: string, public uncertain = false) { super(code, message); }
+}
+
+
+export class CodexSubmissionCancelled extends DeliveryError {
+  readonly phase='prepare';
+  constructor(){super('handoff_retry','协调器正在交接，尚未提交原生请求。');}
 }
 
 

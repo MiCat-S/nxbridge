@@ -122,6 +122,12 @@ export function codexRecycleWorkKind(work:CodexRecycleWork):'active_turn'|'unkno
 }
 const busy=(work:CodexRecycleWork)=>codexRecycleWorkKind(work)!=='idle';
 const uniqueSorted=(values:string[])=>[...new Set(values)].sort();
+
+export function partnerRecycleRevision(stage:CodexRecycleOperation|undefined):string|undefined{
+  if(stage?.phase==='awaiting_partner'||stage?.phase==='held'&&stage.code==='codex_recycle_stop_deadline'&&!stage.retryPending&&!stage.observationGap?.exhausted)
+    return stage.basis?.decision.revision;
+}
+
 export const codexStalledAfter=15*60*1000;
 const observationGapAttempts=6,observationGapMs=5*60*1000;
 const recycleEvidenceHeldCode='codex_recycle_evidence_unverified';
@@ -287,7 +293,7 @@ export class CodexRecycle {
       }else{
         const awaiting:Basis|undefined=operation?.phase==='awaiting_partner'||operation?.phase==='preflight'||operation?.phase==='observing'?operation.basis:
           operation?.phase==='held'?operation.basis??operation.observationGap?.publication:undefined;
-        const acceptedHere=acceptance&&awaiting&&(operation?.phase==='awaiting_partner'||operation?.phase==='held'&&operation.code==='codex_recycle_stop_deadline'&&!operation.retryPending||
+        const acceptedHere=acceptance&&awaiting&&(partnerRecycleRevision(operation)===acceptance.evidenceRevision||
           operation?.phase==='held'&&operation.code==='codex_recycle_partner_unreachable'&&acceptance.by==='user')&&
           acceptance.incidentId===incident.id&&acceptance.evidenceRevision===awaiting.decision.revision;
         if(acceptance&&awaiting?.acceptance&&!acceptedHere&&(acceptance.incidentId!==incident.id||acceptance.evidenceRevision!==awaiting.acceptance.evidenceRevision))

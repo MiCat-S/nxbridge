@@ -25,7 +25,7 @@ test('两组忙碌原生运行时更新保留进程，卸载回收全部自有�
   const user=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',windowsHide:true});await once(user,'spawn');const native=await processIdentity(user.pid!);t.after(()=>stopOwnedProcess(native));
   await Promise.all([f.busy(0),f.busy(1)]);const questions=await Promise.all([f.question(0),f.question(1)]),before=await f.call('ping');
   const updated=await setupPublish() as any;assert.equal(updated.installed,true,JSON.stringify(updated));assert.equal(updated.brokerRestarted,true,JSON.stringify(updated));assert.notEqual((await f.call('ping')).pid,before.pid);
-  assert.deepEqual(updated.handoff,{supported:true,used:true,transferred:2,held:0});
+  await f.assertTransferred(updated);
   await f.wait(async()=>await ownedProcessState({pid:before.pid,startedAt:before.runtime.generation})==='dead','已移交两个真实订阅的旧协调器未退出',7000);
   const s=await f.status();assert.deepEqual(s.pairs.map((p:any)=>p.id).sort(),f.pairs.map(p=>p.id).sort());
   for(let i=0;i<2;i++){assert.equal((await processIdentity(identities[i]!.pid)).startedAt,identities[i]!.startedAt);assert.equal(s.peers.find((p:any)=>p.id===f.targets[i].id).sessionId,f.targets[i].sessionId);const q=s.questions.find((v:any)=>v.id===questions[i].request_id);assert.equal(q.status,'pending');assert.equal(new Date(q.expiresAt).toISOString(),questions[i].expires_at);}
@@ -70,7 +70,7 @@ test('两组忙碌原生运行时更新保留进程，卸载回收全部自有�
   };
   const gap=await updateBroker(f.home,manifest,gated);
   assert.equal(gap.restarted,true,JSON.stringify({...gap,error:String(gap.error)}));assert.equal(gapCompleted,true);
-  assert.deepEqual(gap.handoff,{supported:true,used:true,transferred:2,held:0});
+  await f.assertTransferred(gap);
   await f.wait(async()=>{
     const current=await f.status();return current.messages.some((m:any)=>m.id===original.id&&m.state==='contextObserved');
   },'接班协调器未结算原消息的持久上下文回执',10000);

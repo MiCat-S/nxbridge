@@ -1,4 +1,4 @@
-import { compareGeneration, liveProcess, probeProcesses, processAncestry, processIdentity, type ProcessIdentity, type ProcessAncestry } from './process.js';
+import { compareGeneration, liveProcess, probeProcesses, processAncestry, processGeneration, type ProcessIdentity, type ProcessAncestry } from './process.js';
 import {delay} from '../shared/time.js';
 import { stopWindowsProcess } from './windows/windows-hook-identity.js';
 import { execFile } from 'node:child_process';
@@ -40,7 +40,7 @@ export async function ownedProcessState(identity:OwnedIdentity,options?:{deadlin
       const [state]=await probeProcesses([{pid:identity.pid,procStart:identity.startedAt,generationFormat:identity.generationFormat}],10000,deadline);
       remainingTime(deadline,10000);return state!;
     }
-    const current=await processIdentity(identity.pid,{deadline});remainingTime(deadline,10000);
+    const current=await processGeneration(identity.pid,{deadline});remainingTime(deadline,10000);
     if(['Z','X'].includes(current.state??''))return 'dead';
     return compareGeneration(identity.startedAt,identity.generationFormat,{generation:current.startedAt,localTicks:current.procStart,
       ticks:current.procStartFt?String(BigInt(current.procStartFt)+504911232000000000n):undefined});
@@ -95,7 +95,7 @@ async function groupRunning(pid:number,deadline?:number):Promise<boolean>{
 export async function ownedGroupState(identity:OwnedIdentity,deadline?:number):Promise<ProcessState>{
   try{
     try{
-      const leader=await processIdentity(identity.pid,{deadline});remainingTime(deadline,2000);
+      const leader=await processGeneration(identity.pid,{deadline});remainingTime(deadline,2000);
       const state=compareGeneration(identity.startedAt,identity.generationFormat,{generation:leader.startedAt});
       if(state!=='alive')return state;
       if(!['Z','X'].includes(leader.state??''))return'alive';

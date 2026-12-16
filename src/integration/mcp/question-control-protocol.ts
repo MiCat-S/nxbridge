@@ -10,6 +10,7 @@ export const modQuestionControlSchema=modReceiverSchema.extend({operation:z.enum
   version:z.union([z.literal(1),z.literal(2)]).optional(),replaces_request_id:z.string().min(1).optional(),withdraw:z.boolean().optional(),
   form_supported:z.boolean().optional(),stop_on_user_routing:z.literal(true).optional(),
   local_only:z.literal(true).optional(),
+  lease_expires_at:z.number().int().positive().optional(),retry:z.boolean().optional(),
   lease:z.string().optional(),action:z.enum(['accept','decline','cancel']).optional(),content:z.record(z.string(),z.unknown()).optional(),
   annotations:z.record(z.string(),z.unknown()).optional(),reason:z.enum(['form_shape_unsupported','window_form_unavailable']).optional(),
   input:z.unknown().optional()});

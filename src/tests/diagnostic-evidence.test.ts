@@ -6,13 +6,87 @@ import test from 'node:test';
 import {configurationCommand} from '../app/commands/config-command.js';
 import {diagnoseGeminiHost} from '../app/commands/doctor.js';
 import {buildDoctorVerdict,buildRepairVerdict} from '../app/commands/doctor-verdict.js';
+import {faultCause} from '../broker/health/runtime-incidents.js';
 import {inspectLegacyBrokers} from '../broker/broker-legacy.js';
 import {brokerOutageNotice,inspectBrokerOutageLedger,observeBrokerReachable} from '../broker/broker-outage.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {configurationStatus,writeConfiguration} from '../config/configuration.js';
 import {loadConfig} from '../config/load.js';
 import {inspectAgyHost} from '../hosts/agy/launch.js';
+import {launchStatus,selectHostLaunch} from '../hosts/host-launch.js';
+import {selectSessionLaunch} from '../hosts/session-launch.js';
+import {LaunchEntryError,launchEntryText} from '../shared/launch-entry.js';
+import {launchFailureText,agyStatusText} from '../integration/room-copy.js';
 import {temporary} from './support/temporary.js';
+
+test('明确指定的启动项失效时，诊断和房间均定位实际配置，不改用其他程序或新登录',async t=>{
+  const home=temporary(t),file=path.join(home,'config.toml'),bad=path.join(home,'找不到');
+  writeFileSync(file,['[hosts.claude]','binary='+JSON.stringify(process.execPath),
+    'command='+JSON.stringify([bad,'--token','不能出现']),'[hosts.codex]','home='+JSON.stringify(bad)].join('\n'));
+  const config=loadConfig(home),launches=launchStatus(home,config,home);
+  const verdict=buildDoctorVerdict({launches,configuration:configurationStatus(home)});
+  for(const [host,pattern] of [['claude',/hosts\.claude\.command.*找不到.*config\.toml 第 3 行/],['codex',/hosts\.codex\.home.*找不到.*config\.toml 第 5 行/]] as const){
+    const issue=verdict.issues.find(v=>v.code==='launch_selection_'+host)!;
+    assert.match(issue.zh,pattern);
+    assert.match(issue.zh,/改好后再检查一次启动入口。$/);
+    assert.doesNotMatch(JSON.stringify(issue),/不能出现|config set|launch_command_missing/);
+    const check=(error:unknown)=>{
+      assert.ok(error instanceof LaunchEntryError);
+      assert.match(launchFailureText(error.code,'room',{host,launch_failure:{code:error.code,entry:error.entry}})!.zh,pattern);
+      assert.match(launchEntryText(error.entry,'selection').zh,/改好后再选一次。$/);
+      assert.match(faultCause(error,host).userText,/改好后会自动继续。$/);
+      return true;
+    };
+    assert.throws(()=>selectHostLaunch(host,config,{home}),check);
+    await assert.rejects(selectSessionLaunch(host,config,{home,sessionId:'原会话',configHome:home}),check);
+  }
+  writeFileSync(bad,'普通文件');
+  assert.throws(()=>selectHostLaunch('codex',config,{home}),/hosts\.codex\.home.*目录/);
+  const failure={code:'agy_unavailable',entry:{key:'hosts.agy.command' as const,value:'wrapper',managed:true},partial:false};
+  const row=agyStatusText({state:'offline',code:failure.code,now:1,turnFailure:failure});
+  assert.match(row!.zh,/nxbridge config set hosts\.agy\.command.*第一项/);
+});
+
+test('受管 home 提供取消固定命令，配置损坏改指实际错误行，不把上一版的路径归到错误项',t=>{
+  const home=temporary(t),missing=path.join(home,'上一版目录');
+  writeConfiguration(home,[{key:'hosts.claude.home',value:missing}],'terminal');
+  const config=loadConfig(home),launch=()=>selectHostLaunch('claude',config,{home,cwd:home,baseline:{}});
+  assert.throws(launch,/请在独立终端运行 nxbridge config set hosts.claude.home <正确的配置目录>；不需要固定目录的话，运行 nxbridge config unset hosts.claude.home，沿用你平时的方式。/);
+  for(const value of ['"未闭合的秘密','["非法类型的秘密"]']){
+    writeFileSync(path.join(home,'config.toml'),'# 新编辑\n[hosts.codex]\nhome = '+value);
+    assert.throws(launch,error=>{
+      assert.ok(error instanceof LaunchEntryError);
+      assert.equal(error.code,'invalid_config');
+      const copy=launchEntryText(error.entry,'selection');
+      assert.match(copy.zh,/config\.toml 第 3 行.*hosts\.codex\.home.*改好后再选一次。$/);
+      assert.doesNotMatch(JSON.stringify(copy),/秘密|上一版目录|config set/);
+      return true;
+    });
+  }
+});
+
+test('无法核验的命令行包装脚本给出各宿主的直接入口，房间、运行事故和诊断各自说明后续动作',async t=>{
+  const home=temporary(t),shim=path.join(home,'claude.cmd');
+  writeFileSync(shim,'@echo 保留用户包装逻辑');
+  writeFileSync(path.join(home,'config.toml'),['[hosts.claude]','binary='+JSON.stringify(shim),
+    '[hosts.codex]','command='+JSON.stringify([path.join(home,'codex.bat'),'--token','不可回显']),
+    '[hosts.agy]','binary='+JSON.stringify(path.join(home,'agy.ps1'))].join('\n'));
+  const config=loadConfig(home),execute=t.mock.fn(async()=>({stdout:'',stderr:''}));
+  const geminiHost=await inspectAgyHost(config,home,home,execute);
+  assert.equal(execute.mock.callCount(),0);
+  const verdict=buildDoctorVerdict({geminiHost,launches:launchStatus(home,config,home),compatibility:{hosts:{claude:{status:'unavailable'}}}});
+  assert.match(verdict.issues.find(v=>v.code==='launch_selection_claude')!.zh,/包装脚本.*config\.toml 第 2 行改成 claude\.exe 或 cli\.js 的完整路径.*再检查一次启动入口/);
+  assert.match(verdict.issues.find(v=>v.code==='launch_selection_codex')!.zh,/包装脚本.*config\.toml 第 4 行把第一项改成 codex\.exe 或 codex\.js/);
+  assert.match(verdict.issues.find(v=>v.code==='agy_unavailable')!.zh,/包装脚本.*config\.toml 第 6 行改成 agy\.exe/);
+  assert.doesNotMatch(JSON.stringify(verdict.issues),/不可回显|config set hosts\.claude\.binary/);
+  assert.throws(()=>selectHostLaunch('claude',config,{home,baseline:{}}),error=>{
+    assert.ok(error instanceof LaunchEntryError);
+    const message='hosts.claude.binary 指向的是命令行包装脚本（'+shim+'），后台需要它背后的程序。请在 config.toml 第 2 行改成 claude.exe 或 cli.js 的完整路径，改好后会自动继续。';
+    assert.equal(faultCause(error,'claude').userText,message);
+    assert.equal(launchFailureText(error.code,'房间',{host:'claude',launch_failure:{code:error.code,entry:error.entry}})!.zh,message);
+    return true;
+  });
+});
 
 test('原生 Gemini 只运行受限的版本读取，包装入口不执行',async t=>{
   const home=realpathSync.native(temporary(t)),exe=path.join(home,process.platform==='win32'?'agy.exe':'agy');
@@ -21,7 +95,7 @@ test('原生 Gemini 只运行受限的版本读取，包装入口不执行',asyn
   assert.deepEqual(await inspectAgyHost(exeConfig,home,home,execute),
     {state:'not_installed',source:'binary',reason:'configured_entry_missing',executable:exe});
   assert.equal(execute.mock.callCount(),0);
-  writeFileSync(exe,'仅文件存在，执行由测试桩控制','utf8');
+  writeFileSync(exe,'仅文件存在，执行由测试桩控制',{mode:0o755});
   assert.deepEqual(await inspectAgyHost(exeConfig,home,home,execute),{state:'available',version:'agy 1.2.3',executable:exe});
   assert.deepEqual(execute.mock.calls[0]?.arguments.slice(0,2),[exe,['--version']]);
   const script=path.join(home,'custom.mjs');
@@ -32,7 +106,7 @@ test('原生 Gemini 只运行受限的版本读取，包装入口不执行',asyn
 
 test('失效的 Gemini 包装命令优先处理覆盖项，手写和自动保存配置各走可用入口',async t=>{
   const home=temporary(t),script=path.join(home,'missing.mjs'),native=path.join(home,process.platform==='win32'?'agy.exe':'agy');
-  writeFileSync(native,'隔离的版本入口','utf8');
+  writeFileSync(native,'隔离的版本入口',{mode:0o755});
   writeConfiguration(home,[{key:'hosts.agy.binary',value:native},{key:'hosts.agy.command',value:[script]}],'terminal');
   const execute=t.mock.fn(async()=>({stdout:'agy 1.2.3',stderr:''}));
   const geminiHost=await inspectAgyHost(loadConfig(home),home,home,execute);

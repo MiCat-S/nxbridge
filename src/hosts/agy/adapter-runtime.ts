@@ -1,0 +1,60 @@
+import type {
+  AgyAcpHostIdentity,AgyCapabilities,AgyNativeRequest,AgyPromptInput,AgyReadyState,AgyTranscriptRoot,AgyTurnProgress,
+} from './contracts.js';
+import type {agyContextPreferences} from './context-policy.js';
+import type {AgyOption,AgyContextUsage} from './protocol.js';
+import type {AgyRuntimeRecord} from './runtime-record.js';
+import type {AgyInbound} from './stdio.js';
+import type {AgyWire} from './holder-wire.js';
+import type {AgyAdapterCustody} from './adapter-custody.js';
+
+export interface PendingNative {
+  request: AgyNativeRequest;
+  id: NonNullable<AgyInbound['id']>;
+  answering: boolean;
+  writing: boolean;
+  replyId?:number;
+  published?:true;
+}
+
+export type AgyTurnInput = Omit<AgyPromptInput, 'origin'> & {origin?:AgyPromptInput['origin']};
+
+export interface Runtime {
+  record: AgyRuntimeRecord;
+  wire: AgyWire;
+  custody?:AgyAdapterCustody;
+  resume?:()=>void;
+  restoredRequests?:Set<number>;
+  contextPreferences: ReturnType<typeof agyContextPreferences>;
+  transcriptRoot: AgyTranscriptRoot;
+  capabilities?: AgyCapabilities;
+  configuredBaseUrl?: string | null;
+  customLaunch?:boolean;
+  expectedNativeImage?:string;
+  pinnedAcpHost?:AgyAcpHostIdentity;
+  state: AgyReadyState;
+  native: Map<string, PendingNative>;
+  options: AgyOption[];
+  profileOptionsKnown?:boolean;
+  modelUnverified?:boolean;
+  enabled: boolean;
+  closing: boolean;
+  configuring: boolean;
+  cancelling: boolean;
+  attempt?: AgyTurnInput;
+  promptSent: boolean;
+  promptActivity?:boolean;
+  turnProducedOutput?:boolean;
+  turnProgress?:AgyTurnProgress;
+  opening: boolean;
+  activeRoute?:true;
+  replaying: boolean;
+  idleProof: boolean;
+  backgroundTools: Map<string,'pending'|'in_progress'>;
+  completedTools: Set<string>;
+  recoveryPending?:'terminal'|'config_unverified'|'compact';
+  compactOffered?: boolean;
+  openingCommands?: {sessionId:string; compact:boolean};
+  turnUsage?: AgyContextUsage;
+  compactUsage?: AgyContextUsage;
+}

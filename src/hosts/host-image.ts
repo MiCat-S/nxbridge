@@ -5,16 +5,24 @@ import {type Host} from '../types.js';
 import { profileVersionSupported } from './host-version.js';
 import {LAUNCH_VERSION_PROBE_TEXT} from './launch-failure.js';
 
-const nativeVersion=/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
-const standaloneClaude=/^(.*)\/\.local\/share\/claude\/versions\/([^/]+)$/;
-export function isStandaloneClaudeImage(image:string):boolean{
-  const location=path.posix.isAbsolute(image)?standaloneClaude.exec(image):undefined;
-  return !!location&&nativeVersion.test(location[2]!);
+import {isRenamedWindowsHostImage,nativeVersion,standaloneClaude} from '../process/host-entry.js';
+export {isClaudeNpmEntry,isRenamedWindowsHostImage,isStandaloneClaudeImage} from '../process/host-entry.js';
+
+export type HostChannel='cli'|'daemon'|'desktop'|'ide-extension';
+
+
+export function classifyHostChannel(image:string,host:Host,kind?:'daemon'|'managed'):HostChannel{
+  const file=image.replaceAll('\\','/');
+  if(kind==='daemon'||host==='codex'&&/\/app-server-daemon\//i.test(file))return'daemon';
+  if(/\/extensions\/(?:openai\.chatgpt|anthropic\.claude-code)(?:-[^/]+)?\//i.test(file)||
+    /\/\.(?:vscode|cursor|windsurf|antigravity)(?:-[\w.-]+)?\/(?:extensions|bin|cli|data)\//i.test(file)||
+    /\/(?:Visual Studio Code(?: - Insiders)?|Cursor|Windsurf|Antigravity)\.app\/Contents\//i.test(file))return'ide-extension';
+  if(/\/(?:ChatGPT|Codex|Claude)\.app\/Contents\//i.test(file)||/\/Claude\/claude-code\//i.test(file)||
+    /\/WindowsApps\/OpenAI\.(?:Codex|ChatGPT-Desktop)_[^/]+\//i.test(file)||
+    /\/Programs\/(?:ChatGPT|Codex|Claude)\/(?:app-[^/]+\/)?resources\//i.test(file))return'desktop';
+  return'cli';
 }
-export function isRenamedWindowsHostImage(image:string,host:Host):boolean{
-  const name=path.win32.basename(image),prefix=host+'.exe.old.';
-  return name.toLowerCase().startsWith(prefix)&&/^\d+$/.test(name.slice(prefix.length));
-}
+
 interface DesktopLocation {root:string;version:string;layout:'windows'|'macos'}
 export interface DesktopHostImages {version:string;images:string[];original?:string;architecture?:string;revision:string}
 export interface VerifiedHostImage {image:string;version?:string}
@@ -140,7 +148,7 @@ export function updatedHostEntry(image:string,host:Host):string|undefined{
   const normalized=image.replaceAll('\\','/'),brew=/^(.*)\/(Cellar|Caskroom)\/(codex|claude-code)\/([^/]+)\/(.+)$/.exec(normalized);
   let base:string,candidates:string[],allowed:(relative:string)=>boolean;
   const daemon=host==='codex'?/^(.*)\/packages\/app-server-daemon\/releases\/[^/]+\/(.+)$/.exec(normalized):undefined;
-  const extension=/^(.*)\/extensions\/((?:openai\.chatgpt|anthropic\.claude-code))-[^/]+\/(.+)$/.exec(normalized);
+  const extension=/^(.*)\/(extensions)\/(openai\.chatgpt|anthropic\.claude-code)-[^/]+\/(.+)$/i.exec(normalized);
   const desktop=desktopLocation(image,host);
   if(daemon){
     base=daemon[1]!;
@@ -148,18 +156,18 @@ export function updatedHostEntry(image:string,host:Host):string|undefined{
     candidates=[base+'/'+channel+'/current/'+suffix];allowed=relative=>versionedEntry(relative,channel+'/releases/',suffix);
   }else if(desktop){
     return desktopHostImages(image,host)?.images[0];
-  }else if(extension&&(extension[2]==='openai.chatgpt'?host==='codex':host==='claude')){
+  }else if(extension&&(extension[3]!.toLowerCase()==='openai.chatgpt'?host==='codex':host==='claude')){
     base=extension[1]!;
-    const root=base+'/extensions',id=extension[2]!,suffix=extension[3]!;
+    const folder=extension[2]!,root=base+'/'+folder,id=extension[3]!.toLowerCase(),suffix=extension[4]!;
     candidates=[];
     try{
       const entries=JSON.parse(readFileSync(root+'/extensions.json','utf8'));
       for(const entry of Array.isArray(entries)?entries:[]){
-        if(entry.identifier?.id?.toLowerCase()!==id||typeof entry.relativeLocation!=='string'||!entry.relativeLocation.startsWith(id+'-')||/[\\/]/.test(entry.relativeLocation))continue;
+        if(entry.identifier?.id?.toLowerCase()!==id||typeof entry.relativeLocation!=='string'||!entry.relativeLocation.toLowerCase().startsWith(id+'-')||/[\\/]/.test(entry.relativeLocation))continue;
         const candidate=root+'/'+entry.relativeLocation+'/'+suffix;if(!candidates.includes(candidate))candidates.push(candidate);
       }
     }catch{                              }
-    allowed=relative=>versionedEntry(relative,'extensions/'+id+'-',suffix);
+    allowed=relative=>process.platform==='win32'?versionedEntry(relative.toLowerCase(),'extensions/'+id+'-',suffix.toLowerCase()):versionedEntry(relative,folder+'/'+id+'-',suffix);
 
     if(candidates.filter(existsSync).length!==1)return;
   }else if(brew&&(brew[3]==='codex'?host==='codex':host==='claude')){

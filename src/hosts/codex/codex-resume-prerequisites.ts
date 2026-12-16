@@ -2,6 +2,8 @@ import path from 'node:path';
 import type { HostLaunch } from '../host-launch.js';
 import { DEFAULT_CONFIG } from '../../config/defaults.js';
 import { runCli } from '../../process/host-command.js';
+import { defaultConfigHomeFor, environmentValue } from '../../process/environment.js';
+import { sameLiteralPath } from '../launch-profiles.js';
 import { hostControlResult } from '../../shared/host-control-error.js';
 import { BridgeError } from '../../shared/errors.js';
 import { sameDirectory } from '../../shared/files.js';
@@ -33,7 +35,12 @@ export function verifyCodexResumeIdentity({configHome,launch,profile}:Omit<Resum
     || (profile.live?.modelProvider !== undefined && profile.live.modelProvider !== modelProvider)) {
     throw new BridgeError('restart_profile_unverified', '无法确认原 Codex 会话用的模型供应商或工作目录，请在原会话中核对设置。');
   }
-  if (!launch.env.CODEX_HOME || !sameDirectory(configHome, launch.configHome) || !sameDirectory(configHome, launch.env.CODEX_HOME)) {
+
+  const configured = environmentValue(launch.env, 'CODEX_HOME');
+  const matches = launch.configHomeExplicit === false
+    ? configured === undefined && sameLiteralPath(defaultConfigHomeFor('codex', launch.env), launch.configHome)
+    : !!configured && path.isAbsolute(configured) && sameLiteralPath(configured, launch.configHome);
+  if (!matches || !sameDirectory(configHome, launch.configHome)) {
     throw new BridgeError('original_home_changed', `所选 Codex 入口指向不同的配置目录。请恢复原配置目录 ${JSON.stringify(configHome)} 后重试。`);
   }
 

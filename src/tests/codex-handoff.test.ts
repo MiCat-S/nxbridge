@@ -26,7 +26,7 @@ test('交接撤销后逐路恢复未确认的线程观察，已替换的连接�
   };
   const first=install('ws://first'),second=install('ws://second'),observed:string[][]=[];
   adapter.on('threadUnconfirmed',(id,address)=>observed.push([id,address]));
-  const handoff=adapter.pauseHandoff(()=>assert.fail('不应超出暂存容量'));
+  const handoff=adapter.pauseHandoff();
   first.emit('threadUnconfirmed','one');first.emit('threadUnconfirmed','two');
   second.emit('threadUnconfirmed','stale');const replacement=install('ws://second');
   replacement.emit('threadUnconfirmed','replacement');

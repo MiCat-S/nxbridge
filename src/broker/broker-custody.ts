@@ -1,34 +1,16 @@
-import type {OwnedCodexLease} from '../hosts/codex/codex-owned-routes.js';
-import type {SessionProfile} from '../hosts/codex/codex-session-profile.js';
-
-
-export interface CustodyOffer extends OwnedCodexLease {
-  id:string;
-  groupId:string;
-  configHome?:string;
-  profile?:SessionProfile;
-
-  profileFailureCode?:string;
-}
-
-export interface ParkedCustody {
-  offers:readonly CustodyOffer[];
-  live(id:string):boolean;
-  release(id:string):void;
-  close():void;
-}
-
-export interface CustodyAcquisition {
-  offers:readonly CustodyOffer[];
-  signal:AbortSignal;
-  verify(id:string):Promise<boolean>;
-  resolve(ids:readonly string[],outcome:'transferred'|'held'):Promise<void>;
-  complete?(counts:{transferred:number;held:number}):void;
-}
+import type {ParkedCustody} from '../hosts/codex/codex-handoff.js';
+export type {CustodyAcquisition,CustodyOffer,ParkedCustody} from '../hosts/codex/codex-handoff.js';
 
 export interface CustodySeal {
   updateId:string;
+  buildId?:string;
   signal:AbortSignal;
 
   commit():void;
+}
+
+
+export async function releaseSealedBroker(parked:ParkedCustody,listener:{close():Promise<void>},writer:{release():void}):Promise<ParkedCustody>{
+  try{await listener.close();writer.release();return parked;}
+  catch(error){parked.close();throw error;}
 }

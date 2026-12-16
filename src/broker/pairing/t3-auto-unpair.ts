@@ -5,6 +5,7 @@ import { liveProcess } from '../../process/process.js';
 import type { Store } from '../../storage/store.js';
 import type { BridgeConfig, Peer } from '../../types.js';
 import type { Room } from '../../shared/room-model.js';
+import { capturePairWindow } from './pair-loss.js';
 import { pairChangeKey, type PairChange } from './pair-changes.js';
 import type { RoomCoordinator } from '../rooms/coordinator.js';
 import { memberEnabled } from '../member-control.js';
@@ -127,10 +128,8 @@ export function completeT3Room(store: Store, coordinator: RoomCoordinator, room:
     if (store.cooperationFor(id)?.id === room.id) { notify(id, randomUUID(), message); continue; }
     const peer = store.peer(id);
     if (peer.host === 'agy') continue;
-    const binding = store.bindings.current(id);
     const notice: PairChange = {
-      id: randomUUID(), pair_id: room.id, session_id: peer.sessionId,
-      ...(binding ? {binding: {key: binding.key, epoch: binding.epoch}} : {}), at: Date.now(),
+      id: randomUUID(), pair_id: room.id, ...capturePairWindow(store, peer), at: Date.now(),
       state: 'pending', source: 'pair_changed', wake: false,
       cancelled_message_ids: [], uncertain_message_ids: [], message,
     };

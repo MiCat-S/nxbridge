@@ -2,7 +2,15 @@ import {type BigIntStats} from 'node:fs';
 import {open} from 'node:fs/promises';
 import {matchesRolloutSeam,parseCodexRolloutRecord,readRolloutSeam,RolloutCache,ROLLOUT_SCAN_BYTES,ROLLOUT_SCAN_MS,rolloutHeader,rolloutReads,RolloutFrames,RolloutTurnStart,rolloutStartEvents,rolloutEndEvents,sameRollout,sameRolloutVersion,scanRollout,settleRollout,type RolloutSeam} from './codex-rollout.js';
 
-interface PendingTool {id:string;at:number}
+interface PendingTool {id:string;at:number;sleepUntil?:number}
+
+function sleepDeadline(call:Record<string,unknown>|undefined,at:number):number|undefined{
+  if(call?.type!=='function_call'||call.namespace!=='clock'||call.name!=='sleep'||typeof call.arguments!=='string')return;
+  try{
+    const duration=JSON.parse(call.arguments)?.duration_ms;
+    if(Number.isSafeInteger(duration)&&duration>0&&duration<=43200000&&Number.isFinite(new Date(at+duration).getTime()))return at+duration;
+  }catch{                         }
+}
 export interface CodexPendingTools {calls:PendingTool[];complete:boolean}
 interface ToolScan {
   turnId:string;stat:BigIntStats;seam:RolloutSeam;start:RolloutTurnStart;frames?:RolloutFrames;
@@ -92,7 +100,8 @@ async function readTools(file:string,sessionId:string,turnId:string,key:string):
         const at=Date.parse(row?.timestamp??projection?.timestamp??'');
         if(typeof callId!=='string'||!callId||!Number.isFinite(at)){state.complete=false;return;}
 
-        pending.set(callId,{id:callId,at});
+        const sleepUntil=sleepDeadline(p,at);
+        pending.set(callId,{id:callId,at,...(sleepUntil===undefined?{}:{sleepUntil})});
       }else if((itemType==='function_call_output'||itemType==='custom_tool_call_output')&&(explicitScope===undefined||explicitScope===turnId)){
         if(typeof callId==='string'&&callId)pending.delete(callId);
         else state.complete=false;

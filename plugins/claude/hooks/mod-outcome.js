@@ -41,6 +41,9 @@ export function failInvocation(state,operation,error){if(state){state.phase=oper
 const callSuffix=state=>state?.callId?'; request_id='+state.callId:'';
 export function sendFailure(state,error,outer=false){
   if(state?.message?.owner==='current')return{success:true,message:`saved; later confirmation unavailable; message_id=${state.message.id}; do not resend`,display:'消息已保存，后续状态未确认'};
+  if(error?.code==='formation_draft_rejected'&&error.uncertain===false)return{success:false,
+    message:modelMessage(error)+(state?.earlierPlan?'; this new message was not sent or queued':''),
+    display:(error.user_text??error.message)+(state?.earlierPlan?'这次的新消息未发送，也未排队。':'')};
   if(state?.selectionId||state?.planId){
     const identity=state.selectionId?`selection_id=${state.selectionId}`:`plan_id=${state.planId}`;
     const route=identity+(state.selectionId?'; continue the original selection via select_partner':'; user continues the original room plan via /nxbridge room');

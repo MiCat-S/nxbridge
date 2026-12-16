@@ -48,6 +48,16 @@ for(const foreground of [false,true])test((foreground?'前台 hook':'App Server'
   if(!foreground)assert.equal(f.store.events().filter(event=>event.type==='health.alert').length,1,'证据确认无在途工具后仍保留真实静默提醒');
 });
 
+test('五分钟静默后补查原生时钟，多个工具并存时不能用其中一个预测整轮结束',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const f=native(t),start=Date.now();
+  f.append({type:'function_call',name:'sleep',namespace:'clock',call_id:'clock',arguments:'{"duration_ms":3600000}'});
+  t.mock.timers.tick(4*60000);await f.check();assert.equal(f.health().state,'running');
+  t.mock.timers.tick(60000);await f.check();assert.deepEqual(f.health().toolWait,{since:start,sleepUntil:start+3600000});
+  f.pending('other');t.mock.timers.tick(30001);await f.check();
+  assert.deepEqual(f.health().toolWait,{since:start+300000});assert.equal(f.health().lastProgressAt,start);
+});
+
 test('读不到原生尾部时撤回静默结论，证据恢复且确认无在途工具后仍能触发提醒',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});const f=native(t),progress=f.health().lastProgressAt;
   f.thread.path=f.file+'.missing';t.mock.timers.tick(SILENCE_MS);await f.check();

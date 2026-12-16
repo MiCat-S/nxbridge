@@ -6,6 +6,8 @@ import { InHostConfiguration, configurationArguments, type ConfigurationSession 
 import { loadBridgeConfig, writeConfiguration } from '../config/configuration.js';
 import { CONFIG_FIELDS } from '../config/config-schema.js';
 import { ConfigurationReload } from '../config/config-reload.js';
+import {configurationCommand} from '../app/commands/config-command.js';
+import {modelError} from '../integration/mcp/model-error.js';
 import { Broker } from '../broker/coordinator.js';
 import { Store } from '../storage/store.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
@@ -20,6 +22,38 @@ function makeProposal(service:InHostConfiguration,who:ConfigurationSession,input
   const shown=service.model(who,input) as any,hidden=service.pending(who) as any,token=/confirm ([a-f0-9]{16})$/.exec(hidden.confirmation)![1]!;
   assert.equal(shown.token,undefined);assert.ok(!JSON.stringify(shown).includes(token),'模型结果不能包含确认码');return{...shown,token,confirmation:hidden.confirmation};
 }
+
+test('手写配置有误时，终端、窗口和模型拒绝修改，指明原文件、行与键，改好后可重试',async t=>{
+  const home=temporary(t),user=path.join(home,'config.toml'),managed=path.join(home,'config.managed.toml');
+  const service=new InHostConfiguration(home),who=session('claude'),key='questions.timeout_ms';
+  const terminal={origin:{pid:7,procStart:'10',tty:true as const},ancestry:async()=>({ancestors:[{pid:7,parentPid:0,name:'xonsh',startedAt:'10'}],complete:true,reason:'root'})};
+  writeConfiguration(home,[{key,value:150}],'terminal');
+  const saved=readFileSync(managed,'utf8');
+  for(const line of ['args=["--resume=秘密"]','args=["未闭合秘密']){
+    const raw='\ufeff# 私密备注\r\n\r\n[hosts.claude]\r\n'+line+'\r\n';
+    writeFileSync(user,raw,'utf8');
+    const check=(error:unknown)=>{
+      const detail=error as {code:string;message:string;configLocation:unknown};
+      assert.equal(detail.code,'invalid_config');
+      assert.deepEqual(detail.configLocation,{file:'config.toml',line:4,key:'hosts.claude.args'});
+      assert.match(detail.message,/^未保存：config\.toml 第 4 行 hosts\.claude\.args 有误（.*(?:--resume|TOML).*）。先改正这一行，再运行这条命令。$/);
+      const text=modelError(error).message;
+      assert.match(text,/Nothing saved.*config\.toml.*line 4.*hosts\.claude\.args.*(?:--resume|TOML).*fix.*retry/i);
+      assert.doesNotMatch(detail.message+text,/秘密|私密备注|:4:\d+|config\.managed\.toml/);
+      assert.ok(!text.includes(home));return true;
+    };
+    for(const args of [['set',key,'250'],['unset',key]]){
+      await assert.rejects(configurationCommand(home,args,terminal),check);
+      assert.throws(()=>service.human(who,args),check);
+    }
+    for(const request of [{action:'set',key,value:250},{action:'unset',key},{action:'propose',edits:[{key:'hosts.agy.args',value:['--verbose']}]}])
+      assert.throws(()=>service.model(who,request),check);
+    assert.throws(()=>service.pending(who),{code:'config_proposal_missing'});
+    assert.equal(readFileSync(user,'utf8'),raw);assert.equal(readFileSync(managed,'utf8'),saved);
+  }
+  writeFileSync(user,'[hosts.claude]\nargs=[]\n');
+  service.model(who,{action:'set',key,value:250});assert.equal(loadBridgeConfig(home).questionTimeoutMs,250);
+});
 test('双端模型安全写入直接生效，敏感项只生成精确差异，原生确认单次提交',t=>{
   for(const host of ['claude','codex'] as const){
     const home=temporary(t),service=new InHostConfiguration(home),who=session(host);
@@ -165,7 +199,7 @@ test('首次配置提案不会覆盖等待确认期间新出现的旧版配置',
   assert.equal(loadBridgeConfig(home).questionTimeoutMs,360);
 });
 
-test('原生命令允许敏感写入但不改用户 TOML，非法批次不写入，秘密不进入差异',t=>{
+test('原生命令允许敏感写入但不改用户 TOML，非法批次不写入，秘密不进入模型差异',t=>{
   const home=temporary(t),service=new InHostConfiguration(home),who=session('claude');
   assert.deepEqual(configurationArguments('set hosts.codex.command ["程序", "带 空格", ""]'),['set','hosts.codex.command','["程序", "带 空格", ""]']);
   service.human(who,configurationArguments('set collaboration.implicit never'));assert.equal(loadBridgeConfig(home).implicit,'never');
@@ -252,20 +286,111 @@ test('协调器启动期间的配置改动在首轮热重载生效',async t=>{
   assert.equal(store.events().filter(event=>event.type==='configuration.reload.applied').length,1);
 });
 
-test('给人看的配置命令附可读文字：列表、待确认差异与确认行、保存结果；秘密不进入文字，模型结果不带文字',t=>{
+test('给人看的配置命令附可读文字，只有人工待确认页显示本次提议的完整启动命令',t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-07T08:00:00.982Z')});
   const home=temporary(t),service=new InHostConfiguration(home),who=session('claude');
   const list=service.human(who,['list']) as any;
   assert.match(list.text,/^nxbridge 配置（/);assert.match(list.text,/\n- collaboration\.implicit = \S+（默认值/);assert.ok(Array.isArray(list.entries),'结构化字段保留');
   assert.match((service.human(who,['set','collaboration.implicit','never']) as any).text,/^已修改：collaboration\.implicit。保存成功/);
   assert.equal((service.human(who,['set','collaboration.implicit','never']) as any).text,'配置没有变化。');
-  const shown=service.model(who,{action:'set',key:'hosts.codex.command',value:['程序','--token','不能展示']}) as any;
+  const shown=service.model(who,{action:'set',key:'hosts.codex.command',value:['程序','--token','仅供本人核对']}) as any;
   assert.equal(shown.text,undefined,'模型拿到的结果不附文字');
+  assert.doesNotMatch(JSON.stringify(shown),/仅供本人核对/);
   const pending=service.human(who,['pending']) as any;
   assert.match(pending.text,/^待确认的配置变更（还剩 10 分钟有效）：\n- hosts\.codex\.command：（未设置） → /);
   assert.match(pending.text,/核对无误后，在本窗口输入下面这一行确认：\n\/nxbridge config confirm [a-f0-9]{16}$/);
-  assert.doesNotMatch(pending.text,/不能展示/);
+  assert.match(pending.text,/\["程序","--token","仅供本人核对"\]/);
   assert.equal(pending.expiresAt,shown.expiresAt);
   t.mock.timers.tick(9000);assert.match((service.human(who,['pending']) as any).text,/还剩 9 分钟有效/);
   t.mock.timers.tick(9*60000);assert.match((service.human(who,['pending']) as any).text,/1 分钟内过期/);
+});
+
+test('三家宿主的启动参数和环境变量只能由本人确认，提案快照和审计不泄漏环境值',t=>{
+  const home=temporary(t),audit:unknown[]=[],service=new InHostConfiguration(home,Date.now,()=>{},(name,data)=>audit.push({name,data}));
+  for(const host of ['claude','codex','agy'] as const){
+    const who={...session('codex'),host},key='hosts.'+host+'.env',argsKey='hosts.'+host+'.args';
+    const envField=`${host}Env` as const,argsField=`${host}Args` as const;
+    const before={PUBLIC:'原始秘密'},env={LABEL:'新秘密\n\u202e',EMPTY:''},args=host==='codex'?['--token=参数秘密']:['--token','参数秘密'];
+    const expected=[...args];
+    writeConfiguration(home,[{key,value:before}],'terminal');
+    const proposal=makeProposal(service,who,{action:'propose',edits:[{key,value:env},{key:argsKey,value:args}]});
+    assert.equal(proposal.status,'needs_confirmation');
+    assert.deepEqual(loadBridgeConfig(home)[envField],before);
+    assert.doesNotMatch(JSON.stringify(proposal),/秘密/);
+    env.LABEL='提交后替换';args[args.length-1]='提交后替换';
+    const pending=service.human(who,['pending']) as any;
+    assert.match(pending.text,/新秘密\\n\\u202e/);assert.match(pending.text,/参数秘密/);
+    assert.doesNotMatch(pending.text,/原始秘密|提交后替换/);
+    service.human(who,['confirm',proposal.token]);
+    const saved=loadBridgeConfig(home);
+    assert.deepEqual(saved[envField],{LABEL:'新秘密\n\u202e',EMPTY:''});
+    assert.deepEqual(saved[argsField],expected);
+    const list=service.model(who,{action:'list'}) as any;
+    assert.equal(list.lastChange.origin,host+'-user');
+    assert.doesNotMatch(JSON.stringify([audit,list,service.model(who,{action:'get',key})]),/秘密|提交后替换/);
+    const unset=makeProposal(service,who,{action:'unset',key});assert.doesNotMatch(JSON.stringify(unset),/秘密/);
+    assert.doesNotMatch(JSON.stringify(service.pending(who)),/秘密/);
+    service.confirm(who,unset.token);
+  }
+});
+
+test('模型不能通过单项或批量配置提议加载器变量，用户可在原生命令中亲自设置',t=>{
+  const home=temporary(t),who=session('claude'),service=new InHostConfiguration(home),key='hosts.claude.env';
+  for(const name of ['LD_PRELOAD','Dyld_Insert_Libraries','node_options','NODE_PATH','PATH','PYTHONPATH','BASH_ENV']){
+    const change={key,value:{[name]:'拒绝值'}};
+    for(const input of [{action:'set',...change},{action:'propose',edits:[{key:'questions.timeout_ms',value:45},change]}])
+      assert.throws(()=>service.model(who,input),error=>{
+        assert.doesNotMatch(String(error),/拒绝值/);return (error as any).code==='config_manual_required';
+      });
+  }
+  assert.equal(existsSync(path.join(home,'config.managed.toml')),false);
+  assert.throws(()=>service.pending(who),{code:'config_proposal_missing'});
+  service.human(who,configurationArguments('set hosts.claude.env {"NODE_OPTIONS":"手写设置", "LABEL":"含 空格"}'));
+  assert.deepEqual(loadBridgeConfig(home).claudeEnv,{NODE_OPTIONS:'手写设置',LABEL:'含 空格'});
+  assert.doesNotMatch(JSON.stringify(service.model(who,{action:'get',key})),/手写设置|含 空格/);
+});
+
+test('环境提案按最后生效的整表比较，保留 PATH 可提议其他变量，修改或省略加载器变量均拒绝',t=>{
+  const home=temporary(t),service=new InHostConfiguration(home),who=session('codex');
+  for(const host of ['claude','codex','agy'] as const){
+    const key='hosts.'+host+'.env',initial={PATH:'私密路径',LABEL:'原始值'},next={...initial,LABEL:'新值'};
+    writeConfiguration(home,[{key,value:initial}],'terminal');
+    for(const input of [
+      {action:'unset',key},{action:'set',key,value:{LABEL:'新值'}},
+      {action:'set',key,value:{...next,PATH:'其他私密路径'}},
+      {action:'propose',edits:[{key,value:next},{key}]},
+      {action:'propose',edits:[{key,value:{Path:'私密路径'}}]},
+    ])assert.throws(()=>service.model(who,input),error=>{
+      assert.equal((error as any).code,'config_manual_required');assert.ok(String(error).includes(key));
+      assert.match(String(error),/PATH/);assert.doesNotMatch(String(error),/私密路径|新值/);return true;
+    });
+    const proposal=makeProposal(service,who,{action:'propose',edits:[{key},{key,value:next}]});
+    assert.equal(proposal.status,'needs_confirmation');assert.doesNotMatch(JSON.stringify(proposal),/私密路径|新值|原始值/);
+    assert.deepEqual(loadBridgeConfig(home)[`${host}Env` as const],initial);
+    const pending=service.human(who,['pending']) as any;
+    assert.match(pending.text,/私密路径/);assert.match(pending.text,/新值/);
+    service.confirm(who,proposal.token);
+    assert.deepEqual(loadBridgeConfig(home)[`${host}Env` as const],next);
+  }
+});
+
+test('Claude 内联设置同样比较加载器变量，保留旧值修改其他项须经人工确认',t=>{
+  const home=temporary(t),service=new InHostConfiguration(home),who=session('codex'),key='hosts.claude.args';
+  const settings=(env:Record<string,string>)=>JSON.stringify({env});
+  const base={PATH:'私密路径',LABEL:'旧值'},next={...base,LABEL:'新值'};
+  const manual=(error:unknown)=>{
+    assert.equal((error as any).code,'config_manual_required');
+    assert.match(modelError(error).message,/--settings\.env.*(?:PATH|NODE_OPTIONS)|(?:PATH|NODE_OPTIONS).*--settings\.env/);
+    assert.doesNotMatch(String(error)+modelError(error).message,/私密路径|机密|新值/);return true;
+  };
+  assert.throws(()=>service.model(who,{action:'set',key,value:['--settings='+settings({NODE_OPTIONS:'机密'})]}),manual);
+  const original=['--settings',settings(base)];
+  writeConfiguration(home,[{key,value:original}],'terminal');
+  for(const value of [undefined,['--settings','{}'],['--settings='+settings({PATH:'机密'})],['--settings='+settings({NODE_OPTIONS:'机密'}),...original]])
+    assert.throws(()=>service.model(who,{action:'propose',edits:[{key,value}]}),manual);
+  const args=['--settings='+settings(next)];
+  const proposal=makeProposal(service,who,{action:'set',key,value:args});
+  assert.doesNotMatch(JSON.stringify(proposal),/私密路径|新值/);
+  assert.deepEqual(loadBridgeConfig(home).claudeArgs,original);
+  service.confirm(who,proposal.token);assert.deepEqual(loadBridgeConfig(home).claudeArgs,args);
 });

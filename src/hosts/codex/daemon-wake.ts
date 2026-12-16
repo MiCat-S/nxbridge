@@ -14,6 +14,13 @@ export function observeDaemonContext(store:Store,peer:ContextPeer,endpoint:Conte
   const key=contextKey(peer,endpoint);if(!key||!peer.sessionId)return;
   const previous=store.setting<NativeContext>(key);if(previous?.sessionId===peer.sessionId)return;
   store.setSetting(key,{sessionId:peer.sessionId,revision:(previous?.revision??0)+1});
+
+  if(store.onDeliveryChange)store.afterCommit('daemon_context',()=>{
+    for(const id of store.readyCodexRecipients()){
+      const target=store.getPeer(id);
+      if(target&&store.activeEndpoints(id).some(ep=>ep.daemon&&contextKey(target,ep)===key))store.onDeliveryChange?.(id);
+    }
+  });
 }
 export function daemonContextChanged(store:Store,peer:Peer,endpoint:Endpoint|undefined):boolean{
   if(!endpoint?.daemon)return false;const pair=store.cooperationFor(peer.id),key=contextKey(peer,endpoint);if(!pair||!key)return false;
@@ -26,6 +33,7 @@ export function authorizeDaemonWake(store:Store,pair:Pair,source:'selection'|'co
   const peer=store.peer(pair.codex),endpoint=store.endpoint(peer.id),key=endpoint?contextKey(peer,endpoint):undefined;
   store.setSetting('daemonWakeConsent:'+pair.id,{source,at:Date.now(),memberId:peer.id,membershipId:store.cooperationFor(peer.id)?.membershipId,
     contextRevision:key?store.setting<NativeContext>(key)?.revision??0:0});
+  store.deliveryChanged(peer.id);
 }
 export function authorizeRoomDaemonWake(store:Store,peer:Peer):void{
   const room=store.cooperationFor(peer.id),endpoint=store.endpoint(peer.id);
@@ -34,6 +42,7 @@ export function authorizeRoomDaemonWake(store:Store,peer:Peer):void{
   store.setSetting(setting,{...previous,members:{...previous?.members,[peer.id]:{source:'selection',at:Date.now(),memberId:peer.id,
     membershipId:room.membershipId,sessionId:peer.sessionId??undefined,endpointEpoch:endpoint.epoch,
     contextRevision:key?store.setting<NativeContext>(key)?.revision??0:0}}} satisfies RoomWakeConsent);
+  store.deliveryChanged(peer.id);
 }
 
 function consentFor(store:Store,roomId:string,peer:Pick<Peer,'id'|'host'>):RoomWakeConsent|undefined{

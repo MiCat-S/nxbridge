@@ -5,7 +5,7 @@ import test,{type TestContext} from 'node:test';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {hasAgyAcpArguments} from '../hosts/agy/acp-host.js';
 import type {AgyPromptReceipt,AgyRuntimeEvents} from '../hosts/agy/contracts.js';
-import {AgyRuntimeRecords} from '../hosts/agy/runtime-record.js';
+import {AgyRuntimeRecords,agyCommandKey} from '../hosts/agy/runtime-record.js';
 import {AgyRpcError,classifyAgyProviderError} from '../hosts/agy/stdio.js';
 import {createTranscriptCursor,initTranscriptCursorAtEnd,pinAgyTranscriptRoot,scanAgyTranscriptBatchesAsync} from '../hosts/agy/hook-bundle.js';
 import {sessionProfileOptions} from '../hosts/agy/protocol.js';
@@ -116,6 +116,8 @@ test('AGY 错误按结构化状态分类，普通 404 不冒充模型不存在',
   }
   assert.equal(classifyAgyProviderError({message:'404 model model-a is not found',activeModel:'model-a'}),undefined);
   assert.equal(classifyAgyProviderError({rpcCode:-32602,data:{status:404}}),undefined);
+  assert.deepEqual(classifyAgyProviderError({rpcCode:-32000,data:{error:{code:504,status:'DEADLINE_EXCEEDED'}}}),
+    {code:'agy_provider_error',httpStatus:504,upstreamStatus:'DEADLINE_EXCEEDED'});
   assert.deepEqual(classifyAgyProviderError({rpcCode:-32000,data:{error:{code:404,status:'sk_private_credentials',model:'credential-in-model',message:'project missing'}}}),
     {code:'agy_provider_error',httpStatus:404});
   assert.equal(classifyAgyProviderError({rpcCode:-32000,data:{error:{status:'MODEL_NOT_FOUND',model:'credential-in-model'}},activeModel:'model-a'})?.model,'model-a');
@@ -145,7 +147,8 @@ test('AGY 启动命令前缀实际传入原生进程，配置更新同时报告�
   assert.equal(f.adapter.modelProfile(peer).model,'model-b');
   assert.deepEqual(observed.at(-1),{model:'model-b',effort:undefined});
   const record=new AgyRuntimeRecords(f.home).get(f.input.scope)!;
-  assert.deepEqual(record.command,[process.execPath,...f.input.prefix]);
+  assert.equal(record.launchKey,agyCommandKey(f.input));
+  assert.doesNotMatch(JSON.stringify(record),/fake-acp\.mjs|requests\.jsonl/);
   assert.equal(f.requests().filter(request=>request.method==='session/new').length,1);
   await f.adapter.closeOwned(route);
 });
@@ -221,6 +224,23 @@ test('AGY 不确定的创建和不同工作目录不会被新命令覆盖',async
   assert.deepEqual(records.get(f.input.scope),saved);
   records.set({...saved,phase:'closed',sessionId:'old',cwd:path.join(f.home,'other')});
   await assert.rejects(f.adapter.openOwned({...f.input,intent:'resume',expectedSessionId:'old'}),{code:'agy_open_conflict'});
+});
+
+test('AGY 创建回执同步落盘失败立即拒绝打开，收尾保留原 SID，后续只恢复',async t=>{
+  const f=fixture(t),records=(f.adapter as unknown as {records:AgyRuntimeRecords}).records,save=records.set.bind(records);
+  let fail=true;
+  t.mock.method(records,'set',(record:Parameters<AgyRuntimeRecords['set']>[0])=>{
+    if(fail&&record.sessionId&&record.phase==='opening'){fail=false;throw Error('隔离创建回执故障');}
+    save(record);
+  });
+  await assert.rejects(f.adapter.openOwned(f.input),/隔离创建回执故障/);
+  const sid=records.get(f.input.scope)?.sessionId;
+  assert.equal(sid,'field-saved-session');
+  await assert.rejects(f.adapter.openOwned({...f.input,authorizeEmptyRetry:()=>{}}),{code:'agy_session_unverified'});
+  const resumed=await f.adapter.openOwned({...f.input,intent:'resume',expectedSessionId:sid});
+  assert.equal(resumed.route.sessionId,sid);
+  assert.deepEqual(f.requests().map(row=>row.method),['initialize','session/new','initialize','session/resume']);
+  await f.adapter.closeOwned(resumed.route);
 });
 
 test('AGY 用户恢复写账本失败不改变连接门禁，存储恢复后仍可沿原会话重新启用',async t=>{

@@ -110,6 +110,8 @@ test('旧 nxbridge 身份的真实后台：无订阅不触碰已加载线程，�
   store.deactivate(peer.id);store.updatePeer(peer.id,{state:'offline'});
   store.saveEndpoint({peerId:peer.id,mode:'embedded',address:'',epoch:'embedded:'+native.pid+':'+native.startedAt+':'+thread.id,pid:native.pid,procStart:native.startedAt,processKind:'app-server',configHome:codexHome,seenAt:Date.now(),active:true});
   await broker.start();
+
+  await wait(()=>store.endpoint(peer.id)?.mode==='app-server'&&!!store.setting('codexIdentity:'+peer.id));
   assert.equal(store.endpoint(peer.id)?.mode,'app-server');assert.equal(store.bindings.current(peer.id),undefined);assert.equal(store.endpoints(peer.id).some(e=>e.active&&e.mode==='embedded'),false);
   await broker.pump();assert.equal(liveProcess(native.pid),true);assert.equal(requests.length,cutoff);assert.equal(store.message(message.id).attempts,0);assert.match((broker.status() as any).capabilities.identityIssues[0].message,/卸载/);
   assert.equal((await old.request('thread/read',{threadId:thread.id,includeTurns:false})).thread.status.type,'active');

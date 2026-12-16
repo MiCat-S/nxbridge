@@ -76,6 +76,56 @@ test('冷历史不阻塞其他配对，等待期间暂停的配对不投递，�
   assert.equal(f.store.message(next.id).state,'runtimeQueued');
 });
 
+test('停用的离线收件人只随五秒巡检，待发记录保留',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:100000});
+  t.mock.method(performance,'now',()=>Date.now());
+  const f=fixture(t),broker=f.broker as unknown as ScheduledBroker,members=lifecycle(f.broker);
+  const message=f.store.accept(f.store.pair(f.c.id,f.x.id),f.x,'暂停投递','disabled-inbox');
+  f.store.deactivate(f.c.id);
+  f.store.updatePeer(f.c.id,{owner:'nxbridge',state:'offline',enabled:false});
+  const reads=t.mock.method(f.store,'pendingRecipients'),pump=t.mock.method(f.broker,'pump',async()=>{});
+  t.mock.method(members,'observeManagedExits',async()=>{});
+  t.mock.method(f.broker,'reconcile',async()=>true);
+  broker.scheduling=true;broker.armSchedulers();
+  for(let i=0;i<9;i++){t.mock.timers.tick(1000);await settle();}
+  assert.equal(reads.mock.callCount(),2);
+  assert.equal(pump.mock.callCount(),2);
+  assert.equal(f.store.message(message.id).state,'accepted');
+});
+
+test('Claude 切换上下文期间保留一秒检查，切换结束后只推进该收件人',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:100000});
+  t.mock.method(performance,'now',()=>Date.now());
+  const f=fixture(t),broker=f.broker as unknown as ScheduledBroker,endpoint=f.store.endpoint(f.c.id)!;
+  f.store.accept(f.store.pair(f.c.id,f.x.id),f.x,'等待上下文切换','context-transition');
+  f.store.saveEndpoint({...endpoint,pendingContext:true});
+  const pump=t.mock.method(f.broker,'pump',async()=>{});
+  t.mock.method(f.broker,'reconcile',async()=>true);
+  broker.scheduling=true;broker.armSchedulers();
+  t.mock.timers.tick(1000);await settle();
+  assert.equal(pump.mock.callCount(),1);
+  f.store.saveEndpoint(endpoint);
+  t.mock.timers.tick(1000);await settle();
+  assert.deepEqual(pump.mock.calls.map(call=>call.arguments[0]),[undefined,new Set([f.c.id])]);
+});
+
+test('收件人跨巡检的退避只在临近期限时恢复秒级检查，不提前投递',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:100000});
+  t.mock.method(performance,'now',()=>Date.now());
+  const f=fixture(t),broker=f.broker as unknown as ScheduledBroker,members=lifecycle(f.broker);
+  f.store.accept(f.store.pair(f.c.id,f.x.id),f.x,'稍后投递','delayed-inbox');
+  members.delayRetry(f.c.id,7400);
+  const reads=t.mock.method(f.store,'pendingRecipients'),pump=t.mock.method(f.broker,'pump',async()=>{});
+  t.mock.method(members,'observeManagedExits',async()=>{});
+  t.mock.method(f.broker,'reconcile',async()=>true);
+  broker.scheduling=true;broker.armSchedulers();
+  for(let i=0;i<7;i++){t.mock.timers.tick(1000);await settle();}
+  assert.equal(reads.mock.callCount(),4);
+  assert.deepEqual(pump.mock.calls.map(call=>call.arguments[0]),[undefined,undefined]);
+  t.mock.timers.tick(1000);await settle();
+  assert.deepEqual(pump.mock.calls.at(-1)!.arguments[0],new Set([f.c.id]));
+});
+
 test('离线待投递只驱动目标恢复，正常目标仍在下一次一秒检查推进',async t=>{
   t.mock.timers.enable({apis:['Date','setTimeout'],now:100000});
   t.mock.method(performance,'now',()=>Date.now());

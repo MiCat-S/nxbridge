@@ -59,7 +59,7 @@ export interface RoomMemberView extends RoomMemberFacts {
   state:PeerState;
   enabled:boolean;
   host_enabled?:boolean;
-  launch_failure?:{code:string;at?:number;next_at?:number;claude?:NonNullable<Peer['launchFailure']>['claude']};
+  launch_failure?:{code:string;at?:number;next_at?:number;entry?:NonNullable<Peer['launchFailure']>['entry'];claude?:NonNullable<Peer['launchFailure']>['claude']};
   health?:{state:string;completion?:string;modelRequest?:{state:string;kind:string;statusCode?:number;blocking?:boolean;at:number}};
   provider_pause?:{kind:string;scope:'member'|'account';windowLabel?:string;resetsAt?:number;resumeAt?:number;
     model?:string;modelGroup?:string;alternativeGroups?:{name:string;remainingPct:number}[];heldCount:number;observedAt?:number};
@@ -116,6 +116,8 @@ export interface RoomDelivery extends RoomDeliveryKey {
   updatedAt:number;
 }
 
+
+export const TOPIC_RELEASE_TIMING={quietMs:15000,awaitingReplyMs:90000,maxHeldMs:300000} as const;
 export interface RoomTopic {
   id:string;
   roomId:string;

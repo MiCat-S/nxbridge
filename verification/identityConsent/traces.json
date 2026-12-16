@@ -1,0 +1,2219 @@
+{
+  "specHash": "28a08c1c515b508620ed4e17022eefbf48a7254fe317ae3780846026c1df1502",
+  "runs": {
+    "automatic": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "checked",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "shown",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "wrongProof",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "shown",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "continuation",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "notice",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "notice",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "wakeB",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "automatic",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": []
+          }
+        }
+      }
+    ],
+    "handback": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "checked",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "shown",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "window",
+        "state": {
+          "blocked": true,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "handback",
+        "state": {
+          "blocked": true,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "staleToken",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "restored",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "cleared",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      }
+    ],
+    "interrupted": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "checked",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "shown",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "reserved",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "committing",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "interrupted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "interrupted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "blocked": true,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "interrupted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "signal",
+        "state": {
+          "blocked": true,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "interrupted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "intact",
+        "state": {
+          "blocked": true,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "checked",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "shown",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "handback",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "signal",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      }
+    ],
+    "lost": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "checked",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "shown",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "reserved",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "committing",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "interrupted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "interrupted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "restored",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "interrupted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "signal",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "interrupted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "beforeStop",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      }
+    ],
+    "notice": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "wakeB",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice"
+            ]
+          }
+        }
+      },
+      {
+        "event": "continuation",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "notice"
+            ]
+          }
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "checked",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "notice"
+            ]
+          }
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "shown",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "notice"
+            ]
+          }
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "shown",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "notice"
+            ]
+          }
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "reserved",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "notice"
+            ]
+          }
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "committing",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "notice"
+            ]
+          }
+        }
+      },
+      {
+        "event": "signal",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "submitted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "notice"
+            ]
+          }
+        }
+      },
+      {
+        "event": "originLeft",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A"
+            ]
+          },
+          "phase": "submitted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "notice"
+            ]
+          }
+        }
+      },
+      {
+        "event": "originRejoined",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A"
+            ]
+          },
+          "phase": "submitted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "notice"
+            ]
+          }
+        }
+      },
+      {
+        "event": "successor",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A"
+            ]
+          },
+          "phase": "replacing",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "notice"
+            ]
+          }
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A"
+            ]
+          },
+          "phase": "accepted",
+          "retired": {
+            "#set": [
+              "notice"
+            ]
+          },
+          "risk": {
+            "#set": [
+              "notice"
+            ]
+          }
+        }
+      }
+    ],
+    "partial": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "checked",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "shown",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "notice",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "wakeB",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "checked",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "shown",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "staleToken",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "shown",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "hookToken",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "shown",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "reserved",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "committing",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "oldSubmit",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "committing",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "signal",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "submitted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "submitted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "wrongSession",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "submitted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "sameProcess",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "submitted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "successor",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "replacing",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": [
+              "A"
+            ]
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "accepted",
+          "retired": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": [
+              "A"
+            ]
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "accepted",
+          "retired": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "wake"
+            ]
+          }
+        }
+      }
+    ],
+    "replaced": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "waiting",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "checked",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "present",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "shown",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "reserved",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "committing",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "signal",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "submitted",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "replaceEndpoint",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "superseded",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "blocked": false,
+          "notified": {
+            "#set": []
+          },
+          "origins": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "phase": "superseded",
+          "retired": {
+            "#set": []
+          },
+          "risk": {
+            "#set": [
+              "continuation",
+              "notice",
+              "wake",
+              "wakeB"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

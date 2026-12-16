@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { pairCallId } from '../hosts/codex/pair-call.js';
 import { fixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
 import { temporary } from './support/temporary.js';
@@ -138,6 +139,8 @@ for(const partner of [false,true])test('旧未知来信只在完整核验后放�
   writeFileSync(history,JSON.stringify({type:'session_meta',payload:{id:'x'}})+'\n','utf8');
   const stranded=f.store.accept(pair,f.c,'旧任务已由其他轮次处理，不能重发','stranded');f.store.claim(stranded.id);f.store.transition(stranded.id,'unknown');
   const before=f.store.message(stranded.id),fresh=f.store.accept(pair,f.c,'未尝试的新来信','fresh');
+  if(!partner)appendFileSync(history,JSON.stringify({type:'response_item',payload:{
+    type:'function_call',call_id:pairCallId(stranded.id,before.attempts),name:'nxbridge',arguments:'{}'}})+'\n','utf8');
   assert.equal((await f.broker.dispatch('codex.restart.target',input) as any).peer_id,f.x.id);assert.deepEqual(f.store.message(stranded.id),before);
   let stopped=0;
   (f.codex as any).restart=async(peer:Peer,endpoint:Endpoint,guard:(stage?:'prepare')=>void,options:any)=>{
@@ -176,7 +179,7 @@ for(const partner of [false,true])for(const change of ['retry','late-unknown','r
   const stranded=f.store.accept(pair,f.c,'原未知来信',change);f.store.claim(stranded.id);f.store.transition(stranded.id,'unknown');let stopped=0;
   (f.codex as any).restart=async(_peer:Peer,_endpoint:Endpoint,guard:()=>void,options:any)=>{
     await options.verifyDelivery({id:'x',path:history,turns:[]});guard();
-    if(change==='retry'){f.store.transition(stranded.id,'accepted');f.store.claim(stranded.id);f.store.transition(stranded.id,'unknown');}
+    if(change==='retry'){await f.broker.dispatch('retry',{message_id:stranded.id});f.store.claim(stranded.id);f.store.transition(stranded.id,'unknown');}
     if(change==='late-unknown'){const late=f.store.accept(pair,f.c,'核验后才出现的未知来信','late');f.store.claim(late.id);f.store.transition(late.id,'unknown');}
     if(change==='runtimeQueued')f.store.transition(stranded.id,'runtimeQueued');
     if(change==='reservation')f.store.setSetting('codexWake:'+f.x.id,{scope:'new',anchor:stranded.id,attempts:1,at:Date.now()});

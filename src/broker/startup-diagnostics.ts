@@ -8,10 +8,10 @@ export function brokerStartupDiagnostics(home:string,buildId:string,previous:{pi
   const began=performance.now(),baseline=processProbeStatus();
   const eventLoop=monitorEventLoopDelay({resolution:10});eventLoop.enable();
   const filename=path.join(home,'run','broker-startup.log');
-  let routeEntries=0,first=true,finished=false;
+  let routeEntries=0,first=true,finished=false,pending=0;
   let writing=Promise.resolve();
   const mark=(stage:string,edge:'begin'|'end'|'failed',memberId?:string,generation?:string)=>{
-    if(finished)return;
+    if(finished&&!pending)return;
 
     if(memberId&&routeEntries++>=128)return;
     const probes=processProbeStatus();
@@ -24,10 +24,13 @@ export function brokerStartupDiagnostics(home:string,buildId:string,previous:{pi
     writing=writing.then(()=>write(filename,line,'utf8')).catch(()=>{});
   };
   const measure=async<T>(stage:string,work:()=>Promise<T>,memberId?:string):Promise<T>=>{
+    pending++;
     mark(stage,'begin',memberId);
     try{const value=await work();mark(stage,'end',memberId);return value;}
     catch(error){mark(stage,'failed',memberId);throw error;}
+    finally{pending--;}
   };
+
   return {mark,measure,finish:()=>{finished=true;eventLoop.disable();}};
 }
 

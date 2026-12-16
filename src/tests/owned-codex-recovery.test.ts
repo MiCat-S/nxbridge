@@ -72,6 +72,50 @@ function noTaskReplay(f:Pick<RecoveryFixture,'codex'|'x'>){
   assert.ok(f.codex.attached.every(({peer})=>peer.id===f.x.id&&peer.sessionId===f.x.sessionId));
 }
 
+test('断线先停用原端点，接回时只按已核验的原生退出结算旧尝试',async t=>{
+  const f=setup(t),{store,x,c,broker}=f,copy=uncertainCopy(f);
+  const visible=()=>store.oldestOutgoing(c.id,Date.now())?.id;
+  assert.equal(store.endpoint(x.id),undefined);
+  assert.equal(visible(),copy.messageId);
+  await lifecycle(broker).prepareRoomMember(store.peer(x.id));
+  assert.equal(visible(),undefined);
+  assert.deepEqual(store.rooms.deliveryFor(copy.messageId,x.id),copy);
+  assert.equal(store.restartUnsettled(x.id)?.id,copy.messageId);
+  noTaskReplay(f);
+});
+
+test('核验期间复用原地址和端点编号的新进程不继承退出证明',async t=>{
+  const f=setup(t),{store,x,c,broker}=f,copy=uncertainCopy(f),replacement={...f.original,procStart:'新进程',active:true};
+  t.mock.method(f.codex,'routeExited',async()=>{
+    store.saveEndpoint(replacement);
+    return true;
+  });
+  await assert.rejects(lifecycle(broker).prepareRoomMember(store.peer(x.id)),RuntimeRecoveryHold);
+  assert.deepEqual(store.endpoint(x.id),replacement);
+  assert.equal(store.oldestOutgoing(c.id,Date.now())?.id,copy.messageId);
+  assert.equal(f.codex.ensured,0);
+});
+
+test('批量退出结算失败时回滚端点，重试仍可保留原尝试',async t=>{
+  const f=setup(t),{store,x,c,broker}=f,life=lifecycle(broker),copy=uncertainCopy(f);
+  const native=await processIdentity(process.pid),source={...f.original,active:true,native:previousGeneration(native)};
+  store.saveEndpoint(source);store.updatePeer(x.id,{state:'ready'});
+  const fail=t.mock.method(store.rooms,'recordClosedGeneration',()=>{
+    assert.equal(store.endpoint(x.id),undefined);
+    throw Error('模拟关闭记录提交失败');
+  });
+  await life.observeManagedExits();
+  assert.equal(fail.mock.callCount(),1);
+  assert.equal(store.endpoint(x.id)?.epoch,source.epoch);
+  assert.equal(store.oldestOutgoing(c.id,Date.now())?.id,copy.messageId);
+  fail.mock.restore();
+  await life.observeManagedExits();
+  assert.equal(store.endpoint(x.id),undefined);
+  assert.equal(store.oldestOutgoing(c.id,Date.now()),undefined);
+  assert.deepEqual(store.rooms.deliveryFor(copy.messageId,x.id),copy);
+  noTaskReplay(f);
+});
+
 test('房间有来信和普通巡检共用托管历史的复核期限，文件找回后接回同一会话',async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const f=setup(t),life=lifecycle(f.broker),room=f.store.rooms.room(f.membership.id)!,peer=()=>f.store.peer(f.x.id);

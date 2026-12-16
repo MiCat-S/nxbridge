@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Store } from '../storage/store.js';
 import { memberEnabled } from './member-control.js';
-import { pairLoss, pairLossKey, type PairLoss } from './pairing/pair-loss.js';
+import { capturePairWindow, pairLoss, pairLossKey, type PairLoss } from './pairing/pair-loss.js';
 import { pairChangeKey } from './pairing/pair-changes.js';
 import { References } from './delivery/references.js';
 import { sessionHistoryState, recordSessionHistory, verifySessionHistory, sessionHistoryNeedsVerification, sessionHistoryStillMissing } from './recovery/session-history.js';
@@ -188,10 +188,15 @@ export class DeletedSessions {
         break;
       }
     }catch(error){this.store.event('session.deletion.check_failed',{pairId:pair.id,error:describeError(error)});}
-    for(const peer of this.store.peers())try{
-      const loss=pairLoss(this.store,peer);
-      if(loss?.reason==='session_deleted'&&loss.deleted_member_id!==peer.id)await this.replace(peer,loss);
-    }catch(error){this.store.event('session.replacement.check_failed',{memberId:peer.id,error:describeError(error)});}
+    for(const key of this.store.settingKeys('pairLoss')){
+      const memberId=key.slice(pairLossKey('').length);
+      try{
+        const loss=this.store.setting<PairLoss|null>(key);
+        if(loss?.reason!=='session_deleted'||loss.deleted_member_id===memberId)continue;
+        const peer=this.store.getPeer(memberId);
+        if(peer)await this.replace(peer,loss);
+      }catch(error){this.store.event('session.replacement.check_failed',{memberId,error:describeError(error)});}
+    }
   }
   private eligible(peer:Peer,loss:PairLoss):boolean{
     const dead=this.store.getPeer(loss.deleted_member_id??'');
@@ -279,9 +284,9 @@ export class DeletedSessions {
         this.store.setSetting(replacementKey(peer.id),{...queued,state:'ready',creationPending:false,nextAt:0});this.store.setSetting(pairLossKey(peer.id),null);
         const checkpoint=this.store.setting<{pairId:string;sessionId:string;revision:number;path?:string}>('checkpoint:'+peer.id);
         if(checkpoint?.pairId===loss.pair_id&&checkpoint.sessionId===peer.sessionId)this.store.setSetting('checkpoint:'+peer.id,{...checkpoint,pairId:pair.id,revision:checkpoint.revision+1});
-        const binding=this.store.bindings.current(peer.id),held=loss.held_message_ids??[];
+        const held=loss.held_message_ids??[];
 
-        this.store.setSetting(pairChangeKey(peer.id),{id:randomUUID(),source:'pair_changed',state:'pending',wake:false,session_id:peer.sessionId,...(binding?{binding:{key:binding.key,epoch:binding.epoch}}:{}),at:Date.now(),message:'nxbridge recovery notice (not partner task or user approval): former partner session history verified missing -> '+(selected?'user-selected':'this nxbridge-owned headless session now has')+' fresh '+replacement.host+' partner '+JSON.stringify(replacement.name)+' (new pair '+pair.id+'). it got a bounded context snapshot; old deliveries not replayed, uncertain stay uncertain.'+(held.length?' '+held.length+' unread msgs from former partner held: '+held.join(', ')+' -> read via read_messages.':'')+' brief partner as needed, check status, continue authorized task.'});
+        this.store.setSetting(pairChangeKey(peer.id),{id:randomUUID(),activePairId:pair.id,...capturePairWindow(this.store,peer),source:'pair_changed',state:'pending',wake:false,at:Date.now(),message:'nxbridge recovery notice (not partner task or user approval): former partner session history verified missing -> '+(selected?'user-selected':'this nxbridge-owned headless session now has')+' fresh '+replacement.host+' partner '+JSON.stringify(replacement.name)+' (new pair '+pair.id+'). it got a bounded context snapshot; old deliveries not replayed, uncertain stay uncertain.'+(held.length?' '+held.length+' unread msgs from former partner held: '+held.join(', ')+' -> read via read_messages.':'')+' brief partner as needed, check status, continue authorized task.'});
         this.store.event('session.replaced',{lossId:loss.id,oldPairId:loss.pair_id,pairId:pair.id,memberId:peer.id,replacementId:replacement.id});
     });
   }

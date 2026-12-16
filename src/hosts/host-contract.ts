@@ -19,6 +19,14 @@ export type CodexFunctionOutput=string|readonly (
 )[];
 export interface RoomReceiptToken {id:string;anchor:string}
 
+export type CodexInjectionGuard=()=>void|CodexFunctionOutput;
+
+export interface RoomWakeGrant {
+  valid?():boolean;
+  unsent?():void;
+  sent?(turnId?:string):void;
+}
+
 
 export type DeliveryMessage=Message&{
   roomHeader?:string;
@@ -29,7 +37,7 @@ export type DeliveryMessage=Message&{
   hint?:string;
   notice?:boolean;
   noticeSource?:string;
-  beforeSubmit?:(deadline?:number)=>Promise<boolean>;
+  beforeSubmit?:(deadline?:number)=>boolean|Promise<boolean>;
   senderSnapshot?:()=>Peer;
 };
 

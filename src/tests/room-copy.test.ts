@@ -155,6 +155,11 @@ test('Gemini 暂停状态 R1–R3：服务报错定时恢复，到上限或重�
     zh:`Gemini 上一轮失败：模型服务拒绝了请求（返回 404）（模型未知）；${UNSEEN.zh}。之后的新消息先存着，nxbridge 约 1 分钟后自动恢复给它送消息。`,
     en:`Gemini: last turn failed: model service refused the request (404) (model: unknown); ${UNSEEN.en}; new msgs kept, delivery resumes ~1m`});
   assert.match(row(fail('agy_provider_error'),pause('provider_error',2,now+300_000)).zh,/^Gemini 上一轮失败：模型请求失败（模型未知）；.*约 5 分钟后自动恢复/);
+  const timeout=fail('agy_provider_error',{httpStatus:504,upstreamStatus:'DEADLINE_EXCEEDED'});
+  const timed=row(timeout,pause('provider_error',1,now+60_000));
+  assert.match(timed.zh,/模型请求超时（模型服务没有及时响应）.*不会自动重发.*约 1 分钟后自动恢复/);
+  assert.match(timed.en,/model request timed out.*not auto-resent.*resumes ~1m/);
+  assert.match(deliveryHeldNotice({id:'deadline',failure:timeout}),/model request timed out/);
 
   const unavailable=row(fail('agy_unavailable',{model:'gemini-x'}),pause('provider_error',3,now+900_000));
   assert.match(unavailable.zh,/^Gemini 上一轮失败：找不到 agy 程序或没能启动：请确认已安装，或在 nxbridge 配置里填写 hosts\.agy\.binary；.*nxbridge 约 15 分钟后自动恢复给它送消息。$/);
@@ -466,6 +471,22 @@ test('房间和全局状态显示当前 ACP 进度，静默后提示多久没有
   assert.match(agyStatusText({...agy,state:'waiting_user',now})!.zh,/在等你确认一个请求/);
 });
 
+test('后台 Claude 五分钟未确认时，配对和房间都交代核对进度，不引导重复启动',()=>{
+  const member={member_id:'c',name:'Claude',address:'claude',host:'claude',state:'offline',enabled:true} as const;
+  for(const [code,detail] of [
+    ['claude_creation_no_receipt',/这台机器上也缺少.*晚到的确认/],
+    ['claude_creation_unverified',/运行中的进程.*继续核对/],
+  ] as const){
+    const room=launchFailureText(code,'r',member)!;
+    const pair=projectStatus({room:{id:'p',kind:'pair',paused:false},members:[{...member,launchFailure:{code}}]}).problems[0]!;
+    assert.equal(pair.zh,room.zh);
+    assert.match(room.zh,/5 分钟.*启动确认.*要它做的事都留着.*不会重复启动/);
+    assert.match(room.zh,detail);
+    assert.doesNotMatch(room.en,CJK);
+    assert.doesNotMatch(pair.zh+pair.en,/nxbridge (?:open|room resume)/);
+  }
+});
+
 test('新成员没启动或在等待时写出已知原因，未知原因保留代码且不指回诊断',()=>{
   const codes=['formation_origin_changed','formation_origin_disabled','formation_activation_held','formation_permission_changed','autonomous_policy_unavailable','session_unverified'];
   for(const code of codes){
@@ -487,13 +508,28 @@ test('新成员没启动或在等待时写出已知原因，未知原因保留�
     assert.doesNotMatch(text.en+text.zh,/nxbridge (?:doctor|pair)/,code);
   }
   assert.match(launchFailureText('launch_probe_unavailable')!.en,/--version/);
-  const unresolved=launchFailureText('claude_release_unresolved','r-real',{member_id:'c-real',host:'claude'})!;
-  assert.match(unresolved.zh,/不再自动重试.*nxbridge room leave --room r-real --member c-real.*新的 Claude 成员/);
-  assert.doesNotMatch(unresolved.zh,/claude agents|nxbridge (?:doctor|status|room resume)/);
-  const pair=launchFailureText('claude_release_unresolved',undefined,{member_id:'c-real',host:'claude',
-    exit:{kind:'pair',command:'nxbridge unpair --member c-real'}})!;
-  assert.equal(pair.zh.split('之后可以再选新的搭档').length,2);
-  assert.doesNotMatch(pair.zh,/新的 Claude 成员|room leave/);
+  for(const [code,cause] of [
+    ['claude_release_unresolved',/不再自动重试.*要换一个能用的 Claude：先让这个后台 Claude/],
+    ['claude_creation_exhausted',/连着两次.*已停止自动尝试.*要换一个：先让它/],
+  ] as const){
+    const member={member_id:'c-real',host:'claude',name:'Claude',address:'claude',state:'offline',enabled:true,launchFailure:{code}} as const;
+    const room=launchFailureText(code,'r-real',member)!;
+    assert.match(room.zh,cause);
+    assert.match(room.zh,/退出房间（还没送给它的消息会作废，聊天记录保留），再加一个新的 Claude 成员。命令：nxbridge room leave --room r-real --member c-real$/);
+    const pair=projectStatus({room:{id:'p',kind:'pair',paused:false},members:[member]}).problems[0]!;
+    assert.match(pair.zh,/先解除配对（还没发出的消息会作废，聊天记录保留），再选一个新的 Claude 搭档。命令：nxbridge unpair --member c-real$/);
+    assert.doesNotMatch(pair.zh+pair.en,/退出房间|room leave/);
+    assert.doesNotMatch(room.zh+room.en,/解除配对|unpair/);
+    for(const copy of [pair,room]){
+      const legacy=buildDoctorVerdict({status:{room:copy===pair?{id:'p',kind:'pair'}:{id:'r-real',kind:'room'},
+        members:[{...member,launchFailure:{code,message:'旧诊断'}}]}},{current:true});
+      assert.ok(legacy.issues.some(issue=>issue.code===code&&issue.zh.endsWith(copy.zh)));
+      assert.doesNotMatch(copy.en,CJK);
+      assert.match(copy.en,/unsent messages.*history kept.*--member c-real$/);
+      assert.doesNotMatch(copy.zh+copy.en,/claude agents|nxbridge (?:doctor|status|room resume|open)/);
+    }
+    assert.doesNotMatch(launchFailureText(code)!.zh,/命令：|退出房间|解除配对/);
+  }
   const codexRoom=launchFailureText('process_identity_unknown','r-real',{member_id:'x-real',host:'codex'})!;
   assert.match(codexRoom.zh,/room leave.*新的 Codex 成员/);
   assert.doesNotMatch(launchFailureText('process_identity_unknown',undefined,{member_id:'g',host:'agy'})!.zh,/open agy/);

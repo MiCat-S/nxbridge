@@ -2,17 +2,24 @@ import path from 'node:path';
 import {BridgeError} from '../../shared/errors.js';
 import {claudeHome} from '../../shared/local-paths.js';
 import {readJsonAfterWrite} from '../../shared/file-observation.js';
-import {processAncestors,processArguments,matchesProcess,type ProcessIdentity} from '../../process/process.js';
+import {ancestorGenerations,processAncestors,processArguments,matchesProcess,type ProcessGeneration,type ProcessIdentity} from '../../process/process.js';
 import {readWindowsHookIdentity} from '../../process/windows/windows-hook-identity.js';
 import type {RegisterInput} from '../../types.js';
 import type {SessionRecord} from './claude-inbox.js';
 import {remainingTime} from '../../shared/time-budget.js';
 
 
+function claudePosixQueryFailed(error:unknown):never{
+  if(error instanceof BridgeError||!(error instanceof Error)||!('cmd' in error)||typeof error.cmd!=='string')throw error;
+  const failure=new BridgeError('claude_session_unverified','Claude 原生进程身份查询失败，未采用旧上下文。');
+  throw Object.defineProperty(failure,'cause',{value:error});
+}
+
+
 export async function claudePosixHookHost(pid:number,timeout:number,
   ancestors=processAncestors,argsFor=processArguments):Promise<ProcessIdentity|undefined>{
   const deadline=performance.now()+timeout;
-  const chain=await ancestors(pid,11,remainingTime(deadline,timeout));
+  const chain=await ancestors(pid,11,remainingTime(deadline,timeout)).catch(claudePosixQueryFailed);
   remainingTime(deadline,timeout);
   for(const native of chain.slice(1)){
     const file=path.posix.basename(native.image??'');
@@ -29,15 +36,18 @@ export async function claudePosixHookHost(pid:number,timeout:number,
   }
 }
 
-export async function claudeIdentity(expected?:string,options:{pid?:number;home?:string;skipOrigin?:boolean;timeout?:number;readNative?:()=>ReturnType<typeof readWindowsHookIdentity>}={}):Promise<{record:SessionRecord;pid:number;native:ProcessIdentity}>{
+export interface ClaudeSessionIdentity {record:SessionRecord;pid:number;native:ProcessGeneration|ProcessIdentity}
+
+
+export async function claudeIdentity(expected?:string,options:{pid?:number;home?:string;skipOrigin?:boolean;timeout?:number;readNative?:()=>ReturnType<typeof readWindowsHookIdentity>}={}):Promise<ClaudeSessionIdentity>{
   const timeout=options.timeout??10000,deadline=performance.now()+timeout;
   const origin=options.pid??(options.skipOrigin?process.pid:process.ppid);
-  let ancestors:ProcessIdentity[];
+  let ancestors:ClaudeSessionIdentity['native'][];
   try{
     const left=remainingTime(deadline,timeout);
     const native=process.platform==='win32'?await(options.readNative?.()??readWindowsHookIdentity(origin,undefined,'claude',left,options.skipOrigin)):undefined;
     ancestors=native?[{pid:native.pid,parentPid:native.parentPid,name:'claude.exe',image:native.image,launchImage:native.launchImage,startedAt:native.procStart,procStart:native.procStartTicks,procStartFt:native.procStart}]:(
-      await processAncestors(origin,options.skipOrigin?11:10,left)
+      await ancestorGenerations(origin,options.skipOrigin?11:10,left).catch(claudePosixQueryFailed)
     ).slice(options.skipOrigin?1:0);
     remainingTime(deadline,timeout);
   }catch(error){
@@ -63,9 +73,10 @@ export async function claudeIdentity(expected?:string,options:{pid?:number;home?
   throw new BridgeError('claude_identity_missing','无法从官方会话登记核验当前 Claude 进程。');
 }
 
-export function claudeRegistration(identity:{record:SessionRecord;pid:number},address:string,questionSupport?:boolean,execution?:{configHome:string;ownedLaunch?:RegisterInput['ownedLaunch']},configHome=execution?.configHome??claudeHome()):RegisterInput{
+export function claudeRegistration(identity:{record:SessionRecord;pid:number},address:string,questionSupport?:boolean,execution?:{configHome:string;configHomeExplicit?:boolean;ownedLaunch?:RegisterInput['ownedLaunch']},configHome=execution?.configHome??claudeHome()):RegisterInput{
   const {record,pid}=identity;
+  const configHomeExplicit=execution?execution.configHomeExplicit:!!process.env.CLAUDE_CONFIG_DIR;
   const peerId=process.env.NXBRIDGE_MANAGED_PEER,marker=process.env.NXBRIDGE_OWNED_LAUNCH;
   const ownedLaunch=execution?execution.ownedLaunch:peerId&&marker?.startsWith('claude:')?{peerId,launchId:marker.slice(7)}:undefined;
-  return{host:'claude',sessionId:record.sessionId,cwd:record.cwd,name:record.name??'Claude',kind:'root',...(ownedLaunch?{ownedLaunch}:{}),endpoint:{mode:'claude-inbox',address,pid,configHome,procStart:record.procStartFt??record.procStart??null,epoch:`${pid}:${record.procStartFt??record.procStart??address}:${address}`,...(questionSupport===undefined?{}:{questionSupport})}};
+  return{host:'claude',sessionId:record.sessionId,cwd:record.cwd,name:record.name??'Claude',kind:'root',...(ownedLaunch?{ownedLaunch}:{}),endpoint:{mode:'claude-inbox',address,pid,configHome,...(configHomeExplicit===undefined?{}:{configHomeExplicit}),procStart:record.procStartFt??record.procStart??null,epoch:`${pid}:${record.procStartFt??record.procStart??address}:${address}`,...(questionSupport===undefined?{}:{questionSupport})}};
 }

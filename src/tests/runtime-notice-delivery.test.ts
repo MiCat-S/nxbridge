@@ -176,6 +176,9 @@ test('重载后的空闲通知沿用同代次实际权限，明确未知或进�
   store.adopt(c.id,{...input,permission:undefined});
   assert.equal(store.endpoint(c.id)!.nativePermission,undefined);
   assert.equal(store.endpoint(c.id)!.nativeInbound,undefined);
+  assert.deepEqual(await enqueue(),{drop:'condition resolved before delivery'},'旧绑定的通知不能发给重新接续的成员');
+  assert.equal(payloads.length,4);
+  new DeliveryHealth(store).enqueue(pair.id,c.id,{id,message:'接续后再次核验权限',state:'pending',kind:'explicit_recovery'});
   assert.deepEqual(await enqueue(),{queued:true});assert.doesNotMatch(payloads.at(-1).message.content,/from-mode=/);
   assert.equal(payloads.length,5);
 });

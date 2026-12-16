@@ -12,6 +12,8 @@ import {openAgyWindow} from '../broker/recovery/agy-handoff.js';
 import {hostingRecord,SessionTransfers,writeHosting} from '../broker/recovery/session-hosting.js';
 import {Takeovers} from '../broker/recovery/takeover.js';
 import {AgyRoomRuntime} from '../broker/rooms/agy-runtime.js';
+import {AgyForegroundBindings} from '../broker/rooms/agy-foreground.js';
+import {replayClosedAgyGenerations} from '../broker/rooms/agy-closure.js';
 import {RoomFormationHosts} from '../broker/rooms/formation-hosts.js';
 import {PartnerProfiles} from '../broker/profiles/partner-profile.js';
 import type {AgyHostOps,AgyOpenResult} from '../hosts/agy/contracts.js';
@@ -56,7 +58,7 @@ async function setup(t:TestContext){
   const actions:string[]=[];
   const adapter={
     previousProcessState:async()=>{actions.push('probe');return previous;},
-    ownedSession:()=>peer.sessionId,
+    ownedSession:()=>peer.sessionId??undefined,
     openOwned:async():Promise<AgyOpenResult>=>{
       actions.push('open');
       return{route:{...scope,sessionId:peer.sessionId!,generation},state:'ready',permission:'bypass',
@@ -81,9 +83,115 @@ async function setup(t:TestContext){
   takeovers.agyBound=(peer,lease)=>transfers.releaseBoundAgy(peer,lease);
   const ports={store,config,home,takeovers,adapter,runtime,authorize:()=>{}};
   const open=(interrupt=false)=>openAgyWindow(peer,controller,interrupt,ports,async()=>{actions.push('plugin');},async()=>['alive']);
-  return{...ports,broker,peer,room,membership,records,scope,input,controller,open,actions,transfers,probe,
+  return{...ports,broker,peer,room,membership,records,scope,input,controller,open,actions,transfers,probe,sender:f.c,
     previous:(state:typeof previous)=>{previous=state;},window:(state:typeof window)=>{window=state;}};
 }
+
+function uncertain({store,sender,peer,room}:Awaited<ReturnType<typeof setup>>,epoch:string){
+  const senderMembership=store.rooms.membership(room.id,sender.id)!;
+  const {message}=store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:sender.id,callId:randomUUID(),
+    body:'等待回执',addressees:[{peerId:peer.id,replyRequired:true}]});
+  const copy=store.rooms.deliveryFor(message.id,peer.id)!;
+  assert.ok(store.rooms.claim(copy,epoch));
+  store.rooms.transition(copy,'unknown');
+  return()=>{
+    assert.equal(store.rooms.delivery(copy)?.state,'unknown');
+    return store.rooms.oldestOutgoing(room.id,senderMembership.id,Date.now(),{[peer.id]:true})?.id===message.id;
+  };
+}
+
+test('Gemini 关闭存根跨账本失败恢复，只结清原代次，不停用后继',async t=>{
+  const f=await setup(t),{store,peer,records,scope,home}=f;
+  const {generation,process:original}=records.get(scope)!;
+  const endpoint={peerId:peer.id,mode:'agy-acp' as const,epoch:generation,pid:original!.pid,procStart:original!.startedAt,
+    active:true,address:'原代次',seenAt:Date.now()};
+  store.saveEndpoint(endpoint);
+  const visible=uncertain(f,generation);
+  replayClosedAgyGenerations(store,home);
+  assert.equal(store.endpoint(peer.id)?.epoch,generation);
+  const fault=t.mock.method(store.rooms,'recordClosedGeneration',()=>{throw Error('隔离事务失败');});
+  await assert.rejects(f.open(),/隔离事务失败/);
+  assert.equal(records.get(scope)?.phase,'closed');
+  assert.equal(store.endpoint(peer.id)?.epoch,generation);
+  assert.equal(visible(),true);
+  fault.mock.restore();
+  const closed=records.get(scope)!;
+  records.set({...closed,process:{...original!,startedAt:'其他进程'}});
+  replayClosedAgyGenerations(store,home);
+  assert.equal(store.endpoint(peer.id)?.epoch,generation);
+  assert.equal(visible(),true);
+  records.set(closed);
+  store.saveEndpoint({...endpoint,epoch:'后继',procStart:'另一进程'});
+  replayClosedAgyGenerations(store,home);
+  assert.equal(store.endpoint(peer.id)?.epoch,'后继');
+  assert.equal(visible(),false);
+  replayClosedAgyGenerations(store,home);
+  assert.equal(store.endpoint(peer.id)?.epoch,'后继');
+});
+
+test('Gemini 前台覆盖存根前重放原关闭，回放失败保留存根和新绑定',async t=>{
+  const f=await setup(t),{store,peer,records,scope,home,takeovers}=f;
+  const {generation}=records.get(scope)!;
+  const {leaseId}=await f.open();
+  takeovers.claim(peer.id,leaseId,f.controller);
+  const adopted=(await takeovers.registration(f.input))!;
+  const foreground=new AgyForegroundBindings(store,f.config,home,takeovers,()=>undefined);
+  const visible=uncertain(f,generation),binding=store.bindings.current(peer.id)!;
+  const fault=t.mock.method(store.rooms,'recordClosedGeneration',()=>{throw Error('回放失败');});
+  assert.throws(()=>foreground.record(adopted),/回放失败/);
+  assert.equal(records.get(scope)?.generation,generation);
+  assert.equal(records.get(scope)?.phase,'closed');
+  assert.equal(visible(),true);
+  fault.mock.restore();
+  foreground.record(adopted);
+  assert.equal(records.get(scope)?.bindingEpoch,binding.epoch);
+  assert.equal(store.bindings.current(peer.id)?.epoch,binding.epoch);
+  assert.equal(visible(),false);
+});
+
+test('Gemini 归还已停用的前台端点，原绑定关闭与租约结清同时生效',async t=>{
+  const f=await setup(t),{store,peer,takeovers}=f,{leaseId}=await f.open();
+  takeovers.claim(peer.id,leaseId,f.controller);
+  await takeovers.registration(f.input);
+  const endpoint=store.endpoint(peer.id)!,visible=uncertain(f,endpoint.bindingEpoch!);
+  store.deactivate(peer.id,endpoint.epoch);
+  f.window('dead');
+  const fault=t.mock.method(store.rooms,'recordClosedGeneration',()=>{throw Error('归还提交失败');});
+  await assert.rejects(takeovers.returned(peer.id,leaseId),/归还提交失败/);
+  assert.equal(store.bindings.current(peer.id)?.epoch,endpoint.bindingEpoch);
+  assert.equal(takeovers.get(peer.id)?.id,leaseId);
+  assert.equal(visible(),true);
+  fault.mock.restore();
+
+  const rows=store.endpoints.bind(store);
+  t.mock.method(store,'endpoints',(id?:string)=>rows(id).filter(ep=>ep.epoch!==endpoint.epoch));
+  assert.equal(await takeovers.returned(peer.id,leaseId),true);
+  assert.equal(store.bindings.current(peer.id),undefined);
+  assert.equal(visible(),false);
+});
+
+test('Gemini 原窗口退出只结清精确进程与租约，保留已登记的后继',async t=>{
+  const f=await setup(t),{store,peer,takeovers}=f,{leaseId}=await f.open();
+  takeovers.claim(peer.id,leaseId,f.controller);
+  await takeovers.registration(f.input);
+  const endpoint=store.endpoint(peer.id)!,visible=uncertain(f,endpoint.epoch);
+  const old=takeovers.get(peer.id)!;
+  f.window('dead');
+  assert.equal(await takeovers.returned(peer.id,'其他租约'),false);
+  store.setSetting('takeover:'+peer.id,{...old,foreground:{...f.controller,procStart:'无关代次'}});
+  assert.equal(await takeovers.returned(peer.id,leaseId),false);
+  assert.equal(store.endpoint(peer.id)?.epoch,endpoint.epoch);
+  assert.equal(visible(),true);
+
+  store.setSetting('takeover:'+peer.id,{...old,agy:{...old.agy,endpointEpoch:undefined,bindingEpoch:undefined}});
+  const successor=store.bindings.activate({host:'agy',pid:process.pid,procStart:'后继进程',configHome:endpoint.configHome!},
+    peer.id,peer.sessionId!,'switch');
+  store.saveEndpoint({...endpoint,epoch:'后继',procStart:successor.procStart,bindingEpoch:successor.epoch});
+  assert.equal(await takeovers.returned(peer.id,leaseId),true);
+  assert.equal(store.endpoint(peer.id)?.epoch,'后继');
+  assert.equal(store.bindings.current(peer.id)?.epoch,successor.epoch);
+  assert.equal(visible(),false);
+});
 
 test('Gemini 后台忙时须明确中断，关闭、核验、原会话接管、归还和恢复按序进行',async t=>{
   const f=await setup(t),{scope,runtime,records,takeovers,peer,store}=f;
@@ -263,6 +371,7 @@ test('永久释放后关闭 Gemini 窗口不恢复后台，重新托管等待同
   takeovers.claim(peer.id,leaseId,f.controller);
   const current=(await takeovers.registration(f.input))!;
   f.records.foreground(scope,current,store.endpoint(peer.id)!);
+  const visible=uncertain(f,store.endpoint(peer.id)!.epoch);
   await transfers.release(current);
   assert.equal(takeovers.get(peer.id),undefined);
   assert.equal(store.peer(peer.id).owner,'user');
@@ -275,10 +384,12 @@ test('永久释放后关闭 Gemini 窗口不恢复后台，重新托管等待同
   assert.equal(store.peer(peer.id).owner,'user');
   f.previous('unknown');
   assert.equal(await transfers.reconcileOwned(store.peer(peer.id)),false);
+  assert.equal(visible(),true);
   f.previous('dead');
   assert.equal(await transfers.reconcileOwned(store.peer(peer.id)),true);
   assert.equal(store.peer(peer.id).owner,'nxbridge');
   assert.equal(store.peer(peer.id).sessionId,peer.sessionId);
+  assert.equal(visible(),false);
   assert.deepEqual(hostingArguments(['gemini','--member',peer.id]),{host:'agy',peer_id:peer.id});
 });
 

@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { fixture as brokerFixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
-import { formatQuestion } from '../integration/mcp/presentation.js';
+import { formatGlobalStatus, formatQuestion, formatStatus } from '../integration/mcp/presentation.js';
 import { ASK_TOOL, codexView, claudeView, questionResult } from '../integration/mcp/questions.js';
 import {QUESTION_ROUTING_INSTRUCTIONS} from '../integration/instructions.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
@@ -30,6 +30,22 @@ test('两成员提问核对显式回答方，不把错误地址静默交给当�
   const made=await f.broker.dispatch('question.create',{actor:cx,to:f.c.id,questions}) as {request_id:string};
   assert.equal(f.store.question(made.request_id).to,f.c.id);
   assert.equal((await f.broker.dispatch('question.create',{actor:cx,to:f.c.name,questions}) as {request_id:string}).request_id,made.request_id);
+});
+
+test('旧配对窗口重载期间仍能看到原问题，旧表单不能提交也不展示给别的会话',async t=>{
+  const {broker,store,c,x}=fixture(t),pair=store.pair(c.id,x.id);
+  const made=await broker.dispatch('question.create',{actor:cx,questions}) as {request_id:string};
+  const question=store.question(made.request_id);
+  store.saveQuestion({...question,originEpoch:'原提问窗口',respondentEpoch:'原回答窗口'});
+  for(const peer of [c,x])assert.deepEqual(broker.questions.status(pair.id,peer).map(q=>'request_id' in q&&q.request_id),[question.id]);
+  const answer=()=>broker.dispatch('question.answer',{actor:cc,input:{request_id:question.id,answers:{'输出哪种格式？':'摘要 (Recommended)'}}});
+  await assert.rejects(answer(),{code:'question_expired'});
+  store.saveQuestion({...question,respondentSession:'另一会话'});
+  assert.deepEqual(broker.questions.status(pair.id,c),[]);
+  store.saveQuestion(question);
+  await answer();
+  assert.equal(store.question(question.id).status,'answered');
+  assert.deepEqual(broker.questions.status(pair.id),[]);
 });
 
 test('问题通知按秒展示，控制结果和实际截止时间保留毫秒',async t=>{
@@ -135,11 +151,52 @@ test('配对中的 Claude 停止等待后收到一次答案，旧客户端仍长
 
 test('转回用户的旧问题在原截止时间结束路由，不推断答案或重复通知',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});const f=fixture(t);f.store.pair(f.c.id,f.x.id);
+
+  f.store.updatePeer(f.c.id,{owner:'nxbridge'});
   const created=await f.broker.dispatch('question.create',{actor:cx,questions:[{id:'text',header:'文本',question:'用户输入什么？'}]}) as any;
   await f.broker.dispatch('question.answer',{actor:cc,input:{request_id:created.request_id,action:'ask_user'}});
+  assert.equal(f.store.question(created.request_id).userRouting?.state,'held');
+  assert.match(formatStatus(f.broker.status(cx)),/待处理问题：1/);
+  assert.match(formatGlobalStatus(f.broker.status()),/待处理问题：1/);
   assert.equal(f.store.question(created.request_id).status,'needs_user');const count=f.store.messages().length;
   t.mock.timers.tick(600001);f.broker.questions.sweep();f.broker.questions.sweep();
   const ended=f.store.question(created.request_id);assert.equal(ended.status,'timed_out');assert.equal(ended.terminalReason,'user_routing_timed_out');assert.equal(ended.answers,undefined);assert.equal(f.store.messages().length,count);assert.equal(f.store.pairFor(f.x.id)?.paused,false);
+});
+
+for(const group of [false,true])for(const fallback of ['no_options','mod_unavailable'])
+test(`${group?'房间':'配对'}交还提问方后不再占用资格、超时或重发：${fallback}`,async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {broker,store,c,x}=fixture(t),engine=broker.questions;
+  const room=group?store.rooms.create([x.id,c.id]):store.pair(c.id,x.id);
+  const route='kind' in room?{room,respondentId:c.id}:room;
+  if(fallback==='mod_unavailable')store.saveEndpoint({...store.endpoint(c.id)!,questionSupport:false});
+  const created=engine.create(route,x,cx,{questions:[{id:'text',header:'文本',question:'用户输入什么？'}]});
+  const id=String(created.request_id);
+  if(fallback==='no_options')engine.answer(c,cc,{request_id:id,action:'ask_user'});
+  const saved=store.question(id),results=()=>store.rooms.history(room.id).filter(row=>row.callId==='question-result:'+id);
+  assert.equal(saved.status,'needs_user');assert.equal(saved.fallback,fallback);assert.equal(saved.userRouting,undefined);
+  assert.equal(results().length,1);assert.equal(JSON.parse(results()[0]!.body).status,'needs_user');
+  assert.deepEqual(store.waitingQuestions(),[]);assert.deepEqual(store.pendingQuestionsInRoom(room.id),[]);
+  assert.equal(store.rooms.pendingQuestionMemberships(room.id).size,0);
+  assert.equal(engine.status(room.id,x).length,1);
+  if(!group){
+    assert.match(formatStatus(broker.status(cx)),/待处理问题：0/);
+    assert.match(formatGlobalStatus(broker.status()),/待处理问题：0/);
+  }
+  assert.equal((await engine.wait(x,id)).status,'needs_user');
+  store.rooms.setPaused(room.id,true);engine.sweep();store.rooms.setPaused(room.id,false);
+  if(group&&fallback==='no_options'){
+    store.rooms.leave(room.id,c.id);store.rooms.join(room.id,c.id);
+    assert.deepEqual(engine.status(room.id,c),[]);
+    assert.throws(()=>engine.view(c,id),{code:'not_question_party'});
+  }
+  engine.recoverAfterStart();t.mock.timers.tick(600001);engine.sweep();engine.sweep();
+  engine.endContext(c.id);engine.cancelPeer(x.id);
+  assert.deepEqual(engine.status(room.id,x),[]);
+  assert.deepEqual(store.question(id),saved);assert.equal(results().length,1);
+  assert.deepEqual(store.faults.status().filter(row=>row.stage.includes(id)),[]);
+  store.maintain({maxQuestions:0});
+  assert.throws(()=>store.question(id),{code:'question_missing'});
 });
 
 test('Codex 提交立即返回 pending，控制答案保持 label、来源与一次性通知',async t=>{

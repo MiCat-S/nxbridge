@@ -85,7 +85,7 @@ export async function collectRuntimeNotices(home:string,host:Host,sessionId:stri
   if(bridge[0]&&bridge[0]!=='alive')availability.reasons.push(bridge[0]==='dead'?'sender MCP bridge exited or PID generation changed':'sender MCP bridge PID generation unverifiable');
   timeout(3000);
   return updateHealthSnapshot(home,host,sessionId,contextKey,(health,current)=>{
-    if(current.scope!==value.scope||!sameNative(current,native))return[];
+    if(current.scope!==value.scope||current.senderEndpoint?.epoch!==value.senderEndpoint?.epoch||current.endpoint?.epoch!==value.endpoint?.epoch||!sameNative(current,native))return[];
     health.observe(current.pair,current.sender,current.partner,current.counts,availability,true,current.scope);
     if(['paused','needsHuman','offline'].includes(current.sender.state))return[];
     const notices=options.noticeId?([health.get(current.pair.id,current.sender.id,options.noticeId)].filter(Boolean) as RuntimeNotice[]):options.admit===false?health.peek(current.pair.id,current.sender.id,true):health.take(current.pair.id,current.sender.id,true);
@@ -94,7 +94,7 @@ export async function collectRuntimeNotices(home:string,host:Host,sessionId:stri
     return options.admit===false?fresh.map(n=>noticeSignal(n) as RuntimeNotice):fresh.flatMap(n=>{const prepared=health.prepare(current.pair.id,current.sender.id,n.id,current.scope,true);return prepared?[prepared]:[];});
   },native)??[];
 }
-export async function acknowledgeRuntimeNotice(home:string,host:Host,sessionId:string,native:Native,id:string,state:'submitted'|'denied'|'unknown'|'not_submitted',error?:string,contextKey?:string,timeoutMs=3000,binding?:Actor['binding']):Promise<void>{
+export async function acknowledgeRuntimeNotice(home:string,host:Host,sessionId:string,native:Native,id:string,state:'submitted'|'denied'|'unknown'|'not_submitted',error?:string,contextKey?:string,timeoutMs=3000,binding?:Actor['binding'],attemptId?:string):Promise<void>{
   if(isBrokerOutageNotice(id)){
     if(state==='denied'||state==='not_submitted'){const value=readHealthSnapshot(home,host,sessionId,contextKey,native);if(value&&sameNative(value,native)){if(host==='claude')assertClaudeSession(value.senderEndpoint?.configHome,sessionId,native);releaseBrokerOutageClaim(home,{host,peerId:value.sender.id,sessionId,...native},id);}}
     return;
@@ -104,16 +104,16 @@ export async function acknowledgeRuntimeNotice(home:string,host:Host,sessionId:s
     const current=readMonitorSnapshot(home,host,sessionId,native,contextKey,binding);
     if(!current)return;
     if('roomId'in current){
-      await retryStorageReceipt(()=>acknowledgeRoomHealthNotice(home,sessionId,native,binding,id,state==='not_submitted'?'pending':state,error?.slice(0,1200)),remaining());
+      await retryStorageReceipt(()=>acknowledgeRoomHealthNotice(home,sessionId,native,binding,id,state==='not_submitted'?'pending':state,error?.slice(0,1200),attemptId),remaining());
       return;
     }
   }
   if(state==='submitted')await retryStorageReceipt(()=>acknowledgeContextSnapshot(home,host,sessionId,native,id,contextKey),remaining());
   await retryStorageReceipt(()=>updateHealthSnapshot(home,host,sessionId,contextKey,(health,value,storage)=>{
     if(!sameNative(value,native))return;
-    if(state==='not_submitted')health.outcome(value.pair.id,value.sender.id,id,'pending',error?.slice(0,1200));
+    if(state==='not_submitted')health.acknowledge(value.pair.id,value.sender.id,id,'pending',error?.slice(0,1200),attemptId);
     else if(value.change?.id===id){if(value.change.admitted)storage.setSetting(pairChangeKey(value.sender.id),{...value.change,state,...(error?{error:error.slice(0,1200)}:{})});}
     else if(value.loss?.id===id){if(value.loss.admitted)storage.setSetting(pairLossKey(value.sender.id),{...value.loss,state,...(error?{error:error.slice(0,1200)}:{})});}
-    else health.outcome(value.pair.id,value.sender.id,id,state,error?.slice(0,1200));
+    else health.acknowledge(value.pair.id,value.sender.id,id,state,error?.slice(0,1200),attemptId);
   },native),remaining());
 }

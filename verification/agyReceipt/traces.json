@@ -1,0 +1,1369 @@
+{
+  "specHash": "215c795f9c7123f30c840ce442d5f81d4c1813ebd529d2e244ce270c483dcb9e",
+  "runs": {
+    "afterRelease": [
+      {
+        "event": "init",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "new"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "armed",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "armed",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "armed",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "diskSid",
+        "state": {
+          "disk": "A",
+          "gate": "ok",
+          "memory": false,
+          "permit": "armed",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "recreate",
+        "state": {
+          "disk": "A",
+          "gate": "ok",
+          "memory": false,
+          "permit": "armed",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "clear",
+        "state": {
+          "disk": "A",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "disk": "resumed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      }
+    ],
+    "backup": [
+      {
+        "event": "init",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "new"
+        }
+      },
+      {
+        "event": "backup",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "flush",
+        "state": {
+          "disk": "A",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "A",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "A",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "clear",
+        "state": {
+          "disk": "A",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "disk": "resumed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      }
+    ],
+    "detach": [
+      {
+        "event": "init",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "new"
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "disk": "G",
+          "gate": "detach",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "new"
+        }
+      },
+      {
+        "event": "backup",
+        "state": {
+          "disk": "G",
+          "gate": "detach",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "G",
+          "gate": "detach",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "G",
+          "gate": "detach",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "disk": "G",
+          "gate": "detach",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "flush",
+        "state": {
+          "disk": "A",
+          "gate": "detach",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "clear",
+        "state": {
+          "disk": "A",
+          "gate": "detach",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "retire",
+        "state": {
+          "disk": "retired",
+          "gate": "detach",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "new"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "diskSid",
+        "state": {
+          "disk": "A",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "disk": "A",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "clear",
+        "state": {
+          "disk": "A",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "disk": "resumed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      }
+    ],
+    "legacy": [
+      {
+        "event": "init",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "new"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "live",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "live",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "live",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "on",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "obsolete",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "armed",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "armed",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "armed",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "recreate",
+        "state": {
+          "disk": "recreated",
+          "gate": "ok",
+          "memory": false,
+          "permit": "spent",
+          "process": "dead",
+          "starts": 1,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "disk": "lost",
+          "gate": "ok",
+          "memory": false,
+          "permit": "spent",
+          "process": "unchecked",
+          "starts": 1,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "lost",
+          "gate": "ok",
+          "memory": false,
+          "permit": "spent",
+          "process": "unchecked",
+          "starts": 1,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "disk": "lost",
+          "gate": "ok",
+          "memory": false,
+          "permit": "spent",
+          "process": "unchecked",
+          "starts": 1,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "on",
+        "state": {
+          "disk": "lost",
+          "gate": "ok",
+          "memory": false,
+          "permit": "spent",
+          "process": "unchecked",
+          "starts": 1,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "disk": "lost",
+          "gate": "ok",
+          "memory": false,
+          "permit": "spent",
+          "process": "unchecked",
+          "starts": 1,
+          "vault": "clear"
+        }
+      }
+    ],
+    "staleAfterRelease": [
+      {
+        "event": "init",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "new"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "armed",
+          "process": "dead",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "closed",
+          "gate": "ok",
+          "memory": false,
+          "permit": "armed",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "disk": "closed",
+          "gate": "stale",
+          "memory": false,
+          "permit": "armed",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "clear"
+        }
+      },
+      {
+        "event": "recreate",
+        "state": {
+          "disk": "closed",
+          "gate": "stale",
+          "memory": false,
+          "permit": "armed",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "clear"
+        }
+      }
+    ],
+    "staleBackup": [
+      {
+        "event": "init",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "new"
+        }
+      },
+      {
+        "event": "backup",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "disk": "G",
+          "gate": "stale",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "flush",
+        "state": {
+          "disk": "G",
+          "gate": "stale",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "clear",
+        "state": {
+          "disk": "G",
+          "gate": "stale",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "disk": "G",
+          "gate": "stale",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "A"
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "disk": "G",
+          "gate": "stale",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "A"
+        }
+      }
+    ],
+    "stale": [
+      {
+        "event": "init",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "new"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "disk": "G",
+          "gate": "stale",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "disk": "G",
+          "gate": "stale",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "disk": "G",
+          "gate": "stale",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "recreate",
+        "state": {
+          "disk": "G",
+          "gate": "stale",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      }
+    ],
+    "takeover": [
+      {
+        "event": "init",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "new"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "disk": "G",
+          "gate": "takeover",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "disk": "G",
+          "gate": "takeover",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "disk": "G",
+          "gate": "takeover",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "recreate",
+        "state": {
+          "disk": "G",
+          "gate": "takeover",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      }
+    ],
+    "unknown": [
+      {
+        "event": "init",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "new"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": true,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "unchecked",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "none",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "request",
+        "state": {
+          "disk": "G",
+          "gate": "ok",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "disk": "G",
+          "gate": "unknown",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "disk": "G",
+          "gate": "unknown",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "disk": "G",
+          "gate": "unknown",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      },
+      {
+        "event": "recreate",
+        "state": {
+          "disk": "G",
+          "gate": "unknown",
+          "memory": false,
+          "permit": "pending",
+          "process": "dead",
+          "starts": 0,
+          "vault": "marker"
+        }
+      }
+    ]
+  }
+}

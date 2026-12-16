@@ -1,0 +1,1827 @@
+{
+  "specHash": "ea901940e1bdb8689591b1517ecf1ed9b27655e83a305a70ec1f070e9882afe0",
+  "runs": {
+    "handoff": [
+      {
+        "event": "init",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "both",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "wait",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "wait",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "wait",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "wait",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "peekCause",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "b"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "b"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "b",
+            "scope": 1
+          },
+          "wait": "b"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "b",
+            "scope": 1
+          },
+          "wait": "b"
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420600000,
+          "row": "wait",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "b",
+            "scope": 1
+          },
+          "wait": "b"
+        }
+      },
+      {
+        "event": "waitDone",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420600000,
+          "row": "hold",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      }
+    ],
+    "human": [
+      {
+        "event": "init",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "both",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "wait",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "input",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "user",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": "user"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "user",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": "user"
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "approval",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "user",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": "user"
+        }
+      },
+      {
+        "event": "waitDone",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "hold",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "holdDone",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      }
+    ],
+    "membership": [
+      {
+        "event": "init",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420300000,
+          "row": "wait",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "newScope",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420300000,
+          "row": "",
+          "scope": 2,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420300000,
+          "row": "",
+          "scope": 2,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420300000,
+          "row": "",
+          "scope": 2,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "a",
+            "scope": 2
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "lateCallback",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420300000,
+          "row": "",
+          "scope": 2,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "a",
+            "scope": 2
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420600000,
+          "row": "wait",
+          "scope": 2,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "a",
+            "scope": 2
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420600000,
+          "row": "",
+          "scope": 2,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      }
+    ],
+    "queue": [
+      {
+        "event": "init",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "hold",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "drain",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "h": {
+            "at": 420300000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "h": {
+            "at": 420300000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "h": {
+            "at": 420300000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420599999,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "more",
+        "state": {
+          "h": {
+            "at": 420300000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420599999,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "millisecond",
+        "state": {
+          "h": {
+            "at": 420300000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420600000,
+          "row": "hold",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420600000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "h": {
+            "at": 420600000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420600000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      }
+    ],
+    "recurrence": [
+      {
+        "event": "init",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420300000,
+          "row": "wait",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "b",
+            "scope": 1
+          },
+          "wait": "b"
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420600000,
+          "row": "wait",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420600000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420600000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420600000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      }
+    ],
+    "staggered": [
+      {
+        "event": "init",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "both",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420299999,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "holdChange",
+        "state": {
+          "h": {
+            "at": 420299999,
+            "cause": "b",
+            "scope": 1
+          },
+          "hold": "b",
+          "now": 420299999,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "millisecond",
+        "state": {
+          "h": {
+            "at": 420299999,
+            "cause": "b",
+            "scope": 1
+          },
+          "hold": "b",
+          "now": 420300000,
+          "row": "wait",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "waitDone",
+        "state": {
+          "h": {
+            "at": 420299999,
+            "cause": "b",
+            "scope": 1
+          },
+          "hold": "b",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "h": {
+            "at": 420299999,
+            "cause": "b",
+            "scope": 1
+          },
+          "hold": "b",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "h": {
+            "at": 420299999,
+            "cause": "b",
+            "scope": 1
+          },
+          "hold": "b",
+          "now": 420599999,
+          "row": "hold",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "holdDone",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420599999,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      }
+    ],
+    "temporaryGate": [
+      {
+        "event": "init",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420299999,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420299999,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "startupGate",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420299999,
+          "row": "",
+          "scope": 1,
+          "startup": true,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420299999,
+          "row": "",
+          "scope": 1,
+          "startup": true,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "millisecond",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": true,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": true,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "caughtUp",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "hold",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "startupGate",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": true,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "drain",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": true,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "caughtUp",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "h": {
+            "at": 420300000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      }
+    ],
+    "upgrade": [
+      {
+        "event": "init",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "a",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "h": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "hold": "a",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "more",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420000000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420299999,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420299999,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420299999,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "millisecond",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "wait",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "wait",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "wait": "a"
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "b",
+            "scope": 1
+          },
+          "wait": "b"
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420300000,
+          "row": "",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "b",
+            "scope": 1
+          },
+          "wait": "b"
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420600000,
+          "row": "wait",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": 420300000,
+            "cause": "b",
+            "scope": 1
+          },
+          "wait": "b"
+        }
+      },
+      {
+        "event": "waitDone",
+        "state": {
+          "h": {
+            "at": 420000000,
+            "cause": "a",
+            "scope": 1
+          },
+          "hold": "a",
+          "now": 420600000,
+          "row": "hold",
+          "scope": 1,
+          "startup": false,
+          "w": {
+            "at": -1,
+            "cause": "",
+            "scope": 0
+          },
+          "wait": ""
+        }
+      }
+    ]
+  }
+}

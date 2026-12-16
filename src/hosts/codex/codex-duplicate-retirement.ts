@@ -18,6 +18,7 @@ interface DuplicateRetirement {
   keeper:ManagedRuntime;
   duplicate:ManagedRuntime;
   guard:()=>void;
+  onStop?:()=>void;
   connect:(endpoint:string,signal:AbortSignal)=>Promise<{rpc:RpcClient;clientPort?:number}>;
 }
 
@@ -55,7 +56,7 @@ export async function assertIdleDuplicateCodexThread(rpc:RpcClient,configHome:st
 }
 
 
-export async function retireIdleCodexDuplicate({home,cwd,keeper,duplicate,guard,connect}:DuplicateRetirement):Promise<void>{
+export async function retireIdleCodexDuplicate({home,cwd,keeper,duplicate,guard,connect,onStop}:DuplicateRetirement):Promise<void>{
   if(keeper.id===duplicate.id||keeper.endpoint===duplicate.endpoint||!keeper.pid||!keeper.procStart||!duplicate.pid||!duplicate.procStart||keeper.pid===duplicate.pid
     ||!keeper.peerId||keeper.peerId!==duplicate.peerId||!keeper.sessionId||keeper.sessionId!==duplicate.sessionId
     ||!keeper.configHome||!duplicate.configHome||!sameDirectory(keeper.configHome,duplicate.configHome)
@@ -117,6 +118,6 @@ export async function retireIdleCodexDuplicate({home,cwd,keeper,duplicate,guard,
       connection();
     };
     const remaining=codexEvidenceTimeout(deadline,observationMs);
-    await stopCodexRecycleOld(home,codexRecycleRuntimeGeneration(duplicate),Date.now()+remaining,()=>{current();connection();},false,prepareSignal);
+    await stopCodexRecycleOld(home,codexRecycleRuntimeGeneration(duplicate),Date.now()+remaining,()=>{current();connection();onStop?.();},false,prepareSignal);
   }finally{await rpc.close();}
 }

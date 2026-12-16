@@ -19,6 +19,15 @@ export async function inspectCodexRegistration(home:string,deadline=performance.
   return result.status;
 }
 
+function registeredPlugin(config:Record<string,unknown>){
+  return (config.plugins as Record<string,{enabled?:boolean}>|undefined)?.['nxbridge@nxbridge-local'];
+}
+
+export function codexPluginDisabled(configHome:string):boolean{
+  try{return registeredPlugin(parse(readFileSync(path.join(configHome,'config.toml'),'utf8')))?.enabled===false;}
+  catch{return false;}
+}
+
 function inspectRegistration(home:string){
   const issues:{code:string;message:string}[]=[];
   const stateFile=path.join(home,'setup-state.json');
@@ -31,7 +40,7 @@ function inspectRegistration(home:string){
     if(!setup.hostHomes?.codex)return result('unknown');
     configFile=path.join(setup.hostHomes.codex,'config.toml');
     const config=existsSync(configFile)?parse(readFileSync(configFile,'utf8')):{};
-    const plugin=(config.plugins as Record<string,{enabled?:boolean}>|undefined)?.['nxbridge@nxbridge-local'];
+    const plugin=registeredPlugin(config);
     const marketplace=(config.marketplaces as Record<string,unknown>|undefined)?.['nxbridge-local'];
     if(!plugin||!marketplace){
       issues.push({code:'codex_plugin_missing',message:'Codex 配置里找不到 nxbridge 插件的完整登记，新开或重新加载的 Codex 窗口无法加载 nxbridge 的规则和消息入口。请运行 nxbridge setup 恢复，然后重启 Codex，并在 /hooks 中确认已信任 nxbridge 的 hooks。'});

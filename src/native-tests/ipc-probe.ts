@@ -3,7 +3,7 @@ import {connectBroker} from '../ipc/ipc.js';
 interface ServingBroker {
   pid:number;
   runtime:{generation:string};
-  handoff?:{pending?:boolean;transferred:number;held:number};
+  handoff?:{pending?:boolean;pendingRoutes?:number;transferred:number;held:number};
 }
 interface IpcSample {
   connectMs:number;pingMs?:number;pid?:number;generation?:string;handoff?:ServingBroker['handoff'];code?:string;

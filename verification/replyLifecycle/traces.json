@@ -1,0 +1,903 @@
+{
+  "specHash": "7d2bb3e77fb1b709e035504294ad1cdaa4a209bfbb5b9e6add9da085fe3da7a2",
+  "runs": {
+    "any": [
+      {
+        "event": "init",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "empty",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "any",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "any",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "wrongTarget",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "any",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "misdirect",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "any",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "watch",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "any",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "invalidBatch",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "any",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "resolveB",
+        "state": {
+          "a": "peer",
+          "aLeft": false,
+          "b": "answered",
+          "held": true,
+          "policy": "any",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "linkA",
+        "state": {
+          "a": "peer",
+          "aLeft": false,
+          "b": "answered",
+          "held": true,
+          "policy": "any",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "a": "peer",
+          "aLeft": false,
+          "b": "answered",
+          "held": true,
+          "policy": "any",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "a": "peer",
+          "aLeft": false,
+          "b": "answered",
+          "held": true,
+          "policy": "any",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "transportDone",
+        "state": {
+          "a": "peer",
+          "aLeft": false,
+          "b": "answered",
+          "held": false,
+          "policy": "any",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "gc",
+          "topic": "gone"
+        }
+      }
+    ],
+    "closedWithdrawal": [
+      {
+        "event": "init",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "empty",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "named",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "closed"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "a": "withdrawn",
+          "aLeft": false,
+          "b": "withdrawn",
+          "held": true,
+          "policy": "named",
+          "topic": "closed"
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "a": "withdrawn",
+          "aLeft": false,
+          "b": "withdrawn",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "linkA",
+        "state": {
+          "a": "withdrawn",
+          "aLeft": false,
+          "b": "withdrawn",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "transportDone",
+        "state": {
+          "a": "withdrawn",
+          "aLeft": false,
+          "b": "withdrawn",
+          "held": false,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "gc",
+          "topic": "gone"
+        }
+      }
+    ],
+    "continued": [
+      {
+        "event": "init",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "empty",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "legacyTopic",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "none",
+          "held": true,
+          "policy": "legacyTopic",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "none",
+          "held": true,
+          "policy": "legacyTopic",
+          "topic": "closed"
+        }
+      },
+      {
+        "event": "watch",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "none",
+          "held": true,
+          "policy": "legacyTopic",
+          "topic": "closed"
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "none",
+          "held": true,
+          "policy": "legacyTopic",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "bookA",
+        "state": {
+          "a": "booked",
+          "aLeft": false,
+          "b": "none",
+          "held": true,
+          "policy": "legacyTopic",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "transportDone",
+        "state": {
+          "a": "booked",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "legacyTopic",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "gc",
+          "topic": "gone"
+        }
+      }
+    ],
+    "followup": [
+      {
+        "event": "init",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "empty",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "named",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "linkA",
+        "state": {
+          "a": "answered",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "a": "answered",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "closed"
+        }
+      },
+      {
+        "event": "linkA",
+        "state": {
+          "a": "answered",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "resolveB",
+        "state": {
+          "a": "answered",
+          "aLeft": false,
+          "b": "answered",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "transportDone",
+        "state": {
+          "a": "answered",
+          "aLeft": false,
+          "b": "answered",
+          "held": false,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "gc",
+          "topic": "gone"
+        }
+      }
+    ],
+    "lateMember": [
+      {
+        "event": "init",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "empty",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "named",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "linkA",
+        "state": {
+          "a": "answered",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "leaveA",
+        "state": {
+          "a": "answered",
+          "aLeft": true,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "a": "answered",
+          "aLeft": true,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "closed"
+        }
+      },
+      {
+        "event": "linkA",
+        "state": {
+          "a": "answered",
+          "aLeft": true,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "closed"
+        }
+      },
+      {
+        "event": "misdirect",
+        "state": {
+          "a": "answered",
+          "aLeft": true,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "closed"
+        }
+      },
+      {
+        "event": "transportDone",
+        "state": {
+          "a": "answered",
+          "aLeft": true,
+          "b": "open",
+          "held": false,
+          "policy": "named",
+          "topic": "closed"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "gc",
+          "topic": "gone"
+        }
+      }
+    ],
+    "legacy": [
+      {
+        "event": "init",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "empty",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "none",
+          "held": true,
+          "policy": "legacy",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "watch",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "none",
+          "held": true,
+          "policy": "legacy",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "transportDone",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "legacy",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "trim",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "legacy",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "bookA",
+        "state": {
+          "a": "booked",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "legacy",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "a": "booked",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "legacy",
+          "topic": "gone"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "gc",
+          "topic": "gone"
+        }
+      }
+    ],
+    "named": [
+      {
+        "event": "init",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "empty",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "named",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "transportDone",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": false,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "trim",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": false,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "bookA",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": false,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "automatic",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": false,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": false,
+          "policy": "named",
+          "topic": "closed"
+        }
+      },
+      {
+        "event": "linkA",
+        "state": {
+          "a": "answered",
+          "aLeft": false,
+          "b": "open",
+          "held": false,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "a": "answered",
+          "aLeft": false,
+          "b": "withdrawn",
+          "held": false,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "a": "answered",
+          "aLeft": false,
+          "b": "withdrawn",
+          "held": false,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "resolveB",
+        "state": {
+          "a": "answered",
+          "aLeft": false,
+          "b": "withdrawn",
+          "held": false,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "gc",
+          "topic": "gone"
+        }
+      }
+    ],
+    "retired": [
+      {
+        "event": "init",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "empty",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "named",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "leaveA",
+        "state": {
+          "a": "left",
+          "aLeft": true,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "a": "left",
+          "aLeft": true,
+          "b": "open",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "resolveB",
+        "state": {
+          "a": "left",
+          "aLeft": true,
+          "b": "answered",
+          "held": true,
+          "policy": "named",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "authorLeft",
+        "state": {
+          "a": "left",
+          "aLeft": true,
+          "b": "answered",
+          "held": true,
+          "policy": "named",
+          "topic": "gone"
+        }
+      },
+      {
+        "event": "transportDone",
+        "state": {
+          "a": "left",
+          "aLeft": true,
+          "b": "answered",
+          "held": false,
+          "policy": "named",
+          "topic": "gone"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "gc",
+          "topic": "gone"
+        }
+      }
+    ],
+    "single": [
+      {
+        "event": "init",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "empty",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "namedA",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "none",
+          "held": true,
+          "policy": "namedA",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "bookA",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "none",
+          "held": true,
+          "policy": "namedA",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "resolveB",
+        "state": {
+          "a": "open",
+          "aLeft": false,
+          "b": "none",
+          "held": true,
+          "policy": "namedA",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "linkA",
+        "state": {
+          "a": "answered",
+          "aLeft": false,
+          "b": "none",
+          "held": true,
+          "policy": "namedA",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "transportDone",
+        "state": {
+          "a": "answered",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "namedA",
+          "topic": "active"
+        }
+      },
+      {
+        "event": "age",
+        "state": {
+          "a": "none",
+          "aLeft": false,
+          "b": "none",
+          "held": false,
+          "policy": "gc",
+          "topic": "gone"
+        }
+      }
+    ]
+  }
+}

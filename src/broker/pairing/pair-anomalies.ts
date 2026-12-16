@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import {effectReader,functionalDeliveryAt} from '../../storage/effect-scope.js';
 
 import {displayTimestamp} from '../../shared/time.js';
 import {BridgeError} from '../../shared/errors.js';
@@ -29,6 +30,8 @@ import type {CodexDeliveryHold} from '../delivery/codex-delivery-gate.js';
 import {codexRuntimeEndpoint,codexRuntimeRoute,type CodexRuntimeRoute} from '../../hosts/codex/codex-lineage.js';
 import type {ProviderPauseRuntime} from '../health/provider-pause-runtime.js';
 import {terminalIssue} from '../health/notice-policy.js';
+
+type IntegrationInput={nativeCause?:NativeHookCause;nativeHook?:{event:string;durationMs:number};turn?:true;turnFailed?:true;turnId?:string;hook?:true;hookSeen?:true;sessionStart?:true;nativeInput?:true;hookError?:string;hookRuntime?:CodexRuntimeRoute|null;hookTrustIssue?:HookTrustIssue|null;modVersion?:string;modRevision?:string;mod?:true;mcp?:true;wakeQueueError?:string|null;pickup?:IntegrationEvidence['pickup']|null;subagentHold?:IntegrationEvidence['subagentHold']|null};
 
 export interface IntegrationEvidence {
   nativeHookRuntime?:CodexRuntimeRoute;
@@ -350,7 +353,22 @@ export class PairAnomalies {
       cause:failure.cause==='approval_required'?(evidence.hookTrustIssue??failure.cause):failure.cause,
       runtimeId:runtime?.runtimeId,epoch:runtime?.epoch}}:{})};
   }
-  integration(peer:Peer,input:{nativeCause?:NativeHookCause;nativeHook?:{event:string;durationMs:number};turn?:true;turnFailed?:true;turnId?:string;hook?:true;hookSeen?:true;sessionStart?:true;nativeInput?:true;hookError?:string;hookRuntime?:CodexRuntimeRoute|null;hookTrustIssue?:HookTrustIssue|null;modVersion?:string;modRevision?:string;mod?:true;mcp?:true;wakeQueueError?:string|null;pickup?:IntegrationEvidence['pickup']|null;subagentHold?:IntegrationEvidence['subagentHold']|null}):void{
+
+  pendingModPulse(peer:Peer,modVersion:string|undefined,modRevision:string|undefined):(()=>void)|undefined{
+    const {pulse,value,adopt}=this.integrationChange(peer,{mod:true,modVersion,modRevision});
+    if(!pulse||value.modStale||adopt&&!this.store.setting('replyContract:'+peer.id))return;
+    return pulse;
+  }
+  integration(peer:Peer,input:IntegrationInput):void{
+    const {pulse,value,adopt}=this.integrationChange(peer,input);
+    if(pulse)this.store.afterCommit('mod_heartbeat',pulse);
+    else{
+      this.store.setSetting('integration:'+peer.id,value);
+      if(this.modPulses.has(peer.id))this.store.afterCommit('mod_heartbeat',()=>this.modPulses.delete(peer.id));
+    }
+    if(adopt)this.store.adoptReplyContract(peer.id,'mod');
+  }
+  private integrationChange(peer:Peer,input:IntegrationInput){
     const key='integration:'+peer.id,stored=this.store.setting<IntegrationEvidence>(key),base=stored?.modSeenAt;
     const value=this.normalizeEvidence(peer,stored,this.scope(peer));
     const heartbeat=input.mod&&base!==undefined&&value.modSeenAt!==undefined&&
@@ -413,25 +431,26 @@ export class PairAnomalies {
       value.modSeenAt=now;
     }
     if(input.mcp)value.mcpInteractionAt=Date.now();
+    let pulse:(()=>void)|undefined;
     if(heartbeat&&base!==undefined&&now>=base&&now-base<30000&&priorStale===value.modStale&&
       priorSource===value.modObservation?.source&&value.modVersion===prior?.value.version&&value.modRevision===prior?.value.revision){
-      const pulse={scope:value.scope,base,seenAt:now,currentAt:value.currentModAt,version:value.modVersion,revision:value.modRevision};
-      this.store.afterCommit('mod_heartbeat',()=>{
-        this.modPulses.set(peer.id,pulse);
+      const update={scope:value.scope,base,seenAt:now,currentAt:value.currentModAt,version:value.modVersion,revision:value.modRevision};
+      pulse=()=>{
+        this.modPulses.set(peer.id,update);
         if(this.modPulses.size>256)this.modPulses.delete(this.modPulses.keys().next().value!);
-      });
-    }else{
-      this.store.setSetting(key,value);
-      if(this.modPulses.has(peer.id))this.store.afterCommit('mod_heartbeat',()=>this.modPulses.delete(peer.id));
+      };
     }
     const mod=/^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(input.modVersion??'');
-    if(peer.host==='claude'&&mod&&(Number(mod[1])>0||Number(mod[2])>1||Number(mod[2])===1&&Number(mod[3])>=1))this.store.adoptReplyContract(peer.id,'mod');
+    const adopt=peer.host==='claude'&&!!mod&&(Number(mod[1])>0||Number(mod[2])>1||Number(mod[2])===1&&Number(mod[3])>=1);
+    return{value,pulse,adopt};
   }
   observe(pair:Pair,peer:Peer,observed?:TurnHealth,syncReminder?:SyncReminder,site?:string,queuedBehindTurn?:()=>boolean):void{
     const {pause,health}=this.providerFacts(peer,observed);
     refreshHealth(this.store,apply=>{
       const eligible=!pair.paused&&!['paused','needsHuman','offline','starting'].includes(peer.state);
-      const binding=this.store.bindings.current(peer.id),peerScope=JSON.stringify([peer.sessionId,binding?.epoch]),scope=JSON.stringify([pair.id,peerScope]);
+      const binding=this.store.bindings.current(peer.id),effect=effectReader(this.store,pair.id,peer.id).capture();
+      if(!effect||this.store.pairFor(peer.id)?.id!==pair.id||this.store.getPeer(peer.id)?.sessionId!==peer.sessionId)return;
+      const scope=JSON.stringify(effect);
       const key='pairIssues:'+peer.id,previous=this.store.setting<Incidents>(key),recipient=partnerOf(pair,peer.id),partner=this.store.peer(recipient),partnerBinding=this.store.bindings.current(recipient),endpoint=this.storedEndpoint(peer),now=Date.now();
       const integration=this.currentEvidence(peer,this.scope(peer,endpoint)),direct=this.store.setting<{scope?:string;continuation?:{anchor:string;attempts:number;uncertain?:boolean;error?:string}}>('codexDirect:'+peer.id),lastMessage=syncReminder?this.store.lastMessageFacts(pair.id,peer.id):undefined,messages=eligible?this.store.deliveryIssueFacts(pair.id,peer.id):[];
       const deliveryHold=this.deliveryHold?.(peer);
@@ -461,7 +480,7 @@ export class PairAnomalies {
 
       const needsDependency=eligible&&value.issues.some(issue=>dependencyTimed(issue)||issue.terminal&&terminalIssue(issue.kind));
       const dependencySince=needsDependency?this.store.deliveryDependencySince(pair.id,peer.id):undefined;
-      const contact=dependencySince!==undefined?Math.max((syncReminder?lastMessage:this.store.lastMessageFacts(pair.id,peer.id))?.createdAt??0,this.store.setting<number>('functionalDelivery:'+peer.id)??0):0;
+      const contact=dependencySince!==undefined?Math.max((syncReminder?lastMessage:this.store.lastMessageFacts(pair.id,peer.id))?.createdAt??0,functionalDeliveryAt(this.store,peer.id,recipient)??0):0;
       const tier=(issue:PairIssue)=>issueTier(issue,peer,now,health,{dependencySince,contact,expected,daemon:!!endpoint?.daemon});
       const receiptFailed=receipt?.sessionId===peer.sessionId&&receipt.diagnostic.consecutive>0&&(receipt.reportedAt??receipt.diagnostic.last_error.at)>=(integration.modSeenAt??0);
 
@@ -513,5 +532,11 @@ export class PairAnomalies {
       if(JSON.stringify(previous)!==JSON.stringify(value))apply(()=>this.store.setSetting(key,value));
     });
   }
-  issues(peerId:string):PairIssue[]{return this.store.setting<Incidents>('pairIssues:'+peerId)?.issues.filter(issue=>issue.kind!=='hooks_idle_hint')??[];}
+  issues(peerId:string):PairIssue[]{
+    const saved=this.store.setting<Incidents>('pairIssues:'+peerId),pair=saved&&this.store.pairFor(peerId);
+    if(!saved||!pair)return[];
+
+    if(saved.scope!==undefined&&saved.scope!==JSON.stringify(effectReader(this.store,pair.id,peerId).capture()))return[];
+    return saved.issues.filter(issue=>issue.kind!=='hooks_idle_hint');
+  }
 }

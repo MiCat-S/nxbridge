@@ -1,14 +1,56 @@
 import type {ImageAsset, ImageOrigin, RoomAttachment} from '../shared/room-model.js';
+import type {Host} from '../shared/host-metadata.js';
 
 export const IMAGE_LIMITS = {
   count: 8,
   originalBytes: 32 * 1024 * 1024,
   aggregateBytes: 32 * 1024 * 1024,
-  inlineBytes: 1536 * 1024,
+
+  inlineBytes: 16 * 1024 * 1024,
+
+  previewMs: 6000,
+  renderMs: 12000,
   textBytes: 256 * 1024,
   pixels: 16_000_000,
   dimension: 16_384,
 } as const;
+
+function routeLimit(wireBytes: number, reserve: number) {
+  const payload = wireBytes - reserve;
+  return {
+    wire_bytes: wireBytes, payload_bytes: payload,
+
+    raw_bytes: Math.min(IMAGE_LIMITS.inlineBytes, 3 * Math.floor(payload / 4)),
+  };
+}
+
+export const IMAGE_ROUTE_LIMITS = {
+
+  codex: routeLimit(8 * 1024 * 1024, 0),
+
+  claude: routeLimit(4 * 1024 * 1024, 1),
+
+  agy: routeLimit(32 * 1024 * 1024, 6 * IMAGE_LIMITS.textBytes + 64),
+} as const;
+
+
+export const IMAGE_CODEX_MCP_LIMIT = routeLimit(IMAGE_ROUTE_LIMITS.codex.wire_bytes, 256 * 1024);
+export const IMAGE_LEGACY_MCP_LIMIT = routeLimit(2 * 1024 * 1024, 256 * 1024);
+
+
+export const IMAGE_MCP_HINT_BYTES = 16 * 1024;
+
+export interface PreviewOptions {
+  host: Host;
+  maxBytes: number;
+}
+
+export interface ImagePreview {
+  mimeType: 'image/png' | 'image/jpeg';
+  width: number;
+  height: number;
+  bytes: Uint8Array;
+}
 
 export type ImageMime = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
 export const inlineImageMime = (mime: string): mime is 'image/png' | 'image/jpeg' => mime === 'image/png' || mime === 'image/jpeg';
@@ -54,7 +96,8 @@ export interface ImageSnapshotAccess {
   byOrigin(origin: ImageOrigin): ImageAsset | undefined;
   capture(batch: TrustedPromptBatch): Promise<ImageAsset[]>;
   resolveForSend(selection: ImageSendSelection): RoomAttachment[];
-  read(asset: ImageAsset): Promise<Buffer>;
+  read(asset: ImageAsset, signal?: AbortSignal): Promise<Buffer>;
+  preview?(image: Buffer, options: PreviewOptions, deadline: number): Promise<ImagePreview | undefined>;
   file(asset: ImageAsset): string;
   collectExpired(now?: number): Promise<number>;
 }
@@ -81,10 +124,16 @@ export type ImageWireBlock =
 
 export interface ImageRenderInput {
   format: ImageWireFormat;
+
+  receiver?: Host;
+
+  codexImageHook?: boolean;
   text: string;
 
   assets: readonly ImageAsset[];
   grant: ImageReadGrant;
+  previewDeadline?: number;
+  signal?: AbortSignal;
 
   envelope?: (blocks: readonly ImageWireBlock[]) => unknown;
 }

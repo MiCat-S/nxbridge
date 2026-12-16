@@ -20,7 +20,7 @@ export interface CodexChildWorkPage {data:unknown[];nextCursor?:string|null}
 export type CodexChildWorkControl=(rpc:RpcClient,method:CodexChildWorkMethod,id:string,beforeSend:()=>void,timeout?:number)=>Promise<CodexChildWorkPage>;
 export interface CodexFamilyWorkOptions {
   wakeTurnId?:string;
-  home:string;runtime:ManagedRuntime;guard:()=>void;childControl:CodexChildWorkControl;timeout?:number;
+  home:string;runtime:ManagedRuntime;guard:()=>void;childControl:CodexChildWorkControl;timeout?:number;signal?:AbortSignal;
 }
 export type CodexHookRestartReadiness={ready:true;progress?:unknown}|{ready:false;blocker:CodexNativeWorkBlocker;error?:string;code?:string};
 
@@ -180,11 +180,12 @@ export function forgetAbsentChildControls(home:string,runtime:ManagedRuntime,pre
 
 
 export async function probeCodexChildWork(home:string,runtime:ManagedRuntime,id:string,loaded:()=>Promise<boolean>,
-  read:(method:CodexChildWorkMethod,beforeSend:()=>void)=>Promise<CodexChildWorkPage>,guard:()=>void,thread?:CodexThread):Promise<void>{
+  read:(method:CodexChildWorkMethod,beforeSend:()=>void)=>Promise<CodexChildWorkPage>,guard:()=>void,thread?:CodexThread,signal?:AbortSignal):Promise<void>{
   const scope=scopeFor(id,thread);
   const hold=()=>new CodexNativeWorkError('subagent_control_unverified','此子代理的原生工作核验未确认。已保留原会话；等它实际卸载后再重试。',{...scope,kind:'unverified'});
   for(const method of ['thread/queue/list','thread/backgroundTerminals/list'] as const){
     if(!await loaded()){
+      signal?.throwIfAborted();
       forgetAbsentChildControls(home,runtime,value=>value!==id);return;
     }
     const token=randomUUID();let sent=false,confirmed=false;
@@ -206,6 +207,7 @@ export async function probeCodexChildWork(home:string,runtime:ManagedRuntime,id:
       throw hold();
     }finally{
       if(sent&&confirmed){
+        signal?.throwIfAborted();
         const {value:current}=currentChildControls(home,runtime);
         if(current.childControlChecks?.pending[id]===token)forgetAbsentChildControls(home,current,value=>value!==id);
       }
@@ -267,7 +269,7 @@ export async function assertCodexFamilyWork(rpc:RpcClient,id:string,options:Code
 
           if(codexEvidenceTimeout(deadline,timeout)<timeout)throw new BridgeError('timeout','向 Codex 核对状态超时了。');
           return childControl(rpc,method,threadId,beforeSend,timeout);
-        },checkPhase,metadata)});
+        },checkPhase,metadata,options.signal)});
     checkPhase();currentChildControls(home,runtime);
     return thread;
   }catch(error){throw unverified(error,scopeFor(id));}

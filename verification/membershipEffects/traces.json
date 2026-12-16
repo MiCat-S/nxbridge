@@ -1,0 +1,747 @@
+{
+  "specHash": "be174543ab7762aaba76b28f06e1f5c4a0bc4e3db8c6ebb5c23d6c8133cebdad",
+  "runs": {
+    "departed": [
+      {
+        "event": "init",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "ready",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "attempted": false,
+          "disabled": true,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "leaveSubject",
+        "state": {
+          "attempted": false,
+          "disabled": true,
+          "notice": "cancelled",
+          "paused": false,
+          "recipient": "same",
+          "subject": "left"
+        }
+      },
+      {
+        "event": "replaceSubject",
+        "state": {
+          "attempted": false,
+          "disabled": true,
+          "notice": "cancelled",
+          "paused": false,
+          "recipient": "same",
+          "subject": "changed"
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "cancelled",
+          "paused": false,
+          "recipient": "same",
+          "subject": "changed"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "cancelled",
+          "paused": false,
+          "recipient": "same",
+          "subject": "changed"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "cancelled",
+          "paused": false,
+          "recipient": "same",
+          "subject": "changed"
+        }
+      }
+    ],
+    "interruption": [
+      {
+        "event": "init",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "ready",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "ready",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "sent",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "unknown",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "unknown",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "replaceRecipient",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "unknown",
+          "paused": false,
+          "recipient": "changed",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "staleReceipt",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "unknown",
+          "paused": false,
+          "recipient": "changed",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "observed",
+          "paused": false,
+          "recipient": "changed",
+          "subject": "same"
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "ready",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "sent",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "sent",
+          "paused": false,
+          "recipient": "left",
+          "subject": "left"
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "observed",
+          "paused": false,
+          "recipient": "left",
+          "subject": "left"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "observed",
+          "paused": false,
+          "recipient": "left",
+          "subject": "left"
+        }
+      }
+    ],
+    "pause": [
+      {
+        "event": "init",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "ready",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "ready",
+          "paused": true,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "ready",
+          "paused": true,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "ready",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "attempted": false,
+          "disabled": true,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "attempted": false,
+          "disabled": true,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "unrelated",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "sent",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      }
+    ],
+    "recipient": [
+      {
+        "event": "init",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "ready",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "replaceRecipient",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "cancelled",
+          "paused": false,
+          "recipient": "changed",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "cancelled",
+          "paused": false,
+          "recipient": "changed",
+          "subject": "same"
+        }
+      }
+    ],
+    "retry": [
+      {
+        "event": "init",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "ready",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "sent",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "ready",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "leaveRecipient",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "cancelled",
+          "paused": false,
+          "recipient": "left",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "replaceRecipient",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "cancelled",
+          "paused": false,
+          "recipient": "changed",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "cancelled",
+          "paused": false,
+          "recipient": "changed",
+          "subject": "same"
+        }
+      }
+    ],
+    "stale": [
+      {
+        "event": "init",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "ready",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "sent",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "ready",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "sent",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "staleReceipt",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "sent",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "staleUnsent",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "sent",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "replaceSubject",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "sent",
+          "paused": false,
+          "recipient": "same",
+          "subject": "changed"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "cancelled",
+          "paused": false,
+          "recipient": "same",
+          "subject": "changed"
+        }
+      }
+    ],
+    "unknown": [
+      {
+        "event": "init",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "ready",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": false,
+          "disabled": false,
+          "notice": "prepared",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "sent",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "unknown",
+          "paused": false,
+          "recipient": "same",
+          "subject": "same"
+        }
+      },
+      {
+        "event": "leaveSubject",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "unknown",
+          "paused": false,
+          "recipient": "same",
+          "subject": "left"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "unknown",
+          "paused": false,
+          "recipient": "same",
+          "subject": "left"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "unknown",
+          "paused": false,
+          "recipient": "same",
+          "subject": "left"
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "unknown",
+          "paused": false,
+          "recipient": "same",
+          "subject": "left"
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "attempted": true,
+          "disabled": false,
+          "notice": "observed",
+          "paused": false,
+          "recipient": "same",
+          "subject": "left"
+        }
+      }
+    ]
+  }
+}

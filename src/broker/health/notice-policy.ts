@@ -1,4 +1,5 @@
 import type {HealthStorage,RuntimeNotice} from './contracts.js';
+import {sameEffect,type EffectScope} from '../../storage/effect-scope.js';
 
 export const HEALTH_NOTICE_INTERVAL_MS=60000;
 export const HEALTH_NOTICE_REPEAT_MS=600000;
@@ -15,7 +16,7 @@ export function noticeTier(notice:RuntimeNotice):0|1|2|3|4{
   if(notice.source==='claude_auto_mode'||notice.source==='broker_outage')return notice.wake?4:3;
   return 3;
 }
-interface KindCredit {at:number;severity:number;factKey?:string;sequence?:number}
+interface KindCredit {at:number;severity:number;factKey?:string;sequence?:number;effect?:EffectScope}
 interface CreditSummary {lastAt?:number;kinds:Record<string,KindCredit>}
 interface Admission extends CreditSummary {sequence?:number;baseline?:CreditSummary;claims?:Record<string,CreditSummary>}
 
@@ -27,6 +28,8 @@ export function terminalWake(notice:WakeNotice):boolean{
     terminalIssue(notice.kind?.split(':').at(-1)??'');
 }
 export function noticeCanWake(notice:WakeNotice,_recipient:string):boolean{
+
+  if(notice.kind==='room:reply_owed')return false;
   if(notice.tier!==undefined)return notice.tier===4;
   if(notice.source==='claude_auto_mode')return notice.wake===true&&notice.kind?.startsWith('claude_auto_mode:')===true&&!!notice.factKey;
   if(notice.source==='broker_outage')return notice.kind==='broker_outage'&&notice.phase!=='recovery'&&notice.wake===true&&!!notice.epoch;
@@ -106,7 +109,13 @@ export class HealthNoticePolicy {
     const tier=noticeTier(notice),wake=this.canWake(recipient,notice);
     return {tier:notice.source==='pair_anomaly'&&tier===4&&!wake?3:tier,wake};
   }
-  sameFact(recipient:string,notice:RuntimeNotice):boolean{return notice.factKey!==undefined&&coveredByAdmission(notice,this.state(recipient)?.kinds[notice.kind??notice.source??'runtime']);}
+  private priorCredit(notice:RuntimeNotice,state:Admission|undefined){
+    const last=state?.kinds[notice.kind??notice.source??'runtime'];
+    return last?.effect&&!sameEffect(last.effect,notice.effect,this.storage.bindings)?undefined:last;
+  }
+  sameFact(recipient:string,notice:RuntimeNotice):boolean{
+    return notice.factKey!==undefined&&coveredByAdmission(notice,this.priorCredit(notice,this.state(recipient)));
+  }
   eligible(recipient:string,notice:RuntimeNotice,now=Date.now()):boolean{
     return this.eligibleWithState(recipient,notice,now,this.state(recipient));
   }
@@ -119,7 +128,7 @@ export class HealthNoticePolicy {
     if(notice.subjectSession&&this.storage.getPeer?.(notice.subjectSession.id)?.sessionId!==notice.subjectSession.sessionId)return false;
     const retry=notice.retryBeforeSubmit===true;
     if(retry&&this.retryHold(recipient,notice))return false;
-    const last=state?.kinds[notice.kind??notice.source??'runtime'];
+    const last=this.priorCredit(notice,state);
     if(!retry&&coveredByAdmission(notice,last))return false;
     if(notice.source==='takeover_permission_change'||notice.source==='takeover_permission_result')return true;
 
@@ -144,7 +153,8 @@ export class HealthNoticePolicy {
     notices=notices.filter(notice=>notice.consumesNoticeCredit!==false);
     if(!notices.length)return;
     const state=this.ledger(this.state(recipient)),sequence=state.sequence!+1,credit:CreditSummary={lastAt:now,kinds:{}};state.sequence=sequence;
-    for(const notice of notices)if(notice.phase!=='recovery')credit.kinds[notice.kind??notice.source??'runtime']={at:now,sequence,severity:notice.severity??1,...(notice.factKey!==undefined?{factKey:notice.factKey}:{})};
+    for(const notice of notices)if(notice.phase!=='recovery')credit.kinds[notice.kind??notice.source??'runtime']={
+      at:now,sequence,severity:notice.severity??1,effect:notice.effect,...(notice.factKey!==undefined?{factKey:notice.factKey}:{})};
     state.claims![batchId]=credit;this.save(recipient,state);
   }
   admit(recipient:string,notices:RuntimeNotice[],now=Date.now()):void{

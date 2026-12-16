@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fixture } from './support/broker-fixture.js';
+import {identityHold} from '../broker/lifecycle/codex-identity.js';
+import {BridgeError,DeliveryError} from '../shared/errors.js';
 import { temporary } from './support/temporary.js';
 import { CodexDaemons, daemonRegistration, type DaemonDomain } from '../hosts/codex/codex-daemon.js';
 import { authorizeDaemonWake, authorizeRoomDaemonWake, daemonContextChanged, daemonWakeAuthorized, observeDaemonContext } from '../hosts/codex/daemon-wake.js';
@@ -13,6 +15,33 @@ import type { CodexThread } from '../hosts/codex/adapter.js';
 import { HEALTH_WAKE_NOTICE } from '../types.js';
 import { registration } from './support/registration.js';
 
+for(const phase of ['ready','submit','queue'] as const)test('共享 daemon 首次核验成功后，唤醒身份变化仍阻挡原路由且不走备用队列 '+phase,async t=>{
+  const f=fixture(t),domain={configHome:f.broker.home,pid:process.pid,procStart:'daemon',address:'unix://daemon-identity'};
+  const thread:CodexThread={id:'parent',cwd:f.c.cwd,source:'cli',status:{type:'idle'}};
+  const peer=f.store.register(daemonRegistration(thread,domain)),endpoint=f.store.endpoint(peer.id)!,pair=f.store.pair(f.c.id,peer.id);
+  const broker=f.broker as unknown as {daemons:CodexDaemons;checkCodexIdentities():Promise<void>;
+    signalCodexWake(target:typeof peer,route:typeof endpoint):Promise<unknown>};
+  authorizeDaemonWake(f.store,pair,'selection');
+  const message=f.store.accept(pair,f.c,'等待原生身份核验','daemon');
+  let reads=0,fail=0,queued=0;
+  Object.assign(broker.daemons,{readTarget:async()=>{
+    if(++reads===fail)throw new BridgeError('daemon_identity_changed','旧进程');
+    return{thread};
+  }});
+  Object.assign(f.codex,{queueWake:async(_peer:unknown,_endpoint:unknown,authorize:()=>Promise<void>)=>{await authorize();queued++;}});
+  await broker.checkCodexIdentities();await broker.checkCodexIdentities();
+  assert.equal(reads,1);
+  if(phase!=='ready')f.broker.subagentCompletions.record(peer,'child','run',undefined,undefined);
+  if(phase==='queue')Object.assign(broker.daemons,{wake:async()=>{throw new DeliveryError('attach_failed','未写入');}});
+  fail=reads+(phase==='ready'?1:2);
+  await broker.signalCodexWake(peer,endpoint);
+  assert.equal(identityHold(f.store,peer)?.code,'daemon_identity_changed');
+  assert.equal(queued,0);assert.equal(f.store.message(message.id).attempts,0);
+  assert.ok(!f.store.setting('codexWake:'+peer.id));
+  assert.ok(f.store.claim(message.id));f.store.transition(message.id,'unknown');
+  await broker.checkCodexIdentities();await broker.checkCodexIdentities();
+  assert.equal(identityHold(f.store,peer),undefined);assert.equal(reads,fail+1);
+});
 test('守护进程的旧授权只保留原位升级时的 Codex 成员代次',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),oldScope=f.store.rooms.room(pair.id)!;
   const third=f.store.register(registration('codex','new-daemon-room-member'));
@@ -160,6 +189,13 @@ test('完成唤醒复用共享 daemon 的当前空闲授权，队列最后复核
   await assert.rejects(client.wake(peer,endpoint,async()=>{f.store.setPaused(true,pair.id);return true;}),{code:'daemon_wake_unavailable',uncertain:false});
   f.store.setPaused(false,pair.id);thread={...thread,status:{type:'active',activeFlags:['waitingForApproval']}};
   assert.equal(await client.queueWakeReady(peer,endpoint),false);assert.equal(f.store.peer(peer.id).state,'needsHuman');
-  f.store.updatePeer(peer.id,{state:'ready'});clients.delete(normalizedHome(domain.configHome));const before=calls.length;
-  assert.equal(await client.queueWakeReady(peer,endpoint),false);assert.equal(calls.length,before,'不能启动 daemon version 或恢复连接');
+  f.store.updatePeer(peer.id,{state:'ready'});
+  const before=calls.length,home=normalizedHome(domain.configHome),changes:string[]=[];
+  const check=()=>client.queueWakeReady(peer,endpoint,error=>changes.push(error.code));
+  rpc.close();assert.equal(await check(),false);
+  clients.delete(home);assert.equal(await check(),false);
+  assert.deepEqual(changes,[],'断线和连接缺失都不是身份变化的证据');
+  clients.set(home,{...domain,procStart:domain.procStart+'-new',rpc:{...rpc,closed:false}});
+  assert.equal(await check(),false);assert.deepEqual(changes,['daemon_identity_changed']);
+  assert.equal(calls.length,before,'不能启动 daemon version 或恢复连接');
 });

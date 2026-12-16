@@ -173,7 +173,7 @@ test('仅剩已消失项目时回到系统环境，不沿用过期模板',t=>{
   const directory=temporary(t),missing=path.join(directory,'missing');
   const record=profile(directory,{cwd:missing});
   saveUserProfile(directory,record);
-  writeFileSync(path.join(directory,process.platform==='win32'?'codex.exe':'codex'),'隔离入口，不执行');
+  writeFileSync(path.join(directory,process.platform==='win32'?'codex.exe':'codex'),'隔离入口，不执行',{mode:0o700});
   const chosen=selectHostLaunch('codex',DEFAULT_CONFIG,{home:directory,cwd:directory,baseline:{PATH:directory},current:{}});
   assert.equal(chosen.profile,undefined);assert.equal(chosen.method,'fallback');
   assert.equal(chosen.env.USER_TOKEN,undefined);assert.equal(chosen.notes.length,1);assert.match(chosen.notes[0]!,/已不存在的项目目录/);
@@ -239,24 +239,33 @@ for(const host of ['codex','claude'] as const)test('前台沿用实时终端、�
 });
 
 test('普通调用只首次采集，重新登记刷新；后台注册先于接管仍不成为用户模板',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1750000000000});
   const directory=temporary(t),user=profile(directory),store=new Store(':memory:');t.after(()=>store.close());
+  const image=path.join(directory,'claude');writeFileSync(image,'隔离入口');
   const peer=store.register(registration('claude','user',{cwd:directory}));
   const capture={host:'claude' as const,sessionId:'user',nativePid:2,nativeGeneration:'2',sourcePid:3,sourceGeneration:'3',env:{CLAUDE_CONFIG_DIR:user.configHome,HTTPS_PROXY:'http://original'}};
-  let checks=0;const dependencies={ancestors:async()=>{checks++;return[{pid:3,parentPid:2,name:'node.exe',startedAt:'3'},{pid:2,parentPid:1,name:'claude.exe',image:process.execPath,startedAt:'2'}];},version:async()=> '2.1.316 (Claude Code)'};
+  let checks=0;const dependencies={ancestors:async()=>{checks++;return[{pid:3,parentPid:2,name:'node.exe',startedAt:'3'},{pid:2,parentPid:1,name:'claude.exe',image,startedAt:'2'}];},version:async()=> '2.1.316 (Claude Code)'};
   await captureUserLaunch(directory,capture,peer,2,dependencies);
+  const first=profileState(directory).profiles[0]!.capturedAt;
+  t.mock.timers.tick(86400000);
+  await captureUserLaunch(directory,capture,peer,2,dependencies);
+  assert.equal(profileState(directory).profiles[0]!.capturedAt,first+86400000);
+  t.mock.timers.tick(1000);
   assert.equal((await captureUserLaunch(directory,{...capture,env:{...capture.env,HTTPS_PROXY:'http://changed'}},peer,2,dependencies)).cached,true);assert.equal(checks,1);assert.equal(profileState(directory).profiles[0]!.env.HTTPS_PROXY,'http://original');
+  assert.equal(profileState(directory).observations![0]!.capturedAt,first+86400000);
   await captureUserLaunch(directory,{...capture,force:true,env:{...capture.env,HTTPS_PROXY:'http://changed'}},peer,2,dependencies);assert.equal(checks,2);assert.equal(profileState(directory).profiles[0]!.env.HTTPS_PROXY,'http://changed');
   const owned=await captureUserLaunch(directory,capture,peer,2,{...dependencies,owned:true});assert.equal(owned.owned,true);assert.equal(profileState(directory).profiles.length,0);assert.equal(profileState(directory).observations?.[0]?.owned,true);
   assert.equal((await captureUserLaunch(directory,capture,peer,2,dependencies)).owned,true);assert.equal(checks,3);
 });
 
 test('捕获在异步核验后合并其他窗口的新记录，观测与模板共用最终记录 ID',async t=>{
-  const directory=temporary(t),original=profile(directory,{host:'claude'});saveUserProfile(directory,original);
+  const directory=temporary(t),image=path.join(directory,'claude');writeFileSync(image,'隔离入口');
+  const original=profile(directory,{host:'claude',exe:image});saveUserProfile(directory,original);
   const store=new Store(':memory:');t.after(()=>store.close());const peer=store.register(registration('claude','new-session',{cwd:directory}));
   const capture={host:'claude' as const,sessionId:'new-session',nativePid:2,nativeGeneration:'native',sourcePid:3,sourceGeneration:'source',env:{CLAUDE_CONFIG_DIR:original.configHome}};
   const other=profile(directory,{id:'other-window',host:'codex'});
   const result=await captureUserLaunch(directory,capture,peer,2,{
-    ancestors:async()=>[{pid:3,parentPid:2,name:'node',startedAt:'source'},{pid:2,parentPid:1,name:'claude',image:process.execPath,startedAt:'native'}],
+    ancestors:async()=>[{pid:3,parentPid:2,name:'node',startedAt:'source'},{pid:2,parentPid:1,name:'claude',image,startedAt:'native'}],
     version:async()=>{saveUserProfile(directory,other);return'2.1.316 (Claude Code)';}
   });
   const state=profileState(directory);

@@ -11,6 +11,31 @@ import {BridgeError} from '../shared/errors.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 
+test('升级待办按登记时间静默五分钟，覆盖过时服务提示且只显示本房间提供的成员',()=>{
+  const since=1000,members=[{member_id:'c',name:'Codex',address:'codex',host:'codex',state:'ready',enabled:true}] as const;
+  const issue={peerId:'c',code:'hooks_refresh_pending',state:'service_upgrading',since};
+  const project=(elapsed:number,waiting_for?:string)=>projectStatus({members,upgrade:{since,waiting_for},integrationIssues:[issue]},since+elapsed);
+  assert.equal(project(299999).problems[0]?.quiet,true);
+  const {problems}=project(300000,'Gemini');
+  assert.equal(problems.length,1);assert.equal(problems[0]?.quiet,false);assert.equal(problems[0]?.owner,'auto');
+  assert.ok(formatGlobalStatus({peers:[],problems}).includes(problems[0]!.zh));
+  assert.doesNotMatch(formatGlobalStatus({peers:[],...project(299999)}),/正在升级/);
+  assert.match(problems[0]!.zh,/等 Gemini 这一轮结束/);assert.match(problems[0]!.en,/Gemini's current turn/);
+  const generic=project(310000).problems[0]!;
+  assert.match(generic.zh,/其他会话/);assert.doesNotMatch(generic.zh+generic.en,/Gemini|nxbridge update/);
+});
+
+test('工具等待满五分钟显示预计结束时间，期限已过不继续预告，尚未结束不报死锁',()=>{
+  const start=1000000,member={member_id:'x',name:'Codex',address:'codex',host:'codex',state:'busy',enabled:true,
+    health:{state:'waitingTool',lastProgressAt:start,toolWait:{since:start,sleepUntil:start+3600000}}} as const;
+  const problem=(after:number)=>projectStatus({members:[member]},start+after).problems[0]!;
+  assert.equal(problem(299999).quiet,true);
+  const row=problem(300000);
+  assert.equal(row.quiet,false);assert.equal(row.owner,'auto');assert.match(row.zh,/预计.*期间新消息先存着，结束后送达/);
+  assert.match(row.en,/1970-01-01T01:16:40Z/);
+  assert.doesNotMatch(problem(3600000).zh,/预计|卡住/);
+});
+
 test('无错误码的配对启动失败显示脱敏原因和原成员重试命令，房间不套用配对步骤',()=>{
   const members=[{member_id:'x',name:'Codex',address:'codex',host:'codex',state:'offline',enabled:true,
     launchFailure:{message:'入口不可用 token=sample-secret',at:123}}] as const;
@@ -62,17 +87,26 @@ for(const host of ['agy','codex','claude'] as const)test('全局状态排除已�
   const room=store.rooms.create([x.id,c.id,member.id]);
   broker.profiles.set(member,{model:'missing'});
   broker.profiles.failed(member,new BridgeError('-32602','rejected'));
-  store.rooms.leave(room.id,member.id,room.revision);
   const status=()=>broker.status() as any;
+  const showsProfileFailure=(name:string)=>status().problems.some((p:any)=>p.member_id===member.id&&p.zh.includes(name));
+  assert.equal(showsProfileFailure('missing'),true);
+  store.rooms.leave(room.id,member.id,room.revision);
   const left=status(),saved=left.peers.find((p:any)=>p.id===member.id);
   assert.equal(saved.departed,true);assert.equal(saved.state,'unknown');
   assert.equal(left.problems.some((p:any)=>p.member_id===member.id),false);
   assert.equal(store.peer(member.id).state,'ready');
+
+  store.updatePeer(member.id,{state:'offline'});
+  const retired=status().peers.find((p:any)=>p.id===member.id);assert.equal(retired.state,'offline');assert.equal(retired.departed,true);
+  store.updatePeer(member.id,{state:'ready'});
   const other=store.register(registration('codex','independent'));
   const next=store.rooms.create([other.id,member.id]);
   const rejoined=status();
   assert.equal(rejoined.peers.find((p:any)=>p.id===member.id).state,'ready');
-  assert.ok(rejoined.problems.some((p:any)=>p.member_id===member.id&&p.zh.includes('missing')));
+  assert.equal(showsProfileFailure('missing'),false,'新房间不继承旧资格的设置失败');
+  broker.profiles.set(member,{model:'new-choice'});
+  broker.profiles.failed(member,new BridgeError('-32602','rejected'));
+  assert.equal(showsProfileFailure('new-choice'),true);
   store.rooms.leave(next.id,other.id,next.revision);
   assert.equal(status().peers.find((p:any)=>p.id===other.id).departed,undefined);
 });
@@ -153,6 +187,17 @@ test('成员主动关闭后只说明当前设置，不持续要求用户重新�
   assert.equal(status.status_bar.user,undefined);
   assert.equal(status.problems[0]?.owner,'auto');
   assert.match(status.status_bar.info??'',/nxbridge on codex --member x/);
+});
+
+test('刷新预检被损坏的重启档案阻止时，退出选项立即出现在用户状态栏',()=>{
+  const member={member_id:'x',name:'Codex',address:'codex',host:'codex',owner:'nxbridge',state:'ready',enabled:true} as const;
+  const issue={peerId:'x',code:'hooks_refresh_pending',state:'blocked',refresh_wait:'profile',error_code:'restart_profile_unverified',
+    exit_scope:'pair',exit_command:'nxbridge unpair --member x'} as const;
+  const {problems,status_bar}=projectStatus({members:[member],integrationIssues:[issue]});
+  assert.equal(problems[0]?.owner,'user');
+  assert.match(status_bar.user??'',/设置文件无法读取.*nxbridge unpair --member x/);
+  assert.match(problems[0]!.en,/Cannot read.*nxbridge unpair --member x.*Don't run it yourself/);
+  assert.equal(status_bar.info,undefined);
 });
 
 test('重启暂停只复用已核验的处理命令，不把退出等待写成继续恢复',()=>{

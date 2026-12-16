@@ -7,12 +7,63 @@ import {fixture} from './setup-fixture.js';
 import {setup,uninstall} from '../install/setup.js';
 import {installAgyPlugin,preflightAgyPlugin,uninstallAgyPlugin} from '../install/agy-plugin.js';
 import {readAgyPlugin} from '../hosts/agy/plugin.js';
+import {AgyPluginSync,type AgySyncState} from '../install/agy-plugin-sync.js';
+import {windowsDirectoryBusy} from '../process/windows/windows-hook-identity.js';
+import {projectStatus} from '../broker/health/status-projection.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {agyMcpServer} from '../integration/mcp/agy-session.js';
 import {diagnoseGeminiHost} from '../app/commands/doctor.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import {readJson} from '../shared/files.js';
+
+test('已登记的空目录被占用时继续切换协调器，原生目录释放后仅当前构建补装一次',async t=>{
+  const f=fixture(t),directory=path.join(f.directory,'gemini','nxbridge'),file=path.join(f.home,'setup-state.json');
+  let busy=false,installs=0;
+  const target={directory,version:'隔离',busy:async()=>busy,run:async(args:string[])=>{
+    if(args[0]==='list')return JSON.stringify(existsSync(path.join(directory,'plugin.json'))?[{name:'nxbridge',path:directory,enabled:true}]:[]);
+    if(args[0]==='install'){assert.equal(busy,false);installs++;cpSync(args[1]!,directory,{recursive:true});}
+    return '';
+  }};
+  const native=f.services.agy=async()=>target;
+  await setup({home:f.home},f.services);
+  rmSync(directory,{recursive:true});mkdirSync(directory);busy=true;
+  const result=await setup({home:f.home},f.services) as any;
+  const state=()=>readJson<AgySyncState>(file),pending=state().agySync!;
+  assert.equal(result.brokerRestarted,true);
+  assert.equal(pending.buildId,result.runtime.buildId);
+  assert.equal(state().pendingSetup,undefined);
+  assert.equal(result.updates.find((u:any)=>u.host==='agy').mode,'deferred');
+  const restart=(build=pending.buildId)=>new AgyPluginSync(f.home,build,DEFAULT_CONFIG,native,target.busy);
+  const first=restart();
+  await first.poll();assert.equal(first.due(),false);assert.equal(installs,1);
+  const view=(elapsed:number)=>projectStatus({members:[],agySyncSince:first.since},pending.since+elapsed).status_bar;
+  assert.equal(view(299999).info,undefined);assert.match(view(300000).info!,/Gemini/);
+  busy=false;
+  assert.equal(restart('旧构建').due(),false);
+  const second=restart();
+  await Promise.all([second.poll(),second.poll()]);
+  assert.equal(installs,2);assert.equal(state().agySync,undefined);assert.equal(second.since,undefined);
+  assert.equal(restart().due(),false);
+
+  writeFileSync(path.join(directory,'bridge.cjs'),'// 旧入口\n');
+  busy=true;
+  await setup({home:f.home},f.services);
+  assert.equal(state().agySync?.installed,true);
+  rmSync(directory,{recursive:true});busy=false;
+  await restart().poll();
+  assert.equal(installs,2);assert.equal(existsSync(directory),false);assert.equal(state().agySync,undefined);
+});
+
+test('Windows 仅探测共享冲突，不移动正在使用的目录',{skip:process.platform!=='win32'},async t=>{
+  const f=fixture(t),cwd=process.cwd();
+  mkdirSync(f.home);
+  try{
+    process.chdir(f.bin);
+    assert.equal(await windowsDirectoryBusy(f.home,f.bin),true);
+  }finally{process.chdir(cwd);}
+  assert.equal(await windowsDirectoryBusy(f.home,f.bin),false);
+});
 
 test('Gemini 安装预演只读，更新保留停用状态，卸载清理插件和后台钩子',async t=>{
   const f=fixture(t),directory=path.join(f.directory,'gemini','nxbridge'),calls:string[][]=[];
@@ -40,10 +91,15 @@ test('Gemini 安装预演只读，更新保留停用状态，卸载清理插件�
   assert.doesNotMatch(hooks,/PLUGIN_ROOT|TOKEN/);
   assert.deepEqual(Object.keys(JSON.parse(hooks).nxbridge),['SessionStart','PreInvocation','PostInvocation','Stop']);
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(path.join(directory,'mcp_config.json'),'utf8')).mcpServers),['nxbridge_window']);
+  const skill=path.join(directory,'skills','partner');
+  assert.match(readFileSync(path.join(skill,'SKILL.md'),'utf8'),/references\/cli-ops\.md/);
+  const cli=path.join(skill,'references','cli-ops.md');
+  assert.deepEqual(readFileSync(cli),readFileSync(path.join(PACKAGE_ROOT,'publish','plugins','codex','skills','partner','references','cli-ops.md')));
   enabled=false;
-  writeFileSync(path.join(directory,'bridge.cjs'),'// 旧入口\n');
+  writeFileSync(cli,'旧版速查');
   const update:any=await setup({home:f.home},f.services);
   assert.equal(update.updates.find((item:any)=>item.host==='agy').enabled,false);
+  assert.match(readFileSync(cli,'utf8'),/nxbridge status/);
   assert.equal(readFileSync(path.join(directory,'hooks.json'),'utf8'),hooks);
   await setup({home:f.home},f.services);
   assert.equal(calls.filter(args=>args[0]==='install').length,2);
@@ -69,13 +125,32 @@ test('Gemini 清单遗漏损坏插件时只清理本次安装文件，保留额�
     return JSON.stringify(existsSync(directory)?[{name:'nxbridge',enabled:true,path:directory}]:[]);
   }};
   await installAgyPlugin(control,f.home,path.join(PACKAGE_ROOT,'publish'));
-  const unlisted={...control,run:async()=>'[]'},extra=path.join(directory,'extra');
+  const unlisted={...control,run:async()=>'[]'},extra=path.join(directory,'skills','partner','extra');
   writeFileSync(extra,'保留');
   await assert.rejects(uninstallAgyPlugin(unlisted,f.home),{code:'agy_plugin_conflict'});
   assert.equal(readFileSync(extra,'utf8'),'保留');
+  assert.ok(existsSync(path.join(directory,'bridge.cjs')));
   rmSync(extra);
   await uninstallAgyPlugin(unlisted,f.home);
   assert.equal(existsSync(directory),false);
+});
+
+test('旧发布可安装，带技能的发布缺少速查时拒绝确认已更新',async t=>{
+  const f=fixture(t),directory=path.join(f.directory,'plugin'),runtime=path.join(f.directory,'source');
+  const source=path.join(runtime,'plugins','agy');
+  mkdirSync(f.home,{recursive:true});
+  cpSync(path.join(PACKAGE_ROOT,'publish','plugins','agy'),source,{recursive:true});
+  rmSync(path.join(source,'skills'),{recursive:true});
+  const control={directory,version:'测试',run:async(args:string[])=>{
+    if(args[0]==='install'){
+      cpSync(args[1]!,directory,{recursive:true});
+      rmSync(path.join(directory,'skills','partner','references','cli-ops.md'),{force:true});
+    }
+    return JSON.stringify(existsSync(directory)?[{name:'nxbridge',enabled:true,path:directory}]:[]);
+  }};
+  assert.equal((await installAgyPlugin(control,f.home,runtime)).mode,'install');
+  assert.equal((await installAgyPlugin(control,f.home,runtime)).mode,'unchanged');
+  await assert.rejects(installAgyPlugin(control,f.home,path.join(PACKAGE_ROOT,'publish')),{code:'agy_plugin_unverified'});
 });
 
 test('Gemini 清单不可核验或同名目录属于其他安装时不覆盖、不卸载',async t=>{

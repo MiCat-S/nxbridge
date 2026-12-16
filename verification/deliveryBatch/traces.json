@@ -1,0 +1,1107 @@
+{
+  "specHash": "e9638c9a259a21a2a2c07873c2a9ca572e35ea3beecf5fca3049bd8d05aabfdf",
+  "runs": {
+    "agy": [
+      {
+        "event": "init",
+        "state": {
+          "channel": "agy",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "channel": "agy",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "rotate",
+        "state": {
+          "channel": "agy",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "rotated"
+        }
+      },
+      {
+        "event": "wrongKind",
+        "state": {
+          "channel": "agy",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "rotated"
+        }
+      },
+      {
+        "event": "duplicate",
+        "state": {
+          "channel": "agy",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "rotated"
+        }
+      },
+      {
+        "event": "ambiguous",
+        "state": {
+          "channel": "agy",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "rotated"
+        }
+      },
+      {
+        "event": "short",
+        "state": {
+          "channel": "agy",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "accepted",
+            "second": "contextObserved",
+            "token": "T1"
+          },
+          "route": "rotated"
+        }
+      }
+    ],
+    "cancel": [
+      {
+        "event": "init",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "claimOther",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "sending",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "cancel",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 0,
+            "first": "accepted",
+            "other": "sending",
+            "second": "accepted",
+            "token": "none"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "readFirst",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 0,
+            "first": "contextObserved",
+            "other": "sending",
+            "second": "accepted",
+            "token": "none"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "retryTail",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "sending",
+            "second": "sending",
+            "token": "T2B"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "tail",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "sending",
+            "second": "sending",
+            "token": "T2B"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "sending",
+            "second": "unknown",
+            "token": "T2B"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "historyTail",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "sending",
+            "second": "unknown",
+            "token": "T2B"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "fresh",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "sending",
+            "second": "contextObserved",
+            "token": "T2B"
+          },
+          "route": "active"
+        }
+      }
+    ],
+    "claudeBinding": [
+      {
+        "event": "init",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "rebind",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "rebound"
+        }
+      },
+      {
+        "event": "full",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "rebound"
+        }
+      },
+      {
+        "event": "history",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "rebound"
+        }
+      }
+    ],
+    "expired": [
+      {
+        "event": "init",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "accepted",
+            "other": "accepted",
+            "second": "accepted",
+            "token": "none"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "expire",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "accepted",
+            "other": "accepted",
+            "second": "expired",
+            "token": "none"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "full",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "accepted",
+            "other": "accepted",
+            "second": "expired",
+            "token": "none"
+          },
+          "route": "active"
+        }
+      }
+    ],
+    "hook": [
+      {
+        "event": "init",
+        "state": {
+          "channel": "hook",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "wrongKind",
+        "state": {
+          "channel": "hook",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "short",
+        "state": {
+          "channel": "hook",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "reverse",
+        "state": {
+          "channel": "hook",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "rebind",
+        "state": {
+          "channel": "hook",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "rebound"
+        }
+      },
+      {
+        "event": "full",
+        "state": {
+          "channel": "hook",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "rebound"
+        }
+      },
+      {
+        "event": "history",
+        "state": {
+          "channel": "hook",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "accepted",
+            "second": "contextObserved",
+            "token": "T1"
+          },
+          "route": "rebound"
+        }
+      }
+    ],
+    "legacy": [
+      {
+        "event": "init",
+        "state": {
+          "channel": "legacy",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "partial",
+        "state": {
+          "channel": "legacy",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "reverse",
+        "state": {
+          "channel": "legacy",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "full",
+        "state": {
+          "channel": "legacy",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "accepted",
+            "second": "contextObserved",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      }
+    ],
+    "ordered": [
+      {
+        "event": "init",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "partial",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "reverse",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "duplicate",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "ambiguous",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "tooShort",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "short",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "accepted",
+            "second": "contextObserved",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      }
+    ],
+    "partialRead": [
+      {
+        "event": "init",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "readFirst",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "cancel",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 0,
+            "first": "contextObserved",
+            "other": "accepted",
+            "second": "accepted",
+            "token": "none"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "retryTail",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T2B"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "historyTail",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T2B"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "fresh",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "accepted",
+            "second": "contextObserved",
+            "token": "T2B"
+          },
+          "route": "active"
+        }
+      }
+    ],
+    "pending": [
+      {
+        "event": "init",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "queueSecond",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "runtimeQueued",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "runtimeQueued",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "full",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "accepted",
+            "second": "contextObserved",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      }
+    ],
+    "rejoin": [
+      {
+        "event": "init",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "rejoined"
+        }
+      },
+      {
+        "event": "full",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "rejoined"
+        }
+      },
+      {
+        "event": "historyTail",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "accepted",
+            "second": "unknown",
+            "token": "T1"
+          },
+          "route": "rejoined"
+        }
+      }
+    ],
+    "retry": [
+      {
+        "event": "init",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 1,
+            "first": "accepted",
+            "other": "accepted",
+            "second": "accepted",
+            "token": "none"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "retrySame",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 2,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T2A"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 2,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T2A"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "full",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 2,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T2A"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "fresh",
+        "state": {
+          "channel": "claude",
+          "ledger": {
+            "attempt": 2,
+            "first": "contextObserved",
+            "other": "accepted",
+            "second": "contextObserved",
+            "token": "T2A"
+          },
+          "route": "active"
+        }
+      }
+    ],
+    "single": [
+      {
+        "event": "init",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "wrongHost",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "wrongMember",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "wrongSession",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "wrongToken",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "wrongAnchor",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "wrongEpoch",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "wrongBinding",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "accepted",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "claimOther",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "sending",
+            "second": "sending",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "tail",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "sending",
+            "other": "sending",
+            "second": "contextObserved",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "sending",
+            "second": "contextObserved",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "readOther",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "contextObserved",
+            "second": "contextObserved",
+            "token": "T1"
+          },
+          "route": "active"
+        }
+      },
+      {
+        "event": "rotate",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "contextObserved",
+            "second": "contextObserved",
+            "token": "T1"
+          },
+          "route": "rotated"
+        }
+      },
+      {
+        "event": "full",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "unknown",
+            "other": "contextObserved",
+            "second": "contextObserved",
+            "token": "T1"
+          },
+          "route": "rotated"
+        }
+      },
+      {
+        "event": "history",
+        "state": {
+          "channel": "codex",
+          "ledger": {
+            "attempt": 1,
+            "first": "contextObserved",
+            "other": "contextObserved",
+            "second": "contextObserved",
+            "token": "T1"
+          },
+          "route": "rotated"
+        }
+      }
+    ]
+  }
+}

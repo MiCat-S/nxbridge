@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import type { HealthStorage } from '../health/contracts.js';
+import type {Store} from '../../storage/store.js';
 import type { Endpoint, Peer,ModelProfile } from '../../types.js';
 import type { ClaudeChildRecord } from '../../hosts/claude/claude-child.js';
 import type { OwnedProcessRecord } from '../../process/owned-processes.js';
@@ -19,6 +20,8 @@ export interface TransportMigration {
   attempts:number;phase?:'stopping'|'launching';openedAt:number;updatedAt:number;nextAt:number;
   code?:string;reason?:string;replacement?:TransportSource;
   profile?:ModelProfile;
+  membershipId?:string|null;
+  retired?:true;
 }
 export const transportMigrationKey=(id:string)=>'transportMigration:'+id;
 const source=(endpoint:Endpoint):TransportSource=>({epoch:endpoint.epoch,address:endpoint.address,pid:endpoint.pid,procStart:endpoint.procStart,...(endpoint.runtimeId?{runtimeId:endpoint.runtimeId}:{})});
@@ -53,8 +56,19 @@ export function ownedTransportPaths(home:string,peer:Peer,endpoint:Endpoint,read
 
 export class TransportMigrations {
   private checked=new Set<string>();
-  constructor(private storage:HealthStorage,private now=Date.now){}
+  constructor(private storage:HealthStorage&Partial<Pick<Store,'cooperationFor'|'rooms'>>,private now=Date.now){}
   get(peerId:string):TransportMigration|undefined{return this.storage.setting(transportMigrationKey(peerId));}
+  private authorized(value:TransportMigration):boolean{
+    if(value.retired)return false;
+    if(value.membershipId===undefined)return true;
+    const current=this.storage.cooperationFor?.(value.peerId);
+    return current?.id===value.pairId&&current.membershipId===value.membershipId;
+  }
+  current(peer:Peer):TransportMigration|undefined{
+    const value=this.get(peer.id);
+    if(value&&value.sessionId===peer.sessionId&&this.authorized(value)&&
+      (!this.storage.cooperationFor||this.storage.cooperationFor(peer.id)?.id===value.pairId))return value;
+  }
   private save(value:TransportMigration):void{value.updatedAt=this.now();this.storage.setSetting(transportMigrationKey(value.peerId),value);}
   reconcile(peerId:string):TransportMigration|undefined{
     const value=this.get(peerId);
@@ -68,18 +82,24 @@ export class TransportMigrations {
     let value=this.reconcile(peer.id);
     if(value&&value.sessionId!==peer.sessionId)value=undefined;
     const current=source(endpoint);
-    if(value&&value.pairId!==pairId&&value.attempts===0){value.pairId=pairId;this.save(value);}
+    const room=this.storage.cooperationFor?.(peer.id);
+
+    if(value&&!value.attempts&&(value.pairId!==pairId||!this.authorized(value))){
+      this.storage.setSetting(transportMigrationKey(peer.id),null);value=undefined;
+    }
     if(value&&!same(value.source,current)){
+      if(value.retired&&value.membershipId&&(value.state==='unknown'||value.state==='restarting'))
+        this.storage.rooms?.recordSettlement(value.membershipId);
       if(value.attempts&&paths.length){value.state='not_migratable';value.code='transport_still_temporary';value.reason='已接回原会话，但宿主仍发布旧目录中的连接，停止重复迁移。';value.replacement=current;this.save(value);return value;}
       if(!paths.length){if(value.state!=='ready'){value.state='ready';value.replacement=current;value.nextAt=0;delete value.phase;delete value.code;delete value.reason;this.save(value);}return value;}
       value=undefined;
     }
-    if(!paths.length)return value;
+    if(!paths.length||!pairId)return value;
     if(value)return value;
-    value={version:1,id:randomUUID(),peerId:peer.id,sessionId:peer.sessionId!,pairId,source:current,paths,state:'pending',attempts:0,openedAt:this.now(),updatedAt:this.now(),nextAt:0};
+    value={version:1,id:randomUUID(),peerId:peer.id,sessionId:peer.sessionId!,pairId,membershipId:room?.id===pairId?room.membershipId:undefined,source:current,paths,state:'pending',attempts:0,openedAt:this.now(),updatedAt:this.now(),nextAt:0};
     this.checked.add(value.id);this.save(value);return value;
   }
-  due(value:TransportMigration):boolean{return ['pending','blocked','unsupported'].includes(value.state)&&value.attempts===0&&value.nextAt<=this.now();}
+  due(value:TransportMigration):boolean{return ['pending','blocked','unsupported'].includes(value.state)&&value.attempts===0&&value.nextAt<=this.now()&&this.authorized(value);}
   rememberProfile(value:TransportMigration,profile:ModelProfile):void{
     const current=this.get(value.peerId);if(!current||current.id!==value.id||current.attempts)return;
     current.profile=profile;this.save(current);Object.assign(value,current);
@@ -102,17 +122,17 @@ export class TransportMigrations {
   claim(value:TransportMigration,peer:Peer,endpoint:Endpoint,pairId:string):void{
     this.storage.transaction(()=>{
       const current=this.get(value.peerId);
-      if(!current||current.id!==value.id||current.sessionId!==peer.sessionId||current.pairId!==pairId||!same(current.source,source(endpoint)))throw new BridgeError('migration_changed','迁移期间原会话或连接代次已经改变，未停止。');
+      if(!current||current.id!==value.id||current.sessionId!==peer.sessionId||current.pairId!==pairId||!this.authorized(current)||!same(current.source,source(endpoint)))throw new BridgeError('migration_changed','迁移期间原会话或连接代次已经改变，未停止。');
       if(current.attempts||!['pending','blocked','unsupported'].includes(current.state))throw new BridgeError('migration_uncertain','本次迁移已提交，不会再次停止或启动会话。');
       current.attempts=1;current.state='restarting';current.phase='stopping';delete current.code;delete current.reason;this.save(current);Object.assign(value,current);
     });
   }
   launching(value:TransportMigration):void{
-    const current=this.get(value.peerId);if(current?.id!==value.id||current.state!=='restarting')throw new BridgeError('migration_changed','迁移预约已经改变，未再次启动。');
+    const current=this.get(value.peerId);if(current?.id!==value.id||current.state!=='restarting'||!this.authorized(current))throw new BridgeError('migration_changed','迁移预约已经改变，未再次启动。');
     current.phase='launching';this.save(current);Object.assign(value,current);
   }
   launchGuard(value:TransportMigration):void{
-    const current=this.get(value.peerId);if(current?.id!==value.id||current.state!=='restarting'||current.phase!=='launching')throw new BridgeError('migration_uncertain','迁移启动预约已经改变，未重复启动。');
+    const current=this.get(value.peerId);if(current?.id!==value.id||current.state!=='restarting'||current.phase!=='launching'||!this.authorized(current))throw new BridgeError('migration_uncertain','迁移启动预约已经改变，未重复启动。');
   }
   failed(value:TransportMigration,error:unknown):void{
     const current=this.get(value.peerId);if(current?.id!==value.id)return;

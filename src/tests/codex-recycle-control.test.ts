@@ -218,7 +218,11 @@ test('停止超时后反复变化的证据不发新通知，稳定后只发布�
   const f=recycleFixture(t,work);f.setStopPending(true);await f.control.advance(f.peer);
   const poll=async()=>{now+=5001;await f.control.advance(f.peer);};
   const notices=()=>f.delivery.peek(f.pair.id,f.sender.id).filter(notice=>notice.kind?.startsWith('codex_recycle_held:'));
-  const status=()=>f.control.summary(f.peer,f.recovery.get(f.peer.id)!) as {revision?:string;status_text:string};
+  const status=()=>{
+    const result=f.control.summary(f.peer,f.recovery.get(f.peer.id)!)!;
+    assert.ok(result.status_text);
+    return {...result,status_text:result.status_text};
+  };
   now+=15000;await poll();
   const deadline=f.recovery.get(f.peer.id)?.recycle;
   assert.ok(deadline?.phase==='held'&&deadline.code==='codex_recycle_stop_deadline'&&deadline.retryPending);
@@ -235,6 +239,11 @@ test('停止超时后反复变化的证据不发新通知，稳定后只发布�
   f.setWork(work);await poll();assert.equal(status().revision,undefined);
   await poll();const revision=status().revision;
   assert.ok(revision);assert.notEqual(revision,deadline.basis?.decision.revision);
+  assert.equal(status().evidence_revision,revision);assert.equal(status().action,'recycle');
+  assert.doesNotMatch(status().status_text,/nxbridge recover|--revision/);
+  f.store.updatePeer(f.sender.id,{state:'offline'});
+  assert.equal(status().action,undefined);assert.match(status().status_text,/nxbridge recover codex .*--revision/);
+  f.store.updatePeer(f.sender.id,{state:'ready'});
   const retry=notices();assert.equal(retry.length,1);assert.equal(retry[0]?.wake,true);assert.ok(retry[0]?.message.includes(revision));
   await poll();assert.deepEqual(notices().map(notice=>notice.id),[retry[0]?.id]);
   let reads=0;f.observeHook(()=>{reads++;});f.timeOutObservation('return');
@@ -254,11 +263,16 @@ test('关闭成功事故后仍按原替代代次结清临时配置，不重发�
   f.failProfileCleanup(true);await f.control.advance(f.peer);
   const ready=f.recovery.get(f.peer.id)!;assert.ok(ready.recycle?.phase==='ready'&&ready.recycle.finalized);
   assert.deepEqual(f.finalized,[]);
+  const id=ready.recycle.attempt.id+':result';
+  assert.deepEqual(f.notices('result').map(n=>n.id),[id]);
+  const publish=t.mock.method(f.delivery,'enqueue');
   f.store.unpair(f.pair.id);f.control.reconcileAuthority(f.peer);
   assert.equal(f.recovery.get(f.peer.id)?.state,'closed');
   f.failProfileCleanup(false);f.control.reconcileFinishedProfile(f.peer.id);
   assert.deepEqual(f.finalized,[[f.peer.id,f.peer.sessionId,f.fresh,f.old.runtimeId]]);
-  assert.equal(f.notices('result').length,1);
+  assert.equal(publish.mock.callCount(),0,'清理配置不重复发布回收结果');
+  assert.equal(f.delivery.noticeState(f.pair.id,f.sender.id,id),'denied');
+  assert.deepEqual(f.notices('result'),[],'解除配对后原结果不再可领取');
 });
 
 for(const outcome of ['return','throw','launch'] as const)test(`停止信号前原生取证暂不可用时保持静默并退避：${outcome}`,async t=>{
@@ -825,7 +839,10 @@ test('原生卸载超期后仍使用当前未知工作证据，后续轮询保�
   assert.ok(next.recycle?.phase==='awaiting_partner');
   assert.equal(next.recycle.basis.decision.revision,first.recycle.basis.decision.revision);
   assert.equal(notices('decision').length,1);
-  await control.advance(peer,{incidentId:next.id,evidenceRevision:next.recycle.basis.decision.revision,reason:'接受可能中断未确认的工作。'});
+  const offer=control.summary(peer,next)!;
+  assert.equal(offer.action,'recycle');assert.equal(offer.target_member_id,peer.id);
+  assert.equal(offer.incident_id,next.id);assert.equal(offer.evidence_revision,next.recycle.basis.decision.revision);
+  await control.advance(peer,{incidentId:offer.incident_id!,evidenceRevision:offer.evidence_revision!,reason:'接受可能中断未确认的工作。'});
   assert.equal(recovery.get(peer.id)?.recycle?.phase,'ready');
   assert.deepEqual(effects,{stops:1,launches:1,subscriptions:1});
 });

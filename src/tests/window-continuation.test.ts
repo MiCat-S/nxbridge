@@ -5,6 +5,7 @@ import test from 'node:test';
 import {WindowRecovery} from '../broker/recovery/window-recovery.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {ClaudeLineage,claudeForkParent} from '../hosts/claude/claude-lineage.js';
+import {normalizedHome} from '../integration/hooks/session-bindings.js';
 import {type Actor,type RegisterInput} from '../types.js';
 import type {Store} from '../storage/store.js';
 import {fixture} from './support/broker-fixture.js';
@@ -183,7 +184,7 @@ for(const link of ['根会话','已分叉','多条父链'])test('已组队的同
   f.store.pair(f.store.register(f.input(third,30)).id,old.id);
   if(link!=='根会话'){
     const parents=link==='已分叉'?[first]:[first,third];
-    f.store.setSetting('nativeContinuation:'+current.id,{sessionId:second,home:binding.configHome,parents});
+    f.store.setSetting('nativeContinuation:'+current.id,{sessionId:second,home:normalizedHome(binding.configHome),parents});
     if(link==='已分叉')f.store.updatePeer(current.id,{kind:'fork',parentId:first});
   }
   const recovery=f.recover(),next=path.join(f.home,'projects');
@@ -252,13 +253,14 @@ for(const change of ['切换会话','更换搭档','改变归属','开始切换'
 
 for(const reason of ['后来出现同目录成员','显式分叉','已有父链'])test('已组队 Codex 窗口继续核验原生分叉：'+reason,async t=>{
   const f=setup(t),input=codexFork(f),current=f.store.register(input),pair=f.store.pair(f.c.id,current.id);
-  const home=f.store.bindings.current(current.id)!.configHome;
+  const home=normalizedHome(f.home);
   if(reason==='后来出现同目录成员')f.store.register(f.input(first,10,'codex'));
   if(reason==='已有父链')f.store.setSetting('nativeContinuation:'+current.id,{sessionId:second,home,parents:[third]});
   const peer=await f.recover().register({...input,contextReason:reason==='显式分叉'?'fork':'unknown'});
   assert.equal(peer.id,current.id);
   assert.equal(f.store.cooperationFor(peer.id)?.id,pair.id);
   assert.deepEqual(f.store.setting('nativeContinuation:'+peer.id),{sessionId:second,home,parents:reason==='已有父链'?[third,first]:[first]});
+  assert.equal(f.store.bindings.current(peer.id)!.configHome,f.home,'沿袭索引按物理目录比较，启动仍保留原目录拼写');
   if(reason!=='已有父链'){assert.equal(peer.kind,'fork');assert.equal(peer.parentId,first);}
 });
 

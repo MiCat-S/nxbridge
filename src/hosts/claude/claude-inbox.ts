@@ -6,7 +6,7 @@ import {DeliveryError,BridgeError,describeError} from '../../shared/errors.js';
 import {type DeliveryResult,type Endpoint,type Peer} from '../../types.js';
 import {claudeHome} from '../../shared/local-paths.js';
 import {readJson} from '../../shared/files.js';
-import { liveProcess, matchesProcess, processIdentity } from '../../process/process.js';
+import { liveProcess, matchesProcess, processGeneration } from '../../process/process.js';
 import type { DeliveryMessage } from '../host-contract.js';
 import { memberDisplayName } from '../../shared/host-metadata.js';
 import { storageError, StorageBusyError, preSubmitError } from '../../storage/storage-errors.js';
@@ -61,13 +61,13 @@ export function encodePeerMessage(message:DeliveryMessage,sender:Peer,targetSess
 }
 
 
-export async function deliverClaudeInbox(peer:Peer,endpoint:Endpoint,message:DeliveryMessage,sender:Peer,directory:()=>string,replyAddress?:()=>Promise<string>):Promise<DeliveryResult>{
+export async function deliverClaudeInbox(peer:Peer,endpoint:Endpoint,message:DeliveryMessage,sender:Peer,directory:()=>string,replyAddress?:()=>Promise<string>,guard?:()=>void):Promise<DeliveryResult>{
   if(!peer.sessionId||!endpoint.pid||!liveProcess(endpoint.pid))throw preSubmitError(new DeliveryError('offline','Claude 会话不在线。'),'inbox.preflight','enqueue');
   let token:string|undefined,reply:string|undefined;
   try{
     const home=directory(),record=readJson<SessionRecord>(path.join(home,'sessions',`${endpoint.pid}.json`));
     if(record.sessionId!==peer.sessionId||(record.procStartFt??record.procStart??null)!==endpoint.procStart)throw new DeliveryError('stale_endpoint','Claude 会话或进程代次已改变，等待重新登记。');
-    const native=await processIdentity(endpoint.pid);
+    const native=await processGeneration(endpoint.pid);
 
     if(['Z','X'].includes(native.state??''))throw new DeliveryError('offline','Claude 会话已经退出。');
     if(!matchesProcess(record,native))throw new DeliveryError('stale_endpoint','Claude 会话或进程代次已改变，等待重新登记。');
@@ -82,6 +82,7 @@ export async function deliverClaudeInbox(peer:Peer,endpoint:Endpoint,message:Del
   }catch(error){throw preSubmitError(error instanceof DeliveryError?error:new DeliveryError('inbox_preflight',describeError(error)),'inbox.preflight','enqueue');}
   let cancelled=false;
   await new Promise<void>((resolve,reject)=>{
+    guard?.();
     const socket=net.createConnection(endpoint.address);let submitted=false,settled=false;
     const deadline=performance.now()+3000;
     const finish=(error?:unknown)=>{if(settled)return;settled=true;clearTimeout(timer);socket.destroy();error?reject(submitted?error:preSubmitError(error,'inbox','enqueue')):resolve();};
@@ -90,8 +91,13 @@ export async function deliverClaudeInbox(peer:Peer,endpoint:Endpoint,message:Del
       void (async()=>{
 
           if(settled)return;
-        if(message.beforeSubmit&&!await message.beforeSubmit(deadline)){cancelled=true;finish();return;}
+
+        if(message.beforeSubmit){
+          const allowed=message.beforeSubmit(deadline);
+          if(!(typeof allowed==='boolean'?allowed:await allowed)){cancelled=true;finish();return;}
+        }
         if(settled)return;
+        guard?.();
         if(performance.now()>=deadline){finish(new DeliveryError('inbox_timeout','Claude inbox 提交前等待超时。'));return;}
 
         const fresh=message.senderSnapshot?.()??sender;

@@ -87,3 +87,21 @@ test('双人配对和管理信不创建或释放工作话题',t=>{
   assert.deepEqual(f.policy.plan(input),{});
   assert.deepEqual(f.policy.plan({...input,room:{...f.room,kind:'pair'},intent:'message'}),{});
 });
+
+test('多人指定回复只有最后一项结束才缩短预约，拒收回滚不改变预约',t=>{
+  const f=fixture(t),fourth=f.store.register(registration('codex','fourth'));
+  f.store.rooms.join(f.room.id,fourth.id);
+  const first=f.send(f.a,f.b,1000,undefined,{replyRequired:true});
+  const second=f.send(f.a,f.c,2000,first,{replyRequired:true});
+  const due=()=>f.store.rooms.topic(first.topicId!)!.nextReleaseAt;
+  f.store.rooms.transition(f.delivery(first,f.b),'refused');
+  assert.equal(due(),92000);
+  assert.throws(()=>f.store.transaction(()=>{
+    f.store.rooms.transition(f.delivery(second,f.c),'expired');
+    assert.equal(due(),17000);throw new Error('回滚拒收');
+  }),/回滚拒收/);
+  assert.equal(due(),92000);
+  f.store.rooms.leave(f.room.id,f.c);
+  assert.equal(due(),17000);
+  assert.equal(f.policy.tick(17000).length,1);
+});

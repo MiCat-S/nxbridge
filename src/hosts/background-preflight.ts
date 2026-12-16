@@ -5,9 +5,14 @@ import { deferBackgroundRetry, requireBackgroundRetry } from './background-state
 import {describeError} from '../shared/errors.js';
 
 
+export async function probeBackgroundContext(home:string):Promise<void>{
+  if(process.platform==='win32')await probeIndependentWindows(installedEntry(home).node,neutralEnvironment({},true).env);
+}
+
+
 export async function verifyBackgroundContext(home:string):Promise<void>{
   if(process.platform!=='win32')return;
   requireBackgroundRetry(home);
-  try{await probeIndependentWindows(installedEntry(home).node,neutralEnvironment({},true).env);}
+  try{await probeBackgroundContext(home);}
   catch(error){deferBackgroundRetry(home,describeError(error));throw error;}
 }

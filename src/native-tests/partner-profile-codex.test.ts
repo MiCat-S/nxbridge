@@ -132,8 +132,21 @@ test('真实自有 Codex：显式选择、切换及重启保留服务档位，�
   await broker!.stop();broker=undefined;adapter=undefined;store!.close();store=undefined;
   config={...config,partnerProfiles:{codex:{source:'frozen'}}};open();
 
+  const beforeRestore=bodies.length,marker='PROFILE_REOPEN_DELIVERY';
   await broker!.start();
-  await wait(()=>{const endpoint=store!.endpoint(primary.peerId);return !!endpoint&&adapter!.hasSubscription(store!.peer(primary.peerId),endpoint);},'协调器启动后未重建原后台订阅');
+  assert.equal(bodies.length,beforeRestore);
+  const cursor=Number(store!.events().at(-1)?.seq??0);
+  await broker!.dispatch('send',{actor:{...primary.actor,callId:'profile-reopen'},message:marker});
+  await wait(()=>{
+    const endpoint=store!.endpoint(primary.peerId);
+    return !!endpoint&&adapter!.hasSubscription(store!.peer(primary.peerId),endpoint)&&store!.peer(primary.peerId).state==='ready'
+      &&store!.messages().some(m=>m.body===marker&&m.state==='contextObserved')
+      &&bodies.length>beforeRestore&&store!.events(cursor).some(event=>event.type==='turn.end.completed');
+  },'来信后未接回原后台订阅或未确认原文');
+  assert.equal(bodies.length,beforeRestore+1,'接回时只应提交一次来信');
+  const delivered=bodies[beforeRestore];
+  assert.ok(JSON.stringify(delivered.input).includes(marker));
+  assert.equal(delivered.model,selected.model);assert.equal(delivered.reasoning?.effort,selected.effort);
   assert.equal(store!.endpoint(primary.peerId)?.runtimeId,oldRuntime.id);
   const persisted=await broker!.dispatch('partner.profile',{host:'codex',peer_id:primary.peerId,action:'get'}) as any;
   assertSavedTier(persisted,selected);assert.equal(persisted.status,'applied');

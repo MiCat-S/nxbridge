@@ -4,10 +4,11 @@ import {type Endpoint,type Peer,type BridgeConfig} from '../../types.js';
 import type { SessionPolicy } from '../../hosts/codex/codex-session-profile.js';
 import { assertSessionProfileAvailable, waitForSessionProfile, sessionFile } from '../../hosts/codex/codex-session-profile.js';
 import { timeCodexRestart, traceCodexRestartTarget, withCodexRestartTiming } from '../../hosts/codex/codex-restart-timing.js';
-import {sameDirectory} from '../../shared/files.js';
-import { launchEnvironmentProfile, prepareOwnedLaunch } from '../../hosts/host-launch.js';
+import {directoryKey,sameDirectory} from '../../shared/files.js';
+import {requireCodexHome} from '../../hosts/codex/codex-launch.js';
+import { launchDiagnostics, launchEnvironmentProfile, prepareOwnedLaunch } from '../../hosts/host-launch.js';
 import { selectSessionLaunch } from '../../hosts/session-launch.js';
-import { launchProfileSource, type LaunchProfileAffinity } from '../../hosts/launch-profiles.js';
+import { launchProfileSource, sameLiteralPath, type LaunchProfileAffinity } from '../../hosts/launch-profiles.js';
 export { profileVersionSupported } from '../../hosts/host-version.js';
 import type { CodexServiceTierPauseDetail } from '../../hosts/codex/codex-service-tier.js';
 import { managedRuntimes, runtimeFor, managedRuntimeState, managedRuntimeNativeState, removeManagedRuntime, saveManagedRuntime, type ManagedRuntime, type RuntimeRecord } from '../../hosts/managed-runtimes.js';
@@ -17,8 +18,11 @@ import { knownNativeProcesses, type KnownNativeProcess } from '../../process/nat
 import { ownedProcesses } from '../../process/owned-processes.js';
 import { parkLaunchFailure, type LaunchPark } from '../../hosts/launch-park.js';
 import type {CodexDeliveryHold} from '../delivery/codex-delivery-gate.js';
+import {deliverySince} from '../delivery/delivery-onset.js';
+import type {DeliveryCounts} from '../health/contracts.js';
 import type {Takeover} from './takeover.js';
-import {AgyRuntimeRecords,sameAgyHolder} from '../../hosts/agy/runtime-record.js';
+import {AgyRuntimeRecords,closedAgyRoute,sameAgyHolder} from '../../hosts/agy/runtime-record.js';
+import {recordClosedAgyGeneration} from '../rooms/agy-closure.js';
 import type {AgyHostOps} from '../../hosts/agy/contracts.js';
 
 export interface HostingRecord {
@@ -48,7 +52,8 @@ const activeHandoff=(record:HostingRecord|undefined):boolean=>
 export function writeHosting(store:Store,peer:Peer,patch:Partial<HostingRecord>={},home?:string):HostingRecord{
   const pair=store.cooperationFor(peer.id);if(!pair||!peer.sessionId)throw Error('托管状态必须属于当前房间及会话。');
   const prior=hostingRecord(store,peer),endpoints=store.endpoints(peer.id).sort((a,b)=>b.seenAt-a.seenAt);
-  const value:HostingRecord={pairId:pair.id,memberId:peer.id,sessionId:peer.sessionId,configHome:home??prior?.configHome??endpoints.find(ep=>ep.configHome)?.configHome??'',cwd:peer.cwd,origin:prior?.origin??(peer.owner==='nxbridge'?'managed':'user'),background:prior?.background??peer.owner==='nxbridge',...prior,...patch,membershipId:pair.membershipId,at:Date.now()};
+  const value:HostingRecord={pairId:pair.id,memberId:peer.id,sessionId:peer.sessionId,cwd:peer.cwd,origin:prior?.origin??(peer.owner==='nxbridge'?'managed':'user'),background:prior?.background??peer.owner==='nxbridge',...prior,
+    configHome:home??prior?.configHome??endpoints.find(ep=>ep.configHome)?.configHome??'',...patch,membershipId:pair.membershipId,at:Date.now()};
   if(patch.verified===true){delete value.launchPark;delete value.bootstrapProbeKey;delete value.verificationTakeoverId;}
   if(peer.owner==='user'){value.verifying=false;delete value.verificationRuntimeId;delete value.verificationEndpoint;delete value.verificationTakeoverId;delete value.verificationError;}
   const since=activeHandoff(value)?activeHandoff(prior)?prior?.phaseSince:value.at:undefined;
@@ -71,7 +76,7 @@ export function hostingHold(store:Store,peer:Peer):'session_conflict'|'hosting_t
   if(peer.owner==='user'&&(!store.endpoint(peer.id)||peer.state==='offline'))return'hosting_window_closed';
 }
 export function hostingGate(store:Store,peer:Peer):boolean{return !!hostingHold(store,peer);}
-export function hostingStatus(store:Store,peer:Peer,deliveryHold?:CodexDeliveryHold|null){
+export function hostingStatus(store:Store,peer:Peer,deliveryHold?:CodexDeliveryHold|null,incoming?:DeliveryCounts){
   const pair=store.cooperationFor(peer.id);
   if(peer.host!=='codex'&&peer.host!=='agy'||!peer.sessionId||!pair)return undefined;
   const value=hostingRecord(store,peer),endpoint=store.endpoint(peer.id),binding=store.bindings.current(peer.id),lease=store.setting<{foreground?:{pid:number;procStart:string}}>('takeover:'+peer.id);
@@ -81,10 +86,11 @@ export function hostingStatus(store:Store,peer:Peer,deliveryHold?:CodexDeliveryH
   const verifying=verificationPending(peer,value),verificationError=verifying?value?.verificationError:undefined;
   const steadyPhase=peer.owner==='user'&&(!endpoint||peer.state==='offline')?'window_closed':peer.owner==='nxbridge'&&preference==='bg'&&!binding&&!lease?'background':'foreground';
   const phase=conflict||verificationError||peer.owner==='nxbridge'&&value?.reason==='bootstrap_policy_unsupported'||value?.reason&&['adopting','releasing'].includes(value.phase??'')?'blocked':value?.phase??(verifying?'verifying':steadyPhase);
-  const counts=store.incomingDeliveryCounts(peer.id);
-  const held=!!hold;
+  const counts=incoming??store.incomingDeliveryCounts(peer.id,'ready');
+  const held=hold?counts.accepted:0;
+  const since=deliveryHold&&held?deliverySince(store,peer,pair,endpoint,{hold:deliveryHold}):undefined;
   const wake=endpoint?.mode==='agy-acp'||endpoint?.mode==='app-server'&&!endpoint.daemon||endpoint?.mode==='embedded'&&!!endpoint.bridge;
-  return{preference,phase,...(value?.phaseSince!==undefined?{since:value.phaseSince}:{}),verifying:verifying&&!verificationError,name:peer.name,pair_id:pair.id,member_id:peer.id,session_id:peer.sessionId,config_home:value?.configHome??endpoint?.configHome??store.endpoints(peer.id).find(ep=>ep.configHome)?.configHome,cwd:peer.cwd,wake_capable:wake,...(holder?{holder:{mode:endpoint?.daemon?'daemon':endpoint?.mode??'foreground',pid:holder.pid,generation:holder.procStart}}:{}),held_unsent:held?counts.accepted:0,uncertain:counts.unknown+counts.sending+counts.runtimeQueued,...(deliveryHold?{delivery_hold:{...deliveryHold,...(counts.accepted?{since:store.oldestAcceptedAt(peer.id,pair)}:{})}}:{}),...(value?.policy?{policy:value.policy}:{}),...(value?.historyRecovery?{history_recovery:value.historyRecovery}:{}),...(conflict?{reason:'session_conflict'}:verificationError?{reason:verificationError.code,user_step:verificationError.message}:value?.reason?{reason:value.reason}:{}),...(!verificationError&&value?.userStep?{user_step:value.userStep}:{})};
+  return{preference,phase,...(value?.phaseSince!==undefined?{since:value.phaseSince}:{}),verifying:verifying&&!verificationError,name:peer.name,pair_id:pair.id,member_id:peer.id,session_id:peer.sessionId,config_home:value?.configHome??endpoint?.configHome??store.endpoints(peer.id).find(ep=>ep.configHome)?.configHome,cwd:peer.cwd,wake_capable:wake,...(holder?{holder:{mode:endpoint?.daemon?'daemon':endpoint?.mode??'foreground',pid:holder.pid,generation:holder.procStart}}:{}),held_unsent:held,uncertain:counts.unknown+counts.sending+counts.runtimeQueued,...(deliveryHold?{delivery_hold:{...deliveryHold,...(since!==undefined?{since}:{})}}:{}),...(value?.policy?{policy:value.policy}:{}),...(value?.historyRecovery?{history_recovery:value.historyRecovery}:{}),...(conflict?{reason:'session_conflict'}:verificationError?{reason:verificationError.code,user_step:verificationError.message}:value?.reason?{reason:value.reason}:{}),...(!verificationError&&value?.userStep?{user_step:value.userStep}:{})};
 }
 export function closeHostedWindow(store:Store,peer:Peer,epoch?:string):void{
   const record=hostingRecord(store,peer);store.deactivate(peer.id,epoch);
@@ -94,9 +100,9 @@ export function closeHostedWindow(store:Store,peer:Peer,epoch?:string):void{
 }
 
 function holderTopology(store:Store,peer:Peer,stoppingEpoch?:string):string{
-  const endpoints=store.endpoints(peer.id).map(ep=>JSON.stringify([ep.epoch,ep.mode,ep.address,ep.epoch!==stoppingEpoch&&ep.active,ep.pid,ep.procStart,ep.configHome,ep.runtimeId,ep.native,ep.bridge,ep.bindingEpoch,ep.processKind,ep.daemon?[ep.daemon.address,ep.daemon.rootSessionId,ep.daemon.forkedFromId]:null,ep.pendingContext])).sort();
+  const endpoints=store.endpoints(peer.id).map(ep=>JSON.stringify([ep.epoch,ep.mode,ep.address,ep.epoch!==stoppingEpoch&&ep.active,ep.pid,ep.procStart,ep.configHome,ep.configHomeExplicit,ep.runtimeId,ep.native,ep.bridge,ep.bindingEpoch,ep.processKind,ep.daemon?[ep.daemon.address,ep.daemon.rootSessionId,ep.daemon.forkedFromId]:null,ep.pendingContext])).sort();
   const b=store.bindings.current(peer.id);
-  return JSON.stringify([endpoints,b?[b.key,b.epoch,b.peerId,b.sessionId,b.configHome,b.pid,b.procStart,b.threadId,b.active,b.transitioning]:null]);
+  return JSON.stringify([endpoints,b?[b.key,b.epoch,b.peerId,b.sessionId,b.configHome,b.configHomeExplicit,b.pid,b.procStart,b.threadId,b.active,b.transitioning]:null]);
 }
 
 export class SessionTransfers {
@@ -172,7 +178,8 @@ export class SessionTransfers {
       if(cancelled()||!this.store.membershipMatches(peer.id,pair)||peer.sessionId!==id)throw new BridgeError('session_changed','等待托管切换期间，原房间、会话或用户选择已经改变。');
       if(peer.host==='agy')return this.adoptAgy(peer,options,cancelled);
       const prior=hostingRecord(this.store,peer);
-      const home=options.home??prior?.configHome??this.store.endpoints(peer.id).find(ep=>ep.configHome)?.configHome;
+      const endpoint=this.store.endpoints(peer.id).filter(ep=>ep.configHome).sort((a,b)=>b.seenAt-a.seenAt)[0];
+      const home=options.home??endpoint?.configHome??prior?.configHome;
       if(!home)throw new BridgeError('original_home_changed','无法核验原 CODEX_HOME，请用 --home 明确指定。');
       if(prior?.configHome&&!sameDirectory(prior.configHome,home)||this.store.endpoints(peer.id).some(ep=>ep.configHome&&!sameDirectory(ep.configHome,home)))throw new BridgeError('original_home_changed','指定配置目录与原会话不一致，未切换托管。');
       if(options.cwd&&!sameDirectory(options.cwd,peer.cwd))throw new BridgeError('cwd_mismatch',`原目录为 ${peer.cwd}，请求目录为 ${options.cwd}；请先在原生窗口明确选择目录。`);
@@ -187,18 +194,32 @@ export class SessionTransfers {
         if(state==='alive'){writeHosting(this.store,peer,{phase:undefined,reason:'holder_active',userStep:'已记录后台托管选择；原窗口退出后继续原会话。'});return{status:'paired',hosting:this.view(this.store.peer(peer.id))};}
         if(state==='unknown')throw new BridgeError('holder_unknown','原窗口或线程是否已退出尚无法核验，未启动第二个运行时。');
         this.human(current);
-        this.store.transaction(()=>{guard();const binding=this.store.bindings.current(peer.id);if(binding)this.store.bindings.save({...binding,active:false});this.store.deactivate(peer.id);this.store.updatePeer(peer.id,{owner:'nxbridge',state:'offline'});writeHosting(this.store,this.store.peer(peer.id),{background:true,released:false,phase:'adopting',verified:false},home);const proof=this.store.setting<any>('managedLaunchProof:'+peer.id);this.store.setSetting('managedLaunchProof:'+peer.id,{...(proof?.sessionId===id?proof:{}),sessionId:id,configHome:home,adopted:true});});
+        this.store.transaction(()=>{
+          guard();const binding=this.store.bindings.current(peer.id);if(binding)this.store.bindings.save({...binding,active:false});
+          this.store.deactivate(peer.id);this.store.updatePeer(peer.id,{owner:'nxbridge',state:'offline'});
+          writeHosting(this.store,this.store.peer(peer.id),{background:true,released:false,phase:'adopting',verified:false},home);
+          const proof=this.store.setting<LaunchProfileAffinity&{sessionId:string;configHome?:string}>('managedLaunchProof:'+peer.id);
+
+          const homeKey=proof?.sessionId===id?proof.configHomeKey:undefined;
+          requireCodexHome(home,homeKey);
+          const saved=proof?.sessionId===id&&proof.configHome&&sameLiteralPath(proof.configHome,home)?proof:undefined;
+          const explicit=endpoint?.configHome&&sameLiteralPath(endpoint.configHome,home)?endpoint.configHomeExplicit:undefined;
+          this.store.setSetting('managedLaunchProof:'+peer.id,{...saved,sessionId:id,configHome:home,configHomeExplicit:explicit??saved?.configHomeExplicit,
+            configHomeKey:homeKey??directoryKey(home),adopted:true});
+        });
         peer=this.store.peer(peer.id);owner=peer.owner;topology=holderTopology(this.store,peer);
         const profile=await waitForSessionProfile(sessionFile(home,id),id,undefined,{guard});
         if(profile.readFailure!=='missing')assertSessionProfileAvailable(profile);
         if(!profile.verified)throw new BridgeError('session_not_found','原配置目录中没有可核验的同 ID 持久历史；未创建新会话。');
         if(profile.settings.cwd&&!sameDirectory(profile.settings.cwd,peer.cwd)||!profile.settings.cwd&&profile.meta.cwd&&!sameDirectory(profile.meta.cwd,peer.cwd))throw new BridgeError('cwd_mismatch',`原生会话目录为 ${profile.settings.cwd??profile.meta.cwd}，成员目录为 ${peer.cwd}；请先在原窗口选择。`);
         await this.assertNoExternalHolder(peer);guard();
-        const affinity=this.store.setting<LaunchProfileAffinity>('managedLaunchProof:'+peer.id),launch=await prepareOwnedLaunch(await selectSessionLaunch('codex',this.config,{home:this.home,sessionId:id,configHome:home,cwd:peer.cwd,
+        const affinity=this.store.setting<LaunchProfileAffinity>('managedLaunchProof:'+peer.id),launch=await prepareOwnedLaunch(await selectSessionLaunch('codex',this.config,{home:this.home,sessionId:id,configHome:home,configHomeExplicit:affinity?.configHomeExplicit,cwd:peer.cwd,
           ...(affinity?.executable?{executable:affinity.executable,profileId:affinity.profileId,profileSource:affinity.profileSource}:{})},{writer:profile.meta.cli_version}));
 
         const environmentProfile=launchEnvironmentProfile(launch);
-        guard();this.store.setSetting('managedLaunchProof:'+peer.id,{sessionId:id,configHome:home,executable:launch.executable.command,profileId:environmentProfile?.id,profileSource:launch.profileSourceDecision?affinity?.profileSource:launchProfileSource(environmentProfile),version:launch.version!.trim(),adopted:true});
+        guard();this.store.setSetting('managedLaunchProof:'+peer.id,{sessionId:id,configHome:launch.configHome,configHomeExplicit:launch.configHomeExplicit,configHomeKey:affinity?.configHomeKey,
+          executable:launch.executable.command,profileId:environmentProfile?.id,profileSource:launch.profileSourceDecision?affinity?.profileSource:launchProfileSource(environmentProfile),
+          version:launchDiagnostics(launch).text(launch.version!.trim()),adopted:true});
         await timeCodexRestart('prepare_hosting',()=>this.ops.prepare(this.store.peer(peer.id)));guard(false);
         if(!this.store.endpoint(peer.id)||this.store.peer(peer.id).state==='offline')throw new BridgeError('policy_verification_failed','原会话尚未完成权限核验，消息继续保留。');
         writeHosting(this.store,this.store.peer(peer.id),{phase:undefined,verified:true,reason:undefined,userStep:undefined,attempts:0,nextAt:undefined});this.store.event('hosting.adopted',{peerId:peer.id,pairId:pair.id,sessionId:id});
@@ -293,10 +314,10 @@ export class SessionTransfers {
     const state=lease?'alive':await this.ops.agy.previousProcessState(scope);
     const current=this.store.peer(peer.id);
     this.ops.enabled(current);
-    const binding=this.store.bindings.current(peer.id);
+    const binding=this.store.bindings.current(peer.id),holder=records.get(scope);
     if(cancelled()||current.owner!==peer.owner||current.sessionId!==peer.sessionId||!this.store.membershipMatches(peer.id,pair)||
       binding&&(binding.pid!==record.process.pid||binding.procStart!==record.process.startedAt||binding.sessionId!==peer.sessionId)||
-      this.store.setting<Takeover>('takeover:'+peer.id)?.id!==lease?.id||!sameAgyHolder(record,records.get(scope)))
+      this.store.setting<Takeover>('takeover:'+peer.id)?.id!==lease?.id||!sameAgyHolder(record,holder))
       throw new BridgeError('session_changed','托管核验期间 Gemini 的会话或持有者已改变。');
     if(state!=='dead'){
       const reason=state==='alive'?'holder_active':'holder_unknown';
@@ -304,9 +325,12 @@ export class SessionTransfers {
         writeHosting(this.store,peer,{background:true,released:false,phase:undefined,reason,verified:false},record.transcriptRoot?.realRoot);
       return{status:state==='alive'?'paired':'held',hosting:this.view(peer)};
     }
+    const closed={...holder,phase:'closed' as const};
+    records.set(closed);
     this.store.transaction(()=>{
-      if(binding)this.store.bindings.save({...binding,active:false});
-      this.store.deactivate(peer.id);
+      recordClosedAgyGeneration(this.store,closedAgyRoute(closed)!);
+      if(this.store.activeEndpoints(peer.id).length||this.store.bindings.current(peer.id))
+        throw new BridgeError('session_changed','Gemini 已登记另一持有者，未改为后台托管。');
       this.store.updatePeer(peer.id,{owner:'nxbridge',state:'offline'});
       writeHosting(this.store,peer,{background:true,released:false,phase:undefined,reason:undefined,verified:true},record.transcriptRoot?.realRoot);
       this.store.event('hosting.adopted',{peerId:peer.id,pairId:pair.id,sessionId:peer.sessionId});

@@ -16,7 +16,7 @@ test('Codex 运行时准备和连接失败仍可安全重试，只有原生新�
   const home=temporary(t),store=new Store(':memory:'),peer=store.placeholder('codex',home),adapter=new CodexAdapter(DEFAULT_CONFIG,home);
   t.after(()=>{adapter.close();store.close();});
   let stage:'runtime'|'connect'|'ready'='runtime';const calls:string[]=[];
-  adapter.ensureEndpoint=async(_cwd,_id,_requester,_session,_configHome,guard)=>{calls.push('runtime');await guard?.();if(stage==='runtime')throw Error('准备失败');return'ws://创建边界测试';};
+  adapter.ensureEndpoint=async(_cwd,_id,_requester,_session,_configHome,guard)=>{calls.push('runtime');await guard?.(()=>{});if(stage==='runtime')throw Error('准备失败');return'ws://创建边界测试';};
   const rpc={request:async(method:string)=>{calls.push(method);if(method==='thread/start')throw Error('原生提交超时');return{};}} as RpcClient;
   adapter.connect=async()=>{calls.push('connect');if(stage==='connect')throw Error('连接失败');return rpc;};
   let marked=0;

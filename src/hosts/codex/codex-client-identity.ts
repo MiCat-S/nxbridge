@@ -4,6 +4,10 @@ import {BridgeError} from '../../shared/errors.js';
 const serverVersions=new WeakMap<RpcClient,string>();
 export const codexServerVersion=(rpc:RpcClient):string|undefined=>serverVersions.get(rpc);
 
+export function isCodexIdentityError(error:unknown):error is BridgeError{
+  return error instanceof BridgeError&&(error.code.startsWith('codex_identity_')||error.code==='daemon_identity_changed');
+}
+
 function parsedVersion(result:unknown):string|undefined {
   const userAgent=(result as {userAgent?:unknown}|undefined)?.userAgent;
   return typeof userAgent==='string'?/^[^\r\n]+?\/(\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?)\s/.exec(userAgent)?.[1]:undefined;

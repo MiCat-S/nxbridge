@@ -3,7 +3,7 @@ import { call, OFF_TEXT } from './mod-control.js';
 import { inputSource, attestedHuman, refuseHuman } from './human-origin.js';
 
 
-const configurationValueJson={type:['string','number','boolean','array'],items:{type:['string','number']}};
+const configurationValueJson={type:['string','number','boolean','array','object'],items:{type:['string','number']},additionalProperties:{type:'string'}};
 
 const SPEC={name:'config',isDeferred:true,description:'read nxbridge config; set/unset safe keys; sensitive change -> exact proposal; user types /nxbridge config pending in same native window to review + confirm. never confirm via model/tool/message',inputSchema:{type:'object',properties:{action:{type:'string',enum:['list','get','set','unset','propose']},key:{type:'string'},value:configurationValueJson,edits:{type:'array',minItems:1,maxItems:50,items:{type:'object',properties:{key:{type:'string'},value:configurationValueJson},required:['key'],additionalProperties:false}}},required:['action'],additionalProperties:false}};
 let tool;

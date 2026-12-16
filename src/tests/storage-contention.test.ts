@@ -171,6 +171,21 @@ test('账本升级遇到跨进程写锁立即失败，释放后才迁移',async 
   try{assert.equal(updated.rooms.room(f.pair.id)?.id,f.pair.id);}finally{updated.close();}
 });
 
+test('钩子临时占写锁时启动让出事件循环，在首个成员操作前补齐旧账本',async t=>{
+  const f=healthFixture(t),key='pairIssues:'+f.x.id;
+  f.store.rooms.adoptPair(f.pair.id,f.store.rooms.room(f.pair.id)!.revision);
+  f.store.setSetting(key,{stale:true});
+  const {release}=await holdWriter(t,f.filename);
+  let opened:Store;
+  try{opened=Store.openBroker(f.filename);}finally{await release();}
+  try{
+    let checks=0;
+    await opened.prepareMemberships(()=>{checks++;});
+    assert.ok(checks>0);
+    assert.equal(opened.setting(key),undefined);
+  }finally{opened.close();}
+});
+
 test('结构已迁移且没有悬空记录时可以在其他进程持写锁期间打开账本',async t=>{
   const f=healthFixture(t),{release}=await holdWriter(t,f.filename);
   try{const reader=new Store(f.filename);try{assert.equal(reader.pairFor(f.x.id)?.id,f.pair.id);}finally{reader.close();}}
@@ -268,13 +283,17 @@ test('hook 剩余预算不足时不领取，已提交的领取 RPC 超时不转�
 });
 
 test('只重试幂等回执，锁释放后标记提交；其他错误不重试',async t=>{
-  const f=healthFixture(t),native={pid:process.pid,procStart:'test'},id='ack-after-busy';new DeliveryHealth(f.store).enqueue(f.pair.id,f.x.id,{id,message:'回执测试',state:'pending',kind:'explicit_recovery'});
+  const f=healthFixture(t),native={pid:process.pid,procStart:'test'},id='ack-after-busy',health=new DeliveryHealth(f.store);
+  health.enqueue(f.pair.id,f.x.id,{id,message:'回执测试',state:'pending',kind:'explicit_recovery'});
+  const prepared=health.prepare(f.pair.id,f.x.id,id);
+  assert.ok(prepared?.attemptId);
   await holdWriter(t,f.filename,1350);
-  const began=performance.now(),ack=acknowledgeRuntimeNotice(f.home,'codex','storage-root',native,id,'submitted');
+  const began=performance.now(),ack=acknowledgeRuntimeNotice(f.home,'codex','storage-root',native,id,'submitted',undefined,undefined,3000,undefined,prepared.attemptId);
   await new Promise<void>(resolve=>setImmediate(resolve));
   assert.ok(performance.now()-began<1000,'回执等待写锁时事件循环仍可运行');
   await ack;
   assert.equal(new DeliveryHealth(f.store).peek(f.pair.id,f.x.id).some(notice=>notice.id===id),false);assert.equal(f.store.messages().length,0);
+  assert.equal(health.noticeState(f.pair.id,f.x.id,id),'submitted');
   let calls=0;await assert.rejects(retryStorageReceipt(()=>{calls++;throw new Error('非锁错误');}),/非锁错误/);assert.equal(calls,1);
   calls=0;
   await assert.rejects(retryStorageReceipt(()=>updateHealthSnapshot(f.home,'codex','storage-root',undefined,()=>{

@@ -1,11 +1,35 @@
 import type { BrokerSession } from '../../ipc/ipc.js';
 import { BridgeError, describeError } from '../../shared/errors.js';
 import { codexHome } from '../../shared/local-paths.js';
-import { nativeT3ThreadId } from '../../shared/t3-thread.js';
+import { t3HookInput } from '../../shared/t3-thread.js';
 import { delay } from '../../shared/time.js';
+import { codexBridgeTool } from '../../shared/codex-tool-name.js';
+import { IMAGE_CODEX_MCP_LIMIT, IMAGE_LEGACY_MCP_LIMIT, IMAGE_LIMITS, inlineImageMime } from '../../media/contracts.js';
 
 export const CODEX_HOOK_TOOL='nxbridge_hook';
 const HOOK_BUDGET_MS=9000;
+const oversized=()=>new BridgeError('input_too_large','Codex hook 输入超过限制，未提交本次请求。');
+
+
+function hookInput(event:Record<string,unknown>,threadId:string){
+  const tool=codexBridgeTool(event.tool_name,event.tool_namespace);
+  const response=event.tool_response as {content?:unknown}|undefined;
+  if(event.session_id!==threadId||!['receive_messages','read_messages'].includes(tool??'')||
+    !Array.isArray(response?.content)||!response.content.some(item=>item?.type==='image'))return event;
+  let pixels=0,count=0;
+  const content=response.content.map(item=>{
+    if(item?.type!=='image')return item;
+    const data=item.data;
+    if(!inlineImageMime(item.mimeType)||typeof data!=='string'||!data.length||data.length%4||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(data)||++count>IMAGE_LIMITS.count)throw oversized();
+    pixels+=data.length;
+    return{...item,data:''};
+  });
+  const input={...event,tool_response:{...response,content}};
+
+  if(Buffer.byteLength(JSON.stringify(input))+pixels>IMAGE_CODEX_MCP_LIMIT.wire_bytes)throw oversized();
+  return input;
+}
 
 
 export class McpHook {
@@ -34,13 +58,18 @@ export class McpHook {
     if(this.closed||this.unhealthy)throw new BridgeError('hook_unavailable','MCP hook 正等待协调器恢复；未提交本次请求。');
     const began=Date.now();
     try{return await this.bounded(async remaining=>{
+      const projected=hookInput(t3HookInput(event),threadId);
       await this.connection.connect();
 
-      const hookInput={...event,nxbridge_t3_thread_id:nativeT3ThreadId()};
       for(let attempt=0;;attempt++){
+        const params={hook_pid:process.pid,config_home:codexHome(),config_home_explicit:!!process.env.CODEX_HOME,cwd:process.cwd(),started_at:began,elapsed_ms:Date.now()-began,
+          thread_id:threadId,mcp_namespace:this.namespace,room_capability:1,image_hook_projection:1,...(mcpForm===undefined?{}:{mcp_form:mcpForm}),input:projected};
+
+        const line={jsonrpc:'2.0',id:Number.MAX_SAFE_INTEGER,method:'hook.client.mcp',params,token:'0'.repeat(64)};
+        if(Buffer.byteLength(JSON.stringify(line))>IMAGE_LEGACY_MCP_LIMIT.wire_bytes)throw oversized();
         const timeout=remaining();
         let reply;
-        try{reply=await this.connection.request('hook.client.mcp',{hook_pid:process.pid,config_home:codexHome(),cwd:process.cwd(),started_at:began,elapsed_ms:Date.now()-began,thread_id:threadId,mcp_namespace:this.namespace,room_capability:1,...(mcpForm===undefined?{}:{mcp_form:mcpForm}),input:hookInput},{timeout,mutation:true});}
+        try{reply=await this.connection.request('hook.client.mcp',params,{timeout,mutation:true});}
         catch(error){
           const detail=error as {code?:string;uncertain?:boolean};
           if(detail.code!=='starting'||detail.uncertain!==false)throw error;

@@ -312,6 +312,27 @@ test('命名空间管理策略在安装前检查，严格第三方工具策略�
   }
 });
 
+test('配置有误时，预览、准备插件和完整安装都在写入前指出同一个错误',async t=>{
+  const f=fixture(t),file=path.join(f.home,'config.toml'),invalid='[questions]\ntimeout_ms=-1\n';
+  mkdirSync(f.home);writeFileSync(file,invalid);
+  for(const prepareOnly of [true,false])for(const dryRun of [true,false]){
+    await assert.rejects(setup({home:f.home,prepareOnly,dryRun},f.services),{code:'invalid_config',message:/config\.toml:2:1.*questions\.timeout_ms/});
+    assert.deepEqual(readdirSync(f.home),['config.toml']);
+    assert.equal(readFileSync(file,'utf8'),invalid);
+  }
+  assert.deepEqual(f.calls,[]);
+});
+
+test('安装选项与手写配置冲突时，预览和安装都不启动宿主或保存待恢复的安装记录',async t=>{
+  const f=fixture(t),file=path.join(f.home,'config.toml');
+  mkdirSync(f.home);writeFileSync(file,'[hosts.codex]\ncommand=["user-command"]\n');
+  for(const dryRun of [true,false]){
+    await assert.rejects(setup({home:f.home,dryRun,commands:{codex:null}},f.services),{code:'config_user_override'});
+    assert.deepEqual(readdirSync(f.home),['config.toml']);
+  }
+  assert.deepEqual(f.calls,[]);
+});
+
 test('启动命令与配置目录只在预检通过后保存，预览与失败不改配置',async t=>{
   const f=fixture(t),configFile=path.join(f.home,'config.managed.toml'),commands={codex:[process.execPath,'包装 参数'],claude:[process.execPath,'另一个 参数']},hostHomes={codex:f.codex,claude:f.claude};
   const preview:any=await setup({home:f.home,dryRun:true,commands,hostHomes},f.services);assert.equal(preview.dryRun,true);assert.equal(preview.launches.codex.configHome,f.codex);assert.equal(existsSync(configFile),false);

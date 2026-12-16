@@ -11,7 +11,7 @@ import {BridgeError,describeError} from '../shared/errors.js';
 import {type Host} from '../types.js';
 import { selectHostLaunch, spawnSelectedHost, type HostLaunch } from './host-launch.js';
 import type { TargetSelector } from '../broker/pairing/admin-target.js';
-import { processIdentity, liveProcess } from '../process/process.js';
+import { codexOptionsWithValues, processIdentity, liveProcess } from '../process/process.js';
 import { externalTerminalOrigin } from './user-origin.js';
 import { randomUUID } from 'node:crypto';
 import {spawn,type ChildProcess} from 'node:child_process';
@@ -23,7 +23,7 @@ import {restartCodexClient} from './codex/codex-restart-client.js';
 import type {CodexOpenRestart} from './codex/codex-open.js';
 import type {CodexRuntimeRoute} from './codex/codex-lineage.js';
 import path from 'node:path';
-import {agyLaunch} from './agy/launch.js';
+import {agyWindowLaunch} from './agy/launch.js';
 import {agyContextPreferences} from './agy/context-policy.js';
 import {prependWindowsSystem32} from './agy/hook-bundle.js';
 import {foregroundEnvironment} from '../process/environment.js';
@@ -31,12 +31,11 @@ import type {AgyWindow} from './agy/contracts.js';
 
 interface LaunchSelection { mode:'native'|'remote';endpoint?:string;tokenEnv?:string }
 const commands=new Set(['agents','exec','e','review','app-server','remote-control','app','mcp','plugin','login','logout','features','queue','completion','sandbox','debug','apply','a','cloud','update','doctor','archive','delete','unarchive','migrate-rollouts','migrate-nfs-db','exec-server','help']);
-const values=new Set(['--remote','--remote-auth-token-env','-C','--cd','-m','--model','-s','--sandbox','-a','--ask-for-approval','-i','--image','--add-dir','-p','--profile','-c','--config','--enable','--disable','--local-provider']);
 export function resumeThreadArgument(args:string[]):string|undefined{
   let resume=false;
   for(let i=0;i<args.length;i++){const arg=args[i]!;if(arg==='--')break;if(arg==='resume'){resume=true;continue;}if(arg==='fork'||arg==='--last')return;
     const equal=arg.indexOf('='),short=/^-[Cmcpsai].+/.test(arg),key=short?arg.slice(0,2):equal>=0?arg.slice(0,equal):arg;
-    if(values.has(key)){if(equal<0&&!short)i++;continue;}if(resume&&!arg.startsWith('-'))return/^[a-f0-9-]{36}$/i.test(arg)?arg:undefined;
+    if(codexOptionsWithValues.has(key)){if(equal<0&&!short)i++;continue;}if(resume&&!arg.startsWith('-'))return/^[a-f0-9-]{36}$/i.test(arg)?arg:undefined;
   }
 }
 
@@ -46,7 +45,7 @@ export function launchMode(args:string[]):LaunchSelection{
     const arg=args[i]!;if(arg==='--')break;
     if(['--help','-h','--version','-V'].includes(arg)||commands.has(arg))return{mode:'native'};
     const eq=arg.indexOf('='),short=/^-[Cmcpsai].+/.test(arg),key=short?arg.slice(0,2):eq>=0?arg.slice(0,eq):arg;
-    if(values.has(key)){
+    if(codexOptionsWithValues.has(key)){
       const value=short?arg.slice(2).replace(/^=/,''):eq>=0?arg.slice(eq+1):args[++i];
       if(value===undefined)throw new BridgeError('invalid_arguments',`${key} 缺少参数。`);
       if(key==='--remote')endpoint=value;
@@ -63,13 +62,13 @@ export function tokenFromEnvironment(name?:string):string|undefined{
   const token=process.env[name];if(!token)throw new BridgeError('token_missing',`缺少环境变量 ${name}。`);return token;
 }
 
-export async function interactive(host:Host,args:string[],onStarted?:(child:ChildProcess)=>Promise<void>,options?:{cwd?:string;sessionId?:string;configHome?:string;launch?:HostLaunch}):Promise<number>{
+export async function interactive(host:Host,args:string[],onStarted?:(child:ChildProcess)=>Promise<void>,options?:{cwd?:string;sessionId?:string;configHome?:string;configHomeExplicit?:boolean;launch?:HostLaunch}):Promise<number>{
   const authentication=host==='codex'?await managedRemoteAuthentication(bridgeHome(),args):{args,env:{}},selection=options?.launch??selectHostLaunch(host,loadConfig(),{...options,foreground:true});
   Object.assign(selection.env,authentication.env);
   if(host==='codex'){
     const index=args.indexOf('--remote'),endpoint=index>=0?args[index+1]:args.find(arg=>arg.startsWith('--remote='))?.slice(9);
     if(endpoint)try{if(runtimeFor(bridgeHome(),{endpoint})){
-      const [server,current]=await Promise.all([connectAppServer(endpoint,loadConfig(),undefined,bridgeHome(),{readOnly:true}).then(async rpc=>{try{return codexServerVersion(rpc);}finally{await rpc.close();}}),runCli('codex',['--version'],{launch:selection,timeout:3000})]);
+      const [server,current]=await Promise.all([connectAppServer(endpoint,loadConfig(),undefined,bridgeHome(),{readOnly:true,launch:selection}).then(async rpc=>{try{return codexServerVersion(rpc);}finally{await rpc.close();}}),runCli('codex',['--version'],{launch:selection,timeout:3000})]);
       const version=/\b(\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?)\b/.exec(current)?.[1];
       if(server&&version&&server!==version)process.stderr.write(`nxbridge：此会话仍在 Codex ${server} 后台中，当前窗口为 ${version}；本次继续接入原会话。请先结束原后台工作，再按原方式恢复会话以使用当前版本。\n`);}
     }catch{                                  }
@@ -191,7 +190,7 @@ async function launchPartnerWindow(host:Host,window:Awaited<ReturnType<typeof pr
   };
   try{
   if(host==='agy'){
-    const launch=agyLaunch(loadConfig()),{env}=foregroundEnvironment(process.env);
+    const launch=agyWindowLaunch(loadConfig(),window,foregroundEnvironment(process.env).env),{env}=launch;
     const configHome=path.dirname(agyContextPreferences(env).settingsFile);
     if(!leaseId||launch.launchKey!==window.launchKey||!sameDirectory(window.configHome,configHome))
       throw new BridgeError('session_changed','终端的 Gemini 程序或会话目录与原后台不一致，未打开其他会话。');
@@ -203,14 +202,15 @@ async function launchPartnerWindow(host:Host,window:Awaited<ReturnType<typeof pr
         spawned=true;
       });
   }
+  const original={cwd:peer.cwd,sessionId:peer.sessionId,configHome:endpoint?.configHome,configHomeExplicit:endpoint?.configHomeExplicit};
   if(mode==='child'){
     if(notice)process.stderr.write(notice+'\n');
     const profile=modelProfile??{},settings=claudeProfileSettings(profile);
-    return await interactive('claude',[resume?'--resume':'--session-id',peer.sessionId,...(Object.keys(settings).length?['--settings',JSON.stringify(settings)]:[]),...claudeProfileArgs(profile)],claim,{cwd:peer.cwd,sessionId:peer.sessionId,configHome:endpoint?.configHome});
+    return await interactive('claude',[resume?'--resume':'--session-id',peer.sessionId,...(Object.keys(settings).length?['--settings',JSON.stringify(settings)]:[]),...claudeProfileArgs(profile)],claim,original);
   }
   const args=host==='claude'?['attach',handle]:endpoint?.mode==='app-server'?['--remote',endpoint.address,'--cd',peer.cwd,...(codexArgs??['resume',peer.sessionId])]:null;
   if(!args)throw new BridgeError('embedded_active','已有 embedded 窗口不能同时恢复成第二个运行时。请先释放原窗口，再用 nxbridge codex resume <ID> 冷恢复。');
-  return await interactive(host,args,claim,{cwd:peer.cwd,sessionId:peer.sessionId,configHome:endpoint?.configHome});
+  return await interactive(host,args,claim,original);
   }finally{if(leaseId)try{await brokerCall('open.return',{peer_id:peer.id,session_id:peer.sessionId,handoff_id:handoffId,lease_id:leaseId,foreground_ended:true,
     ...(!spawned?{foreground_outcome:'not_started'}:{})},{mutation:true});}catch(error){process.stderr.write(`nxbridge：接管归还待核对：${String(error)}\n`);}if(host==='codex')process.stderr.write(`nxbridge：再次打开此搭档请运行 nxbridge open codex --member ${peer.id}。\n`);}
 }

@@ -64,6 +64,8 @@ export interface RoomFormationPlan {
   slots:RoomFormationSlot[];
   receipt?:RoomFormationReceipt;
   draft_pending?:true;
+
+  terminal_command?:string;
 }
 
 export interface RoomFormationPlanRef {

@@ -156,6 +156,21 @@ for(const hold of ['后台托管','待投递消息','待续跑','挂起问题','
   await (broker as any).releaseIdleCodexSubscriptions();assert.equal(released,0);
 });
 
+test('已停用的窗口端点仍按实际订阅回收，不依赖订阅者快照已登记',async t=>{
+  const {store,broker,x,codex}=fixture(t),endpoint=store.endpoint(x.id)!;
+  store.deactivate(x.id);
+  let attached=true;
+  codex.hasSubscription=(peer,ep)=>attached&&peer.id===x.id&&ep.epoch===endpoint.epoch;
+  const released:string[]=[];
+  codex.releaseIdle=async(peer,ep,guard)=>{
+    assert.equal(guard(),true);assert.equal(peer.id,x.id);
+    released.push(ep.epoch);attached=false;return'released';
+  };
+  await (broker as any).releaseIdleCodexSubscriptions();
+  await (broker as any).releaseIdleCodexSubscriptions();
+  assert.deepEqual(released,[endpoint.epoch]);
+});
+
 test('无 UUID 的选择器退出仅扫用户观察订阅，原生证明卸载后才结束路由',async t=>{
   const {store,broker,x,codex}=fixture(t),endpoint=store.endpoint(x.id)!;
   const second=store.register(registration('codex','other-window',{endpoint:{...endpoint,epoch:'other-window'}})),managed=store.register(registration('codex','managed',{endpoint:{...endpoint,epoch:'managed'}}));store.updatePeer(managed.id,{owner:'nxbridge'});
@@ -232,6 +247,7 @@ for(const status of ['active','idle','notLoaded'])test('运行中观察只订阅
 
 test('用户轮次的全局忙碌通知恢复观察，补回轮次健康和切换间隙的工具回执',async t=>{
   const {store,broker,x,c,codex}=fixture(t),pair=store.pair(c.id,x.id),endpoint=store.endpoint(x.id)!,message=store.accept(pair,c,'观察恢复期间的消息','observer-receipt');
+  assert.ok(store.claimPair(message.id,0,endpoint));
   store.transition(message.id,'runtimeQueued','原生已接受');
   let subscriptions=0,finish!:()=>void;const waiting=new Promise<void>(resolve=>finish=resolve);
   codex.observeActive=async()=>{subscriptions++;await waiting;};
@@ -245,6 +261,7 @@ test('用户轮次的全局忙碌通知恢复观察，补回轮次健康和切�
 
 for(const [state,completed] of [['busy',false],['needsHuman',false],['busy',true]] as const)test('旧观察读取期间出现新一轮活动后补读最新轮次：'+state+'/'+completed,async t=>{
   const {store,broker,x,c,codex}=fixture(t),endpoint=store.endpoint(x.id)!,pair=store.pair(c.id,x.id),message=store.accept(pair,c,'补回新轮次的回执','observer-new-turn');
+  assert.ok(store.claimPair(message.id,0,endpoint));
   store.transition(message.id,'runtimeQueued','原生已接受');
   let observations=0,reads=0,finish!:()=>void,entered!:()=>void;
   const pending=new Promise<void>(resolve=>finish=resolve),reading=new Promise<void>(resolve=>entered=resolve);

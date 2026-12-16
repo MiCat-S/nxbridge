@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseProcProcess, psEnvironment, readPosixAncestry } from '../process/posix/posix-process.js';
+import { parseProcProcess, parsePsProcess, psEnvironment, readPosixAncestry } from '../process/posix/posix-process.js';
 import { windowsAncestry, type ProcessAncestry } from '../process/process.js';
 import { verifyStopAncestry } from '../process/process-stop.js';
 import {BridgeError} from '../shared/errors.js';
@@ -64,6 +64,42 @@ test('Darwin 后台标题改变后按内核名和同一进程的映射还原程�
   assert.equal(calls.filter(call=>call.binary==='/usr/sbin/lsof').length,1);
   assert.ok(calls.every(call=>call.args.includes('-p')&&!call.args.includes('-axo')));
   assert.deepEqual(calls.find(call=>call.binary==='/usr/sbin/lsof')?.args,['-nP','-a','-p','8,7','-d','txt','-F0pftn']);
+});
+
+test('Darwin 代次查询不读命令名和映像，单个 PID 一次，父链仍在共享预算内批量复核',async t=>{
+  let now=100;
+  t.mock.method(performance,'now',()=>now);
+  const child='8 7 Ss Sat Jan 3 12:00:01 2026',parent='7 1 S Sat Jan  3 12:00:00 2026';
+  const calls:string[]=[];
+  let final=child+'\n'+parent;
+  const io={platform:'darwin' as const,stat:missing,image:missing,ps:async(binary:string,args:string[],options:{timeout:number})=>{
+    const target=args.at(-1)!;calls.push(target);
+    assert.equal(binary,'/bin/ps');
+    assert.deepEqual(args,['-ww','-o','pid=,ppid=,stat=,lstart=','-p',target]);
+    assert.equal(options.timeout,200-now);now+=5;
+    return{stdout:target==='8'?child:target==='7'?parent:final};
+  }};
+  const read=(depth=10)=>readPosixAncestry(8,depth,200,io,'generation');
+  assert.deepEqual((await read(1)).ancestors,[{pid:8,parentPid:7,state:'S',startedAt:'Sat Jan  3 12:00:01 2026',procStart:'Sat Jan  3 12:00:01 2026'}]);
+  assert.deepEqual(calls.splice(0),['8']);
+  assert.equal(parsePsProcess(child),undefined,'完整身份查询仍拒绝缺少程序名的行');
+  assert.deepEqual((await read()).ancestors.map(row=>row.pid),[8,7]);
+  assert.deepEqual(calls.splice(0),['8','7','8,7']);
+  final=child.replace('12:00:01','12:00:02')+'\n'+parent;
+  await assert.rejects(read(),{code:'process_identity_unknown'});
+  final=child.replace('8 7','8 6')+'\n'+parent;
+  const changed=await read();assert.equal(changed.reason,'parent_changed');assert.deepEqual(changed.ancestors.map(row=>row.pid),[8]);
+  final=child;assert.equal((await read()).reason,'parent_missing');
+  now=185;await assert.rejects(read(),{code:'timeout'});
+});
+
+test('Linux 代次查询只读 stat，跳过 exe 的同时保留状态和大整数代次',async()=>{
+  let images=0;
+  const io={platform:'linux' as const,ps:async()=>{throw Error('不应调用 ps');},stat:()=>stat(8,7,'9007199254740993','后台 标题','Z'),image:()=>{images++;return'/opt/claude';}};
+  const [row]=(await readPosixAncestry(8,1,performance.now()+1000,io,'generation')).ancestors;
+  assert.equal(row?.startedAt,'9007199254740993');assert.equal(row?.state,'Z');assert.equal(images,0);
+  assert.equal((await readPosixAncestry(8,1,performance.now()+1000,io)).ancestors[0]?.image,'/opt/claude');
+  assert.equal(images,1);
 });
 
 test('Darwin 已有完整路径不补读；缺少映像或出现同名歧义时不猜选其他文件',async()=>{

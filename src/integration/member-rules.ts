@@ -101,7 +101,7 @@ const HOST_SECTIONS={
   ],
   agy:[
     "agy host: your nxbridge tools = tools of MCP server nxbridge (background) or nxbridge_window (a window you share w/ the user); call them by the names your host shows; an nxbridge tool you need isn't loaded and host offers tool search -> load it via tool search; MCP resources (list/read resources) are not a tool-discovery path. member msgs arrive as your prompts (JSON: room_id + messages: message_id, from, to, message; opt in_reply_to, topic_id, intent, reply_expected, image_refs). on a pickup notice call receive_messages; no polling. check user_window in status: here = user window, background = nobody reads your final text. in a user window your first send_message forms a room automatically (no user step); choose_partner only on user request; never pick for the user. project instruction files: eg AGENTS.md, GEMINI.md",
-    "send_message to: member name | [names] | \"all\" | \"op\"; status lists members. reply: set in_reply_to (unique id prefix ok). to omitted: in_reply_to set -> its sender; else -> all. close: to=\"all\", in_reply_to=<id>, close_topic=true. reply expected: reply_expected=true, to a named member; each named must reply -> required_responders=[names]. resolves=[ids]: w/ message = it answers them (to incl their senders); message omitted = withdraw own request / clear a legacy duty (no in_reply_to/#id). images in received msgs -> forward via image_refs (refs from the msg's image_refs). user CLI ops: ask the member the user talks to",
+    "send_message to: member name | [names] | \"all\" | \"op\"; status lists members. reply: set in_reply_to (unique id prefix ok). to omitted: in_reply_to set -> its sender; else -> all. close: to=\"all\", in_reply_to=<id>, close_topic=true. reply expected: reply_expected=true, to a named member; each named must reply -> required_responders=[names]. resolves=[ids]: w/ message = it answers them (to incl their senders); message omitted = withdraw own request / clear a legacy duty (no in_reply_to/#id). images in received msgs -> forward via image_refs (refs from the msg's image_refs). user CLI ops: partner skill references/cli-ops.md (fallback nxbridge --help)",
 
     "subagents (if your host has them): no nxbridge tools; they don't expand refs -> read_messages first + inline needed text, never pass unresolved nxref; use returned subagent final directly. nxref:agent: n/a. host limits win (eg a call that must run alone). questions: ask tool: engineering -> audience peer (default; to = the responsible member when your task giver can't be verified); user must decide -> audience user, no to (may open a native form on a user turn here; otherwise routed to the user window). pending q to you -> answer_question. continuity: register CURRENT path via checkpoint. after a compaction started by nxbridge, your next work prompt re-attaches the rules + CURRENT path + recent msg ids; your host may also compact on its own w/o notice -> keep CURRENT current; fetch older/truncated msgs via read_messages (ids in CURRENT)",
   ],
@@ -115,6 +115,6 @@ export function composeMemberRules(host:Host,family:ModelFamily):string{
 }
 
 
-export const MEMBER_RULES_REVISION='mr:9be74dfc75b9';
+export const MEMBER_RULES_REVISION='mr:9f1c0fc518db';
 
 export const MEMBER_RULES={MEMBER_RULES_REVISION,composeMemberRules,familySection} satisfies MemberRulesComposer;

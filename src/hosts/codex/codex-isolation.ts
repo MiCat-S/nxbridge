@@ -1,8 +1,10 @@
 import { lstatSync, realpathSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { launchEnvironmentProfile, type HostLaunch } from '../host-launch.js';
+import { launchDiagnostics, launchEnvironmentProfile, type HostLaunch } from '../host-launch.js';
+import { codexLaunchCommandKey } from './codex-launch.js';
 import { hostControlResult } from '../../shared/host-control-error.js';
 import {runCli} from '../../process/host-command.js';
 import { codexArguments, codexDedicatedEndpointArguments, processIdentity, type ProcessIdentity } from '../../process/process.js';
@@ -14,21 +16,29 @@ import type { ManagedRuntime } from '../managed-runtimes.js';
 const capabilities=new Map<string,Promise<{authenticatedWebsocket:boolean}>>();
 const restoreCapabilities=new Map<string,Promise<void>>();
 export const CODEX_RESTORE_BOOTSTRAP=['-c','default_permissions="nxbridge_bootstrap"','-c','permissions.nxbridge_bootstrap.filesystem={":root"="none"}','-c','permissions.nxbridge_bootstrap.network.enabled=false','-c','approval_policy="on-request"'];
+
+export function codexRuntimeArguments(launch:HostLaunch,runtime:Pick<ManagedRuntime,'peerId'|'sessionId'|'endpoint'>,tokenFile?:string):string[]{
+  return [...launch.executable.prefix,...(runtime.peerId?launch.sessionArgs??[]:[]),'--no-daemon',
+    ...(runtime.peerId&&runtime.sessionId?CODEX_RESTORE_BOOTSTRAP:[]),
+    '-c','check_for_update_on_startup=false','-c','thread_unload_delay_secs=0','app-server','--listen',runtime.endpoint,
+    ...(tokenFile?['--ws-auth','capability-token','--ws-token-file',tokenFile]:[])];
+}
 const execute=promisify(execFile);
-function launchFileIdentity(launch:HostLaunch):unknown[]|undefined{
-  const {command,prefix}=launch.executable,entry=prefix[0];
+export function restoreBootstrapKey(launch:HostLaunch):string|undefined{
+  const {command,prefix}=launch.executable;
 
   if(!path.isAbsolute(command)&&!/[\\/]/.test(command))return;
   const stamp=(file:string)=>{
     const resolved=realpathSync.native(path.resolve(launch.cwd,file)),stat=statSync(resolved,{bigint:true});
     return [resolved,stat.dev.toString(),stat.ino.toString(),stat.size.toString(),stat.mtimeNs.toString(),stat.ctimeNs.toString()];
   };
-  try{return [launch.executable,stamp(command),...(entry&&/\.(?:c?js|mjs)$/i.test(entry)?[stamp(entry)]:[])];}
+  try{
+
+    const entries=prefix.filter(value=>!value.startsWith('-')&&(path.isAbsolute(value)||/^\.{1,2}[\\/]/.test(value)||/\.(?:c?js|mjs)$/i.test(value)));
+    return createHash('sha256').update(JSON.stringify([codexLaunchCommandKey(launch),launch.configHome,launch.configHomeExplicit,
+      launch.cwd,launchEnvironmentProfile(launch)?.version,stamp(command),...entries.map(stamp)])).digest('hex');
+  }
   catch{return undefined;}
-}
-export function restoreBootstrapKey(launch:HostLaunch):string|undefined{
-  const identity=launchFileIdentity(launch);
-  return identity&&JSON.stringify([identity,launchEnvironmentProfile(launch)?.version]);
 }
 export function bootstrapPolicyRejected(error:unknown):boolean{
   const native=hostControlResult(error);
@@ -43,14 +53,15 @@ export async function requireRestoreBootstrap(launch:HostLaunch):Promise<void>{
     work=runCli('codex',['--no-daemon',...CODEX_RESTORE_BOOTSTRAP,'features','list'],{launch,timeout:8000}).then(()=>{},error=>{
       if(key)restoreCapabilities.delete(key);
       if(!bootstrapPolicyRejected(error))throw error;
-      throw Object.assign(new BridgeError('bootstrap_policy_unsupported',`所选 Codex ${launch.executable.command}（${launch.profile?.version??'版本未知'}）拒绝命名权限启动配置。请更新此 Codex，或用 nxbridge setup --codex-command 指定支持的入口；检测到入口更新后会重新核验，也可显式重试 nxbridge adopt codex。原消息继续保留。原因：${describeError(error).slice(0,600)}`),{bootstrapProbeKey:key});
+      const diagnostic=launchDiagnostics(launch);
+      throw Object.assign(new BridgeError('bootstrap_policy_unsupported',`所选 Codex ${diagnostic.command[0]}（${diagnostic.text(launch.profile?.version??'版本未知')}）拒绝命名权限启动配置。请更新此 Codex，或用 nxbridge setup --codex-command 指定支持的入口；检测到入口更新后会重新核验，也可显式重试 nxbridge adopt codex。原消息继续保留。原因：${describeError(error).slice(0,600)}`),{bootstrapProbeKey:key});
     });if(key)restoreCapabilities.set(key,work);
   }
   return work;
 }
 
 export async function requireDedicatedCodex(launch:HostLaunch,home?:string):Promise<{authenticatedWebsocket:boolean}>{
-  const identity=launchFileIdentity(launch),key=identity&&JSON.stringify(identity);
+  const key=restoreBootstrapKey(launch);
   let work=key?capabilities.get(key):undefined;
   if(!work){
     work=runCli('codex',['--no-daemon','app-server','--help'],{launch,home,timeout:8000}).then(help=>({authenticatedWebsocket:/--ws-auth\b/.test(help)&&/--ws-token-file\b/.test(help)}),error=>{if(key)capabilities.delete(key);if(/(?:unexpected argument|unrecognized (?:option|argument)|unknown option).{0,30}--no-daemon/i.test(String(error)))throw new BridgeError('dedicated_mode_unsupported','所选 Codex 不支持专用 App Server；请在原窗口恢复同一会话，并用 nxbridge status 核对。');throw error;});

@@ -36,7 +36,7 @@ export class RoomFormationService {
 
   constructor(private store:Store,private ports:FormationServicePorts){
     this.formation=new RoomFormation(store,{
-      ...ports,policies:peer=>ports.hosts.policies(peer),observe:input=>ports.hosts.observe(input),
+      ...ports,policies:(peer,context)=>ports.hosts.policies(peer,context),observe:input=>ports.hosts.observe(input),
       reserve:activation=>ports.hosts.reserve(activation),
       committed:(receipt,activations)=>{
         ports.rosterChanged(store.rooms.members(receipt.room_id).map(member=>member.peerId),activations);
@@ -64,7 +64,8 @@ export class RoomFormationService {
   }
 
   async prepare(actor:Actor,request:RoomFormationRequest={},draftRequestKey?:string):Promise<Prepared|Current>{
-    const replay=this.formation.replay(actor,request);if(replay)return this.finishAutomatic(actor,replay);
+    const replay=this.formation.replay(actor,request);
+    if(replay)return request.draft?replay:this.finishAutomatic(actor,replay);
     const peer=this.peer(actor);
     const recoveryChoice=actor.binding&&this.ports.recoveryChoice?.(peer);
     this.ports.assertRelationship?.(peer,{kind:request.draft&&!recoveryChoice?'establish':'inspect'});
@@ -72,17 +73,19 @@ export class RoomFormationService {
     if(waiting){const {plan,...prior}=waiting;return{...plan,...prior};}
     await this.ports.syncInventory(peer);
     const current=this.peer(actor),room=this.store.rooms.roomFor(current.id),mode=request.mode??(room?'grow':'form');
-    if(room&&mode==='grow'){
+    if(room&&mode==='grow'&&!this.formation.missingHosts(current,room).length){
       const members=this.store.rooms.members(room.id).map(member=>this.store.peer(member.peerId));
-      const missing=this.ports.hosts.policies(current).some(policy=>policy.installed&&policy.enabled&&!members.some(member=>member.host===policy.host));
-      if(!missing)return{status:'formation_current',room_id:room.id,members:members.map(member=>({member_id:member.id,host:member.host,name:roomMemberName(member)}))};
+      return{status:'formation_current',room_id:room.id,members:members.map(member=>({member_id:member.id,host:member.host,name:roomMemberName(member)}))};
     }
     let plan:Prepared;
     try{plan=await this.formation.prepare(actor,request,draftRequestKey);}
     catch(error){
       if(!(error instanceof BridgeError)||error.code!=='formation_pending')throw error;
       const prior=error as BridgeError&{formation_plan:RoomFormationPlan;draft_pending:boolean;retained?:boolean};
-      if(request.draft)return{...prior.formation_plan,pending_plan:true,...(prior.draft_pending?{pending_draft:true}:{})};
+      if(request.draft){
+        if(!prior.retained)this.formation.checkPreviousDraft(actor,prior.formation_plan);
+        return{...prior.formation_plan,pending_plan:true,...(prior.draft_pending?{pending_draft:true}:{})};
+      }
       const refreshed=prior.retained?prior.formation_plan:await this.formation.refresh(actor,prior.formation_plan,request.requestedProfiles);
       plan={...refreshed,pending_plan:true,...(prior.draft_pending?{pending_draft:true}:{})};
     }
@@ -101,7 +104,7 @@ export class RoomFormationService {
     const {actor,...draft}=input,peer=this.peer(actor);
     const recovery=actor.binding&&this.ports.recoveryChoice?.(peer);
     if(!recovery)await this.ports.hosts.observeAgyLaunches(peer);
-    const plan=recovery?await this.prepare(actor,{draft},draftRequestKey):await this.formation.sendToNewMembers(input,draftRequestKey);
+    const plan=recovery?await this.prepare(actor,{mode:'form',draft},draftRequestKey):await this.formation.sendToNewMembers(input,draftRequestKey);
     if(plan.status==='formation_current')throw new BridgeError('formation_changed','当前窗口已经加入房间，请查看状态后发送。');
     return{status:'formation_required',plan,...(plan.status==='pending'?{member_id:peer.id}:{}),
       ...(plan.pending_plan?{pending_plan:true,reason_code:'formation_pending'}:{}),
@@ -146,7 +149,8 @@ export class RoomFormationService {
       return this.formation.cancel(input.actor,input,input,input.reopen);
     }
     if(method==='room.formation.release'){
-      const input=leaseInput.parse(raw);return this.formation.release(input.actor,input);
+      const input=leaseInput.extend({unanswered:z.literal(true).optional()}).parse(raw);
+      return this.formation.release(input.actor,input,input.unanswered);
     }
     throw new BridgeError('unknown_method','未知的组队操作。');
   }

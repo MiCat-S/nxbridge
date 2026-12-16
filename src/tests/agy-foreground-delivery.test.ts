@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {appendFileSync,mkdirSync} from 'node:fs';
+import {appendFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import type {AgyForegroundContext} from '../broker/rooms/agy-foreground.js';
 import {AgyForegroundDelivery} from '../broker/rooms/agy-foreground-delivery.js';
 import {RoomInstructions} from '../broker/rooms/instructions.js';
-import {RoomRuntime,type RoomRuntimePorts} from '../broker/rooms/runtime.js';
+import {claimRoomBatch,RoomRuntime,type BatchReceipt,type RoomRuntimePorts} from '../broker/rooms/runtime.js';
 import {roomWakeWork} from '../broker/rooms/wake-policy.js';
-import {pinAgyTranscriptRoot} from '../hosts/agy/hook-bundle.js';
+import {createTranscriptCursor,pinAgyTranscriptRoot,scanAgyTranscriptBatches} from '../hosts/agy/hook-bundle.js';
 import {neutralRuleCapability} from '../shared/member-rule-capability.js';
 import type {Actor} from '../types.js';
 import {fixture} from './support/broker-fixture.js';
@@ -31,7 +31,8 @@ function setup(t:TestContext){
   const create=()=>{
     const runtime=new RoomRuntime(store,claude,ports);
     const rules=new RoomInstructions(store,composer,()=> 'gemini');
-    const foreground=new AgyForegroundDelivery(store,rules,runtime,{...ports,wakeWork:work=>roomWakeWork(store,work)});
+    const foreground=new AgyForegroundDelivery(store,rules,runtime,{...ports,wakeWork:work=>roomWakeWork(store,work),
+      syncTip:current=>broker.communicationTips.syncTip(current,30)});
     const hook=(event:AgyForegroundContext['input']['event'],fields:Partial<AgyForegroundContext['input']>={},connected?:()=>boolean)=>
       foreground.hookEvent({peer,endpoint,actor,transcriptRoot,input:{event,conversation_id:sessionId,hook_pid:process.pid,
         started_at:Date.now(),cwd,transcript_path:transcriptPath,...fields}},connected);
@@ -49,8 +50,20 @@ function setup(t:TestContext){
       senderId:c.id,body,callId:randomUUID(),addressees:[{peerId:addressed?peer.id:x.id,replyRequired:false}]});
     return()=>store.rooms.deliveryFor(message.id,peer.id)!;
   };
-  return{peer,actor,append,join,send,create,store,...create()};
+  const rejected=()=>store.events().filter(event=>event.type==='agy.receipt.rejected').map(event=>event.data);
+  return{peer,actor,append,join,send,create,store,broker,c,rejected,ports,transcriptPath,transcriptRoot,sessionId,...create()};
 }
+
+test('Gemini 主窗口的协作提醒只附在工作中的新步骤，不单独要求续跑',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=setup(t);f.join();await f.pre(0);
+  f.store.updatePeer(f.peer.id,{effort:'low'});
+  f.store.updatePeer(f.c.id,{state:'ready'});f.broker.communicationTips.cooperation.observe(f.peer);
+  for(let i=0;i<15;i++){t.mock.timers.tick(60000);f.broker.communicationTips.cooperation.observe(f.peer);}
+  assert.match((await f.pre(1)).inject_text!,/no contact 15m/);
+  assert.deepEqual(await f.pre(1),{});
+  assert.deepEqual(await f.stop(),{});
+});
 
 test('AGY 组房前和恢复首步都能注入规则，工具回显、截断正文或旧确认号均不能证明采用',async t=>{
   const f=setup(t);
@@ -135,6 +148,126 @@ test('AGY 取件同一步重试复用原批次，跨步、乱序及失败记录�
   assert.equal(one().state,'contextObserved');
   assert.equal(two().state,'contextObserved');
   assert.equal(late().attempts,0);
+});
+
+test('AGY 转录只为已知回执留下有限拒绝类别，忽略残行、正文编号和无关元数据，截断时清空',t=>{
+  const f=setup(t),cursor=createTranscriptCursor();
+  const cases=['invalid_json','invalid_step','invalid_content','unexpected_type','unexpected_source','unexpected_status',
+    'malformed_packet','step_mismatch','ordered_ids','anchor_mismatch'];
+  const ids=Array.from({length:cases.length+1},()=>randomUUID()),message=randomUUID(),step=3;
+  cursor.retainBatchIds=new Set(ids);
+  cursor.rejections=new Map();
+  cursor.pickupSteps=new Map(ids.map(id=>[id,{step,messages:[message]}]));
+  const packet=(id:string,anchor:string=message)=>({room_receipt:{id,anchor},status:'received',messages:[{message_id:message,message:'私密原文'}]});
+  const raw=(i:number)=>JSON.stringify(packet(ids[i]!));
+  const base={step_index:step,type:'GENERIC',source:'MODEL',status:'DONE'};
+  const line=(i:number,extra:object={})=>JSON.stringify({...base,content:raw(i),...extra});
+  const last=ids.at(-1)!,trailing=line(cases.length);
+  writeFileSync(f.transcriptPath,[
+    line(0).slice(0,-1),line(1,{step_index:Number.MAX_SAFE_INTEGER+1}),line(2,{content:[{type:'text',text:raw(2)}]}),
+    line(3,{type:'私密类型'}),line(4,{source:'私密来源'}),line(5,{status:'私密状态'}),line(6,{content:raw(6).slice(0,-1)}),
+    line(7,{step_index:step+1}),line(8,{content:JSON.stringify({...packet(ids[8]!),messages:[]})}),
+    line(9,{content:JSON.stringify(packet(ids[9]!,'私密锚点'))}),line(0,{content:JSON.stringify(packet(randomUUID()))}),
+    line(0,{content:'room_receipt '+last}),line(0,{content:[],metadata:packet(last)}),
+    line(0,{content:JSON.stringify({message:raw(cases.length)})}),trailing.slice(0,-1),
+  ].join('\n'));
+  const scan=()=>scanAgyTranscriptBatches(f.transcriptPath,f.sessionId,cursor,f.transcriptRoot);
+  assert.equal(scan().size,0);
+  assert.deepEqual([...cursor.rejections.values()].map(value=>value.reason),cases);
+  assert.equal(cursor.rejections.has(last),false);
+  assert.doesNotMatch(JSON.stringify([...cursor.rejections]),/私密/);
+  appendFileSync(f.transcriptPath,'}\n');
+  assert.equal(scan().has(last),true);
+  writeFileSync(f.transcriptPath,'');
+  assert.equal(scan().size,0);
+  assert.equal(cursor.rejections.size,0);
+});
+
+test('AGY 工具回执诊断只写一次固定字段，跨重启去重，迟到正证仍按原步骤结算',async t=>{
+  const f=setup(t),room=f.join(),one=f.send('私密正文一'),two=f.send('私密正文二');
+  const result=f.receive(4);
+  assert.ok('room_receipt'in result&&result.room_receipt);
+  const packet=JSON.stringify(result),batchId=result.room_receipt.id;
+  f.append(6,packet,'MCP_TOOL','MODEL');
+  assert.equal(await f.runtime.reconcile(f.peer),true);
+  assert.equal(one().state,'unknown');
+  assert.equal(two().state,'unknown');
+  const event={roomId:room.id,memberId:f.peer.id,batchId,expectedKind:'pickup',expectedStep:4,
+    actualKind:'pickup',actualStep:6,reason:'step_mismatch',transcript:'standard'};
+  assert.deepEqual(f.rejected(),[event]);
+  const restarted=f.create();
+  f.append(6,packet,'MCP_TOOL','MODEL');
+  await restarted.runtime.reconcile(f.peer);
+  assert.deepEqual(f.rejected(),[event]);
+  f.append(4,packet,'MCP_TOOL','私密来源');
+  f.append(4,packet,'CALL_MCP_TOOL','MODEL');
+  await restarted.runtime.reconcile(f.peer);
+  assert.equal(one().state,'contextObserved');
+  assert.equal(two().state,'contextObserved');
+  assert.deepEqual(f.rejected(),[event]);
+});
+
+test('AGY 回执扫描结束前已替换的批次不能为新尝试留下诊断',async t=>{
+  const f=setup(t);f.join();
+  const copy=f.send('正文'),result=f.receive(2);
+  assert.ok('room_receipt'in result&&result.room_receipt);
+  f.append(3,JSON.stringify(result),'GENERIC','MODEL');
+  const key='roomBatch:'+copy().messageId,{membershipId}=copy();
+  const saved=f.store.setting<Record<string,BatchReceipt>>(key)!;
+  const old=saved[membershipId]!;
+  let checked=0;
+  f.ports.agyActivePromptIds=()=>{
+    if(++checked===2)f.store.setSetting(key,{[membershipId]:{...old,id:randomUUID()}});
+    return undefined;
+  };
+  assert.equal(await f.runtime.reconcile(f.peer),true);
+  assert.equal(checked,2);
+  assert.equal(copy().state,'unknown');
+  assert.deepEqual(f.rejected(),[]);
+});
+
+test('AGY 换会话且无转录来源时仍可去重报告',async t=>{
+  const f=setup(t),room=f.join(),copy=f.send('私密正文');
+  const result=f.receive(5);
+  assert.ok('room_receipt'in result&&result.room_receipt);
+  const peer=f.store.updatePeer(f.peer.id,{sessionId:randomUUID()});
+  f.ports.agyTranscript=()=>undefined;
+  const reads=t.mock.method(f.store,'roomBatches');
+  await f.runtime.reconcile(peer);
+  await f.runtime.reconcile(peer);
+  assert.equal(reads.mock.callCount(),1);
+  assert.equal(copy().state,'unknown');
+  assert.deepEqual(f.rejected(),[{roomId:room.id,memberId:peer.id,batchId:result.room_receipt.id,
+    expectedKind:'pickup',expectedStep:5,reason:'session_changed'}]);
+});
+
+test('AGY 错类、轮中步骤下界和提示编号顺序分别诊断，在途初始提示不报，记录失败不挡同轮正证',async t=>{
+  const f=setup(t);f.join();
+  const make=(kind:'prompt'|'midturn',active=false)=>{
+    const copy=f.send('私密正文'),batchId=randomUUID(),anchor=copy().messageId;
+    claimRoomBatch(f.store,{membershipId:copy().membershipId,sessionId:f.sessionId,epoch:randomUUID(),
+      transport:'agy',agyKind:kind,agyStep:4},[copy()],{id:batchId,anchor});
+    if(!active)f.store.rooms.transition(copy(),'unknown');
+    return{copy,batchId,anchor,mid:JSON.stringify({midturn_batch:batchId,messages:[{message_id:anchor}]})};
+  };
+  const crossed=make('prompt'),early=make('midturn'),wrong=make('prompt'),pending=make('prompt',true);
+  f.ports.agyActivePromptIds=()=>new Set([pending.anchor]);
+  f.append(4,crossed.mid);
+  f.append(3,early.mid);
+  for(const item of [wrong,pending])f.append(4,JSON.stringify({room_id:'私密房间',prompt_batch:item.batchId,
+    messages:[{message_id:randomUUID()}]}),'USER_INPUT','USER_EXPLICIT');
+  await f.runtime.reconcile(f.peer);
+  assert.equal(pending.copy().state,'sending');
+  assert.deepEqual(f.rejected().map(value=>(value as {reason:string}).reason).sort(),['kind_mismatch','ordered_ids','step_mismatch']);
+  for(const item of [crossed,early,wrong])assert.equal(item.copy().state,'unknown');
+  f.store.rooms.transition(pending.copy(),'unknown');
+  const valid=make('midturn');
+  f.append(4,valid.mid);
+  const failure=t.mock.method(f.store,'warnAgyReceipt',()=>{throw Error('诊断不可用');});
+  assert.equal(await f.runtime.reconcile(f.peer),true);
+  assert.equal(failure.mock.callCount(),1);
+  assert.equal(pending.copy().state,'unknown');
+  assert.equal(valid.copy().state,'contextObserved');
 });
 
 test('AGY 仅新点名可触发 Stop 续跑，宿主误报未续跑或协调器重启也不重复',async t=>{

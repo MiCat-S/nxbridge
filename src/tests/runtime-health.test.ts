@@ -188,6 +188,25 @@ test('健康事件与通知共用账本外元数据，暂停、换配对和身�
   assert.equal(store.messages().length,1);
 });
 
+test('离线健康快照与在线积压一致，仍共用绑定的端点不被提前结算',async t=>{
+  const temp=temporaryDirectory(),home=temp.directory,store=new Store(path.join(home,'nxbridge.db'));t.after(async()=>{store.close();await temp.cleanup();});
+  const native=await processIdentity(process.pid),identity={pid:process.pid,procStart:native.startedAt};
+  const x=store.register(registration('codex','offline-counts',{endpoint:{mode:'embedded',address:'',epoch:'source',...identity}}));
+  const c=store.register(registration('claude','partner')),pair=store.pair(c.id,x.id),endpoint=store.endpoint(c.id)!;
+  const message=store.accept(pair,x,'未确认的原文','pending'),copy=store.rooms.deliveryFor(message.id,c.id)!;
+  store.saveEndpoint({...endpoint,bindingEpoch:'shared'});
+  assert.ok(store.rooms.claim(copy,'shared'));
+  store.transition(message.id,'unknown');
+  const monitor=()=>updateHealthSnapshot(home,'codex',x.sessionId!,undefined,(_health,value)=>value.counts.unknown,identity);
+  store.rooms.recordClosedGeneration(copy.membershipId,c.id,'previous','shared');
+  assert.equal(monitor(),1);
+  store.deactivate(c.id,endpoint.epoch);
+  store.rooms.recordClosedGeneration(copy.membershipId,c.id,endpoint.epoch,'shared');
+  assert.equal(monitor(),0);
+  assert.equal(store.deliveryCounts(pair.id,x.id,'active').unknown,0);
+  assert.equal(store.deliveryCounts(pair.id,x.id).unknown,1);
+});
+
 test('离线健康快照核对通知绑定的接收方与主体会话',async t=>{
   const temp=temporaryDirectory(),home=temp.directory,store=new Store(path.join(home,'nxbridge.db'));t.after(async()=>{store.close();await temp.cleanup();});
   const native=await processIdentity(process.pid),registrationInput=registration('codex','scoped-root');

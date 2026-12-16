@@ -98,7 +98,7 @@ test('Linux 同 PID 同启动 tick 的上一轮系统启动记录也应收敛',{
 test('预检完成后出现另一个后台预约时不会提交新启动',async t=>{
   const home=temporary(t);await ensureHome(home);const adapter=new CodexAdapter(DEFAULT_CONFIG,home);t.after(()=>adapter.close());
   const runtimeId=randomUUID(),pending=record(home,'same');
-  t.mock.method(adapter as any,'prepareRuntimeLaunch',async()=>({authenticatedLoopback:true,launch:{notes:[],env:{NXBRIDGE_OWNED_LAUNCH:'codex:'+runtimeId}}}));
+  t.mock.method(adapter as any,'prepareRuntimeLaunch',async()=>({authenticatedLoopback:true,launch:{notes:[],executable:{command:process.execPath,prefix:[]},env:{NXBRIDGE_OWNED_LAUNCH:'codex:'+runtimeId}}}));
   await assert.rejects(adapter.ensureEndpoint(home,'same',undefined,undefined,undefined,()=>saveManagedRuntime(home,pending)),{code:'runtime_changed'});
   assert.equal(runtimeFor(home,{peerId:'same'})?.value.id,pending.id);assert.equal(runtimeFor(home,{id:runtimeId}),undefined);
 });

@@ -1,0 +1,1536 @@
+{
+  "specHash": "b900fdeaac80328a29fac1b8a9b769837b650179b88bd082b1dae28de0bc85b1",
+  "runs": {
+    "abandoned": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "attempt": 2,
+          "member": "left",
+          "past": false,
+          "phase": "cancelled"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 2,
+          "member": "left",
+          "past": false,
+          "phase": "cancelled"
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "attempt": 2,
+          "member": "left",
+          "past": false,
+          "phase": "removed"
+        }
+      }
+    ],
+    "approval": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "held"
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "held"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ],
+    "archive": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "ambiguous",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempt": 1,
+          "member": "archived",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "attempt": 1,
+          "member": "archived",
+          "past": false,
+          "phase": "removed"
+        }
+      }
+    ],
+    "cancelled": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempt": 0,
+          "member": "archived",
+          "past": false,
+          "phase": "cancelled"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "attempt": 0,
+          "member": "archived",
+          "past": false,
+          "phase": "cancelled"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 0,
+          "member": "archived",
+          "past": false,
+          "phase": "cancelled"
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "attempt": 0,
+          "member": "archived",
+          "past": false,
+          "phase": "removed"
+        }
+      }
+    ],
+    "claudeAppend": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "wrongOrder",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "wrongToken",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "orderedClaude",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ],
+    "codexPinnedRefused": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "refused",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "refused"
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "refused"
+        }
+      },
+      {
+        "event": "pinnedCodex",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "refused"
+        }
+      }
+    ],
+    "codexPinned": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "detachedHistory",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "detachedHook",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "wrongToken",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "pinnedCodex",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ],
+    "codexQueued": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "runtimeQueued"
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempt": 1,
+          "member": "archived",
+          "past": false,
+          "phase": "runtimeQueued"
+        }
+      },
+      {
+        "event": "detachedHook",
+        "state": {
+          "attempt": 1,
+          "member": "archived",
+          "past": false,
+          "phase": "runtimeQueued"
+        }
+      },
+      {
+        "event": "detachedHistory",
+        "state": {
+          "attempt": 1,
+          "member": "archived",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ],
+    "expired": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "expire",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ],
+    "guard": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "held"
+        }
+      },
+      {
+        "event": "ambiguous",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "held"
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "held"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "held"
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempt": 1,
+          "member": "archived",
+          "past": false,
+          "phase": "held"
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "attempt": 1,
+          "member": "archived",
+          "past": false,
+          "phase": "held"
+        }
+      }
+    ],
+    "interrupted": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "parallel",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      },
+      {
+        "event": "ambiguous",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ],
+    "lateCancel": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "lateCancel",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ],
+    "lateUnsent": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "lateUnsent",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ],
+    "left": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "wrongMember",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "removed"
+        }
+      }
+    ],
+    "lost": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "wrongSession",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "wrongOrder",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "wrongToken",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ],
+    "observed": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "refused",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "refused"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "refused"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ],
+    "paused": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "attempt": 0,
+          "member": "paused",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 0,
+          "member": "paused",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "attempt": 1,
+          "member": "paused",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "attempt": 1,
+          "member": "paused",
+          "past": false,
+          "phase": "runtimeQueued"
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "member": "paused",
+          "past": false,
+          "phase": "runtimeQueued"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "member": "paused",
+          "past": false,
+          "phase": "runtimeQueued"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "member": "paused",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ],
+    "queued": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "runtimeQueued"
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "runtimeQueued"
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "runtimeQueued"
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "runtimeQueued"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "removed"
+        }
+      }
+    ],
+    "read": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ],
+    "retention": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "trim",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "referenced",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": true,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "attempt": 1,
+          "member": "left",
+          "past": false,
+          "phase": "removed"
+        }
+      }
+    ],
+    "retry": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "wrongAttempt",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "ambiguous",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "unknown"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ],
+    "returnedArchive": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "attempt": 2,
+          "member": "archived",
+          "past": false,
+          "phase": "cancelled"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 2,
+          "member": "archived",
+          "past": false,
+          "phase": "cancelled"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 2,
+          "member": "archived",
+          "past": false,
+          "phase": "cancelled"
+        }
+      },
+      {
+        "event": "collect",
+        "state": {
+          "attempt": 2,
+          "member": "archived",
+          "past": false,
+          "phase": "removed"
+        }
+      }
+    ],
+    "revoked": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": true,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "cancelClosed",
+        "state": {
+          "attempt": 1,
+          "member": "active",
+          "past": false,
+          "phase": "accepted"
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "wrongAttempt",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "sending"
+        }
+      },
+      {
+        "event": "proof",
+        "state": {
+          "attempt": 2,
+          "member": "active",
+          "past": false,
+          "phase": "contextObserved"
+        }
+      }
+    ]
+  }
+}

@@ -1,10 +1,12 @@
 import {accessSync,constants,statSync} from 'node:fs';
 import type {Store} from '../../storage/store.js';
+import {formationActivationKey} from '../../storage/settings.js';
 import type {BridgeConfig,Host,Peer} from '../../types.js';
 import type {RoomFormationReceipt} from '../../shared/room-formation.js';
 import type {AgyHostOps,AgyMemberScope} from '../../hosts/agy/contracts.js';
-import {AgyRuntimeRecords,sameAgyHolder,scopeKey,type AgyRuntimeRecord} from '../../hosts/agy/runtime-record.js';
+import {AgyRuntimeRecords,scopeKey,type AgyRuntimeRecord} from '../../hosts/agy/runtime-record.js';
 import {selectHostLaunch,assertLaunchPreconditions} from '../../hosts/host-launch.js';
+import {LaunchEntryError,launchEntryText} from '../../shared/launch-entry.js';
 import {authorizeRoomDaemonWake} from '../../hosts/codex/daemon-wake.js';
 import {probeProcesses} from '../../process/process.js';
 import {BridgeError} from '../../shared/errors.js';
@@ -14,8 +16,10 @@ import {ownedPartnerRestoreState} from '../pairing/pair-restore.js';
 import {hasProfile,type PartnerProfiles} from '../profiles/partner-profile.js';
 import {resolveProfileDefaults} from '../profiles/frozen-profile.js';
 import {agyExecutable} from './agy-runtime.js';
+import {closeAgyForeground,recordClosedAgyGeneration} from './agy-closure.js';
+import {agyOpeningStatus,hasAgyReceipt,recreation,restoreAgyReceipt} from './agy-receipt.js';
 import {hostEnabled} from '../../config/host-enabled.js';
-import {finishDetachedFormationLaunch,formationActivation,nextFormationRetry,recordFormationFailure,reserveFormationActivation,scopedDetachedFormationLaunches,type FormationActivation}
+import {detachedFormationLaunch,finishDetachedFormationLaunch,formationActivation,nextFormationRetry,recordFormationFailure,reserveFormationActivation,scopedDetachedFormationLaunches,type FormationActivation}
   from './formation-activation.js';
 import type {RoomFormationActivationRecord,RoomFormationHostPolicy,RoomFormationInventory,RoomFormationInventoryRequest,
   RoomFormationObservedCandidate,RoomFormationPreviousMember,RoomFormationResumeOwnership} from './formation.js';
@@ -25,7 +29,7 @@ interface HostPorts {
   config:BridgeConfig;
   home:string;
   profiles:PartnerProfiles;
-  agy:Pick<AgyHostOps,'previousProcessState'>;
+  agy:Pick<AgyHostOps,'previousProcessState'|'restoreReceipt'|'openingGeneration'>&Partial<Pick<AgyHostOps,'ownedSession'>>;
   prepareMember(peer:Peer):Promise<void>;
   launchHeld(peer:Peer,activation:FormationActivation):boolean;
   activateAgy(peer:Peer):void;
@@ -52,13 +56,14 @@ export class RoomFormationHosts {
   get pending():boolean{return this.starting.size>0;}
   async drain():Promise<void>{await Promise.allSettled(this.starting.values());}
 
-  policies(peer:Peer):RoomFormationHostPolicy[]{
+  policies(peer:Peer,context?:'send'):RoomFormationHostPolicy[]{
     return hosts.map(host=>{
       const enabled=this.ports.hostEnabled?.(host)!==false&&hostEnabled(this.ports.config,host);
       let installed=false,canCreate=false,creationReasonCode:string|undefined,defaultProfile:RoomFormationHostPolicy['defaultProfile'];
+      let creationIssue:RoomFormationHostPolicy['creationIssue'];
       if(enabled)try{
         const {config,home}=this.ports;
-        if(host==='agy')checkProgram(agyExecutable(config));
+        if(host==='agy')checkProgram(agyExecutable(config,home));
         else{
           const launch=selectHostLaunch(host,config,{home,cwd:peer.cwd});
           checkProgram(launch.executable.command);
@@ -71,23 +76,36 @@ export class RoomFormationHosts {
         defaultProfile=resolveProfileDefaults(home,config,host).profile;
         canCreate=true;
       }catch(error){
+        if(error instanceof LaunchEntryError)creationIssue=launchEntryText(error.entry,context==='send'?undefined:'selection');
         if(!absent(error))installed=true;
-        if(installed)creationReasonCode=errorCode(error);
+        if(installed||creationIssue)creationReasonCode=errorCode(error);
       }
       return{host,installed,enabled,canAttach:true,canCreate,canAutoCreate:this.ports.config.implicit!=='never',
-        defaultProfile,creationReasonCode,
+        defaultProfile,creationReasonCode,...(creationIssue?{creationIssue}:{}),
         requiresResumeOwnership:host==='agy'};
     });
   }
 
   private async settledAgyRecord(scope:AgyMemberScope):Promise<AgyRuntimeRecord|'unverified'|undefined>{
     try{
+      const {store,agy}=this.ports;
+      if(agyOpeningStatus(store,scope)?.receivedSid||hasAgyReceipt(store,scope)||recreation(store,scope)){
+        if(!restoreAgyReceipt(store,agy,scope))return'unverified';
+      }
       const record=this.records.get(scope);
-      if(!record||record.phase==='closed'&&!record.process)return record;
-      if(await this.ports.agy.previousProcessState(scope)!=='dead')return'unverified';
-      const current=this.records.get(scope);
-      if(!sameAgyHolder(record,current)||current.phase!==record.phase)return'unverified';
-      return current;
+      if(record&&(record.phase!=='closed'||record.process)){
+        if(await this.ports.agy.previousProcessState(scope)!=='dead'||!this.records.current(record))return'unverified';
+      }
+
+      if(agyOpeningStatus(store,scope)?.receivedSid||hasAgyReceipt(store,scope))return'unverified';
+      if(record){
+
+        const key=formationActivationKey(scope.memberId),entry=store.setting<FormationActivation>(key);
+        if(entry?.kind==='new'&&!entry.submissionTracked&&entry.state!=='submitted'&&entry.roomId===scope.roomId&&
+          entry.membershipId===scope.membershipId&&store.cooperationFor(scope.memberId)?.membershipId!==entry.membershipId)
+          store.deleteSetting(key);
+      }
+      return record;
     }catch(error){if(error instanceof BridgeError||absent(error))return'unverified';throw error;}
   }
 
@@ -115,7 +133,13 @@ export class RoomFormationHosts {
     const [ownership]=await Promise.all([Promise.all(previous.map(value=>this.agyOwnership(value,settled))),
       ...scopedDetachedFormationLaunches(store,peer.id,'agy',roomId).map(async({peer,entry})=>{
       const record=await settled({roomId:entry.roomId,membershipId:entry.membershipId,memberId:peer.id});
-      if(record&&record!=='unverified')finishDetachedFormationLaunch(store,peer.id,entry);
+      if(!record||record==='unverified')return;
+      const status=agyOpeningStatus(store,record.scope);
+      const preparing=(record.phase==='starting'||record.phase==='retrying')&&
+        status?.openingGeneration===entry.creationRuntimeId&&status?.preparingGeneration===record.generation;
+      if((record.sessionId||!entry.creationRuntimeId||entry.creationRuntimeId===record.generation||preparing)&&
+        detachedFormationLaunch(store,peer.id)?.creationRuntimeId===entry.creationRuntimeId&&
+        this.records.current(record))finishDetachedFormationLaunch(store,peer.id,entry);
     })]);
     return ownership;
   }
@@ -164,9 +188,20 @@ export class RoomFormationHosts {
     if(record.kind==='attach'){authorizeRoomDaemonWake(store,record.peer);return;}
     if(record.kind==='restore'&&record.peer.host==='agy'&&record.peer.owner==='user'){
 
-      const binding=store.bindings.current(record.peer.id);
-      if(binding)store.bindings.save({...binding,active:false});
-      store.deactivate(record.peer.id);
+      const proof=record.ownership,holder=proof&&this.records.get(proof),binding=store.bindings.current(record.peer.id);
+      const changed=()=>new BridgeError('formation_changed','原 Gemini 窗口已经改变，请重新核对成员。');
+      if(!proof||proof.memberId!==record.peer.id||proof.sessionId!==record.peer.sessionId||
+        holder?.ownerMode!=='foreground'||holder.generation!==proof.generation||holder.sessionId!==proof.sessionId||!holder.process||
+        binding&&(binding.pid!==holder.process.pid||binding.procStart!==holder.process.startedAt||
+          holder.bindingEpoch&&binding.epoch!==holder.bindingEpoch))throw changed();
+      const endpoint=store.endpoint(record.peer.id);
+      if(endpoint&&endpoint.epoch!==proof.generation){
+
+        if(!binding||binding.epoch!==holder.bindingEpoch||endpoint.mode!=='agy-foreground'||
+          endpoint.bindingEpoch!==binding.epoch||endpoint.pid!==binding.pid||endpoint.procStart!==binding.procStart)throw changed();
+        closeAgyForeground(store,proof.membershipId,endpoint,binding.sessionId);
+      }
+      recordClosedAgyGeneration(store,{...proof,ownerMode:'foreground',process:holder.process,bindingEpoch:holder.bindingEpoch??binding?.epoch});
       store.updatePeer(record.peer.id,{owner:'nxbridge',state:'offline'});
     }
     reserveFormationActivation(store,record);
@@ -179,11 +214,13 @@ export class RoomFormationHosts {
 
   committed(_receipt:RoomFormationReceipt,_activations:RoomFormationActivationRecord[]):void{this.ports.wake();}
 
-  poll():void{
+  poll(only?:string):void{
     const {store,prepareMember,activateAgy,wake}=this.ports;
-    for(const room of store.rooms.activeGroups()){
+    const selected=only&&store.rooms.roomFor(only);
+    for(const room of only?selected?[selected]:[]:store.rooms.activeGroups()){
       if(room.paused)continue;
       for(const member of store.rooms.members(room.id)){
+        if(only&&member.peerId!==only)continue;
         const peer=store.getPeer(member.peerId);
         if(!peer||!memberEnabled(store,peer)||['paused','needsHuman'].includes(peer.state)||
           !hostEnabled(this.ports.config,peer.host)||this.ports.hostEnabled?.(peer.host)===false||this.starting.has(peer.id))continue;
@@ -192,6 +229,8 @@ export class RoomFormationHosts {
         if(peer.host==='agy'){activateAgy(peer);continue;}
         const start=Promise.resolve().then(()=>store.faults.run('room_formation_activation:'+peer.id,async()=>{
           try{await prepareMember(peer);}catch(error){
+
+            if(errorCode(error)==='handoff_retry')return;
             const current=formationActivation(store,peer.id),fresh=store.getPeer(peer.id);
             if(!current||current.launchPark||current.planId!==activation.planId||current.membershipId!==activation.membershipId||!fresh||
               !memberEnabled(store,fresh)||['paused','needsHuman'].includes(fresh.state)||store.cooperationFor(peer.id)?.paused)return;
