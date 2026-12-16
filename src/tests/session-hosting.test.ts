@@ -1,3 +1,4 @@
+import {claimDirectWindow} from './support/takeover-direct.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -656,13 +657,13 @@ for(const outcome of ['ended','replaced','success','room-success','room-rejoined
     ...(outcome==='room-rejoined'?{sessionVerification:{sessionId:id,profile:await readSessionProfile(file,id)}}:{})});
   let foregroundAlive=true;
   const takeovers=new Takeovers(store,async rows=>rows.map(value=>value.pid===91231&&!foregroundAlive?'dead':'alive'),undefined,undefined,()=>foregroundAlive);
-  const lease=takeovers.begin(store.peer(peer.id),endpoint);takeovers.claim(peer.id,lease.id,{pid:91231,procStart:'old-window'});
+  const lease=takeovers.begin(store.peer(peer.id),endpoint);claimDirectWindow(store,takeovers,lease,{pid:91231,procStart:'old-window'});
   let failedEvents=0;adapter.on('sessionVerificationFailed',()=>{failedEvents++;});
   const rpc=new RpcClient(message=>{void(async()=>{
     if(message.method==='thread/loaded/list'){rpc.receive({id:message.id,result:{data:[id]}});return;}
 
     foregroundAlive=false;assert.equal(await takeovers.returned(peer.id,lease.id),true);
-    if(outcome==='replaced'){const next=takeovers.begin(store.peer(peer.id),endpoint);takeovers.claim(peer.id,next.id,{pid:91232,procStart:'new-window'});}
+    if(outcome==='replaced'){const next=takeovers.begin(store.peer(peer.id),endpoint);claimDirectWindow(store,takeovers,next,{pid:91232,procStart:'new-window'});}
     if(outcome==='room-rejoined'){store.rooms.leave(room!.id,peer.id);store.rooms.join(room!.id,peer.id);}
     rpc.receive({id:message.id,result:{thread:{id,path:file,status:{type:'idle'}},cwd:home,runtimeWorkspaceRoots:[home],model:'model-a',modelProvider:'fixture',
       reasoningEffort:outcome==='success'||outcome==='room-success'||outcome==='room-rejoined'?'high':'medium',serviceTier:'priority',approvalPolicy:'never',approvalsReviewer:'user'}});

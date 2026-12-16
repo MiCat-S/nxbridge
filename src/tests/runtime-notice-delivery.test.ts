@@ -1,3 +1,4 @@
+import {windowRequest} from './support/takeover-controller.js';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
@@ -262,10 +263,10 @@ test('Claude 后台在监测后被附加或开始接管时，合并的行动提�
   assert.equal(peek().tier,3);assert.equal(peek().wake,false);
   assert.equal(health.prepare(pair.id,c.id,id,undefined,false,true),undefined);
   publish(true);
-  const takeovers=new Takeovers(store),opening=takeovers.begin(peer,store.endpoint(c.id));
+  const {controller}=await windowRequest(),takeovers=new Takeovers(store),opening=takeovers.begin(peer,store.endpoint(c.id),undefined,controller,undefined,undefined,undefined,true);
   assert.equal(peek().wake,false);assert.deepEqual(await enqueue(),{drop:'condition resolved before delivery'});
   assert.equal(payloads.length,0);assert.equal(store.setting('healthNoticeAdmission:'+c.id),undefined);
-  assert.ok(await takeovers.returned(peer.id,opening.id,'not_started'));
+  assert.ok(await takeovers.returned(peer.id,opening.id,{controller,outcome:'not_started'}));
   assert.deepEqual(await enqueue(),{queued:true});assert.equal(payloads.length,1);
   const batch=health.prepare(pair.id,c.id,id,undefined,false,true);
   assert.deepEqual(batch?.componentIds,[id,'action']);assert.equal(batch?.wake,true);

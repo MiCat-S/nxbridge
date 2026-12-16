@@ -5,6 +5,7 @@ import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
+import {Takeovers} from '../broker/recovery/takeover.js';
 import {AgyRoomCustody} from '../broker/rooms/agy-custody.js';
 import {AgyRoomRuntime} from '../broker/rooms/agy-runtime.js';
 import {claimRoomBatch} from '../broker/rooms/batch-receipt.js';
@@ -72,7 +73,8 @@ async function fixture(t:TestContext,mode='normal'){
   const actor={host:'claude' as const,sessionId:sender.sessionId!,callId:'test',binding:{key:binding.key,epoch:binding.epoch}};
   const origin={peerId:sender.id,sessionId:actor.sessionId,bindingEpoch:binding.epoch,
     endpointEpoch:store.endpoint(sender.id)!.epoch,membershipId:store.rooms.membership(room.id,sender.id)!.id};
-  const send=()=>store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:sender.id,callId:randomUUID(),
+
+  const send=()=>store.rooms.accept({roomId:room.id,expectedRevision:store.rooms.room(room.id)!.revision,senderId:sender.id,callId:randomUUID(),
     body:'等待完成的房间任务',addressees:[{peerId:peer.id,replyRequired:false}]}).message.id;
   const membershipId=store.rooms.membership(room.id,peer.id)!.id;
   const copy=(messageId:string)=>store.rooms.delivery({messageId,membershipId})!;
@@ -312,6 +314,48 @@ test('旧回执已落库但还未确认时不领取新任务，解除失联后�
   await until(()=>f.completed.length===2);
   assert.equal(f.copy(second).state,'contextObserved');
   assert.deepEqual(f.held,[]);
+});
+
+test('关闭占号前失联，新协调器在暂停期间核实原持有端未受理，恢复后只发送新消息',{timeout:45000},async t=>{
+  if(!await requireIndependentWindows(t))return;
+  const f=await fixture(t),{store,generation,adapter:{home}}=f;
+  f.finish();
+  await until(()=>f.completed.length===1&&!f.custody.read(generation)?.host.prompt);
+  const {route}=f.custody.command(generation)!,peer=store.peer(f.peer.id);
+  const record=new AgyRuntimeRecords(home).get(route)!;
+  const owner=new Takeovers(store),lease=owner.begin(peer,undefined,undefined,undefined,undefined,undefined,{configHome:home,gated:true},true);
+  await assert.rejects(f.runtime.closeForTakeover(route,true,submission=>{
+    if(!submission)return;
+    owner.stoppingAgy(lease,{...route,...submission,ownerMode:record.ownerMode,process:record.process});
+    f.adapter.detachOwned(route);
+  }),{code:'agy_holder_detached'});
+  const stop=owner.get(peer.id)!.agy!.stopping!,command=stop.command!;
+  assert.ok(command);
+  store.rooms.setPaused(f.room.id,true);
+  const {runtime,custody,adapter}=f.replace();
+  const restart=new Takeovers(store,undefined,undefined,undefined,undefined,undefined,home);
+  restart.agyState=scope=>adapter.previousProcessState(scope);
+  restart.agyStopNotReceived=route=>adapter.stopNotReceived(route);
+  assert.equal(await restart.returned(peer.id,lease.id),false);
+  runtime.poll();
+  await until(()=>custody.read(generation)?.disconnectedAt===undefined);
+  runtime.poll();
+  assert.equal(await adapter.stopNotReceived({...stop,command:{...command,id:command.id+1}}),false);
+  assert.equal(await adapter.stopNotReceived({...stop,command:{...command,lease:command.lease+1}}),false);
+  assert.equal(await adapter.stopNotReceived({...stop,command:{...command,holder:{...command.holder,startedAt:'其他代次'}}}),false);
+  assert.equal(await adapter.stopNotReceived({...stop,process:{...record.process!,startedAt:'其他代次'}}),false);
+  assert.equal(await restart.returned(peer.id,lease.id),true);
+  assert.ok(!restart.get(peer.id));
+  assert.deepEqual(f.methods(),['initialize','session/new','session/prompt']);
+  store.rooms.setPaused(f.room.id,false);
+  const second=f.send();
+  await until(()=>{runtime.poll();return f.methods().filter(method=>method==='session/prompt').length===2;});
+  assert.equal(await adapter.stopNotReceived(stop),false);
+  f.finish();
+  await until(()=>f.completed.length===2);
+  assert.equal(f.copy(f.first).state,'contextObserved');
+  assert.equal(f.copy(second).state,'contextObserved');
+  assert.deepEqual(f.methods(),['initialize','session/new','session/prompt','session/prompt']);
 });
 
 test('主动接管要等未发出的预约结清，关闭请求不能先占原来的编号',{timeout:45000},async t=>{

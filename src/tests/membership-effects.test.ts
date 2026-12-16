@@ -47,13 +47,16 @@ test('旧账本重开按原资格收回排队的选择和提示，保留已生�
   store.setSetting('communicationTips:'+x.id,{total:{samples:4},turns:['turn'],calls:[{id:'same',tip:'旧提示'}]});
   store.setSetting('roomPassiveWake:'+x.id,scope);
   store.setSetting('roomReplyCompletion:'+x.id,{membershipId:current.id});
+  const written=store.readSnapshot(db=>db.prepare('SELECT updated_at FROM settings WHERE key=?').get('takeoverPermission:'+x.id)?.updated_at);
+  assert.equal(typeof written,'number');
   for(let i=0;i<2;i++){
     store.close();store=new Store(file);
     assert.equal(store.setting('partnerProfile:'+x.id),undefined);
     assert.deepEqual(store.setting('partnerProfile:'+c.id),pending);
     assert.equal(store.setting('managedSessionConflict:'+x.id),undefined);
     assert.deepEqual(store.setting('transportMigration:'+x.id),{...scope,attempts:1,state:'unknown',retired:true});
-    assert.deepEqual(store.setting('takeoverPermission:'+x.id),{sessionId:x.sessionId,accepted,inFlight:{...inFlight,detached:true}});
+    assert.deepEqual(store.setting('takeoverPermission:'+x.id),{sessionId:x.sessionId,accepted,
+      inFlight:{...inFlight,choice:{...inFlight.choice,firstSeenAt:written,at:written},detached:true}});
     assert.deepEqual(store.setting('communicationTips:'+x.id),{membershipId:current.id,total:{samples:4},turns:[],calls:[],lastFired:{}});
     assert.equal(store.setting('roomPassiveWake:'+x.id),undefined);
     assert.deepEqual(store.setting('roomReplyCompletion:'+x.id),{membershipId:current.id});
@@ -94,7 +97,8 @@ test('旧设置按原房间和发出时间认领，损坏的诊断不阻塞升�
   });
   store.close();store=new Store(file);
   assert.deepEqual(store.setting('partnerProfile:'+x.id),profile);
-  assert.deepEqual(store.setting(key),{choice:{state:'pending',offers:[offer],subject:{kind:'room',roomId:room.id,membershipId:current.id}}});
+  assert.deepEqual(store.setting(key),{choice:{state:'pending',offers:[offer],firstSeenAt:profile.at,at:profile.at,
+    subject:{kind:'room',roomId:room.id,membershipId:current.id}}});
   store.rooms.leave(room.id,x.id);
   assert.equal(store.rawSetting('pairIssues:'+x.id),'{');
   assert.equal(store.setting('partnerProfile:'+x.id),undefined);

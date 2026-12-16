@@ -1,5 +1,7 @@
 import type {DatabaseSync} from 'node:sqlite';
 import type {CooperationMembership} from '../shared/room-model.js';
+import type {Endpoint,Peer,RegisterInput,SessionBinding} from '../types.js';
+import {BridgeError} from '../shared/errors.js';
 import {reservationMembership} from '../shared/codex-delivery-scope.js';
 import type {Store} from './store.js';
 import {statement} from './sql-statements.js';
@@ -14,17 +16,33 @@ interface ProfileRecord {
   lastApplied?:{status:string};status:string;submitting?:boolean;blocked?:boolean;error?:{code:string};
 }
 interface PermissionChoice {
+  error?:string;firstSeenAt?:number;at?:number;authorization?:string;
   subject?:PermissionSubject;state:string;offers?:Recipient[];requestMembership?:string|null;requester?:Recipient;
   requestPair?:string;requestedPairId?:string;restore?:{kind:string;requester?:Recipient};submitOffset?:number;detached?:true;
 }
 export interface PermissionRecord {
   closing?:{subject?:PermissionSubject;detached?:true};choice?:PermissionChoice;carry?:PermissionChoice;
   carryOriginal?:unknown;carrySubject?:PermissionSubject;
-  inFlight?:{choice:PermissionChoice;detached?:true};
+  inFlight?:{choice:PermissionChoice;detached?:true;intent?:{writer?:{runtimeId:string;pid:number;procStart:string}}};
 }
 
 
-const families=['partnerProfile','takeoverPermission','managedSessionConflict','transportMigration','communicationTips','roomFormationActivation',
+function pendingPermission(store:Store,id:string):PermissionRecord|undefined{
+  const state=store.setting<PermissionRecord>('takeoverPermission:'+id);
+  if(state&&(state.inFlight||[state.choice,state.carry].some(choice=>
+    choice?.restore?.kind==='checking'||choice?.submitOffset!==undefined)))return state;
+}
+export function permissionWritePending(store:Store,id:string):boolean{
+  return !!pendingPermission(store,id);
+}
+
+
+export function windowRecoveryBlocked(store:Store,id:string):boolean{
+  return !!store.setting('takeover:'+id)||permissionWritePending(store,id);
+}
+
+
+const families=['partnerProfile','takeover','takeoverPermission','managedSessionConflict','transportMigration','communicationTips','roomFormationActivation',
   'roomDeliveryStatus','codexWake','roomCodexWake','codexDirect','codexIdentityConsent','roomReplyIdle',
   'roomReplyCompletion','roomPassiveWake','functionalDeliveryScope','runtimeIncident','pairIssues','pairChange','pairLoss','groupHealthFacts'];
 export function membershipRepairCandidates(db:DatabaseSync):string[]{
@@ -96,7 +114,7 @@ function revokePermission(store:Store,id:string,room:CooperationMembership|undef
     }
     if(subjectLeft){delete state[slot];changed=true;continue;}
     if(choice.state==='restore_pending'&&(!pairId||invalidRequest)){
-      choice.state='pending';
+      choice.state=choice.error?'failed':'pending';choice.at=Date.now();delete choice.authorization;
       delete choice.requester;delete choice.requestMembership;delete choice.requestPair;
       delete choice.requestedPairId;delete choice.restore;changed=true;
     }
@@ -113,7 +131,99 @@ function revokePermission(store:Store,id:string,room:CooperationMembership|undef
       flight.detached=true;changed=true;
     }
   }
-  if(changed)store.setSetting(key,state);
+  if(changed){
+
+    let written:number|undefined;
+    for(const item of [state.choice,state.carry,state.inFlight?.choice]){
+      if(!item||item.firstSeenAt&&item.at)continue;
+      written??=store.readSnapshot(db=>statement(db,'SELECT updated_at FROM settings WHERE key=?').get(key)?.updated_at as number)??Date.now();
+      item.firstSeenAt??=written;item.at??=written;
+    }
+    store.setSetting(key,state);
+  }
+}
+
+interface WindowLease {
+  pairId:string;membershipId?:string|null;sessionId:string;cooperationKind?:string;
+  adopted?:unknown;endpoint?:Endpoint;
+  agy?:{release?:true;releaseVersion?:number};wait?:{token?:string};
+}
+
+
+const transferGuards=new WeakMap<Store,Map<string|undefined,()=>void>>();
+export function windowTransferGuard(store:Store,id?:string):()=>void{
+  const guards=transferGuards.get(store)??new Map<string|undefined,()=>void>();
+  const previous=guards.get(id);
+  if(previous)return previous;
+  transferGuards.set(store,guards);
+  const check=()=>{
+    if(guards.get(id)!==check)throw new BridgeError('session_changed','Gemini 的原转交请求已撤销，保留后台归属。');
+  };
+  guards.set(id,check);return check;
+}
+
+
+export function revokeWindowTransfer(store:Store,id:string,lease=record<WindowLease>(store,'takeover:'+id)){
+  const guards=transferGuards.get(store);
+  if(guards?.has(id))store.afterCommit('revoke_window_transfer',()=>guards.delete(id));
+  if(!lease?.agy)return;
+  const {agy}=lease;
+  store.setSetting('takeover:'+id,{...lease,agy:{...agy,release:undefined,releaseVersion:(agy.releaseVersion??0)+1},
+    wait:agy.release?undefined:lease.wait});
+}
+
+
+export function revokePendingAgyTransfers(store:Store):void{
+  store.transaction(()=>{
+    for(const key of store.settingKeys('takeover')){
+      const lease=record<WindowLease>(store,key);
+      if(lease?.agy?.release)revokeWindowTransfer(store,key.slice('takeover:'.length),lease);
+    }
+    store.afterCommit('revoke_agy_transfers',()=>transferGuards.get(store)?.clear());
+  },true);
+}
+
+export function windowHoldsAcquisition(store:Store,id:string,switching:boolean,lease=store.setting<WindowLease>('takeover:'+id)):boolean{
+  if(!lease)return false;
+  if(!switching)return true;
+  const peer=store.peer(id),room=store.cooperationFor(id);
+  const hosting=store.setting<{memberId:string;pairId:string;membershipId?:string|null;sessionId:string;released?:boolean}>('hosting:'+id);
+  return !(peer.host==='codex'&&peer.owner==='user'&&peer.sessionId===lease.sessionId&&room&&
+    hosting?.released&&hosting.memberId===id&&hosting.sessionId===peer.sessionId&&hosting.pairId===room.id&&
+    (hosting.membershipId===undefined||hosting.membershipId===room.membershipId));
+}
+
+
+export function checkPermissionRegistration(store:Store,peer:Peer,input:RegisterInput,binding?:SessionBinding):void{
+  const pending=peer.host==='codex'&&pendingPermission(store,peer.id);
+  if(!pending)return;
+  if(binding?.active&&binding.peerId===peer.id&&binding.sessionId===input.sessionId&&peer.sessionId===input.sessionId)return;
+  const ep=input.endpoint,native=ep.native??ep,writer=pending.inFlight?.intent?.writer;
+  const originalWriter=peer.owner==='nxbridge'&&writer&&writer.runtimeId===ep.runtimeId&&writer.pid===native.pid&&writer.procStart===native.procStart;
+  if(peer.sessionId===input.sessionId&&ep.mode==='app-server'&&native.pid&&native.procStart&&
+    store.endpoints(peer.id).some(old=>{
+      const owner=old.native??old;
+      return (old.active||originalWriter)&&old.mode===ep.mode&&old.runtimeId===ep.runtimeId&&old.address===ep.address&&
+        owner.pid===native.pid&&owner.procStart===native.procStart&&owner.generationFormat===native.generationFormat;
+    }))return;
+  throw new BridgeError('restore_unconfirmed','原权限写入尚待核验，未更换会话窗口。');
+}
+
+
+export function renewAdoptedWindow(store:Store,peer:Peer,endpoint:Endpoint):void{
+  const key='takeover:'+peer.id,lease=store.setting<WindowLease>(key);
+  if(!lease?.adopted||peer.sessionId!==lease.sessionId||!windowHoldsAcquisition(store,peer.id,true,lease))return;
+  const original=lease.endpoint,issued=original?.native??original,native=endpoint.native??endpoint;
+  if(!original||peer.owner!=='user'||original.mode!==endpoint.mode||
+    !original.pid||!original.procStart||original.pid!==endpoint.pid||original.procStart!==endpoint.procStart||
+    issued?.pid!==native.pid||issued?.procStart!==native.procStart||issued?.generationFormat!==native.generationFormat||
+    original.daemon?.address!==endpoint.daemon?.address||!!original.pendingContext!==!!endpoint.pendingContext||
+    original.runtimeId!==endpoint.runtimeId||original.bindingEpoch!==endpoint.bindingEpoch||
+    (!original.bindingEpoch||original.epoch===endpoint.epoch)&&original.address!==endpoint.address)
+    throw new BridgeError('foreground_active','临时接管仍属于原窗口，未更换成员绑定。');
+  if(original.epoch===endpoint.epoch)return;
+  store.setSetting(key,{...lease,endpoint});
+  if(lease.membershipId)store.rooms.recordClosedGeneration(lease.membershipId,peer.id,original.epoch);
 }
 
 
@@ -125,6 +235,10 @@ export function reconcileMembershipEffects(store:Store,peerId:string):void{
   };
   const matches=(key:string,value:{pairId:string;membershipId?:string|null;at?:number})=>room?.id===value.pairId&&
     (value.membershipId===undefined?room?.kind==='pair'||room?.legacyMember===true||legacyCurrent(key,value.at,value.pairId):value.membershipId===room?.membershipId);
+  const leaseKey='takeover:'+peerId,lease=record<WindowLease>(store,leaseKey);
+  if(lease?.agy&&(!matches(leaseKey,lease)||lease.cooperationKind&&lease.cooperationKind!==room?.kind||
+      room?.paused||store.getPeer(peerId)?.enabled===false||store.getPeer(peerId)?.state==='paused'))
+    revokeWindowTransfer(store,peerId,lease);
   const conflictKey='managedSessionConflict:'+peerId;
   const conflict=record<{pairId?:string;membershipId?:string|null}>(store,conflictKey);
   if(conflict?.pairId&&!matches(conflictKey,{...conflict,pairId:conflict.pairId}))store.deleteSetting(conflictKey);

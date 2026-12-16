@@ -34,7 +34,8 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   const began=performance.now(),home=execution.home??bridgeHome(),configHome=execution.configHome??codexHome();
   if(host==='claude'&&input.hook_event_name==='SessionEnd')return claudeSessionEndHook({session_id:input.session_id,reason:input.reason},home);
   const startedAt=execution.startedAt??hookStartedAt();
-  const deadline=execution.deadline??(host==='codex'?hookDeadline(startedAt,hookBudget(host,input.hook_event_name).request,commandHookStart(startedAt)):undefined);
+  const commandStart=host==='codex'&&execution.deadline===undefined?commandHookStart(startedAt):undefined;
+  const deadline=execution.deadline??(commandStart===undefined?undefined:hookDeadline(startedAt,hookBudget(host,input.hook_event_name).request,commandStart));
   const brokerCall=<T=any>(method:string,params:unknown={},options:Parameters<typeof callBroker>[2]={})=>(execution.call??callBroker)<T>(method,params,{...options,deadline});
   const control=hookMemberCommand(input);
   const staleRegistration=(error:unknown)=>{
@@ -113,7 +114,8 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   }
   if(execution.elapsedMs!==null)input.nxbridge_timing={identityMs,registrationMs:performance.now()-registrationStartedAt,elapsedBeforeBrokerMs:execution.elapsedMs===undefined?performance.now():execution.elapsedMs+identityMs+performance.now()-began};
   let result:any,notices:RuntimeNotice[]=[];
-  try{result=await brokerCall('hook',{...input,nxbridge_rule_output_started_at:startedAt},{timeout:2000,start:input.hook_event_name==='SessionStart'});}
+  try{result=await brokerCall('hook',{...input,nxbridge_rule_output_started_at:startedAt,nxbridge_monotonic_start_ms:commandStart},
+    {timeout:2000,start:input.hook_event_name==='SessionStart'});}
   catch(error){
     if(!monitor)throw error;
 

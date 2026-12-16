@@ -15,6 +15,7 @@ import type { PairCandidate } from '../../broker/pairing/pair-selection.js';
 import type { ManagedIncident } from '../../broker/recovery/managed-recovery.js';
 import type { CodexRecycleWork } from '../../broker/recovery/codex-recycle.js';
 import type { ClaudeAutoFallback } from '../../hosts/claude/claude-auto-mode.js';
+import type { TakeoverPermissionView } from '../../hosts/takeover-permission.js';
 export { modelError, MODEL_ERROR_FALLBACK, referenceDeny } from './model-error.js';
 
 export function modelPeerName(peer:Peer):string{
@@ -25,8 +26,14 @@ export function modelPeerName(peer:Peer):string{
 export const retryClock=(at:number|undefined)=>at===0?at:displayTimestamp(at);
 const atClockView=<T extends {at?:number|string}>(value:T)=>value.at===undefined?value:{...value,at:displayTimestamp(value.at)};
 
-export const profileClockView=<T extends {at?:number|string;failed_at?:number|string}>(value:T)=>
-  value.failed_at===undefined?atClockView(value):{...atClockView(value),failed_at:displayTimestamp(value.failed_at)};
+type PermissionChange=TakeoverPermissionView&{status_text?:string};
+function permissionClockView({status_text:_status,...change}:PermissionChange){
+  return change.first_seen_at===undefined?atClockView(change):{...atClockView(change),first_seen_at:displayTimestamp(change.first_seen_at)};
+}
+export function profileClockView<T extends {at?:number|string;failed_at?:number|string;permission_change?:PermissionChange}>(value:T){
+  const profile=value.failed_at===undefined?atClockView(value):{...atClockView(value),failed_at:displayTimestamp(value.failed_at)};
+  return value.permission_change?{...profile,permission_change:permissionClockView(value.permission_change)}:profile;
+}
 export const nativeIssueClockView=atClockView;
 
 export function healthClockView(health:TurnHealth){
@@ -173,6 +180,12 @@ function modelQuestions(questions:any[],selfId:string,host:string){
   });
 }
 
+function modelHosting<T extends {delivery_hold?:{code?:string;status?:string}}>(hosting:T,waiting:boolean){
+  if(!hosting.delivery_hold||!waiting&&hosting.delivery_hold.code!=='permission_restore_unverified')return hosting;
+  const {status:_status,...delivery_hold}=hosting.delivery_hold;
+  return{...hosting,delivery_hold};
+}
+
 export function modelStatus(status:any):Record<string,unknown>{
   const plan=status.formation_plan??status.self?.formation_plan;
   const enrollment=status.agy_enrollment??status.self?.agy_enrollment;
@@ -192,8 +205,11 @@ export function modelStatus(status:any):Record<string,unknown>{
     ...(status.integrationIssues?.length?{integrationIssues:status.integrationIssues.map(integrationIssueClockView)}:{}),
   };
   if(status.room?.kind==='room')return{room:status.room,room_id:status.room_id,roster_revision:status.roster_revision,
-    members:status.members?.map(({claude_context_hold,mod_reload_restart,health,recovery,delivery_wait,partner_profile,native_issue,takeoverCommand,...member}:any)=>({
+    members:status.members?.map(({claude_context_hold,mod_reload_restart,health,recovery,delivery_wait,partner_profile,native_issue,takeoverCommand,
+      permission_change,permission_hold:_hold,takeover_wait,hosting,...member}:any)=>({
       ...member,
+      ...(permission_change?{permission_change:permissionClockView(permission_change)}:{}),
+      ...(hosting?{hosting:modelHosting(hosting,!!takeover_wait)}:{}),
       ...(member.launch_failure?.next_at!==undefined?{launch_failure:{...member.launch_failure,next_at:retryClock(member.launch_failure.next_at)}}:{}),
       ...(claude_context_hold?{claude_context_hold:{en:claude_context_hold.en}}:{}),
       ...(mod_reload_restart?{mod_reload_restart:{...mod_reload_restart,status_text:mod_reload_restart.status_text?{en:mod_reload_restart.status_text.en}:undefined}}:{}),
@@ -202,7 +218,7 @@ export function modelStatus(status:any):Record<string,unknown>{
       ...(recovery?{recovery:recoveryClockView(recovery)}:{}),
       ...(delivery_wait?{delivery_wait:deliveryWaitClockView(delivery_wait)}:{}),
       ...(partner_profile?{partner_profile:profileClockView(partner_profile)}:{}),
-      ...(takeoverCommand?{takeover:takeoverCommand,takeoverCommand}:{}),
+      ...(takeoverCommand&&!takeover_wait?{takeover:takeoverCommand,takeoverCommand}:{}),
     })),self_member_id:status.self_member_id,capabilities:status.capabilities,...diagnostics,
     ...(status.permission_edges?.length?{permission_edges:status.permission_edges}:{}),
     ...(status.room_notice_pending?{room_notice_pending:'Room notices are waiting for pickup via receive_messages.'}:{}),
@@ -232,6 +248,7 @@ export function modelStatus(status:any):Record<string,unknown>{
     ...(p.rules_gap?{rules_gap:p.rules_gap}:{}),
     ...(p.rules_ready===false?{rules_ready:false}:{}),
     ...(p.partner_profile?{partner_profile:profileClockView(p.partner_profile)}:{}),
+    ...(p.permission_change?{permission_change:permissionClockView(p.permission_change)}:{}),
     ...(p.recovery?{recovery:recoveryClockView(p.recovery)}:{}),
     ...(p.context?{context_state:p.context.transitioning?'transitioning; msgs held until next verified context':'current',lineage_count:p.context.lineage.length}:{}),
     ...(!self||!['ready','busy'].includes(p.state)?{state:p.state}:{}),permission:p.permission,
@@ -240,7 +257,7 @@ export function modelStatus(status:any):Record<string,unknown>{
     ...(p.health?{health:healthClockView(p.health)}:{}),
     ...(p.native_issue?{native_issue:nativeIssueClockView(p.native_issue)}:{}),
     ...(p.delivery_mode?{delivery_mode:p.delivery_mode}:{}),...(p.delivery_wait?{delivery_wait:deliveryWaitClockView(p.delivery_wait)}:{}),
-    ...(p.backgroundMode?{background_mode:p.backgroundMode,takeover:p.takeoverCommand}:{}),
+    ...(p.backgroundMode?{background_mode:p.backgroundMode,...(!p.takeover_wait?{takeover:p.takeoverCommand}:{})}:{}),
     ...(p.retryBudget?.warning?{retryBudget:{requestMaxRetries:p.retryBudget.requestMaxRetries,streamMaxRetries:p.retryBudget.streamMaxRetries}}:{})});
   const questions=modelQuestions(status.questions??[],status.self.id,status.self.host);
   const outbound=status.delivery_admission?.outbound;

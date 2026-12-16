@@ -10,10 +10,11 @@ export function imageRejections(peer:Peer,state:ImageReceiverPauses|undefined):R
 }
 
 
-export function imageInputRejected(rejected:readonly RejectedImageScope[],evidence:ImageReceiverEvidence):boolean{
+export function imageInputRejected(rejected:readonly RejectedImageScope[],evidence:ImageReceiverEvidence,host:Peer['host']):boolean{
   const [session,generation,,model,provider]=imageScopeOf(evidence);
   return rejected.some(({scopeRevision})=>{
     const previous=parseImageScope(scopeRevision);
-    return previous?.[0]===session&&previous[1]===generation&&previous[3]===model&&previous[4]===provider;
+
+    return previous?.[0]===session&&(host==='codex'||previous[1]===generation)&&previous[3]===model&&previous[4]===provider;
   });
 }

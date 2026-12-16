@@ -13,7 +13,7 @@ export const sessionHistoryKey=(peerId:string):string=>'sessionHistory:'+peerId;
 
 interface FilesystemIdentity {dev:string;ino:string;birthtime:string}
 interface ClaudeIdentityTarget {sessionId:string;file:string;fileIdentity?:FilesystemIdentity}
-interface HistoryProof extends ClaudeIdentityTarget {host:Host;configHome:string;realHome:string;observedFile?:string;compressedFile?:string;stores:string[];storePaths?:Record<string,string>;storeIdentities?:Record<string,FilesystemIdentity>}
+export interface HistoryProof extends ClaudeIdentityTarget {host:Host;configHome:string;realHome:string;observedFile?:string;compressedFile?:string;stores:string[];storePaths?:Record<string,string>;storeIdentities?:Record<string,FilesystemIdentity>}
 interface AccessibleStores {names:string[];paths:Record<string,string>;identities:Record<string,FilesystemIdentity>}
 interface NativeIdentity {ids:string[];unknown:boolean}
 interface HistorySnapshot {
@@ -206,6 +206,13 @@ function knownClaudeIdentity(store:Store,file:string,target:ClaudeIdentityTarget
   cacheKnownClaude(store,key,entry);
   return entry;
 }
+
+
+export async function matchesClaudeHistory(store:Store,file:string,sessionId:string):Promise<boolean>{
+  const known=knownClaudeIdentity(store,file,{file,sessionId});
+  return (known.pending?await known.pending:known.state)==='match';
+}
+
 
 const storeRoot=(proof:HistoryProof,name:string)=>proof.storePaths?.[name]??path.join(proof.realHome,name);
 const withinStores=(proof:HistoryProof,file:string,directory=false)=>proof.stores.some(name=>within(storeRoot(proof,name),file)||directory&&pathKey(file)===storeRoot(proof,name));

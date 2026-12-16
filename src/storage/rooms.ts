@@ -98,6 +98,7 @@ export class RoomLedger {
   onAccepted?:(message:RoomMessage,deliveries:readonly RoomDelivery[])=>void;
   onDelivery?:(delivery:RoomDelivery,previous:RoomDeliveryState,effect?:EffectScope)=>void;
   onQueueChange?:(peerId:string)=>void;
+  onPause?:(peerId:string)=>void;
 
   onMembershipChange?:(peerId:string)=>void;
   constructor(private db:DatabaseSync,private transaction:Transaction,private media:MediaLedger,
@@ -690,14 +691,24 @@ export class RoomLedger {
     });
   }
   setPaused(id:string,paused:boolean):void{
+    if(!this.db.isTransaction)return this.transaction(()=>this.setPaused(id,paused));
     this.activeRoom(id);
     const changed=statement(this.db,'UPDATE rooms SET paused=?,revision=revision+1 WHERE id=? AND paused<>?').run(Number(paused),id,Number(paused));
-    if(changed.changes&&this.onQueueChange)for(const member of this.members(id))this.onQueueChange(member.peerId);
+    if(changed.changes)for(const member of this.members(id)){
+      if(paused)this.onPause?.(member.peerId);
+      this.onQueueChange?.(member.peerId);
+    }
   }
 
   message(id:string):RoomMessage|undefined{
     const row=statement(this.db,'SELECT '+messageFields+' FROM room_messages m WHERE m.id=?').get(id);
     return row?messageFrom(row):undefined;
+  }
+
+  addressedBy(messageId:string,senderMembershipId:string,recipientMembershipId:string):boolean{
+    return !!statement(this.db,`SELECT 1 FROM room_messages m JOIN message_recipients d ON d.message_id=m.id
+      WHERE m.id=? AND m.sender_membership_id=? AND d.membership_id=? AND d.addressed=1`)
+      .get(messageId,senderMembershipId,recipientMembershipId);
   }
   claimParticipants(messageId:string,membershipId:string):{roomId:string;senderId:string;peerId:string}|undefined{
     return statement(this.db,`SELECT d.room_id AS roomId,m.sender_id AS senderId,d.peer_id AS peerId

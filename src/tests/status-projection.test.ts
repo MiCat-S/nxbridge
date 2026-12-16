@@ -25,6 +25,27 @@ test('升级待办按登记时间静默五分钟，覆盖过时服务提示且�
   assert.match(generic.zh,/其他会话/);assert.doesNotMatch(generic.zh+generic.en,/Gemini|nxbridge update/);
 });
 
+test('Codex 拒图提示仅在同轮图片已结算后说明暂停，收件窗口无法唤醒时保留安全步骤',()=>{
+  const receiver={member_id:'c',host:'claude',name:'Claude',address:'claude',state:'ready',enabled:true} as const;
+  const member={member_id:'x',name:'Codex',address:'codex',host:'codex',owner:'nxbridge',state:'ready',enabled:true,
+    health:{state:'failed',lastProgressAt:1,error:'private',imageRejection:{status:415}}} as const;
+  const matched={...member,health:{...member.health,bridgeImagesPaused:true as const}};
+  const native=projectStatus({members:[member]}).problems[0]!;
+  assert.match(native.zh,/拒收了图片.*原 Codex 窗口/);
+  assert.doesNotMatch(native.zh+native.en,/暂停|\/model|paused|private|nxbridge open|回退/);
+  const blocked=projectStatus({members:[matched,receiver],blockedWakes:[{subjectId:'x',recipientId:'c',failed:true,reason:'policy'}]});
+  assert.equal(blocked.problems.length,1);
+  assert.match(blocked.status_bar.user!,/停止.*文字和图片引用.*没有自动撤回.*历史.*nxbridge open codex --member x.*\/model.*未能自动通知/);
+  assert.match(blocked.problems[0]!.en,/nxbridge open codex --member x.*\/model.*Could not wake/);
+  assert.doesNotMatch(blocked.status_bar.user!,/发一句话|private|纯文本模型/);
+  for(const target of [{...matched,owner:'user' as const},{...matched,in_foreground:true}]){
+    const view=projectStatus({members:[target]});
+    assert.doesNotMatch(view.status_bar.user!,/nxbridge open/);
+    assert.match(view.status_bar.user!,/原会话.*\/model/);
+    assert.equal(view.status_bar.user!.split('/model').length,2);
+  }
+});
+
 test('工具等待满五分钟显示预计结束时间，期限已过不继续预告，尚未结束不报死锁',()=>{
   const start=1000000,member={member_id:'x',name:'Codex',address:'codex',host:'codex',state:'busy',enabled:true,
     health:{state:'waitingTool',lastProgressAt:start,toolWait:{since:start,sleepUntil:start+3600000}}} as const;

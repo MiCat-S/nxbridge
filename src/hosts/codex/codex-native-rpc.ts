@@ -147,7 +147,9 @@ export class CodexNativeRpc extends RpcClient {
       return true;
     };
 
-    const onLateSuccess=permit||repair?(result:unknown)=>{if(settleWaiting()&&repair)repair(result);}:undefined;
+
+    const late=method==='thread/settings/update'?options.onLateSuccess:repair;
+    const onLateSuccess=permit||repair?(result:unknown)=>{if(settleWaiting())late?.(result);}:undefined;
     const onLateError:RpcRequestOptions['onLateError']=permit||repair?error=>{if(settleWaiting())options.onLateError?.(error);}:undefined;
 
     const change=['thread/resume','thread/settings/update','thread/unsubscribe'].includes(method)?this.beginSessionChange:undefined;

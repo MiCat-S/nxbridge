@@ -19,18 +19,20 @@ import {takeoverMembershipMatches,type Takeovers} from '../recovery/takeover.js'
 import {requireMemberEnabled} from '../member-control.js';
 import {processStartWallClock} from '../../process/process-wall-time.js';
 import {BridgeError} from '../../shared/errors.js';
-import {hookBudget,hookDeadline,remainingTime} from '../../shared/time-budget.js';
+import {remainingTime} from '../../shared/time-budget.js';
 import type {Store} from '../../storage/store.js';
 import type {Actor,BridgeConfig,Endpoint,Peer,RegisterInput,WindowIdentity} from '../../types.js';
 import {currentMemberEndpoint} from './member-facts.js';
 import {closeAgyForeground,recordClosedAgyGeneration} from './agy-closure.js';
+import {agyHookDeadlines} from './agy-midturn.js';
 
 const text=z.string().min(1),index=z.number().int().nonnegative(),pid=z.number().int().positive();
 const session=z.string().regex(/^[a-zA-Z0-9_-]+$/);
 const toolName=z.string().regex(/^[a-zA-Z0-9_-]+$/);
 const hookSchema=z.object({
   event:z.enum(['SessionStart','PreInvocation','PostInvocation','Stop']),
-  hook_pid:pid,started_at:z.number().positive(),conversation_id:session,root_conversation_id:session.optional(),
+  hook_pid:pid,started_at:z.number().positive(),monotonic_start_ms:z.number().finite().nonnegative().optional(),
+  conversation_id:session,root_conversation_id:session.optional(),
   transcript_path:text,cwd:text.refine(value=>path.isAbsolute(value)),model_name:text.optional(),
   invocation_num:index.optional(),initial_num_steps:index.optional(),continuation_active:z.boolean().optional(),
   stop_reason:text.optional(),
@@ -42,7 +44,7 @@ const mcpSchema=z.object({
 export type AgyForegroundHook=z.infer<typeof hookSchema>;
 export interface AgyForegroundContext{
   peer:Peer;actor:Actor;endpoint:Endpoint;input:AgyForegroundHook;transcriptRoot:AgyTranscriptRoot;
-  explicitInput?:AgyExplicitInput;
+  explicitInput?:AgyExplicitInput;claimDeadline:number;
 }
 
 const unverified=()=>new BridgeError('agy_mcp_unverified','无法核验 Gemini 主窗口、会话或本次工具调用。');
@@ -88,7 +90,7 @@ export class AgyForegroundBindings {
     }
     if(!current)return this.store.register(input);
     const held=()=>new BridgeError('foreground_active','Gemini 原会话仍由另一进程持有，或尚未确认该进程退出。');
-    if(this.takeovers.get(current.id)){
+    if(this.takeovers.get(current.id)||this.store.setting('takeoverResumed:'+current.id)){
       if(bound?.active&&bound.peerId!==current.id)throw held();
       const transferred=await this.takeovers.registration(input);
       if(!transferred)throw held();
@@ -130,7 +132,7 @@ export class AgyForegroundBindings {
 
   takeoverPickup(peer:Peer,endpoint:Endpoint):boolean{
     const lease=this.takeovers.get(peer.id);
-    return endpoint.mode==='agy-foreground'&&!!lease?.agy?.ready&&lease.sessionId===peer.sessionId&&
+    return endpoint.mode==='agy-foreground'&&!!lease?.agy?.ready&&!lease.passive&&lease.assertedAt===undefined&&lease.sessionId===peer.sessionId&&
       lease.foreground?.pid===endpoint.pid&&lease.foreground?.procStart===endpoint.procStart&&takeoverMembershipMatches(this.store,lease);
   }
 }
@@ -225,8 +227,7 @@ export class AgyForeground {
   async hook(raw:unknown,connected?:()=>boolean):Promise<AgyForegroundContext|undefined>{
     const input=hookSchema.parse(raw),sessionId=input.conversation_id;
     if(input.root_conversation_id&&input.root_conversation_id!==sessionId)throw subagent();
-    const budget=hookBudget('agy',input.event).request;
-    const deadline=hookDeadline(Math.min(input.started_at,Date.now()),budget);
+    const {request:deadline,verifiedClaim}=agyHookDeadlines(input);
     const {window,key,child,interactive,image}=await this.window('hook',input.hook_pid,undefined,deadline);
     const started=(await processStartWallClock())(child.startedAt);
     if(started===undefined)throw unverified();
@@ -237,7 +238,7 @@ export class AgyForeground {
     input.transcript_path=transcriptPath;
     input.started_at=boundaryStartedAt;
     if(connected?.()===false)return;
-    remainingTime(deadline,budget);
+    remainingTime(deadline,Infinity);
     const prior=this.store.bindings.get(key);
     const start=input.event==='SessionStart'||input.event==='PreInvocation'&&input.invocation_num===0;
     if(start){
@@ -254,7 +255,7 @@ export class AgyForeground {
     if(current.endpoint.nativeSession?.interactive!==interactive)throw unverified();
     const explicitInput=this.observeTurn(input,current.actor,transcriptRoot,interactive);
     if(input.model_name)this.store.observeRuntimeModel(current.peer,input.model_name,boundaryStartedAt);
-    return{...current,input,transcriptRoot,explicitInput};
+    return{...current,input,transcriptRoot,explicitInput,claimDeadline:verifiedClaim(started)};
   }
 
   async mcp(raw:unknown):Promise<{actor:Actor;peer:Peer;interactive:boolean}>{

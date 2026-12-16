@@ -1,4 +1,5 @@
 import type { Store } from '../../storage/store.js';
+import {windowRecoveryBlocked} from '../../storage/membership-effects.js';
 import { codexIsAppServer, processIdentity, probeProcesses } from '../../process/process.js';
 import { normalizedHome, registrationWindow, windowKey } from '../../integration/hooks/session-bindings.js';
 import {BridgeError,describeError,RegistrationRace} from '../../shared/errors.js';
@@ -16,7 +17,10 @@ import {ClaudeLineage} from '../../hosts/claude/claude-lineage.js';
 import {codexRolloutForkParent} from '../../hosts/codex/codex-lineage.js';
 import {explicitPairChoiceKey} from '../../storage/settings.js';
 
-interface PendingWindow {peerId:string;input:RegisterInput;state:'unverified'|'choice'|'coexisting';deadline:number;nextAt:number;continuation?:true}
+interface PendingWindow {
+  peerId:string;input:RegisterInput;state:'unverified'|'choice'|'coexisting';deadline:number;nextAt:number;continuation?:true;
+  heldBy?:{peerId:string;membership:NonNullable<ReturnType<Store['cooperationFor']>>;bindingEpoch?:string};
+}
 interface WindowSource {peer:Peer;membership?:ReturnType<Store['cooperationFor']>;endpoints:Endpoint[];binding?:string;hostingHome?:string}
 interface ManagedConflict {memberId:string;sessionId:string;pairId:string;membershipId?:string|null;input:RegisterInput;detached:boolean;reason?:string}
 interface NativeContinuation {sessionId:string;home:string;parents:string[]}
@@ -27,6 +31,7 @@ interface EstablishedWindow {
   pending:boolean;
 }
 export interface WindowRegistrationOptions {
+  afterReturn?:()=>void;
   managedCodexChecked?:boolean;
   daemonForkParent?:string;
   established?:EstablishedWindow|null;
@@ -56,11 +61,11 @@ const continuationKey=(id:string)=>'nativeContinuation:'+id;
 const repairKey=(id:string)=>'continuationRepair:'+id;
 const nativeForkSession=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const verifying=(value:PendingWindow|undefined)=>value?.state==='unverified'&&Date.now()<value.deadline;
-const endpointIdentity=(endpoints:Endpoint[])=>JSON.stringify(endpoints.map(e=>JSON.stringify([e.epoch,e.mode,e.processKind,e.address,e.pid,e.procStart,e.configHome,e.configHomeExplicit,e.runtimeId,e.active,e.bindingEpoch,e.pendingContext,e.native?.pid,e.native?.procStart,e.daemon?.rootSessionId])).sort());
+const endpointIdentity=(endpoints:Endpoint[])=>JSON.stringify(endpoints.map(e=>JSON.stringify([e.epoch,e.mode,e.processKind,e.address,e.pid,e.procStart,e.generationFormat,e.configHome,e.configHomeExplicit,e.runtimeId,e.active,e.bindingEpoch,e.pendingContext,e.native?.pid,e.native?.procStart,e.native?.generationFormat,e.daemon?.rootSessionId])).sort());
 
 
 export class WindowRecovery {
-  constructor(private store:Store,private probe=probeProcesses,private managedConflict?:(peer:Peer,guard:()=>void)=>Promise<void>,private sessionState?:(peer:Peer)=>Promise<'alive'|'dead'|'unknown'>,private managedRejoin?:(input:RegisterInput)=>Peer|undefined|Promise<Peer|undefined>,private claudeLineage=new ClaudeLineage()){}
+  constructor(private store:Store,private probe=probeProcesses,private managedConflict?:(peer:Peer,guard:()=>void)=>Promise<void>,private sessionState?:(peer:Peer)=>Promise<'alive'|'dead'|'unknown'>,private managedRejoin?:(input:RegisterInput,guard?:()=>void)=>Peer|undefined|Promise<Peer|undefined>,private claudeLineage=new ClaudeLineage()){}
   private source(peer:Peer):WindowSource{
     const endpoints=this.store.endpoints(peer.id);
     return{peer,membership:this.store.cooperationFor(peer.id),endpoints,binding:this.binding(peer.id),hostingHome:this.sourceHome(peer,endpoints)};
@@ -85,9 +90,9 @@ export class WindowRecovery {
     return current;
   }
   private blockedSource(peer:Peer):boolean{
-    const incident=this.store.setting<ManagedIncident>(managedRecoveryKey(peer.id)),lease=this.store.setting<{adopted?:unknown}>('takeover:'+peer.id);
+    const incident=this.store.setting<ManagedIncident>(managedRecoveryKey(peer.id));
     const phase=hostingRecord(this.store,peer)?.phase;
-    return !!this.store.claudeRetirement(peer.id)||phase==='adopting'||phase==='releasing'||codexRecycleFenced(incident)||incident?.state==='recovering'||incident?.state==='unknown'||!!lease&&!lease.adopted;
+    return !!this.store.claudeRetirement(peer.id)||phase==='adopting'||phase==='releasing'||codexRecycleFenced(incident)||incident?.state==='recovering'||incident?.state==='unknown'||windowRecoveryBlocked(this.store,peer.id);
   }
   async reconcileBindingsAtStartup():Promise<void>{
     const {store}=this;
@@ -122,10 +127,12 @@ export class WindowRecovery {
   }
   private pending():Record<string,PendingWindow>{return this.store.setting(stateKey)??{};}
   private forget(id:string):void{const all=this.pending();if(all[id]){delete all[id];this.store.setSetting(stateKey,all);}}
-  private remember(peer:Peer,input:RegisterInput,state:PendingWindow['state'],continuation=false):void{
+  private remember(peer:Peer,input:RegisterInput,state:PendingWindow['state'],continuation=false,source?:WindowSource):void{
     const all=this.pending(),prior=all[peer.id],now=Date.now();
     const same=prior?.input.sessionId===input.sessionId&&!!prior.continuation===continuation;
-    all[peer.id]={peerId:peer.id,input,state,deadline:same?prior.deadline:now+(continuation?continuationProofMs:proofWindowMs),nextAt:now+proofRetryMs,...(continuation?{continuation:true}:{})};
+    const heldBy=same&&prior.heldBy?prior.heldBy:source?.membership&&windowRecoveryBlocked(this.store,source.peer.id)?
+      {peerId:source.peer.id,membership:source.membership,bindingEpoch:this.store.bindings.current(peer.id)?.epoch}:undefined;
+    all[peer.id]={peerId:peer.id,input,state:heldBy?'unverified':state,heldBy,deadline:same?prior.deadline:now+(continuation?continuationProofMs:proofWindowMs),nextAt:now+proofRetryMs,...(continuation?{continuation:true}:{})};
     this.store.setSetting(stateKey,all);
   }
   private continuation(peer:Peer,home:string):NativeContinuation|undefined{
@@ -382,6 +389,41 @@ export class WindowRecovery {
   private managedSources(host:Peer['host'],sessionId:string,home:string,excluded?:string):Peer[]{
     return this.store.peersForSession(host,sessionId).filter(peer=>peer.id!==excluded&&peer.owner==='nxbridge'&&['root','fork'].includes(peer.kind)&&this.store.cooperationFor(peer.id)&&this.store.endpoints(peer.id).some(ep=>ep.configHome&&normalizedHome(ep.configHome)===home));
   }
+  private adoptManaged(old:WindowSource,input:RegisterInput,existing?:string,markDaemonParent=(peer:Peer)=>peer):Peer{
+    return this.store.transaction(()=>{
+      this.store.deactivate(old.peer.id);this.store.updatePeer(old.peer.id,{owner:'user',state:'offline'});
+      const binding=this.store.bindings.current(old.peer.id);if(binding)this.store.bindings.save({...binding,active:false});
+      const peer=markDaemonParent(this.store.adopt(old.peer.id,input,existing));recordManagedAdoption(this.store,peer,input,old.endpoints.filter(ep=>ep.mode==='app-server').sort((a,b)=>b.seenAt-a.seenAt)[0]);
+      const incident=this.store.setting<any>(managedRecoveryKey(peer.id));if(incident)this.store.setSetting(managedRecoveryKey(peer.id),{...incident,state:'closed'});
+      this.store.setSetting('managedSessionConflict:'+peer.id,null);if(existing)this.forget(existing);this.store.event('context.managed.rejoined',{peerId:peer.id,sessionId:input.sessionId});return peer;
+    });
+  }
+
+  private async retryHeld(value:PendingWindow,current:Peer,binding?:SessionBinding):Promise<Peer|undefined>{
+    const {heldBy,input}=value,window=recoveryWindow(input);
+    if(!heldBy||!window||binding?.transitioning||binding?.epoch!==heldBy.bindingEpoch||current.owner!=='user'||current.state==='offline'||
+      this.store.hasPairHistory(current.id)||this.blockedSource(current))return;
+    const original=this.store.getPeer(heldBy.peerId);
+    if(!original||original.owner!=='nxbridge'||original.sessionId!==input.sessionId||this.blockedSource(original))return;
+    const old=this.source(original),target=this.source(current),ep=input.endpoint,active=target.endpoints.filter(e=>e.active);
+    if(old.membership?.id!==heldBy.membership.id||old.membership.membershipId!==heldBy.membership.membershipId||
+      old.membership.kind!==heldBy.membership.kind||!sameDirectory(current.cwd,input.cwd)||!sameDirectory(original.cwd,input.cwd)||
+      !old.endpoints.some(e=>e.configHome&&normalizedHome(e.configHome)===window.configHome))return;
+    const route=active[0];
+    if(!route||active.length!==1||route.pendingContext||route.bindingEpoch!==binding?.epoch||route.epoch!==ep.epoch||
+      route.mode!==ep.mode||route.address!==ep.address||route.runtimeId!==ep.runtimeId||route.pid!==window.pid||route.procStart!==window.procStart||
+      !route.configHome||normalizedHome(route.configHome)!==window.configHome)return;
+    const {holders,unknown}=this.recordedHolders(old);
+    if(unknown||!holders.length)return;
+    const [requester,...others]=await this.probe([{...window,generationFormat:route.generationFormat},...holders]);
+    if(requester!=='alive'||others.length!==holders.length||others.some(state=>state!=='dead'))return;
+    const source=this.currentSource(old),destination=this.currentSource(target),membership=this.store.cooperationFor(original.id);
+    if(!source||!destination||source.state==='paused'||destination.state==='offline'||destination.state==='paused'||membership?.paused||
+      membership?.kind!==heldBy.membership.kind||this.blockedSource(source)||this.blockedSource(destination)||!verifying(value)||
+      this.pending()[current.id]?.nextAt!==value.nextAt||this.store.peersForSession(input.host,input.sessionId).some(peer=>
+        peer.id!==source.id&&peer.id!==current.id&&(this.store.activeEndpoints(peer.id).length||this.store.cooperationFor(peer.id))))return;
+    return this.adoptManaged(old,binding?{...input,expectedBinding:{key:binding.key,epoch:binding.epoch}}:input,current.id);
+  }
   private userSources(sessionId:string,home:string,excluded?:string):Peer[]{
     return this.store.peersForSession('codex',sessionId).filter(peer=>peer.id!==excluded&&peer.owner==='user'&&['root','fork'].includes(peer.kind)&&(
       this.store.endpoints(peer.id).some(ep=>ep.configHome&&normalizedHome(ep.configHome)===home)||this.hostingHomeMatches(peer,home)));
@@ -404,7 +446,7 @@ export class WindowRecovery {
     const id=source.peer.id,key='managedSessionConflict:'+id;
     const guard=(checkEndpoints=true)=>{
       const current=this.checkSource(source,checkEndpoints),saved=this.store.setting<ManagedConflict>(key),target=this.store.getPeer(conflict.memberId);
-      if(this.blockedSource(current)||saved?.memberId!==conflict.memberId||saved.pairId!==conflict.pairId||saved.membershipId!==conflict.membershipId||saved.sessionId!==conflict.sessionId||target?.sessionId!==conflict.sessionId||this.store.cooperationFor(conflict.memberId))
+      if(this.blockedSource(current)||saved?.memberId!==conflict.memberId||saved.pairId!==conflict.pairId||saved.membershipId!==conflict.membershipId||saved.sessionId!==conflict.sessionId||target?.sessionId!==conflict.sessionId||this.store.cooperationFor(conflict.memberId)||windowRecoveryBlocked(this.store,conflict.memberId))
         throw new BridgeError('context_changed','停用旧观察通道前，原成员或冲突窗口已经改变。');
     };
     await this.managedConflict?.(source.peer,guard);
@@ -434,9 +476,11 @@ export class WindowRecovery {
     let managedUnverified=false;
 
     const checkManaged=input.host==='codex'&&options.managedCodexChecked?undefined:this.managedRejoin;
+    options.afterReturn?.();
     if(checkManaged){
-      try{const rejoined=await checkManaged(input);if(rejoined)return rejoined;}
+      try{const rejoined=await checkManaged(input,options.afterReturn);if(rejoined)return rejoined;}
       catch(error){if(!(error instanceof BridgeError)||error.code!=='managed_proof_unverified')throw error;managedUnverified=true;}
+      options.afterReturn?.();
     }
     if(input.kind==='subagent'||input.kind==='unknown')return this.store.register(input);
     const endpoint=input.endpoint,window=recoveryWindow(input);if(!window)return this.store.register(input);
@@ -452,6 +496,7 @@ export class WindowRecovery {
     const destination=established?.peer??(existing?this.store.getPeer(existing):undefined);
     const changedContext=()=>new RegistrationRace('context_changed','恢复核验期间新窗口上下文已经改变。');
     const checkDestination=(sources:Iterable<WindowSource>)=>{
+      options.afterReturn?.();
       const current=this.store.bindings.get(key);
       const changed=current?.active!==known?.active||current?.epoch!==known?.epoch||current?.peerId!==known?.peerId||current?.sessionId!==known?.sessionId||current?.transitioning!==known?.transitioning;
 
@@ -501,6 +546,11 @@ export class WindowRecovery {
     };
     if(daemonParent)input={...input,kind:'fork',parentId:daemonParent};
     const registerCurrent=()=>daemonParent?this.store.transaction(()=>markDaemonParent(this.store.register(input))):this.store.register(input);
+    if(waiting?.heldBy&&waiting.input.sessionId===input.sessionId&&verifying(waiting)&&!membership){
+      const peer=registerCurrent();
+      const all=this.pending();all[peer.id]={...waiting,input,state:managedUnverified?'choice':'unverified'};this.store.setSetting(stateKey,all);
+      return peer;
+    }
     if(waiting?.continuation&&waiting.input.sessionId===input.sessionId&&waiting.nextAt>Date.now())return this.store.register({...input,kind:destination?.kind,parentId:destination?.parentId??undefined});
     if(nativeForkSession.test(input.sessionId)&&(input.host==='claude'||input.host==='codex'&&!endpoint.daemon&&endpoint.mode==='embedded'&&endpoint.processKind!=='app-server')&&
       (!destination||destination.sessionId===input.sessionId||!this.store.hasPairHistory(destination.id))){
@@ -534,7 +584,7 @@ export class WindowRecovery {
           const peer=registerCurrent(),reason=sameDirectory(old.cwd,input.cwd)?'holder_unknown':'cwd_mismatch';
           const blocked=this.blockedSource(old);
           if(!blocked)this.store.setSetting('managedSessionConflict:'+old.id,{memberId:peer.id,sessionId:input.sessionId,pairId:source.membership.id,membershipId:source.membership.membershipId,input,detached:true,reason,previousCwd:old.cwd,cwd:input.cwd});
-          this.remember(peer,input,blocked?'unverified':'choice');return peer;
+          this.remember(peer,input,blocked&&!managedUnverified?'unverified':'choice',false,managedUnverified?undefined:source);return peer;
         }
       }
     }
@@ -548,17 +598,12 @@ export class WindowRecovery {
       for(const candidate of candidates)this.checkSource(candidate);
       const blocked=managedUnverified||candidates.some(row=>this.blockedSource(row.peer));
       const unknown=!native.length||endpoints.some(ep=>ep.active&&(!ep.pid||!ep.procStart))||states.includes('unknown');
-      if(candidates.length===1&&!blocked&&!unknown&&states[0]==='alive'&&native.every(state=>state==='dead')){
-        const old=candidates[0]!;
-        return this.store.transaction(()=>{
-          this.store.deactivate(old.peer.id);this.store.updatePeer(old.peer.id,{owner:'user',state:'offline'});
-          const binding=this.store.bindings.current(old.peer.id);if(binding)this.store.bindings.save({...binding,active:false});
-          const peer=markDaemonParent(this.store.adopt(old.peer.id,input,existing));recordManagedAdoption(this.store,peer,input,old.endpoints.filter(ep=>ep.mode==='app-server').sort((a,b)=>b.seenAt-a.seenAt)[0]);
-          const incident=this.store.setting<any>(managedRecoveryKey(peer.id));if(incident)this.store.setSetting(managedRecoveryKey(peer.id),{...incident,state:'closed'});
-          this.store.setSetting('managedSessionConflict:'+peer.id,null);if(existing)this.forget(existing);this.store.event('context.managed.rejoined',{peerId:peer.id,sessionId:input.sessionId});return peer;
-        });
-      }
-      const peer=registerCurrent();this.remember(peer,input,unknown||blocked?'unverified':'choice');
+      if(candidates.length===1&&!blocked&&!unknown&&states[0]==='alive'&&native.every(state=>state==='dead'))
+        return this.adoptManaged(candidates[0]!,input,existing,markDaemonParent);
+      const peer=registerCurrent();
+      const held=blocked&&candidates.some(row=>windowRecoveryBlocked(this.store,row.peer.id));
+      this.remember(peer,input,held&&(managedUnverified||candidates.length!==1)?'choice':unknown||blocked?'unverified':'choice',
+        false,!managedUnverified&&candidates.length===1?candidates[0]:undefined);
       if(!blocked)for(const old of candidates){
         this.checkSource(old);if(this.blockedSource(old.peer))continue;
         const previous=this.store.setting<ManagedConflict>('managedSessionConflict:'+old.peer.id),priorWindow=previous?.detached===true?recoveryWindow(previous.input):undefined;
@@ -592,8 +637,8 @@ export class WindowRecovery {
       const old=related[0]!;
       return this.store.transaction(()=>{
         const current=this.checkSource(sources[0]!);
-        if(this.store.claudeRetirement(current.id)){
-          const peer=this.store.register(input);this.remember(peer,input,'unverified');return peer;
+        if(this.store.claudeRetirement(current.id)||windowRecoveryBlocked(this.store,current.id)){
+          const peer=this.store.register(input);this.remember(peer,input,'unverified',false,sources[0]);return peer;
         }
         if(this.blockedSource(current)||pairLoss(this.store,current)?.id!==losses[0])throw new RegistrationRace('context_changed','恢复核验期间会话或配对已改变，未迁移成员。');
         this.store.updatePeer(old.peerId,{state:'offline'});
@@ -607,7 +652,7 @@ export class WindowRecovery {
       });
     }
     const peer=registerCurrent();
-    this.remember(peer,input,related.length===1&&(holders?.unknown||states.includes('unknown'))?'unverified':'choice');
+    this.remember(peer,input,related.length===1&&(holders?.unknown||states.includes('unknown'))?'unverified':'choice',false,sources.length===1?sources[0]:undefined);
     return peer;
   }
   private rejoinedContext(peer:Peer,old:SessionBinding|undefined):void{
@@ -673,8 +718,12 @@ export class WindowRecovery {
       if(window&&(!binding?.active||binding.peerId!==value.peerId||binding.sessionId!==value.input.sessionId)){this.forget(value.peerId);return;}
 
       if(!verifying(value)&&(!value.continuation||value.state==='choice')||value.nextAt>Date.now())return;
-        const peer=await this.register({...value.input,...(binding?{expectedBinding:{key:binding.key,epoch:binding.epoch}}:{})});
-        if(peer.id!==value.peerId){this.forget(value.peerId);this.store.selections.resumeHeld(peer.id,send);}
+        if(value.heldBy){
+          value.nextAt=Date.now()+proofRetryMs;
+          this.store.setSetting(stateKey,{...this.pending(),[id]:value});
+        }
+        const peer=value.heldBy?await this.retryHeld(value,current,binding):await this.register({...value.input,...(binding?{expectedBinding:{key:binding.key,epoch:binding.epoch}}:{})});
+        if(peer&&peer.id!==value.peerId){this.forget(value.peerId);this.store.selections.resumeHeld(peer.id,send);}
       });
     }
   }

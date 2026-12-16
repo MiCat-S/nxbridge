@@ -1,5 +1,6 @@
 import { statement } from '../../storage/sql-statements.js';
 import {legacySelectionRow} from '../../storage/room-formation-plans.js';
+import {windowRecoveryBlocked} from '../../storage/membership-effects.js';
 import {clearImplicitPartner,deletedReplacementFor,implicitPartner,implicitPartnerPending,implicitPartnerWork} from './implicit-partner.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
@@ -258,10 +259,27 @@ export class PairSelections {
 
     const conflicts=this.store.faults.map('managed_conflict_scan',this.store.peers(),old=>old.id,old=>{
       const conflict=this.store.setting<{memberId:string;pairId:string}>('managedSessionConflict:'+old.id),pair=this.store.pairFor(old.id);
-      return conflict&&pair?.id===conflict.pairId?{old,conflict,pair}:undefined;
+      return conflict&&pair?.id===conflict.pairId?{old,conflict,pair,
+        blocked:windowRecoveryBlocked(this.store,old.id)||windowRecoveryBlocked(this.store,conflict.memberId)}:undefined;
     }).filter(value=>!!value);
-    for(const {old,conflict,pair} of conflicts){
-      if(conflict.memberId===peer.id){const partner=this.store.getPeer(partnerOf(pair,old.id));if(partner&&!peers.some(value=>value.id===partner.id))peers.unshift(partner);}
+    const continuations=new Map<string,string>(),blocked=new Set<string>();
+    for(const {old,conflict,pair,blocked:held} of conflicts){
+      const partner=partnerOf(pair,old.id);
+      const target=conflict.memberId===peer.id?partner:partner===peer.id?conflict.memberId:undefined;
+      if(!target)continue;
+      if(held){blocked.add(target);continue;}
+      continuations.set(target,old.id);
+      if(target===partner){const other=this.store.getPeer(partner);if(other&&!peers.some(value=>value.id===partner))peers.unshift(other);}
+    }
+
+    const pending=this.store.setting<Record<string,{heldBy?:{peerId:string;membership:{id:string}}}>>('windowRecoveryPending');
+    for(const [id,{heldBy}] of Object.entries(pending??{})){
+      if(!heldBy)continue;
+      const pair=this.store.pairFor(heldBy.peerId);
+      if(pair?.id!==heldBy.membership.id||!windowRecoveryBlocked(this.store,heldBy.peerId))continue;
+      const partner=partnerOf(pair,heldBy.peerId);
+      if(peer.id===partner)blocked.add(id);
+      if(peer.id===id)blocked.add(partner);
     }
     const previous=new Map<string,number>();
     for(const [id,{state,at}] of this.archivedPartnerInventory(peer,waiting)){
@@ -269,10 +287,8 @@ export class PairSelections {
       previous.set(id,at);if(!peers.some(value=>value.id===id))peers.push(this.store.peer(id));
     }
     if(former&&availableFormer&&!(loss?.reason==='session_deleted'&&loss.restore_state==='gone')&&!this.store.cooperationFor(former.id)&&!peers.some(p=>p.id===former.id))peers.unshift(former);
-    return this.present(peers,peer,previous,loss,target=>conflicts.find(({old,conflict,pair})=>{
-      const partner=partnerOf(pair,old.id);
-      return conflict.memberId===peer.id&&partner===target.id||conflict.memberId===target.id&&partner===peer.id;
-    })?.old.id);
+
+    return this.present(peers.filter(target=>!blocked.has(target.id)),peer,previous,loss,target=>continuations.get(target.id));
   }
   private present(peers:Peer[],peer?:Peer,previous=new Map<string,number>(),loss?:PairLoss&{restore_state:PairCandidate['restore_state']},continuation?:(target:Peer)=>string|undefined):PairCandidate[]{
     const candidates=peers.map(p=>{

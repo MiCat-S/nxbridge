@@ -16,10 +16,10 @@ export function hostingArguments(args:string[]):TargetSelector&{host?:'agy';home
 export async function hostingCommand(command:'adopt'|'release',args:string[]):Promise<unknown>{
   const target=hostingArguments(args);
   const result=await brokerCall<{window?:import('../../hosts/agy/contracts.js').AgyWindow}>('hosting.'+command,
-    {...target,terminal_origin:await externalTerminalOrigin(),...(target.host==='agy'?{agy_gate:true}:{})},{mutation:true,timeout:60000});
+    {...target,terminal_origin:await externalTerminalOrigin(),...(target.host==='agy'?{agy_gate:true,window_gate:true}:{})},{mutation:true,timeout:60000});
   if(result.window&&target.host==='agy'&&command==='release'){
     const {launchAgyWindow}=await import('../../hosts/launch.js');
-    process.exitCode=await launchAgyWindow(result.window);
+    process.exitCode=await launchAgyWindow(result.window,target);
     return brokerCall('hosting.status',{host:'agy',peer_id:result.window.peer.id});
   }
   return result;

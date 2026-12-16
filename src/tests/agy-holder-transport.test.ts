@@ -82,6 +82,46 @@ test('仅原成员资格、进程代次和现任协调器可接管，旧连接�
   await next.close();
 });
 
+test('转交的关闭请求写后失联，持有端仅凭原会话肯定回执收尾一次',async t=>{
+  const f=await fixture(t),wire=await f.connect();
+  activate(wire);await f.open(wire);
+  const prompt=wire.request('session/prompt',{sessionId,prompt:[]});
+  await prompt.written;
+  const call=wire.request('session/close',{sessionId},undefined,undefined,true);
+  await call.written;
+  wire.detach();
+  await assert.rejects(call.response,{code:'agy_holder_detached'});
+  await assert.rejects(prompt.response,{code:'agy_holder_detached'});
+  const next=await f.connect({access:'evidence'});
+  assert.equal((await next.query(3)).state,'submitted');
+  const events:AgyWireEvent[]=[],ended=signal();
+  next.activate({onDetached:()=>{},onEvent:async event=>{
+    events.push(event);await next.confirm(event.seq);
+    if(event.kind==='exit')ended.resolve();
+  }});
+  f.send({id:3,result:{}},{id:2,result:{stopReason:'cancelled'}});
+  await Promise.all([f.stopped.promise,ended.promise]);
+  assert.deepEqual(events.slice(-3).map(event=>event.kind==='result'?event.command.id:event.kind),[3,2,'exit']);
+  assert.deepEqual(f.writes.slice(2),[{jsonrpc:'2.0',id:3,method:'session/close',params:{sessionId}}]);
+  next.detach();
+});
+
+test('普通关闭、其他会话的回执或拒绝都不触发持有端自行断流',async t=>{
+  const f=await fixture(t),wire=await f.connect();
+  activate(wire);await f.open(wire);
+  const ordinary=wire.request('session/close',{sessionId});
+  await ordinary.written;f.send({id:2,result:{}});
+  await ordinary.response;
+  const other=wire.request('session/close',{sessionId},undefined,undefined,true);
+  await other.written;f.send({id:3,result:{sessionId:'其他会话'}});
+  await other.response;
+  const failure=wire.request('session/close',{sessionId},undefined,undefined,true);
+  await failure.written;f.send({id:4,error:{code:-32602,message:'拒绝'}});
+  await assert.rejects(failure.response,AgyRpcError);
+  assert.equal(f.wire.closed,false);
+  await wire.close();
+});
+
 test('断联审批不拒绝，换租后以原始到达时间和序号答复且只写一次',async t=>{
   const f=await fixture(t,25),first=await f.connect();
   activate(first);await f.open(first);

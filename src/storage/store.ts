@@ -16,7 +16,7 @@ import {DEFAULT_RETENTION} from '../config/defaults.js';
 import {codexUserWindow,pairMemberIds,partnerOf,resolveRoomRecipient,type Actor,type ContextChangeReason,type ContextRotation,type RetentionConfig,type DeliveryState,type Endpoint,type Host,type Message,type Pair,type Peer,type RegisterInput,type SessionBinding} from '../types.js';
 import { pruneHistory } from './retention.js';
 import {waitingQuestion,waitingQuestionSql} from './question-state.js';
-import { membershipRepairCandidates, reconcileMembershipEffects } from './membership-effects.js';
+import { checkPermissionRegistration, membershipRepairCandidates, permissionWritePending, reconcileMembershipEffects, renewAdoptedWindow, revokeWindowTransfer, windowHoldsAcquisition } from './membership-effects.js';
 import {claudeLaunchObservations} from './claude-launch-facts.js';
 import {sameDirectory} from '../shared/files.js';
 import {registeredNeutralRules} from '../shared/member-rule-capability.js';
@@ -97,6 +97,7 @@ export class Store {
   onRoomAccepted?:RoomLedger['onAccepted'];
   onRoomDelivery?:RoomLedger['onDelivery'];
   onDeliveryChange?:(peerId:string)=>void;
+  windowAcquisitionError?:(peerId:string)=>BridgeError|undefined;
   onPeerReady?: (peer:Peer) => void;
   onDeliveryObserved?: (message:Message,effect:EffectScope) => void;
 
@@ -139,6 +140,7 @@ export class Store {
           if(previous==='accepted'||copy.state==='accepted')this.deliveryChanged(copy.peerId);
         };
         this.roomLedger.onQueueChange=id=>this.deliveryChanged(id);
+        this.roomLedger.onPause=id=>revokeWindowTransfer(this,id);
         this.roomLedger.onMembershipChange=id=>this.reconcileMembershipEffects(id);
       }
       trackObservedWrites(this.db,!!this.roomLedger);
@@ -463,7 +465,7 @@ export class Store {
   private deliveryGateChanged(key:string):void{
 
     if(!this.onDeliveryChange)return;
-    const id=/^(?:codexIdentity|codexIdentityConsent|managedSessionConflict|managedRuntimeConflict|hosting|takeover|takeoverPermission|providerPause):(.+)$/.exec(key)?.[1];
+    const id=/^(?:codexIdentity|codexIdentityConsent|managedSessionConflict|managedRuntimeConflict|hosting|takeover|takeoverAsserted|takeoverPermission|providerPause):(.+)$/.exec(key)?.[1];
     if(id)this.deliveryChanged(id);
   }
   setSetting(key:string,value:unknown):void{writeSetting(this.db,key,value);this.deliveryGateChanged(key);}
@@ -546,6 +548,15 @@ export class Store {
   }
   savePeer(peer: Peer): Peer {
     const previous=this.getPeer(peer.id);
+    if(previous?.sessionId&&previous.sessionId!==peer.sessionId){
+      if(!this.db.isTransaction)return this.transaction(()=>this.savePeer(peer));
+      this.deleteSetting('takeoverResumed:'+peer.id);
+      if(peer.host==='agy')this.deleteSetting('agyForegroundResume:'+peer.id);
+    }
+    if(peer.host==='agy'&&previous&&(peer.state==='paused'&&previous.state!=='paused'||peer.enabled===false&&previous.enabled!==false)){
+      if(!this.db.isTransaction)return this.transaction(()=>this.savePeer(peer));
+      revokeWindowTransfer(this,peer.id);
+    }
 
     if(previous?.pauseReason==='interrupted'&&previous.sessionId===peer.sessionId&&peer.state==='offline'){
 
@@ -623,6 +634,11 @@ export class Store {
       else if(matches.length===1&&!this.bindings.current(matches[0]!.id)&&this.endpoints(matches[0]!.id).some(e=>e.mode!=='app-server'&&e.pid===window.pid&&e.procStart===window.procStart))previous=matches[0];
     }
     if(binding?.active&&binding.sessionId!==input.sessionId&&this.bindings.known(binding.peerId,input.sessionId)&&!input.contextStart)throw new BridgeError('stale_context','旧对话调用已经失效，请从当前原生对话重试。');
+    if(previous&&!adoptId){
+      if(previous.sessionId!==input.sessionId&&windowHoldsAcquisition(this,previous.id,true))
+        throw this.windowAcquisitionError?.(previous.id)??new BridgeError('foreground_active','原接管窗口仍待核验，未切换成员会话。');
+      checkPermissionRegistration(this,previous,input,binding);
+    }
     const retirement=previous&&window?this.claudeRetirement(previous.id):undefined;
     if(retirement?.settled&&!retirement.preserveLease)
       throw new BridgeError('stale_context','原生后台预约已经结束，旧观察不能重新打开窗口租约。');
@@ -764,6 +780,7 @@ export class Store {
     if(!endpoint.nativeBackground&&sameModContext&&oldEndpoint?.nativeBackground)endpoint.nativeBackground=oldEndpoint.nativeBackground;
     if(peer.host==='codex'&&peer.kind==='subagent'&&input.state==='offline')endpoint.active=false;
     this.saveEndpoint(endpoint);
+    if(previous)renewAdoptedWindow(this,peer,endpoint);
     if(input.hookContextKey){
       const key='hookContext:'+input.hookContextKey,prior=this.setting<string>(key);
       if(input.host!=='codex'||!['root','fork'].includes(peer.kind)||!current?.active||current.transitioning||current.sessionId!==input.sessionId||!hookContextMatches(input.hookContextKey,input.sessionId,current)||prior!==undefined&&prior!==input.sessionId)this.warnHookContext(input.hookContextKey,input.sessionId,'registration',prior!==undefined&&prior!==input.sessionId?'mismatch':'invalid_key',peer.id);
@@ -847,9 +864,10 @@ export class Store {
   adopt(id: string, input: RegisterInput, provisionalId?:string,options:{continuation?:true}={}): Peer {
     return this.transaction(()=>{
       const target=this.peer(id);
-      this.assertAcquirable(id,true);
+      this.assertAcquirable(id,target.sessionId===input.sessionId?'register':'switch');
       if(target.host!==input.host)throw new BridgeError('invalid_adoption','接续成员的宿主不一致。');
       const window=registrationWindow(input),binding=window&&this.bindings.get(windowKey(window));
+      checkPermissionRegistration(this,target,input,binding);
 
       if(window&&input.host==='codex'&&!binding?.active){
         const pending=this.setting<{peerId:string;confirmed?:boolean}>('pendingCodex:'+windowKey(window));
@@ -861,6 +879,7 @@ export class Store {
       const existing=provisionalId?this.peer(provisionalId):binding?.active?this.peer(binding.peerId):this.peersForSession(input.host,input.sessionId).find(p=>p.id!==id&&!this.bindings.current(p.id)&&this.endpoints(p.id).some(e=>e.epoch===input.endpoint.epoch&&e.address===input.endpoint.address));
       if(existing && existing.id!==id){
         this.assertAcquirable(existing.id);
+        if(permissionWritePending(this,existing.id))throw new BridgeError('restore_unconfirmed','临时窗口仍有未核实的权限写入，未合并成员。');
         const sameNative=window?this.endpoints(existing.id).some(e=>e.pid===window.pid&&e.procStart===window.procStart&&e.configHome&&windowKey({...window,configHome:e.configHome})===windowKey(window)):input.endpoint.mode==='app-server'&&input.endpoint.pid&&input.endpoint.procStart&&input.endpoint.configHome&&!this.bindings.current(existing.id)&&existing.sessionId===input.sessionId&&this.endpoints(existing.id).some(e=>e.mode==='app-server'&&e.address===input.endpoint.address&&e.epoch===input.endpoint.epoch&&e.pid===input.endpoint.pid&&e.procStart===input.endpoint.procStart&&e.configHome&&sameDirectory(e.configHome,input.endpoint.configHome!));
         if(provisionalId&&(existing.host!==input.host||!sameNative))throw new BridgeError('context_changed','临时成员不属于本次核验的原生窗口。');
         if(this.hasPairHistory(existing.id))throw new BridgeError('peer_already_paired','恢复发现的会话已参与其他配对，不能收养。');
@@ -901,7 +920,7 @@ export class Store {
       if([claude,codex].some(id=>this.cooperationFor(id)?.kind==='room'))throw new BridgeError('pair_exists','所选窗口已在房间中，请先在房间里调整成员。');
       const old=[...new Map([this.pairFor(claude),this.pairFor(codex)].filter((p):p is Pair=>!!p).map(p=>[p.id,p])).values()];
       if(old.length===1&&old[0]!.claude===claude&&old[0]!.codex===codex)return old[0]!;
-      this.assertAcquirable(claude);
+      if(!this.roomLedger)for(const id of [claude,codex])this.assertAcquirable(id);
       if(old.length&&!replace)throw new BridgeError('pair_exists','所选窗口已有搭档；替换必须由人显式指定 --replace。');
       for(const p of old)this.archivePair(p);
       const pair:Pair={id:randomUUID(),claude,codex,paused:false,archived:false,createdAt:Date.now()};
@@ -938,7 +957,7 @@ export class Store {
       if(!pair.archived)return pair;
       const members=pairMemberIds(pair);
       if(members.some(id=>this.cooperationFor(id)))throw new BridgeError('pair_exists','原成员已有其他搭档，不能恢复旧配对。');
-      this.assertAcquirable(pair.claude);
+      if(!this.roomLedger)for(const member of members)this.assertAcquirable(member);
       if(this.roomLedger)this.roomLedger.restore(id);
       else statement(this.db,'UPDATE pairs SET archived=0,archived_at=NULL WHERE id=?').run(id);
       for(const member of members){this.setSetting(pairLossKey(member),null);this.selections.invalidate(member);}
@@ -948,14 +967,17 @@ export class Store {
   claudeRetirement(id:string){
     return this.setting<Record<string,RetirementRecord>>(processRetirementsKey)?.[id]?.claudeNative;
   }
-  private assertAcquirable(id:string,register=false):void{
-    if((!register&&this.setting('claudeReplacementStage:'+id))||this.setting('claudeReplacementRetire:'+id))
+  private assertAcquirable(id:string,operation:'join'|'register'|'switch'='join'):void{
+
+    if(operation!=='register'&&windowHoldsAcquisition(this,id,operation==='switch'))
+      throw this.windowAcquisitionError?.(id)??new BridgeError('foreground_active','原接管窗口仍待确认关闭，暂时不能加入其他房间、恢复配对或切换会话。');
+    if((operation==='join'&&this.setting('claudeReplacementStage:'+id))||this.setting('claudeReplacementRetire:'+id))
       throw new BridgeError('peer_releasing','后台 Claude 正在更换，暂时不能加入房间或接续其他成员。');
     if(this.claudeRetirement(id))throw new BridgeError('peer_releasing','Claude 原生后台仍在退役，等待核验原会话后再接续。');
   }
   candidateWindows(host:Host,cwd:string):Peer[]{
     return this.peers().filter(peer=>peer.enabled!==false&&peer.host===host&&peer.state!=='offline'&&
-      ['root','fork'].includes(peer.kind)&&!this.cooperationFor(peer.id)&&!this.claudeRetirement(peer.id)&&
+      ['root','fork'].includes(peer.kind)&&!this.cooperationFor(peer.id)&&!this.setting('takeover:'+peer.id)&&!this.claudeRetirement(peer.id)&&
       !this.setting('claudeReplacementStage:'+peer.id)&&!this.setting('claudeReplacementRetire:'+peer.id)&&
       sameDirectory(peer.cwd,cwd)&&(host!=='agy'||this.endpoint(peer.id)?.nativeSession?.interactive===true)&&
       (peer.sessionId||this.endpoint(peer.id)?.pendingContext));

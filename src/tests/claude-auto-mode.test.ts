@@ -13,6 +13,7 @@ import {BridgeError} from '../shared/errors.js';
 import { nativeOwnership, saveNativeOwnership, type NativeOwnership } from '../process/owned-native.js';
 import { FakeAdapter } from './support/fake-adapter.js';
 import { registration } from './support/registration.js';
+import { returnUnstarted,windowRequest } from './support/takeover-controller.js';
 import { temporary } from './support/temporary.js';
 import type { TestContext } from 'node:test';
 
@@ -128,8 +129,9 @@ test('副本身份查询瞬时失败继续核验；超时后不重启旧会话�
   await f.sweep();assert.equal(claudeAutoStatus(f.store,f.c)?.phase,'unknown');
   await lifecycle(f.broker).observeManagedExits();assert.deepEqual(f.claude.woken,[]);
   (f.claude as any).handle=async()=> '22222222';
-  const opened=await f.broker.dispatch('open',{host:'claude'}) as any;
+  const opened=await f.broker.dispatch('open',{host:'claude',...await windowRequest()}) as any;
   assert.equal(opened.peer.id,f.c.id);assert.equal(opened.peer.sessionId,f.target.sessionId);assert.equal(f.store.pairFor(f.c.id)?.id,f.pair.id);assert.equal(claudeAutoHolds(f.store,f.store.peer(f.c.id)),false);assert.deepEqual(f.counts(),{launches:1,stops:1});
+  await returnUnstarted(f.broker,opened.peer,opened.leaseId);
 });
 
 test('首次核验手动模式后用户可切换模式；超时重载先检查已运行副本',async t=>{

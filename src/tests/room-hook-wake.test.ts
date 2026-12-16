@@ -16,6 +16,7 @@ import {queueCodexWake,type CodexQueueParams} from '../hosts/codex/queue-wake.js
 import {RpcClient} from '../ipc/rpc.js';
 import {normalizedHome} from '../integration/hooks/session-bindings.js';
 import {processIdentity} from '../process/process.js';
+import {hookClockMs} from '../shared/time-budget.js';
 import {ROOM_WAKE_NOTICE,HEALTH_WAKE_NOTICE,ownChildrenWakeId,wakeReservationId,type Actor} from '../types.js';
 import type {RoomReceiveResult} from '../broker/rooms/runtime.js';
 import type {RoomServices} from '../broker/rooms/services.js';
@@ -65,6 +66,28 @@ for(const sender of ['claude','agy'] as const)for(const third of [false,true])te
   const asked=await f.broker.dispatch('question.peer',{actor:{...f.actor,turnId:boundary.turn_id,callId:'after-first-wake'},
     questions:[{id:'choice',header:'接口',question:'这个任务应使用哪个接口？'}]}) as {request_id:string};
   assert.equal(f.store.question(asked.request_id).to,original.senderId,'重建观察时钟后的首次真实房间任务能够找到交接人');
+});
+
+test('Codex 唤醒复用身份核验前的截止点，校时不改轮次归属，直接进入的过期钩子不准入',async t=>{
+  const f=setup(t),started=Date.now(),turn=f.turn();
+  f.send('clock-step');
+  t.mock.method(f.broker,'pump',async()=>{});
+  t.mock.method((f.broker as any).runtimeHealth,'refreshCodexPermission',async()=>{});
+  const input={session_id:f.x.sessionId,hook_event_name:'UserPromptSubmit',prompt:ROOM_WAKE_NOTICE,turn_id:turn.turn_id};
+  assert.deepEqual(await f.broker.dispatch('hook',{...input,...turn,actor:f.actor,nxbridge_monotonic_start_ms:hookClockMs()-10000}),
+    {continue:false});
+  let wall=started,verifiedDeadline=0;
+  t.mock.method(Date,'now',()=>wall);
+  t.mock.method((f.broker as any).hookIdentityChecks,'verify',async(_scope:unknown,deadline:number)=>{
+    verifiedDeadline=deadline;wall+=60000;
+    return{pid:f.endpoint.pid,procStart:f.endpoint.procStart,appServer:true};
+  });
+  const hold=t.mock.method(f.broker.subagentCompletions,'holdWakeHook');
+  const result=await f.broker.dispatch('hook.client',{hook_pid:process.pid,config_home:f.broker.home,cwd:f.broker.home,
+    started_at:started,monotonic_start_ms:hookClockMs()-250,elapsed_ms:250,input}) as {output:{continue?:boolean}};
+  assert.notEqual(result.output.continue,false);
+  assert.equal(hold.mock.calls[0]?.arguments[2],verifiedDeadline);
+  assert.equal(f.broker.foregroundHealth.get(f.x)?.nativeStartedAt,started);
 });
 
 test('Codex 重启后仍能识别队列里的旧唤醒，当前取件指引只使用新窗口的工具名',async t=>{
@@ -179,8 +202,9 @@ test('主动接管的同代 Codex 前台可以手动领取原文，自动唤醒�
   const f=setup(t),runtimeId='takeover-room-runtime',endpoint={...f.endpoint,mode:'app-server' as const,address:'unix://takeover-room',runtimeId};
   f.store.saveEndpoint(endpoint);
   const membership=f.store.cooperationFor(f.x.id)!;
+  const foreground={pid:process.pid,procStart:'verified-foreground'};
   const lease={id:'takeover-room',kind:'remote',peerId:f.x.id,pairId:f.room.id,membershipId:membership.membershipId,sessionId:f.x.sessionId,
-    endpoint,foreground:{pid:process.pid,procStart:'verified-foreground'}};
+    endpoint,foreground,verifiedNative:foreground};
   const key='takeover:'+f.x.id;
   f.store.setSetting(key,{...lease,endpoint:{...endpoint,runtimeId:'other-generation'}});
   const original=f.send('read-in-takeover');
@@ -188,6 +212,8 @@ test('主动接管的同代 Codex 前台可以手动领取原文，自动唤醒�
   assert.equal(receive().status,'held');
   f.store.setSetting(key,{...lease,kind:'child'});
   assert.equal(receive().status,'held');
+  f.store.setSetting(key,{...lease,verifiedNative:undefined});
+  assert.equal(receive().status,'held','仅有启动入口还不能让包装脚本领取原文');
   f.store.setSetting(key,lease);
   const holds=t.mock.method((f.broker as any).takeoverPermissions,'holdsDelivery',()=>true);
   assert.equal(receive().status,'held');holds.mock.restore();

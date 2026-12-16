@@ -34,9 +34,9 @@ export function ownedCodexLease({peer,endpoint}:OwnedCodexRoute):OwnedCodexLease
     bindingEpoch:endpoint.bindingEpoch,runtimeId:endpoint.runtimeId,pid,procStart};
 }
 
-const routeKey = ({peer,endpoint}:OwnedCodexRoute) => {
+const routeKey = ({peer,endpoint}:OwnedCodexRoute,owner=peer.owner) => {
   const native=endpoint.native??endpoint;
-  return JSON.stringify([peer.id,peer.owner,peer.sessionId,endpoint.address,endpoint.epoch,endpoint.bindingEpoch,endpoint.runtimeId,native.pid,native.procStart]);
+  return JSON.stringify([peer.id,owner,peer.sessionId,endpoint.address,endpoint.epoch,endpoint.bindingEpoch,endpoint.runtimeId,native.pid,native.procStart]);
 };
 
 interface Subscription {memberId:string;sessionId:string;address:string;lease?:OwnedCodexLease;rpc:RpcClient;state:'creating'|'created'|'subscribed'}
@@ -137,6 +137,14 @@ export class CodexOwnedRoutes {
   leaseIdentity(route:OwnedCodexRoute,rpc?:RpcClient):object|undefined{
     const lease=this.subscriptions.get(routeKey(route));
     return lease&&lease.state!=='creating'&&!lease.rpc.closed&&(!rpc||lease.rpc===rpc)&&this.current(route)?lease:undefined;
+  }
+
+
+  permissionReadLease(route:OwnedCodexRoute,rpc:RpcClient):object|undefined{
+    const {peer,endpoint}=route;
+    if(peer.host!=='codex'||!peer.sessionId||endpoint.peerId!==peer.id||!endpoint.active||endpoint.mode!=='app-server'||endpoint.daemon)return;
+    const receipt=this.subscriptions.get(routeKey(route,'nxbridge'));
+    if(receipt?.lease&&receipt.rpc===rpc&&!rpc.closed&&receipt.state!=='creating')return receipt;
   }
 
   nativeHolds(address:string,threadId:string,rpc:RpcClient,runtime:{id:string;pid?:number;procStart?:string}):boolean{

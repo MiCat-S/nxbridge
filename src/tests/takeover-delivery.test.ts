@@ -1,3 +1,4 @@
+import {claimDirectWindow} from './support/takeover-direct.js';
 import test,{type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -7,10 +8,12 @@ import {Takeovers} from '../broker/recovery/takeover.js';
 import {identityHold} from '../broker/lifecycle/codex-identity.js';
 import {CodexForegroundWindows} from '../hosts/codex/codex-foreground.js';
 import {saveManagedRuntime} from '../hosts/managed-runtimes.js';
+import {managedCodexRegistration} from '../hosts/managed-registration.js';
 import {managedMarker} from '../install/installation.js';
 import {processIdentity} from '../process/process.js';
 import {codexDeliveryHoldText} from '../broker/delivery/codex-delivery-hold-text.js';
-import {hostingRecord,writeHosting} from '../broker/recovery/session-hosting.js';
+import {hostingRecord,writeHosting,type SessionTransfers} from '../broker/recovery/session-hosting.js';
+import {AgyForegroundBindings} from '../broker/rooms/agy-foreground.js';
 import {formatGlobalStatus} from '../integration/mcp/presentation.js';
 import {BridgeError,RuntimeRecoveryHold} from '../shared/errors.js';
 import {type Peer,type Endpoint} from '../types.js';
@@ -51,10 +54,126 @@ test('远程窗口打开后保留原后台的物理订阅许可',async t=>{
   assert.equal(f.routes.permits(route,f.rpc),true,'接管窗口沿用同一后台时，已核验订阅不能因此失效');
 });
 
+test('声明前的外窗冲突不能授权恢复 Codex 订阅，已取得的授权也在提交前失效',async t=>{
+  const f=await setup(t),entry={pid:51011,procStart:'原前台'},other={pid:51012,procStart:'外窗'};
+  const leases=new Takeovers(f.store,async rows=>rows.map(()=>'alive'),undefined,async(_lease,_host,row)=>row,()=>true);
+  const lease=leases.begin(f.peer(),f.endpoint());
+  claimDirectWindow(f.store,leases,lease,entry);
+  const check=()=>leases.codexSubscriptionGuard(f.peer(),f.endpoint());
+  const guard=await check();guard();
+  const key='takeover:'+f.x.id,current=leases.get(f.x.id)!;
+  f.store.setSetting(key,{...current,wait:{since:Date.now(),reason:'missing'}});
+  const {address,runtimeId}=f.endpoint(),sessionId=f.peer().sessionId!;
+  new CodexForegroundWindows(f.store,async()=>{}).register({sessionId,endpoint:address,runtimeId,foreground:other});
+  await leases.remoteWindow(sessionId,address,other,runtimeId);
+  assert.equal(leases.wait(f.x.id)?.reason,'foreign');
+  assert.throws(guard,{code:'takeover_unverified'});
+  await assert.rejects(check(),{code:'takeover_unverified'});
+});
+
+test('关窗声明保留原订阅的观察能力，暂停直投和唤醒，恢复后只投递一次',async t=>{
+  const f=await setup(t),lease=f.lease(),key='takeover:'+f.x.id;
+  const message=f.store.accept(f.pair,f.c,'等待接续','pending-resume');
+  f.store.setSetting(key,{...lease,assertedAt:0});
+  assert.equal(lifecycle(f.broker).deliveryActivationHold(f.x.id),'takeover_unverified');
+  assert.ok(f.routes.permissionReadLease({peer:f.peer(),endpoint:f.endpoint()},f.rpc));
+  f.codex.emit('state',f.x.sessionId,'busy',f.endpoint().address);
+  assert.equal(f.peer().state,'busy');
+  f.codex.emit('state',f.x.sessionId,'ready',f.endpoint().address);
+  await f.wake();
+  assert.equal(f.store.message(message.id).attempts,0);
+  assert.deepEqual(f.codex.injected,[]);assert.deepEqual(f.codex.woken,[]);
+  f.store.deleteSetting(key);
+  f.store.setSetting('takeoverAsserted:'+f.x.id,{sessionId:f.x.sessionId});
+  await f.wake();await f.wake();
+  assert.equal(f.store.message(message.id).state,'contextObserved');
+  assert.equal(f.codex.injected.length,1);assert.equal(f.codex.woken.length,1);
+});
+
+test('Codex 直投预检期间关窗，即使适配器仍报告已有订阅也不投递',async t=>{
+  const f=await setup(t),lease=f.lease(),read=f.codex.injectionState.bind(f.codex);
+  const pending=f.store.accept(f.pair,f.c,'预检尚未结束','pending-injection');
+  f.codex.hasSubscription=()=>true;
+  f.codex.injectionState=async(...args)=>{
+    const state=await read(...args);
+    f.store.setSetting('takeover:'+f.x.id,{...lease,assertedAt:Date.now()});
+    return state;
+  };
+  await f.wake();
+  assert.ok(f.takeovers.get(f.x.id)?.assertedAt);
+  assert.equal(f.store.message(pending.id).attempts,0);
+  assert.deepEqual(f.codex.injected,[]);assert.deepEqual(f.codex.woken,[]);
+});
+
+test('关窗待核验仅续登同一自有后台，迟到登记不替换代次或撤销用户窗口',async t=>{
+  const f=await setup(t),id=f.x.id,original=f.endpoint();
+  const input=()=>registration('codex',f.x.sessionId!,{state:'busy',endpoint:{...original,epoch:original.address}});
+  await managedCodexRegistration(f.store,f.broker.home,input());
+  f.store.setSetting('takeover:'+id,{...f.lease(),assertedAt:0});
+  f.store.updatePeer(id,{state:'ready'});
+  const observed=await managedCodexRegistration(f.store,f.broker.home,input());
+  assert.equal(observed?.state,'busy');
+  const stale=input();stale.endpoint.runtimeId='stale';
+  f.codex.emit('register',stale,id);f.codex.emit('register',stale);
+  assert.equal(f.endpoint().runtimeId,original.runtimeId);
+  f.store.updatePeer(id,{owner:'user'});
+  f.store.adopt(id,registration('codex',f.x.sessionId!,{endpoint:{mode:'embedded',address:'',epoch:'user',pid:1234,procStart:'user',configHome:f.broker.home}}));
+  const binding=f.store.bindings.current(id);assert.ok(binding);
+  await assert.rejects(managedCodexRegistration(f.store,f.broker.home,input()),{code:'foreground_active'});
+  assert.equal(f.peer().owner,'user');assert.deepEqual(f.store.bindings.current(id),binding);
+});
+
+test('接续后遇到外窗时保留历史和在途回执，暂停首次取件、托管切换和再次开窗',async t=>{
+  const {store,broker,c,x}=fixture(t),pair=store.pair(c.id,x.id),peer=store.updatePeer(x.id,{owner:'nxbridge'});
+  const actor={host:'codex' as const,memberId:x.id,sessionId:x.sessionId!,callId:'pickup'};
+  const previous=store.accept(pair,c,'到达窗口','before-hold'),receipt=broker.receive(actor);
+  assert.equal(store.message(previous.id).state,'unknown');
+  const pending=store.accept(pair,c,'等待外窗结束','after-hold'),lease=new Takeovers(store).begin(peer,store.endpoint(x.id));
+  store.setSetting('takeover:'+x.id,{...lease,assertedAt:Date.now()});
+  await broker.dispatch('hook',{actor,session_id:x.sessionId,hook_event_name:'PostToolUse',tool_name:'claude.receive_messages',tool_response:receipt});
+  assert.equal(store.message(previous.id).state,'contextObserved');
+  await broker.dispatch('messages.read',{actor,message_ids:[previous.id]});
+  await assert.rejects(broker.dispatch('messages.read',{actor,message_ids:[pending.id]}),{code:'takeover_unverified'});
+  const facts=await broker.dispatch('recovery.facts',{actor,include_messages:true,message_ids:[pending.id]}) as {text:string};
+  assert.doesNotMatch(facts.text,/等待外窗结束/);
+  assert.deepEqual(await broker.dispatch('receive',{...actor,callId:'again'}),{messages:[],status:'held',reason:'takeover_unverified'});
+  assert.deepEqual(await broker.dispatch('messages.pending-hint',actor),{});
+  assert.equal(store.message(pending.id).attempts,0);
+  const {transfers}=broker as unknown as {transfers:SessionTransfers};
+  for(const action of ['adopt','wait','release'] as const)await assert.rejects(transfers[action](peer),{code:'holder_unknown'});
+  await assert.rejects(broker.dispatch('open',{host:'codex',peer_id:peer.id}),{code:'foreground_active'});
+  assert.equal(store.peer(x.id).owner,'nxbridge');
+});
+
+test('Claude 预检中出现关窗声明时不写出，也不领取同批下一条',async t=>{
+  const {store,broker,c,x,claude}=fixture(t),pair=store.pair(c.id,x.id),lease=new Takeovers(store).begin(c,store.endpoint(c.id));
+  const first=store.accept(pair,x,'预检中','preflight'),next=store.accept(pair,x,'还没领取','next');
+  const deliver=claude.deliver.bind(claude);
+  const mock=t.mock.method(claude,'deliver',async(...args:Parameters<typeof deliver>)=>{
+    store.setSetting('takeover:'+c.id,{...lease,assertedAt:Date.now()});
+    return deliver(...args);
+  });
+  const sender=broker as unknown as {deliverPair(id:string,rows:ReturnType<typeof store.pendingFacts>,ready:Promise<boolean>):Promise<boolean>};
+  await sender.deliverPair(c.id,store.pendingFacts(c.id),Promise.resolve(true));
+  assert.equal(mock.mock.callCount(),1);assert.deepEqual(claude.delivered,[]);
+  assert.equal(store.message(first.id).state,'accepted');assert.equal(store.message(next.id).attempts,0);
+});
+
+test('Gemini 前台租约即使仍匹配进程和房间，关窗声明后也不能继续取件',t=>{
+  const {store,broker,c,x}=fixture(t),pair=store.pair(c.id,x.id);
+  const agy=store.register(registration('agy','g',{endpoint:{mode:'agy-foreground',address:'g',epoch:'g',pid:1234,procStart:'agy'}}));
+  store.rooms.promotePair(pair.id,agy.id,store.rooms.room(pair.id)!.revision);
+  const takeovers=new Takeovers(store),endpoint=store.endpoint(agy.id)!;
+  const foreground=new AgyForegroundBindings(store,broker.config,broker.home,takeovers,()=>undefined);
+  const lease={...takeovers.begin(agy,endpoint,undefined,undefined,undefined,undefined,{configHome:broker.home,ready:true}),foreground:{pid:endpoint.pid,procStart:endpoint.procStart}};
+  store.setSetting('takeover:'+agy.id,lease);assert.equal(foreground.takeoverPickup(agy,endpoint),true);
+  store.setSetting('takeover:'+agy.id,{...lease,assertedAt:0});assert.equal(foreground.takeoverPickup(agy,endpoint),false);
+});
+
 for(const ordinary of [false,true])test('租约结束只撤下本次接管的核验失败，不清除后来普通恢复的门禁：'+ordinary,async t=>{
   const f=await setup(t),foreground={pid:91231,procStart:'ended-window'};
   const takeovers=new Takeovers(f.store,async rows=>rows.map(row=>row.pid===foreground.pid?'dead':'alive'),undefined,undefined,()=>false);
-  const lease=takeovers.begin(f.peer(),f.endpoint());takeovers.claim(f.x.id,lease.id,foreground);
+  const lease=takeovers.begin(f.peer(),f.endpoint());claimDirectWindow(f.store,takeovers,lease,foreground);
   const event={memberId:f.x.id,sessionId:f.peer().sessionId,runtimeId:f.endpoint().runtimeId,endpoint:f.endpoint().address};
   f.codex.emit('sessionVerificationFailed',{...event,takeover:true,error:{code:'takeover_profile_unverified',message:'原窗口记录尚未确认'}});
   assert.equal(f.hosting().phase,'blocked');
@@ -71,7 +190,7 @@ for(const ordinary of [false,true])test('租约结束只撤下本次接管的核
 test('接管前台结局未知仍沿用原订阅投递，退出租约后不重复送信或唤醒',async t=>{
   const f=await setup(t);let foreground:'unknown'|'dead'='unknown';
   const takeovers=new Takeovers(f.store,async rows=>rows.map(row=>row.pid===91231?foreground:'alive'),undefined,undefined,()=>false);
-  const lease=takeovers.begin(f.peer(),f.endpoint());takeovers.claim(f.x.id,lease.id,{pid:91231,procStart:'foreground'});
+  const lease=takeovers.begin(f.peer(),f.endpoint());claimDirectWindow(f.store,takeovers,lease,{pid:91231,procStart:'foreground'});
   const message=f.store.accept(f.pair,f.c,'原任务继续','held-task');
   assert.equal(await takeovers.returned(f.x.id,lease.id),false);
   await f.wake();assert.equal(f.store.message(message.id).state,'contextObserved');assert.equal(f.store.message(message.id).attempts,1);
@@ -201,7 +320,7 @@ for(const second of ['alive','unknown'] as const)test('同会话另一窗口仍�
   const first={pid:91231,procStart:'first'},other={pid:91232,procStart:'second'};
   const probe=async(rows:{pid:number;procStart:string}[])=>rows.map(row=>row.pid===first.pid?'dead' as const:row.pid===other.pid?second:'alive' as const);
   const takeovers=new Takeovers(f.store,probe,undefined,undefined,()=>false),lease=takeovers.begin(f.peer(),f.endpoint());
-  takeovers.claim(f.x.id,lease.id,first);
+  claimDirectWindow(f.store,takeovers,lease,first);
   const windows=new CodexForegroundWindows(f.store,async()=>assert.fail('另一个窗口尚未确认退出'),probe);
   windows.register({endpoint:f.endpoint().address,sessionId:f.peer().sessionId!,foreground:first});
   windows.register({endpoint:f.endpoint().address,sessionId:f.peer().sessionId!,foreground:other});
@@ -217,7 +336,7 @@ test('核验前台退出期间新增同会话窗口，旧快照不结清租约',
   const takeovers=new Takeovers(f.store,async rows=>{
     enter();await release;return rows.map(row=>row.pid===first.pid?'dead' as const:'alive' as const);
   },undefined,undefined,()=>false),lease=takeovers.begin(f.peer(),f.endpoint());
-  takeovers.claim(f.x.id,lease.id,first);
+  claimDirectWindow(f.store,takeovers,lease,first);
   const returning=takeovers.returned(f.x.id,lease.id);await entered;
   const windows=new CodexForegroundWindows(f.store,async()=>{});
   windows.register({endpoint:f.endpoint().address,sessionId:f.peer().sessionId!,foreground:other});
@@ -228,7 +347,7 @@ test('核验前台退出期间新增同会话窗口，旧快照不结清租约',
 for(const state of ['alive','unknown','dead'] as const)test('追加订阅仅由同代次存活持有者授权：'+state,async t=>{
   const f=await setup(t),foreground={pid:91231,procStart:'verified-holder'};
   const takeovers=new Takeovers(f.store,async rows=>rows.map(row=>row.pid===foreground.pid?state:'alive'),undefined,undefined,()=>true);
-  const lease=takeovers.begin(f.peer(),f.endpoint());takeovers.claim(f.x.id,lease.id,foreground);
+  const lease=takeovers.begin(f.peer(),f.endpoint());claimDirectWindow(f.store,takeovers,lease,foreground);
   f.routes.revoke(f.endpoint().address,f.peer().sessionId!);
   if(state!=='alive'){
     await assert.rejects(takeovers.codexSubscriptionGuard(f.peer(),f.endpoint()),{code:'takeover_unverified'});
@@ -241,12 +360,17 @@ for(const state of ['alive','unknown','dead'] as const)test('追加订阅仅由�
 
 test('另一明确同会话窗口可授权追加订阅，未知会话窗口只保护租约不授予许可',async t=>{
   const f=await setup(t),foreground={pid:91231,procStart:'other-holder'};
-  const takeovers=new Takeovers(f.store,async rows=>rows.map(()=>'alive'),undefined,undefined,()=>true);
+  let native=false;
+  const takeovers=new Takeovers(f.store,async rows=>rows.map(()=>'alive'),undefined,
+    async(_lease,_host,row)=>native?row:undefined,()=>true);
   takeovers.begin(f.peer(),f.endpoint());
   const windows=new CodexForegroundWindows(f.store,async()=>{});
-  windows.register({endpoint:f.endpoint().address,foreground});
+  const entry={endpoint:f.endpoint().address,runtimeId:f.endpoint().runtimeId,foreground};
+  windows.register(entry);
   await assert.rejects(takeovers.codexSubscriptionGuard(f.peer(),f.endpoint()),{code:'takeover_unverified'});
-  windows.register({endpoint:f.endpoint().address,sessionId:f.peer().sessionId!,foreground});
+  windows.register({...entry,sessionId:f.peer().sessionId!});
+  await assert.rejects(takeovers.codexSubscriptionGuard(f.peer(),f.endpoint()),{code:'takeover_unverified'});
+  native=true;
   const guard=await takeovers.codexSubscriptionGuard(f.peer(),f.endpoint());guard();
   f.store.setSetting('codexForegroundWindows',[]);assert.throws(guard,{code:'takeover_unverified'});
 });
@@ -256,7 +380,7 @@ test('核验存活期间接管租约结束，迟到证明不能授权追加订�
   let enter!:()=>void,resume!:()=>void;
   const entered=new Promise<void>(resolve=>{enter=resolve;}),release=new Promise<void>(resolve=>{resume=resolve;});
   const takeovers=new Takeovers(f.store,async rows=>{enter();await release;return rows.map(()=>'alive');},undefined,undefined,()=>true);
-  const lease=takeovers.begin(f.peer(),f.endpoint());takeovers.claim(f.x.id,lease.id,foreground);
+  const lease=takeovers.begin(f.peer(),f.endpoint());claimDirectWindow(f.store,takeovers,lease,foreground);
   const proof=assert.rejects(takeovers.codexSubscriptionGuard(f.peer(),f.endpoint()),{code:'takeover_unverified'});
   await entered;f.store.setSetting('takeover:'+f.x.id,null);resume();await proof;
 });
@@ -288,10 +412,10 @@ test('会话暂停与配对暂停分别说明，原生冲突展示不被暂停�
 });
 
 test('接管期间模型设置等待生效时原有连接继续投递',async t=>{
-  const f=await setup(t),lease=f.lease();f.broker.profiles.set(f.peer(),{model:'requested-model'});
+  const f=await setup(t),lease=f.lease();claimDirectWindow(f.store,f.takeovers,lease,{pid:2147483647,procStart:'1'});f.broker.profiles.set(f.peer(),{model:'requested-model'});
   const message=f.store.accept(f.pair,f.c,'等设置生效再处理','takeover-profile');await f.wake();
   assert.equal(f.hosting().delivery_hold,undefined);assert.equal(f.store.message(message.id).state,'contextObserved');assert.equal(f.codex.woken.length,1);
-  assert.equal(await f.takeovers.returned(f.x.id,lease.id,'ended'),true);assert.equal(f.broker.profiles.view(f.peer()).delivery_held,false);
+  assert.equal(await f.takeovers.returned(f.x.id,lease.id),true);assert.equal(f.broker.profiles.view(f.peer()).delivery_held,false);
 });
 
 for(const state of ['window_closed','awaiting_window','blocked','transition'] as const)test('托管等待原因保留实际下一步：'+state,async t=>{

@@ -35,6 +35,17 @@ export function memberStamp(peer:Peer,room:CooperationMembership|undefined,bindi
 }
 
 
+export function sameSessionCredit(a:EffectScope,b:EffectScope):boolean{
+  const matches=(left:string,right:string)=>{
+    const x:unknown=JSON.parse(left),y:unknown=JSON.parse(right);
+    return Array.isArray(x)&&Array.isArray(y)&&typeof x[4]==='string'&&x[4].length>0&&
+      x.slice(0,5).every((field,index)=>field===y[index]);
+  };
+  try{return a.subjectId===b.subjectId&&matches(a.subject,b.subject)&&matches(a.recipient,b.recipient);}
+  catch{return false;}
+}
+
+
 function reconnectedSubject(effect:EffectScope,current:string,bindings:EffectStorage['bindings']):EffectStatus{
   if(!(effect.sessionOnly||effect.subjectSessionOnly)||!bindings?.continuesSession)return'cancelled';
   let previous,now;

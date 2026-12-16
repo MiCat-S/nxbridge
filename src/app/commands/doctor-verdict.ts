@@ -8,7 +8,7 @@ import {upgradePendingNotice} from '../../ipc/broker-upgrade-retry.js';
 
 
 import {hostLabel,type Host} from '../../types.js';
-import {launchFailureText,memberRecoveryHostingLines,recoveryAutoWait,recoveryOwnsLaunchStep,stripStatusSelfPointer,type StatusProblem} from '../../integration/room-copy.js';
+import {launchFailureText,memberRecoveryHostingLines,recoveryAutoWait,recoveryOwnsLaunchStep,statusNamesMember,stripStatusSelfPointer,type StatusProblem} from '../../integration/room-copy.js';
 import {providerStatusCause} from '../../hosts/codex/codex-model-request.js';
 import {CLAUDE_BACKGROUND_NOTICE} from '../../hosts/claude/claude-capability.js';
 import {isClaudeCreationDiagnostic} from '../../shared/claude-launch-text.js';
@@ -952,7 +952,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     for(const problem of visibleStatusProblems(problems)){
       if(!problem?.zh||!problem.en)continue;
       const member=members.find(value=>problem.member_id&&(value.id??value.member_id)===problem.member_id);
-      const name=member?.name&&problem.zh.includes('「'+member.name+'」')?undefined:member?`${member.name??hostLabel(member.host)}（ID ${problem.member_id}）`:problem.member_id;
+      const name=member&&statusNamesMember(problem.zh,member)?undefined:member?`${member.name??hostLabel(member.host)}（ID ${problem.member_id}）`:problem.member_id;
       addIssue({severity:problem.owner==='user'?'error':'info',area:'成员状态',code:'member_problem',
         zh:name?`${name}：${problem.zh}`:problem.zh,en:problem.en});
     }

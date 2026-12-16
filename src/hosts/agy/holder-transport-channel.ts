@@ -43,7 +43,7 @@ export type AgyWireSnapshot=Omit<AgyHolderSnapshot<AgyTransportValue>,'events'> 
 
 export type AgyWireCommand=
   |{kind:'withdraw';requestSeq:number}
-  |{kind:'request';method:string;params:unknown;timeout?:number}
+  |{kind:'request';method:string;params:unknown;timeout?:number;handoff?:true}
   |{kind:'notify';method:string;params:unknown}
   |{kind:'reply';nativeId:string|number;requestSeq:number;result?:unknown;error?:{code:number;message:string}};
 export type AgyHolderOperation=

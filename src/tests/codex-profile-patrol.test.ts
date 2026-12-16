@@ -13,11 +13,13 @@ const header=row('session_meta',{id,cwd:'private-directory'});
 const settings=row('turn_context',{model:'private-model',reasoning_effort:'high',approval_policy:'never',approvals_reviewer:'user',
   permission_profile:{type:'disabled'},runtime_workspace_roots:['private-directory']});
 const padding=row('response_item',{type:'message',text:'private-text'.repeat(400)}).repeat(200);
+const message=(text:string)=>row('response_item',{type:'message',text});
+const block=message('x'.repeat(256*1024-Buffer.byteLength(message(''))));
 const compact=row('compacted',{replacement_history:[]},2000);
 const terminal=row('event_msg',{type:'task_complete',turn_id:'active'},3000);
 const usage=row('event_msg',{type:'token_count',info:{last_token_usage:{input_tokens:1200}}},3100);
 
-test('启动从已验证来源重建实际设置，跳过正文并只在来源变化时写索引',async t=>{
+test('启动从已验证来源重建实际设置，微量正文追加不写索引，来源变化立即更新',async t=>{
   const home=temporary(t),file=path.join(home,'original.jsonl'),again=path.join(home,'again.jsonl');
   const context=row('turn_context',{model:'first',approval_policy:'on-request',sandbox_policy:{type:'dangerFullAccess'}});
   const applied=row('event_msg',{type:'thread_settings_applied',thread_id:id,thread_settings:{
@@ -49,6 +51,65 @@ test('启动从已验证来源重建实际设置，跳过正文并只在来源�
     assert.ok(bytes>padding.length&&full.complete&&full.verified);
     assert.deepEqual(full.settings,changed.verifiedSettings);
   }finally{t.mock.restoreAll();syncBuiltinESMExports();}
+});
+
+test('启动索引从上次验证位置累计正文增长，满 1 MiB 且尾行完整后推进，重启跳过已读正文',async t=>{
+  const home=temporary(t),file=path.join(home,'source.jsonl'),again=path.join(home,'again.jsonl'),warm=path.join(home,'warm.jsonl');
+  writeFileSync(file,header+settings+padding+terminal);
+  fixtureHardLink(file,again);fixtureHardLink(file,warm);
+  const first=await readHealthProfile(file,id,()=>undefined);
+  assert.ok(first?.verifiedCheckpoint);
+  for(const name of [file,again,again]){
+    appendFileSync(file,block);
+    const partial=await readHealthProfile(name,id,()=>first.verifiedCheckpoint);
+    assert.deepEqual(partial?.verifiedSettings,first.verifiedSettings);
+    assert.equal(partial?.verifiedCheckpoint,undefined);
+  }
+  appendFileSync(file,block+message('半行').trimEnd());
+  assert.equal(await readHealthProfile(again,id,()=>undefined),undefined);
+  appendFileSync(file,'\n');
+  const advanced=await readHealthProfile(again,id,()=>undefined);
+  assert.ok(advanced?.verifiedCheckpoint);
+  assert.equal(advanced.verifiedCheckpoint.position.offset,fs.statSync(file).size);
+  assert.deepEqual(advanced.verifiedCheckpoint.records,first.verifiedCheckpoint.records);
+  appendFileSync(file,message('微量追加'));
+  const unchanged=await readHealthProfile(again,id,()=>undefined);
+  assert.ok(unchanged);assert.equal(unchanged.verifiedCheckpoint,undefined);
+  const read=fs.read;let bytes=0;
+  t.mock.method(fs,'read',((...args:any[])=>{bytes+=args[3];return Reflect.apply(read,fs,args);}) as typeof read);
+  syncBuiltinESMExports();
+  try{
+    const restored=await readHealthProfile(warm,id,()=>advanced.verifiedCheckpoint);
+    assert.deepEqual(restored?.verifiedSettings,first.verifiedSettings);
+    assert.equal(restored?.verifiedCheckpoint,undefined);
+    assert.ok(bytes<2*chunk);
+  }finally{t.mock.restoreAll();syncBuiltinESMExports();}
+});
+
+test('截断或轮换后启动索引从新文件的已验证末尾重新累计',async t=>{
+  const home=temporary(t),file=path.join(home,'source.jsonl');
+  const history=header+settings+padding+terminal,truncated=history.replace('never','on-request');
+  writeFileSync(file,history+block);
+  const first=await readHealthProfile(file,id,()=>undefined);
+  assert.ok(first?.verifiedCheckpoint);
+  writeFileSync(file,truncated);
+  const shorter=await readHealthProfile(file,id,()=>first.verifiedCheckpoint);
+  assert.ok(shorter?.verifiedCheckpoint);
+  assert.equal(shorter.verifiedSettings?.approvalPolicy,'on-request');
+  assert.equal(shorter.verifiedCheckpoint.position.offset,fs.statSync(file).size);
+  fs.renameSync(file,path.join(home,'old.jsonl'));
+
+  writeFileSync(file,truncated.replace('private-model','rotated-model')+block);
+  const rotated=await readHealthProfile(file,id,()=>shorter.verifiedCheckpoint);
+  assert.ok(rotated?.verifiedCheckpoint);
+  assert.equal(rotated.verifiedSettings?.model,'rotated-model');
+  assert.equal(rotated.verifiedCheckpoint.position.offset,fs.statSync(file).size);
+  appendFileSync(file,block.repeat(3));
+  const pending=await readHealthProfile(file,id,()=>undefined);
+  assert.ok(pending);assert.equal(pending.verifiedCheckpoint,undefined);
+  appendFileSync(file,block);
+  const next=await readHealthProfile(file,id,()=>undefined);
+  assert.equal(next?.verifiedCheckpoint?.position.offset,rotated.verifiedCheckpoint.position.offset+1024*1024);
 });
 
 test('启动索引损坏或原位置被改写时全读，尾行未完成时不发布权限',async t=>{

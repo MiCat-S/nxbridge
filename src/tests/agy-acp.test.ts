@@ -10,7 +10,7 @@ import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {AgyRuntimeRecords} from '../hosts/agy/runtime-record.js';
 import type {AgyNativeRequest, AgyOpenInput, AgyPromptInput, AgyPromptReceipt, AgyRoute, AgyRuntimeEvents} from '../hosts/agy/contracts.js';
 import {AgyStdio,openAgyStdio} from '../hosts/agy/stdio.js';
-import {AGY_HOOK_ENTRY_ENV,AGY_HOOK_NODE_ENV,AGY_HOOK_TOKEN_ENV,createAgyLaunchHookBundle,createTranscriptCursor,findVerifiedAgyMidturnBatches,pinAgyTranscriptRoot,prependWindowsSystem32,removeAgyLaunchHookBundle,resolveSafeAgyTranscriptPath,scanAgyTranscriptBatches} from '../hosts/agy/hook-bundle.js';
+import {AGY_HOOK_CLAIM_RESERVE_MS,AGY_HOOK_ENTRY_ENV,AGY_HOOK_NODE_ENV,AGY_HOOK_TOKEN_ENV,createAgyLaunchHookBundle,createTranscriptCursor,findVerifiedAgyMidturnBatches,pinAgyTranscriptRoot,prependWindowsSystem32,removeAgyLaunchHookBundle,resolveSafeAgyTranscriptPath,scanAgyTranscriptBatches} from '../hosts/agy/hook-bundle.js';
 import {AgyUserRequests} from '../broker/rooms/agy-user-requests.js';
 import {ensureHome} from '../ipc/home.js';
 import {listenBroker} from '../ipc/ipc.js';
@@ -20,7 +20,7 @@ import {inboundAdmission} from '../hosts/claude/claude-inbound.js';
 import type {Endpoint, Message, Peer, PermissionClass} from '../types.js';
 import {processIdentity} from '../process/process.js';
 import {processStartWallClock} from '../process/process-wall-time.js';
-import {hookBudget} from '../shared/time-budget.js';
+import {hookBudget,hookClockMs} from '../shared/time-budget.js';
 import {Store} from '../storage/store.js';
 import {memberStamp} from '../storage/effect-scope.js';
 import {deliveryHealthKey,roomNoticeScope,type RuntimeNotice} from '../broker/health/contracts.js';
@@ -2170,6 +2170,19 @@ test('F1 回归：超过 16 条待投递用户转达或大转达超预算截断�
   f2.runtime.poll();
   await until(()=>f2.store.rooms.deliveryFor(opB.id,agy2.peerId)?.state==='contextObserved');
   assert.deepEqual(batchesTrunc,[[opA.id],[opB.id]]);
+});
+
+test('AGY 子会话重连扣除已用预算，旧客户端的未来时刻不能延长等待，过期钩子不重连',async t=>{
+  const {runtime}=roomFixture(t,[]),waits:number[]=[];
+  t.mock.method(runtime as any,'reconnectChild',async(_kind:string,_token:string,timeout:number)=>{waits.push(timeout);});
+  const hook={token:'missing',event:'PreInvocation' as const,conversation_id:'root',hook_pid:1,invocation_num:1};
+  const now=Date.now(),limit=hookBudget('agy').request-AGY_HOOK_CLAIM_RESERVE_MS;
+  await assert.rejects(runtime.hookEvent({...hook,started_at:now+60000}),{code:'agy_room_changed'});
+  await assert.rejects(runtime.hookEvent({...hook,started_at:now-60000,monotonic_start_ms:hookClockMs()-500}),{code:'agy_room_changed'});
+  assert.ok(waits[0]!>0&&waits[0]!<=limit);
+  assert.ok(waits[1]!>0&&waits[1]!<=limit-500);
+  assert.deepEqual(await runtime.hookEvent({...hook,started_at:now+60000,monotonic_start_ms:hookClockMs()-limit}),{});
+  assert.equal(waits.length,2);
 });
 
 test('F2 回归：真实 IPC 慢钩子耗尽预算时不扣下消息；认领前窗口迟到钩子不抢占主通道原文',async t=>{

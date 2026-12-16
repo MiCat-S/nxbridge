@@ -39,11 +39,13 @@ const missingSource = () => new BridgeError('image_source_unavailable', '当前�
 const staleMembership = () => new BridgeError('room_membership_changed', '房间成员代次或窗口租约已改变，请查看最新状态。');
 const countLimit = () => new BridgeError('image_count_limit', '一条信件中的图片数量超过上限。');
 const exposureKey = (peer: Peer) => 'roomImageExposure:' + peer.id;
+const logFamily='roomImageLog';
+const logWindowMs=60_000;
 const routeIdentity = (endpoint: Endpoint) => JSON.stringify([endpoint.epoch,endpoint.bindingEpoch,endpoint.runtimeId]);
 const hookIdentity = (peer:Peer, endpoint:Endpoint) => JSON.stringify([peer.sessionId,endpoint.epoch,endpoint.bindingEpoch,
   endpoint.runtimeId,endpoint.mode,endpoint.address,endpoint.configHome,endpoint.mcpNamespace,
   endpoint.native?.pid,endpoint.native?.procStart,endpoint.pid,endpoint.procStart]);
-type ImageExposure = {sessionId:string;route:string;turnId:string;scopes:string[]};
+type ImageExposure = {sessionId:string;route:string;turnId:string;scopes:string[];rejection?:ImageAdmissionRejection;logUntil?:number};
 
 
 export class RoomImages {
@@ -238,23 +240,73 @@ export class RoomImages {
     const combined=[...new Set([...(found?.scopes??[]),...nativeScopes])];
     if(found&&combined.length===found.scopes.length)return;
     this.store.setSetting(exposureKey(peer),[...matching.filter(value=>value!==found),
-      {sessionId:peer.sessionId,route,turnId,scopes:combined}].slice(-16));
+      {sessionId:peer.sessionId,route,turnId,scopes:combined,rejection:found?.rejection,logUntil:found?.logUntil}].slice(-16));
   }
 
-  private exposedScopes(peer:Peer,endpoint:Endpoint,turnId:string):readonly string[]{
+  private exposure(peer:Peer,endpoint:Endpoint,turnId:string,records=this.store.setting<ImageExposure[]>(exposureKey(peer))){
     const route=routeIdentity(endpoint);
-    return this.store.setting<ImageExposure[]>(exposureKey(peer))?.find(value=>
-      value.sessionId===peer.sessionId&&value.route===route&&value.turnId===turnId)?.scopes??[];
+    return records?.find(value=>value.sessionId===peer.sessionId&&value.route===route&&value.turnId===turnId);
   }
 
   hasExposure(peer:Peer,endpoint:Endpoint,turnId:string):boolean{
-    return this.exposedScopes(peer,endpoint,turnId).length>0;
+    return !!this.exposure(peer,endpoint,turnId)?.scopes.length;
+  }
+
+
+  codexExposure(peer:Peer,endpoint:Endpoint,turnId:string,failedAt?:number):Readonly<Pick<ImageExposure,'rejection'|'logUntil'>>|undefined{
+    const records=this.store.setting<ImageExposure[]>(exposureKey(peer));
+
+    if(peer.host==='codex'){
+      const settled=records?.find(value=>value.sessionId===peer.sessionId&&value.turnId===turnId&&value.rejection);
+      if(settled)return settled;
+    }
+    const entry=records&&this.exposure(peer,endpoint,turnId,records);
+
+    if(entry&&entry.logUntil===undefined&&failedAt!==undefined&&endpoint.configHome&&endpoint.pid&&this.currentReceiver(peer,endpoint)){
+      entry.logUntil=Math.min(failedAt,Date.now())+logWindowMs;
+      this.store.transaction(()=>{
+        this.store.setSetting(exposureKey(peer),records);
+        this.store.setSetting(logFamily+':'+peer.id,turnId);
+      });
+    }
+    return entry;
+  }
+
+
+  *pendingCodexLogs(){
+    for(const key of this.store.settingKeys(logFamily)){
+      const peer=this.store.getPeer(key.slice(logFamily.length+1)),turnId=this.store.setting<string>(key);
+      const endpoint=peer&&this.store.endpoint(peer.id);
+      const entry=peer&&endpoint&&turnId?this.exposure(peer,endpoint,turnId):undefined;
+      if(!peer||peer.host!=='codex'||!endpoint||!entry?.logUntil||entry.rejection||Date.now()>=entry.logUntil){
+        this.store.deleteSetting(key);
+        continue;
+      }
+      yield{peer,endpoint,turnId:entry.turnId,until:entry.logUntil};
+    }
   }
 
   rejectExposed(peer: Peer, endpoint: Endpoint, turnId: string, rejection: ImageAdmissionRejection):boolean{
     if(!this.currentReceiver(peer,endpoint))return false;
+    const records=this.store.setting<ImageExposure[]>(exposureKey(peer)),entry=this.exposure(peer,endpoint,turnId,records);
+    if(!entry?.scopes.length)return false;
+    if(peer.host==='codex'){
+      if(entry.rejection)return true;
+
+      const [scope,...rest]=entry.scopes,first=parseImageScope(scope!);
+      if(!first||rest.some(value=>{
+        const next=parseImageScope(value);
+        return !next||next[3]!==first[3]||next[4]!==first[4];
+      }))return false;
+      return this.store.transaction(()=>{
+        if(!this.recordNativeRejection(peer,scope!,rejection))return false;
+        entry.rejection={status:rejection.status};
+        this.store.setSetting(exposureKey(peer),records);
+        return true;
+      });
+    }
     let recorded=false;
-    for(const scope of this.exposedScopes(peer,endpoint,turnId))recorded=this.recordNativeRejection(peer,scope,rejection)||recorded;
+    for(const scope of entry.scopes)recorded=this.recordNativeRejection(peer,scope,rejection)||recorded;
     return recorded;
   }
 
@@ -301,7 +353,7 @@ export class RoomImages {
   private grant(peer: Peer, evidence: Receiver | undefined, startProbe = false) {
     if (!evidence) return imageReadGrant(undefined);
     const {provider, model} = evidence;
-    const blocked = imageInputRejected(this.rejected(peer), evidence);
+    const blocked = imageInputRejected(this.rejected(peer), evidence, peer.host);
     const userOptIn = this.ports.userOptIn?.(provider.scope, model);
     const grant = imageReadGrant(evidence, {userOptIn, blocked: () => blocked});
     if (blocked || grant.mode === 'pixels' || !this.probes.supported(evidence, startProbe)) return grant;
@@ -316,12 +368,14 @@ export class RoomImages {
     if (scopes.size > 64) scopes.delete(scopes.keys().next().value!);
   }
 
-  async render(peer: Peer, endpoint: Endpoint | undefined, format: ImageWireFormat, text: string, assets: readonly ImageAsset[],
+  async render(peer: Peer, endpoint: Endpoint | undefined, format: ImageWireFormat,
+    content: string | Pick<ImageRenderInput, 'text' | 'textWithExtras'>, assets: readonly ImageAsset[],
     envelope?: ImageRenderInput['envelope'], connection?: object): Promise<RoomImageRender> {
     const verifiedHook = (active: Endpoint | undefined) => !!connection && !!active &&
       this.codexHooks.get(connection)?.get(peer.id) === hookIdentity(peer,active);
     const codexImageHook = format === 'mcp' && peer.host === 'codex' && verifiedHook(endpoint);
-    const input = {format, receiver: peer.host, codexImageHook, text, assets, envelope, previewDeadline: performance.now()+IMAGE_LIMITS.previewMs};
+    const {text, textWithExtras} = typeof content === 'string' ? {text: content} : content;
+    const input = {format, receiver: peer.host, codexImageHook, text, textWithExtras, assets, envelope, previewDeadline: performance.now()+IMAGE_LIMITS.previewMs};
     const references = () => renderImages({...input, grant: imageReadGrant(undefined)}, this.snapshots);
     if (!assets.length || !peer.sessionId || !endpoint?.active || endpoint.peerId !== peer.id ||
         Buffer.byteLength(text) > IMAGE_LIMITS.textBytes) return references();

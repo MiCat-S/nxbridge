@@ -38,7 +38,7 @@ export function observedMemberFacts(store:Store,peer:Peer,agyProfile?:(peer:Peer
     const foreground=endpoint.bindingEpoch!==undefined&&(peer.host==='claude'?claudeForegroundWindow(peer,endpoint):
       endpoint.nativeSession?.interactive===true||endpoint.nativeSession?.userSurface!==undefined||peer.host==='codex'&&endpoint.processKind==='foreground');
     const remote=peer.host==='codex'&&(observedCodexTakeoverWindow(store,peer,endpoint)||
-      !!endpoint.runtimeId&&matchingCodexForegroundWindows(store,endpoint.address,peer.sessionId!).some(window=>
+      !!endpoint.runtimeId&&matchingCodexForegroundWindows(store,endpoint.address,peer.sessionId!,'local').some(window=>
         window.sessionId===peer.sessionId&&window.runtimeId===endpoint.runtimeId));
     if(foreground||remote)user_window='here';
     else if(endpoint.managedSessionId===peer.sessionId)user_window='background';

@@ -1,15 +1,18 @@
 import {claudeLaunchGuidance,claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
 import {displayTimestamp} from '../../shared/time.js';
 import type {Peer} from '../../types.js';
+import type {TakeoverPermissionHold,TakeoverPermissionView} from '../../hosts/takeover-permission.js';
+import {permissionVisibility} from '../recovery/takeover-permission-state.js';
+import {takeoverPermissionHoldModel,takeoverPermissionHoldStatus,takeoverPermissionStatus,takeoverPermissionStatusModel} from '../recovery/takeover-permission-copy.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 import type {PairLoss} from '../pairing/pair-loss.js';
 import type {PermissionGuidance} from '../../integration/mcp/permission-guidance.js';
-import {providerStatusCause} from '../../hosts/codex/codex-model-request.js';
+import {codexImageFailure,providerStatusCause} from '../../hosts/codex/codex-model-request.js';
 import {hookTrustMessage} from '../../hosts/codex/codex-hook-trust.js';
 import {configHookTrustMessage,hookRefreshIssueMessage,isStaleUserWindows,restartPauseStatus,staleUserWindowsMessage} from '../../hosts/codex/codex-hook-text.js';
 import type {StaleUserWindow} from '../../hosts/codex/codex-hook-text.js';
 import {formationStateText} from '../../integration/room-formation-view.js';
-import {agyLoginNeeded,pairLaunchFailureText} from '../../integration/room-copy.js';
+import {agyLoginNeeded,pairLaunchFailureText,statusNamesMember} from '../../integration/room-copy.js';
 import {launchFailureText,memberIsForeground,memberOpenCommand,memberRecoveryHostingLines,recoveryAutoWait,recoveryOwnsLaunchStep,recoveryRecheckScheduled,roomMemberWindow,roomPauseStatusText,
   AGY_PROFILE_UNKNOWN,STATUS_EN,providerPauseStatusText,statusBarMore,stripStatusSelfPointer,type AgyEnrollmentView,type OpenCandidateMember,type StatusBarLines,type StatusProblem} from '../../integration/room-copy.js';
 import type {AgyRoomStatus} from '../rooms/agy-runtime.js';
@@ -18,7 +21,9 @@ import {automaticWait} from '../delivery/delivery-onset.js';
 import type {IncidentStatus} from './runtime-incidents.js';
 import type {TurnHealth} from './turn-health.js';
 import {loginProblem,loginRejection,type LoginAttempt} from './login-rejection.js';
+import {takeoverWaitProblem,type TakeoverWait} from './takeover-wait.js';
 import {applyStatusVisibility,QUIET_MS,statusProblemModelText,StatusQuietClock,visibleStatusProblems,type AutomaticStatusTiming} from '../../shared/status-visibility.js';
+export {detachedTakeoverProblem,type TakeoverWait} from './takeover-wait.js';
 
 type Copy=Pick<StatusProblem,'zh'|'en'|'code'>;
 export const STATUS_PROJECTION_TEXT={
@@ -45,7 +50,7 @@ export const STATUS_PROJECTION_TEXT={
 type Member=OpenCandidateMember&Parameters<typeof memberRecoveryHostingLines>[0]&{
   member_id:string;name:string;address:string;host:Peer['host'];owner?:Peer['owner'];state:Peer['state'];enabled:boolean;
   model?:string|null;effort?:string|number;
-  health?:Pick<TurnHealth,'state'|'modelRequest'|'loginRejection'|'error'|'progressEvidence'|'retry'|'lastProgressAt'|'toolWait'>&{turnId?:string};
+  health?:Pick<TurnHealth,'state'|'modelRequest'|'loginRejection'|'error'|'progressEvidence'|'retry'|'lastProgressAt'|'toolWait'|'imageRejection'|'bridgeImagesPaused'>&{turnId?:string};
   provider_pause?:Parameters<typeof providerPauseStatusText>[0];
   delivery_wait?:DeliveryWait;
   launchFailure?:Partial<NonNullable<Peer['launchFailure']>>;
@@ -58,7 +63,9 @@ type Member=OpenCandidateMember&Parameters<typeof memberRecoveryHostingLines>[0]
   pause_reason?:string;
   pauseReason?:string;
   stateSince?:number;
-  permission_change?:{state:string;status_text?:string;at?:number};
+  permission_change?:TakeoverPermissionView&{status_text?:string};
+  permission_hold?:TakeoverPermissionHold;
+  takeover_wait?:TakeoverWait;
   claude_auto_mode?:{phase:string;at:number};
   pause_detail?:Parameters<typeof restartPauseStatus>[0];
 };
@@ -94,9 +101,32 @@ const userAgy=new Set(['agy_unavailable','agy_plugin_disabled','agy_protocol_ver
 const automaticAgy=new Set(['agy_recovery_resetting','agy_recovery_active_tools','agy_idle_unverified']);
 const retryingRecovery=new Set(['claude_start_pending','process_identity_unknown','launch_probe_unavailable','codex_socket_idle_unverified','runtime_workload_unverified']);
 const automaticCompletion=new Set(['foreground_busy','notice_cooldown','notice_retry_held','foreground_tip_pending']);
+const takeoverConditions=new Set(['takeover_unverified','legacy_takeover_unverified','foreground_active','claude_foreground_active',
+  'claude_child_stopping','claude_interrupt_timeout','owned_subscription_waiting','owned_subscription_waiting_idle']);
 const agyProblem=(agy:AgyRoomStatus,now:number)=>Boolean(agy.status_text)&&
   !(agy.state==='offline'&&!agy.code&&!agy.turnFailure&&!agy.providerPause&&!agy.rearmPending)&&
   (agy.state!=='busy'||Boolean(agy.progress&&now-agy.progress.at>=600_000));
+
+type PermissionMember=Pick<Member,'member_id'|'host'|'name'|'permission_change'|'permission_hold'>;
+function permissionProjection(member:PermissionMember,now:number,leftRoom=false){
+  const {permission_change:view,permission_hold:hold,member_id}=member;
+  if(!view&&!hold)return;
+  const {owner,priority,since,quiet,hint}=permissionVisibility(view,hold,now);
+  if(!owner)return;
+
+  const waiting=hold&&(!view||hint==='order'||hint==='overlap');
+  const zh=waiting?takeoverPermissionHoldStatus(hold,member,leftRoom):
+    view?.status_text??(view&&takeoverPermissionStatus(view,member));
+  const en=waiting?takeoverPermissionHoldModel(hold,member,leftRoom):view&&takeoverPermissionStatusModel(view,member);
+  if(!zh||!en)return;
+  const problem:StatusProblem={member_id,owner,zh,en,quiet,...(since?{since}:{}),...(leftRoom?{code:'detached_permission_hold'}:{})};
+
+  return{priority,problem:owner==='auto'&&since&&!quiet?applyStatusVisibility(problem,{since},now):problem};
+}
+
+export function detachedPermissionProblem(member:Pick<Peer,'id'|'name'|'host'>,hold:TakeoverPermissionHold,now=Date.now()):StatusProblem|undefined{
+  return permissionProjection({member_id:member.id,name:member.name,host:member.host,permission_hold:hold},now,true)?.problem;
+}
 
 
 export function projectStatus(input:Projection,now=Date.now()):{problems:StatusProblem[];status_bar:StatusBarLines}{
@@ -130,6 +160,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       en:'The Gemini plugin will update automatically when the windows using it close. No action needed.'},undefined,{since:input.agySyncSince});
   for(const replacement of input.replacements??[])add(replacement.user?'user':'auto',85,replacement,replacement.member_id);
   const executionBlocked=new Set<string>();
+  const blockedImages=new Map<string,Copy>();
   for(const {subjectId,recipientId,failed,reason} of input.blockedWakes??[]){
     const subject=members.find(member=>member.member_id===subjectId),target=members.find(member=>member.member_id===recipientId);
     if(!subject?.enabled||!target?.enabled)continue;
@@ -142,6 +173,12 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       agy_foreground:['Gemini 前台要等下一次输入才能接收提醒','Gemini foreground receives notices on the next input'],
     }[reason];
     const window=input.selfId===recipientId?'这个窗口':'「'+target.name+'」窗口';
+    if(failed&&subject.host==='codex'&&subject.health?.state==='failed'&&subject.health.imageRejection){
+      const prior=blockedImages.get(subjectId);
+      blockedImages.set(subjectId,{zh:(prior?.zh??'')+'未能自动通知'+window+'（'+zh+'）。',
+        en:(prior?.en??'')+' Could not wake '+target.name+' ('+en+').'});
+      continue;
+    }
     add('user',15,{zh:(failed?'这一轮失败后停下了':'自动续跑或唤醒次数已用完，已停下')+'。nxbridge 没能自动叫醒'+window+'（'+zh+'）。在'+window+'发一句话即可继续。',
       en:(failed?'Turn failed.':'Automatic continuation or wake attempts ran out.')+' nxbridge could not wake '+target.name+' ('+en+'). Send a message in that window to continue.'},subjectId);
   }
@@ -168,6 +205,13 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
   }
   for(const member of members){
     const id=member.member_id;
+    const permissionRow=permissionProjection(member,now);
+    const takeover=member.takeover_wait&&takeoverWaitProblem(member,member.takeover_wait,now);
+
+    const takeoverPriority=member.takeover_wait?.reason==='foreign'?45:65;
+    if(takeover&&(!permissionRow||!takeover.quiet&&(permissionRow.problem.quiet||takeoverPriority<permissionRow.priority)))
+      ranked.push({priority:takeoverPriority,problem:takeover});
+    else if(permissionRow)ranked.push(permissionRow);
     const ownsAgy=agy?.memberId===id;
     const hasAgyRow=ownsAgy&&(agy.state!=='waiting_user'||agy.code)&&agyProblem(agy,now);
     if(hasAgyRow){
@@ -218,11 +262,6 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       if(profile.status==='failed'&&profile.failed_at!==undefined&&now-profile.failed_at<QUIET_MS)add('auto',180,profile.failure_text,id);
     }
     if(typeof member.retryBudget?.warning==='string')add('auto',180,{zh:member.retryBudget.warning,en:'Model retry budget warning.'},id);
-    const change=member.permission_change;
-    if(change?.status_text&&change.state!=='restored'){
-      const pending=['restore_pending','restoring'].includes(change.state);
-      add(pending?'auto':'user',50,{zh:change.status_text,en:'Takeover permission change: '+change.state},id,pending?{since:change.at}:undefined);
-    }
     const mode=member.claude_auto_mode;
     if(mode&&!['ready','resolved'].includes(mode.phase)){
       const waiting=!['unknown','blocked'].includes(mode.phase);
@@ -231,7 +270,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     }
     if(member.state==='paused'&&(member.pause_reason??member.pauseReason)==='interrupted'&&!room?.paused)
       add('auto',100,{zh:'会话已中断，发消息即可继续。',en:'Session interrupted. A new message resumes it.'},id);
-    if(member.state==='offline'&&member.host!=='agy'&&!hosting?.phase&&!recovery?.state&&!wait&&!refresh&&!member.launch_failure&&!member.launchFailure&&
+    if(member.state==='offline'&&member.host!=='agy'&&!takeover&&!hosting?.phase&&!recovery?.state&&!wait&&!refresh&&!member.launch_failure&&!member.launchFailure&&
       member.stateSince!==undefined&&!input.incidents?.some(item=>item.peerId===id))
       add('auto',170,{zh:member.owner==='nxbridge'?'后台暂时离线，正在核对连接。':'原窗口离线，重新连接后继续投递。',en:'Offline. Messages held until reconnect.'},id,{since:member.stateSince});
     const rechecking=recovery?.state==='blocked'&&recoveryRecheckScheduled(recovery);
@@ -241,10 +280,10 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       add(user?'user':'auto',user?70:130,refresh.status_text,id,!user?{since:refresh.since}:undefined);
     }else if(!recoveryOwnsLaunchStep(recovery)){
       const failure=member.launch_failure?.code??member.launchFailure?.code??(member.launchFailure?'launch_failed':undefined);
-      if(failure){
+      if(failure&&!(takeover&&takeoverConditions.has(failure))){
         const auto=transitionalLaunch.has(failure);
 
-        const retry=pair&&!auto&&!hosting?.user_step&&member.host!=='agy'&&member.launchFailure&&
+        const retry=pair&&!auto&&!takeover&&!hosting?.user_step&&member.host!=='agy'&&member.launchFailure&&
           !['claude_start_pending','claude_launch_unverified','claude_release_unresolved','claude_creation_exhausted','process_identity_unknown','launch_probe_unavailable'].includes(failure);
         const command='nxbridge open '+member.host+' --member '+id;
         const reason=retry&&member.launchFailure?.message?redactDiagnosticText(member.launchFailure.message):undefined;
@@ -259,7 +298,8 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       }
     }
     add('user',70,member.claude_context_hold,id);
-    if(recovery?.state&&!(recovery.state==='blocked'&&['delivery_unsettled','claude_inbox_delivery_unsettled'].includes(recovery.precondition??''))){
+    if(recovery?.state&&!(takeover&&takeoverConditions.has(recovery.precondition??''))&&
+        !(recovery.state==='blocked'&&['delivery_unsettled','claude_inbox_delivery_unsettled'].includes(recovery.precondition??''))){
       const zh=memberRecoveryHostingLines({...member,hosting:undefined}).join(' ');
       const auto=recovery.state==='recovering'||recovery.action==='retry'||recovery.recycle?.action==='recycle'||
         recovery.state==='blocked'&&recoveryAutoWait(recovery.precondition,recovery);
@@ -276,14 +316,21 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
 
     const profileHold=hosting?.delivery_hold?.code==='restart_profile_unverified'?hosting.delivery_hold:undefined;
     if(profileHold?.status&&profileHold.model)add('user',30,{zh:profileHold.status,en:profileHold.model},id);
-    if(hosting?.phase&&!(profileHold&&hosting.reason===profileHold.code)){
+
+    const hold=hosting?.delivery_hold;
+    const takeoverDelivery=takeover&&(takeoverConditions.has(hold?.code??'')||hold?.code==='runtime_unavailable'||hold?.code==='hosting_transition');
+    const permissionDelivery=(permissionRow||member.permission_hold)&&hold?.code==='permission_restore_unverified';
+    const projectedHold=profileHold??(takeoverDelivery||permissionDelivery?hold:undefined);
+    const takeoverHandoff=takeover&&hosting&&!hosting.user_step&&(takeoverConditions.has(hosting.reason??'')||
+      !hosting.reason&&['verifying','window_closed','awaiting_window'].includes(hosting.phase??''));
+    if(hosting?.phase&&!takeoverHandoff&&!(projectedHold&&hosting.reason===projectedHold.code)){
       const action=['blocked','window_closed','awaiting_window'].includes(hosting.phase);
       const handling=['adopting','releasing','verifying'].includes(hosting.phase);
-      const zh=memberRecoveryHostingLines({...member,recovery:undefined,hosting:profileHold?{...hosting,delivery_hold:undefined}:hosting}).join(' ');
+      const zh=memberRecoveryHostingLines({...member,recovery:undefined,hosting:projectedHold?{...hosting,delivery_hold:undefined}:hosting}).join(' ');
       const copy=zh?{zh,en:STATUS_EN.hosting(hosting.phase,hosting.reason,stripStatusSelfPointer(hosting.user_step))}:handling?STATUS_PROJECTION_TEXT.hosting:undefined;
       add(action?'user':'auto',action?85:160,copy,id,
         handling?{since:hosting.since}:undefined);
-      if(!profileHold&&!copy&&hosting.held_unsent&&hosting.delivery_hold?.status&&hosting.delivery_hold.code!=='identity_unverified'&&!wait&&!automaticRecovery&&!pause)
+      if(!projectedHold&&!copy&&hosting.held_unsent&&hosting.delivery_hold?.status&&hosting.delivery_hold.code!=='identity_unverified'&&!wait&&!automaticRecovery&&!pause)
         add('auto',160,{zh:'消息暂缓：'+hosting.delivery_hold.status,en:'Delivery held: '+hosting.delivery_hold.code},id,
           {since:hosting.delivery_hold.since,quietWithoutSince:true});
     }
@@ -302,7 +349,12 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     const cause=!login&&!blocked&&!pause&&member.host==='codex'&&providerStatusCause(health);
     if(login||pause||cause||health?.state==='networkRetrying'||health?.state==='silent'||health?.state==='failed')executionBlocked.add(id);
     if(login&&member.host!=='agy')add('user',12,loginProblem(member.host,login,health?.state==='failed',attempt),id);
-    else if(cause)add('auto',cause.failed?120:125,STATUS_PROJECTION_TEXT.codexCause(cause),id,!cause.failed?
+    else if(member.host==='codex'&&health?.state==='failed'&&health.imageRejection){
+      const paused=health.bridgeImagesPaused===true,missed=blockedImages.get(id);
+      const why=codexImageFailure(paused,paused?memberOpenCommand(member,{paused:room?.paused}):undefined);
+      add('user',15,{zh:why.zh+(paused?'':'请先检查原 Codex 窗口，勿反复重发。')+(missed?.zh??''),
+        en:why.en+(paused?'':' Check the original Codex window before retrying. Do not resend.')+(missed?.en??'')},id);
+    }else if(cause)add('auto',cause.failed?120:125,STATUS_PROJECTION_TEXT.codexCause(cause),id,!cause.failed?
       {since:health?.retry?.since??health?.modelRequest?.since,clockKey:retryKey} :undefined);
     else if(!blocked&&!pause&&health?.state==='failed'&&member.host!=='agy')
       add('auto',120,STATUS_PROJECTION_TEXT.failed,id);
@@ -365,6 +417,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     if(incident.code==='reply_socket_conflict'||incident.code==='delivery_unsettled')continue;
     const member=members.find(value=>value.member_id===incident.peerId);
     if(!member?.enabled)continue;
+    if(member.takeover_wait&&takeoverConditions.has(incident.code))continue;
     if(incident.code==='owned_subscription_waiting'&&member.recovery?.precondition?.startsWith('owned_subscription_waiting'))continue;
     const user=incident.state!=='recovering'&&incident.action?.owner==='user';
     const step=user?stripStatusSelfPointer(incident.action?.text):undefined;
@@ -394,7 +447,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     const group=shown.filter(problem=>problem.owner===owner||owner==='auto'&&problem.owner==='ai'),p=group[0];
     if(!p)continue;
     const member=p.member_id&&members.find(value=>value.member_id===p.member_id);
-    const text=member&&member.member_id!==input.selfId&&!p.zh.includes('「'+member.name+'」')?`${member.name}：${p.zh}`:p.zh;
+    const text=member&&member.member_id!==input.selfId&&!statusNamesMember(p.zh,member)?`${member.name}：${p.zh}`:p.zh;
     const more=owner==='user'?shown.length-1:group.length-1;
     status_bar[owner==='user'?'user':'info']=text+(more?statusBarMore(more):'');
   }

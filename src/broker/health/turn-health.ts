@@ -41,6 +41,8 @@ export interface TurnHealth {
   humanRequests?:NativeHumanRequest[];nativeIssue?:NativeIssue;
   modelRequest?:ModelRequestStatus;
   imageRejection?:ImageAdmissionRejection;
+
+  bridgeImagesPaused?:true;
   progressEvidence?:boolean;
   toolWait?:{since:number;sleepUntil?:number};
   deliveryTurn?:DeliveryTurnEvidence;
@@ -73,7 +75,9 @@ function observeTurnError(value:TurnHealth,error:any,scoped=true):void{
 
   const login=scoped&&value.state==='failed'?(error==null?value.loginRejection:codexLoginRejection(error)):undefined;
   if(login)value.loginRejection=login;else delete value.loginRejection;
+  value.imageRejection=scoped&&value.state==='failed'&&!login?(codexImageRejection(error)??value.imageRejection):undefined;
   if(login)value.error=loginError(login);
+  else if(value.imageRejection)value.error='模型服务拒绝了图片输入';
   else if(value.state!=='failed')value.error=nativeError(error?.message,1200);
   else if(error!=null||!scoped)value.error=codexTurnError(error?.message,codexHttpStatus(error));
 }
@@ -150,7 +154,7 @@ export class TurnHealthTracker {
       else if(p.turn?.status!=='completed')delete tracked.delivery;
       value.state=p.turn?.status==='failed'?'failed':'ready';value.completion=p.turn?.status;
       observeTurnError(value,p.turn?.error,p.turn?.id===value.turnId);tracked.loginRuntime=value.loginRejection?runtime:undefined;
-      value.imageRejection=value.state==='failed'?codexImageRejection(p.turn?.error):undefined;value.observedProgressAt=now;delete value.retry;delete value.humanRequests;value.tools=[];return;
+      value.observedProgressAt=now;delete value.retry;delete value.humanRequests;value.tools=[];return;
     }
 
     if((method==='item/started'||method==='item/completed')&&!incoming(p.item)){
@@ -211,7 +215,6 @@ export class TurnHealthTracker {
     value.state=turn.status==='failed'?'failed':inactive?'ready':waiting?'needsHuman':turn.status!=='inProgress'?'ready':'running';
     value.completion=inactive&&turn.status==='inProgress'?'inactive':turn.status;observeTurnError(value,turn.error);
     if(!value.loginRejection&&!value.retry?.loginRejection)delete tracked.loginRuntime;
-    value.imageRejection=value.state==='failed'?(codexImageRejection(turn.error)??value.imageRejection):undefined;
     if(['ready','failed'].includes(value.state)){value.tools=[];delete value.retry;delete value.humanRequests;}
     return this.get(address,thread.id);
   }

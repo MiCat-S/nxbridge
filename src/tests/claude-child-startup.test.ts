@@ -19,6 +19,7 @@ import {registration} from './support/registration.js';
 import {Broker,type Adapters} from '../broker/coordinator.js';
 import {FakeAdapter} from './support/fake-adapter.js';
 import {lifecycle} from './support/broker-fixture.js';
+import {claimDirectWindow} from './support/takeover-direct.js';
 import type {Takeovers} from '../broker/recovery/takeover.js';
 
 const linux={skip:process.platform!=='linux'};
@@ -47,7 +48,7 @@ for(const choice of ['原选择','无选择','空默认','较新明确选择','�
   t.mock.timers.enable({apis:['Date'],now:Date.now()});t.mock.timers.tick(10);
   const takeovers=(broker as unknown as {takeovers:Takeovers}).takeovers,handoffId='profile-return';
   const lease=choice==='旧版无租约'?undefined:takeovers.begin(f.store.peer(peer.id),f.store.endpoint(peer.id),handoffId);
-  if(lease)takeovers.claim(peer.id,lease.id,{pid:foreground.pid,procStart:foreground.startedAt});
+  if(lease)claimDirectWindow(f.store,takeovers,lease,{pid:foreground.pid,procStart:foreground.startedAt});
   const child:ClaudeChildRecord={...f.record,phase:'user',foreground,handoffId,modelProfile:original,updatedAt:Date.now()};atomicJson(claudeChildFile(f.home,peer.id),child);
   t.mock.timers.tick(10);
   const actual={model:'claude-from-foreground',effort:'medium'},observedAt=Date.now();
@@ -57,6 +58,7 @@ for(const choice of ['原选择','无选择','空默认','较新明确选择','�
   if(choice==='较新明确选择'){t.mock.timers.tick(10);broker.profiles.set(f.store.peer(peer.id),expected);}
   if(lease)assert.equal(await lifecycle(broker).returnTakeover(peer.id,lease.id),true);
   else await (broker as unknown as {syncClaudePair:(value:typeof pair)=>Promise<void>}).syncClaudePair(pair);
+  assert.equal(takeovers.get(peer.id),undefined);assert.equal(claudeChild(f.home,peer.id)?.phase,'stopped');
   assert.deepEqual(broker.profiles.requested(f.store.peer(peer.id)),expected);assert.deepEqual(claudeChild(f.home,peer.id)?.modelProfile,expected);
   assert.deepEqual(broker.profiles.view(f.store.peer(peer.id)).effective,choice==='较新明确选择'?original:actual);
   assert.equal(claudeChild(f.home,peer.id)?.sessionId,child.sessionId);assert.equal(claudeChild(f.home,peer.id)?.configHome,child.configHome);

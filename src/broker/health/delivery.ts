@@ -158,13 +158,13 @@ export class DeliveryHealth {
       if(changed)this.storage.setSetting(key,value);
     });
   }
-  enqueue(pairId:string,recipientId:string,input:RuntimeNotice):void{
-    refreshHealth(this.storage,apply=>{
+  enqueue(pairId:string,recipientId:string,input:RuntimeNotice):boolean{
+    return refreshHealth(this.storage,apply=>{
       const reader=noticeReader(this.storage,pairId,recipientId);
       const effect=input.effect??reader.capture(input.subjectId??input.subjectSession?.id,noticeAuthority(input));
-      if(!effect||reader.status(effect)==='cancelled')return;
+      if(!effect||reader.status(effect)==='cancelled')return false;
       const notice={...input,effect};
-      if(this.policy.sameFact(recipientId,notice))return;
+      if(this.policy.sameFact(recipientId,notice))return false;
       const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key)??{id:randomUUID(),active:false,reasons:[],notices:[],checkedAt:Date.now()};
       const existing=value.notices.find(n=>n.id===notice.id);
       if(existing){
@@ -173,7 +173,7 @@ export class DeliveryHealth {
           if(!existing.admitted&&!existing.attempts&&(existing.effect||pendingNotice(existing)))apply(()=>{
             value.notices[value.notices.indexOf(existing)]=notice;this.storage.setSetting(key,value);
           });
-          return;
+          return false;
         }
 
         const cancelled=existing.state==='denied'&&existing.error==='condition resolved before delivery';
@@ -183,7 +183,7 @@ export class DeliveryHealth {
           Object.assign(existing,notice);
           if(before!==JSON.stringify(existing))apply(()=>this.storage.setSetting(key,value));
         }
-        return;
+        return false;
       }
       apply(()=>{
         value.notices=this.retain(recipientId,value.notices,n=>{
@@ -192,6 +192,7 @@ export class DeliveryHealth {
         });
         value.notices.push(notice);this.storage.setSetting(key,value);
       });
+      return true;
     });
   }
   cancel(pairId:string,recipientId:string,id:string,parent?:ApplyChange):void{

@@ -1,6 +1,7 @@
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 import {displayTimestamp} from '../../shared/time.js';
 import {providerCause} from '../../shared/provider-cause.js';
+import {codexImageNotice} from '../../hosts/codex/codex-model-request.js';
 import type {Peer} from '../../types.js';
 import {failureCause,idleHintText,type PairIssue} from '../pairing/pair-anomalies.js';
 import type {ProviderPause} from './provider-pause.js';
@@ -54,6 +55,8 @@ export function roomHealthText(subject:Peer,issue:PairIssue,health:TurnHealth|un
       return prefix+(health?.modelRequest?providerCause(health.modelRequest).en+'. ':'')+
         'The host is retrying the model request. Continue independent work without resending.';
     case 'turn_failed':{
+      if(subject.host==='codex'&&issue.codexImage)
+        return prefix+`Turn ${health?.turnId??'unknown'} failed. `+codexImageNotice(issue.codexImage==='paused');
       const cause=redactDiagnosticText(failureCause(health,true));
       return prefix+`Turn ${health?.turnId??'unknown'} failed. `+(cause?cause+'. ':'')+
         'The turn stopped without replay. If the work is urgent, take it over without resending the original.';

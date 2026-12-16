@@ -64,7 +64,7 @@ export async function readMcpProcesses(pids:readonly number[],query:ProcessQuery
     return[{...current,group:value!.group!,session:value!.session!}];
   });
 }
-async function groupSnapshot(groups:readonly number[],pinned:readonly number[]=[]):Promise<GroupProcess[]>{
+export async function groupSnapshot(groups:readonly number[],pinned:readonly number[]=[]):Promise<GroupProcess[]>{
   if(!groups.length)return readMcpProcesses(pinned);
   if(process.platform==='linux'){
     const wanted=new Set(groups),pids=new Set(pinned);

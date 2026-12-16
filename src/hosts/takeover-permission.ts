@@ -1,3 +1,7 @@
+import type {GenerationFormat} from '../process/process.js';
+import type {WindowScope} from '../process/window-scope.js';
+import type {TakeoverWindowIdentity} from '../shared/takeover-window-text.js';
+
 
 export interface TakeoverPermission {
   approval:unknown;
@@ -16,16 +20,21 @@ export interface TakeoverPermissionEvidence {
   legacy?:Record<string,unknown>;
   named?:{definition:unknown};
   modelSettings?:TakeoverModelSettings;
+
+  orderedAttempt?:string;
 }
 
 export interface TakeoverModelSettings {model:string;modelProvider:string;reasoningEffort:string|null;serviceTier:string|null}
 export interface TakeoverRestoreIntent {
   at:number;
   before:TakeoverPermissionEvidence;
+  writer?:{runtimeId:string;pid:number;procStart:string;generationFormat?:GenerationFormat;scope?:WindowScope;connection:string};
+  enqueued?:true;
+  rejected?:string;
 }
 
 export type TakeoverPermissionState='pending'|'restore_pending'|'restoring'|'kept'|'restored'|'failed'|'superseded';
-export type TakeoverRestoreUnavailable='policy_changed'|'policy_not_representable';
+export type TakeoverRestoreUnavailable='policy_changed'|'policy_not_representable'|'permission_order_unsupported';
 export interface TakeoverPermissionView {
   change_id:string;
   state:TakeoverPermissionState;
@@ -36,7 +45,18 @@ export interface TakeoverPermissionView {
   error_phase?:'before_write'|'after_write';
   actual_policy?:{field:TakeoverPermissionView['changed_fields'][number]['field'];value:unknown}[];
   correction?:true;
-  recheck_via_open?:true;
+  first_seen_at?:number;
+  at?:number;
+  retrying?:true;
+  native_code?:string;
+}
+export interface TakeoverPermissionHold {
+  at:number;
+  overlap:boolean;
+  detached:boolean;
+  window?:TakeoverWindowIdentity;
+  order_unavailable?:'permission_order_unsupported';
+  changed_fields:TakeoverPermissionView['changed_fields'];
 }
 import {isDeepStrictEqual} from 'node:util';
 import {sameDirectory} from '../shared/files.js';

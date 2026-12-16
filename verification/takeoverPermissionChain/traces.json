@@ -1,0 +1,3613 @@
+{
+  "specHash": "2834389b0847f697a9d710a406eaee99c731feb98b624d9f1faaaeb52cc30bf5",
+  "runs": {
+    "afterWindow": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "queuedAck",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeC",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "nativeApplied",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "oldIntentProof",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "oldIntentProof",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "beforeWindow": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "nativeApplied",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "oldIntentProof",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "A",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeC",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "A",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "C",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "C",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "oldIntentProof",
+        "state": {
+          "after": "C",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "C",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "after": "C",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "C",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "blind": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "untracked",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "consecutive": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeC",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "olderOffset",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "C",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeA",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "C",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "wrongFile",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "C",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "A",
+          "previousA": true,
+          "previousB": true,
+          "previousC": true,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "deathAfterOrder": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "oldIntentProof",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeC",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "C",
+          "available": true,
+          "before": "B",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "C",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writerExited",
+        "state": {
+          "after": "C",
+          "available": true,
+          "before": "B",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "C",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "deathInWindow": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "confirmClosed",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "wrongWriter",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writerExited",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeA",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "detached": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": true,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "sameSessionRejoin",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": true,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": true,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": true
+        }
+      },
+      {
+        "event": "closeC",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "C",
+          "available": true,
+          "before": "B",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "C",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "duringWindow": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "queuedAck",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "nativeApplied",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeA",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "oldIntentProof",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "gap": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "keep",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "newScope",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeC",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "C",
+          "available": true,
+          "before": "B",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "C",
+          "previousA": false,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "interruptedWindow": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "claimUncertain",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeA",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "unreadable",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "oldIntentProof",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "promote": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeC",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": true,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "C",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": true
+        }
+      }
+    ],
+    "recovery": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "oldIntentProof",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "oldIntentProof",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeA",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "A",
+          "available": true,
+          "before": "B",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "A",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "verifiedRestore",
+        "state": {
+          "after": "A",
+          "available": true,
+          "before": "B",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "A",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "after": "A",
+          "available": true,
+          "before": "B",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "A",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "oldIntentProof",
+        "state": {
+          "after": "A",
+          "available": true,
+          "before": "B",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "A",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "after": "A",
+          "available": true,
+          "before": "B",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "A",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "after": "A",
+          "available": true,
+          "before": "B",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "A",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "release": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "readopt",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "staleRead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "same": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "unreadable",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": true,
+          "settled": false
+        }
+      }
+    ],
+    "scope": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "newScope",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "wrongFile",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "olderOffset",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": false,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "scopeSettlement": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": true,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "sameSessionRejoin",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": true,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "newScope",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": true
+        }
+      },
+      {
+        "event": "closeC",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "C",
+          "available": true,
+          "before": "B",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "C",
+          "previousA": false,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "oldIntentProof",
+        "state": {
+          "after": "C",
+          "available": true,
+          "before": "B",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "C",
+          "previousA": false,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "sessionChange": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "sessionChange",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": true,
+          "held": true,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": true,
+          "held": true,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeC",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": true,
+          "held": true,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "nativeApplied",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": true,
+          "held": true,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "oldIntentProof",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": true,
+          "held": true,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": true
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeC",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "unread": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "unreadable",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeC",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "staleRead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "C",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "C",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ],
+    "verifiedRestore": [
+      {
+        "event": "init",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "closeB",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": true,
+          "detached": false,
+          "held": false,
+          "latest": "",
+          "previousA": false,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "after": "B",
+          "available": true,
+          "before": "A",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "neverStarted",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "nativeApplied",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "oldIntentProof",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": true,
+          "latest": "B",
+          "previousA": true,
+          "previousB": false,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "verifiedRestore",
+        "state": {
+          "after": "",
+          "available": false,
+          "before": "",
+          "closing": false,
+          "detached": false,
+          "held": false,
+          "latest": "A",
+          "previousA": true,
+          "previousB": true,
+          "previousC": false,
+          "reused": false,
+          "settled": false
+        }
+      }
+    ]
+  }
+}

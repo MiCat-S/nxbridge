@@ -1,15 +1,17 @@
 import type { Store } from '../storage/store.js';
+import {permissionWritePending} from '../storage/membership-effects.js';
 import type { RegisterInput, Peer } from '../types.js';
 import { nativeOwnership, type NativeOwnership } from '../process/owned-native.js';
 import {sameDirectory} from '../shared/files.js';
+import {settleFileRead} from '../shared/file-observation.js';
 import { managedRecoveryKey } from '../broker/recovery/managed-recovery.js';
 import {BridgeError,describeError} from '../shared/errors.js';
 import { managedRuntimes, runtimeFor, managedRuntimeState, writeExistingRuntime, type ManagedRuntime } from './managed-runtimes.js';
 import { ownedProcesses } from '../process/owned-processes.js';
 import { generationFormat, processIdentity, processAncestors,probeProcesses } from '../process/process.js';
-import { hostingRecord } from '../broker/recovery/session-hosting.js';
+import { assertedTakeover, hostingRecord } from '../broker/recovery/session-hosting.js';
 import { daemonPermission } from './codex/codex-daemon.js';
-import { codexParent, codexSubagent } from './codex/codex-lineage.js';
+import { codexParent, codexRuntimeEndpoint, codexSubagent } from './codex/codex-lineage.js';
 import {addManagedConflict,clearManagedConflict,clearManagedRuntimeConflict,type ManagedConflict} from '../broker/recovery/managed-conflicts.js';
 
 type ThreadIdentity={id:string;parentThreadId?:string|null;source?:any;threadSource?:string;status?:{type:string}};
@@ -65,6 +67,16 @@ export async function reconcileManagedCodexConflict(store:Store,home:string,peer
 }
 
 
+export function canRegisterCodexBackground(store:Store,peer:Peer,input:RegisterInput):boolean{
+  if(!assertedTakeover(store,peer.id))return true;
+  const endpoint=store.endpoint(peer.id),native=endpoint?.native??endpoint,observed=input.endpoint.native??input.endpoint;
+  return peer.owner==='nxbridge'&&peer.sessionId===input.sessionId&&!store.bindings.current(peer.id)&&
+    endpoint?.mode==='app-server'&&!endpoint.daemon&&!input.endpoint.daemon&&!!endpoint.runtimeId&&
+    codexRuntimeEndpoint(endpoint,input.endpoint,'route')&&!!native?.pid&&!!native.procStart&&
+    native.pid===observed.pid&&native.procStart===observed.procStart;
+}
+
+
 export async function managedCodexRegistration(store:Store,home:string,input:RegisterInput,read?:ManagedThreadLookup):Promise<Peer|undefined>{
   if(input.host!=='codex'||!input.endpoint.pid||!input.endpoint.procStart)return;
   const native={pid:input.endpoint.pid,startedAt:input.endpoint.procStart},observedState=input.endpoint.mode==='app-server'?input.state:undefined,records=managedRuntimes(home),owned=ownedProcesses(home).records;
@@ -112,41 +124,72 @@ export async function managedCodexRegistration(store:Store,home:string,input:Reg
   }
   if(peer.sessionId&&peer.sessionId!==input.sessionId||runtime.sessionId&&runtime.sessionId!==input.sessionId){addManagedConflict(store,peer.id,runtime.id,input.sessionId);throw new BridgeError('session_conflict','专用运行时加载了其他会话，未将其登记成用户窗口。');}
   if(record?.released)return peer;
-  const binding=store.bindings.current(peer.id);if(binding)store.bindings.save({...binding,active:false});
-  store.deactivate(peer.id);
-  const state=observedState??(['busy','needsHuman','paused','ready'].includes(peer.state)?peer.state:'unknown');
-  const result=store.adopt(peer.id,{...input,state,permission:input.endpoint.codexPermission?daemonPermission(input.endpoint.codexPermission):input.permission});store.updatePeer(peer.id,{owner:'nxbridge'});return result;
+  return store.transaction(()=>{
+
+    if(store.setting<{adopted?:unknown}>('takeover:'+peer.id)?.adopted||!canRegisterCodexBackground(store,peer,input))
+      throw new BridgeError('foreground_active','原会话仍由接管窗口使用，未切回后台。');
+    if(peer.owner==='user'&&permissionWritePending(store,peer.id))
+      throw new BridgeError('restore_unconfirmed','原权限写入尚待核验，未切回后台。');
+    const binding=store.bindings.current(peer.id);if(binding)store.bindings.save({...binding,active:false});
+    const state=observedState??(['busy','needsHuman','paused','ready'].includes(peer.state)?peer.state:'unknown');
+    const result=store.adopt(peer.id,{...input,state,permission:input.endpoint.codexPermission?daemonPermission(input.endpoint.codexPermission):input.permission});
+    for(const old of store.activeEndpoints(peer.id))if(old.epoch!==input.endpoint.epoch)store.deactivate(peer.id,old.epoch);
+    store.updatePeer(peer.id,{owner:'nxbridge'});return result;
+  });
 }
 
 
-export async function managedRegistration(store:Store,home:string,input:RegisterInput,read=(id:string)=>nativeOwnership(home,id),corroborate?:(proof:NativeOwnership,input:RegisterInput)=>Promise<NativeOwnership|undefined>):Promise<Peer|undefined>{
+export async function managedRegistration(store:Store,home:string,input:RegisterInput,read=(id:string)=>nativeOwnership(home,id),
+  corroborate?:(proof:NativeOwnership,input:RegisterInput)=>Promise<NativeOwnership|undefined>,guard?:()=>void,
+  resumed?:{peerId:string;guard:()=>void;launching:()=>boolean}):Promise<Peer|undefined>{
   if(input.host!=='claude'||!['root','fork'].includes(input.kind??'root')||!input.endpoint.configHome||!input.endpoint.pid||!input.endpoint.procStart)return;
-  const candidates=store.peers().filter(peer=>peer.host===input.host&&peer.sessionId===input.sessionId&&store.cooperationFor(peer.id));
+  const candidates=store.peersForSession(input.host,input.sessionId);
+  const eligible=(proof:NativeOwnership|undefined,id:string):proof is NativeOwnership=>!!proof&&proof.peerId===id&&
+    !proof.releasedToUser&&(proof.phase==='bound'||proof.phase==='intent')&&proof.sessionId===input.sessionId&&
+    sameDirectory(proof.home,home)&&sameDirectory(proof.configHome,input.endpoint.configHome!);
+  const bound=(proof:NativeOwnership)=>proof.phase==='bound'&&proof.native?.pid===input.endpoint.pid&&
+    proof.native?.startedAt===input.endpoint.procStart&&(!proof.native.generationFormat||proof.native.generationFormat===generationFormat);
   const matches:{peer:Peer;proof:NativeOwnership;member:NonNullable<ReturnType<Store['cooperationFor']>>}[]=[];
   let pending=false;
   for(const peer of candidates){
+    if(resumed&&peer.id!==resumed.peerId)continue;
     const member=store.cooperationFor(peer.id);if(!member)continue;
-    const takeover=store.setting<{adopted?:unknown}>('takeover:'+peer.id);
-    if(takeover&&!takeover.adopted)continue;
+
+    if(store.setting('takeover:'+peer.id))continue;
     let proof:NativeOwnership|undefined;
-    try{proof=read(peer.id);}catch(error){pending=true;store.event('context.managed.proof_unverified',{peerId:peer.id,error:describeError(error)});continue;}
-    if(!proof||proof.releasedToUser||proof.phase==='failed'||proof.sessionId!==input.sessionId||!sameDirectory(proof.configHome,input.endpoint.configHome!))continue;
-    if(proof.native?.pid!==input.endpoint.pid||proof.native.startedAt!==input.endpoint.procStart){pending||=proof.phase==='intent';if(!proof.handle||!corroborate)continue;try{proof=await corroborate(proof,input);}catch(error){pending=true;store.event('context.managed.proof_unverified',{peerId:peer.id,error:describeError(error)});continue;}}
-    if(proof?.native?.pid===input.endpoint.pid&&proof.native.startedAt===input.endpoint.procStart)matches.push({peer,proof,member});
+    try{
+      proof=read(peer.id);
+      if(!eligible(proof,peer.id))continue;
+      if(resumed&&!bound(proof)&&(!proof.handle||resumed.launching())){
+
+        const launch=proof.id;
+        proof=await settleFileRead(()=>read(peer.id),p=>p?.id===launch&&!bound(p)&&(!p.handle||resumed.launching()),
+          performance.now()+1000,{readOnLateWake:true});
+        if(!eligible(proof,peer.id)||proof.id!==launch)continue;
+        resumed.guard();
+      }
+      if(!bound(proof)){
+        pending||=proof.phase==='intent';
+        if(!proof.handle||!corroborate||resumed?.launching())continue;
+        proof=await corroborate(proof,input);
+      }
+    }catch(error){pending=true;store.event('context.managed.proof_unverified',{peerId:peer.id,error:describeError(error)});continue;}
+    if(proof&&bound(proof))matches.push({peer,proof,member});
   }
-  if(matches.length!==1){if(!matches.length&&pending)throw new BridgeError('managed_proof_unverified','后台归属尚未核验，当前窗口可登记并由用户选择，未接管原成员。');return;}
+  if(matches.length!==1){if(!resumed&&!matches.length&&pending)throw new BridgeError('managed_proof_unverified','后台归属尚未核验，当前窗口可登记并由用户选择，未接管原成员。');return;}
   const {peer:previous,proof,member}=matches[0]!;
   return store.transaction(()=>{
-    const fresh=read(previous.id);if(!fresh||fresh.id!==proof.id||fresh.releasedToUser||fresh.phase==='failed')return;
+    guard?.();
+    const fresh=read(previous.id);
+    if(!eligible(fresh,previous.id)||fresh.id!==proof.id||resumed&&!bound(fresh))return;
+    resumed?.guard();
     if(fresh.native&&(fresh.native.pid!==input.endpoint.pid||fresh.native.startedAt!==input.endpoint.procStart))throw new BridgeError('managed_proof_unverified','核验期间后台代次改变，未接管原成员。');
     if(store.getPeer(previous.id)?.sessionId!==input.sessionId||!store.membershipMatches(previous.id,member))return;
-    const lease=store.setting<{adopted?:unknown}>('takeover:'+previous.id);
-    if(lease&&!lease.adopted)return;
+    if(store.setting('takeover:'+previous.id))return;
     const binding=store.bindings.current(previous.id),sameWindow=binding?.pid===input.endpoint.pid&&binding.procStart===input.endpoint.procStart&&sameDirectory(binding.configHome,input.endpoint.configHome!);
-    const changed=!sameWindow||previous.owner!=='nxbridge'||!!lease||!!store.setting('managedSessionConflict:'+previous.id);
+    const changed=!sameWindow||previous.owner!=='nxbridge'||!!store.setting('managedSessionConflict:'+previous.id);
     if(!sameWindow){store.deactivate(previous.id);if(binding)store.bindings.save({...binding,active:false});}
     const peer=store.adopt(previous.id,{...input,endpoint:{...input.endpoint,managedSessionId:input.sessionId}});store.updatePeer(peer.id,{owner:'nxbridge'});
-    if(lease)store.setSetting('takeover:'+peer.id,null);
     store.setSetting('managedAdopted:'+peer.id,null);store.setSetting('managedSessionConflict:'+peer.id,null);
     const incident=store.setting<{state:string}>(managedRecoveryKey(peer.id));
     if(incident&&!['ready','closed'].includes(incident.state))store.setSetting(managedRecoveryKey(peer.id),{...incident,state:'ready'});

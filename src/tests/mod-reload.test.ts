@@ -10,6 +10,7 @@ import {markOwnedCreationAbsent} from '../hosts/owned-launch-policy.js';
 import {MOD_RESUME_IDENTITY_HOLD} from '../integration/mod/owned-mod-refresh.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
+import {returnUnstarted,windowRequest} from './support/takeover-controller.js';
 import {forgetNativeOwnership,nativeOwnership,saveNativeOwnership} from '../process/owned-native.js';
 import {currentLinuxBootId} from '../process/owned-processes.js';
 import {claudeChildFile} from '../hosts/claude/claude-child.js';
@@ -1597,35 +1598,46 @@ function refreshBarrier(){
 }
 
 test('房间先打开 Claude 时持有围栏到原生 handle 和接管租约都确认',async t=>{
+  const request=await windowRequest();
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const f=backgroundFixture(t,'room'),lookup=refreshBarrier(),finish=refreshBarrier();
   f.adapter.handle=async()=>{lookup.release();await finish.wait;return'原后台 handle';};
   await f.giveOutcome('unavailable');
-  const opening=f.broker.dispatch('open',{host:'claude',peer_id:f.peer.id}) as Promise<{handle:string;leaseId:string}>;
+  const opening=f.broker.dispatch('open',{host:'claude',peer_id:f.peer.id,...request}) as Promise<{handle:string;leaseId:string}>;
   try{
-    await lookup.wait;await f.pump();
+    await Promise.race([lookup.wait,opening]);await f.pump();
     assert.equal(f.stops.length,0);assert.equal(f.starts.length,0);
   }finally{finish.release();}
   const result=await opening;assert.ok(result.leaseId);assert.equal(result.handle,'原后台 handle');
+  await returnUnstarted(f.broker,f.peer,result.leaseId);
 });
 
 test('后台更新先持有围栏时，房间打开请求等待更新结算后自动接管',async t=>{
+  const request=await windowRequest();
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const f=backgroundFixture(t,'room'),stopping=refreshBarrier(),finish=refreshBarrier();
   const release=f.adapter.release.bind(f.adapter);
   f.adapter.release=async(...args)=>{await release(...args);stopping.release();await finish.wait;};
+
+  const life=lifecycle(f.broker),begin=life.beginClaudeOpen.bind(life),waiting=refreshBarrier();
+  t.mock.method(life,'beginClaudeOpen',(...args:Parameters<typeof begin>)=>{
+    const pending=begin(...args);waiting.release();return pending;
+  });
   let queries=0;
   f.adapter.handle=async()=>{queries++;return'新后台 handle';};
   await f.giveOutcome('unavailable');
   const refreshing=f.pump();
   await stopping.wait;
-  const opening=f.broker.dispatch('open',{host:'claude',peer_id:f.peer.id}) as Promise<{handle:string;leaseId:string}>;
-  void opening.catch(()=>{});
-  try{assert.equal(queries,0);assert.equal(f.state()?.state,'stopping');}finally{finish.release();}
+  const opening=f.broker.dispatch('open',{host:'claude',peer_id:f.peer.id,...request}) as Promise<{handle:string;leaseId:string}>;
+  try{
+    await Promise.race([waiting.wait,opening]);
+    assert.equal(queries,0);assert.equal(f.state()?.state,'stopping');
+  }finally{finish.release();}
   await refreshing;assert.equal(f.state()?.state,'verifying');assert.equal(queries,0);
   f.publishCurrent();await f.pump();
   const result=await opening;assert.ok(result.leaseId);assert.equal(result.handle,'新后台 handle');
   assert.equal(queries,1);assert.equal(f.stops.length,1);assert.equal(f.starts.length,1);
+  await returnUnstarted(f.broker,f.peer,result.leaseId);
 });
 
 test('插件自动重新加载：新版稳定后才下发，同一目标版本只下发到报告尝试为止，新版本重新开始',()=>{

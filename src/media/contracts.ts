@@ -130,6 +130,8 @@ export interface ImageRenderInput {
   codexImageHook?: boolean;
   text: string;
 
+  textWithExtras?: string;
+
   assets: readonly ImageAsset[];
   grant: ImageReadGrant;
   previewDeadline?: number;
@@ -142,4 +144,6 @@ export interface ImageRenderResult {
   wire: ImageWireBlock[];
   renderedRefs: string[];
   remainingRefs: string[];
+
+  extrasOmitted?: 'text_budget' | 'image_budget';
 }

@@ -3,6 +3,7 @@ import type {OwnedIdentity} from '../../process/process-stop.js';
 import type {ImageAdmissionRejection} from '../../shared/image-admission.js';
 import type {NativeFormValue,NativePermissionOption,NativeUserDecision,NativeUserRequestContent} from '../../shared/native-user.js';
 import type {AgyProviderError} from './stdio.js';
+import type {AgyRuntimeRecord} from './runtime-record.js';
 import type {AgyCustodyPort,AgyCustodySnapshot,AgyReattachOptions} from './custody.js';
 export type {AgyCustodyPort,AgyCustodySnapshot,AgyReattachOptions,AgyCustodyPrompt,AgyCustodyRequest} from './custody.js';
 
@@ -24,6 +25,15 @@ export interface AgyClosedRoute extends AgyRoute {
   bindingEpoch?: string;
 }
 
+
+export interface AgyStopCommand {
+  holder:OwnedIdentity;
+  lease:number;
+  id:number;
+}
+export interface AgyStopSubmission {command?:AgyStopCommand}
+export type AgyStoppingRoute=AgyClosedRoute&AgyStopSubmission;
+
 export interface AgyOpeningHolder extends AgyMemberScope {
   generation:string;
   process:OwnedIdentity;
@@ -31,6 +41,7 @@ export interface AgyOpeningHolder extends AgyMemberScope {
 export interface AgyOpeningReceipt extends AgyOpeningHolder {sessionId:string}
 
 export interface AgyWindow {
+  window_gate?:boolean;
   gated:true;
   peer:Peer;
   leaseId:string;
@@ -78,6 +89,8 @@ export interface AgyOpenInput {
   mcpServers?: readonly AgyStdioMcpServer[];
 
   authorize?: () => void;
+
+  authorizeForegroundResume?: (record:AgyRuntimeRecord) => (()=>void)|undefined;
 
   authorizeEmptyRetry?: (previousGeneration:string) => void;
 
@@ -214,7 +227,9 @@ export interface AgyHostOps {
   contextRecoveryNeeded(route: AgyRoute): true | undefined;
   answerNative(route: AgyRoute, requestKey: string, input: AgyNativeReplyInput): Promise<AgyNativeReplyReceipt>;
   cancelOwned(route: AgyRoute): Promise<void>;
-  closeOwned(route: AgyRoute,options?:{handoff:true}): Promise<void>;
+  closeOwned(route: AgyRoute,options?:{handoff:true;beforeSubmit?:(submission:AgyStopSubmission)=>void}): Promise<void>;
+
+  stopNotReceived?(route:AgyStoppingRoute):Promise<boolean>;
   heldRecovery(route:AgyRoute):AgyHeldRecovery|undefined;
   canRetryHeld?(route:AgyRoute):boolean;
   recoverHeld(route:AgyRoute,authorize:()=>void,extra?:boolean):Promise<boolean>;

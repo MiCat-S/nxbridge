@@ -15,6 +15,7 @@ import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {openModReadReceipt} from '../integration/mod/mod-read-receipt.js';
 import {mod,type ModExecution} from '../integration/mod/mod-control.js';
 import {ImageSnapshots} from '../media/snapshots.js';
+import {IMAGE_LEGACY_MCP_LIMIT,IMAGE_LIMITS,IMAGE_MCP_HINT_BYTES,IMAGE_ROUTE_LIMITS} from '../media/contracts.js';
 import {atomicJson} from '../shared/files.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import type {Room,RoomAttachment} from '../shared/room-model.js';
@@ -25,6 +26,7 @@ import {registration} from './support/registration.js';
 import {temporaryDirectory} from './support/temporary.js';
 import {modelError} from '../integration/mcp/model-error.js';
 import {roomHeader} from '../broker/rooms/presentation.js';
+import {currentTerminalNotices} from '../broker/health/group-health-notices.js';
 import {BridgeError} from '../shared/errors.js';
 import type {RuntimeNotice} from '../broker/health/contracts.js';
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
@@ -937,6 +939,56 @@ test('多人房间历史重读和取件携带已授权图片，重读只结清�
   assert.equal(f.store.rooms.deliveryFor(other.id,f.c.id)?.state,'sending');
 });
 
+for(const format of ['claude-mod','mcp'] as const)test(format+' 结案取件与图片共用完整信封预算，重读原文不重放提示',async t=>{
+  const f=setup(t),room=f.store.rooms.create([f.c.id,f.x.id,f.y.id]),icon=await snapshot(f,f.x);
+  const author=format==='mcp'?f.y:f.c,key=format==='mcp'?'mcp_content':'result';
+  const omissions=()=>f.store.events(0,1000).filter(row=>row.type==='room.completion_tip.omitted').map(row=>row.data);
+  const pickup=async(body:string,image=icon)=>{
+    const original=f.accept(room,author,f.x,randomUUID(),'请核对');
+    const end=f.store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:f.x.id,callId:randomUUID(),
+      body,contentType:'text_images',attachments:[{ref:image.ref}],intent:'close',broadcast:true,inReplyTo:original.id,
+      addressees:[{peerId:author.id,replyRequired:false}]}).message;
+    const actor={...f.actor(author,randomUUID()),turnId:'actual-turn',result_format:format};
+    const {packet,wire}=blocks(await f.broker.dispatch('receive',actor),key);
+    assert.equal(packet.room_receipt.anchor,end.id);
+    assert.equal(packet.messages[0].message,body);
+    assert.deepEqual(packet.messages[0].image_refs,[image.ref]);
+    assert.ok(wire.some(block=>block.type==='image'&&(block.data??block.source?.data)===image.base64));
+    const retry=blocks(await f.broker.dispatch('receive',actor),key);
+    assert.deepEqual(retry.packet.room_receipt,packet.room_receipt);
+    assert.equal(retry.packet.messages[0].tip,undefined);
+    return{end,packet,plain:retry.packet,wire,actor};
+  };
+  const body='已核对"\\\n{"tip":"正文保留"}',first=await pickup(body);
+  assert.match(first.packet.messages[0].tip,/closed this.*top-level design/);
+  const history=await f.broker.dispatch('messages.read',{actor:f.actor(author,randomUUID()),message_ids:[first.end.id]});
+  assert.doesNotMatch(JSON.stringify(history),/closed this/);
+  assert.deepEqual(omissions(),[]);
+
+  const padding=IMAGE_LIMITS.textBytes-Buffer.byteLength(JSON.stringify(first.plain))-32;
+  const full=await pickup(body+'x'.repeat(padding));
+  assert.equal(full.packet.messages[0].tip,undefined);
+  assert.deepEqual(omissions(),[{reason:'text_budget'}]);
+
+
+  const width=format==='mcp'?512:1024,height=format==='mcp'?640:760;
+  const large=await snapshot(f,f.x,'close-large',Buffer.from(encode({width,height,data:Buffer.alloc(width*height*4,255)},
+    {colorType:ColorType.COLOR_ALPHA,deflateLevel:0})));
+  const cap=format==='mcp'?IMAGE_LEGACY_MCP_LIMIT.payload_bytes:IMAGE_ROUTE_LIMITS.claude.wire_bytes;
+  const size=(wire:NativeBlocks)=>format==='mcp'?
+    Buffer.byteLength(JSON.stringify({jsonrpc:'2.0',id:Number.MAX_SAFE_INTEGER,result:{content:wire}})+'\n')+IMAGE_MCP_HINT_BYTES:
+    Buffer.byteLength(JSON.stringify({value:{result:wire},context:{sessionId:author.sessionId,binding:first.actor.binding},
+      turnFloor:Number.MAX_SAFE_INTEGER},null,2)+'\n');
+  const extra=cap+1-size(first.wire)-large.base64.length+icon.base64.length;
+  assert.ok(extra>0&&extra<IMAGE_LIMITS.textBytes-1024);
+  const edge=await pickup(body+'x'.repeat(extra),large);
+  assert.equal(edge.packet.messages[0].tip,undefined);
+  assert.deepEqual(omissions(),[{reason:'text_budget'},{reason:'image_budget'}]);
+  assert.deepEqual(edge.packet,edge.plain);
+  edge.packet.messages[0].tip=first.packet.messages[0].tip;
+  assert.equal(size([{type:'text',text:JSON.stringify(edge.packet)},...edge.wire.slice(1)]),cap+1);
+});
+
 test('Claude Mod 取图含真实上下文、最长轮次号、缩进和换行，4 MiB 满额再多一字节不能交付原图',async t=>{
   const f=setup(t),room=f.store.rooms.create([f.c.id,f.x.id,f.y.id]);
   const width=1024,height=760,data=Buffer.from(encode({width,height,data:Buffer.alloc(width*height*4,255)},
@@ -1074,6 +1126,67 @@ test('同一 Codex 根窗口与本机连接经投影 hook 核验后可原样取�
   f.store.deactivate(f.x.id,endpoint.epoch);
   f.store.saveEndpoint({...endpoint,epoch:'next'});
   assert.equal(await read(connection),'preview');
+});
+
+test('Codex 断开后的取件不登记图片，已返回给失败轮次的图片暂停跨重连且不影响原文',async t=>{
+  const f=setup(t),{broker,store,c,x,y}=f;
+  store.updatePeer(x.id,{owner:'nxbridge'});
+  const room=store.rooms.create([c.id,x.id,y.id]),image=await snapshot(f,c);
+  const original=store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:c.id,callId:'request',body:'请核对图片',
+    addressees:[{peerId:x.id,replyRequired:true}],contentType:'text_images',attachments:[{ref:image.ref}]}).message;
+  const actor={...f.actor(x,'read-image'),turnId:'read-turn'};
+  const request={actor,message_ids:[original.id],result_format:'mcp'};
+  const images=broker['roomServices']!.images,endpoint=store.endpoint(x.id)!;
+  const disconnected=await broker.dispatch('messages.read',request,{connected:()=>false});
+  assert.equal(JSON.stringify(disconnected).includes(image.base64),false);
+  assert.equal(images.hasExposure(x,endpoint,actor.turnId),false);
+  assert.equal(store.rooms.deliveryFor(original.id,x.id)?.state,'accepted');
+  const read=blocks(await broker.dispatch('messages.read',request),'mcp_content');
+  assert.ok(read.wire.some(block=>block.type==='image'&&block.data===image.base64));
+  const fail=(id:string)=>broker.health.read(store.endpoint(x.id)!.address,{id:x.sessionId,status:{type:'idle'},turns:[{id,status:'failed',items:[],
+    error:{message:'unsupported image format PRIVATE',codexErrorInfo:{httpConnectionFailed:{httpStatusCode:415}}}}]});
+  fail(actor.turnId);
+  const now=Date.now;let elapsed=31_000;t.mock.method(Date,'now',()=>now()+elapsed);
+  const refresh=()=>broker['runtimeHealth'].refreshRoomNotices();
+  refresh();
+  const alert=broker.deliveryHealth.peek(room.id,c.id).find(n=>n.kind?.endsWith(':turn_failed'))!;
+  assert.match(alert.message,/paused new inline images/);
+  const secure=currentTerminalNotices(store,store.peer(c.id),room.id,store.rooms.membership(room.id,c.id)!.id).get(alert.id);
+  assert.match(secure!.body,/paused new inline images.*\/model.*Do not resend/);
+  assert.doesNotMatch(secure!.body,/PRIVATE|请核对图片|read-turn/);
+  const status=broker.status(f.actor(c,'status')) as {problems:{zh:string;member_id?:string}[]};
+  const paused=status.problems.find(p=>p.member_id===x.id&&p.zh.includes('旧图片还会随历史'));
+  assert.match(paused!.zh,new RegExp('nxbridge open codex --member '+x.id));
+  assert.match(paused!.zh,/\/model/);
+  assert.doesNotMatch(JSON.stringify(status),/PRIVATE/);
+  const claim=broker.deliveryHealth.prepare(room.id,c.id,alert.id,alert.scope)!;
+  assert.ok(claim);
+  broker.deliveryHealth.outcome(room.id,c.id,claim.id,'submitted');
+  const next={...request,actor:{...actor,callId:'next',turnId:'next-turn'}};
+  const references=async()=>{
+    const recovered=blocks(await broker.dispatch('messages.read',next),'mcp_content');
+    assert.equal(recovered.wire.some(block=>block.type==='image'),false);
+    assert.equal(recovered.packet.messages[0].body,'请核对图片');
+    assert.deepEqual(recovered.packet.messages[0].attachments,[{ref:image.ref}]);
+  };
+  await references();
+  store.deactivate(x.id,endpoint.epoch);
+  store.saveEndpoint({...endpoint,epoch:'next-generation',address:'unix://reconnected'});
+  fail(actor.turnId);
+  elapsed+=601_000;
+  refresh();
+  assert.equal(broker['runtimeHealth'].peerHealth(x)?.bridgeImagesPaused,true);
+  assert.equal(broker.deliveryHealth.peek(room.id,c.id).some(n=>n.kind?.endsWith(':turn_failed')),false);
+  await references();
+  fail(next.actor.turnId);refresh();
+  assert.equal(broker['runtimeHealth'].peerHealth(x)?.bridgeImagesPaused,undefined);
+  assert.equal(images.status(x).rejected_scopes.length,1);
+  elapsed+=31_000;refresh();
+  const later=broker.deliveryHealth.peek(room.id,c.id).find(n=>n.kind?.endsWith(':turn_failed'));
+  assert.ok(later);
+  assert.doesNotMatch(later.message,/paused new inline images/);
+  assert.equal(store.rooms.deliveryFor(original.id,x.id)?.state,'contextObserved');
+  assert.ok(store.media.get(image.ref));
 });
 
 test('图片渲染超过内联文本上限时，房间取件仍返回已领取的完整原文和引用',async t=>{

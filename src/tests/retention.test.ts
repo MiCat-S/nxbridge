@@ -120,7 +120,7 @@ test('成员、配对及消息的设置跟随原对象清理，活动状态和�
   store.deactivate(old.id);store.updatePeer(old.id,{state:'offline'});
   const retired=['modReload:'+old.id,'runtimeIncident:'+old.id,'subagentCompletions:'+old.id,'subagentCompletionSeen:'+old.id+':scope:child','providerRecovery:'+old.id,'receive:'+old.id+':binding:call'];
   const other=['modReload:'+c.id,'runtimeIncident:'+x.id,'subagentCompletionSeen:'+x.id+':scope:child','daemonWakeConsent:'+pair.id,'turnHealthDelivery:'+pair.id+':'+x.id,'custom:'+old.id];
-  for(const family of ['claudeContextHold','modReloadRestart','roomImageExposure','roomImageRejections']){
+  for(const family of ['claudeContextHold','modReloadRestart','roomImageExposure','roomImageRejections','roomImageLog']){
     retired.push(family+':'+old.id);other.push(family+':'+c.id);
   }
   for(const key of [...retired,...other])store.setSetting(key,{present:true});

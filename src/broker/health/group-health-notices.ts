@@ -15,6 +15,7 @@ import {terminalIssue,terminalWake} from './notice-policy.js';
 import {deliveryHealthKey,roomNoticeScope,type RuntimeNotice} from './contracts.js';
 import type {TurnHealth} from './turn-health.js';
 import {displayTimestamp} from '../../shared/time.js';
+import {codexImageNotice} from '../../hosts/codex/codex-model-request.js';
 import type {ManagedIncident} from '../recovery/managed-recovery.js';
 import type {IncidentStatus} from './runtime-incidents.js';
 
@@ -52,6 +53,11 @@ export function currentTerminalNotices(store:Store,peer:Peer,roomId:string,membe
     if(current?.groupId!==roomId||current.scope!==notice.effect.subject||
       !current.notices.some(row=>row.id===notice.id&&row.target===peer.id&&row.scope===scope&&row.fact===notice.factKey))continue;
     const failed=notice.kind!.endsWith(':turn_failed');
+    const image=failed&&subject.host==='codex'&&current.issues.find(issue=>issue.kind==='turn_failed'&&issue.factKey===notice.factKey)?.codexImage;
+    if(image){
+      result.set(notice.id,{subject,failed,body:'nxbridge: member '+subject.id+' stopped. '+codexImageNotice(image==='paused')});
+      continue;
+    }
     const reason=failed?'its turn failed':notice.kind!.endsWith(':pickup_exhausted')?'automatic wake attempts ran out':'automatic continuation failed';
     result.set(notice.id,{subject,failed,body:'nxbridge: member '+subject.id+' stopped because '+reason+'. Check nxbridge status for details. Decide whether to take over or message it. Do not resend earlier messages.'});
   }
@@ -216,10 +222,10 @@ export class GroupHealthNotices {
         continue;
       }
       apply(()=>{
-        this.delivery.enqueue(id,member,{id:noticeId,source:'pair_anomaly',state:'pending',scope:target.scope,
+        const queued=this.delivery.enqueue(id,member,{id:noticeId,source:'pair_anomaly',state:'pending',scope:target.scope,
           kind:prefix+issue.kind,issueKey:subject.id+':'+issue.kind,factKey:fact,message,tier,wake,subjectId:subject.id,subjectSession,...terminal,
           ...(issue.kind==='provider_pause'?{retainUntilReconciled:true}:{})});
-        this.store.event('health.group.alert',{groupId:id,memberId:subject.id,recipient:member,kind:issue.kind,fact},[subject.id,member]);
+        if(queued)this.store.event('health.group.alert',{groupId:id,memberId:subject.id,recipient:member,kind:issue.kind,fact},[subject.id,member]);
       });
     }
     for(const before of previous?.notices??[]){

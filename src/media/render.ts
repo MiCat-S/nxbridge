@@ -114,9 +114,21 @@ export async function renderImages(input: ImageRenderInput, snapshots: Pick<Imag
     encoded += base64Length(bytes.byteLength);
     omitted.delete(asset.id);
   }
-  const wire = addRemainder(payload, omitted.values());
+  let wire = addRemainder(payload, omitted.values());
   if (envelopeBytes(input, wire) + encoded > limit.payload_bytes)
     throw new BridgeError('image_render_limit', '这批信件及其图片引用超过渲染上限。');
+
+  const extra = input.textWithExtras;
+  let extrasOmitted: ImageRenderResult['extrasOmitted'];
+  if (extra !== undefined && extra !== text) {
+    if (Buffer.byteLength(extra) > IMAGE_LIMITS.textBytes) extrasOmitted = 'text_budget';
+    else {
+      const candidate = wire.slice();
+      candidate[0] = wireText(format, extra);
+      if (envelopeBytes(input, candidate) + encoded <= limit.payload_bytes) wire = candidate;
+      else extrasOmitted = 'image_budget';
+    }
+  }
   for (const {index, image} of selected) wire[index] = writer[format](image);
-  return {wire, renderedRefs: selected.map(item => item.image.ref), remainingRefs: [...omitted.keys()]};
+  return {wire, renderedRefs: selected.map(item => item.image.ref), remainingRefs: [...omitted.keys()], ...(extrasOmitted ? {extrasOmitted} : {})};
 }

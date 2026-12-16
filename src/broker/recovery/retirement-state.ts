@@ -5,8 +5,26 @@ import {claudeChild} from '../../hosts/claude/claude-child.js';
 import type {Peer,Endpoint} from '../../types.js';
 import {ownedProcessState,type OwnedIdentity,type ProcessState} from '../../process/process-stop.js';
 import type {RetirementRecord} from '../../storage/process-retirements.js';
+import type {Store} from '../../storage/store.js';
+import type {Takeover} from './takeover.js';
+import {originalHolders} from './takeover-custody.js';
 
 export const RETIREMENT_RECHECK_MS=10*60000;
+
+
+export function canQueueRetirement(store:Store,peer:Peer):boolean{
+  if(peer.host==='agy'||store.cooperationFor(peer.id))return false;
+  if(peer.owner==='nxbridge')return true;
+  const lease=store.setting<Takeover>('takeover:'+peer.id);
+  return !!lease?.adopted&&lease.peerId===peer.id&&originalHolders(store,lease,peer);
+}
+
+
+export function recoverRetirementWait(record:RetirementRecord):RetirementRecord{
+  if(record.code!=='foreground_active'||record.error!=='接管窗口仍存活，未回收后台。'||record.attempts<1)return record;
+  const {code,error,recheckAt,...rest}=record,attempts=record.attempts-1;
+  return attempts>=3?{...rest,attempts,nextAt:Number.MAX_SAFE_INTEGER,recheckAt}:{...rest,attempts,nextAt:0};
+}
 
 
 export async function retirementExited(home:string,peer:Peer,endpoint?:Endpoint):Promise<boolean>{
@@ -28,7 +46,7 @@ export async function retirementExited(home:string,peer:Peer,endpoint?:Endpoint)
 }
 
 export function retirementStatus(peerId:string,value:RetirementRecord){
-  const {claudeNative,...status}=value;
+  const {claudeNative,takeoverSessionId,...status}=value;
   return{peerId,...status,exhausted:value.nextAt===Number.MAX_SAFE_INTEGER,
     ...(value.code==='creation_evidence_missing'?{}:{action:'nxbridge retire --member '+peerId})};
 }

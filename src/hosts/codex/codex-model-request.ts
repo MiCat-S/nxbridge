@@ -3,7 +3,7 @@ import {statSync} from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { createRequire } from 'node:module';
 import type { TurnHealth } from '../../broker/health/turn-health.js';
-import {imageAdmissionRejection, type ImageAdmissionRejection} from '../../shared/image-admission.js';
+import type {ImageAdmissionRejection} from '../../shared/image-admission.js';
 import {providerCause} from '../../shared/provider-cause.js';
 import {diagnosticReason,serviceError} from './codex-service-error.js';
 
@@ -25,13 +25,60 @@ export function codexLoginRejection(error:unknown):TurnHealth['loginRejection']{
   if((error as {codexErrorInfo?:unknown}|null)?.codexErrorInfo==='unauthorized')return 'authentication_failed';
 }
 
+
+const imageCode=/^(?:invalid_(?:base64_)?image(?:_url|_format|_data|_size)?|unsupported_image(?:_format)?|image_too_(?:large|small))$/i;
+const imageReasons=[
+  /\b(?:invalid|malformed|unsupported|unrecognized|(?:does not|doesn't) (?:support|accept)|cannot (?:use|accept|process))\s+['"]?(?:input[_ -]?image|image_url|images?|vision inputs?)\b(?!\s+generation)/i,
+  /\b(?:model (?:does not|doesn't) support vision|could not process (?:the )?images?)\b(?=\s*(?:[.!?,;:]|$))/i,
+  /\binvalid content type[.:]\s*['"]?image_url['"]? is only supported by certain models\b/i,
+  /\b(?:input[_ -]?image|image_url|images?|vision)(?:\s+(?:inputs?|format|data|type|content))?\s+(?:(?:is|are) )?(?:invalid|malformed|unsupported|not supported|too large|must be)\b/i,
+  /\binvalid value:\s*['"](?:input_image|image_url)['"]|does not represent a valid image\b/i,
+];
+
+function imageFailure(status:unknown,reason:unknown,code?:unknown):ImageAdmissionRejection|undefined{
+  if(status!==400&&status!==415&&status!==422)return;
+  if(typeof code==='string'&&imageCode.test(code)||typeof reason==='string'&&imageReasons.some(test=>test.test(reason)))return{status};
+}
+
+
+interface ProviderError {message?:unknown;code?:unknown;type?:unknown;status?:unknown}
+function providerError(value:{error?:unknown;detail?:unknown}|null):ProviderError|undefined{
+  const error=value?.error;
+  if(error&&typeof error==='object'&&!Array.isArray(error))
+    return error as ProviderError;
+  if(typeof error==='string')return{message:error};
+  if(error==null&&typeof value?.detail==='string')return{message:value.detail};
+}
+
 export function codexImageRejection(error:unknown):ImageAdmissionRejection|undefined{
   if(!error||typeof error!=='object')return;
-  const value=error as {message?:unknown;additionalDetails?:unknown};
+  const value=error as {message?:unknown;additionalDetails?:unknown;codexErrorInfo?:string|Record<string,{httpStatusCode?:number}>};
   const message=typeof value.message==='string'?value.message:'';
-  const details=typeof value.additionalDetails==='string'?value.additionalDetails:'';
-  const status=codexHttpStatus(error)??Number(/^unexpected status (400|415|422)\b/i.exec(message)?.[1]);
-  return imageAdmissionRejection(status,message+' '+details);
+  const info=value.codexErrorInfo;
+  if(info==='unauthorized')return;
+  const fallback=/^unexpected status (\d{3})\b/i.exec(message);
+  let status=codexHttpStatus(error)??(fallback?Number(fallback[1]):undefined);
+  const causes:{message?:unknown;code?:unknown;inferred?:number}[]=[];
+  for(const raw of [message,value.additionalDetails]){
+    if(typeof raw!=='string')continue;
+    const body=raw.split(/, (?:url|request id|cf-ray|auth error(?: code)?): /i,1)[0]!.trim();
+    const start=body.indexOf('{');
+    if(start>=0){
+      try{
+        const data=JSON.parse(body.slice(start)),cause=providerError(data);
+        status??=data?.status??cause?.status;
+        if(!cause)continue;
+
+        const inferred=info==='other'&&start===0&&cause.type==='invalid_request_error'?400:undefined;
+        causes.push({message:cause.message,code:cause.code,inferred});
+      }catch{                       }
+    }else causes.push({message:body});
+  }
+
+  for(const cause of causes){
+    const rejected=imageFailure(status??(info==='badRequest'?400:cause.inferred),cause.message,cause.code);
+    if(rejected)return rejected;
+  }
 }
 interface LogRow {ts:number;ts_nanos:number;target:string;process_uuid:string;feedback_log_body:string}
 
@@ -48,8 +95,9 @@ export function modelRequestLog(row:LogRow,turnId:string,pid:number):ModelReques
     const error=/(?:^|:\s*)Turn error:\s*(\{.*\})\s*$/s.exec(text);if(!error)return;
     try{
       const value=JSON.parse(error[1]!);
-      if(value?.type!=='error'||!value.error||typeof value.error!=='object'||Array.isArray(value.error)||!Number.isInteger(value.status)||value.status<400||value.status>=600)return;
-      const imageRejection=imageAdmissionRejection(value.status,value.error.message);
+      const cause=providerError(value);
+      if(value?.type!=='error'||!cause||!Number.isInteger(value.status)||value.status<400||value.status>=600)return;
+      const imageRejection=imageFailure(value.status,cause.message,cause.code);
       return{state:'failed',kind:[401,403].includes(value.status)?'auth':value.status===429?'quota':'http',statusCode:value.status,at,source:'native-log',...(imageRejection?{imageRejection}:{})};
     }catch{return;}
   }
@@ -122,8 +170,10 @@ export class CodexModelRequests {
       for(const db of connections.values())closeLog(db);
     }
   }
-  read(home:string,sessionId:string,turnId:string,pid:number,completedAt?:number,probe:LogProbe|{progressAt:number}=completedAt===undefined?'diagnostic':'completed',explicit=false):ModelRequestStatus|undefined{
+  read(home:string,sessionId:string,turnId:string,pid:number,completedAt?:number,probe:LogProbe|{progressAt:number}=completedAt===undefined?'diagnostic':'completed',explicit=false,until?:number):ModelRequestStatus|undefined{
     const key=JSON.stringify([home,sessionId,turnId,pid]),cached=this.cache.get(key),now=Date.now();
+
+    if(until!==undefined&&now>=until)return cached?.value;
     if(typeof probe==='object'){
 
       if(!cached?.value||cached.value.at<probe.progressAt)return;
@@ -176,7 +226,14 @@ export function withModelRequest(health:TurnHealth,request:ModelRequestStatus|un
   const result:TurnHealth={...health,modelRequest:{...request,state:request.state!=='retrying'?request.state:health.state==='failed'||request.at<health.lastProgressAt||health.state==='ready'?'failed':'retrying'}};
 
   if(health.state==='failed'&&request.state==='failed'&&request.statusCode===401)result.loginRejection=401;
-  if(!result.imageRejection&&health.state==='failed'&&request.state==='failed'&&request.imageRejection)result.imageRejection=request.imageRejection;
+  if(result.loginRejection){
+    if(result.imageRejection)result.error=result.loginRejection===401?'HTTP 401':result.loginRejection;
+    delete result.imageRejection;
+    delete result.bridgeImagesPaused;
+  }else{
+    if(!result.imageRejection&&health.state==='failed'&&request.state==='failed'&&request.imageRejection)result.imageRejection=request.imageRejection;
+    if(result.imageRejection)result.error='模型服务拒绝了图片输入';
+  }
   result.modelRequest!.blocking=providerBlocked(result);return result;
 }
 export function modelRequestText(request:ModelRequestStatus):string{
@@ -184,7 +241,32 @@ export function modelRequestText(request:ModelRequestStatus):string{
   return `${cause}，${request.state==='failed'?'本轮已停止':request.state==='succeeded'?'最近请求已成功':'正在等待重试'}（最近一次 ${new Date(request.at).toLocaleTimeString('zh-CN',{hour12:false})}）`;
 }
 
-type ModelHealth=Pick<TurnHealth,'state'|'modelRequest'|'error'>;
+type ModelHealth=Pick<TurnHealth,'state'|'modelRequest'|'error'|'imageRejection'|'bridgeImagesPaused'>;
+
+
+export function codexImageFailure(pause:boolean,open?:string){
+  return {
+    zh:'模型服务拒收了图片输入。'+(pause?
+      'nxbridge 已停止往这个会话发新图片（只针对当前模型和服务），文字和图片引用照常送达。为避免误删新内容，没有自动撤回。'+
+      '会话记录里的旧图片还会随历史再次发送，所以可能继续失败。请'+
+      (open?'在独立终端运行 '+open+' 打开原会话，用 /model':'在原会话里用 /model')+
+      ' 换一个能接收这些图片的模型，看一眼进度再继续。没有合适的模型就等服务恢复。':
+      '会话记录里的旧图片还会随历史再次发送。'),
+    en:'The model service rejected image input. '+(pause?
+      'nxbridge paused new inline images for this session on this model and provider. Text and image refs are still delivered. No automatic rollback, which could delete new work. '+
+      'Earlier images are resent with history, so turns may keep failing. The user can '+
+      (open?'open the original session with '+open+' in an independent terminal, then use /model':'use /model in the original session')+
+      ' to pick a model that accepts these images, check progress and continue. If none is available, wait for service recovery.':
+      'Earlier images may be resent with history.'),
+    failed:true,
+  };
+}
+
+
+export function codexImageNotice(pause:boolean):string{
+  return codexImageFailure(pause).en+' Do not resend or request a retry. Take over urgent work.'+
+    (pause?' Recovery needs the user. Their status row has the steps, so mention it only if asked.':' Tell the user to check the original Codex window.');
+}
 
 
 export function failureStatus(health:ModelHealth|undefined){
@@ -205,6 +287,7 @@ export function providerStatusCause(health:ModelHealth|undefined):{zh:string;en:
     if(health?.state===undefined&&request?.state==='failed'&&request.blocking===true)return{...providerCause(request),failed:true};
     return;
   }
+  if(health.bridgeImagesPaused&&health.imageRejection)return codexImageFailure(true);
   const {status,kind,detail,error}=failureStatus(health);
   if(status&&detail&&/requires a newer version of Codex/i.test(detail))return{
     zh:`模型服务返回 ${status}，说当前模型要求更新版本的 Codex；持续出现就需要升级 Codex 或换用其他模型`,

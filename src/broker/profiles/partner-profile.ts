@@ -8,7 +8,7 @@ import { TAKEOVER_PERMISSION_TOOL_TEXT } from '../recovery/takeover-permission-c
 import { effectiveServiceTier, sameServiceTier, serviceTierNotice } from '../../hosts/codex/codex-service-tier.js';
 import { hostControlResult } from '../../shared/host-control-error.js';
 import type { EffectiveModelProfile,RecommendedProfileField } from '../../hosts/host-contract.js';
-import {takeoverMembershipMatches,type Takeover} from '../recovery/takeover.js';
+import {matchesRemoteCodexTakeover,takeoverMembershipMatches,type Takeover} from '../recovery/takeover.js';
 import {runtimeProfile} from './runtime-profile.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 
@@ -211,9 +211,9 @@ export class PartnerProfiles {
   adoptObserved(peer:Peer,actual:ProfileObservation,observedAt:number,readback=false,returned?:Takeover):boolean{
     const current=this.store.getPeer(peer.id),saved=current&&this.intent(current),lease=returned??this.store.setting<Takeover>('takeover:'+peer.id),endpoint=this.store.endpoint(peer.id);
     if(current?.owner!=='nxbridge'||!peer.sessionId||current.sessionId!==peer.sessionId)return false;
-    const foreground=lease?.sessionId===peer.sessionId&&!!lease.foreground&&takeoverMembershipMatches(this.store,lease)
-      &&observedAt>=lease.startedAt&&(peer.host!=='codex'||lease.endpoint?.address===endpoint?.address&&lease.endpoint?.epoch===endpoint?.epoch);
-    if(!saved&&!foreground)return false;
+    const foreground=lease?.sessionId===peer.sessionId&&!!(returned?lease.foreground:lease.verifiedNative)&&observedAt>=lease.startedAt&&
+      (peer.host==='codex'?!!endpoint&&matchesRemoteCodexTakeover(this.store,lease,current,endpoint):takeoverMembershipMatches(this.store,lease));
+    if(!foreground&&(lease||!saved))return false;
     const intent:PartnerProfileIntent=saved??{requested:{},source:'defaults',status:'applied',at:lease!.startedAt,sessionId:peer.sessionId};
     if(intent.sessionId!==peer.sessionId&&(intent.sessionId!==undefined||hasProfile(intent.requested))||observedAt<intent.at||observedAt===intent.at&&!readback)return false;
 

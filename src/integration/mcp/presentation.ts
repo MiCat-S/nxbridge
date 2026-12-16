@@ -225,7 +225,7 @@ export function formatGlobalStatus(status:any):string{
 
   sections.push(...formatGlobalRoomRows(status.rooms,status.peers).map(terminalText));
   sections.push(...continuationLines(status));
-  for(const problem of status.problems??[])if((problem.code==='broker_upgrade_pending'||problem.code==='config_error')&&!problem.quiet)sections.push(terminalText(problem.zh));
+  for(const problem of status.problems??[])if(['broker_upgrade_pending','config_error','detached_permission_hold','detached_takeover_wait'].includes(problem.code)&&!problem.quiet)sections.push(terminalText(problem.zh));
   const projectedRoomMembers=new Set(roomMemberIds(status.rooms?.filter((room:any)=>Array.isArray(room.problems))));
   sections.push(...status.peers.filter((peer:any)=>!projectedRoomMembers.has(peer.id)&&!pairs.some((pair:any)=>pair.claude===peer.id)).flatMap((peer:any)=>peer.claude_context_hold?.zh?[terminalText(peer.claude_context_hold.zh)]:[]));
 

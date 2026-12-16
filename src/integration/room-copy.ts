@@ -635,12 +635,12 @@ export function agyEnrollmentStatusText(members:readonly {name:string;host:strin
 const STATE_ZH:Record<string,string>={ready:'就绪',busy:'工作中',needsHuman:'等待用户',offline:'离线',unknown:'未知',paused:'已暂停',starting:'启动中'};
 const HOST_LABEL:Record<string,string>={claude:'Claude',codex:'Codex',agy:'Gemini'};
 const hostName=(host:unknown)=>typeof host==='string'?HOST_LABEL[host]??host:'成员';
-interface MemberView {partner_profile?:{tier_notice?:{message:string}};member_id?:string;name?:string;label?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;user_window?:string;in_foreground?:boolean;backgroundMode?:string;takeoverCommand?:string;worker?:{phase?:string};launch_failure?:Partial<RoomMemberView['launch_failure']>;launchFailure?:{code?:string;at?:number};mod_reload_restart?:{status_text?:{zh:string}};model?:string;unavailable_recommendations?:readonly string[];claude_context_hold?:{zh:string;en:string};recovery?:MemberRecoveryView;hosting?:MemberHostingView}
+interface MemberView {partner_profile?:{tier_notice?:{message:string}};member_id?:string;name?:string;label?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;user_window?:string;in_foreground?:boolean;backgroundMode?:string;takeoverCommand?:string;takeover_wait?:unknown;worker?:{phase?:string};launch_failure?:Partial<RoomMemberView['launch_failure']>;launchFailure?:{code?:string;at?:number};mod_reload_restart?:{status_text?:{zh:string}};model?:string;unavailable_recommendations?:readonly string[];claude_context_hold?:{zh:string;en:string};recovery?:MemberRecoveryView;hosting?:MemberHostingView}
 interface MemberRecoveryView {state?:string;precondition?:string;error?:string;user_step?:string;next_at?:number;since?:number;action?:string;recycle?:{status_text?:string;action?:string}}
 interface MemberHostingView {phase?:string;reason?:string;user_step?:string;since?:number;held_unsent?:number;delivery_hold?:{code?:string;status?:string;model?:string;since?:number}}
 export interface OpenCandidateMember {
   id?:string;member_id?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;sessionId?:string|null;
-  in_foreground?:boolean;user_window?:string;backgroundMode?:string;takeoverCommand?:string;
+  in_foreground?:boolean;user_window?:string;backgroundMode?:string;takeoverCommand?:string;takeover_wait?:unknown;
   worker?:{phase?:string};launchFailure?:{code?:string;at?:number};launch_failure?:MemberView['launch_failure'];recovery?:MemberRecoveryView;
 }
 export interface StatusProblem extends StatusVisibility {member_id?:string;code?:string;owner:'user'|'auto'|'ai';zh:string;en:string}
@@ -678,7 +678,7 @@ export function roomMemberWindow(member:OpenCandidateMember):'fg'|'bg'|undefined
 
 export function memberOpenCommand(member:OpenCandidateMember,options:{paused?:boolean}={}):string|undefined{
   const id=member.id??member.member_id;
-  if(!id||options.paused||member.enabled===false||member.host_enabled===false||memberIsForeground(member))return undefined;
+  if(!id||options.paused||member.enabled===false||member.host_enabled===false||member.takeover_wait||memberIsForeground(member))return undefined;
   if(member.recovery?.state==='exhausted'||member.recovery?.precondition==='claude_release_unresolved')return undefined;
   if(member.launchFailure?.code??member.launch_failure?.code)return undefined;
   if(member.owner!=='nxbridge')return undefined;
@@ -942,17 +942,21 @@ export function formatRoomStatus(status:any,now=Date.now()):string{
     ...(status?.outbound?.status_text?.zh?[status.outbound.status_text.zh]:[]),
   ].join('\n');
 }
+export function statusNamesMember(text:string,member:Pick<MemberView,'name'|'host'>):boolean{
+  return !!member.name&&(text.includes('「'+member.name+'」')||text.includes(member.name+'（'+hostName(member.host)+'）'));
+}
 export function statusProblemLines(problems:readonly StatusProblem[],members:readonly MemberView[]):string[]{
   const byId=new Map(members.map(member=>[member.member_id,member]));
   return visibleStatusProblems(problems).map(problem=>{
     const member=problem.member_id&&byId.get(problem.member_id);
     if(!member)return problem.zh;
-    return member.name&&problem.zh.includes('「'+member.name+'」')?`${problem.zh}（ID ${problem.member_id}）`:
+    return statusNamesMember(problem.zh,member)?`${problem.zh}（ID ${problem.member_id}）`:
       `${memberName(member)}（ID ${problem.member_id}）：${problem.zh}`;
   });
 }
 interface GlobalRoomPeer {
   id:string;cwd?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;sessionId?:string|null;
+  takeover_wait?:unknown;
   partner_profile?:MemberView['partner_profile'];
   in_foreground?:boolean;user_window?:string;worker?:{phase?:string};launchFailure?:{code?:string};
   takeoverCommand?:string;recovery?:MemberRecoveryView;hosting?:MemberHostingView;
@@ -971,7 +975,7 @@ export function formatGlobalRoomRows(rooms:readonly any[]|undefined,peers:readon
       return{member,peer,combined:{...member,sessionId:peer?.sessionId,partner_profile:member.partner_profile??peer?.partner_profile,owner:member.owner??peer?.owner,state:peer?.state??member.state,
         enabled:member.enabled!==false&&peer?.enabled!==false,host_enabled:member.host_enabled??peer?.host_enabled,
         in_foreground:member.in_foreground??peer?.in_foreground,user_window:member.user_window??peer?.user_window,
-        worker:member.worker??peer?.worker,launchFailure:member.launchFailure??peer?.launchFailure,
+        worker:member.worker??peer?.worker,launchFailure:member.launchFailure??peer?.launchFailure,takeover_wait:peer?.takeover_wait??member.takeover_wait,
         takeoverCommand:member.takeoverCommand??peer?.takeoverCommand,recovery:member.recovery??peer?.recovery,hosting:member.hosting??peer?.hosting}};
     });
     const roomMemberLine=({member,combined}:typeof merged[number])=>{

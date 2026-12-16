@@ -8,7 +8,7 @@ import {hostLabel,type Peer} from '../../types.js';
 import {shortRoomMessageId} from './message-ids.js';
 
 export type RoomRouteMember=Pick<Peer,'host'>&Partial<Pick<Peer,'id'|'name'|'owner'>>;
-export interface RoomHeaderOptions {shortIds?:boolean;omitReplyHint?:boolean}
+export interface RoomHeaderOptions {shortIds?:boolean;omitReplyHint?:boolean;tip?:string}
 export interface ReceivedRoomMessageOptions {shortMessageId?:boolean;shortRefs?:boolean}
 
 export function roomMemberName(member:RoomRouteMember):string{
@@ -41,7 +41,8 @@ export function roomHeader(store:Store,message:RoomMessage,delivery:RoomDelivery
     store.rooms.replyPolicy(message.id)==='any'?' reply_expected=any':' reply_expected':'';
   const hint=options.omitReplyHint?'':'; '+roomReplyHint(store.peer(delivery.peerId).host,from,
     options.shortIds?id:shortRoomMessageId(store,message.roomId,message.id));
-  return`[nxbridge message_id=${id} from ${JSON.stringify(from)} to ${JSON.stringify(to)}${topic}${message.intent==='close'?' intent=close':''}${reply}${parent}${receipt?' room_receipt='+receipt.id+' room_anchor='+receipt.anchor:''}${hint}]`;
+  const tip=options.tip?'; tip='+JSON.stringify(options.tip):'';
+  return`[nxbridge message_id=${id} from ${JSON.stringify(from)} to ${JSON.stringify(to)}${topic}${message.intent==='close'?' intent=close':''}${reply}${parent}${receipt?' room_receipt='+receipt.id+' room_anchor='+receipt.anchor:''}${hint}${tip}]`;
 }
 
 

@@ -9,7 +9,7 @@ import {type DeliveryHealth} from '../health/delivery.js';
 import {refreshHealth} from '../health/refresh.js';
 import type { TurnHealth } from '../health/turn-health.js';
 import { SILENCE_MS } from '../health/turn-health.js';
-import { failureStatus,providerBlocked } from '../../hosts/codex/codex-model-request.js';
+import { codexImageNotice,failureStatus,providerBlocked } from '../../hosts/codex/codex-model-request.js';
 import {providerCause} from '../../shared/provider-cause.js';
 import type { SyncReminder } from '../delivery/communication-tips.js';
 import {codexNamespace,pairMemberIds,partnerOf,type Endpoint,type Pair,type Peer} from '../../types.js';
@@ -57,7 +57,7 @@ function clearHookFailure(value:IntegrationEvidence):void{
 }
 
 
-export interface PairIssue {kind:string;message:string;factKey?:string;terminal?:boolean;firstSeenAt?:number;asOf?:number;tier?:1|2|3|4;settleMs?:number}
+export interface PairIssue {kind:string;message:string;factKey?:string;terminal?:boolean;firstSeenAt?:number;asOf?:number;tier?:1|2|3|4;settleMs?:number;codexImage?:'native'|'paused'}
 
 const FACT_KINDS=new Set(['turn_failed','provider_retry','continuation_failed','pickup_exhausted','subagent_completion_held','hooks_refresh_pending','hooks_idle_hint']);
 export function idleHintText(issue:PairIssue):string{
@@ -121,7 +121,13 @@ export function pairIssues(value:PairObservation):PairIssue[]{
   const {peer,endpoint,now,health,integration}=value,issues:PairIssue[]=[],add=(kind:string,message:string,factKey?:string,terminal?:boolean)=>issues.push({kind,message,...(factKey!==undefined?{factKey}:{}),...(terminal?{terminal}:{})});
   if(!value.pair.archived&&peer.launchFailure){add('launch_failed',`后台 ${peer.host} 启动失败：${peer.launchFailure.message}；消息已保留且未投递。修复原因后运行 nxbridge open ${peer.host} --member ${peer.id} 重试`);return issues;}
 
-  const failedTurn=()=>{if(health?.state==='failed'&&!value.questionPending)add('turn_failed',`${peer.host} turn ${health.turnId} failed: ${failureCause(health)}`,JSON.stringify([peer.id,health.turnId]),true);};
+  const failedTurn=()=>{
+    if(health?.state!=='failed'||value.questionPending)return;
+    const codexImage=peer.host==='codex'&&health.imageRejection?(health.bridgeImagesPaused?'paused':'native'):undefined;
+    const reason=codexImage?'model service rejected image input':failureCause(health);
+    issues.push({kind:'turn_failed',message:`${peer.host} turn ${health.turnId} failed${reason?': '+reason:''}`,
+      factKey:JSON.stringify([peer.id,health.turnId]),terminal:true,...(codexImage?{codexImage}:{})});
+  };
   if(value.pair.archived||endpoint?.pendingContext)return issues;
 
 
@@ -239,6 +245,8 @@ function automationStoppedText(peer:Peer,endpoint:Endpoint|undefined,kind:string
 }
 
 export function turnFailedText(peer:Peer,health:TurnHealth|undefined,issue:PairIssue):string{
+  if(peer.host==='codex'&&issue.codexImage)
+    return `nxbridge runtime monitor. Your Codex partner's turn ${health?.turnId??'unknown'} failed. `+codexImageNotice(issue.codexImage==='paused');
   const failure=failureStatus(health),persistent=failure.kind==='quota'||failure.kind==='auth';
   const decide=refusedRequest(failure)
     ? 'The provider refused the request itself (4xx, e.g. "model requires a newer Codex"); this usually repeats. Tell the user the exact error (user-owned fix, e.g. upgrade Codex or switch model; do not upgrade it yourself). If the work is still needed, at most one short resume msg (such refusals are sometimes intermittent), never loop resends; or take the work over.'
@@ -526,8 +534,8 @@ export class PairAnomalies {
         const terminal=terminalIssue(issue.kind)?{waitingOnFailure:!!issue.terminal&&dependencySince!==undefined}:{};
         if(existing)this.notices.updatePending(pair.id,target,id,message,scope,issue.factKey,{tier:tierFor,...terminal},apply);
         else apply(()=>{
-          this.notices.enqueue(pair.id,target,{id,source:'pair_anomaly',state:'pending',scope,message,tier:tierFor,...terminal,kind:'pair_anomaly:'+peer.id+':'+issue.kind,issueKey:peer.id+':'+issue.kind,factKey:issue.factKey,asOf:issue.asOf});
-          this.store.event('health.pair.alert',{pairId:pair.id,peerId:peer.id,recipient:target,noticeId:id,...issue});
+          const queued=this.notices.enqueue(pair.id,target,{id,source:'pair_anomaly',state:'pending',scope,message,tier:tierFor,...terminal,kind:'pair_anomaly:'+peer.id+':'+issue.kind,issueKey:peer.id+':'+issue.kind,factKey:issue.factKey,asOf:issue.asOf});
+          if(queued)this.store.event('health.pair.alert',{pairId:pair.id,peerId:peer.id,recipient:target,noticeId:id,...issue});
         });
       }
       if(JSON.stringify(previous)!==JSON.stringify(value))apply(()=>this.store.setSetting(key,value));

@@ -5,15 +5,15 @@ export const STORAGE_SCHEMA_MARKER='schema:storage-20261205';
 
 export const startupRecoveryFamilies=[
   'hosting','managedRuntimeConflict','managedSessionConflict','managedRecovery','managedAdopted',
-  'managedLaunchProof','legacyTakeoverNeedsUser','takeover','takeoverPermission','codexIdentity',
+  'managedLaunchProof','legacyTakeoverNeedsUser','takeover','takeoverAsserted','takeoverPermission','codexIdentity',
   'pairLoss','sessionHistory','sessionDeleted','deletedReplacement','implicitPartner','nativeContinuation','continuationRepair',
 ] as const;
 export const memberMapKeys=['windowRecoveryPending','processRetirements','legacyTakeoverMigration:v2'] as const;
 const peerFamilies=[
-  'nativeFeedback','formerMember','partnerProfileEvidence',
+  'nativeFeedback','formerMember','partnerProfileEvidence','takeoverResumed','agyForegroundResume',
   ...startupRecoveryFamilies,
   'claudeReplacement','claudeReplacementStage','claudeReplacementRetire','claudeReplacementReceipt',
-  'claudeContextHold','modReloadRestart','roomImageExposure','roomImageRejections',
+  'claudeContextHold','modReloadRestart','roomImageExposure','roomImageRejections','roomImageLog',
   'agyRoomStatus','agyTypedPrompts','checkpoint','claudeAutoFallback','claudeHealth','claudeReceiptFloor','claudeTurnStart','codexDirect','codexFailedRecovery',
   'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence','codexIdentityConsent',
   'codexRecycleAt','codexRecycleCandidate','codexRecycleDeliveredTurn','codexRecycleUserLine','codexTranscript',

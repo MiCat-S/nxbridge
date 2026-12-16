@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexDirectDelivery } from '../hosts/codex/codex-direct.js';
 import { CodexAdapter, threadRegistration } from '../hosts/codex/adapter.js';
-import {BridgeError,DeliveryError} from '../shared/errors.js';
+import {BridgeError,CodexSubmissionCancelled,DeliveryError} from '../shared/errors.js';
 import {RpcClient} from '../ipc/rpc.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { fixture } from './support/broker-fixture.js';
@@ -305,6 +305,54 @@ test('真实协调器胶水保留纯通知续跑来源',async t=>{
   const direct=(f.broker as any).codexDirect as CodexDirectDelivery;
   await direct.deliver(f.x,endpoint,[notice],async message=>JSON.stringify({notices:[{notice_id:message.id,message:message.body}]}),()=>true,()=>{});
   assert.deepEqual(f.codex.continuations,[{peerId:f.x.id,cause:'notice'}]);
+});
+
+for(const arrived of [true,false])test('图片续跑提交后撤销只核对原生回执，轮次已到达='+arrived,async t=>{
+  const {store,c,x,codex}=fixture(t),pair=store.pair(c.id,x.id),endpoint=store.endpoint(x.id)!;
+  const scope=JSON.stringify([pair.id,JSON.stringify([x.sessionId,endpoint.epoch])]),imageScopes=['scope'];
+  store.setSetting('codexDirect:'+x.id,{scope,attempts:[],continuation:{anchor:'nxbridge-old',notice:true,
+    sources:[{notice:true,id:'old'}],attempts:1,at:Date.now(),baseline:'previous',uncertain:true,imageScopes}});
+  const direct=new CodexDirectDelivery(store,codex),read=codex.injectionState.bind(codex);
+  const reads=t.mock.method(codex,'injectionState',async(...args:Parameters<typeof read>)=>{
+    const state=await read(...args);
+    return{...state,thread:{...state.thread,turns:[{id:arrived?'failed':'previous',status:'failed'}]}};
+  });
+  const confirmed:{id:string;scopes:readonly string[]}[]=[];
+  const run=()=>direct.deliver(x,endpoint,[],async()=>assert.fail('不能重投正文'),()=>true,()=>{},()=>false,
+    (id,scopes)=>confirmed.push({id,scopes}));
+  await run();await run();
+  assert.equal(reads.mock.callCount(),1);
+  assert.equal(direct.pending(x.id),false);
+  assert.equal(direct.ready(x,endpoint,pair.id,false),false);
+  assert.equal(codex.continuations.length,0);
+  assert.deepEqual(confirmed,arrived?[{id:'failed',scopes:imageScopes}]:[]);
+  const restored=new CodexDirectDelivery(store,codex);
+  assert.deepEqual(restored.continued(x,endpoint,'previous'),[]);
+  assert.deepEqual(restored.continued(x,{...endpoint,epoch:'new'},'failed'),[]);
+  assert.deepEqual(restored.continued(x,endpoint,'failed'),arrived?[]:imageScopes);
+  assert.deepEqual(restored.continued(x,endpoint,'other'),[]);
+});
+
+test('图片续跑确定在提交前撤销时还原原预约，已到达的原生轮次不会被迟到的超时覆盖',async t=>{
+  const {store,c,x,codex}=fixture(t),pair=store.pair(c.id,x.id),endpoint=store.endpoint(x.id)!;
+  const scope=JSON.stringify([pair.id,JSON.stringify([x.sessionId,endpoint.epoch])]);
+  const item={anchor:'nxbridge-old',notice:true,attempts:0,at:0,imageScopes:['scope']};
+  store.setSetting('codexDirect:'+x.id,{scope,attempts:[],continuation:item});
+  const direct=new CodexDirectDelivery(store,codex);
+  let attempts=0;
+  codex.continueInjected=async()=>{
+    if(++attempts===1)throw new CodexSubmissionCancelled();
+    assert.deepEqual(direct.continued(x,endpoint,'started'),item.imageScopes);
+    throw new DeliveryError('timeout','回执迟到',true);
+  };
+  const run=()=>direct.deliver(x,endpoint,[],async()=>assert.fail('不能重投正文'),()=>true,()=>{});
+  await run();
+  assert.deepEqual(direct.status(x.id)?.continuation,item);
+  direct.nativeReady(x,endpoint,pair.id);
+  await run();await run();
+  assert.equal(attempts,2);
+  assert.equal(direct.status(x.id)?.continuation,undefined);
+  assert.equal(direct.pending(x.id),false);
 });
 
 test('耗尽且结果未知的通知续跑改为真实来信后仍先核验旧提交，再给新来信完整预算',async t=>{

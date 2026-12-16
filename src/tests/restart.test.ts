@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { fixture,lifecycle } from './support/broker-fixture.js';
 import {activeRefreshEndpoint,attachRefreshBroker,harness} from './support/codex-refresh.js';
 import { registration } from './support/registration.js';
+import { windowRequest } from './support/takeover-controller.js';
 import { manualCodexRestart, restartArguments } from '../hosts/codex/codex-restart.js';
 import { assertNoPendingCodexWork,assertCodexWorkIdle } from '../hosts/codex/codex-runtime-work.js';
 import { RpcClient } from '../ipc/rpc.js';
@@ -167,7 +168,7 @@ test('重启隔离目标投递，其他方向照常，新来信仅在恢复后�
   };
   const restarting=broker.dispatch('codex.restart',{});await waiting;
   await assert.rejects(broker.dispatch('codex.restart',{}),{code:'restart_in_progress'});
-  await assert.rejects(broker.dispatch('open',{host:'codex'}),{code:'restart_in_progress'});
+  await assert.rejects(broker.dispatch('open',{host:'codex',...await windowRequest()}),{code:'restart_in_progress'});
   const incoming=store.accept(pair,c,'重启期间的新消息','during'),outgoing=store.accept(pair,x,'另一方向仍能投递','other-direction');
   await broker.pump();assert.equal(store.message(incoming.id).state,'accepted');assert.equal(codex.delivered.length,0);assert.equal(claude.delivered[0]?.id,outgoing.id);
   finish();assert.equal((await restarting as any).restarted,true);await broker.pump();

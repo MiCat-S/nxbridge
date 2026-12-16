@@ -8,6 +8,7 @@ import {stringify} from 'smol-toml';
 import {Broker,type Adapters} from '../broker/coordinator.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {CodexAdapter,connectAppServer} from '../hosts/codex/adapter.js';
+import {codexServerVersion} from '../hosts/codex/codex-client-identity.js';
 import {readTakeoverPolicy} from '../hosts/codex/codex-takeover-permission.js';
 import {sameTakeoverModelSettings} from '../hosts/takeover-permission.js';
 import {selectHostLaunch} from '../hosts/host-launch.js';
@@ -18,6 +19,7 @@ import {Store} from '../storage/store.js';
 import {FakeAdapter} from '../tests/support/fake-adapter.js';
 import {releaseNativeTestLaunches} from '../tests/support/native-launch.js';
 import {registration} from '../tests/support/registration.js';
+import {returnUnstarted,windowRequest} from '../tests/support/takeover-controller.js';
 import {temporaryDirectory} from '../tests/support/temporary.js';
 
 test('原生空闲后台只恢复原审批方式、审批人和沙箱权限，保留后来模型设置',{timeout:90000},async t=>{
@@ -111,14 +113,20 @@ test('原生空闲后台只恢复原审批方式、审批人和沙箱权限，�
   store.setSetting(stateKey,{sessionId,inFlight:{choice:{id:changeId,original,final:beforeOpen,state:'failed',
     error:'restore_unconfirmed',requestPair:pair.id},intent:{at:Date.now()-12000,before:beforeOpen},
     probe:{generation,attempts:3,nextAt:Date.now()+30000}}});
-  const opened=await broker.dispatch('open',{host:'codex',peer_id:member.id}) as {leaseId:string};
+  t.diagnostic('开窗前原生握手版本 '+(codexServerVersion(rpc)??'未知'));
+  const probes=t.mock.method(codex,'probeTakeoverPermission');
+  const opened=await broker.dispatch('open',{host:'codex',peer_id:member.id,...await windowRequest()}) as {leaseId:string};
+
+  const openingProbe=probes.mock.calls.find(({arguments:args})=>args[6]?.before.offset===beforeOpen.offset&&!args[5]);
+  assert.ok(openingProbe,'主动开窗须对当前未决写入执行一次允许刷新快照的核验');
+  await openingProbe.result;
   probed=(await readTakeoverPolicy(history,sessionId)).evidence;
   assert.ok(probed.offset>beforeOpen.offset);
   assert.deepEqual(probed.policy,closed.policy);
   assert.ok(sameTakeoverModelSettings(probed,closed));
   const reconciled=store.setting<{inFlight?:unknown;choice?:{error?:string}}>(stateKey);
   assert.equal(reconciled?.inFlight,undefined);assert.equal(reconciled?.choice?.error,'restore_not_applied');
-  assert.deepEqual(await broker.dispatch('open.return',{peer_id:member.id,session_id:sessionId,lease_id:opened.leaseId,foreground_ended:true}),{returned:true});
+  await returnUnstarted(broker,peer(),opened.leaseId);
 
   writeConfig({...definition,filesystem:{':root':'write'}});
   await assert.rejects(restore(),{code:'policy_not_representable'});

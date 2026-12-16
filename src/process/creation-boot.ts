@@ -20,7 +20,11 @@ export async function currentCreationBoot():Promise<CreationBoot|undefined>{
       {encoding:'utf8',windowsHide:true,timeout:3000}).then(({stdout})=>{
       const guid=/\bMachineGuid\s+REG_SZ\s+([0-9a-f-]{36})\s*$/im.exec(stdout)?.[1];
       return guid&&uuid.test(guid)?digest(guid):undefined;
-    },()=>undefined);
+    },()=>undefined).then(machine=>{
+
+      if(!machine)windowsMachine=undefined;
+      return machine;
+    });
     const machine=await windowsMachine;
     if(machine)return{domain:'windows',machine,uptime:uptime()};
   }else if(process.platform==='linux'){

@@ -1,0 +1,1563 @@
+{
+  "specHash": "36bce72e83ea5d803871fda7ff67109b2cd0b14e4c52d8d41a1c788ded9c461c",
+  "runs": {
+    "absent": [
+      {
+        "event": "init",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "alive",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "wrongNumber",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "wrongHolder",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "priorLease",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "lateSend",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "fence",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": true,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "notReceived",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": true,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "done",
+          "record": "same",
+          "sent": false
+        }
+      }
+    ],
+    "beforeClose": [
+      {
+        "event": "init",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "cancel",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "done",
+          "record": "same",
+          "sent": false
+        }
+      }
+    ],
+    "cancel": [
+      {
+        "event": "init",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "cancel",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "guardFailed",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "done",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "lateSend",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "done",
+          "record": "same",
+          "sent": false
+        }
+      }
+    ],
+    "displaced": [
+      {
+        "event": "init",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "successor",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "reserved",
+          "record": "successor",
+          "sent": false
+        }
+      },
+      {
+        "event": "same",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "done",
+          "record": "same",
+          "sent": false
+        }
+      }
+    ],
+    "fenced": [
+      {
+        "event": "init",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "fence",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": true,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": true,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "notReceived",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": true,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "done",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": true,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "done",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "transferAck",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": true,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "done",
+          "record": "same",
+          "sent": true
+        }
+      }
+    ],
+    "interrupted": [
+      {
+        "event": "init",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "error",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "released",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "unverified",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "alive",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "changedDuringProbe",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "commitFailed",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": true,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": true,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": true,
+          "history": true,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "done",
+          "record": "same",
+          "sent": true
+        }
+      }
+    ],
+    "missing": [
+      {
+        "event": "init",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "direct",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "missing",
+          "sent": true
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "missing",
+          "sent": true
+        }
+      },
+      {
+        "event": "alive",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "missing",
+          "sent": true
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": true,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "done",
+          "record": "missing",
+          "sent": true
+        }
+      }
+    ],
+    "oldDeath": [
+      {
+        "event": "init",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "direct",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "successor",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "successor",
+          "sent": true
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": true,
+          "numbered": false,
+          "occupied": false,
+          "owner": false,
+          "phase": "done",
+          "record": "successor",
+          "sent": true
+        }
+      }
+    ],
+    "receipt": [
+      {
+        "event": "init",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "notReceived",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "fence",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": true,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "notReceived",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": true,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "otherSession",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": true,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "transferAck",
+        "state": {
+          "displaced": false,
+          "draining": true,
+          "fenced": true,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "alive",
+        "state": {
+          "displaced": false,
+          "draining": true,
+          "fenced": true,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "displaced": false,
+          "draining": true,
+          "fenced": true,
+          "fileClosed": true,
+          "history": true,
+          "numbered": true,
+          "occupied": true,
+          "owner": false,
+          "phase": "done",
+          "record": "same",
+          "sent": true
+        }
+      }
+    ],
+    "restored": [
+      {
+        "event": "init",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "successor",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "successor",
+          "sent": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "successor",
+          "sent": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "successor",
+          "sent": true
+        }
+      },
+      {
+        "event": "same",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "lateSend",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "alive",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": true,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "done",
+          "record": "same",
+          "sent": true
+        }
+      }
+    ],
+    "successor": [
+      {
+        "event": "init",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": false,
+          "occupied": false,
+          "owner": true,
+          "phase": "reserved",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": true,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "same",
+          "sent": true
+        }
+      },
+      {
+        "event": "inconsistent",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "inconsistent",
+          "sent": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "displaced": false,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "inconsistent",
+          "sent": true
+        }
+      },
+      {
+        "event": "successor",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "successor",
+          "sent": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "successor",
+          "sent": true
+        }
+      },
+      {
+        "event": "alive",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "successor",
+          "sent": true
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": false,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "stopping",
+          "record": "successor",
+          "sent": true
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "displaced": true,
+          "draining": false,
+          "fenced": false,
+          "fileClosed": false,
+          "history": true,
+          "numbered": true,
+          "occupied": false,
+          "owner": false,
+          "phase": "done",
+          "record": "successor",
+          "sent": true
+        }
+      }
+    ]
+  }
+}

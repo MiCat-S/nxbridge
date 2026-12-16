@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './support/broker-fixture.js';
+import { returnUnstarted,windowRequest } from './support/takeover-controller.js';
 import {BridgeError} from '../shared/errors.js';
 import { formatStatus } from '../integration/mcp/presentation.js';
 
@@ -16,7 +17,10 @@ test('后台启动失败可见且保留未提交消息，普通泵不重复启�
   assert.match(reason,/custom command starts a single host.*Messages are saved.*nxbridge open codex --member/);
   assert.doesNotMatch(reason,/启动父链仍有两个独立候选/);
   await f.broker.pump();assert.equal(launches,1);assert.ok(f.broker.pairAnomalies.issues(failed.id).some(issue=>issue.kind==='launch_failed'));
-  f.codex.create=create;await f.broker.dispatch('open',{host:'codex',actor});await f.broker.pump();
+  f.codex.create=create;
+  const opened=await f.broker.dispatch('open',{host:'codex',actor,...await windowRequest()}) as {leaseId:string};
+  await returnUnstarted(f.broker,f.store.peer(failed.id),opened.leaseId);
+  await f.broker.pump();
   assert.equal(f.store.peer(failed.id).launchFailure,undefined);assert.equal(f.store.pairFor(f.c.id)!.id,pair.id);assert.equal(f.codex.woken.length,1);
   assert.equal(f.codex.delivered[0]?.id,sent.message_id);assert.equal(f.store.message(sent.message_id).state,'contextObserved');
 });

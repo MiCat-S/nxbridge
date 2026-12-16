@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { CodexModelRequests, modelRequestLog, providerBlocked, providerStatusCause, withModelRequest } from '../hosts/codex/codex-model-request.js';
+import { codexImageRejection, CodexModelRequests, modelRequestLog, providerBlocked, providerStatusCause, withModelRequest } from '../hosts/codex/codex-model-request.js';
 import { temporary } from './support/temporary.js';
 import { fixture } from './support/broker-fixture.js';
 import { failureCause, pairIssues } from '../broker/pairing/pair-anomalies.js';
@@ -295,6 +295,58 @@ test('只有同一宿主轮次的图片请求终态产生最小拒绝事实',()=
   assert.doesNotMatch(JSON.stringify(request),/private|unsupported/);
   assert.deepEqual(withModelRequest({...health,imageRejection:undefined},request).imageRejection,{status:422});
   assert.equal(withModelRequest({...health,state:'ready',imageRejection:undefined},request).imageRejection,undefined);
+  const login=withModelRequest({...health,bridgeImagesPaused:true},modelRequestLog(terminal(401),turnId,42));
+  assert.equal(login.loginRejection,401);
+  assert.equal(login.imageRejection,undefined);
+  assert.equal(login.bridgeImagesPaused,undefined);
+  assert.equal(withModelRequest({...health,imageRejection:undefined,loginRejection:401},request).imageRejection,undefined);
+  tracker.observe(address,{method:'turn/completed',params:{threadId,turn:{status:'failed',error}}});
+  assert.equal(tracker.get(address,threadId)?.imageRejection,undefined,'未绑定轮次的回执不能归因于当前图片');
+});
+
+test('Codex 固定拒图与上游明确错误可以识别，错误类型和元数据不能拼成拒图证据',()=>{
+  const image='Invalid image in your last message. Please remove it and try again.';
+  const provider=(message:string,code?:string,status?:number)=>JSON.stringify({status,error:{type:'invalid_request_error',code,message}});
+  for(const [status,error] of [
+    [400,{message:image,codexErrorInfo:'badRequest'}],
+    [400,{message:'This model does not support vision.',codexErrorInfo:'badRequest'}],
+    [400,{message:provider('Could not process image'),codexErrorInfo:'badRequest'}],
+    [400,{message:'Invalid content type. image_url is only supported by certain models.',codexErrorInfo:'badRequest'}],
+    [415,{message:'{"error":"Could not process image","status":415}',codexErrorInfo:'badRequest'}],
+    [422,{message:'{"detail":"Could not process image"}',codexErrorInfo:{httpConnectionFailed:{httpStatusCode:422}}}],
+    [400,{message:provider('Cannot decode','invalid_image_format'),codexErrorInfo:'other'}],
+    [400,{message:provider('This model does not support image inputs.'),codexErrorInfo:'other'}],
+    [400,{message:provider("Invalid value: 'input_image'. Supported values are 'input_text'."),codexErrorInfo:'other'}],
+    [415,{message:'unexpected status 415 Unsupported Media Type: '+provider('Invalid image_url')+', url: https://example.invalid/'}],
+    [422,{message:provider('input_image format not supported',undefined,422),codexErrorInfo:'other'}],
+    [422,{message:'Request failed',additionalDetails:'image data is invalid',codexErrorInfo:{httpConnectionFailed:{httpStatusCode:422}}}],
+  ] as const)assert.deepEqual(codexImageRejection(error),{status},error.message);
+  for(const error of [
+    {message:image,codexErrorInfo:'other'},
+    {message:'This model does not support vision generation.',codexErrorInfo:'badRequest'},
+    {message:'Could not process image generation tool',codexErrorInfo:'badRequest'},
+    {message:'{"detail":[{"input":"Invalid image"}]}',codexErrorInfo:'badRequest'},
+    {message:'{"data":{"error":"Invalid image"}}',codexErrorInfo:'badRequest'},
+    {message:'{"error":"Invalid image","status":400}',codexErrorInfo:'unauthorized'},
+    {message:provider('Invalid image',undefined,401),codexErrorInfo:'badRequest'},
+    {message:'Invalid image',additionalDetails:provider('Invalid image',undefined,429),codexErrorInfo:'badRequest'},
+    {message:'unexpected status 500: Invalid image',codexErrorInfo:'badRequest'},
+    {message:'invalid tool argument',codexErrorInfo:'badRequest'},
+    {message:provider("Invalid value: 'input_text'. Supported values are 'input_image' and 'input_file'."),codexErrorInfo:'other'},
+    {message:'unexpected status 400 Bad Request: invalid API key, url: https://image.test/unsupported'},
+    {message:'unexpected status 415: invalid tool, auth error: unsupported image'},
+    {message:'invalid image data',codexErrorInfo:{httpConnectionFailed:{httpStatusCode:'415'}}},
+    {message:'unexpected status 415: invalid tool',additionalDetails:'image'},
+    {message:'unexpected status 415: unsupported image generation tool'},
+    {message:'unexpected status 500: '+provider('image format unsupported',undefined,400)},
+    {message:'unexpected status 415: {"error":{"message":"input_image unsupported"'},
+    {message:provider('Invalid image',undefined,429),codexErrorInfo:'other'},
+    {message:'Input image failed',codexErrorInfo:{httpConnectionFailed:{httpStatusCode:415}}},
+  ])assert.equal(codexImageRejection(error),undefined,error.message);
+  for(const cause of [{detail:'Could not process image'},{error:'This model does not support vision.'}]){
+    const feedback_log_body='turn{turn.id=turn}: Turn error: '+JSON.stringify({type:'error',status:422,...cause});
+    assert.deepEqual(modelRequestLog({...terminal(),feedback_log_body},'turn',42)?.imageRejection,{status:422});
+  }
 });
 
 test('流式请求的终止失败覆盖旧 HTTP 200，排除其他目标或轮次，后续成功仍可恢复',t=>{

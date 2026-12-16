@@ -28,6 +28,8 @@ export const imageCaptureSchema=z.discriminatedUnion('phase',[
 export const targetSchema=z.object({actor:actorSchema.optional(),pair_id:text.optional(),peer_id:text.optional(),session_id:text.optional(),native:z.object({host,pid:z.number().int().positive(),procStart:text}).optional()});
 export const profileSchema=z.object({model:z.string().min(1).nullable().optional(),effort:z.union([z.string().min(1),z.number().finite()]).nullable().optional(),serviceTier:z.string().min(1).nullable().optional()});
 export const processSchema=z.object({pid:z.number().int().positive(),procStart:text});
+export const windowProcessSchema=processSchema.extend({generationFormat:z.enum(['win-filetime','linux-starttime','darwin-lstart']).optional()});
+export const windowReportSchema=z.object({controller:windowProcessSchema,entry:windowProcessSchema.optional(),outcome:z.enum(['not_started','waited'])});
 
 export const hookClientSchema=z.object({
   hook_pid:z.number().int().positive(),config_home:text,config_home_explicit:z.boolean().optional(),cwd:text,

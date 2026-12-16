@@ -1,4 +1,6 @@
 import type { Store } from '../../storage/store.js';
+import {revokePendingAgyTransfers,revokeWindowTransfer,windowTransferGuard} from '../../storage/membership-effects.js';
+import {hostEnabled} from '../../config/host-enabled.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
 import {type Endpoint,type Peer,type BridgeConfig} from '../../types.js';
 import type { SessionPolicy } from '../../hosts/codex/codex-session-profile.js';
@@ -13,7 +15,7 @@ export { profileVersionSupported } from '../../hosts/host-version.js';
 import type { CodexServiceTierPauseDetail } from '../../hosts/codex/codex-service-tier.js';
 import { managedRuntimes, runtimeFor, managedRuntimeState, managedRuntimeNativeState, removeManagedRuntime, saveManagedRuntime, type ManagedRuntime, type RuntimeRecord } from '../../hosts/managed-runtimes.js';
 import { codexSubagent, codexUserWindow } from '../../hosts/codex/codex-lineage.js';
-import { nativeConfigHome, processIdentity, codexArguments, codexAppServerArguments, probeProcesses } from '../../process/process.js';
+import { nativeConfigHome, processIdentity, codexArguments, codexAppServerArguments } from '../../process/process.js';
 import { knownNativeProcesses, type KnownNativeProcess } from '../../process/native-processes.js';
 import { ownedProcesses } from '../../process/owned-processes.js';
 import { parkLaunchFailure, type LaunchPark } from '../../hosts/launch-park.js';
@@ -21,6 +23,9 @@ import type {CodexDeliveryHold} from '../delivery/codex-delivery-gate.js';
 import {deliverySince} from '../delivery/delivery-onset.js';
 import type {DeliveryCounts} from '../health/contracts.js';
 import type {Takeover} from './takeover.js';
+import {activeTakeoverMember} from './takeover-custody.js';
+import {observeWindow,cleanupWindowCompletion} from '../../hosts/takeover-window.js';
+import {sameWindowProcess} from '../../hosts/window-evidence.js';
 import {AgyRuntimeRecords,closedAgyRoute,sameAgyHolder} from '../../hosts/agy/runtime-record.js';
 import {recordClosedAgyGeneration} from '../rooms/agy-closure.js';
 import type {AgyHostOps} from '../../hosts/agy/contracts.js';
@@ -36,6 +41,11 @@ export interface HostingRecord {
   historyRecovery?:{fragments:number;bytes:number};
 }
 export const hostingKey=(id:string)=>'hosting:'+id;
+
+export function assertedTakeover(store:Store,id:string):boolean{
+  const lease=store.setting<Takeover>('takeover:'+id);
+  return lease?.assertedAt!==undefined||!!lease?.foreign?.length;
+}
 export const codexForegroundEndKey=(address:string,sessionId:string)=>'codexForegroundEnd:'+address+'|'+sessionId;
 export interface CodexForegroundEnd {runtimeId?:string;pid?:number;procStart?:string;epoch:string;exact:boolean;released?:boolean}
 export function codexForegroundEnd(store:Store,peer:Peer,endpoint=store.endpoint(peer.id)):CodexForegroundEnd|undefined{
@@ -106,29 +116,50 @@ function holderTopology(store:Store,peer:Peer,stoppingEpoch?:string):string{
 }
 
 export class SessionTransfers {
-  private pending=new Map<string,{kind:'adopt'|'release';work:Promise<unknown>;cancel:()=>void}>();
+  private observe=observeWindow;
+  private pending=new Map<string,{kind:'adopt'|'release';guard?:()=>void;work:Promise<unknown>;cancel:()=>void}>();
   constructor(private store:Store,private config:BridgeConfig,private home:string,private ops:{
     agy?:Pick<AgyHostOps,'previousProcessState'>;
+    retirePermissions?:(id:string)=>void;
     hostingStatus?:(peer:Peer)=>ReturnType<typeof hostingStatus>;
     holder:(peer:Peer)=>Promise<'alive'|'dead'|'unknown'>;prepare:(peer:Peer)=>Promise<void>;stop:(peer:Peer,endpoint:Endpoint,guard:()=>void)=>Promise<void>;enabled:(peer:Peer)=>void;
     loaded?:(peer:Peer,endpoint:Endpoint)=>Promise<'alive'|'dead'|'unknown'>;daemon?:(peer:Peer,runtime:{pid:number;procStart:string})=>Promise<'alive'|'dead'|'unknown'>;cleanup?:(peer:Peer,endpoint:string,guard:()=>void)=>Promise<void>;
     inspect?:(runtime:ManagedRuntime,sessionId:string)=>Promise<{id:string;parentThreadId?:string|null;source?:any;threadSource?:string;status?:{type:string}}|undefined>;
     processes?:(host:'codex'|'claude')=>Promise<KnownNativeProcess[]>;identity?:typeof processIdentity;
-  }){}
+  }){
+    if(!hostEnabled(config,'agy'))revokePendingAgyTransfers(store);
+  }
   private view(peer:Peer){return this.ops.hostingStatus?this.ops.hostingStatus(peer):hostingStatus(this.store,peer);}
-  private assert(peer:Peer){this.ops.enabled(peer);const membership=this.store.cooperationFor(peer.id);if(peer.host!=='codex'&&peer.host!=='agy'||!peer.sessionId||!membership)throw new BridgeError('session_missing','托管切换需要房间中的 Codex 或 Gemini 原会话。');return membership;}
+  private assert(peer:Peer){
+    this.ops.enabled(peer);
+    const membership=this.store.cooperationFor(peer.id);
+    if(peer.host!=='codex'&&peer.host!=='agy'||!peer.sessionId||!membership)throw new BridgeError('session_missing','托管切换需要房间中的 Codex 或 Gemini 原会话。');
+    if(assertedTakeover(this.store,peer.id))throw new BridgeError('holder_unknown','原会话窗口仍待核验，保留当前托管归属。');
+    return membership;
+  }
   private human(peer:Peer):void{
     if(peer.state==='needsHuman'||this.store.questions(true).some(q=>q.from===peer.id||q.to===peer.id))throw new BridgeError('pending_approval','原会话仍有问题或审批待处理；请先 nxbridge open codex 打开并回答，再切换托管。');
   }
-  private run(peer:Peer,kind:'adopt'|'release',work:(cancelled:()=>boolean)=>Promise<unknown>):Promise<unknown>{
-    const pending=this.pending.get(peer.id);if(pending?.kind===kind)return pending.work;
+  private run(peer:Peer,kind:'adopt'|'release',work:(cancelled:()=>boolean)=>Promise<unknown>,guard?:()=>void):Promise<unknown>{
+    const pending=this.pending.get(peer.id);if(pending?.kind===kind&&pending.guard===guard)return pending.work;
     let cancelled=false;
     const run=()=>peer.host==='agy'?work(()=>cancelled):withCodexRestartTiming({kind:kind==='adopt'?'hosting_restore':'hosting_release'},timing=>this.store.event('codex.restart.timing',timing),()=>{
       traceCodexRestartTarget(peer,this.store.endpoint(peer.id));return work(()=>cancelled);
     });
-    const execute=pending?pending.work.catch(()=>{}).then(run):run(),next=execute.finally(()=>{if(this.pending.get(peer.id)?.work===next)this.pending.delete(peer.id);});this.pending.set(peer.id,{kind,work:next,cancel:()=>{cancelled=true;}});return next;
+    const execute=pending?pending.work.catch(()=>{}).then(run):run(),next=execute.finally(()=>{if(this.pending.get(peer.id)?.work===next)this.pending.delete(peer.id);});this.pending.set(peer.id,{kind,guard,work:next,cancel:()=>{cancelled=true;}});return next;
   }
-  private waiting(peer:Peer):unknown{const live=!!this.store.endpoint(peer.id)&&peer.state!=='offline';this.store.updatePeer(peer.id,{owner:'user'});writeHosting(this.store,this.store.peer(peer.id),{background:false,released:true,phase:live?undefined:'awaiting_window',reason:undefined,userStep:live?undefined:'按平时方式重新打开原 Codex 会话。',attempts:0,nextAt:undefined});return{status:'paired',hosting:this.view(this.store.peer(peer.id))};}
+  private relinquish(peer:Peer):Peer{
+    this.ops.retirePermissions?.(peer.id);
+
+    this.store.deleteSetting('takeoverResumed:'+peer.id);
+    if(peer.host==='agy')this.store.deleteSetting('agyForegroundResume:'+peer.id);
+    this.store.updatePeer(peer.id,{owner:'user'});return this.store.peer(peer.id);
+  }
+  private waiting(peer:Peer):unknown{
+    const live=!!this.store.endpoint(peer.id)&&peer.state!=='offline';
+    this.store.transaction(()=>writeHosting(this.store,this.relinquish(peer),{background:false,released:true,phase:live?undefined:'awaiting_window',reason:undefined,userStep:live?undefined:'按平时方式重新打开原 Codex 会话。',attempts:0,nextAt:undefined}));
+    return{status:'paired',hosting:this.view(this.store.peer(peer.id))};
+  }
   async wait(peer:Peer):Promise<unknown>{this.assert(peer);if(this.pending.has(peer.id)||runtimeFor(this.home,{peerId:peer.id}))return this.release(peer);return this.waiting(peer);}
   private failed(peer:Peer,error:unknown,phase:'adopting'|'releasing'):void{const record=hostingRecord(this.store,peer);if(!record||phase==='adopting'&&record.released)return;const attempts=(record.attempts??0)+1,key=(error as {bootstrapProbeKey?:string}).bootstrapProbeKey,launchPark=phase==='adopting'?parkLaunchFailure(error,this.home,this.config,peer,record.configHome,this.store.setting<any>('managedLaunchProof:'+peer.id)??{}):undefined;writeHosting(this.store,peer,{phase,reason:(error as BridgeError).code??'holder_unknown',userStep:describeError(error),attempts,bootstrapProbeKey:key,launchPark,nextAt:launchPark||(error as BridgeError).code==='bootstrap_policy_unsupported'&&key?Number.MAX_SAFE_INTEGER:Date.now()+Math.min(300000,5000*2**Math.min(attempts-1,6))});}
   async reconcileOwned(peer:Peer):Promise<boolean>{
@@ -175,7 +206,7 @@ export class SessionTransfers {
     return this.run(peer,'adopt',async cancelled=>{
       peer=this.store.peer(peer.id);this.ops.enabled(peer);
       const pair=requestedPair;
-      if(cancelled()||!this.store.membershipMatches(peer.id,pair)||peer.sessionId!==id)throw new BridgeError('session_changed','等待托管切换期间，原房间、会话或用户选择已经改变。');
+      if(cancelled()||assertedTakeover(this.store,peer.id)||!this.store.membershipMatches(peer.id,pair)||peer.sessionId!==id)throw new BridgeError('session_changed','等待托管切换期间，原房间、会话或用户选择已经改变。');
       if(peer.host==='agy')return this.adoptAgy(peer,options,cancelled);
       const prior=hostingRecord(this.store,peer);
       const endpoint=this.store.endpoints(peer.id).filter(ep=>ep.configHome).sort((a,b)=>b.seenAt-a.seenAt)[0];
@@ -184,7 +215,7 @@ export class SessionTransfers {
       if(prior?.configHome&&!sameDirectory(prior.configHome,home)||this.store.endpoints(peer.id).some(ep=>ep.configHome&&!sameDirectory(ep.configHome,home)))throw new BridgeError('original_home_changed','指定配置目录与原会话不一致，未切换托管。');
       if(options.cwd&&!sameDirectory(options.cwd,peer.cwd))throw new BridgeError('cwd_mismatch',`原目录为 ${peer.cwd}，请求目录为 ${options.cwd}；请先在原生窗口明确选择目录。`);
       let topology=holderTopology(this.store,peer),owner=peer.owner;
-      const guard=(checkHolder=true)=>{const current=this.store.peer(peer.id);this.ops.enabled(current);if(current.owner!==owner||current.sessionId!==id||!this.store.membershipMatches(current.id,pair)||cancelled()||hostingRecord(this.store,current)?.released||this.store.setting('managedSessionConflict:'+peer.id)||this.store.setting('managedRuntimeConflict:'+peer.id)||checkHolder&&holderTopology(this.store,current)!==topology)throw new BridgeError('session_changed','托管切换期间会话、房间或原生持有者已经改变。');return current;};
+      const guard=(checkHolder=true)=>{const current=this.store.peer(peer.id);this.ops.enabled(current);if(current.owner!==owner||current.sessionId!==id||!this.store.membershipMatches(current.id,pair)||cancelled()||assertedTakeover(this.store,peer.id)||hostingRecord(this.store,current)?.released||this.store.setting('managedSessionConflict:'+peer.id)||this.store.setting('managedRuntimeConflict:'+peer.id)||checkHolder&&holderTopology(this.store,current)!==topology)throw new BridgeError('session_changed','托管切换期间会话、房间或原生持有者已经改变。');return current;};
       if(peer.owner==='nxbridge'&&this.store.endpoint(peer.id)&&peer.state!=='offline'){
         await this.settleOwned(peer);return{status:hostingGate(this.store,this.store.peer(peer.id))?'held':'paired',hosting:this.view(this.store.peer(peer.id))};
       }
@@ -226,16 +257,20 @@ export class SessionTransfers {
         return{status:'paired',hosting:this.view(this.store.peer(peer.id))};
       }catch(error){
         const current=this.store.getPeer(peer.id);
-        if(current?.sessionId===id&&current.owner===owner&&this.store.membershipMatches(peer.id,pair)&&!cancelled())this.failed(current,error,'adopting');
+        if(current?.sessionId===id&&current.owner===owner&&this.store.membershipMatches(peer.id,pair)&&!cancelled()&&!assertedTakeover(this.store,peer.id))this.failed(current,error,'adopting');
         throw error;
       }
     });
   }
   async release(peer:Peer):Promise<unknown>{
     const membership=this.assert(peer),id=peer.sessionId!;
+    if(peer.host==='agy'&&(membership.paused||this.store.peer(peer.id).state==='paused'))
+      throw new BridgeError('session_changed','Gemini 成员或房间已暂停，未转交后台归属。');
+    const checkRelease=peer.host==='agy'?windowTransferGuard(this.store,peer.id):undefined;
     const request=()=>{
+      checkRelease?.();
       const current=this.store.peer(peer.id);this.ops.enabled(current);
-      if(current.sessionId!==id||!this.store.membershipMatches(current.id,membership))throw new BridgeError('session_changed','释放前，房间或原会话已经改变。');
+      if(current.sessionId!==id||!this.store.membershipMatches(current.id,membership)||assertedTakeover(this.store,peer.id))throw new BridgeError('session_changed','释放前，房间、原会话或持有者已经改变。');
       return current;
     };
 
@@ -243,18 +278,25 @@ export class SessionTransfers {
     if(pending?.kind==='adopt'){if(peer.host!=='agy')this.human(request());pending.cancel();}
     return this.run(peer,'release',async()=>{
       if(peer.host==='agy')return this.releaseAgy(request(),request);
-      peer=request();const prior=hostingRecord(this.store,peer),lease=this.store.setting<any>('takeover:'+peer.id),topology=holderTopology(this.store,peer),owner=peer.owner;
+      peer=request();const prior=hostingRecord(this.store,peer),lease=this.store.setting<Takeover>('takeover:'+peer.id),topology=holderTopology(this.store,peer),owner=peer.owner;
       const unchanged=()=>{
         const current=request();
-        if(current.owner!==owner||holderTopology(this.store,current)!==topology||this.store.setting<{id:string}>('takeover:'+peer.id)?.id!==lease?.id)throw new BridgeError('session_changed','释放核验期间原生持有者已经改变。');
+        if(current.owner!==owner||holderTopology(this.store,current)!==topology||JSON.stringify(this.store.setting('takeover:'+peer.id))!==JSON.stringify(lease))throw new BridgeError('session_changed','释放核验期间原生持有者已经改变。');
         this.human(current);return current;
       };
       if(prior?.released&&peer.owner==='user'&&(!prior.phase||prior.phase==='awaiting_window'&&prior.verified))return{status:'paired',hosting:this.view(peer)};
-      if(lease?.foreground&&(await probeProcesses([lease.foreground]))[0]==='alive'){
-        unchanged();
-        this.store.transaction(()=>{this.store.updatePeer(peer.id,{owner:'user'});writeHosting(this.store,this.store.peer(peer.id),{background:false,released:true,phase:undefined,verified:true,reason:undefined});});return{status:'paired',hosting:this.view(this.store.peer(peer.id))};
+      if(lease){
+        const observation=await this.observe(lease,peer.host,{home:this.home});
+        const current=unchanged();
+        if(!observation.native||!activeTakeoverMember(this.store,lease,current))
+          throw new BridgeError('holder_unknown','尚未核实原生接管窗口，已保留后台归属。请等原会话窗口登记后重试。');
+        this.store.transaction(()=>{
+          const user=this.relinquish(current);
+          if(lease.adopted)this.store.setSetting('managedAdopted:'+peer.id,null);
+          writeHosting(this.store,user,{background:false,released:true,phase:undefined,verified:true,reason:undefined});
+        });
+        return{status:'paired',hosting:this.view(this.store.peer(peer.id))};
       }
-      if(lease)throw new BridgeError('holder_unknown','临时接管窗口尚未核验退出，请返回原窗口后重试。');
       this.human(peer);const runtime=runtimeFor(this.home,{peerId:peer.id});
       if(peer.owner==='user'&&!runtime&&(!prior?.phase||prior.phase==='adopting')){
         if(pending?.kind==='adopt'||prior?.phase==='adopting'){
@@ -266,7 +308,10 @@ export class SessionTransfers {
       if(!runtime&&prior?.released&&!this.store.endpoint(peer.id)){closeHostedWindow(this.store,peer);writeHosting(this.store,this.store.peer(peer.id),{phase:'awaiting_window',verified:true,reason:undefined});return{status:'paired',hosting:this.view(this.store.peer(peer.id))};}
       if(runtime){
         const exited=await this.retireExitedRuntime(runtime,unchanged);unchanged();
-        if(exited){closeHostedWindow(this.store,peer);this.store.updatePeer(peer.id,{owner:'user'});writeHosting(this.store,this.store.peer(peer.id),{background:false,released:true,phase:'awaiting_window',verified:true,reason:undefined});return{status:'paired',hosting:this.view(this.store.peer(peer.id))};}
+        if(exited){
+          this.store.transaction(()=>{closeHostedWindow(this.store,peer);writeHosting(this.store,this.relinquish(peer),{background:false,released:true,phase:'awaiting_window',verified:true,reason:undefined});});
+          return{status:'paired',hosting:this.view(this.store.peer(peer.id))};
+        }
       }
       const stopEpoch=this.store.endpoint(peer.id)?.epoch??(runtime?this.store.endpoints(peer.id).find(ep=>ep.address===runtime.value.endpoint)?.epoch:undefined);
       const releasingTopology=holderTopology(this.store,peer,stopEpoch);
@@ -278,7 +323,7 @@ export class SessionTransfers {
       const fail=(error:unknown)=>{
         try{this.failed(guard(),error,'releasing');}catch(check){if((check as BridgeError).code!=='session_changed')throw check;}
       };
-      const beginRelease=()=>this.store.transaction(()=>{this.store.updatePeer(peer.id,{owner:'user'});writeHosting(this.store,this.store.peer(peer.id),{background:false,released:true,phase:'releasing',reason:undefined,verified:false});});
+      const beginRelease=()=>this.store.transaction(()=>writeHosting(this.store,this.relinquish(peer),{background:false,released:true,phase:'releasing',reason:undefined,verified:false}));
       if(runtime&&runtime.value.state!=='ready'&&this.ops.cleanup){
         beginRelease();
         try{
@@ -293,7 +338,7 @@ export class SessionTransfers {
       beginRelease();
       try{await timeCodexRestart('old_runtime',()=>this.ops.stop(this.store.peer(peer.id),endpoint,guard));closeHostedWindow(this.store,guard());writeHosting(this.store,this.store.peer(peer.id),{phase:'awaiting_window',verified:true,userStep:`原后台已退出。按平时方式打开原会话 ${id}（目录 ${peer.cwd}）。`});return{status:'paired',hosting:this.view(this.store.peer(peer.id))};}
       catch(error){fail(error);throw error;}
-    });
+    },checkRelease);
   }
   private async adoptAgy(peer:Peer,options:{home?:string;cwd?:string},cancelled:()=>boolean){
     const pair=this.store.cooperationFor(peer.id)!;
@@ -340,15 +385,15 @@ export class SessionTransfers {
   private async releaseAgy(peer:Peer,request:()=>Peer){
     const lease=this.store.setting<Takeover>('takeover:'+peer.id);
     if(peer.owner==='nxbridge'){
-      if(!lease?.agy?.ready||!lease.foreground||(await probeProcesses([lease.foreground]))[0]!=='alive')
+      if(!lease?.agy?.ready||!lease.foreground)
         throw new BridgeError('holder_unknown','尚未确认 Gemini 接管窗口已打开，保留原后台归属。');
-      const current=this.store.setting<Takeover>('takeover:'+peer.id);
-      if(request().owner!==peer.owner||current?.id!==lease.id||current.foreground?.pid!==lease.foreground.pid||
-        current.foreground.procStart!==lease.foreground.procStart)
+      const observation=await this.observe(lease,peer.host,{home:this.home});
+      const current=request();
+      if(JSON.stringify(this.store.setting('takeover:'+peer.id))!==JSON.stringify(lease)||!activeTakeoverMember(this.store,lease,current))
         throw new BridgeError('session_changed','Gemini 的接管窗口已经改变，未转交后台归属。');
-      const binding=this.store.bindings.current(peer.id);
-      if(!binding||binding.sessionId!==peer.sessionId||binding.pid!==lease.foreground.pid||binding.procStart!==lease.foreground.procStart){
-        this.store.setSetting('takeover:'+peer.id,{...current,agy:{...current.agy,release:true}});
+      if(!observation.native||!sameWindowProcess(observation.native,lease.foreground)||!lease.agy.bindingEpoch){
+        if(observation.verdict!=='active')throw new BridgeError('holder_unknown','尚未核实 Gemini 接管窗口，保留原后台归属。');
+        this.store.setSetting('takeover:'+peer.id,{...lease,agy:{...lease.agy,release:true}});
         return{status:'held',hosting:this.view(peer)};
       }
     }
@@ -358,8 +403,19 @@ export class SessionTransfers {
 
   releaseBoundAgy(peer:Peer,lease?:Takeover):void{
     this.store.transaction(()=>{
-      if(lease?.agy)this.store.setSetting('takeover:'+peer.id,null);
-      this.store.updatePeer(peer.id,{owner:'user'});
+      if(lease?.agy){
+        const current=this.store.peer(peer.id),binding=this.store.bindings.current(peer.id);
+        if(!binding||binding.epoch!==lease.agy.bindingEpoch||
+          !sameWindowProcess(binding,lease.foreground)||JSON.stringify(this.store.setting('takeover:'+peer.id))!==JSON.stringify(lease))
+          throw new BridgeError('session_changed','Gemini 窗口或房间已改变，未转交托管权。');
+
+        if(!hostEnabled(this.config,'agy')||!activeTakeoverMember(this.store,lease,current)){
+          revokeWindowTransfer(this.store,peer.id,lease);return;
+        }
+        this.store.setSetting('takeover:'+peer.id,null);
+        this.store.afterCommit('takeover_agy_cleanup',()=>cleanupWindowCompletion(this.home,lease));
+      }
+      this.relinquish(peer);
       writeHosting(this.store,peer,{background:false,released:true,phase:undefined,reason:undefined,verified:true},lease?.agy?.configHome);
       this.store.event('hosting.released',{peerId:peer.id,sessionId:peer.sessionId});
     });

@@ -14,19 +14,24 @@ const optionValues=new Set(['add-dir','agent','conversation','r','resume','effor
   'json-schema','log-file','mode','model','output-format','p','print','prompt','print-timeout','project','settings']);
 
 
-export function agyProcessMode(argv:readonly string[]):ProcessMode{
+export function agyProcessMode(argv:readonly string[],target?:{sessionId:string;bound:boolean}):ProcessMode{
   if(!argv[0])return'unsupported';
-  let headless=false;
+  let headless=false,matched=false;
   for(let i=1;i<argv.length;i++){
     const arg=argv[i]!;
     if(!arg.startsWith('-'))return arg==='acp'?'acp':'unsupported';
     const name=arg.replace(/^-{1,2}/,'').split('=',1)[0]!;
     if(name==='remote-agent')return'unsupported';
+    if(target&&(name==='conversation'||name==='r'||name==='resume')){
+      const session=arg.includes('=')?arg.slice(arg.indexOf('=')+1):argv[i+1];
+      if(matched||session!==target.sessionId)return'unsupported';
+      matched=true;
+    }
     if(name==='p'||name==='print'||name==='prompt')headless=true;
 
     if(optionValues.has(name)&&!arg.includes('='))i++;
   }
-  return headless?'headless':'interactive';
+  return headless?'headless':target&&!target.bound&&!matched?'unsupported':'interactive';
 }
 
 export interface AgyProcessReader {

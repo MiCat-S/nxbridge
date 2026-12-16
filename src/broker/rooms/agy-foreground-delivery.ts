@@ -1,11 +1,11 @@
 import {randomUUID} from 'node:crypto';
 import type {Store} from '../../storage/store.js';
 import type {Endpoint} from '../../types.js';
-import {AGY_HOOK_CLAIM_RESERVE_MS,createTranscriptCursor,initTranscriptCursorAtEnd,scanAgyTranscriptBatches,type AgyTranscriptCursor} from '../../hosts/agy/hook-bundle.js';
-import {hookBudget,hookDeadline} from '../../shared/time-budget.js';
+import {createTranscriptCursor,initTranscriptCursorAtEnd,scanAgyTranscriptBatches,type AgyTranscriptCursor} from '../../hosts/agy/hook-bundle.js';
 import {memberEnabled} from '../member-control.js';
 import type {AgyForegroundContext} from './agy-foreground.js';
 import {agyPickupNotice,renderAgyMidturn,selectAgyBatch} from './agy-midturn.js';
+import {recordTipOmission} from './completion-tip.js';
 import type {RoomInstructions} from './instructions.js';
 import {currentMemberEndpoint} from './member-facts.js';
 import {claimRoomBatch,type RoomRuntime} from './runtime.js';
@@ -62,10 +62,9 @@ export class AgyForegroundDelivery {
   }
 
   async hookEvent(context:AgyForegroundContext,connected?:()=>boolean):Promise<HookResult>{
-    const {input,endpoint}=context;
+    const {input,endpoint,claimDeadline}=context;
     if(connected?.()===false)return{};
-    const deadline=hookDeadline(input.started_at,hookBudget('agy',input.event).request-AGY_HOOK_CLAIM_RESERVE_MS);
-    const available=()=>connected?.()!==false&&performance.now()<deadline&&!this.runtime.deliveryPaused;
+    const available=()=>connected?.()!==false&&performance.now()<claimDeadline&&!this.runtime.deliveryPaused;
     if(input.event!=='SessionStart')await this.runtime.reconcile(context.peer);
     const current=this.store.getPeer(context.peer.id);
     if(!current||!memberEnabled(this.store,current)||current.sessionId!==input.conversation_id||endpoint.mode!=='agy-foreground'||
@@ -132,6 +131,7 @@ export class AgyForegroundDelivery {
 
       for(const {id,claim} of claims)this.store.rooms.transition({membershipId,messageId:id},'unknown',{
         expected:claim,evidence:'AGY 轮中原文等待会话记录核验。'});
+      recordTipOmission(this.store,rendered.tipOmission);
       return{inject_text:rendered.text};
     });
   }

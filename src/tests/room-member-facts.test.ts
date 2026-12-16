@@ -1,3 +1,4 @@
+import {claimDirectWindow} from './support/takeover-direct.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {RoomCoordinator,type RoomMemberFactChange} from '../broker/rooms/coordinator.js';
@@ -117,7 +118,10 @@ test('远程接管用前台租约识别用户窗口，与后台进程身份分�
   const takeovers=new Takeovers(store),lease=takeovers.begin(x,store.endpoint(x.id));
   assert.equal(store.bindings.current(x.id),undefined);
   assert.equal(facts().user_window,'background');
-  takeovers.claim(x.id,lease.id,{pid:process.pid+1,procStart:'前台代次'});
+  const entry={pid:process.pid+1,procStart:'前台代次'};
+  takeovers.claim(x.id,lease.id,entry);
+  assert.equal(facts().user_window,'background','旧版入口没有原生客户端证明');
+  claimDirectWindow(store,takeovers,lease,entry);
   assert.deepEqual(facts(),{model:'gpt-6.2-sol',model_family:'gpt',user_window:'here'});
   store.adopt(x.id,{...input,model:'gpt-6.2-astra',endpoint:{...input.endpoint,runtimeId:'后台二'}});
   assert.deepEqual(facts(),{model:'gpt-6.2-astra',model_family:'gpt',user_window:'background'});

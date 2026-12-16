@@ -1,5 +1,5 @@
 import type {HealthStorage,RuntimeNotice} from './contracts.js';
-import {sameEffect,type EffectScope} from '../../storage/effect-scope.js';
+import {sameEffect,sameSessionCredit,type EffectScope} from '../../storage/effect-scope.js';
 
 export const HEALTH_NOTICE_INTERVAL_MS=60000;
 export const HEALTH_NOTICE_REPEAT_MS=600000;
@@ -111,7 +111,10 @@ export class HealthNoticePolicy {
   }
   private priorCredit(notice:RuntimeNotice,state:Admission|undefined){
     const last=state?.kinds[notice.kind??notice.source??'runtime'];
-    return last?.effect&&!sameEffect(last.effect,notice.effect,this.storage.bindings)?undefined:last;
+    if(!last?.effect||sameEffect(last.effect,notice.effect,this.storage.bindings))return last;
+
+    if(notice.source==='pair_anomaly'&&notice.kind?.endsWith(':turn_failed')&&notice.factKey&&last.factKey===notice.factKey&&
+      notice.effect&&this.storage.getPeer?.(notice.effect.subjectId)?.host==='codex'&&sameSessionCredit(last.effect,notice.effect))return last;
   }
   sameFact(recipient:string,notice:RuntimeNotice):boolean{
     return notice.factKey!==undefined&&coveredByAdmission(notice,this.priorCredit(notice,this.state(recipient)));

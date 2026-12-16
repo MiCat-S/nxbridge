@@ -10,7 +10,7 @@ import type { CommonHostOps, EffectiveModelProfile } from '../../hosts/host-cont
 import { hostingGate } from '../recovery/session-hosting.js';
 import { PartnerProfiles, codexProfileSchema, hasProfile, type PartnerProfileIntent } from './partner-profile.js';
 import { syncFrozenProfiles } from './frozen-profile.js';
-import {takeoverMembershipMatches,type Takeover} from '../recovery/takeover.js';
+import {matchesRemoteCodexTakeover,type Takeover} from '../recovery/takeover.js';
 
 interface ProfileEnvironment {
   readonly store:Store;
@@ -29,6 +29,7 @@ interface ProfileHooks {
   sealed?():boolean;
   paused?():boolean;
   lifecycle:(id:string)=>ProfileLifecycle;
+  permissionHeld:(id:string)=>boolean;
   beginChange:(id:string)=>()=>void;
   pump:()=>Promise<void>;
   nativeIdle?:(peerId:string)=>boolean;
@@ -56,6 +57,9 @@ export class PartnerProfileCoordination {
   }
   private ready(peer:Peer):boolean{
     return peer.state==='ready'||peer.host==='agy'&&this.hooks.nativeIdle?.(peer.id)===true;
+  }
+  private writeHeld(peer:Peer):boolean{
+    return peer.host==='codex'&&this.hooks.permissionHeld(peer.id);
   }
   private operation(peer:Peer,intent:PartnerProfileIntent,ownRestart=false){
     const {store}=this.environment,membership=store.cooperationFor(peer.id),requested=JSON.stringify(intent.requested);
@@ -85,17 +89,22 @@ export class PartnerProfileCoordination {
     if(!intent||intent.submitting||intent.status!=='pending'&&!(peer.host==='agy'&&this.profiles.awaitingCatalog(intent))||
       (intent.sessionId?intent.sessionId!==peer.sessionId:peer.host!=='agy')||!hasProfile(intent.requested)||peer.owner!=='nxbridge'||!this.ready(peer)||!endpoint||!room||room.paused)return;
     const state=this.hooks.lifecycle(peer.id);
-    if(state.stopped||!state.enabled||state.preparing||state.restarting||state.retiring||state.takingOver||hostingGate(store,peer))return;
+    if(state.stopped||!state.enabled||state.preparing||state.restarting||state.retiring||state.takingOver||hostingGate(store,peer)||this.writeHeld(peer))return;
     let optionalRecommendations=peer.host==='agy'?(['model','effort'] as const).filter(field=>intent.sources?.[field]==='recommended'):[];
     if(peer.host==='agy'){
       const plan=adapters.agy.profilePlan?.(peer,endpoint,intent.requested,intent.inheritedEffort,optionalRecommendations);
       if(!this.profiles.prepareAgy(peer,intent,plan))return;
       if(plan?.combined)optionalRecommendations=[];
     }
-    const {current,guard}=this.operation(peer,intent,true),release=this.hooks.beginChange(peer.id);
+    const {current,guard:check}=this.operation(peer,intent,true),release=this.hooks.beginChange(peer.id);
+
+    const guard=()=>{
+      check();
+      if(this.writeHeld(peer))throw new BridgeError('session_busy','权限改回结果仍待核对，设置保留到核对后再应用。');
+    };
     let acknowledged=false;
     try{
-      guard();
+      check();
 
       store.setSetting('partnerProfile:'+peer.id,{...intent,submitting:true});
       const actual=await adapters[peer.host].setProfile(peer,endpoint,this.profiles.pendingUpdate(peer,intent),guard,{optionalRecommendations});
@@ -149,11 +158,11 @@ export class PartnerProfileCoordination {
   }
   async returned(peer:Peer,lease:Takeover):Promise<void>{
     const {store,adapters}=this.environment,endpoint=store.endpoint(peer.id),before=this.profiles.intent(peer),startedAt=Date.now();
-    if(peer.host!=='codex'||peer.owner!=='nxbridge'||!endpoint||endpoint.address!==lease.endpoint?.address||endpoint.epoch!==lease.endpoint.epoch)return;
-    const context=this.profiles.context(peer),guard=()=>{
-      const current=store.peer(peer.id),intent=this.profiles.intent(current);
-      if(current.owner!=='nxbridge'||current.sessionId!==lease.sessionId||!takeoverMembershipMatches(store,lease)||store.setting('takeover:'+peer.id)
-        ||this.profiles.context(current)!==context||intent?.at!==before?.at)throw new BridgeError('session_changed','前台归还核对期间会话、原生进程或用户选择已经改变。');
+    if(peer.host!=='codex'||!endpoint)return;
+    const guard=()=>{
+      const current=store.peer(peer.id),intent=this.profiles.intent(current),active=store.endpoint(peer.id);
+      if(current.owner!=='nxbridge'||!active||!matchesRemoteCodexTakeover(store,lease,current,active)||
+        store.setting('takeover:'+peer.id)||intent?.at!==before?.at)throw new BridgeError('session_changed','前台归还核对期间会话、原生进程或用户选择已经改变。');
     };
     try{
       guard();const actual=await adapters.codex.readProfile(peer,endpoint,guard);guard();

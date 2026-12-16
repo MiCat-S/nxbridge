@@ -81,6 +81,8 @@ export class AgyNativeHolder {
     }else{
       const {method}=command;
       if(stale&&method!=='session/cancel'&&method!=='session/close')return'refused';
+      if(command.kind==='request'&&command.handoff&&(method!=='session/close'||!this.sessionId||
+        rpcObject(command.params)?.sessionId!==this.sessionId))return'refused';
       const prompt=method==='session/prompt';
       if(prompt&&(command.kind!=='request'||!this.sessionId||
         rpcObject(command.params)?.sessionId!==this.sessionId))return'refused';
@@ -121,7 +123,13 @@ export class AgyNativeHolder {
         if(method==='session/set_model'&&typeof modelId==='string')this.model=modelId;
         this.observeModel(result);
       }
-      this.stream.complete(id,error?failure(error,this.model):{result});
+      const confirmed=this.stream.complete(id,error?failure(error,this.model):{result});
+
+
+      const receipt=command.handoff&&rpcObject(result);
+      if(confirmed&&!error&&receipt&&(receipt.sessionId===undefined||receipt.sessionId===expected))
+
+        queueMicrotask(()=>{if(expected===this.sessionId)this.wire.disconnect();});
     });
 
     void call.response.catch(error=>this.stream.uncertain(id,failure(error)));

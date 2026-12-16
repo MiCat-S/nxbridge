@@ -243,11 +243,11 @@ test('被动归属核验有总时限并共享在途请求，超时后允许重�
   assert.equal(await adapter.corroborateRegistration({...input,endpoint:{...input.endpoint,procStart:'new-generation'}},proof),undefined);assert.equal(calls,4);
 });
 
-test('用户正在接管时，原生被动登记不能先采集新后台的停止权限',async t=>{
+for(const adopted of [false,true])test('用户正在接管时，原生被动登记不能先采集新后台的停止权限：临时采用='+adopted,async t=>{
   const {store,c,x}=fixture(t),home=path.resolve('/managed/handoff');store.updatePeer(c.id,{owner:'nxbridge'});store.pair(c.id,x.id);
   const input=registration('claude',c.sessionId!,{endpoint:{mode:'claude-inbox',address:'new',epoch:'new',pid:12345,procStart:'new-generation',configHome:home}});
   const proof:NativeOwnership={version:1,id:'launch',home,peerId:c.id,configHome:home,phase:'bound',sessionId:c.sessionId!,handle:'handle',createdAt:0};
-  const lease={id:'active-takeover'};store.setSetting('takeover:'+c.id,lease);let captures=0;
+  const lease={id:'active-takeover',...(adopted?{adopted:{}}:{})};store.setSetting('takeover:'+c.id,lease);let captures=0;
   assert.equal(await managedRegistration(store,home,input,()=>proof,async()=>{captures++;return{...proof,native:{pid:12345,startedAt:'new-generation'}};}),undefined);
   assert.equal(captures,0);assert.deepEqual(store.setting('takeover:'+c.id),lease);
 });

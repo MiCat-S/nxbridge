@@ -155,6 +155,13 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       if(target)process.exitCode=await openPartner(openHost,{...target,interrupt});
       break;
     }
+    case 'confirm-closed':{
+      const {confirmClosedCommand,confirmClosedText}=await import('./commands/open-command.js');
+      const result=await confirmClosedCommand(args);
+      if(humanTty(false))process.stdout.write(confirmClosedText(result)+'\n');
+      else print(result);
+      break;
+    }
     case 'adopt':
     case 'release':{
       const {hostingCommand}=await import('./commands/hosting-command.js');

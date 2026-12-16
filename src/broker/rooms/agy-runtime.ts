@@ -1,5 +1,6 @@
 import {roomMemberName} from './presentation.js';
-import {selectAgyBatch} from './agy-midturn.js';
+import {agyHookDeadlines,selectAgyBatch} from './agy-midturn.js';
+import {recordTipOmission,type TipOmission} from './completion-tip.js';
 import {recordClosedAgyGeneration} from './agy-closure.js';
 import {startupRouteStatus} from '../startup-routes.js';
 import {applyStatusVisibility} from '../../shared/status-visibility.js';
@@ -13,17 +14,17 @@ import {payloadWakeWork} from './wake-policy.js';
 import {isDeepStrictEqual} from 'node:util';
 import type {
   AgyHostOps,AgyMemberScope,AgyNativeDecision,AgyNativeRequest,AgyNativeReplyInput,AgyOpenResult,AgyPromptContent,AgyPromptReceipt,
-  AgyReadyState,AgyRecoveryBlock,AgyRoute,AgyRuntimeEvents,AgyStdioMcpServer,AgyTranscriptRoot,AgyTurnProgress,AgyOpeningHolder,
+  AgyReadyState,AgyRecoveryBlock,AgyRoute,AgyRuntimeEvents,AgyStdioMcpServer,AgyTranscriptRoot,AgyTurnProgress,AgyOpeningHolder,AgyStopSubmission,
 } from '../../hosts/agy/contracts.js';
 import type {RoomReceiptToken} from '../../hosts/host-contract.js';
 import {scopeKey} from '../../hosts/agy/runtime-record.js';
 import {pruneTerminalResults,terminalResults} from '../../hosts/agy/holder-archive.js';
-import {AGY_HOOK_CLAIM_RESERVE_MS,AGY_HOOK_NODE_ENV,createAgyLaunchHookBundle,createTranscriptCursor,initTranscriptCursorAtEnd,matchesExecutableImage,matchesOfficialHookArgs,matchesOfficialHookImage,matchesOfficialHookShell,removeAgyLaunchHookBundle,resolveSafeAgyTranscriptPath,scanAgyTranscriptBatches,scanAgyTranscriptBatchesAsync,type AgyLaunchHookBundle,type AgyTranscriptBatchKind,type AgyTranscriptCursor} from '../../hosts/agy/hook-bundle.js';
+import {AGY_HOOK_NODE_ENV,createAgyLaunchHookBundle,createTranscriptCursor,initTranscriptCursorAtEnd,matchesExecutableImage,matchesOfficialHookArgs,matchesOfficialHookImage,matchesOfficialHookShell,removeAgyLaunchHookBundle,resolveSafeAgyTranscriptPath,scanAgyTranscriptBatches,scanAgyTranscriptBatchesAsync,type AgyLaunchHookBundle,type AgyTranscriptBatchKind,type AgyTranscriptCursor} from '../../hosts/agy/hook-bundle.js';
 import {claimRoomBatch,failRoomBatch,observeRoomBatch,readVerifiedRoomBatch,saveRoomBatch,withdrawRoomBatch,type RoomBatchTarget} from './batch-receipt.js';
 import {processAncestors,processArguments} from '../../process/process.js';
 import {processStartWallClock} from '../../process/process-wall-time.js';
 import {BridgeError} from '../../shared/errors.js';
-import {hookBudget,hookDeadline,remainingTime} from '../../shared/time-budget.js';
+import {hookBudget,remainingTime} from '../../shared/time-budget.js';
 import type {ImageAdmissionRejection} from '../../shared/image-admission.js';
 import {IMAGE_LIMITS} from '../../media/contracts.js';
 import {runtimeNoticeText,type RuntimeNotice} from '../health/contracts.js';
@@ -33,6 +34,8 @@ import type {Store} from '../../storage/store.js';
 import type {RoomPendingActivity} from '../../storage/rooms.js';
 import type {Actor,BridgeConfig,Endpoint,Peer,PeerState} from '../../types.js';
 import {memberEnabled} from '../member-control.js';
+import type {Takeover} from '../recovery/takeover.js';
+import {authorizeAgyForegroundResume,finishAgyForegroundResume} from '../recovery/agy-resume.js';
 import {agyLaunch,agyLaunchFingerprint} from '../../hosts/agy/launch.js';
 import {launchEntryFacts} from '../../shared/launch-entry.js';
 import {launchEnvironment} from '../../hosts/launch-env.js';
@@ -55,8 +58,8 @@ import {detachedFormationLaunch,finishFormationActivation,formationActivation,re
 export type {AgyNativeUserPort,AgyUserOrigin} from './agy-user-requests.js';
 
 export interface AgyRoomOriginal {message:RoomMessage;delivery:RoomDelivery}
-export interface AgyRoomRender {content:readonly AgyPromptContent[];count:number;selected?:readonly AgyRoomOriginal[];imageScope?:string;imageCurrent?:()=>boolean;rules?:MemberRuleAdoption;contextRecovery?:true}
-export interface AgyMidturnRender {text:string;count:number;selected?:readonly AgyRoomOriginal[];shortIds:string[]}
+export interface AgyRoomRender {content:readonly AgyPromptContent[];count:number;selected?:readonly AgyRoomOriginal[];imageScope?:string;imageCurrent?:()=>boolean;rules?:MemberRuleAdoption;contextRecovery?:true;tipOmission?:TipOmission}
+export interface AgyMidturnRender {text:string;count:number;selected?:readonly AgyRoomOriginal[];shortIds:string[];tipOmission?:TipOmission}
 export interface AgyHookEventInput {
   token:string;
   event:'PreInvocation';
@@ -66,6 +69,7 @@ export interface AgyHookEventInput {
   transcript_path?:string;
   hook_pid:number;
   started_at:number;
+  monotonic_start_ms?:number;
 }
 export interface AgyRoomPorts {
   home?:string;
@@ -475,6 +479,7 @@ export class AgyRoomRuntime {
           finishFormationActivation(this.store,memberId,activation);
         }
         this.ports.registered?.(opened,this.store.peer(memberId));
+        finishAgyForegroundResume(this.store,opened.route);
         this.setStatus(member,opened.state,{openingGeneration:undefined,preparingGeneration:undefined,
           ...(opened.state==='held'?{code:'agy_idle_unverified'}:{})});
       });
@@ -1001,17 +1006,19 @@ export class AgyRoomRuntime {
   async hookEvent(input:AgyHookEventInput,connected?:()=>boolean):Promise<{inject_text?:string}>{
 
     if(connected?.()===false)return{};
-    if(!this.findLive('hook',input.token))await this.reconnectChild('hook',input.token,
-      Math.max(1,hookBudget('agy','PreInvocation').request-(Date.now()-input.started_at)-AGY_HOOK_CLAIM_RESERVE_MS));
+    const deadlines=agyHookDeadlines(input);
+    if(!this.findLive('hook',input.token)){
+      const timeout=Math.floor(deadlines.claim-performance.now());
+      if(timeout<=0)return{};
+      await this.reconnectChild('hook',input.token,timeout);
+    }
     const preLive=this.findLive('hook',input.token);
     if(!preLive)throw gate();
     if(preLive.opened.route.sessionId!==input.conversation_id)throw gate();
     const initialActive=preLive.active;
     if(!initialActive)return{};
     const hasUnsettledAtEntry=[...initialActive.midturnBatches.values()].some(b=>!b.settled);
-    const requestBudget=hookBudget('agy','PreInvocation').request;
-    const probeBudget=hasUnsettledAtEntry?requestBudget:Math.max(1,requestBudget-AGY_HOOK_CLAIM_RESERVE_MS);
-    const probeDeadline=hookDeadline(Math.min(input.started_at,Date.now()),probeBudget);
+    const probeDeadline=hasUnsettledAtEntry?deadlines.request:deadlines.claim;
     if(performance.now()>=probeDeadline)return{};
     let verifiedChild:Awaited<ReturnType<AgyRoomRuntime['verifyOwnedChild']>>;
     try{
@@ -1061,8 +1068,7 @@ export class AgyRoomRuntime {
       initialActive.pendingJumpInvNum=undefined;
       initialActive.lastInvocationNum=invNum;
     }
-    const effectiveStart=Math.min(osStartMs,input.started_at,Date.now());
-    const claimDeadline=hookDeadline(effectiveStart,Math.max(1,hookBudget('agy','PreInvocation').request-AGY_HOOK_CLAIM_RESERVE_MS));
+    const claimDeadline=deadlines.verifiedClaim(osStartMs);
     if(input.initial_num_steps!==undefined&&input.initial_num_steps>initialActive.minStepIndex){
       initialActive.minStepIndex=input.initial_num_steps;
     }
@@ -1119,6 +1125,7 @@ export class AgyRoomRuntime {
       if(error instanceof BridgeError&&(error.code==='room_claim_changed'||error.code==='agy_claim_changed'))return{};
       throw error;
     }
+    recordTipOmission(this.store,rendered.tipOmission);
     return{inject_text:rendered.text};
   }
 
@@ -1495,11 +1502,13 @@ export class AgyRoomRuntime {
   }
 
 
-  async closeForTakeover(route:AgyRoute,interrupt:boolean,guard:()=>void):Promise<void>{
+  async closeForTakeover(route:AgyRoute,interrupt:boolean,guard:(submission?:AgyStopSubmission)=>void):Promise<void>{
     const {roomId}=route,entry=this.live.get(roomId),job=this.jobs.get(roomId);
     if(this.draining||this.stopping||this.openings.has(roomId)||this.closes.has(roomId)||entry?.resetting||
       entry&&!sameRoute(entry.opened.route,route)||!entry&&job)throw gate();
     if(!entry)return;
+    if(entry.evidence)throw gate();
+    if(!entry.opened.capabilities.closeSession)throw new BridgeError('agy_close_unsupported','当前 AGY 连接未协商原生会话关闭。');
     const busy=job||entry.active||entry.compacting||entry.opened.state!=='ready'||!this.reconnectReady(entry);
     if(busy&&!interrupt)throw new BridgeError('native_work_pending','Gemini 仍有任务在运行。要中断并切到前台，请使用 nxbridge open agy --interrupt。');
     const close=async()=>{
@@ -1508,7 +1517,8 @@ export class AgyRoomRuntime {
         await this.adapter.cancelOwned(route);
         guard();
       }
-      await this.adapter.closeOwned(route,{handoff:true});
+
+      await this.adapter.closeOwned(route,{handoff:true,beforeSubmit:guard});
       if(this.live.get(roomId)===entry){
         this.live.delete(roomId);
         this.cleanupHookBundle(entry);
@@ -1541,6 +1551,9 @@ export class AgyRoomRuntime {
         else if(!this.disconnected.has(route.generation)&&this.reconnectReady(entry)&&!entry.active){
           if(entry.evidence==='departed')void this.close(roomId,entry,true);
           else if(member&&(member.room.paused||!this.enabled(member))){
+
+            const stopping=this.store.setting<Takeover>('takeover:'+route.memberId)?.agy?.stopping;
+            if(stopping?.command&&sameRoute(stopping,route))continue;
             this.resting.add(route.generation);
             this.adapter.detachOwned?.(route);
           }
@@ -1863,6 +1876,7 @@ export class AgyRoomRuntime {
       this.openings.set(scope.roomId,abort);
       this.openingCounters.set(token,counters);
       let opened:AgyOpenResult;
+      let foregroundResume:(()=>void)|undefined;
       let launch:ReturnType<typeof agyLaunch>;
       try{
         const config={...this.config};
@@ -1874,6 +1888,7 @@ export class AgyRoomRuntime {
         opened=await this.adapter.openOwned({scope,cwd:member.peer.cwd,...launch,
           configureEnvironment:base=>launchEnvironment('agy',config,base),
           intent:sessionId?'resume':'create',expectedSessionId:sessionId??undefined,
+          authorizeForegroundResume:record=>foregroundResume=authorizeAgyForegroundResume(this.store,record),
           ...(source?{restoreFrom:source}:{}),
 
           ...(hookBundle?{addDirs:[hookBundle.dir],...(process.platform==='win32'?{extraEnv:{[AGY_HOOK_NODE_ENV]:hookBundle.node}}:{})}:{}),
@@ -1924,6 +1939,7 @@ export class AgyRoomRuntime {
       try{
         this.store.transaction(()=>{
           member=this.requireWork(scope);
+          foregroundResume?.();
           if(member.peer.sessionId!==expectedSession||this.adapter.openingGeneration&&
             (this.adapter.openingGeneration(scope)!==opened.route.generation||this.adapter.ownedSession(scope)!==opened.route.sessionId))throw gate();
           if(activation)verifyFormationActivationTarget(this.store,scope.memberId,activation);
@@ -1931,6 +1947,7 @@ export class AgyRoomRuntime {
           this.store.updatePeer(member.peer.id,{sessionId:opened.route.sessionId,permission:opened.permission,
             ...(activation?{launchFailure:undefined}:{})});
           this.ports.registered?.(opened,this.store.peer(member.peer.id));
+          finishAgyForegroundResume(this.store,opened.route);
           const prior=this.status(scope.roomId),recoveredOpen=prior?.turnFailure?.phase==='open'||!prior?.turnFailure&&prior?.providerPause?.kind==='auth_required';
           this.setStatus(member,opened.state,{openingGeneration:undefined,preparingGeneration:undefined,...(opened.state==='held'?{code:'agy_idle_unverified'}:{}),
             ...(recoveredOpen?{turnFailure:undefined,providerPause:undefined}:{})});
@@ -2052,6 +2069,7 @@ export class AgyRoomRuntime {
               commandId=id;
               if(id!==undefined)this.custody!.reserve({route,commandId:id,origin,noticeId:notice?.id,noticeAttemptId:notice?.attemptId,
                 rules:rulesDelivery,grant:grant.reservation},activeState);
+              recordTipOmission(this.store,rendered.tipOmission);
               return claimed;
             });
             delete entry.completedAt;

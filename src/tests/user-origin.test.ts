@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { processAncestry, processIdentity, type ProcessAncestry, type ProcessIdentity } from '../process/process.js';
 import { externalTerminalOrigin, isExternalTerminal, requireExternalTerminal } from '../hosts/user-origin.js';
 import { fixture } from './support/broker-fixture.js';
+import { windowRequest } from './support/takeover-controller.js';
 import {isNativeHostProcess} from '../shared/host-metadata.js';
 
 const caller:ProcessIdentity={pid:101,parentPid:102,name:'node.exe',startedAt:'100'};
@@ -78,7 +79,7 @@ test('可选终端能力对宿主调用或未知来源只返回否，不阻断�
 test('打开现有会话时无效的可选终端凭据不阻断普通打开，也不会解除人工恢复门禁',async t=>{
   const f=fixture(t);f.store.pair(f.c.id,f.x.id);let grants=0;
   t.mock.method(f.broker.managedRecovery,'authorize',()=>{grants++;});
-  const result=await f.broker.dispatch('open',{host:'codex',peer_id:f.x.id,terminal_origin:{pid:process.pid,procStart:'不匹配的代次',tty:true}}) as any;
+  const result=await f.broker.dispatch('open',{host:'codex',peer_id:f.x.id,...await windowRequest(),terminal_origin:{pid:process.pid,procStart:'不匹配的代次',tty:true}}) as any;
   assert.equal(result.peer.id,f.x.id);assert.equal(grants,0);
 });
 

@@ -25,7 +25,7 @@ import { normalizedHome } from '../../integration/hooks/session-bindings.js';
 import {delay} from '../../shared/time.js';
 import {remainingTime} from '../../shared/time-budget.js';
 import {removeOwnedSocket,socketDirectory} from '../../ipc/home.js';
-import {codexSocketTargetMissing,currentCodexSocketAlias,linuxOwnsLoopbackListener,proveUnixCodexSocket,type UnixSocketProof} from '../../ipc/unix-socket.js';
+import {codexSocketTargetMissing,currentCodexSocketAlias,currentUnixSocketProof,linuxOwnsLoopbackListener,proveUnixCodexSocket,type UnixSocketProof} from '../../ipc/unix-socket.js';
 import {generationFormat,processIdentity,type ProcessIdentity} from '../../process/process.js';
 import { restartCodexRuntime, type CodexRestartResult } from './codex-restart.js';
 import { assertCodexRuntimeScope, codexThreadLoaded, codexHookRestartReadiness, forgetAbsentChildControls, loadedCodexThreads, type CodexChildWorkMethod, type CodexChildWorkPage } from './codex-runtime-work.js';
@@ -46,6 +46,7 @@ import {configClient} from './stdio-codex.js';
 import {persistentSocketDirectory} from '../../process/posix/persistent-socket-directory.js';
 import {completeRestartProfile,pendingCodexRestartLogin,pendingRestartTakeoverEvidence,pendingRestartVerification} from './codex-restart-profile.js';
 import {acceptedTakeoverProfile,captureNamedTakeoverDefinition,readTakeoverPolicy,restartTakeoverEvidence,takeoverPolicyEvidence,takeoverRestoreArgs} from './codex-takeover-permission.js';
+import {canOrderPermission,drainPermissionQueue,permissionRejection,permissionWriter,permissionWriterExited,requirePermissionOrder} from './codex-permission-order.js';
 import {sameTakeoverPermission,sameTakeoverScope,type AcceptedTakeoverPermission,type TakeoverPermissionEvidence,type TakeoverRestoreIntent} from '../takeover-permission.js';
 import { timeCodexRestart, traceCodexRestartReplacement } from './codex-restart-timing.js';
 import { selectSessionLaunch } from '../session-launch.js';
@@ -53,7 +54,7 @@ import { launchProfileSource, recordManagedSessionLaunch, sameLaunchProfileSourc
 import { restoreState } from '../../broker/pairing/pair-restore.js';
 import { backgroundState, requireBackgroundRetry } from '../background-state.js';
 import { catchUpCodexHistory, codexMessageReadTool, codexReceiptKey, codexToolOutputReceipts, readCodexHistory, type CodexToolReceipt, type HistoryCursor, type HistoryEvidence } from './codex-history.js';
-import { catalogCodexThreads, observeCodexThreadIdentity, readCodexThread, readCodexItems } from './codex-evidence.js';
+import { catalogCodexThreads, codexTurnSummaryPage, observeCodexThreadIdentity, readCodexThread, readCodexItems } from './codex-evidence.js';
 import { classifyCodexPermission, codexRuntimeEvidence } from './codex-permission.js';
 import { markOwnedCreationAbsent, ownedCreationWasAbsent, startOwnedCodex, unloadFailedOwnedCodex } from '../owned-launch-policy.js';
 import type { PermissionClass } from '../../types.js';
@@ -270,6 +271,8 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
   modelProfile:(peer:Peer)=>ModelProfile=()=>({});
   acceptedTakeoverPermission:(peerId:string)=>AcceptedTakeoverPermission|undefined=()=>undefined;
   private readonly takeoverProbeGenerations=new WeakMap<RpcClient,string>();
+  private readonly permissionReads=new WeakMap<()=>void,{rpc:RpcClient;route:OwnedCodexRoute}>();
+  private readonly initialWriters=new WeakMap<RpcClient,string>();
   turnOrigin?:CodexTurnOriginProvider;
   private disabledMembers=new Set<string>();
   private disabledThreads=new Set<string>();
@@ -767,6 +770,11 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
     rpc.threadGuard=(method,id,options)=>{
       const permit=leased(id,method);
       if(permit)return permit;
+      const read=options.beforeSend&&this.permissionReads.get(options.beforeSend);
+      if(read?.rpc===rpc&&read.route.peer.sessionId===id&&(method==='thread/read'||method==='turn/settings/update')){
+        const lease=this.ownedRoutes.permissionReadLease(read.route,rpc);
+        if(lease)return lease;
+      }
       const cold=options.beforeSend&&this.coldControls.get(options.beforeSend);
       if(method==='thread/resume'&&cold?.rpc===rpc&&cold.id===id)return;
       const child=options.beforeSend&&this.childControls.get(options.beforeSend);
@@ -2220,6 +2228,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
         this.configHomes.set(endpoint,launch.configHome);
         traceCodexRestartReplacement(runtimeId,identity.pid,identity.startedAt);
         Object.assign(saved,{state:'ready',pid:identity.pid,procStart:identity.startedAt,generationFormat,configHome:launch.configHome,dedicated,version:saved.version??codexServerVersion(connected)});saveManagedRuntime(this.home,saved);recordHostLaunch(this.home,'codex-app-server',launch,identity.pid);
+        if(dedicated)this.initialWriters.set(connected,runtimeId);
 
         if(peerId&&sessionId&&!recycleGuard)this.emit('managedLaunchReady',{peerId,sessionId,runtimeId});
         if(proved&&states.get(proved.value.id)==='dead'&&!pendingManagedRuntimeEvidence(proved.value))try{
@@ -2369,7 +2378,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
   }
 
   async captureTakeoverPermission(peer:Peer,endpoint:Endpoint):Promise<TakeoverPermissionEvidence>{
-    const runtime=this.takeoverPermissionRuntime(peer,endpoint),id=peer.sessionId!;
+    const runtime=this.takeoverRuntime(peer,endpoint),id=peer.sessionId!;
     const file=endpoint.nativeSession?.transcriptPath??sessionFile(runtime.configHome??endpoint.configHome??'',id);
     if(!file)throw new BridgeError('policy_unverified','原会话权限记录尚未落盘。');
     const {evidence,profile}=await readTakeoverPolicy(file,id),rpc=this.clients.get(endpoint.address);
@@ -2377,40 +2386,112 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       const named=await captureNamedTakeoverDefinition(rpc,evidence,profile).catch(()=>undefined);
       if(named)evidence.named=named;
     }
-    if(this.takeoverPermissionRuntime(peer,endpoint).id!==runtime.id)throw new BridgeError('session_changed','权限核验期间后台已改变。');
+    if(this.takeoverRuntime(peer,endpoint).id!==runtime.id)throw new BridgeError('session_changed','权限核验期间后台已改变。');
     return evidence;
   }
-  private takeoverPermissionRuntime(peer:Peer,endpoint:Endpoint):ManagedRuntime{
+  private takeoverRuntime(peer:Peer,endpoint:Endpoint,scope:'current'|'original'='current'):ManagedRuntime{
     this.requireMember(peer.id);
     const runtime=runtimeFor(this.home,{endpoint:endpoint.address})?.value,native=endpoint.native??endpoint;
-    if(!peer.sessionId||peer.owner!=='nxbridge'||endpoint.mode!=='app-server'||endpoint.daemon||runtime?.kind!=='owned'||!runtime.dedicated
+    if(!peer.sessionId||scope==='current'&&peer.owner!=='nxbridge'||endpoint.mode!=='app-server'||endpoint.daemon||runtime?.kind!=='owned'||!runtime.dedicated
       ||runtime.peerId!==peer.id||runtime.state!=='ready'||runtime.sessionId&&runtime.sessionId!==peer.sessionId
       ||runtime.id!==endpoint.runtimeId||runtime.pid!==native.pid||runtime.procStart!==native.procStart)
       throw new BridgeError('policy_unverified','无法核验原会话的自有后台。');
     return runtime;
   }
-  takeoverProbeGeneration(peer:Peer,endpoint:Endpoint):string|undefined{
+
+  async takeoverIdle(peer:Peer,endpoint:Endpoint,observe?:(stamp:string)=>void):Promise<boolean>{
+    const id=peer.sessionId,{address}=endpoint,native=endpoint.native??endpoint;
+    if(!id||peer.host!=='codex'||!['root','fork'].includes(peer.kind)||endpoint.peerId!==peer.id||endpoint.pendingContext||
+      !endpoint.runtimeId||!native.pid||!native.procStart||endpoint.managedSessionId&&endpoint.managedSessionId!==id||this.handoffPaused)return false;
+    let inspector:RpcClient|undefined;
+    try{
+      const runtime=this.takeoverRuntime(peer,endpoint,'original'),key=address+'|'+id;
+      const pooled=this.clients.get(address),lease=pooled&&this.ownedRoutes.nativeLease(address,id,pooled,runtime);
+      const revision=this.nativeStates.get(key)?.revision;
+      let rpc:RpcClient;
+      if(pooled&&lease)rpc=pooled;
+      else{
+        if(!localCodexEndpoint(this.home,address))return false;
+        let socket:UnixSocketProof|undefined;
+        if(address.startsWith('unix://')){
+
+          if(process.platform==='win32')return false;
+          const processInfo=await processIdentity(native.pid);
+          if(processInfo.startedAt!==native.procStart)return false;
+          socket=await proveUnixCodexSocket(address.slice(7),processInfo);
+        }
+        rpc=inspector=await connectAppServer(address,this.config,undefined,this.home,{readOnly:true,signal:this.lifetime.signal});
+        if(socket&&!currentUnixSocketProof(socket))return false;
+      }
+
+      const deadline=performance.now()+5000;
+      let stamp='unloaded';
+      if((await loadedCodexThreads(rpc,deadline)).has(id)){
+        const thread=(await catalogCodexThreads(rpc,new Set([id]),{independent:true,deadline})).get(id);
+        if(!thread||thread.ephemeral||codexSubagent(thread)||!codexThreadIdle(thread))return false;
+        const page=await rpc.request('thread/turns/list',{threadId:id,limit:1,sortDirection:'desc',itemsView:'summary'},
+          {timeout:remainingTime(deadline,3000)});
+        if(!codexTurnSummaryPage(page)||page.data.some(turn=>turn.status==='inProgress'))return false;
+        const last=page.data[0];
+        stamp=JSON.stringify([thread.status?.type,last?.id,last?.status]);
+      }
+      const currentId=this.ownedRoutes.sessionId(peer.id);
+      const idle=!rpc.closed&&!this.handoffPaused&&(!currentId||currentId===id)&&this.clients.get(address)===pooled&&
+        (!lease||this.ownedRoutes.nativeLease(address,id,rpc,runtime)===lease)&&this.nativeStates.get(key)?.revision===revision&&
+        this.takeoverRuntime(peer,endpoint,'original').id===runtime.id;
+      if(idle)observe?.(stamp);
+      return idle;
+    }catch{return false;}finally{inspector?.close();}
+  }
+  takeoverProbeGeneration(peer:Peer,endpoint:Endpoint,detached?:TakeoverRestoreIntent):string|undefined{
     const rpc=this.clients.get(endpoint.address);
-    if(!rpc||rpc.closed||!this.ownedRoutes.permits({peer,endpoint},rpc))return;
+    if(!rpc||rpc.closed)return;
+    if(detached){
+      if(detached.before.sessionId!==peer.sessionId||!this.ownedRoutes.permissionReadLease({peer,endpoint},rpc))return;
+    }else if(!this.ownedRoutes.permits({peer,endpoint},rpc))return;
+    return JSON.stringify([endpoint.epoch,endpoint.runtimeId,this.takeoverConnection(rpc),endpoint.nativeSession?.transcriptPath,
+      this.nativeStates.get(endpoint.address+'|'+peer.sessionId)?.revision]);
+  }
+  private takeoverConnection(rpc:RpcClient):string{
     let generation=this.takeoverProbeGenerations.get(rpc);
     if(!generation)this.takeoverProbeGenerations.set(rpc,generation=randomUUID());
-    return JSON.stringify([endpoint.epoch,endpoint.runtimeId,generation,endpoint.nativeSession?.transcriptPath]);
+    return generation;
   }
-  private async idleTakeoverThread(peer:Peer,endpoint:Endpoint,guard:()=>void){
+  takeoverWriterExited(intent:TakeoverRestoreIntent):Promise<boolean>{return permissionWriterExited(intent);}
+  private async soleTakeoverWriter(runtime:ManagedRuntime,rpc:RpcClient):Promise<boolean>{
+    if(this.initialWriters.get(rpc)!==runtime.id)return false;
+    for(const {value} of managedRuntimes(this.home)){
+      if(value.peerId===runtime.peerId&&value.id!==runtime.id&&await managedRuntimeNativeState(this.home,value)!=='dead')return false;
+    }
+    return true;
+  }
+  private async idleTakeoverThread(peer:Peer,endpoint:Endpoint,guard:()=>void,intent?:TakeoverRestoreIntent,detached?:true){
     guard();
     const rpc=this.clients.get(endpoint.address),route={peer,endpoint};
-    if(!rpc||!this.ownedRoutes.permits(route,rpc))throw new RuntimeRecoveryHold('owned_subscription_waiting','后台重新接通后再核对权限。');
-    const runtime=this.takeoverPermissionRuntime(peer,endpoint);
+    const readLease=rpc&&detached&&intent&&this.ownedRoutes.permissionReadLease(route,rpc);
+    if(!rpc||!(detached?readLease:this.ownedRoutes.permits(route,rpc)))throw new RuntimeRecoveryHold('owned_subscription_waiting','后台重新接通后再核对权限。');
+    const runtime=this.takeoverRuntime(peer,endpoint,readLease?'original':'current');
     const id=peer.sessionId!,threadKey=endpoint.address+'|'+id;
+    if(intent){
+
+      requirePermissionOrder(rpc);
+      if(id!==intent.before.sessionId||!canOrderPermission(intent,runtime,this.takeoverConnection(rpc),!intent.writer&&await this.soleTakeoverWriter(runtime,rpc)))
+        throw new BridgeError('policy_unverified','无法确认原请求的写入连接，保留原意图。');
+    }
     const revision=this.nativeStates.get(threadKey)?.revision??0;
-    const {thread}=await rpc.request('thread/read',{threadId:id,includeTurns:false},{timeout:3000});
+    const beforeSend=()=>{
+      guard();
+      if(readLease){
+        if(this.clients.get(endpoint.address)!==rpc||this.ownedRoutes.permissionReadLease(route,rpc)!==readLease)
+          throw new BridgeError('session_changed','原权限写入的订阅已改变。');
+      }else this.ownedRoutes.require(route,rpc);
+      if((this.nativeStates.get(threadKey)?.revision??0)!==revision)throw new BridgeError('session_busy','后台状态刚改变，等待空闲。');
+    };
+    if(readLease)this.permissionReads.set(beforeSend,{rpc,route});
+    const {thread}=await rpc.request('thread/read',{threadId:id,includeTurns:false},{timeout:3000,beforeSend});
     guard();
     if(thread?.id!==id||typeof thread.path!=='string')throw new BridgeError('policy_changed','原会话历史已改变。');
     if(!codexThreadIdle(thread))throw new BridgeError('session_busy','将在后台空闲时核对权限。');
-    const beforeSend=()=>{
-      guard();this.ownedRoutes.require(route,rpc);
-      if((this.nativeStates.get(threadKey)?.revision??0)!==revision)throw new BridgeError('session_busy','后台状态刚改变，等待空闲。');
-    };
     return{rpc,id,thread,route,beforeSend,runtime};
   }
   private async snapshotTakeoverThread(control:Awaited<ReturnType<CodexAdapter['idleTakeoverThread']>>,profile:SessionProfile,guard:()=>void,submitting?:()=>void):Promise<TakeoverPermissionEvidence>{
@@ -2424,9 +2505,41 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
     guard();this.ownedRoutes.require(route,rpc);
     return evidence;
   }
-  async probeTakeoverPermission(peer:Peer,endpoint:Endpoint,before:TakeoverPermissionEvidence,guard:()=>void,submitting?:()=>void,readOnly=false):Promise<TakeoverPermissionEvidence>{
+  private async orderedPermission(control:Awaited<ReturnType<CodexAdapter['idleTakeoverThread']>>,before:TakeoverPermissionEvidence,
+    ordered?:()=>void,wait=0):Promise<TakeoverPermissionEvidence>{
+    const {rpc,id,thread,beforeSend}=control;
+    await drainPermissionQueue(rpc,id,beforeSend);
+    const reply=await rpc.request('thread/read',{threadId:id,includeTurns:false},{timeout:3000,beforeSend});
+    beforeSend();
+    if(reply?.thread?.id!==id||reply.thread.path!==thread.path||!codexThreadIdle(reply.thread))
+      throw new BridgeError('policy_unverified','顺序核验期间会话、历史路径或空闲状态已改变。');
+    ordered?.();
+    const same=sameDirectory(thread.path,before.file);
+    const {evidence}=await readTakeoverPolicy(thread.path,id,same?before.offset:undefined,wait,{guard:beforeSend});
+    beforeSend();return evidence;
+  }
+  async probeTakeoverPermission(peer:Peer,endpoint:Endpoint,before:TakeoverPermissionEvidence,guard:()=>void,submitting?:()=>void,readOnly=false,
+    intent?:TakeoverRestoreIntent,ordered?:()=>void,detached?:true):Promise<TakeoverPermissionEvidence>{
     return this.threadOperation(peer,endpoint,async()=>{
-      const control=await this.idleTakeoverThread(peer,endpoint,guard),{thread,id,runtime}=control;
+      if(detached&&(!readOnly||!intent)||intent&&before.sessionId!==intent.before.sessionId)
+        throw new BridgeError('session_changed','原权限请求只能在原会话只读核对。');
+      const control=await this.idleTakeoverThread(peer,endpoint,guard,intent,detached),{thread,id,runtime,beforeSend}=control;
+      if(intent){
+        if(!sameDirectory(thread.path,before.file)){
+          const file=runtime.configHome&&sessionFile(runtime.configHome,id);
+          if(!file||!sameDirectory(file,thread.path))throw new BridgeError('policy_unverified','新历史路径不属于原托管会话。');
+        }
+        let drained=false;
+        try{return await this.orderedPermission(control,before,()=>{ordered?.();drained=true;});}
+        catch(error){
+          if(!drained||readOnly||!(error instanceof BridgeError&&error.code==='policy_unverified')||!sameDirectory(thread.path,before.file))throw error;
+
+          const {evidence,profile}=await readTakeoverPolicy(thread.path,id,undefined,0,{guard:beforeSend});
+          if(evidence.offset!==before.offset||evidence.modelSettings?.model!==thread.model||profile.settingsOffset!==before.offset)throw error;
+          await this.snapshotTakeoverThread(control,profile,guard,submitting);
+          return this.orderedPermission(control,before,ordered);
+        }
+      }
 
       if(readOnly){
         if(!sameDirectory(thread.path,before.file))throw new BridgeError('policy_unverified','历史路径改变，不能按原位置核对权限。');
@@ -2440,9 +2553,11 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       return this.snapshotTakeoverThread(control,await waitForSessionProfile(thread.path,id,undefined,{guard}),guard,submitting);
     });
   }
-  async restoreTakeoverPermission(peer:Peer,endpoint:Endpoint,original:TakeoverPermissionEvidence,closed:TakeoverPermissionEvidence,guard:()=>void,submitting:(intent:TakeoverRestoreIntent)=>void):Promise<TakeoverPermissionEvidence>{
+  async restoreTakeoverPermission(peer:Peer,endpoint:Endpoint,original:TakeoverPermissionEvidence,closed:TakeoverPermissionEvidence,guard:()=>void,submitting:(intent:TakeoverRestoreIntent)=>void,
+    received?:(rejected?:string)=>void,ordered?:()=>void,sending?:()=>void):Promise<TakeoverPermissionEvidence>{
     return this.threadOperation(peer,endpoint,async()=>{
-      const control=await this.idleTakeoverThread(peer,endpoint,guard),{rpc,id,thread,route,beforeSend}=control;
+      const control=await this.idleTakeoverThread(peer,endpoint,guard),{rpc,id,thread,runtime,beforeSend}=control;
+      requirePermissionOrder(rpc);
       if(!sameDirectory(thread.path,closed.file))throw new BridgeError('policy_changed','原会话历史已改变。');
       const profile=await waitForSessionProfile(thread.path,id,undefined,{guard});
       let current=takeoverPolicyEvidence(profile);
@@ -2460,12 +2575,20 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       const latest=(await readTakeoverPolicy(thread.path,id,undefined,undefined,{guard})).evidence;
       if(!sameTakeoverScope(latest,current)||!sameTakeoverPermission(latest.policy,current.policy))throw new BridgeError('policy_changed','恢复提交前权限已再次改变。');
       if(latest.offset!==current.offset)throw new BridgeError('session_busy','后台设置刚改变，等待重新核对。');
-      await rpc.request('thread/settings/update',{threadId:id,...settings},{mutation:true,timeout:5000,beforeSend,
-        writeAhead:()=>submitting({before:current,at:Date.now()})});
+      const queued=()=>received?.();
+      const rejected=(error:Parameters<typeof permissionRejection>[0])=>{
+        const code=permissionRejection(error);if(code)received?.(code);
+      };
       try{
-        const {evidence}=await readTakeoverPolicy(thread.path,id,current.offset,undefined,{guard});
-        guard();this.ownedRoutes.require(route,rpc);
-        return evidence;
+        await rpc.request('thread/settings/update',{threadId:id,...settings},{mutation:true,timeout:5000,beforeSend,
+          writeAhead:()=>{submitting({before:current,at:Date.now(),writer:permissionWriter(runtime,this.takeoverConnection(rpc))});sending?.();},
+          onResponse:queued,onLateSuccess:queued,onLateError:rejected});
+      }catch(error){
+        if(error instanceof DeliveryError)rejected(error);
+        throw error;
+      }
+      try{
+        return await this.orderedPermission(control,current,ordered,5000);
       }catch{
 
         throw new BridgeError('restore_unconfirmed','原生已接收权限请求，生效结果仍待核对。');

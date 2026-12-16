@@ -1,107 +1,58 @@
+import {randomUUID} from 'node:crypto';
 import type {Store} from '../../storage/store.js';
 import {partnerOf,type Endpoint,type Peer} from '../../types.js';
 import {memberToolName} from '../rooms/member-facts.js';
-import {sameTakeoverPermission,sameTakeoverHistory,sameTakeoverScope,takeoverActualPolicy,takeoverPermissionFields,type TakeoverPermissionEvidence,type TakeoverPermissionState,type TakeoverPermissionView,type AcceptedTakeoverPermission,type TakeoverRestoreIntent,type TakeoverRestoreUnavailable} from '../../hosts/takeover-permission.js';
-import {BridgeError,DeliveryError,RuntimeRecoveryHold} from '../../shared/errors.js';
-import {sameDirectory} from '../../shared/files.js';
+import {sameTakeoverPermission,sameTakeoverHistory,sameTakeoverScope,takeoverPermissionFields,type TakeoverPermissionEvidence,type TakeoverPermissionHold,type TakeoverPermissionView,type AcceptedTakeoverPermission,type TakeoverRestoreIntent,type TakeoverRestoreUnavailable} from '../../hosts/takeover-permission.js';
+import {BridgeError,RuntimeRecoveryHold} from '../../shared/errors.js';
 import type {DeliveryHealth} from '../health/delivery.js';
 import type {Takeover} from './takeover.js';
+import {compareWindowScope} from '../../process/window-scope.js';
+import {sameWindowProcess} from '../../hosts/window-evidence.js';
+import {takeoverWindowIdentity} from '../health/takeover-wait.js';
 import type {CooperationMembership} from '../../shared/room-model.js';
 import {codexRuntimeEndpoint} from '../../hosts/codex/codex-lineage.js';
 import {takeoverPermissionNotice,takeoverPermissionResult} from './takeover-permission-copy.js';
 
-interface Recipient {pairId:string;id:string;sessionId:string;membershipId?:string|null}
-interface NoticeRef extends Recipient {noticeId:string}
-type LegacyRestore =
-  | {kind:'queued';requester:Recipient}
-  | {kind:'checking';requester?:Recipient;intent:TakeoverRestoreIntent;reported?:NoticeRef};
-interface Choice {
-  subject?:{kind?:'room'|'pair';roomId:string;membershipId:string};
-  id:string;original:TakeoverPermissionEvidence;final:TakeoverPermissionEvidence;state:TakeoverPermissionState;
-  unavailable?:TakeoverRestoreUnavailable;offers?:NoticeRef[];requestPair?:string;attempt?:number;
-  requester?:Recipient;requestMembership?:string|null;
-  error?:string;errorPhase?:TakeoverPermissionView['error_phase'];actual?:TakeoverPermissionEvidence;correction?:true;
+import {changeView,migrate,retryable,revoke,type Choice,type InFlight,type NoticeRef,type PermissionState,type Recipient} from './takeover-permission-state.js';
+export {permissionVisibility} from './takeover-permission-state.js';
 
-  restore?:LegacyRestore;submitAt?:number;submitOffset?:number;requestedPairId?:string;noticed?:true;detached?:true;
-}
-interface InFlight {
-  choice:Choice;
-  intent:TakeoverRestoreIntent;
-  reported?:NoticeRef|NoticeRef[];
-  openedDuringCheck?:true;
-  detached?:true;
-  probe?:{generation:string;attempts:number;preflightFailures?:number;nextAt:number};
-}
-interface PermissionState {
-  sessionId:string;
-  closing?:{id:string;opened:TakeoverPermissionEvidence;subject?:Choice['subject'];detached?:true};
-  choice?:Choice;
-  inFlight?:InFlight;
-  carry?:Choice;
-  carryOriginal?:TakeoverPermissionEvidence;
-  carrySubject?:Choice['subject'];
-  accepted?:AcceptedTakeoverPermission;
-}
 interface PermissionHost {
   observe:(peer:Peer,opened:TakeoverPermissionEvidence)=>Promise<TakeoverPermissionEvidence>;
-  probe:(peer:Peer,endpoint:Endpoint,before:TakeoverPermissionEvidence,guard:()=>void,submitting:()=>void,readOnly?:boolean)=>Promise<TakeoverPermissionEvidence>;
-  probeGeneration?:(peer:Peer,endpoint:Endpoint)=>string|undefined;
+  probe:(peer:Peer,endpoint:Endpoint,before:TakeoverPermissionEvidence,guard:()=>void,submitting:()=>void,readOnly?:boolean,
+    intent?:TakeoverRestoreIntent,ordered?:()=>void,detached?:true)=>Promise<TakeoverPermissionEvidence>;
+  writerExited?:(intent:TakeoverRestoreIntent)=>Promise<boolean>;
+  probeGeneration?:(peer:Peer,endpoint:Endpoint,detached?:TakeoverRestoreIntent)=>string|undefined;
   unavailable:(original:TakeoverPermissionEvidence,closed:TakeoverPermissionEvidence)=>TakeoverRestoreUnavailable|undefined;
   references?:(peer:Peer)=>TakeoverPermissionEvidence[];
-  restore:(peer:Peer,endpoint:Endpoint,original:TakeoverPermissionEvidence,closed:TakeoverPermissionEvidence,guard:()=>void,submitting:(intent:TakeoverRestoreIntent)=>void)=>Promise<TakeoverPermissionEvidence>;
+  restore:(peer:Peer,endpoint:Endpoint,original:TakeoverPermissionEvidence,closed:TakeoverPermissionEvidence,guard:()=>void,submitting:(intent:TakeoverRestoreIntent)=>void,
+    received?:(rejected?:string)=>void,ordered?:()=>void,sending?:()=>void)=>Promise<TakeoverPermissionEvidence>;
 }
 interface PermissionLifecycle {
   active:(id:string)=>boolean;
-  available:(peer:Peer,opening?:true)=>boolean;
-  authorized:(peer:Peer,endpoint:Endpoint,pair:CooperationMembership,requester?:Recipient)=>boolean;
+  available:(peer:Peer,opening?:true,readOnly?:boolean)=>boolean;
+  authorized:(peer:Peer,endpoint:Endpoint,pair:CooperationMembership|undefined,requester?:Recipient)=>boolean;
   roomScope?:(peer:Peer)=>string;
   occupy:(id:string)=>()=>void;
   stopped:()=>boolean;
 }
+type PermissionRoute =
+  | {membership:CooperationMembership;requester?:Recipient;observer?:never}
+  | {membership?:CooperationMembership;requester?:never;observer:Peer};
 const key=(id:string)=>'takeoverPermission:'+id;
-const UNCONFIRMED_AFTER_MS=10000;
 const READ_ONLY_RECHECK_MS=5*60000;
 const PROBE_BACKOFF_MS=[2000,8000,READ_ONLY_RECHECK_MS];
 const PROBE_PREFLIGHT_BACKOFF_MS=[2000,8000,60000];
-const exhaustedProbe=(choice:Choice,flight?:InFlight)=>flight?.choice===choice&&flight.probe
-  &&(flight.probe.attempts>=PROBE_BACKOFF_MS.length||(flight.probe.preflightFailures??0)>=PROBE_PREFLIGHT_BACKOFF_MS.length);
 const reportRefs=(flight?:InFlight)=>Array.isArray(flight?.reported)?flight.reported:flight?.reported?[flight.reported]:[];
-function resultNoticeId(choice:Choice,flight?:InFlight):string{
-  const exhausted=exhaustedProbe(choice,flight);
-  const id='takeover-permission:'+choice.id+':'+choice.state+':'+(choice.attempt??1);
-  return exhausted?id+':probe-exhausted':id;
-}
+const resultNoticeId=(choice:Choice)=>'takeover-permission:'+choice.id+':'+choice.state+':'+(choice.attempt??1);
 const pending=(choice?:Choice)=>choice?.state==='pending'||choice?.state==='restore_pending';
 const sameRecipient=(left?:Recipient,right?:Recipient)=>!!left&&!!right&&left.pairId===right.pairId&&left.id===right.id&&left.sessionId===right.sessionId&&left.membershipId===right.membershipId;
 const sameSnapshot=(left:TakeoverPermissionEvidence,right:TakeoverPermissionEvidence)=>sameTakeoverScope(left,right)&&sameTakeoverPermission(left.policy,right.policy);
-function migrate(state:PermissionState):PermissionState{
-  for(const slot of ['choice','carry'] as const){
-    const choice=state[slot];if(!choice)continue;
-    const legacy=choice.restore,requestPair=legacy?.requester?.pairId??choice.requestedPairId;
-    const intent=legacy?.kind==='checking'?legacy.intent:choice.submitOffset===undefined?undefined:
-      {at:choice.submitAt??0,before:{...choice.final,offset:choice.submitOffset}};
-    if(requestPair)choice.requestPair=requestPair;
-    if(legacy?.requester?.membershipId)choice.requester=legacy.requester;
-    delete choice.restore;delete choice.requestedPairId;delete choice.submitAt;delete choice.submitOffset;
-    if(intent&&!state.inFlight){
-      state.inFlight={choice,intent,detached:choice.detached,...(legacy?.kind==='checking'&&legacy.reported?{reported:legacy.reported}:{})};
-      delete choice.detached;
-      delete state[slot];
-    }
-  }
-  return state;
+function clearCarry(state:PermissionState):void{
+  delete state.carry;delete state.carryOriginal;delete state.carrySubject;delete state.carryLease;
 }
-const changeView=(choice:Choice,flight?:InFlight):TakeoverPermissionView=>({
-  change_id:choice.id,state:choice.state,changed_fields:takeoverPermissionFields(choice.original.policy,choice.final.policy),
-  restore_available:!choice.unavailable,...(choice.unavailable?{restore_unavailable_reason:choice.unavailable}:{}),
-  ...(choice.error?{error_code:choice.error}:{}),...(choice.errorPhase?{error_phase:choice.errorPhase}:{}),
-  ...(choice.actual?{actual_policy:takeoverActualPolicy(choice.actual.policy)}:{}),...(choice.correction?{correction:true}:{}),
-  ...(exhaustedProbe(choice,flight)?{recheck_via_open:true}:{}),
-});
-
 function submissionError(error:unknown,hasIntent:boolean):{kind:'retry'|'failed'|'superseded'|'unknown';code:string}{
   const code=String((error as BridgeError|null)?.code??'policy_unverified');
-  if(hasIntent)return{kind:error instanceof DeliveryError&&!error.uncertain?'failed':'unknown',code};
+  if(hasIntent)return{kind:'unknown',code};
   if(code==='session_changed'||code==='policy_changed')return{kind:'superseded',code};
   if(error instanceof RuntimeRecoveryHold||['timeout','disconnected','rpc_backpressure','handoff_sealed','session_busy','response_too_large','route_unavailable','ambiguous_endpoint','context_transition'].includes(code))
     return{kind:'retry',code};
@@ -111,53 +62,172 @@ function submissionError(error:unknown,hasIntent:boolean):{kind:'retry'|'failed'
 
 export class TakeoverPermissions {
   private readonly running=new Map<string,Promise<void>>();
-  constructor(private store:Store,private delivery:DeliveryHealth,private hosts:Partial<Record<Peer['host'],PermissionHost>>,private lifecycle:PermissionLifecycle){}
+  private readonly ordered=new Map<string,{attempt:string;generation:string;membership?:CooperationMembership;detached?:true}>();
+  private readonly armed=new Map<string,string>();
+  constructor(private store:Store,private delivery:DeliveryHealth,private hosts:Partial<Record<Peer['host'],PermissionHost>>,private lifecycle:PermissionLifecycle){
+
+    for(const name of store.settingKeys('takeoverPermission'))this.current(name.slice('takeoverPermission:'.length));
+  }
   private state(peer:Peer):PermissionState|undefined{
-    const state=this.store.setting<PermissionState>(key(peer.id));
-    return peer.owner==='nxbridge'&&state?.sessionId===peer.sessionId?migrate(state):undefined;
+    const name=key(peer.id),state=this.store.setting<PermissionState>(name);
+    if(!state)return;
+    const changed=migrate(state,()=>this.store.readSnapshot(db=>Number(db.prepare('SELECT updated_at FROM settings WHERE key=?').get(name)?.updated_at)));
+    if(!state.isolated&&(peer.owner!=='nxbridge'||state.sessionId!==peer.sessionId)){
+      const detached=this.detach(peer,state);
+      if(detached)this.save(peer,detached);else this.store.deleteSetting(name);
+      return detached;
+    }
+    if(changed)this.save(peer,state);
+    return state;
   }
   private current(id:string):PermissionState|undefined{const peer=this.store.getPeer(id);return peer&&this.state(peer);}
   private save(peer:Peer,state:PermissionState):void{this.store.setSetting(key(peer.id),state);}
+  private detach(peer:Peer,state:PermissionState):PermissionState|undefined{
+    this.ordered.delete(peer.id);
+    for(const choice of [state.choice,state.carry])if(choice)this.cancelOffers(peer,choice);
+    if(state.closing?.subject)this.store.rooms.recordSettlement(state.closing.subject.membershipId);
+    if(!state.inFlight)return;
+    if(this.armed.get(peer.id)===this.attempt(state.inFlight)){
+      this.armed.delete(peer.id);
+      return;
+    }
+    state.inFlight.detached=true;
+    return{sessionId:state.sessionId,isolated:true,inFlight:state.inFlight};
+  }
+  retire(id:string):void{
+    const peer=this.store.getPeer(id),state=peer&&this.state(peer);
+    if(!state)return;
+    if(state.inFlight){
+      if(this.armed.get(id)!==this.attempt(state.inFlight))throw new BridgeError('restore_unconfirmed','原来的设置写入还没核实，暂时不能交接。');
+      this.armed.delete(id);delete state.inFlight;
+    }
+    this.detach(peer!,state);this.store.deleteSetting(key(id));
+  }
   view(peer:Peer):TakeoverPermissionView|undefined{
-    const state=this.state(peer),choice=state?.choice??(state?.inFlight?.detached?undefined:state?.inFlight?.choice);
-    if(choice)return changeView(choice,state?.inFlight);
+    const state=this.state(peer);
+    if(state?.choice)return changeView(state.choice);
+    if(state?.inFlight&&!state.inFlight.detached)return changeView(state.inFlight.choice,state.inFlight);
+  }
+  hold(id:string):TakeoverPermissionHold|undefined{
+    const flight=this.current(id)?.inFlight;
+    if(!flight)return;
+    const {choice,intent}=flight,{writer}=intent;
+
+    const lease=writer&&!flight.openedDuringCheck&&!flight.crossed?this.store.setting<Takeover>('takeover:'+id):undefined;
+    const window=writer&&lease?.peerId===id&&lease.sessionId===intent.before.sessionId&&lease.startedAt<=intent.at&&
+      lease.endpoint?.runtimeId===writer.runtimeId&&compareWindowScope(writer.scope,lease.window?.scope)==='same'&&
+      (sameWindowProcess(writer,lease.verifiedNative)||lease.window?.natives.some(native=>sameWindowProcess(writer,native)))?
+      takeoverWindowIdentity(lease):undefined;
+    return {at:flight.intent.at,overlap:!!flight.openedDuringCheck&&!flight.crossed,detached:!!flight.detached,
+      ...(window?{window}:{}),
+      ...(flight.probe?.unavailable?{order_unavailable:flight.probe.unavailable}:{}),
+      changed_fields:takeoverPermissionFields(choice.original.policy,choice.final.policy)};
   }
   holdsDelivery(id:string):boolean{return !!this.current(id)?.inFlight;}
-  blocksControl(id:string):boolean{
-    const flight=this.current(id)?.inFlight;
-    return !!flight&&Date.now()-flight.intent.at<UNCONFIRMED_AFTER_MS;
-  }
+  blocksControl(id:string):boolean{return this.holdsDelivery(id);}
   accepted(id:string):AcceptedTakeoverPermission|undefined{return this.current(id)?.accepted;}
   tracked(lease:Takeover,peer:Peer):boolean{
     return !!this.hosts[peer.host]&&peer.owner==='nxbridge'&&lease.sessionId===peer.sessionId&&lease.kind==='remote'&&!lease.adopted&&!!lease.permissionBaseline;
   }
   opened(lease:Takeover,peer:Peer):void{
-    if(this.hosts[peer.host]&&lease.kind==='remote'&&!lease.adopted&&this.blocksControl(peer.id))
-      throw new BridgeError('restore_unconfirmed','正在核验上次权限恢复，请稍后打开。');
+    const proof=this.ordered.get(peer.id);this.ordered.delete(peer.id);
+    if(!proof||!this.tracked(lease,peer)||!lease.endpoint)return;
+    const state=this.state(peer),flight=state?.inFlight;
+    if(!state||!flight||state.isolated||proof.attempt!==this.attempt(flight)||proof.detached!==flight.detached||
+      !this.store.membershipMatches(peer.id,proof.membership)||
+      proof.generation!==this.hosts[peer.host]!.probeGeneration?.(peer,lease.endpoint))return;
+    const opened=lease.permissionBaseline!;
+    if(sameTakeoverScope(flight.intent.before,opened)&&opened.offset>flight.intent.before.offset)
+      lease.permissionBaseline={...opened,orderedAttempt:proof.attempt};
+  }
+  private attempt(flight:InFlight):string{
+    return flight.choice.authorization??JSON.stringify([flight.choice.id,flight.choice.attempt??1,flight.intent.at]);
+  }
+  private discardCarry(peer:Peer,state:PermissionState):void{
+    if(state.carry)this.cancelOffers(peer,state.carry);
+    clearCarry(state);
   }
   foregroundMayHaveOpened(lease:Takeover,peer:Peer):void{
     const state=this.state(peer);
-    if(!state||!this.hosts[peer.host]||lease.kind!=='remote'||lease.adopted)return;
-    if(state.inFlight)state.inFlight.openedDuringCheck=true;
-    if(!this.tracked(lease,peer)){if(state.inFlight)this.save(peer,state);return;}
+    if(!state||state.isolated||!this.hosts[peer.host]||lease.kind!=='remote'||lease.adopted)return;
+    const opened=lease.permissionBaseline,flight=state.inFlight;
+    if(flight&&!flight.crossed){
+      if(opened?.orderedAttempt===this.attempt(flight)){
+        if(flight.openedDuringCheck){
+          if(!state.accepted||!sameSnapshot(state.accepted.final,opened))delete state.accepted;
+        }else if(sameSnapshot(opened,flight.choice.original))this.recordAccepted(peer,state,flight.intent.before,opened);
+        else if(!sameSnapshot(opened,flight.intent.before))delete state.accepted;
+        flight.crossed=true;flight.detached=true;
+      }else flight.openedDuringCheck=true;
+    }
+    const tracked=this.tracked(lease,peer);
+
+    const gap=!!(state.carry||state.carryOriginal)&&(state.closing?
+      !!state.carryLease&&state.carryLease!==state.closing.id:state.carryLease!==lease.id);
+    if(gap){this.discardCarry(peer,state);delete state.accepted;}
     if(state.closing){
-      if(!state.closing.detached&&!state.carryOriginal){
-        state.carryOriginal=state.carry?.original??state.closing.opened;
-        state.carrySubject=state.carry?.subject??state.closing.subject;
+      const prior=state.closing;
+      if(prior.subject)this.store.rooms.recordSettlement(prior.subject.membershipId);
+      if(tracked&&opened&&sameTakeoverScope(prior.opened,opened)&&opened.offset>=prior.opened.offset&&!flight?.openedDuringCheck){
+        this.recordAccepted(peer,state,prior.opened,opened);
+        if(prior.detached)this.discardCarry(peer,state);
+        else if(!state.carryOriginal){
+          state.carryOriginal=state.carry?.original??prior.opened;
+          state.carrySubject=state.carry?.subject??prior.subject;
+        }
+      }else{
+        this.discardCarry(peer,state);
+        if(!tracked||!opened||!sameTakeoverScope(prior.opened,opened)||opened.offset<prior.opened.offset)delete state.accepted;
       }
       delete state.closing;
     }
-    if(pending(state.choice)){
-      const choice=state.choice!;
-      state.carry=choice;
-      state.choice={...choice,state:'superseded'};
-      if(choice.state==='restore_pending')this.notifyResult(peer,state.choice);
+    if(!tracked||!opened){
+      if(state.choice)this.cancelOffers(peer,state.choice);
+      this.discardCarry(peer,state);delete state.accepted;
+      if(state.choice?.state==='restore_pending')revoke(state.choice);
+      if(state.choice?.state==='pending')state.choice={...state.choice,state:'superseded',at:Date.now()};
+      this.save(peer,state);return;
     }
+    if(state.accepted&&(!sameSnapshot(state.accepted.final,opened)||opened.offset<state.accepted.final.offset))delete state.accepted;
+    if(pending(state.choice)||state.choice?.state==='failed'){
+      const choice=state.choice!;
+      const continuous=!gap&&sameSnapshot(choice.final,opened)&&opened.offset>=choice.final.offset;
+      if(choice.state==='restore_pending')revoke(choice);
+      if(continuous)state.carry=choice;
+      else{this.cancelOffers(peer,choice);delete state.carry;}
+      if(choice.state!=='failed')state.choice={...choice,state:'superseded',at:Date.now()};
+    }
+    if(state.carry||state.carryOriginal)state.carryLease=lease.id;
+    this.save(peer,state);
+  }
+
+  resumed(lease:Takeover,peer:Peer):void{
+    if(!this.hosts[peer.host]||lease.kind!=='remote'||lease.peerId!==peer.id||lease.sessionId!==peer.sessionId)return;
+    const current=this.store.setting<Takeover>('takeover:'+peer.id);
+    if(current?.id!==lease.id)return;
+
+    const state=this.store.setting<PermissionState>(key(peer.id));
+    if(!state||state.sessionId!==lease.sessionId||state.isolated||state.inFlight)return;
+    if(!current.adopted&&state.carryLease&&state.carryLease!==lease.id&&state.carryLease!==state.closing?.id)return;
+    const choice=state.choice,untracked=!current.foreground||!!current.adopted;
+    if(choice&&choice.id===state.carry?.id)delete state.choice;
+    else if(choice&&!state.carry&&untracked&&(pending(choice)||choice.state==='failed'&&retryable(choice))){
+      this.cancelOffers(peer,choice);delete state.choice;
+    }
+    this.discardCarry(peer,state);
+    if(untracked||state.closing?.id===lease.id)delete state.closing;
+    delete state.accepted;
     this.save(peer,state);
   }
   returned(lease:Takeover,peer:Peer):void{
     if(!this.tracked(lease,peer))return;
     const state=this.state(peer)??{sessionId:lease.sessionId};
+    if(state.isolated||state.ignoredLease===lease.id)return;
+
+    if((state.carry||state.carryOriginal)&&!state.carryLease){
+      if(lease.foreground&&this.store.setting<Takeover>('takeover:'+peer.id)?.id===lease.id)state.carryLease=lease.id;
+      else this.discardCarry(peer,state);
+    }
     const room=this.store.cooperationFor(peer.id);
 
     const kind=lease.cooperationKind??(lease.membershipId&&room?.id===lease.pairId&&!room.legacyMember?room.kind:'pair');
@@ -175,7 +245,7 @@ export class TakeoverPermissions {
   private notify(recipient:Recipient|undefined,peer:Peer,choice:Choice,result=false,flight?:InFlight):NoticeRef|undefined{
     if(!recipient)return;
     const source=result?'takeover_permission_result':'takeover_permission_change';
-    const noticeId=(result?resultNoticeId(choice,flight):'takeover-permission:'+choice.id+':'+recipient.sessionId)+(recipient.membershipId?':'+recipient.membershipId:'');
+    const noticeId=(result?resultNoticeId(choice):'takeover-permission:'+choice.id+':'+recipient.sessionId)+(recipient.membershipId?':'+recipient.membershipId:'');
     const view=changeView(choice,flight),partner={host:peer.host,name:peer.name,member_id:peer.id};
     const profileTool=memberToolName(this.store,this.store.getPeer(recipient.id),'partner_profile');
     const message=result?takeoverPermissionResult(view,partner,profileTool):takeoverPermissionNotice(view,partner,profileTool);
@@ -185,15 +255,13 @@ export class TakeoverPermissions {
       ...(!result?{recipientSessionId:recipient.sessionId}:{}),subjectSession:{id:peer.id,sessionId:choice.final.sessionId},state:'pending',message,...(flight?{retainUntilReconciled:true}:{})});
     return{...recipient,noticeId};
   }
-  private resultRecipient(peer:Peer,requestPair?:string,requester?:Recipient):Recipient|undefined{
-    if(requester)return this.recipients(peer).find(recipient=>sameRecipient(recipient,requester));
+
+  private resultRecipient(peer:Peer,{requestPair,requester}:Choice):Recipient|undefined{
+    if(requester)return this.recipients(peer).find(recipient=>recipient.id===requester.id&&recipient.pairId===requester.pairId&&recipient.membershipId===requester.membershipId);
     const pair=this.store.pairFor(peer.id);
-    if(!pair||requestPair!==undefined&&pair.id!==requestPair)return;
+    if(!pair||pair.id!==requestPair)return;
     const id=partnerOf(pair,peer.id);
     return {pairId:pair.id,id,sessionId:this.store.getPeer(id)?.sessionId??''};
-  }
-  private notifyResult(peer:Peer,choice:Choice,submitted=false):void{
-    if(submitted||choice.requestPair)this.notify(this.resultRecipient(peer,submitted?undefined:choice.requestPair,choice.requester),peer,choice,true);
   }
   private cancelOffers(peer:Peer,choice:Choice):void{
     for(const ref of choice.offers??[])this.delivery.cancel(ref.pairId,ref.id,ref.noticeId);
@@ -218,19 +286,20 @@ export class TakeoverPermissions {
     const recipients=this.recipients(peer);
     const requester=caller?recipients.find(recipient=>recipient.id===caller.id&&recipient.sessionId===caller.sessionId):
       recipients.length===1?recipients[0]:undefined;
-    if(state?.inFlight?.choice.id===id&&!state.inFlight.detached&&action==='restore')return changeView(state.inFlight.choice,state.inFlight);
+    if(state?.inFlight?.choice.id===id&&!state.inFlight.detached&&requester&&action==='restore')return changeView(state.inFlight.choice,state.inFlight);
     if(!state||!choice||choice.id!==id||!requester||this.lifecycle.active(peer.id)||state.closing)
       throw new BridgeError('permission_choice_changed','权限选择已改变，请重新查看搭档设置。');
     if(action==='restore'&&choice.unavailable)throw new BridgeError(choice.unavailable,'无法精确恢复原权限。');
-    const retry=action==='restore'&&choice.state==='failed'&&(choice.error==='policy_unverified'||choice.error==='restore_not_applied');
-    const keep=action==='keep'&&(choice.state==='restore_pending'||choice.state==='failed'&&choice.error==='restore_not_applied');
+    const retry=action==='restore'&&choice.state==='failed'&&retryable(choice);
+    const keep=action==='keep'&&(choice.state==='restore_pending'||choice.state==='failed');
     if(choice.state==='pending'||retry||keep)this.store.transaction(()=>{
-      choice.state=action==='keep'?'kept':'restore_pending';
+      choice.state=action==='keep'?'kept':'restore_pending';choice.at=Date.now();
+      choice.authorization=action==='restore'?randomUUID():undefined;
       if(retry)choice.attempt=(choice.attempt??1)+1;
       choice.requestPair=action==='restore'?requester.pairId:undefined;
       choice.requester=action==='restore'&&room?.kind==='room'?requester:undefined;
       choice.requestMembership=action==='restore'&&room?.kind==='room'?room.membershipId:undefined;
-      delete choice.error;delete choice.errorPhase;delete choice.actual;
+      if(!retry){delete choice.error;delete choice.errorPhase;delete choice.actual;delete choice.nativeCode;}
       this.cancelOffers(peer,choice);
       this.save(peer,state);
     });
@@ -258,6 +327,7 @@ export class TakeoverPermissions {
   }
   async prepareOpen(id:string):Promise<void>{
     for(let running=this.running.get(id);running;running=this.running.get(id))await running;
+    this.ordered.delete(id);
     const peer=this.store.getPeer(id),state=peer&&this.state(peer);
     const host=peer&&this.hosts[peer.host];
     if(!peer||!state||!host||this.lifecycle.active(id)||this.lifecycle.stopped())return;
@@ -272,8 +342,8 @@ export class TakeoverPermissions {
     if(state&&choice?.id===id&&choice.state==='pending'){this.offer(peer,state,choice);return true;}
     if(!state||choice?.id!==id||choice.state!=='restore_pending'||this.requestCurrent(peer,choice))return false;
     this.store.transaction(()=>{
-      choice.state='pending';delete choice.requestPair;delete choice.requester;delete choice.requestMembership;
-      this.offer(peer,state,choice);this.save(peer,state);
+      revoke(choice);
+      if(pending(choice))this.offer(peer,state,choice);this.save(peer,state);
     });
     return true;
   }
@@ -297,63 +367,57 @@ export class TakeoverPermissions {
   }
   private async close(peer:Peer,state:PermissionState,host:PermissionHost):Promise<PermissionState|undefined>{
     const {id,opened,subject}=state.closing!;
+    if(state.inFlight?.openedDuringCheck&&!state.inFlight.crossed)return state;
     let final:TakeoverPermissionEvidence;
     try{final=await host.observe(peer,opened);}catch{return;}
     const current=this.current(peer.id);
     if(this.lifecycle.stopped()||this.lifecycle.active(peer.id)||current?.closing?.id!==id||!sameTakeoverHistory(opened,final)||final.offset<opened.offset)return;
     this.store.transaction(()=>{
-      const previous=current.carry,original=current.carryOriginal??previous?.original??opened;
+
+      if(current.carryLease&&current.carryLease!==id){this.discardCarry(peer,current);delete current.accepted;}
+      const previous=current.carry;
+      const original=!sameTakeoverScope(opened,final)?opened:current.carryOriginal??previous?.original??opened;
       this.recordAccepted(peer,current,opened,final);
-      const reusable=previous?.state==='pending'&&sameSnapshot(previous.final,final)&&!sameTakeoverPermission(original.policy,final.policy);
+      const reusable=previous&&sameSnapshot(previous.original,original)&&sameSnapshot(previous.final,final)&&!sameTakeoverPermission(original.policy,final.policy);
       if(previous&&!reusable)this.cancelOffers(peer,previous);
       if(current.closing?.detached){
 
         if(subject)this.store.rooms.recordSettlement(subject.membershipId);
         current.choice=undefined;
       }else if(sameTakeoverPermission(original.policy,final.policy)){
-        if(previous)current.choice=undefined;
+        if(previous?.state==='failed'){
+          current.choice={...previous,state:'restored',at:Date.now(),error:undefined,errorPhase:undefined,actual:undefined,nativeCode:undefined};
+        }else if(previous)current.choice=undefined;
       }else{
-        current.choice={id:reusable?previous.id:id,original,final,state:'pending',subject,unavailable:host.unavailable(original,final),
-          ...(reusable?{offers:previous.offers,noticed:previous.noticed}:{})};
+        const at=Date.now();
+        current.choice=reusable?{...previous!,final,subject}:
+          {id,original,final,state:'pending',subject,firstSeenAt:at,at,unavailable:host.unavailable(original,final)};
       }
-      delete current.carry;delete current.carryOriginal;delete current.carrySubject;delete current.closing;
+      clearCarry(current);delete current.closing;
       if(current.choice?.state==='pending')this.offer(peer,current,current.choice);
       this.save(peer,current);
     });
     return current;
-  }
-  private reportUnconfirmed(peer:Peer,id:string):void{
-    const state=this.current(peer.id),flight=state?.inFlight,choice=flight?.choice;
-    if(this.lifecycle.stopped()||!state||!flight||choice?.id!==id||Date.now()-flight.intent.at<UNCONFIRMED_AFTER_MS)return;
-    const reports=reportRefs(flight),previous=reports.at(-1);
-    const firstReport=choice.state!=='failed'||choice.error!=='restore_unconfirmed';
-    choice.state='failed';choice.error='restore_unconfirmed';choice.errorPhase='after_write';
-    const recipient=flight.detached?undefined:this.resultRecipient(peer,undefined,flight.choice.requester);
-    if(recipient){
-      const id=resultNoticeId(choice,flight);
-      const exhausted=exhaustedProbe(choice,flight);
-
-      if(reports.some(ref=>ref.pairId===recipient.pairId&&ref.id===recipient.id
-        &&(!exhausted||ref.noticeId===id||ref.noticeId.startsWith(id+':'))))return;
-    }
-    this.store.transaction(()=>{
-      const ref=this.notify(recipient,peer,choice,true,flight);
-      if(ref){
-
-        if(previous)this.delivery.cancel(previous.pairId,previous.id,previous.noticeId);
-        flight.reported=[...reports,ref];
-      }
-      if(firstReport||ref)this.save(peer,state);
-    });
   }
   private finish(peer:Peer,id:string,status:'restored'|'failed'|'superseded',phase:TakeoverPermissionView['error_phase'],code?:string,evidence?:TakeoverPermissionEvidence):void{
     const state=this.current(peer.id),flight=state?.inFlight?.choice.id===id?state.inFlight:undefined;
     const choice=flight?.choice??state?.choice;
     if(this.lifecycle.stopped()||!state||choice?.id!==id||!flight&&choice.state!=='restore_pending')return;
     this.store.transaction(()=>{
-      choice.state=status;choice.error=code;choice.errorPhase=code?phase:undefined;
+      choice.state=status;choice.error=code;choice.errorPhase=code?phase:undefined;choice.at=Date.now();
+      if(code==='permission_order_unsupported')choice.unavailable=code;
+      if(code==='restore_attribution_unconfirmed')choice.ambiguous=true;
+      delete choice.authorization;delete choice.actual;delete choice.nativeCode;
+      if(code==='native_error')choice.nativeCode=flight?.intent.rejected;
       if(evidence){
-        if(!flight?.openedDuringCheck)this.recordAccepted(peer,state,flight?.intent.before??choice.final,evidence);
+        if(flight?.openedDuringCheck&&!flight.crossed){
+          if(state.accepted&&!sameSnapshot(evidence,state.accepted.final))delete state.accepted;
+          if(state.closing?.subject)this.store.rooms.recordSettlement(state.closing.subject.membershipId);
+          delete state.closing;
+        }else if(!flight?.crossed){
+          if(status==='restored')this.recordAccepted(peer,state,flight?.intent.before??choice.final,evidence);
+          else if(state.accepted&&!sameSnapshot(state.accepted.final,evidence))delete state.accepted;
+        }
         if(status!=='restored')choice.actual=evidence;
       }
       const reports=reportRefs(flight);
@@ -363,7 +427,7 @@ export class TakeoverPermissions {
       }
       if(reports.length)choice.attempt=(choice.attempt??1)+1;
       if(flight){
-        delete state.inFlight;
+        this.ordered.delete(peer.id);delete state.inFlight;
         if(!flight.detached)state.choice??=choice;
         else{
           const member=choice.subject?.membershipId??choice.requestMembership;
@@ -371,74 +435,109 @@ export class TakeoverPermissions {
           if(choice.requester?.membershipId)this.store.rooms.recordSettlement(choice.requester.membershipId);
         }
       }
-      if(!flight?.detached)this.notifyResult(peer,choice,!!flight);
-      if(flight&&code==='restore_not_applied'&&state.choice===choice&&!this.requestCurrent(peer,choice)){
+      if(flight&&!flight.detached&&code==='restore_not_applied'&&state.choice===choice&&choice.requestPair!==this.store.cooperationFor(peer.id)?.id){
 
-        choice.state='pending';choice.attempt=(choice.attempt??1)+1;
-        delete choice.requestPair;delete choice.error;delete choice.errorPhase;delete choice.actual;
+        delete choice.error;delete choice.errorPhase;delete choice.actual;delete choice.nativeCode;
+        revoke(choice);choice.attempt=(choice.attempt??1)+1;
         this.offer(peer,state,choice);
-      }
-      this.save(peer,state);
+      }else if(!flight?.detached)this.notify(this.resultRecipient(peer,choice),peer,choice,true);
+      if(state.isolated)this.store.deleteSetting(key(peer.id));else this.save(peer,state);
     });
   }
-  private settle(peer:Peer,id:string,evidence:TakeoverPermissionEvidence,activeProof=false):boolean{
+  private settle(peer:Peer,attempt:string,evidence:TakeoverPermissionEvidence):boolean{
     const flight=this.current(peer.id)?.inFlight;
-    if(flight?.choice.id!==id)return false;
+    if(!flight||this.attempt(flight)!==attempt||this.lifecycle.active(peer.id))return false;
     const {choice,intent}=flight;
-    if(this.lifecycle.active(peer.id)||evidence.sessionId!==intent.before.sessionId)return false;
+    if(evidence.sessionId!==intent.before.sessionId)return false;
     const sameHistory=sameTakeoverHistory(intent.before,evidence);
-    const continuous=sameHistory&&evidence.offset>intent.before.offset;
-    if(!continuous&&!activeProof)return false;
-    const attributed=continuous&&!flight.openedDuringCheck;
+    if(sameHistory&&evidence.offset<=intent.before.offset)return false;
 
-    const sameOriginal=sameTakeoverPermission(choice.original.policy,evidence.policy);
-    const restored=attributed&&sameOriginal&&sameTakeoverScope(choice.original,evidence);
-    const unchanged=attributed&&sameSnapshot(intent.before,evidence);
-    const code=restored?undefined:flight.openedDuringCheck?'restore_attribution_unconfirmed':unchanged?'restore_not_applied':
-      sameOriginal?'restore_verification_mismatch':'restore_mismatch';
-    this.finish(peer,choice.id,restored?'restored':'failed','after_write',code,evidence);
+    const code=flight.openedDuringCheck?'restore_attribution_unconfirmed':intent.rejected?'native_error':
+      !sameTakeoverScope(choice.original,evidence)?'restore_verification_mismatch':
+      sameTakeoverPermission(choice.original.policy,evidence.policy)?undefined:
+      sameSnapshot(intent.before,evidence)?'restore_not_applied':'restore_mismatch';
+    this.finish(peer,choice.id,code?'failed':'restored','after_write',code,evidence);
     return true;
   }
-  private routeGuard(peer:Peer,endpoint:Endpoint,membership:CooperationMembership,validate:()=>boolean,requester?:Recipient):()=>void{
+  private async discharged(peer:Peer,flight:InFlight):Promise<boolean>{
+    const host=this.hosts[peer.host];
+    if(!host?.writerExited)return false;
+    let exited=false;
+    try{exited=await host.writerExited(flight.intent);}catch{return false;}
+    if(!exited||this.lifecycle.stopped())return false;
+    const state=this.current(peer.id),old=state?.inFlight;
+    if(!state||!old||this.attempt(old)!==this.attempt(flight))return true;
+
+    this.store.transaction(()=>{
+      this.ordered.delete(peer.id);
+      for(const ref of reportRefs(old))this.delivery.reconcileNotice(ref.pairId,ref.id,ref.noticeId);
+      for(const member of new Set([old.choice.subject?.membershipId,old.choice.requester?.membershipId]))
+        if(member)this.store.rooms.recordSettlement(member);
+      if(!old.crossed){
+        if(state.closing?.subject)this.store.rooms.recordSettlement(state.closing.subject.membershipId);
+        delete state.closing;delete state.accepted;
+        if(old.openedDuringCheck){
+          const lease=this.store.setting<Takeover>('takeover:'+peer.id);
+          if(lease?.sessionId===state.sessionId)state.ignoredLease=lease.id;
+        }
+      }
+      delete state.inFlight;
+      if(state.isolated)this.store.deleteSetting(key(peer.id));else this.save(peer,state);
+    });
+    return true;
+  }
+  private routeGuard(peer:Peer,endpoint:Endpoint,{membership,requester,observer}:PermissionRoute,validate:()=>boolean,readOnly=false):()=>void{
     return ()=>{
-      const current=this.store.getPeer(peer.id),route=this.store.endpoint(peer.id),pair=this.store.cooperationFor(peer.id);
-      if(!current||current.owner!=='nxbridge'||current.sessionId!==peer.sessionId||!pair||!this.store.membershipMatches(peer.id,membership)||!validate())
+      const current=this.store.getPeer(peer.id),route=this.store.endpoint(peer.id),pair=observer?undefined:this.store.cooperationFor(peer.id);
+      if(!current||current.owner!==peer.owner||current.sessionId!==peer.sessionId||!observer&&(current.owner!=='nxbridge'||!pair)||
+         !this.store.membershipMatches(peer.id,membership)||!validate())
         throw new BridgeError('session_changed','恢复期间搭档或会话已改变。');
       if(this.lifecycle.stopped()||this.lifecycle.active(peer.id)||!route||!codexRuntimeEndpoint(route,endpoint,'route')||
         route.bindingEpoch!==endpoint.bindingEpoch||route.native?.pid!==endpoint.native?.pid||route.native?.procStart!==endpoint.native?.procStart||
-        pair.paused||!this.lifecycle.authorized(current,route,pair,requester))
+        !readOnly&&(pair?.paused||current.state==='paused')||!this.lifecycle.authorized(current,route,pair,requester)||
+        observer&&observer.sessionId!==current.sessionId&&!this.lifecycle.authorized(observer,route,undefined))
         throw new RuntimeRecoveryHold('owned_subscription_waiting','等待后台重新接通后核对权限。');
     };
   }
   private async reconcile(peer:Peer,state:PermissionState,opening?:true):Promise<void>{
-    const host=this.hosts[peer.host]!,flight=state.inFlight!,id=flight.choice.id;
+    const host=this.hosts[peer.host]!,flight=state.inFlight!,attempt=this.attempt(flight);
     const current=()=>{
       const latest=this.current(peer.id);
-      return latest?.inFlight?.choice.id===id?latest:undefined;
+      return latest?.inFlight&&this.attempt(latest.inFlight)===attempt?latest:undefined;
     };
-    let evidence:TakeoverPermissionEvidence|undefined;
-    try{evidence=await host.observe(peer,flight.intent.before);}catch{                     }
+    if(await this.discharged(peer,flight))return;
     const latest=current();
     if(this.lifecycle.stopped()||this.lifecycle.active(peer.id)||!latest?.inFlight)return;
+
+    const target=latest.isolated?{...peer,sessionId:latest.sessionId}:peer;
     const endpoint=this.store.endpoint(peer.id),pair=this.store.cooperationFor(peer.id);
-    if(evidence&&(!endpoint?.nativeSession?.transcriptPath||sameDirectory(evidence.file,endpoint.nativeSession.transcriptPath))&&this.settle(peer,id,evidence))return;
-    evidence=undefined;
-    const liveGeneration=endpoint&&(host.probeGeneration?host.probeGeneration(peer,endpoint):endpoint.epoch);
+    const pending=latest.inFlight,detached=pending.detached?pending.intent:undefined;
+    const route:PermissionRoute|undefined=detached?{membership:pair,observer:target}:pair?{membership:pair}:undefined;
+    if(!route)return;
+    const paused=peer.state==='paused'||!!pair?.paused;
+    const original=paused?pending.intent:detached;
+    const liveGeneration=endpoint&&(host.probeGeneration?host.probeGeneration(target,endpoint,original):endpoint.epoch);
     const generation=liveGeneration??(endpoint&&'route:'+endpoint.epoch);
-    const probe=flight.probe?.generation===generation?flight.probe:undefined;
-    const readOnly=!!latest.inFlight.detached||!opening&&(probe?.attempts??0)>=PROBE_BACKOFF_MS.length;
-    if(endpoint&&pair&&!pair.paused&&this.lifecycle.authorized(peer,endpoint,pair)&&generation
-      &&(opening||(probe?.nextAt??0)<=Date.now())){
-      const guard=this.routeGuard(peer,endpoint,pair,()=>{
+    const probe=pending.probe?.generation===generation?pending.probe:undefined;
+
+    if(probe?.unavailable)return;
+    const readOnly=!!original||pending.choice.requestPair!==pair?.id||!!pending.openedDuringCheck||
+      !opening&&(probe?.attempts??0)>=PROBE_BACKOFF_MS.length;
+    if(endpoint&&this.lifecycle.authorized(peer,endpoint,detached?undefined:pair)&&generation
+      &&(opening||((paused?probe?.pausedUntil:probe?.nextAt)??0)<=Date.now())){
+      const guard=this.routeGuard(peer,endpoint,route,()=>{
         const active=current()?.inFlight;
-        return !!active&&(readOnly||!active.detached);
-      });
+        return !!active&&!!active.detached===!!detached&&(readOnly||!active.openedDuringCheck)&&
+          (!host.probeGeneration||host.probeGeneration(target,endpoint,original)===liveGeneration);
+      },readOnly);
       let release:(()=>void)|undefined,submitted=false;
       const attempts=probe?.attempts??0;
-      const retry=(count:number,preflightFailures:number,after:number)=>{
+      const retry=(count:number,preflightFailures:number,after:number,unavailable?:TakeoverPermissionHold['order_unavailable'])=>{
         const state=current();
         if(!state?.inFlight)return;
-        state.inFlight.probe={generation,attempts:count,preflightFailures,nextAt:Date.now()+after};
+
+        state.inFlight.probe=paused?{generation,attempts:count,...probe,nextAt:probe?.nextAt??0,pausedUntil:Date.now()+after,unavailable}:
+          {generation,attempts:count,preflightFailures,nextAt:Date.now()+after,unavailable};
         this.save(peer,state);
       };
       const deferPreflight=()=>{
@@ -447,27 +546,37 @@ export class TakeoverPermissions {
         retry(attempts,failures,PROBE_PREFLIGHT_BACKOFF_MS[failures-1]!);
       };
       if(readOnly)retry(attempts,0,READ_ONLY_RECHECK_MS);
-      if(!liveGeneration||!this.lifecycle.available(peer,opening)){if(!readOnly)deferPreflight();}
+      if(!liveGeneration||!this.lifecycle.available(peer,opening,readOnly)){if(!readOnly)deferPreflight();}
       else{
         try{
           if(!opening)release=this.lifecycle.occupy(peer.id);
           guard();
-          evidence=await host.probe(peer,endpoint,flight.intent.before,guard,()=>{
+          let ordered=false;
+          const evidence=await host.probe(target,endpoint,flight.intent.before,guard,()=>{
             if(readOnly)throw new BridgeError('policy_unverified','自动探测已转为只读核对。');
             const count=Math.min(attempts+1,PROBE_BACKOFF_MS.length);
             retry(count,0,PROBE_BACKOFF_MS[count-1]!);submitted=true;
-          },readOnly);guard();
-        }catch{
-          evidence=undefined;
-          if(!submitted&&!readOnly)deferPreflight();
+          },readOnly,pending.intent,()=>{
+            guard();ordered=true;
+            if(opening)this.ordered.set(peer.id,{attempt,generation:liveGeneration,membership:pair,detached:pending.detached});
+          },original?true:undefined);
+          guard();
+          if(ordered)this.settle(peer,attempt,evidence);
+        }catch(error){
+          if(error instanceof BridgeError&&error.code==='permission_order_unsupported'){
+            try{guard();}catch{return;}
+            retry(attempts,0,0,error.code);
+          }else if(!submitted&&!readOnly)deferPreflight();
         }finally{release?.();}
       }
-      if(evidence&&this.settle(peer,id,evidence,!readOnly))return;
     }
-    this.reportUnconfirmed(peer,id);
   }
   private async advance(peer:Peer,state:PermissionState,compareOnly:boolean):Promise<void>{
-    const host=this.hosts[peer.host];if(!host||this.lifecycle.stopped()||this.lifecycle.active(peer.id))return;
+    const host=this.hosts[peer.host];if(!host||this.lifecycle.stopped())return;
+    if(this.lifecycle.active(peer.id)){
+      if(state.inFlight)await this.discharged(peer,state.inFlight);
+      return;
+    }
     if(state.closing){
       const closed=await this.close(peer,state,host);
       if(closed)state=closed;
@@ -483,26 +592,44 @@ export class TakeoverPermissions {
     const pair=this.store.cooperationFor(peer.id),endpoint=this.store.endpoint(peer.id);
     if(this.returnRequestToChoice(peer,choice.id)||!pair)return;
     if(!endpoint||pair.paused||!this.lifecycle.available(peer))return;
-    let flight:InFlight|undefined,release:(()=>void)|undefined;
-    const guard=this.routeGuard(peer,endpoint,pair,()=>{
+    let flight:InFlight|undefined,release:(()=>void)|undefined,ordered=false;
+    const guard=this.routeGuard(peer,endpoint,{membership:pair,requester:choice.requester},()=>{
       const current=this.current(peer.id),latest=current?.choice;
-      return flight?current?.inFlight?.choice.id===choice.id&&!current.inFlight.detached:
-        latest?.id===choice.id&&latest.state==='restore_pending'&&
+      return flight?!!current?.inFlight&&this.attempt(current.inFlight)===this.attempt(flight)&&!current.inFlight.detached:
+        !current?.inFlight&&latest?.id===choice.id&&latest.state==='restore_pending'&&latest.authorization===choice.authorization&&
         (!choice.requester||sameRecipient(choice.requester,latest.requester))&&this.requestCurrent(peer,latest);
-    },choice.requester);
+    });
     try{
       release=this.lifecycle.occupy(peer.id);
       const final=await host.restore(peer,endpoint,choice.original,choice.final,guard,intent=>{
-        const inFlight:InFlight={choice:{...choice,state:'restoring'},intent};
-        this.save(peer,{...state,choice:undefined,inFlight});
-        flight=inFlight;
+
+        guard();
+        const latest=this.current(peer.id)!;
+        flight={choice:{...latest.choice!,state:'restoring',at:intent.at},intent};
+        this.armed.set(peer.id,this.attempt(flight));
+        this.save(peer,{...latest,choice:undefined,inFlight:flight});
+      },rejected=>{
+        if(!flight||this.lifecycle.stopped())return;
+        const current=this.current(peer.id),active=current?.inFlight;
+        if(!current||!active||this.attempt(active)!==this.attempt(flight))return;
+        if(rejected)active.intent.rejected=rejected;else active.intent.enqueued=true;
+        this.save(peer,current);
+      },()=>{guard();ordered=true;},()=>{
+
+        if(!flight||this.armed.get(peer.id)!==this.attempt(flight))throw new BridgeError('session_changed','权限写入已撤销。');
+        this.armed.delete(peer.id);
       });
-      if(flight)this.settle(peer,choice.id,final);
+      guard();
+      if(flight){if(ordered)this.settle(peer,this.attempt(flight),final);}
       else if(sameSnapshot(choice.original,final))this.finish(peer,choice.id,'restored',undefined,undefined,final);
     }catch(error){
-      if(!flight&&this.returnRequestToChoice(peer,choice.id))return;
+      if(!flight){
+        const latest=this.current(peer.id)?.choice;
+        if(this.returnRequestToChoice(peer,choice.id)||latest?.authorization!==choice.authorization)return;
+        try{guard();}catch{return;}
+      }
       const outcome=submissionError(error,!!flight);
       if(outcome.kind==='failed'||outcome.kind==='superseded')this.finish(peer,choice.id,outcome.kind,'before_write',outcome.code);
-    }finally{release?.();}
+    }finally{this.armed.delete(peer.id);release?.();}
   }
 }

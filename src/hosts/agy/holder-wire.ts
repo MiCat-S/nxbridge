@@ -276,8 +276,8 @@ export class AgyHolderWire implements AgyWire {
     }).catch(()=>this.detach());
   }
 
-  request(method:string,params:unknown,timeout?:number,onResponse?:OnResponse):AgyRpcCall{
-    return this.submit({kind:'request',method,params,timeout},onResponse);
+  request(method:string,params:unknown,timeout?:number,onResponse?:OnResponse,handoff?:true):AgyRpcCall{
+    return this.submit({kind:'request',method,params,timeout,handoff},onResponse);
   }
   async notify(method:string,params:unknown):Promise<void>{
     return this.submit({kind:'notify',method,params}).written;

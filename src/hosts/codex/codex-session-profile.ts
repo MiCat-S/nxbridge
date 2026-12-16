@@ -39,7 +39,10 @@ export interface SessionProfile {
   rateLimits?:{value:CodexRates;at:number};
   compaction?:{id:string;at:number};
 }
-interface Cache {profile:SessionProfile;stat:BigIntStats;invalid:boolean;frames:RolloutFrames;seam?:RolloutSeam;sources?:HealthSources;dirty?:boolean}
+interface Cache {
+  profile:SessionProfile;stat:BigIntStats;invalid:boolean;frames:RolloutFrames;seam?:RolloutSeam;
+  sources?:HealthSources;dirty?:boolean;indexOffset?:number;
+}
 
 export interface SessionProfileReadOptions extends FileReadOptions {deadline?:number}
 interface ReadProfileOptions extends SessionProfileReadOptions {trackWork?:boolean;abandonedTail?:true;allowCompressed?:boolean}
@@ -335,14 +338,18 @@ async function readProfile(file:string,sessionId:string,key:string,fd:number,sta
 
     cache.complete=size>0&&cache.offset===size&&current.size===stat.size;
     if(cache.complete)delete cache.pendingTail;else cache.pendingTail=true;
-
     let dirty=!!sources&&(!!(append&&previous.dirty)||!isDeepStrictEqual(priorSources,sources)||!!append&&previous.stat.size<=524288n&&large);
+
+    let indexOffset=restored?.offset??(append?previous.indexOffset:undefined);
+    const advanced=indexOffset!==undefined&&cache.offset-indexOffset>=1024*1024;
     const weight=freezeProfile(cache)+frames.retainedBytes;
+
     if(caches.get(key)===previous){
-      if(options.health&&dirty&&sources&&large&&seam&&cache.complete&&cache.verified&&!invalid){
-        options.health.checkpoint=healthCheckpoint(sessionId,sources,stat,seam);dirty=false;
+      if(options.health&&(dirty||advanced)&&sources&&large&&seam&&cache.complete&&cache.verified&&!invalid){
+        options.health.checkpoint=healthCheckpoint(sessionId,sources,stat,seam);
+        indexOffset=options.health.checkpoint?.position.offset;dirty=false;
       }
-      caches.set(key,{profile:cache,stat,invalid,frames,seam,sources,dirty},false,weight);
+      caches.set(key,{profile:cache,stat,invalid,frames,seam,sources,dirty,indexOffset},false,weight);
     }
     if(invalid)return{...empty(),complete:cache.complete};
     return cache;

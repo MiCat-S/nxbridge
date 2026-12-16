@@ -1,4 +1,5 @@
 import {BridgeError} from '../shared/errors.js';
+import {CONFIRM_CLOSED_HELP} from './help.js';
 
 export interface CommandHelpSpec {
   readonly usage:string;
@@ -28,6 +29,10 @@ export const COMMAND_HELP_SPECS:Record<string,CommandHelpSpec>={
   open:{
     valueFlags:TARGET_FLAGS,
     usage:'用法：nxbridge open claude|codex|agy [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID>] [--interrupt（仅 claude 和 agy）]\n  把后台成员切到当前终端前台打开；只有一个后台成员时可省目标\n  --help / -h：只显示帮助\n',
+  },
+  'confirm-closed':{
+    valueFlags:['--member','--lease'],
+    usage:'用法：'+CONFIRM_CLOSED_HELP+'  --help / -h：只显示帮助\n',
   },
   on:{
     valueFlags:TARGET_FLAGS,

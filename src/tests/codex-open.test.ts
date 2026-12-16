@@ -4,15 +4,17 @@ import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {preparePartnerOpen,launchCodex} from '../hosts/launch.js';
+import {gatedWindow} from '../hosts/window-gate.js';
 import {saveManagedRuntime} from '../hosts/managed-runtimes.js';
 import {managedMarker} from '../install/installation.js';
 import {ensureHome} from '../ipc/home.js';
 import {listenBroker} from '../ipc/ipc.js';
-import {processIdentity} from '../process/process.js';
+import {generationFormat,processIdentity} from '../process/process.js';
 import {BridgeError,DeliveryError} from '../shared/errors.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 import {overrideEnvironment} from './support/environment.js';
+import {returnUnstarted,windowRequest} from './support/takeover-controller.js';
 import {temporary} from './support/temporary.js';
 
 const approval='plugin contents changed; hook approval required';
@@ -24,8 +26,13 @@ for(const tty of [true,false])test('打开 Claude 的等待覆盖协调与启动
   t.mock.method(process.stderr,'write',(chunk:any)=>{lines.push(String(chunk));return true;});
   let entered!:()=>void,release!:()=>void,requests=0,settled=false;
   const reached=new Promise<void>(resolve=>entered=resolve),ready=new Promise<void>(resolve=>release=resolve);
-  const server=await listenBroker(home,async(method)=>{
-    if(method==='open'){requests++;entered();await ready;return{peer:{id:'chosen',sessionId:'same'},handle:'original',leaseId:'lease'};}
+  const server=await listenBroker(home,async(method,params:any)=>{
+    if(method==='open'){
+      requests++;entered();await ready;
+      assert.equal(params.window_gate,true);
+      assert.deepEqual(params.controller,{pid:identity.pid,procStart:identity.startedAt,generationFormat});
+      return{peer:{id:'chosen',sessionId:'same'},handle:'original',leaseId:'lease',window_gate:true};
+    }
     if(method==='ping')return{pid:process.pid};
     return{};
   });t.after(()=>server.close());
@@ -49,7 +56,9 @@ function managed(t:TestContext,trust:'trusted'|'required'|'unknown'='trusted',fa
   f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,configHome:f.broker.home});
   t.mock.method((f.broker as any).hookTrust,'checkAt',async()=>trust);
   if(fault)f.broker.pairAnomalies.integration(f.store.peer(f.x.id),{hookError:approval});
-  return{...f,pair,open:(refused?:unknown)=>f.broker.dispatch('open',{host:'codex',peer_id:f.x.id,...(refused?{hook_restart_refused:refused}:{})}) as Promise<any>};
+  const open=async(refused?:unknown)=>f.broker.dispatch('open',{host:'codex',peer_id:f.x.id,...await windowRequest(),
+    ...(refused?{hook_restart_refused:refused}:{})}) as Promise<any>;
+  return{...f,pair,open};
 }
 
 test('已信任但需重启的空闲后台先返回精确目标，不提前建立接管或启动模型',async t=>{
@@ -78,7 +87,7 @@ test('无法归属的故障和复用地址的旧代次不能借后续超时变�
   const evidence=f.broker.pairAnomalies.evidence(f.store.peer(f.x.id));
   assert.equal(evidence.hookError,undefined);assert.equal(evidence.hookRuntime,undefined);assert.equal(evidence.hookTimeouts?.count,1);
   const result=await f.open();assert.equal(result.hookRestart,undefined);assert.ok(result.leaseId);
-  await f.broker.dispatch('open.return',{peer_id:f.x.id,session_id:'x',lease_id:result.leaseId,foreground_outcome:'not_started'});
+  await returnUnstarted(f.broker,f.x,result.leaseId);
 });
 
 test('故障证据在暂时存在多个端点时仍按原后台读取，不抛出路由歧义',t=>{
@@ -100,7 +109,8 @@ for(const condition of ['required','unknown','busy','needsHuman','user'] as cons
   if(condition==='busy'||condition==='needsHuman')f.store.updatePeer(f.x.id,{state:condition});
   if(condition==='user')f.store.updatePeer(f.x.id,{owner:'user'});
   const result=await f.open();assert.equal(result.hookRestart,undefined);assert.equal(result.peer.sessionId,'x');
-  if(result.leaseId)await f.broker.dispatch('open.return',{peer_id:f.x.id,session_id:'x',lease_id:result.leaseId,foreground_outcome:'not_started'});
+  if(condition==='user')assert.equal(result.leaseId,undefined);
+  else await returnUnstarted(f.broker,f.x,result.leaseId);
   assert.equal(f.codex.ensured,0);assert.equal(f.codex.created.length,0);
 });
 
@@ -110,7 +120,7 @@ test('停止前拒绝只允许接回原代次，不能借旧回执跳过另一�
   assert.equal(f.store.setting('takeover:'+f.x.id),undefined);
   const result=await f.open(runtime);assert.equal(result.hookRestart,undefined);assert.ok(result.leaseId);
   assert.equal(result.endpoint.epoch,runtime.epoch);
-  await f.broker.dispatch('open.return',{peer_id:f.x.id,session_id:'x',lease_id:result.leaseId,foreground_outcome:'not_started'});
+  await returnUnstarted(f.broker,f.x,result.leaseId);
 });
 
 for(const reason of ['interrupted','restart_incomplete',undefined] as const)test('刷新只接纳用户中断的暂停，且不因重启恢复投递：'+reason,async t=>{
@@ -128,12 +138,12 @@ for(const reason of ['interrupted','restart_incomplete',undefined] as const)test
     const target={peer_id:f.x.id,pair_id:f.pair.id,session_id:'x'};
     await f.broker.dispatch('codex.restart',{...target,expected_runtime:first.hookRestart.runtime,preserve_pause:true});
     await f.broker.pump();
-    const opened=await f.broker.dispatch('open',{host:'codex',...target}) as any;
+    const opened=await f.broker.dispatch('open',{host:'codex',...target,...await windowRequest()}) as any;
     assert.equal(opened.hookRestart,undefined);assert.ok(opened.leaseId);
-    await f.broker.dispatch('open.return',{peer_id:f.x.id,session_id:'x',lease_id:opened.leaseId,foreground_outcome:'not_started'});
+    await returnUnstarted(f.broker,f.x,opened.leaseId);
   }else{
     assert.equal(first.hookRestart,undefined);assert.ok(first.leaseId);
-    await f.broker.dispatch('open.return',{peer_id:f.x.id,session_id:'x',lease_id:first.leaseId,foreground_outcome:'not_started'});
+    await returnUnstarted(f.broker,f.x,first.leaseId);
   }
   await f.broker.pump();assert.equal(f.store.peer(f.x.id).state,'paused');assert.equal(f.store.peer(f.x.id).pauseReason,reason);
   assert.equal(f.store.message(mail.id).state,'accepted');assert.equal(f.store.message(mail.id).attempts,0);assert.equal(f.codex.delivered.length,0);
@@ -145,7 +155,7 @@ for(const reason of ['interrupted','restart_incomplete',undefined] as const)test
 
 test('明确成员的打开和重启不受同会话旧记录影响',async t=>{
   const f=managed(t);f.store.savePeer({...f.store.peer(f.x.id),id:randomUUID(),state:'offline'});
-  const target={peer_id:f.x.id,pair_id:f.pair.id,session_id:'x'},opened=await f.broker.dispatch('open',{host:'codex',...target}) as any;
+  const target={peer_id:f.x.id,pair_id:f.pair.id,session_id:'x'},opened=await f.broker.dispatch('open',{host:'codex',...target,...await windowRequest()}) as any;
   assert.equal(opened.hookRestart.peer_id,f.x.id);
   assert.equal((await f.broker.dispatch('codex.restart.target',target) as any).peer_id,f.x.id);
   await assert.rejects(f.broker.dispatch('codex.restart.target',{session_id:'x'}),{code:'ambiguous_context'});
@@ -214,7 +224,7 @@ test('同会话重新启动后的旧故障及迟到旧事件不能重启健康�
   await (f.broker as any).runtimeHealth.waitForIdle();
   const result=await f.open();assert.equal(result.hookRestart,undefined);assert.equal(result.endpoint.epoch,fresh.epoch);
   assert.equal(f.broker.pairAnomalies.evidence(f.store.peer(f.x.id)).hookTrustIssue,undefined);
-  await f.broker.dispatch('open.return',{peer_id:f.x.id,session_id:'x',lease_id:result.leaseId,foreground_outcome:'not_started'});
+  await returnUnstarted(f.broker,f.x,result.leaseId);
   f.codex.emit('disconnected',old.address);
   assert.equal(f.store.peer(f.x.id).state,'ready');assert.equal(f.store.endpoint(f.x.id)!.epoch,fresh.epoch);
 });
@@ -234,7 +244,7 @@ test('第一阶段后台换代后停止前拒绝；daemon 路由不进入自动�
   f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,daemon:{address:'daemon'}});
   f.broker.pairAnomalies.integration(f.store.peer(f.x.id),{hookError:approval});
   const opened=await f.open();assert.equal(opened.hookRestart,undefined);assert.ok(opened.leaseId);
-  await f.broker.dispatch('open.return',{peer_id:f.x.id,session_id:'x',lease_id:opened.leaseId,foreground_outcome:'not_started'});
+  await returnUnstarted(f.broker,f.x,opened.leaseId);
 });
 
 test('并发预检结束后只保留一个重启预约，拒绝回执不能绕过进行中的重启',async t=>{
@@ -258,13 +268,18 @@ test('并发预检结束后只保留一个重启预约，拒绝回执不能绕�
 });
 
 test('两个阶段之间另一个窗口接手时，既不停止后台也不产生第二个租约',async t=>{
-  const f=managed(t),staged=await f.open(),other=await f.open(staged.hookRestart.runtime),identity=await processIdentity(process.pid);
-  (f.broker as any).takeovers.claim(f.x.id,other.leaseId,{pid:identity.pid,procStart:identity.startedAt});
-  await assert.rejects(f.broker.dispatch('codex.restart',{peer_id:f.x.id,expected_runtime:staged.hookRestart.runtime,preserve_pause:true}),(error:any)=>{
-    assert.equal(error.code,'foreground_active');assert.equal(error.restartPhase,'before_stop');return true;
+  const f=managed(t),staged=await f.open(),other=await f.open(staged.hookRestart.runtime),home=f.broker.home;
+  t.after(overrideEnvironment({NXBRIDGE_HOME:home,
+    ...(!process.env.NXBRIDGE_TEST_SCOPE||!process.env.NXBRIDGE_PROCESS_REGISTRY?{NXBRIDGE_PROCESS_REGISTRY:path.join(home,'registry')}:{})}));
+  const code=await gatedWindow(process.execPath,['-e',''],home,process.env,home,other.leaseId,async(foreground,windows_job)=>{
+    await f.broker.dispatch('open.claim',{peer_id:f.x.id,session_id:'x',lease_id:other.leaseId,foreground,windows_job,window_mode:'opaque'});
+    await assert.rejects(f.broker.dispatch('codex.restart',{peer_id:f.x.id,expected_runtime:staged.hookRestart.runtime,preserve_pause:true}),(error:any)=>{
+      assert.equal(error.code,'foreground_active');assert.equal(error.restartPhase,'before_stop');return true;
+    });
+    await assert.rejects(f.open(staged.hookRestart.runtime),{code:'foreground_active'});
+    assert.equal(f.store.setting<any>('takeover:'+f.x.id)?.id,other.leaseId);assert.equal(f.codex.ensured,0);
   });
-  await assert.rejects(f.open(staged.hookRestart.runtime),{code:'foreground_active'});
-  assert.equal(f.store.setting<any>('takeover:'+f.x.id)?.id,other.leaseId);assert.equal(f.codex.ensured,0);
+  assert.equal(code,0);
 });
 
 for(const change of ['session','busy'] as const)test('磁盘检查期间重新核对发生变化的会话和忙碌状态：'+change,async t=>{
@@ -276,7 +291,7 @@ for(const change of ['session','busy'] as const)test('磁盘检查期间重新�
     await assert.rejects(opening,{code:'session_changed'});assert.equal(f.store.setting('takeover:'+f.x.id),undefined);
   }else{
     const result=await opening;assert.equal(result.hookRestart,undefined);assert.ok(result.leaseId);
-    await f.broker.dispatch('open.return',{peer_id:f.x.id,session_id:'x',lease_id:result.leaseId,foreground_outcome:'not_started'});
+    await returnUnstarted(f.broker,f.x,result.leaseId);
   }
 });
 
@@ -290,12 +305,14 @@ for(const outcome of ['success','preflight','before_stop','stored_before_stop','
     if(method==='ping')return{pid:process.pid};
     if(method==='shutdown')return{};
     if(method==='open'){
+      assert.equal(params.window_gate,true);
+      assert.deepEqual(params.controller,{pid:identity.pid,procStart:identity.startedAt,generationFormat});
       requestIds.push(params.request_id);
       if(calls.filter(name=>name==='open').length===1)return{hookRestart:{...target,runtime}};
       if(outcome==='changed')throw new BridgeError('session_changed','后台代次发生变化');
       for(const [key,value] of Object.entries(target))assert.equal(params[key],value);
       assert.deepEqual(params.hook_restart_refused,outcome==='success'?undefined:runtime);
-      return{peer:{id:'chosen',sessionId:'same'},endpoint:{address:outcome==='success'?'fresh':runtime.address},leaseId:'lease'};
+      return{peer:{id:'chosen',sessionId:'same'},endpoint:{address:outcome==='success'?'fresh':runtime.address},leaseId:'lease',window_gate:true};
     }
     if(method==='codex.restart.target'){
       assert.deepEqual(params,{...target,expected_runtime:runtime,preserve_pause:true});
@@ -333,29 +350,41 @@ for(const outcome of ['success','preflight','before_stop','stored_before_stop','
 });
 
 for(const outcome of ['success','before_stop','after_stop','unknown'] as const)test('托管 resume 在重复会话记录下保留原目标，并区分停止前后结果：'+outcome,async t=>{
-  const f=fixture(t),home=f.broker.home,sessionId=randomUUID(),memberId=f.x.id,pairId=f.store.pair(f.c.id,f.x.id).id,runtimeId=randomUUID();
+  const f=fixture(t),home=f.broker.home,sessionId=randomUUID(),memberId=f.x.id,pairId=f.store.pair(f.c.id,f.x.id).id,runtimeId=randomUUID(),leaseId=randomUUID();
   f.store.updatePeer(memberId,{sessionId,owner:'nxbridge',state:'ready'});
   f.store.savePeer({...f.store.peer(memberId),id:randomUUID(),state:'offline'});
   await ensureHome(home);const identity=await processIdentity(process.pid),calls:string[]=[],argumentsFile=path.join(home,'arguments.json'),claimed=path.join(home,'claimed');
   const binary=path.join(home,'native.mjs');
-  writeFileSync(binary,`import{writeFileSync,existsSync}from'node:fs';if(process.argv.includes('--version')){console.log('codex-cli 0.170.0');process.exit(0);}writeFileSync(${JSON.stringify(argumentsFile)},JSON.stringify(process.argv.slice(2)));const timer=setInterval(()=>{if(existsSync(${JSON.stringify(claimed)})){clearInterval(timer);process.exit(0);}},25);setTimeout(()=>process.exit(3),10000).unref();`,'utf8');
+
+  writeFileSync(binary,`import{writeFileSync,existsSync}from'node:fs';
+    const args=process.argv.slice(2);
+    if(args.includes('--version')){console.log('codex-cli 0.170.0');process.exit(0);}
+    if(args[0]==='app-server'&&args[1]==='proxy')process.exit(1);
+    if(!args.includes('--remote'))process.exit(2);
+    writeFileSync(${JSON.stringify(argumentsFile)},JSON.stringify(args));
+    const timer=setInterval(()=>{if(existsSync(${JSON.stringify(claimed)})){clearInterval(timer);process.exit(0);}},25);
+    setTimeout(()=>process.exit(3),10000).unref();`,'utf8');
   writeFileSync(path.join(home,'config.json'),JSON.stringify({codexHome:home,codexBinary:binary}),'utf8');
   const restore=overrideEnvironment({NXBRIDGE_HOME:home,CODEX_HOME:home});t.after(restore);
   const originalAddress='unix://'+path.join(home,'unavailable.sock').replaceAll('\\','/');
   saveManagedRuntime(home,{id:runtimeId,peerId:memberId,owner:managedMarker(home),kind:'owned',state:'ready',endpoint:originalAddress,authenticatedLoopback:false,
     pid:identity.pid,procStart:identity.startedAt,configHome:home,createdAt:Date.now()});
   const original={mode:'app-server',address:originalAddress,epoch:runtimeId,runtimeId,pid:identity.pid,procStart:identity.startedAt},fresh='unix://'+path.join(home,'fresh.sock').replaceAll('\\','/');
+  const controller={pid:identity.pid,procStart:identity.startedAt,generationFormat};
+  let entry:typeof controller|undefined;
   const server=await listenBroker(home,async(method,params:any)=>{
     calls.push(method);if(method==='ping')return{pid:process.pid};
     if(method==='shutdown')return{};
     if(method==='hosting.resolve'){assert.equal(params.session_id,sessionId);return{endpoint:original.address,member_id:memberId,owner:'nxbridge'};}
     if(method==='open'){
+      assert.equal(params.window_gate,true);
+      assert.deepEqual(params.controller,controller);
       assert.equal(params.session_id,sessionId);
       assert.equal((f.broker as any).targetPair(params).id,pairId);
       if(calls.filter(name=>name==='open').length===1)return{hookRestart:{peer_id:memberId,pair_id:pairId,session_id:sessionId,runtime:original}};
       assert.equal(params.session_id,sessionId);assert.equal(params.pair_id,pairId);assert.equal(params.peer_id,memberId);
       assert.deepEqual(params.hook_restart_refused,outcome==='before_stop'?original:undefined);
-      return{peer:{id:memberId,sessionId,cwd:home},endpoint:{mode:'app-server',address:outcome==='before_stop'?originalAddress:fresh,configHome:home},leaseId:'wrapper-lease'};
+      return{peer:{id:memberId,sessionId,cwd:home},endpoint:{mode:'app-server',address:outcome==='before_stop'?originalAddress:fresh,configHome:home},leaseId,window_gate:true};
     }
     if(method==='codex.restart.target'){
       assert.equal((f.broker as any).restartTarget(params).peer.id,memberId);
@@ -370,8 +399,18 @@ for(const outcome of ['success','before_stop','after_stop','unknown'] as const)t
       return{text:'原会话已恢复',restarted:true};
     }
     if(method==='codex.restart.result')throw new BridgeError('restart_result_unknown','原请求结果不可确认');
-    if(method==='open.claim'){assert.equal(params.session_id,sessionId);writeFileSync(claimed,'claimed','utf8');return{};}
-    if(method==='open.return'){assert.equal(params.lease_id,'wrapper-lease');return{returned:true};}
+    if(method==='open.claim'){
+      assert.equal(params.session_id,sessionId);assert.equal(params.lease_id,leaseId);
+      assert.equal(existsSync(argumentsFile),false,'登记完成以前不得启动包装命令');
+      assert.equal(params.window_mode,'opaque');assert.ok(params.foreground.generationFormat);
+      entry=params.foreground;
+      writeFileSync(claimed,'claimed','utf8');return{};
+    }
+    if(method==='open.return'){
+      assert.equal(params.lease_id,leaseId);
+      assert.deepEqual(params.window_report,{controller,entry,outcome:'waited'});
+      return{returned:true};
+    }
     throw Error('意外的方法 '+method);
   });t.after(()=>server.close());
   const work=launchCodex(['resume',sessionId]);

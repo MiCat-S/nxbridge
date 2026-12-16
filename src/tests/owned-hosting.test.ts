@@ -18,7 +18,7 @@ import {generationFormat,processIdentity} from '../process/process.js';
 import {differentGeneration} from './support/process-generation.js';
 import {ownedProcesses} from '../process/owned-processes.js';
 import {delay} from '../shared/time.js';
-import {CodexAdapter,threadRegistration} from '../hosts/codex/adapter.js';
+import {CodexAdapter,threadRegistration,type CodexThread} from '../hosts/codex/adapter.js';
 import {CodexNativeRpc} from '../hosts/codex/codex-native-rpc.js';
 import {daemonRegistration} from '../hosts/codex/codex-daemon.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
@@ -223,6 +223,58 @@ test('托管选择提交后接手已加载的 adopting 成员，只读复核即�
   f.store.selections.commit(actor,{selection_id:view.selection_id,action:'adopt'},DEFAULT_CONFIG,()=>assert.fail('无需新消息'));assert.equal(hostingRecord(f.store,f.x)?.phase,'adopting');
   const transfers=new SessionTransfers(f.store,DEFAULT_CONFIG,f.home,{holder:async()=>assert.fail('不能探测用户窗口'),prepare:async()=>assert.fail('不能恢复或重启'),stop:async()=>assert.fail('不能停止'),enabled:()=>{},inspect:async()=>({id:'root',status:{type:'active'}})});
   assert.equal((await transfers.adopt(f.store.peer(f.x.id)) as any).status,'paired');assert.equal(hostingRecord(f.store,f.x)?.phase,undefined);assert.equal(f.store.pairFor(f.x.id)?.id,f.pair.id);assert.equal(f.store.peer(f.x.id).state,'busy');
+});
+
+test('静默接续只读原后台的加载列表和当前轮次，采用后也不启动或订阅线程',async t=>{
+  const f=await setup(t),adapter=new CodexAdapter(DEFAULT_CONFIG,f.home),server=new WebSocketServer({host:'127.0.0.1',port:0});
+  t.after(async()=>{adapter.close();f.store.close();for(const socket of server.clients)socket.terminate();await new Promise<void>(resolve=>server.close(()=>resolve()));});
+  await once(server,'listening');
+  const address='ws://127.0.0.1:'+(server.address() as {port:number}).port;
+  const runtime={...f.runtime,endpoint:address,authenticatedLoopback:true,sessionId:'root'};
+  saveManagedRuntime(f.home,runtime);createRuntimeToken(f.home,runtime);
+  const endpoint={...f.store.endpoint(f.x.id)!,address,runtimeId:runtime.id},calls:string[]=[];
+  let loaded:unknown={data:['root']},thread:CodexThread={id:'root',cwd:f.home,status:{type:'idle'}};
+  let turns:unknown={data:[{id:'last',status:'completed'}]},replace=false;
+  server.on('connection',socket=>socket.on('message',raw=>{
+    const {id,method,params}=JSON.parse(raw.toString());if(id===undefined)return;
+    calls.push(method);
+    let result:unknown;
+    switch(method){
+      case'initialize':assert.equal(params.clientInfo.name,'codex-backend');result=codexInitializeResult;break;
+      case'thread/loaded/list':result=loaded;break;
+      case'thread/list':assert.equal(params.useStateDbOnly,true);result={data:[thread]};break;
+      case'thread/turns/list':
+        assert.deepEqual(params,{threadId:'root',limit:1,sortDirection:'desc',itemsView:'summary'});
+        if(replace)saveManagedRuntime(f.home,{...runtime,procStart:'next'});
+        result=turns;break;
+      default:assert.fail('静默接续不能调用 '+method);
+    }
+    socket.send(JSON.stringify({id,result}));
+  }));
+  const stamps:string[]=[];
+  const check=()=>adapter.takeoverIdle(f.x,endpoint,stamp=>stamps.push(stamp));
+  assert.equal(await adapter.takeoverIdle({...f.x,sessionId:'other'},endpoint),false);
+  assert.equal(await adapter.takeoverIdle(f.x,{...endpoint,runtimeId:randomUUID()}),false);
+  assert.deepEqual(calls,[]);
+  assert.equal(await check(),true);
+  assert.equal(await adapter.takeoverIdle({...f.x,owner:'user'},endpoint),true);
+  assert.equal(await check(),true);assert.equal(stamps[1],stamps[0]);
+  turns={data:[{id:'next',status:'completed'}]};assert.equal(await check(),true);
+  assert.notEqual(stamps[2],stamps[1]);
+  turns={data:[{id:'next',status:'failed'}]};assert.equal(await check(),true);
+  assert.notEqual(stamps[3],stamps[2]);
+  turns={data:[{id:'next',status:'inProgress'}]};assert.equal(await check(),false);
+  turns={data:[{id:'next'}]};assert.equal(await check(),false);
+  turns={data:[]};
+  for(const status of [{type:'active'},{type:'idle',activeFlags:['waitingOnApproval']},{type:'notLoaded'}]){
+    thread.status=status;assert.equal(await check(),false);
+  }
+  loaded={data:[],nextCursor:''};assert.equal(await check(),false);
+  loaded={data:[]};assert.equal(await check(),true);
+  assert.equal(stamps.length,5);assert.notEqual(stamps[4],stamps[3]);
+  loaded={data:['root']};thread.status={type:'idle'};replace=true;
+  assert.equal(await check(),false);
+  assert.equal(adapter.hasSubscription(f.x,endpoint),false);assert.equal(adapter.rpcMetrics().connections,0);
 });
 
 test('无订阅时仅核查子代理父链，不向托管根线程发送串行读取',async t=>{

@@ -5,11 +5,13 @@ import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import type {AgyForegroundContext} from '../broker/rooms/agy-foreground.js';
 import {AgyForegroundDelivery} from '../broker/rooms/agy-foreground-delivery.js';
+import {agyHookDeadlines} from '../broker/rooms/agy-midturn.js';
 import {RoomInstructions} from '../broker/rooms/instructions.js';
 import {claimRoomBatch,RoomRuntime,type BatchReceipt,type RoomRuntimePorts} from '../broker/rooms/runtime.js';
 import {roomWakeWork} from '../broker/rooms/wake-policy.js';
 import {createTranscriptCursor,pinAgyTranscriptRoot,scanAgyTranscriptBatches} from '../hosts/agy/hook-bundle.js';
 import {neutralRuleCapability} from '../shared/member-rule-capability.js';
+import {hookClockMs} from '../shared/time-budget.js';
 import type {Actor} from '../types.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
@@ -33,9 +35,10 @@ function setup(t:TestContext){
     const rules=new RoomInstructions(store,composer,()=> 'gemini');
     const foreground=new AgyForegroundDelivery(store,rules,runtime,{...ports,wakeWork:work=>roomWakeWork(store,work),
       syncTip:current=>broker.communicationTips.syncTip(current,30)});
-    const hook=(event:AgyForegroundContext['input']['event'],fields:Partial<AgyForegroundContext['input']>={},connected?:()=>boolean)=>
-      foreground.hookEvent({peer,endpoint,actor,transcriptRoot,input:{event,conversation_id:sessionId,hook_pid:process.pid,
-        started_at:Date.now(),cwd,transcript_path:transcriptPath,...fields}},connected);
+    const hook=(event:AgyForegroundContext['input']['event'],fields:Partial<AgyForegroundContext['input']>={},connected?:()=>boolean)=>{
+      const input={event,conversation_id:sessionId,hook_pid:process.pid,started_at:Date.now(),cwd,transcript_path:transcriptPath,...fields};
+      return foreground.hookEvent({peer,endpoint,actor,transcriptRoot,input,claimDeadline:agyHookDeadlines(input).claim},connected);
+    };
     const pre=(invocation_num:number,initial_num_steps=1)=>hook('PreInvocation',{invocation_num,initial_num_steps});
     const stop=()=>hook('Stop',{stop_reason:'NO_TOOL_CALL',continuation_active:false});
     const receive=(step:number)=>runtime.received({...actor,callId:'trajectory:'+step},peer);
@@ -115,6 +118,16 @@ test('AGY 首步只提示，后续调用按顺序领取原文，重放、禁用�
   f.store.updatePeer(f.peer.id,{enabled:false});
   assert.deepEqual(await resumed.pre(3),{});
   assert.equal(late().attempts,0);
+});
+
+test('AGY 前台按已核验的单调截止点认领，墙钟回拨不复活过期钩子，前拨不吞掉本次原文',async t=>{
+  const f=setup(t);f.join();
+  const pending=f.send('校时期间的原文');
+  assert.deepEqual(await f.hook('PreInvocation',{invocation_num:1,started_at:Date.now()+60000,monotonic_start_ms:hookClockMs()-6000}),{});
+  assert.equal(pending().attempts,0);
+  const result=await f.hook('PreInvocation',{invocation_num:1,started_at:Date.now()-60000,monotonic_start_ms:hookClockMs()});
+  assert.match(result.inject_text!,/校时期间的原文/);
+  assert.equal(pending().attempts,1);
 });
 
 test('AGY 取件同一步重试复用原批次，跨步、乱序及失败记录不结算，排空重启后可补证',async t=>{
