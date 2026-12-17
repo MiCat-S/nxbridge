@@ -10,7 +10,8 @@ module modReload {
   type Book = {
     now: int, beat: int, since: int, key: int, native: int, current: bool, broker: str, managed: bool, enabled: bool, member: int,
     continuity: int, proof: int, work: Set[str], boundary: int, clean: bool,
-    route: str, inbox: str, localCompact: bool, compact: bool, probe: str, serial: int, ledger: Ticket, lease: Lease,
+    route: str, inbox: str, writers: Set[str], markerUntil: int, queued: bool, waiting: bool,
+    localCompact: bool, compact: bool, probe: str, serial: int, ledger: Ticket, lease: Lease,
     localUsed: int, token: int, command: int, held: int, legacyCommand: bool, commandAt: int, checking: int, runs: int,
     receipt: Result, prior: Result, bg: Refresh
   }
@@ -22,7 +23,8 @@ module modReload {
   pure val initial = {
     now: 0, beat: 0, since: 0, key: 1, native: 1, current: false, broker: "live", managed: false, enabled: true, member: 1,
     continuity: 1, proof: 1, work: Set(), boundary: 0, clean: false,
-    route: "", inbox: "", localCompact: false, compact: false, probe: "", serial: 0, ledger: emptyTicket, lease: emptyLease,
+    route: "", inbox: "", writers: Set(), markerUntil: -1, queued: false, waiting: false,
+    localCompact: false, compact: false, probe: "", serial: 0, ledger: emptyTicket, lease: emptyLease,
     localUsed: 0, token: 0, command: 0, held: 0, legacyCommand: false, commandAt: -1, checking: 0, runs: 0,
     receipt: emptyResult, prior: emptyResult, bg: emptyRefresh
   }
@@ -32,13 +34,16 @@ module modReload {
   pure val routes = Set("pair","room","notice")
   pure val localBlockers = Set("turn","tool","form","agent","workflow")
   pure val workloads = localBlockers.union(Set("scheduled","question","watching","unverified"))
-  pure val probes = Set("probeTurn","probeStatus","probeError","probeBusy")
+  pure val probes = Set("probeTurn","probeStatus","probeError","probeBusy","oldProbe")
+  pure val writers = Set("write","samePid")
+  pure val releases = Map("endWrite"->"write","endOther"->"samePid")
   pure val outcomes = Set("unknown","executed","unavailable","deferred","force_required","auto_refused","manual_required")
   pure val terminal = Set("executed","unavailable","unconfirmed_limit","legacy")
   pure val refreshEvents = Set("arm","resync","syncBusy","synced","locked","syncUnavailable","preflight","stop","retryStop",
     "originalGone","launch","launched","verifyNew","verifyOld","mismatch","settleDetached")
   pure val events = delays.keys().union(priorReservations.keys()).union(routes).union(workloads).union(probes).union(outcomes).union(refreshEvents).union(
-    Set("beat","newVersion","upgrade","rebind","managed","adopt","rejoin","disable","enable","idle","cleanTurn",
+    writers.union(releases.keys())).union(
+    Set("waiting","oldReserve","marker","queue","dequeue","beat","newVersion","upgrade","rebind","managed","adopt","rejoin","disable","enable","idle","cleanTurn",
       "compact","compactGrant","compactEnd","submit","deliveryUnknown","observed","reserve","accepted","invoke","cancel",
       "checkCommand","commandEnded","sourceExited",
       "report","lateReport","crash","hostReturned","legacy","drain","seal","acquire","resume","read"))
@@ -52,16 +57,21 @@ module modReload {
   pure def phase(s: Book): str = if (reserved(s)) "reserved" else s.ledger.phase
   // held 是协调器还未收到归还证明的命令。命令产生本地结果时不能提前放行，
   // 收到确实结束的证明后则无需等待迟到结果；预约仍阻止再重载和托管重启。
+  // 发送请求和跨进程写入保护结束后，未知回执仍留在账本。只允许原进程内重载；
+  // 停止进程、恢复托管后台的资格依旧要等全部回执结算。
+  // 业务状态、适配器写入和独立进程标记各自结算。notice 表示 submissionOpen，尚未关闭的提交。
+  pure def writing(s: Book): bool = routes.contains(s.inbox) or s.writers != Set() or s.now < s.markerUntil
   pure def noWriter(s: Book): bool =
-    live(s) and s.enabled and (s.inbox == "" or s.inbox == "unknown") and not(s.compact) and
+    live(s) and s.enabled and not(writing(s)) and not(s.compact) and
       s.held == 0 and (s.lease.id == 0 or s.lease.invoked)
+  pure def reloadReady(s: Book): bool = noWriter(s) and not(s.queued) and not(s.localCompact) and s.lease.id == 0
   pure def brokerFree(s: Book): bool = noWriter(s) and s.inbox == "" and not(s.localCompact)
   pure def mayCompact(s: Book): bool = noWriter(s) and not(committed(s))
   pure def vacant(s: Book): bool = brokerFree(s) and s.lease.id == 0
   pure def deliverable(s: Book): bool = brokerFree(s) and not(committed(s))
   pure def freeLocal(s: Book): bool = s.clean and not(s.localCompact) and s.work.intersect(localBlockers) == Set()
   pure def opportunity(s: Book): bool =
-    vacant(s) and not(committed(s)) and stale(s) and s.bg.phase == "" and not(terminal.contains(phase(s))) and freeLocal(s) and
+    reloadReady(s) and not(committed(s)) and stale(s) and s.bg.phase == "" and not(terminal.contains(phase(s))) and freeLocal(s) and
       s.boundary > s.ledger.used and s.boundary > s.localUsed
   pure def changed(s: Book): Book = { ...s, probe: "", proof: s.proof + 1 }
 
@@ -80,7 +90,7 @@ module modReload {
     val lease = { id: s.serial + 1, key: s.key, native: s.native, invoked: false, at: s.now, boundary: s.boundary, trigger: s.probe, oldCount: 0 }
     val t = s.ledger
     if (s.probe == "" or not(opportunity(s))) s
-    else { ...s, serial: lease.id, lease: lease, ledger: { ...t, used: s.boundary }, probe: "", token: 0 - lease.id }
+    else { ...s, serial: lease.id, lease: lease, ledger: { ...t, used: s.boundary }, waiting: false, probe: "", token: 0 - lease.id }
   }
   // unknowns 只计连续已结算的未知。第 3 份预约仍能得到确定结果，丢失则在原期限直接封顶。
   pure def resolve(s: Book, kind: str): Book = {
@@ -104,7 +114,7 @@ module modReload {
   }
   pure def invoke(s: Book): Book =
     if (live(s) and s.enabled and reserved(s) and s.token == s.lease.id and s.held == 0 and
-        s.boundary == s.lease.boundary and freeLocal(s) and stale(s) and s.inbox == "" and not(s.compact))
+        s.boundary == s.lease.boundary and freeLocal(s) and stale(s) and not(writing(s)) and not(s.queued) and not(s.compact))
       { ...s, command: s.token, held: s.token, legacyCommand: false, lease: { ...s.lease, invoked: true }, commandAt: s.now, token: 0, runs: s.runs + 1 }
     else s
 
@@ -223,7 +233,7 @@ module modReload {
       { ...t, current: e == "newVersion", key: s.key + 1, since: s.now, beat: s.now, route: "",
         native: if (e == "rebind") s.native + 1 else s.native,
         clean: s.clean and e != "rebind", continuity: if (e == "rebind") s.continuity + 1 else s.continuity,
-        ledger: emptyTicket, localUsed: 0, bg: nextBg }
+        ledger: emptyTicket, waiting: false, localUsed: 0, bg: nextBg }
     }
     else if (e == "managed" or e == "adopt" or e == "rejoin") {
       val t = changed(s)
@@ -235,11 +245,24 @@ module modReload {
     else if (routes.contains(e) and deliverable(s)) { ...s, route: e }
     else if (e == "submit" and s.route != "" and deliverable(s))
       changed({ ...s, inbox: s.route, route: "" })
-    else if (e == "deliveryUnknown" and s.inbox != "") { ...s, inbox: "unknown" }
+    else if (e == "deliveryUnknown" and routes.contains(s.inbox)) { ...s, inbox: "unknown" }
     else if (e == "observed") changed({ ...s, inbox: "" })
+    else if (writers.contains(e) and s.held == 0) changed({ ...s, writers: s.writers.union(Set(e)) })
+    else if (releases.keys().contains(e)) { ...s, writers: s.writers.exclude(Set(releases.get(e))) }
+    else if (e == "marker" and s.held == 0) changed({ ...s, markerUntil: s.now + 20000 })
+    // queued 仅指尚未领取、当前可投递的 accepted，托管重启后仍可领取。已经写入的未知回执由 inbox 表示。
+    else if (e == "queue" or e == "dequeue") { ...s, queued: e == "queue" }
+    else if (e == "waiting" and stale(s) and reloadReady(s) and s.ledger == emptyTicket) { ...s, waiting: true }
     else if (e == "compactGrant" and s.localCompact and mayCompact(s))
       changed({ ...s, compact: true })
     else if (probes.contains(e)) probeAt(s,e)
+    // 旧插件不发送 invoke。领取成功即占住命令，直至原结果或同一进程的新版归还。
+    else if (e == "oldReserve" and s.lease.id == 0) {
+      val t = reserve(s)
+      if (t.lease.id == 0) t else
+        { ...t, token: 0, lease: { ...t.lease, invoked: true }, held: t.lease.id, command: t.lease.id,
+          legacyCommand: true, commandAt: t.now, localUsed: t.boundary, runs: t.runs + 1 }
+    }
     else if (e == "reserve") reserve(s)
     else if (e == "accepted" and s.lease.id > 0 and s.token == 0 - s.lease.id)
       { ...s, token: s.lease.id, localUsed: if (reserved(s)) s.lease.boundary else s.localUsed }
@@ -272,6 +295,8 @@ module modReload {
       else if (b.phase == "mismatch") "restartFact"
       else if (pending) "claude_mod_restart"
       else if (not(fresh(s))) "mod_missing"
+      else if (not(s.managed) and s.waiting and s.now - s.since >= 300000 and
+          s.work == Set() and s.ledger.turns == 0 and reloadReady(s)) "userStep"
       else if (not(s.managed) and terminal.contains(p) and
           (p != "executed" or (not(s.work.contains("turn")) and s.now - s.ledger.at >= 120000))) "userStep"
       else "mod_stale"
@@ -332,7 +357,7 @@ module modReload {
   pure val stopping = advance(checked,"stop")
   pure val launching = via(stopping,["originalGone","launch"])
 
-  // S1、S2。每个入口都在真正写入时复查，反过来已经提交或投递结果不明也不能领取。
+  // S1、S2。每个入口都在真正写入时复查，写入尚未结束时不能领取。
   run exclusionTest = init.expect(routes.forall(route => {
     val prepared = advance(ready,route)
     val written = advance(prepared,"submit")
@@ -343,7 +368,7 @@ module modReload {
       via(written,["compact","deliveryUnknown","compactGrant"]).compact,
       via(written,["deliveryUnknown","compact","compactEnd"]).inbox == "unknown",
       advance(locked,"submit").inbox == "", advance(advance(locked,"invoke"),"submit").inbox == "",
-      Set(written,advance(written,"deliveryUnknown"),advance(prepared,"compact")).forall(s =>
+      Set(written,advance(prepared,"compact")).forall(s =>
         claim(s).lease.id == 0 and advance(s,"submit").inbox == s.inbox),
       claim(advance(written,"observed")).lease.id > 0,
       advance(advance(ready,"probeTurn"),route).probe == "turn",
@@ -354,6 +379,43 @@ module modReload {
     via(ready,["probeStatus",e,"reserve"]).lease.id == 0) and
     via(reservedOnce,["compact","invoke"]).runs == 0 and
     advance(claim(advance(ready,"scheduled")),"invoke").runs == 1)
+  // 旧信没有最终回执也能原地换插件。没有授权重发，也没有授权重启。
+  run reloadAfterWriteTest = init.expect(routes.forall(route => {
+    val busy = via(ready,[route,"submit"])
+    val pending = advance(busy,"deliveryUnknown")
+    val restored = via(pending,["seal","acquire","resume"])
+    val result = via(claim(restored),["invoke","executed","report"])
+    val restart = via(unavailable,["managed",route,"submit","deliveryUnknown","arm","resync","synced","preflight","stop"])
+    and {
+      not(reloadReady(busy)), not(vacant(pending)), reloadReady(restored),
+      result.runs == 1, result.inbox == "unknown", result.held == 0,
+      claim(result).lease.id == 0, advance(result,"submit").inbox == "unknown",
+      advance(result,"observed").inbox == "", restart.bg.stops == 0, restart.inbox == "unknown",
+      Set("seal","disable","compact","agent","turn").forall(e =>
+        advance(claim(advance(restored,e)),"invoke").runs == 0),
+    }
+  }))
+  run earlyDeliveryTest = init.expect(routes.forall(route => Set("observed","deliveryUnknown").forall(receipt => {
+    val submitted = via(ready,[route,"submit","write","samePid",receipt])
+    val remaining = advance(submitted,"endWrite")
+    val marked = via(remaining,["marker","endOther","seal","resume","ms19999"])
+    val released = advance(marked,"ms1")
+    and {
+      Set(submitted,remaining,marked).forall(s => not(reloadReady(s)) and claim(s).lease.id == 0),
+      via(released,["oldProbe","oldReserve"]).runs == 1,
+      advance(claim(released),"invoke").runs == 1,
+    }
+  })) and Set("write","samePid","marker","queue").forall(e =>
+    via(ready,["probeTurn",e,"reserve"]).lease.id == 0 and
+    via(ready,["oldProbe",e,"oldReserve"]).runs == 0 and
+    advance(advance(reservedOnce,e),"invoke").runs == 0))
+  run waitingStepTest = init.expect({
+    val before = via(stable,["waiting","ms120000","ms119999","ms20000","ms20000","beat"])
+    val due = advance(before,"ms1")
+    not(row(before).visible) and row(due).code == "userStep" and row(due).since == 0 and
+      Set("managed","turn","write","marker","queue","compact").forall(e => row(advance(due,e)).code != "userStep") and
+      via(due,["cleanTurn","oldProbe","oldReserve"]).runs == 1
+  })
   run compactBoundaryTest = init.expect({
     val early = via(ready,["probeStatus","reserve","compact","accepted"])
     val late = advance(reservedOnce,"compact")
@@ -552,6 +614,8 @@ module modReload {
     and {
       workloads.union(Set("compact","disable","rebind","upgrade","adopt","rejoin","newVersion")).forall(e =>
         via(checked,[e,"stop"]).bg.stops == 0),
+      via(checked,["write","endWrite","stop"]).bg.stops == 0,
+      via(checked,["marker","ms20000","stop"]).bg.stops == 0,
       routes.forall(e => {
         val delivered = via(checked,[e,"submit","deliveryUnknown"])
         val freeAgain = advance(delivered,"observed")
@@ -589,9 +653,40 @@ module modReload {
     .then(take("probeTurn")).then(take("reserve")).then(take("submit")).then(take("accepted")).then(take("invoke"))
     .then(take("notice")).then(take("submit")).then(take("deferred")).then(take("report")).then(take("room"))
     .then(take("submit")).then(take("cleanTurn")).then(take("probeStatus")).then(take("reserve"))
-    .then(take("deliveryUnknown")).then(take("reserve")).then(take("observed")).then(take("probeStatus"))
+    .then(take("deliveryUnknown")).then(take("probeStatus"))
     .then(take("reserve")).then(take("accepted")).then(take("invoke")).then(take("unavailable"))
-    .then(take("report"))
+    .then(take("report")).then(take("observed"))
+  run receiptDebtReplayTest = init.then(take("ms20000")).then(take("pair")).then(take("submit"))
+    .then(take("deliveryUnknown")).then(take("seal")).then(take("acquire")).then(take("resume"))
+    .then(take("cleanTurn")).then(take("probeStatus")).then(take("reserve")).then(take("accepted"))
+    .then(take("invoke")).then(take("executed")).then(take("report")).then(take("newVersion"))
+    .expect(state.inbox == "unknown" and state.current and state.runs == 1)
+  run noticeDebtReplayTest = init.then(take("ms20000")).then(take("notice")).then(take("submit"))
+    .then(take("cleanTurn")).then(take("probeTurn")).then(take("reserve")).then(take("write")).then(take("deliveryUnknown"))
+    .then(take("probeStatus")).then(take("endWrite"))
+    .then(take("probeStatus")).then(take("reserve")).then(take("accepted")).then(take("invoke"))
+    .then(take("observed")).then(take("executed")).then(take("report")).expect(state.runs == 1)
+  run oldReceiptReplayTest = init.then(take("ms20000")).then(take("waiting")).then(take("room"))
+    .then(take("submit")).then(take("write")).then(take("samePid")).then(take("deliveryUnknown"))
+    .then(take("cleanTurn")).then(take("oldProbe")).then(take("endWrite")).then(take("oldProbe"))
+    .then(take("endOther")).then(take("oldProbe")).then(take("oldReserve")).then(take("deferred"))
+    .then(take("report")).then(take("oldProbe")).then(take("oldReserve")).then(take("cleanTurn"))
+    .then(take("oldProbe")).then(take("oldReserve")).then(take("newVersion")).then(take("hostReturned"))
+    .expect(state.runs == 2 and state.inbox == "unknown" and not(state.active))
+  run earlyDeliveryReplayTest = init.then(take("ms20000")).then(take("pair")).then(take("submit"))
+    .then(take("write")).then(take("observed")).then(take("cleanTurn")).then(take("probeStatus"))
+    .then(take("marker")).then(take("endWrite")).then(take("seal")).then(take("resume"))
+    .then(take("ms19999")).then(take("probeStatus")).then(take("ms1")).then(take("probeStatus"))
+    .then(take("reserve")).then(take("accepted")).then(take("invoke")).then(take("executed")).then(take("report"))
+  run queuedReplayTest = init.then(take("ms20000")).then(take("cleanTurn")).then(take("probeStatus"))
+    .then(take("queue")).then(take("reserve")).then(take("probeStatus")).then(take("dequeue"))
+    .then(take("probeStatus")).then(take("reserve")).then(take("accepted")).then(take("queue"))
+    .then(take("invoke")).then(take("cancel")).then(take("dequeue"))
+  run waitingStepReplayTest = init.then(take("ms20000")).then(take("waiting")).then(take("ms60000"))
+    .then(take("beat")).then(take("ms60000")).then(take("beat")).then(take("ms60000")).then(take("beat"))
+    .then(take("ms60000")).then(take("beat")).then(take("ms20000")).then(take("ms19999")).then(take("ms1"))
+    .then(take("read")).then(take("write")).then(take("endWrite")).then(take("cleanTurn")).then(take("oldProbe")).then(take("oldReserve"))
+    .then(take("executed")).then(take("report")).then(take("newVersion"))
   run compactReplayTest = init.then(take("ms20000")).then(take("cleanTurn")).then(take("notice"))
     .then(take("compact")).then(take("submit")).then(take("probeStatus")).then(take("reserve"))
     .then(take("compactEnd")).then(take("submit")).then(take("observed")).then(take("probeTurn"))

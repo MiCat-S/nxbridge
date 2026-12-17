@@ -11,7 +11,7 @@ import type {DeliveryHealth} from './health/delivery.js';
 import type {PairAnomalies} from './pairing/pair-anomalies.js';
 import {actorSchema,processSchema} from './requests/contracts.js';
 import {currentMemberEndpoint} from './rooms/member-facts.js';
-import {compactKey,inboxWrites,modDeliveryHeld,ModMergeBusy} from './health/mod-inbox.js';
+import {compactKey,inboxWrites,modDeliveryHeld,ModMergeBusy,reloadInboxHeld,reloadWindowBusy} from './health/mod-inbox.js';
 
 const completed_at=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const blocker=z.enum(RELOAD_BLOCKERS),lease_id=z.string().uuid();
@@ -102,7 +102,7 @@ export class ModOperations {
     if(!group)return false;
 
 
-    return physicalOnly?this.store.incomingDeliveryCounts(peer.id).sending>0:
+    return physicalOnly?this.store.hasSendingDelivery(peer.id,group):
       !!this.store.restartUnsettled(peer.id)||this.notices.pendingNoticeReceipts(group.id,peer.id).size>0;
   }
   busy(peer:Peer,physicalOnly=false){
@@ -121,11 +121,16 @@ export class ModOperations {
   private writable(){
     if(!this.ports.live())throw new BridgeError('handoff_retry','协调器正在交接，插件操作尚未提交。');
   }
+
+  private reloadHeld(peer:Peer,endpoint=currentMemberEndpoint(this.store,peer)){
+    return !!this.compact(peer.id)||this.ports.refreshing(peer)||this.ports.restarting(peer)||
+      reloadInboxHeld(this.store,this.notices,peer,endpoint);
+  }
   status(peer:Peer,offer:boolean){
     const current=this.evidence.modStale(peer)?.evidence,other=this.otherOwner(peer);
     const owner=other??peer.id,compact=this.compact(owner),endpoint=currentMemberEndpoint(this.store,peer);
-    const available=!!current&&offer&&this.ports.live()&&!compact&&!other&&!this.ports.refreshing(peer)&&!this.ports.restarting(peer);
-    const view=reloadStatusView(this.store,peer,current,MOD_REVISION,available);
+    const available=!!current&&this.ports.live()&&!other&&!this.reloadHeld(peer,endpoint);
+    const view=reloadStatusView(this.store,peer,current,MOD_REVISION,offer&&available,Date.now(),!available||reloadWindowBusy(endpoint));
     if(other||view.integrationReloadCommand||this.holds().has(owner)&&endpoint?.modRevision===MOD_REVISION){
       const command=reloadCommand(this.store,owner);
       if(command&&sameProcess(command.source,endpoint)&&(!command.legacy||endpoint?.modRevision===MOD_REVISION)){
@@ -184,8 +189,7 @@ export class ModOperations {
     const peer=this.ports.actor(p.actor),source=this.source(peer,p.actor);
     const kind=p.update?.kind;
     if(!this.ports.enabled(peer.id)&&(!kind||['reserve','blocked','waiting','invoke'].includes(kind)))return {recorded:false};
-    if((kind==='reserve'||kind==='invoke')&&(this.compact(peer.id)||this.otherOwner(peer)||this.inbox(peer)||
-      this.ports.restarting(peer)||this.ports.refreshing(peer)))return {recorded:false};
+    if((kind==='reserve'||kind==='invoke')&&(this.otherOwner(peer)||this.reloadHeld(peer)))return {recorded:false};
     const evidence=p.target_revision===MOD_REVISION?this.evidence.modStale(peer)?.evidence:undefined;
     const result=recordReloadAttempt(this.store,peer.id,p.attempt_id,p.target_revision,evidence,Date.now(),p.update,source);
     if(result.recorded)this.store.afterCommit('mod_reload',()=>{

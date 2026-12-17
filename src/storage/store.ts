@@ -1366,6 +1366,13 @@ export class Store {
         .get(peerId,member.id,member.membershipId)
       :statement(this.db,"SELECT 1 FROM messages WHERE pair_id=? AND recipient=? AND state='accepted' LIMIT 1").get(member.id,peerId));
   }
+
+  hasSendingDelivery(peerId:string,member:CooperationMembership):boolean{
+    return !!(member.membershipId
+      ?statement(this.db,"SELECT 1 FROM message_recipients d WHERE d.peer_id=? AND d.state='sending' AND d.room_id=? AND d.membership_id=? AND "+visibleDelivery+" LIMIT 1")
+        .get(peerId,member.id,member.membershipId)
+      :statement(this.db,"SELECT 1 FROM messages WHERE pair_id=? AND recipient=? AND state='sending' LIMIT 1").get(member.id,peerId));
+  }
   readyCodexRecipients():string[]{
 
     const sql=this.roomLedger?`SELECT m.peer_id AS id FROM rooms r CROSS JOIN room_members m ON m.room_id=r.id AND m.left_at IS NULL

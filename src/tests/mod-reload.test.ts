@@ -30,7 +30,8 @@ import {recoveryUserStep} from '../broker/recovery/managed-recovery.js';
 import {selectHostLaunch} from '../hosts/host-launch.js';
 import {Broker} from '../broker/coordinator.js';
 import {updateHealthSnapshot} from '../broker/health/snapshot.js';
-import {holdMarkerWrite} from '../broker/health/mod-inbox.js';
+import {holdMarkerWrite,inboxWrites} from '../broker/health/mod-inbox.js';
+import {staleModStatus} from '../broker/health/mod-status.js';
 import {StorageBusyError} from '../storage/storage-errors.js';
 import {claudeAutoKey,claudeAutoHolds} from '../hosts/claude/claude-auto-mode.js';
 import {formatGlobalStatus,formatStatus} from '../integration/mcp/presentation.js';
@@ -1790,7 +1791,26 @@ test('旧协议领取后等原命令返回才能使用新边界，迟到回报�
   assert.equal(reloadOutcome(store,'c',REV),undefined,'新窗口能正常重载同一版');
 });
 
-test('旧插件已经接收但仍在等空闲时，五分钟后才说明下一次尝试和手动入口',t=>{
+test('首次下发在等收件箱时不误报旧插件，写入结束仍能按原策略提示',t=>{
+  const since=1_000_000,now=since+QUIET_MS;
+  t.mock.timers.enable({apis:['Date'],now:since});
+  const {store,c,broker}=fixture(t),old={mod:true,modVersion:VERSION,modRevision:'f'.repeat(16)} as const;
+  store.saveEndpoint({...store.endpoint(c.id)!,questionSupport:true});
+  const beat=()=>broker.pairAnomalies.integration(store.peer(c.id),old);
+  beat();
+  while(Date.now()<now){t.mock.timers.tick(60_000);beat();}
+  const peer=store.peer(c.id),evidence=broker.pairAnomalies.modStale(peer)!.evidence;
+  const status=()=>staleModStatus(store,broker.deliveryHealth,peer,evidence);
+  const finish=inboxWrites(store).submit(store.endpoint(c.id)!);
+  const held=status();
+  assert.doesNotMatch(held.row.status_text.zh,/\/reload-plugins/);
+  assert.equal(held.tier,undefined);
+  finish();
+  assert.equal(status().tier,4);
+  assert.match(status().row.status_text.zh,/\/reload-plugins/);
+});
+
+test('旧插件已接收但空闲五分钟后仍未重载，直接给出手动入口并保留原许可',t=>{
   const store=memory(),since=1_000_000,now=since+MOD_RELOAD_STABLE_MS,peer={id:'c',owner:'user',state:'ready',sessionId:'session'} as const;
   t.mock.timers.enable({apis:['Date'],now});
   const {attemptId}=reloadAction(store,peer.id,evidence(since),REV)!;
@@ -1801,7 +1821,13 @@ test('旧插件已经接收但仍在等空闲时，五分钟后才说明下一�
   assert.match(copy()!,/旧版插件.*\/reload-plugins/);
   assert.doesNotMatch(copy()!,/自动/);
   recordReloadAttempt(store,peer.id,attemptId,REV,evidence(since),Date.now(),{kind:'waiting'});
-  assert.match(copy()!,/下次对话正常结束后会自动尝试.*\/reload-plugins/);
+  assert.match(copy()!,/已等 5 分钟.*空闲时输入 \/reload-plugins.*消息不受影响/);
+  assert.doesNotMatch(copy()!,/下次对话|会自动尝试/);
+  assert.equal(reloadAction(store,peer.id,evidence(since),REV)?.attemptId,attemptId);
+  t.mock.timers.tick(2*60*60_000);
+  assert.match(copy()!,/已等 2 小时/);
+  t.mock.timers.tick(24*60*60_000);
+  assert.match(copy()!,/已等 1 天/);
   for(const state of ['busy','paused'] as const)assert.doesNotMatch(copy(state)!,/\/reload-plugins/);
   assert.equal(reloadStatusView(store,peer,{scope:'新窗口',since},REV,false).integrationReloadOutcome?.human_message?.includes('自动尝试'),false);
 });

@@ -1,5 +1,5 @@
 {
-  "specHash": "318026045d12c04675acf53baa80c84f28ef61de41ae5116333d4fd00061c44e",
+  "specHash": "0f150cfd1b45625488c94fc61aeee1168d180206de75b5ce9e2a9d53020987f1",
   "runs": {
     "failed": [
       {
@@ -10663,6 +10663,841 @@
           "tool": "terminal",
           "tracked": false,
           "verified": -1
+        }
+      }
+    ],
+    "stalled": [
+      {
+        "event": "init",
+        "state": {
+          "candidate": 0,
+          "composer": true,
+          "continuous": false,
+          "eligible": false,
+          "endpoint": {
+            "pkg": -1,
+            "rev": -1
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": -1,
+            "rev": -1
+          },
+          "modReadView": {
+            "en": "",
+            "zh": ""
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "",
+          "pluginFallback": "",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "",
+            "kind": "",
+            "since": -1,
+            "timed": false,
+            "userStep": "",
+            "visible": false
+          },
+          "since": -1,
+          "statusSnapshot": {
+            "en": "",
+            "zh": ""
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "noEvidence",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "registerOld",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": false,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "",
+            "zh": ""
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "",
+          "pluginFallback": "",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_stale",
+            "kind": "auto",
+            "since": 0,
+            "timed": false,
+            "userStep": "",
+            "visible": false
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "",
+            "zh": ""
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "pending",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "ms20000",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": true,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "",
+            "zh": ""
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "",
+          "pluginFallback": "",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_stale",
+            "kind": "auto",
+            "since": 0,
+            "timed": false,
+            "userStep": "",
+            "visible": false
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "",
+            "zh": ""
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "pending",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "offer",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": true,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "",
+            "zh": ""
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "offered",
+          "pluginFallback": "",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_stale",
+            "kind": "auto",
+            "since": 0,
+            "timed": false,
+            "userStep": "",
+            "visible": false
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "",
+            "zh": ""
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "pending",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "waiting",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": true,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "",
+            "zh": ""
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "waiting",
+          "pluginFallback": "",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_stale",
+            "kind": "auto",
+            "since": 0,
+            "timed": false,
+            "userStep": "",
+            "visible": false
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "",
+            "zh": ""
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "pending",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "ms120000",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": false,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "",
+            "zh": ""
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "waiting",
+          "pluginFallback": "",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_missing",
+            "kind": "auto",
+            "since": 120000,
+            "timed": false,
+            "userStep": "",
+            "visible": false
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "",
+            "zh": ""
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "noEvidence",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "registerOld",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": true,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "",
+            "zh": ""
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "waiting",
+          "pluginFallback": "",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_stale",
+            "kind": "auto",
+            "since": 0,
+            "timed": false,
+            "userStep": "",
+            "visible": false
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "",
+            "zh": ""
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "pending",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "ms120000",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": false,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "",
+            "zh": ""
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "waiting",
+          "pluginFallback": "",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_missing",
+            "kind": "auto",
+            "since": 260000,
+            "timed": false,
+            "userStep": "",
+            "visible": false
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "",
+            "zh": ""
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "noEvidence",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "registerOld",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": true,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "",
+            "zh": ""
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "waiting",
+          "pluginFallback": "",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_stale",
+            "kind": "auto",
+            "since": 0,
+            "timed": false,
+            "userStep": "",
+            "visible": false
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "",
+            "zh": ""
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "pending",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "ms20000",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": true,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "",
+            "zh": ""
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "waiting",
+          "pluginFallback": "",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_stale",
+            "kind": "auto",
+            "since": 0,
+            "timed": false,
+            "userStep": "",
+            "visible": false
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "",
+            "zh": ""
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "pending",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "ms19999",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": true,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "",
+            "zh": ""
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "waiting",
+          "pluginFallback": "",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_stale",
+            "kind": "auto",
+            "since": 0,
+            "timed": false,
+            "userStep": "",
+            "visible": false
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "",
+            "zh": ""
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "pending",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "ms1",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": true,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "User action required",
+            "zh": "需用户处理"
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "waiting",
+          "pluginFallback": "需用户处理",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_stale",
+            "kind": "user",
+            "since": 0,
+            "timed": false,
+            "userStep": "windowStep",
+            "visible": true
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "User action required",
+            "zh": "需用户处理"
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "pending",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": true,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "User action required",
+            "zh": "需用户处理"
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "waiting",
+          "pluginFallback": "需用户处理",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_stale",
+            "kind": "user",
+            "since": 0,
+            "timed": false,
+            "userStep": "windowStep",
+            "visible": true
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "User action required",
+            "zh": "需用户处理"
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "pending",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": true,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "User action required",
+            "zh": "需用户处理"
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "waiting",
+          "pluginFallback": "需用户处理",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_stale",
+            "kind": "user",
+            "since": 0,
+            "timed": false,
+            "userStep": "windowStep",
+            "visible": true
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "User action required",
+            "zh": "需用户处理"
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "pending",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": true,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "Waiting for the updated plugin",
+            "zh": "正在等待加载新版插件"
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "waiting",
+          "pluginFallback": "正在等待加载新版插件",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_stale",
+            "kind": "auto",
+            "since": 0,
+            "timed": true,
+            "userStep": "",
+            "visible": true
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "Waiting for the updated plugin",
+            "zh": "正在等待加载新版插件"
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "pending",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "candidate": 0,
+          "composer": false,
+          "continuous": false,
+          "eligible": true,
+          "endpoint": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "fast": false,
+          "loaded": {
+            "pkg": 0,
+            "rev": 0
+          },
+          "modReadView": {
+            "en": "User action required",
+            "zh": "需用户处理"
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "waiting",
+          "pluginFallback": "需用户处理",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "mod_stale",
+            "kind": "user",
+            "since": 0,
+            "timed": false,
+            "userStep": "windowStep",
+            "visible": true
+          },
+          "since": 0,
+          "statusSnapshot": {
+            "en": "User action required",
+            "zh": "需用户处理"
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "pending",
+          "tracked": false,
+          "verified": -1
+        }
+      },
+      {
+        "event": "registerCurrent",
+        "state": {
+          "candidate": 0,
+          "composer": true,
+          "continuous": false,
+          "eligible": false,
+          "endpoint": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "fast": true,
+          "loaded": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "modReadView": {
+            "en": "",
+            "zh": ""
+          },
+          "pairIssue": false,
+          "pairNotice": "",
+          "phase": "",
+          "pluginFallback": "",
+          "refresh": "",
+          "roomNotice": "",
+          "row": {
+            "code": "",
+            "kind": "",
+            "since": -1,
+            "timed": false,
+            "userStep": "",
+            "visible": false
+          },
+          "since": -1,
+          "statusSnapshot": {
+            "en": "",
+            "zh": ""
+          },
+          "target": {
+            "pkg": 1,
+            "rev": 1
+          },
+          "tier": 0,
+          "tool": "noEvidence",
+          "tracked": false,
+          "verified": 300000
         }
       }
     ],

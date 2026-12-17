@@ -48,14 +48,16 @@ test('旧协调器未宣告压缩能力时不调用新入口',async t=>{
   assert.ok(!f.calls.includes('mod.compact'));
 });
 
-for(const room of [false,true])test((room?'房间':'配对')+'写入、重载和压缩互斥，旧未知回执仅阻断重载',async t=>{
-  const {store,c,x,pair,broker,compact,offer,clock,claude}=await connect(t);
+for(const room of [false,true])test((room?'房间':'配对')+'写入、重载和压缩互斥，旧未知回执允许原窗口重载且仍可结算',async t=>{
+  const {store,c,x,pair,broker,compact,offer,clock,claude,status}=await connect(t);
   if(room)store.rooms.adoptPair(pair.id,store.rooms.room(pair.id)!.revision);
   const report=await offer();
   const queue=(body:string)=>store.rooms.accept({roomId:pair.id,expectedRevision:store.rooms.room(pair.id)!.revision,
     senderId:x.id,callId:randomUUID(),body,addressees:[{peerId:c.id,replyRequired:false}]}).deliveries[0]!;
   const copy=queue('原文');
+  assert.equal((await status()).integrationAction,undefined);
   assert.ok(store.rooms.claim(copy,store.endpoint(c.id)!.epoch));
+  assert.equal((await status()).integrationAction,undefined);
   assert.equal((await compact('enter','blocked')).granted,false);
   assert.equal((await report('reserve')).recorded,false);
   assert.ok(store.rooms.transition(copy,'unknown'));
@@ -64,9 +66,7 @@ for(const room of [false,true])test((room?'房间':'配对')+'写入、重载和
   const marker={id:'active',at:Date.now()};
   await compact('finish','active',{compaction:marker});
   assert.equal(clock(),'active');
-  assert.equal((await report('reserve')).recorded,false);
-  assert.equal(store.rooms.delivery(copy)?.state,'unknown');
-  assert.ok(store.rooms.transition(copy,'contextObserved'));
+  assert.ok((await status()).integrationAction);
   const {leaseId}=await report('reserve');assert.ok(leaseId);
   assert.equal((await compact('enter','race')).granted,false);
   assert.equal((await report('invoke',leaseId)).recorded,true);
@@ -75,6 +75,9 @@ for(const room of [false,true])test((room?'房间':'配对')+'写入、重载和
   assert.equal(store.rooms.delivery(next)?.state,'accepted');
   assert.equal(claude.delivered.length,0);
   await report('executed',leaseId);
+  assert.equal(store.rooms.delivery(copy)?.state,'unknown');
+  assert.equal(store.rooms.delivery(copy)?.attempts,1);
+  assert.ok(store.rooms.transition(copy,'contextObserved'));
   assert.equal((await compact('enter','later')).granted,true);
   await compact('finish','active',{compaction:marker});
   assert.equal((await compact('enter','other')).granted,false);

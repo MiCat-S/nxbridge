@@ -27,7 +27,7 @@ export type VersionReloadOutcome={kind:'unknown'|'unavailable'|'executed'|'uncon
 interface ReloadStatus {
   integrationAction?:ReloadAction;
   integrationReloadCommand?:Pick<ReloadCommand,'attemptId'|'targetRevision'|'completedAt'|'leaseId'|'legacy'>;
-  integrationReloadOutcome?:(VersionReloadOutcome|{kind:'pending'})&{targetRevision:string;human_message?:string;model_message?:string};
+  integrationReloadOutcome?:(VersionReloadOutcome|{kind:'pending'})&{targetRevision:string;human_message?:string;model_message?:string;user_step?:'/reload-plugins'};
 }
 
 export function reloadOutcome(store:SettingStore,peerId:string,targetRevision:string,evidence?:ModReloadEvidence,now=Date.now()):VersionReloadOutcome|undefined{
@@ -62,18 +62,15 @@ const blockerText:Record<ReloadBlocker,{zh:string;en:string}>={subagent:{zh:'后
 export const reloadBlockerLabel=(blocker:ReloadBlocker,language:'zh'|'en'='zh')=>blockerText[blocker][language];
 type ReloadPeer=Pick<Peer,'id'|'owner'|'sessionId'|'state'>;
 const verificationDue=(state:Peer['state'],at:number,now:number)=>state!=='busy'&&now-at>=MOD_RELOAD_SETTLE_MS;
-function reloadOutcomeHumanText(outcome:VersionReloadOutcome|undefined,peer:ReloadPeer,since:number,now:number,record?:ModReloadRecord):string|undefined{
+function reloadOutcomeHumanText(outcome:VersionReloadOutcome|undefined,peer:ReloadPeer,since:number,now:number,record:ModReloadRecord|undefined,manual:boolean):string|undefined{
   if(!outcome||outcome.kind==='unknown'){
     if(now-since<QUIET_MS)return;
     const blocked=record?.blocked;
     if(blocked&&!blocked.cleared)return '新版插件要等'+reloadBlockerLabel(blocked.kind)+'结束后才能加载。'+
       (peer.owner==='user'&&blocked.turns>=3?'也可以在空闲时输入 /reload-plugins 加载。':'');
-    const manual=peer.owner==='user'&&peer.state==='ready';
     if(outcome)return '尚未确认新版插件是否已加载。'+(manual?'可在空闲时输入 /reload-plugins。':'');
-    if(!manual)return '新版插件正在等待安全的加载时机。';
-    return record?.progress
-      ?'本窗口仍在用旧版插件。下次对话正常结束后会自动尝试加载新版。想马上换，可在空闲时输入 /reload-plugins。'
-      :'本窗口仍在用旧版插件。要现在加载新版，请在空闲时输入 /reload-plugins。';
+    if(!manual||record?.progress)return '新版插件正在等待安全的加载时机。';
+    return '本窗口仍在用旧版插件。要现在加载新版，请在空闲时输入 /reload-plugins。';
   }
   const {kind}=outcome;
 
@@ -86,7 +83,15 @@ function reloadOutcomeHumanText(outcome:VersionReloadOutcome|undefined,peer:Relo
   return (outcome.legacy?'插件是否已重载尚未确认':'连续 3 次没能确认插件已重载，不再自动重试')+'；请重开这个会话'+resume+'，新版插件会随之加载。';
 }
 
-export function reloadStatusView(store:SettingStore,peer:ReloadPeer,evidence:ModReloadEvidence|undefined,targetRevision:string,offer:boolean,now=Date.now()):ReloadStatus{
+function waitingStep(elapsed:number){
+  const minutes=Math.floor(elapsed/60_000);
+  const [age,unit,en]=minutes<60?[minutes,'分钟','min']:minutes<1440?[Math.floor(minutes/60),'小时','h']:[Math.floor(minutes/1440),'天','d'];
+  return {user_step:'/reload-plugins' as const,
+    human_message:`这个窗口还没能自动换上新版 nxbridge 插件（已等 ${age} ${unit}）。空闲时输入 /reload-plugins 就能换上，消息不受影响。`,
+    model_message:`Updated nxbridge plugin not loaded in this window after ${age} ${en}. Type /reload-plugins when idle (messages unaffected).`};
+}
+
+export function reloadStatusView(store:SettingStore,peer:ReloadPeer,evidence:ModReloadEvidence|undefined,targetRevision:string,offer:boolean,now=Date.now(),busy=false):ReloadStatus{
   const view:ReloadStatus={};
   const action=offer?reloadAction(store,peer.id,evidence,targetRevision,now):undefined;
   if(action)view.integrationAction=action;
@@ -104,8 +109,14 @@ export function reloadStatusView(store:SettingStore,peer:ReloadPeer,evidence:Mod
     return view;
   }
 
+  const manual=peer.owner==='user'&&peer.state==='ready'&&!busy;
+  if(current?.progress?.kind==='waiting'&&!current.blocked&&manual&&now-evidence.since>=QUIET_MS){
+    view.integrationReloadOutcome={kind:'pending',targetRevision,...waitingStep(now-evidence.since)};
+    return view;
+  }
+
   const checking=peer.owner==='user'&&current?.progress?.kind==='executed'&&!verificationDue(peer.state,current.progress.at,now);
-  const humanMessage=checking?RELOAD_STILL_OLD.zh:reloadOutcomeHumanText(outcome,peer,evidence.since,now,current);
+  const humanMessage=checking?RELOAD_STILL_OLD.zh:reloadOutcomeHumanText(outcome,peer,evidence.since,now,current,manual);
   const modelMessage=checking?RELOAD_STILL_OLD.en:reloadOutcomeModelText(outcome,peer.owner,peer.sessionId);
   view.integrationReloadOutcome={...(outcome??{kind:'pending' as const}),targetRevision,
     ...(humanMessage?{human_message:humanMessage}:{}),...(modelMessage?{model_message:modelMessage}:{})};
@@ -118,11 +129,12 @@ export function reloadStatusView(store:SettingStore,peer:ReloadPeer,evidence:Mod
 
 
 
-export function modStaleNotice(store:SettingStore,peer:Pick<Peer,'id'|'state'>,staleSince:number,targetRevision:string|undefined,now=Date.now(),scope?:string):{tier:3|4}|undefined{
+export function modStaleNotice(store:SettingStore,peer:Pick<Peer,'id'|'state'>,staleSince:number,targetRevision:string|undefined,now=Date.now(),scope?:string,held=false):{tier:3|4}|undefined{
   const record=reloadRecord(store,peer.id,now);
   if(occupied(record))return;
   const current=record&&record.targetRevision===targetRevision&&(scope===undefined||record.scope===scope)?record:undefined;
-  if(current?.offeredAt===undefined)return now-staleSince>=MOD_STALE_NOTICE_MS?{tier:4}:undefined;
+
+  if(current?.offeredAt===undefined)return !held&&now-staleSince>=MOD_STALE_NOTICE_MS?{tier:4}:undefined;
   const progress=current.progress;
   if(progress?.kind==='unavailable'||unconfirmedLimit(progress))return{tier:3};
   const settled=progress?.kind==='executed'?progress.at:current.attemptedAt;

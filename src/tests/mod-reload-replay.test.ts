@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {setImmediate as settle} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {DeliveryHealth} from '../broker/health/delivery.js';
-import {inboxWrites} from '../broker/health/mod-inbox.js';
+import {holdMarkerWrite,inboxWrites} from '../broker/health/mod-inbox.js';
 import {ModOperations} from '../broker/mod-operations.js';
 import {PairAnomalies} from '../broker/pairing/pair-anomalies.js';
 import {reloadCommand,reloadOutcome,RELOAD_RESULTS,type ReloadCommand,type ReloadUpdate} from '../integration/mod/mod-reload.js';
@@ -49,6 +49,8 @@ const outcome=(event:string):event is Result=>Object.hasOwn(results,event);
 for(const [name,steps] of modelTraces<Frame>('modReload').filter(([,run])=>!run.some(s=>s.event==='managed')))
 test('Claude 用户窗口重载回放 '+name,async t=>{
   t.mock.timers.enable({apis:['Date'],now:start});
+
+  t.mock.method(performance,'now',()=>Date.now()-start);
   const store=new Store(':memory:');t.after(()=>store.close());
   const input=registration('claude','session'),native={pid:process.pid,procStart:'test'};
   input.endpoint.configHome=process.cwd();
@@ -72,8 +74,9 @@ test('Claude 用户窗口重载回放 '+name,async t=>{
   const beat=()=>evidence.integration(peer(),{mod:true,...(loaded?{modVersion:version,modRevision:MOD_REVISION}:old)});
   let loaded=false,boundary=0,clean=false,localCompact=false,busy=false,localUsed=0,previousRuns=0;
   let route='',copy:RoomDelivery|undefined,checking:ReloadCommand|undefined;
-  let request:Pending|undefined,retry:Request|undefined,prior:Request|undefined,legacy:Omit<Request,'update'>|undefined;
-  let reporting=false,releaseNotice:(()=>void)|undefined;
+  let request:Pending|undefined,prior:Request|undefined,legacy:Omit<Request,'update'>|undefined;
+  let reporting=false,releaseWrite:(()=>void)|undefined,releaseOther:(()=>void)|undefined;
+  let queued:RoomDelivery|undefined,oldRequest:Request|undefined;
   let grant:ReturnType<typeof post>|undefined,work:Promise<void>|undefined;
   let verify:ReturnType<typeof deferred<Agent[]>>|undefined,command:ReturnType<typeof deferred<{text:string}>>|undefined;
   const h=await harness();
@@ -90,9 +93,16 @@ test('Claude 用户窗口重载回放 '+name,async t=>{
     command=deferred<{text:string}>();
     return command.promise;
   });
+  const offer=()=>{
+    const view=ops.status(peer(),true);
+    if(releaseWrite||releaseOther||queued||inboxWrites(store).held(id,endpoint())||
+      notices.submissionOpen(group.id,id)||store.incomingDeliveryCounts(id).sending)
+      assert.equal(view.integrationAction,undefined,'写入或待投递期间不应反复下发预约');
+    return view;
+  };
   const service=(trigger:string)=>serviceReload(h.$,currentContext(),{
     completedAt:boundary,current:()=>clean&&!busy&&!localCompact,sameTurn:()=>clean&&!localCompact,
-  },()=>undefined,ops.status(peer(),true),trigger,()=>!busy&&!localCompact);
+  },()=>undefined,offer(),trigger,()=>!busy&&!localCompact);
   async function probe(event:string){
     let first=true;
     h.$.agent.list=async()=>{
@@ -124,13 +134,12 @@ test('Claude 用户窗口重载回放 '+name,async t=>{
     const message=store.restartUnsettled(id);
     return message?.state==='unknown'?'unknown':message?store.cooperationFor(id)!.kind:'';
   }
-  const deliverable=()=>live&&!localCompact&&!ops.blocksDelivery(peer())&&!inbox();
+  const deliverable=()=>live&&!localCompact&&!ops.blocksDelivery(peer())&&!inbox()&&!inboxWrites(store).held(id,endpoint());
   function submit(){
     if(!route||!deliverable())return;
     if(route==='notice'){
       assert.ok(notices.enqueue(group.id,id,{id:'notice',kind:'explicit_recovery',state:'pending',message:'通知'}));
       assert.ok(notices.prepare(group.id,id,'notice'));
-      releaseNotice=inboxWrites(store).submit(endpoint());
     }else{
       const room=store.rooms.room(group.id)!;
       if(route==='room')store.rooms.adoptPair(group.id,room.revision);
@@ -183,18 +192,45 @@ test('Claude 用户窗口重载回放 '+name,async t=>{
         break;
       case'pair':case'room':case'notice':route=event;break;
       case'submit':submit();break;
-      case'deliveryUnknown':assert.ok(store.rooms.transition(copy!,'unknown'));break;
+      case'write':releaseWrite=inboxWrites(store).submit(endpoint());break;
+      case'samePid':releaseOther=inboxWrites(store).submit({...endpoint(),peerId:sender.id});break;
+      case'endWrite':assert.ok(releaseWrite);releaseWrite();releaseWrite=undefined;break;
+      case'endOther':assert.ok(releaseOther);releaseOther();releaseOther=undefined;break;
+      case'marker':holdMarkerWrite(store,sender.id,performance.now()+19_800,endpoint());break;
+      case'queue':
+        queued=store.rooms.accept({roomId:group.id,expectedRevision:store.rooms.room(group.id)!.revision,
+          senderId:sender.id,callId:'queue-'+store.pendingCount()+'-'+localUsed,body:'待投递',addressees:[{peerId:id,replyRequired:false}]}).deliveries[0]!;
+        break;
+      case'dequeue':assert.ok(queued&&store.rooms.transition(queued,'expired'));queued=undefined;break;
+      case'deliveryUnknown':
+        if(copy)assert.ok(store.rooms.transition(copy,'unknown'));
+        else assert.equal(notices.outcome(group.id,id,'notice','unknown').length,1);
+        break;
       case'observed':
         if(copy){assert.ok(store.rooms.transition(copy,'contextObserved'));copy=undefined;}
-        else{releaseNotice?.();releaseNotice=undefined;notices.outcome(group.id,id,'notice','submitted');}
-        retry=undefined;break;
+        else notices.outcome(group.id,id,'notice','submitted');
+        break;
+      case'waiting':await service('status');assert.equal(ledger()?.progress?.kind,'waiting');break;
+      case'oldProbe':{
+
+        const action=offer().integrationAction;
+        oldRequest=action&&clean&&!busy&&!localCompact&&boundary>localUsed&&boundary>(action.completedAfter??-1)&&
+          (!action.retryTrigger||action.retryTrigger==='status')?
+          {attempt_id:action.attemptId,target_revision:action.targetRevision,update:{kind:'reserve',completed_at:boundary}}:undefined;
+        break;
+      }
+      case'oldReserve':
+        if(oldRequest&&post(oldRequest).recorded){
+          legacy={attempt_id:oldRequest.attempt_id,target_revision:oldRequest.target_revision};
+          localUsed=boundary;previousRuns++;
+        }
+        oldRequest=undefined;break;
       case'reserve':
-        if(retry){assert.equal(post(retry).recorded,false);break;}
         if(!request)break;
         assert.equal(request.update.kind,'reserve');
         if(!live){assert.throws(()=>post(request!),{code:'handoff_retry'});reply({recorded:false});await work;break;}
         grant=post(request);
-        if(!grant.recorded){retry=request;reply(grant);await work;grant=undefined;}
+        if(!grant.recorded){reply(grant);await work;grant=undefined;}
         break;
       case'accepted':
         assert.ok(grant);
@@ -285,9 +321,16 @@ test('Claude 用户窗口重载回放 '+name,async t=>{
     assert.equal(localCompact,state.localCompact,step);
     assert.equal(!!view.integrationCompact,state.compact,step);
     assert.equal(inbox(),state.inbox,step);
+    if(state.inbox==='unknown')assert.ok(ops.busy(peer()),step+' 未结算的原生回执仍然阻止停止进程');
     assert.equal(deliverable(),state.deliverable,step);
     if(live){
       const issue=evidence.modStatus(peer(),true);
+      if(state.row.code==='userStep'&&state.phase===''){
+        assert.match(issue?.status_text?.zh??'',/已等 5 分钟.*空闲时输入 \/reload-plugins/,step);
+        assert.match(issue?.status_text?.en??'',/5 min.*\/reload-plugins/,step);
+        assert.equal(issue?.user_step,'/reload-plugins',step);
+        assert.equal(view.integrationReloadOutcome?.human_message,issue?.human_message,step);
+      }
       const code=issue?.code==='claude_mod_reload_pending'?'commandPending':issue?.state==='user'?'userStep':issue?.code??'';
       assert.deepEqual({code,since:issue?.since===undefined?-1:issue.since-start,visible:!!issue?.status_text,
         timed:/已持续 \d+ 分钟/.test(issue?.status_text?.zh??'')},state.row,step);

@@ -1,6 +1,9 @@
 import {modStaleNotice,reloadStatusView,type ModReloadEvidence} from '../../integration/mod/mod-reload.js';
 import {MOD_REVISION} from '../../mod-revision.js';
-import {applyStatusVisibility} from '../../shared/status-visibility.js';
+import {applyStatusVisibility,QUIET_MS} from '../../shared/status-visibility.js';
+import {currentMemberEndpoint} from '../rooms/member-facts.js';
+import {compactKey,reloadInboxHeld,reloadWindowBusy} from './mod-inbox.js';
+import type {DeliveryHealth} from './delivery.js';
 import type {Store} from '../../storage/store.js';
 import type {Peer} from '../../types.js';
 import type {StatusProblem} from '../../integration/room-copy.js';
@@ -38,13 +41,17 @@ export function modIntegrationIssue(peer:Peer,code:string,row:ModStatus,includeM
 export function missingModStatus(since:number){return{state:'waiting',since,status_text:missing};}
 
 
-export function staleModStatus(store:Store,peer:Peer,evidence:ModReloadEvidence,now=Date.now()){
+export function staleModStatus(store:Store,notices:DeliveryHealth,peer:Peer,evidence:ModReloadEvidence,now=Date.now()){
   const {since,scope}=evidence;
-  const candidate=modStaleNotice(store,peer,since,MOD_REVISION,now,scope)?.tier;
-  const outcome=reloadStatusView(store,peer,evidence,MOD_REVISION,false,now).integrationReloadOutcome;
+  const endpoint=now-since>=QUIET_MS?currentMemberEndpoint(store,peer):undefined;
+  const held=!!endpoint&&(!!store.setting(compactKey(peer.id))||reloadInboxHeld(store,notices,peer,endpoint));
+  const candidate=modStaleNotice(store,peer,since,MOD_REVISION,now,scope,held)?.tier;
+  const busy=held||reloadWindowBusy(endpoint);
+  const outcome=reloadStatusView(store,peer,evidence,MOD_REVISION,false,now,busy).integrationReloadOutcome;
   const legacy=outcome&&'legacy'in outcome&&outcome.legacy;
-  const state=peer.owner==='user'&&(legacy||candidate===3)?'user':'waiting';
-  const row={since,state,status_text:{zh:outcome?.human_message??waiting.zh,en:outcome?.model_message??waiting.en}};
+  const state=peer.owner==='user'&&(legacy||candidate===3||outcome?.user_step)?'user':'waiting';
+  const row={since,state,...(outcome?.user_step?{user_step:outcome.user_step}:{}),
+    status_text:{zh:outcome?.human_message??waiting.zh,en:outcome?.model_message??waiting.en}};
   const tier=!candidate||modProblem(peer.id,'mod_stale',row,now).quiet?undefined:peer.owner==='nxbridge'?3:candidate;
   return{row,tier};
 }

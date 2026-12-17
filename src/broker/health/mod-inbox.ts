@@ -1,7 +1,8 @@
 import {holdsInbox,reloadRecord,type SettingStore} from '../../integration/mod/mod-reload-ledger.js';
 import {BridgeError} from '../../shared/errors.js';
 import type {Store} from '../../storage/store.js';
-import type {Endpoint} from '../../types.js';
+import type {Endpoint,Peer} from '../../types.js';
+import type {DeliveryHealth} from './delivery.js';
 
 export const compactKey=(id:string)=>'modCompact:'+id;
 type Native=Pick<Endpoint,'pid'|'procStart'>;
@@ -74,4 +75,19 @@ export function inboxWrites(store:Store){
   let writes=writers.get(store);
   if(!writes)writers.set(store,writes=new InboxWrites(store));
   return writes;
+}
+
+
+
+export function reloadInboxHeld(store:Store,notices:DeliveryHealth,peer:Peer,endpoint:Endpoint|undefined){
+  if(inboxWrites(store).held(peer.id,endpoint))return true;
+  const group=store.cooperationFor(peer.id);
+  return !!group&&(store.hasSendingDelivery(peer.id,group)||notices.submissionOpen(group.id,peer.id)||
+    !group.paused&&store.hasReadyDelivery(peer.id,group));
+}
+
+export function reloadWindowBusy(endpoint:Endpoint|undefined){
+  const health=endpoint?.nativeHealth;
+  return !!(endpoint?.nativeBackground?.tasks||health&&
+    (!['ready','failed'].includes(health.state)||health.tools.length||health.humanRequests?.length));
 }

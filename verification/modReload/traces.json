@@ -1,5 +1,5 @@
 {
-  "specHash": "75afc30d14c6a12ae4dea803bc0f6ca002d5a952234c6b13255bad8122769bff",
+  "specHash": "e9c690067e9c843a98c907bc8f373c508e939be4b773516084f006c08dafa52b",
   "runs": {
     "adopt": [
       {
@@ -3643,7 +3643,7 @@
         }
       },
       {
-        "event": "reserve",
+        "event": "probeStatus",
         "state": {
           "active": false,
           "blocked": 0,
@@ -3673,66 +3673,6 @@
         }
       },
       {
-        "event": "observed",
-        "state": {
-          "active": false,
-          "blocked": 0,
-          "compact": false,
-          "current": false,
-          "deliverable": true,
-          "force": false,
-          "inbox": "",
-          "launches": 0,
-          "leased": false,
-          "localCompact": false,
-          "localUsed": 1,
-          "phase": "deferred",
-          "refresh": "",
-          "retry": "",
-          "row": {
-            "code": "mod_stale",
-            "since": 0,
-            "timed": false,
-            "visible": false
-          },
-          "runs": 1,
-          "stops": 0,
-          "tracked": false,
-          "unknowns": 0,
-          "used": 1
-        }
-      },
-      {
-        "event": "probeStatus",
-        "state": {
-          "active": false,
-          "blocked": 0,
-          "compact": false,
-          "current": false,
-          "deliverable": true,
-          "force": false,
-          "inbox": "",
-          "launches": 0,
-          "leased": false,
-          "localCompact": false,
-          "localUsed": 1,
-          "phase": "deferred",
-          "refresh": "",
-          "retry": "",
-          "row": {
-            "code": "mod_stale",
-            "since": 0,
-            "timed": false,
-            "visible": false
-          },
-          "runs": 1,
-          "stops": 0,
-          "tracked": false,
-          "unknowns": 0,
-          "used": 1
-        }
-      },
-      {
         "event": "reserve",
         "state": {
           "active": false,
@@ -3741,7 +3681,7 @@
           "current": false,
           "deliverable": false,
           "force": false,
-          "inbox": "",
+          "inbox": "unknown",
           "launches": 0,
           "leased": true,
           "localCompact": false,
@@ -3771,7 +3711,7 @@
           "current": false,
           "deliverable": false,
           "force": false,
-          "inbox": "",
+          "inbox": "unknown",
           "launches": 0,
           "leased": true,
           "localCompact": false,
@@ -3801,7 +3741,7 @@
           "current": false,
           "deliverable": false,
           "force": false,
-          "inbox": "",
+          "inbox": "unknown",
           "launches": 0,
           "leased": true,
           "localCompact": false,
@@ -3831,7 +3771,7 @@
           "current": false,
           "deliverable": false,
           "force": false,
-          "inbox": "",
+          "inbox": "unknown",
           "launches": 0,
           "leased": true,
           "localCompact": false,
@@ -3859,6 +3799,36 @@
           "blocked": 0,
           "compact": false,
           "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 2,
+          "phase": "unavailable",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "userStep",
+            "since": 0,
+            "timed": false,
+            "visible": true
+          },
+          "runs": 2,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 2
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
           "deliverable": true,
           "force": false,
           "inbox": "",
@@ -3880,6 +3850,638 @@
           "tracked": false,
           "unknowns": 0,
           "used": 2
+        }
+      }
+    ],
+    "earlyDelivery": [
+      {
+        "event": "init",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms20000",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "pair",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "pair",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "write",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "pair",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "cleanTurn",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "probeStatus",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "marker",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "endWrite",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms19999",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "probeStatus",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms1",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "probeStatus",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "invoke",
+        "state": {
+          "active": true,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "executed",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "report",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "executed",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
         }
       }
     ],
@@ -11383,6 +11985,548 @@
         }
       }
     ],
+    "noticeDebt": [
+      {
+        "event": "init",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms20000",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "notice",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "notice",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "cleanTurn",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "notice",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "probeTurn",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "notice",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "notice",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "write",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "notice",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "deliveryUnknown",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "probeStatus",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "endWrite",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "probeStatus",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "invoke",
+        "state": {
+          "active": true,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "active": true,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "executed",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "report",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "executed",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      }
+    ],
     "oldCache": [
       {
         "event": "init",
@@ -12195,6 +13339,728 @@
         }
       }
     ],
+    "oldReceipt": [
+      {
+        "event": "init",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms20000",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "waiting",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "room",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "room",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "write",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "room",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "samePid",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "room",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "deliveryUnknown",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "cleanTurn",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "oldProbe",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "endWrite",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "oldProbe",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "endOther",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "oldProbe",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "oldReserve",
+        "state": {
+          "active": true,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "deferred",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "report",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "deferred",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "oldProbe",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "deferred",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "oldReserve",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "deferred",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "cleanTurn",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "deferred",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "oldProbe",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "deferred",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "oldReserve",
+        "state": {
+          "active": true,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 2,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 2,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 2
+        }
+      },
+      {
+        "event": "newVersion",
+        "state": {
+          "active": true,
+          "blocked": 0,
+          "compact": false,
+          "current": true,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "",
+            "since": -1,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 2,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "hostReturned",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": true,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "",
+            "since": -1,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 2,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      }
+    ],
     "probe": [
       {
         "event": "init",
@@ -12730,6 +14596,458 @@
             "visible": false
           },
           "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      }
+    ],
+    "queued": [
+      {
+        "event": "init",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms20000",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "cleanTurn",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "probeStatus",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "probeStatus",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "dequeue",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "probeStatus",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "invoke",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "cancel",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "deferred",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "dequeue",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "deferred",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
           "stops": 0,
           "tracked": false,
           "unknowns": 0,
@@ -13694,6 +16012,488 @@
             "visible": false
           },
           "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      }
+    ],
+    "receiptDebt": [
+      {
+        "event": "init",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms20000",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "pair",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "pair",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "deliveryUnknown",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "seal",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "acquire",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "cleanTurn",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "probeStatus",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "invoke",
+        "state": {
+          "active": true,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "executed",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "report",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "executed",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "newVersion",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": true,
+          "deliverable": false,
+          "force": false,
+          "inbox": "unknown",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "",
+            "since": -1,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
           "stops": 0,
           "tracked": false,
           "unknowns": 0,
@@ -19864,6 +22664,698 @@
             "visible": false
           },
           "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      }
+    ],
+    "waitingStep": [
+      {
+        "event": "init",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms20000",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "waiting",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms60000",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "beat",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms60000",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "beat",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms60000",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "beat",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms60000",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "beat",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms20000",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms19999",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms1",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "userStep",
+            "since": 0,
+            "timed": false,
+            "visible": true
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "userStep",
+            "since": 0,
+            "timed": false,
+            "visible": true
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "write",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": true,
+            "visible": true
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "endWrite",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "userStep",
+            "since": 0,
+            "timed": false,
+            "visible": true
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "cleanTurn",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "userStep",
+            "since": 0,
+            "timed": false,
+            "visible": true
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "oldProbe",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "userStep",
+            "since": 0,
+            "timed": false,
+            "visible": true
+          },
+          "runs": 0,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "oldReserve",
+        "state": {
+          "active": true,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": true,
+            "visible": true
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "executed",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": true,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "reserved",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": true,
+            "visible": true
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "report",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 1,
+          "phase": "executed",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "mod_stale",
+            "since": 0,
+            "timed": true,
+            "visible": true
+          },
+          "runs": 1,
+          "stops": 0,
+          "tracked": false,
+          "unknowns": 0,
+          "used": 1
+        }
+      },
+      {
+        "event": "newVersion",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": true,
+          "deliverable": true,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "",
+            "since": -1,
+            "timed": false,
+            "visible": false
+          },
+          "runs": 1,
           "stops": 0,
           "tracked": false,
           "unknowns": 0,

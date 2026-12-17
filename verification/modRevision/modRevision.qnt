@@ -182,7 +182,8 @@ module modRevision {
     val since = if (bg) s.refresh.at else if (missing) missingAt else if (stale(s)) s.key.since else -1
     val standing = bg and s.refresh.phase == "failed"
     val manual = if (bg) Set("userStep","update").contains(s.refresh.phase)
-      else code == "mod_stale" and not(s.managed) and (phase(s) == "legacy" or candidate(s) == 3)
+      else code == "mod_stale" and not(s.managed) and (phase(s) == "legacy" or candidate(s) == 3 or
+        (not(s.busy) and phase(s) == "waiting" and s.now - since >= 300000))
     val kind = if (code == "") "" else if (manual) "user" else if (standing) "standing" else "auto"
     val userStep = if (not(manual)) "" else if (not(bg)) "windowStep"
       else if (s.refresh.phase == "update") "nxbridge update" else "userStep"
@@ -390,7 +391,7 @@ module modRevision {
       notice(exact) == tier, notice(room) == tier, notice(advance(room,"leave")) == 0,
       view(exact).pairNotice == hint, view(exact).roomNotice == "",
       view(room).roomNotice == hint, view(room).pairNotice == "",
-      projection(room).timed == not(immediate),
+      projection(room).timed == (not(immediate) and (p != "waiting" or owned)),
     }
   })))
   run managedUpdateTest = init.expect({
@@ -528,6 +529,13 @@ module modRevision {
     .then(take("offer")).then(take("unavailable")).then(take("launching")).then(take("adopt"))
     .then(take("repair")).then(take("managed")).then(take("session")).then(take("restart"))
     .then(take("settleOriginal"))
+  run stalledReplayTest = init.then(take("registerOld")).then(take("ms20000")).then(take("offer"))
+    .then(take("waiting")).then(take("ms120000")).then(take("registerOld")).then(take("ms120000"))
+    .then(take("registerOld")).then(take("ms20000")).then(take("ms19999")).expect(not(state.row.visible))
+    .then(take("ms1")).expect(state.row.userStep == "windowStep" and state.tier == 0)
+    .then(take("promote")).then(take("read")).then(take("busy")).expect(state.row.userStep == "")
+    .then(take("idle")).expect(state.row.since == 0 and state.row.userStep == "windowStep")
+    .then(take("registerCurrent")).expect(not(state.row.visible))
   run waitingReplayTest = init.then(take("registerOld")).then(take("ms20000")).then(take("offer"))
     .then(take("waiting")).then(take("ms120000")).then(take("registerOld")).then(take("upgrade"))
     .then(take("ms20000")).then(take("offer")).then(take("forced")).then(take("upgrade"))

@@ -389,7 +389,7 @@ export class PairAnomalies {
     if(issue.kind==='mod_missing')return modIntegrationIssue(peer,issue.kind,missingModStatus(issue.firstSeenAt),includeMessage,now);
     const evidence=this.reloadEvidence(value);
     if(endpoint.mode==='claude-inbox'&&endpoint.bindingEpoch&&evidence)
-      return modIntegrationIssue(peer,issue.kind,staleModStatus(this.store,peer,evidence,now).row,includeMessage,now);
+      return modIntegrationIssue(peer,issue.kind,staleModStatus(this.store,this.notices,peer,evidence,now).row,includeMessage,now);
   }
   private modNotice(peer:Peer,issues:PairIssue[],now:number){
     const issue=issues.find(issue=>issue.kind==='mod_stale'||issue.kind==='mod_missing');
@@ -400,7 +400,7 @@ export class PairAnomalies {
       return;
     }
     const stale=this.modStale(peer,now);
-    const status=stale&&staleModStatus(this.store,peer,stale.evidence,now);
+    const status=stale&&staleModStatus(this.store,this.notices,peer,stale.evidence,now);
     issue.tier=status?.tier??1;
     if(status?.tier===3)issue.message=status.row.status_text.en;
     return status?.tier;
