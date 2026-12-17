@@ -31,7 +31,7 @@ interface Projection {problems:StatusProblem[]}
 interface GlobalView extends Projection {pairs:Projection[];rooms?:Projection[];peers:{id:string;takeover_wait?:unknown}[]}
 
 
-function visibility(broker:Broker,observer:Peer,id:string,scope:'quiet'|'member'|'global',token:string|undefined,where:string,asserted=false){
+function visibility(broker:Broker,observer:Peer,id:string,scope:'quiet'|'absent'|'member'|'global',token:string|undefined,where:string,asserted=false){
   const global=broker.status() as GlobalView;
   const local=broker.status({host:observer.host,sessionId:observer.sessionId!,memberId:observer.id,callId:randomUUID()}) as Projection;
   const waits=(view:Projection)=>view.problems.filter(p=>p.member_id===id&&
@@ -39,6 +39,7 @@ function visibility(broker:Broker,observer:Peer,id:string,scope:'quiet'|'member'
   const shown=(view:Projection)=>visibleStatusProblems(waits(view)).map(p=>p.code);
   const member=scope==='member'?['takeover_wait']:[];
   assert.deepEqual(shown(global),scope==='global'?['detached_takeover_wait']:member,where);
+  if(scope==='absent')assert.deepEqual(waits(global),[],where);
   assert.deepEqual([...global.pairs,...(global.rooms??[])].flatMap(shown),member,where);
   assert.deepEqual(shown(local),member,where);
   if(scope==='global'){
@@ -67,7 +68,8 @@ for(const [name,frames] of modelTraces<Patrol>('takeoverPatrol')){
     const c=store.register(registration('claude','c')),x=store.register(registration('codex','x'));
     const worker=name==='oldWorker',observer=worker?x:c;
     const peer=store.updatePeer(worker?c.id:x.id,{owner:'nxbridge',state:'ready'}),{id}=peer;
-    const group=name==='hour'?store.rooms.create([c.id,x.id]):store.pair(c.id,x.id);
+    const room=frames.some(({event})=>event==='detached');
+    const group=room?store.rooms.create([c.id,x.id]):store.pair(c.id,x.id);
     const endpoint=store.endpoint(id)!,controller=wrapper?(await windowRequest()).controller:{pid:31001,procStart:'启动器'};
     let entry={pid:31002,procStart:'接管入口'},launcherAlive=true;
     const record:ClaudeChildRecord={version:1,peerId:id,sessionId:peer.sessionId!,address:'旧控制地址',cwd:home,
@@ -79,7 +81,7 @@ for(const [name,frames] of modelTraces<Patrol>('takeoverPatrol')){
       const codex=new FakeAdapter(),claude=new FakeAdapter();
       adapters.push(codex,claude);
       const broker=new Broker(store,config,{codex,claude} as unknown as Adapters,home);
-      if(name==='hour')broker.enableRooms();
+      if(room)broker.enableRooms();
       const {takeovers}=broker as unknown as {takeovers:Takeovers};
 
       const probe:typeof probeProcesses=async rows=>rows.map(row=>{
@@ -118,7 +120,7 @@ for(const [name,frames] of modelTraces<Patrol>('takeoverPatrol')){
     };
     const reject=(token:string)=>assert.rejects(takeovers.confirmClosed(id,token,()=>assert.fail('没有确认资格')),
       {code:'takeover_confirmation_unavailable'});
-    let token:string|undefined,assertedSince:number|undefined,assertedAt:number|undefined;
+    let token:string|undefined,revoked:string|undefined,assertedSince:number|undefined,assertedAt:number|undefined;
     for(const [index,{event,state}] of frames.entries()){
       const where=name+' / '+event;
       switch(event){
@@ -175,9 +177,23 @@ for(const [name,frames] of modelTraces<Patrol>('takeoverPatrol')){
           assert.ok(sameWindowProcess(takeovers.get(id)?.verifiedNative,entry),where);
           await reject(token);
           break;
-        case'detached':store.rooms.leave(group.id,id);await sweep();break;
+        case'detached':
+          revoked=token;
+          store.rooms.leave(group.id,id);
+          assert.equal(takeovers.wait(id)?.token,undefined,where);
+          if(revoked)await reject(revoked);
+          await sweep();break;
+        case'settleFailed':case'repeatedFailure':{
+          const fail=()=>takeovers.noteWaiting(takeovers.get(id)!,'settleFailed',Object.assign(Error('磁盘已满'),{code:'ENOSPC'}));
+          if(event==='repeatedFailure'){
+            fail();visibility(broker,observer,id,'absent',undefined,where+' 第二次');
+          }
+          fail();
+          assert.equal(takeovers.wait(id)?.failures,event==='repeatedFailure'?3:1,where);
+          break;
+        }
         case'asserted':
-          if(!state.asserted){await reject(randomUUID());break;}
+          if(!state.asserted){await reject(revoked??randomUUID());break;}
           assert.ok(token,where);
           assertedSince=takeovers.wait(id)!.since;assertedAt=Date.now();
           await takeovers.confirmClosed(id,token,()=>{});
@@ -199,11 +215,14 @@ for(const [name,frames] of modelTraces<Patrol>('takeoverPatrol')){
         assert.deepEqual(claudeChild(home,id),record,where);
       }
       token=wait?.token;
-      const eligible=!state.asserted&&(state.condition==='incomplete'||state.condition==='unknown'&&state.age>=(claimed?300_000:3_600_000));
+      const eligible=state.scope==='current'&&!state.asserted&&
+        (state.condition==='incomplete'||state.condition==='unknown'&&state.age>=(claimed?300_000:3_600_000));
       assert.equal(!!token,eligible,where);
       assert.equal(current?.wait?.token,token,where);
-      const visible=eligible||state.age>=300_000;
-      visibility(broker,observer,id,!visible?'quiet':state.scope==='current'?'member':'global',token,where,state.asserted&&visible);
+      const scope=state.scope==='detached'?(state.condition==='repeatedFailure'?'global':'absent'):
+        !eligible&&state.age<300_000?'quiet':'member';
+      visibility(broker,observer,id,scope,token,where,state.asserted&&scope==='member');
+      if(state.condition==='repeatedFailure')assert.match(formatGlobalStatus(broker.status()),/磁盘空间不足.*腾出/,where);
       if(event==='hour'&&token){
 
         const now=Date.now();
@@ -219,11 +238,12 @@ for(const [name,frames] of modelTraces<Patrol>('takeoverPatrol')){
       visibility(broker,observer,id,'quiet',undefined,'核验成功后的新一轮等待');
     }
     if(name==='hour'){
-      assert.ok(token);
+      assert.ok(revoked);
+      await reject(revoked);
 
       const joined=historicalMembership(store,id,()=>store.rooms.join(group.id,id));
       assert.notEqual(joined.id,lease.membershipId);
-      await reject(token);
+      await reject(revoked);
       assert.equal(takeovers.wait(id)?.token,undefined);
       visibility(broker,observer,id,'global',undefined,'旧资格重入');
       await sweep();

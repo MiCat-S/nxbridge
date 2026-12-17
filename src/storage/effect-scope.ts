@@ -124,7 +124,7 @@ export function functionalDeliveryAt(store:Store,peerId:string,senderId?:string)
 
 export function reconcileHealthMembership(store:Store,peerId:string):void{
   const member=store.cooperationFor(peerId);
-  function drop(prefix:string,keep?:(record:{activePairId?:string})=>boolean){
+  function drop(prefix:string,keep?:(record:{activePairId?:string;scope?:string})=>boolean){
     const key=prefix+':'+peerId,raw=store.rawSetting(key);
     if(!raw||raw==='null')return;
 
@@ -132,7 +132,8 @@ export function reconcileHealthMembership(store:Store,peerId:string):void{
     try{value=JSON.parse(raw);}catch{return;}
     if(value&&!keep?.(value))store.setSetting(key,null);
   }
-  if(member?.kind!=='pair')drop('pairIssues');
+  drop('pairIssues',record=>member?.kind==='pair'&&!!record.scope&&
+    record.scope===JSON.stringify(effectReader(store,member.id,peerId).capture()));
   if(member)drop('pairLoss');
   drop('pairChange',record=>member?.kind!=='room'&&member?.id===record.activePairId);
   if(!member)drop('groupHealthFacts');

@@ -20,9 +20,11 @@ export async function nativeForm($, questions, { timeoutMs, plainSingle = false 
   pending=state;
   try{
     state.sessionId=await $.session.id();
+    if(pending!==state)throw Error('origin context changed');
     let answer;
     try{answer=await $.ui.ask(first.question,{header:first.header,options:first.options?.map(option=>option.label),...(first.multiSelect?{multiSelect:true}:{})});}
     catch(error){if(state.claimed&&!state.result)throw error;}
+    if(pending!==state&&!state.result)throw Error('origin context changed');
     const rejected=hostRejection(state.result);
     if(rejected!==undefined)throw Object.assign(new Error('native form rejected by host'),{code:'native_form_rejected',model_message:rejected});
 
@@ -37,10 +39,11 @@ export async function nativeForm($, questions, { timeoutMs, plainSingle = false 
 
 export function isNativeForm(e){return pending?.claimed===true&&!e.agentId&&e.tool_use_id===pending.toolUseId&&e.questions?.[0]?.question===pending.questions[0].question;}
 export function nativeFormOpen(){return pending!==undefined;}
+export function resetNativeForm(){pending=undefined;}
 
 export async function nativeFormCall($,e,next){
   const state=pending;
-  if(!state||state.claimed||e.agentId||e.questions?.[0]?.question!==state.questions[0].question||await $.session.id()!==state.sessionId)return next(e);
+  if(!state||state.claimed||e.agentId||e.questions?.[0]?.question!==state.questions[0].question||await $.session.id()!==state.sessionId||pending!==state)return next(e);
   state.claimed=true;
   state.toolUseId=e.tool_use_id;
   if(!state.timeoutMs){state.result=await next({...e,questions:state.questions});return state.result;}

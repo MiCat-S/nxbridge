@@ -21,6 +21,7 @@ import { disabledMember, memberOffResult } from '../../broker/member-control.js'
 import { preSubmitError } from '../../storage/storage-errors.js';
 import {waitForPartnerQuestion} from '../mcp/question-wait.js';
 import {claudeSendError} from '../mcp/model-error.js';
+import {returningReload} from './mod-reload-ledger.js';
 
 
 const OFF_ALLOWED=['switch','status','status-human'];
@@ -62,6 +63,21 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     let receipt;try{receipt=readModReadReceipt(home,input.read_credential);}catch{                      }
     if(receipt&&receipt.sessionId===input.sessionId&&disabledMember(home,{host:'claude',sessionId:receipt.sessionId,pid:receipt.native.pid,procStart:receipt.native.procStart,configHome}))return offValue('monitor');
     if(receipt&&receipt.sessionId===input.sessionId)return{notices:await collectRuntimeNotices(home,'claude',receipt.sessionId,receipt.native,undefined,input.mod_version,receipt.revision,{admit:false,...(input.binding?{binding:input.binding}:{})})};
+  }
+  const finish=input.operation==='compact'&&input.phase==='finish';
+  if(input.operation==='compact'||input.operation==='reload-attempt'){
+    if(input.via||input.agentId)throw new BridgeError('subagent_denied','重载和压缩只接受 Claude 根会话。');
+    if(finish||returningReload(input.update)){
+
+      const identity=execution?.identity??await claudeIdentity(undefined,{home:configHome});
+      const sessionId=z.string().parse(input.sessionId),binding=modReceiverSchema.shape.binding.parse(input.binding);
+      const actor:Actor={host:'claude',sessionId:identity.record.sessionId,callId:randomUUID(),binding};
+      const native={pid:identity.pid,procStart:identity.record.procStartFt??identity.record.procStart??identity.native.startedAt};
+      const request=finish?{phase:'finish',compact_id:input.compact_id,compaction:sessionId===actor.sessionId?input.compaction:undefined}:
+        {attempt_id:input.attempt_id,target_revision:input.target_revision,update:input.update};
+      const result=await rawRequest(finish?'mod.compact':'mod.reload.attempt',{actor,native,...request},{start:false,mutation:true,timeout:3500});
+      return modResponse(input,result,{sessionId,binding});
+    }
   }
   const identity=execution?.identity??await claudeIdentity(z.string().parse(input.sessionId),{home:configHome});
   if(input.operation==='control-open'){
@@ -151,7 +167,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   if(binding)registration.expectedBinding=binding;
   if(input.operation==='context-start'&&input.recovery_boundary!==undefined)registration.expectedContextRecovery=modContextRecoverySchema.parse(input.recovery_boundary);
   if(['reset','switch','fork','unknown'].includes(input.contextReason))registration.contextReason=input.contextReason;
-  const registered=await request<{binding?:Actor['binding'];owner?:'user'|'nxbridge';turnFloor?:number}>('register',{...registration,mod_operation:input.operation,
+  const registered=await request<{binding?:Actor['binding'];owner?:'user'|'nxbridge';turnFloor?:number;compactProtocol?:1}>('register',{...registration,mod_operation:input.operation,
     ...(registration.contextStart&&!input.agentId&&!input.via&&input.context_recovery_credential?{contextRecoveryCredential:input.context_recovery_credential}:{}),
     ...(input.mod_diagnostics?{mod_diagnostics:input.mod_diagnostics}:{}),...(input.mod_read_diagnostics?{mod_read_diagnostics:input.mod_read_diagnostics}:{}),...(input.question_diagnostics?{question_diagnostics:input.question_diagnostics}:{})});
 
@@ -202,7 +218,10 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
       const turnId=actor.turnId??(health&&!['ready','failed'].includes(health.state)?health.turnId:undefined);
       return request('messages.read',{actor:{...actor,turnId},message_ids:input.message_ids,image_refs:input.image_refs,result_format:'claude-mod'});
     }
-    case'register':case'context-start':return{registered:true,binding:registered.binding,owner:registered.owner,...await request('room.status',{actor})};
+    case'register':case'context-start':return{registered:true,binding:registered.binding,owner:registered.owner,
+      ...(registered.compactProtocol===1?{compactProtocol:1}:{}),...await request('room.status',{actor})};
+    case'compact':return registered.compactProtocol===1?
+      request('mod.compact',{actor,native,phase:input.phase,compact_id:input.compact_id},{mutation:true,start:false,timeout:3500}):{};
     case'send':return request('send',{actor:formationCapability?{...actor,formationCapability}:actor,message:input.message,to:input.to,in_reply_to:input.in_reply_to,auto_reply_to:input.auto_reply_to,auto_reply_text:input.auto_reply_text,reply_expected:input.reply_expected,close_topic:input.close_topic,image_refs:input.image_refs,resolves:input.resolves,required_responders:input.required_responders},{mutation:true}).then(deliveryClockView);
     case'selection-get':case'selection-refresh':return request(input.operation==='selection-get'?'pair.selection.get':'pair.selection.refresh',{actor,selection_id:input.selection_id});
     case'selection-resolve':return request('pair.selection.resolve',{actor,selection_id:input.selection_id},{mutation:true}).then(deliveryClockView);

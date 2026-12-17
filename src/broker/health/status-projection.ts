@@ -1,4 +1,4 @@
-import {claudeLaunchGuidance,claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
+import {claudeModeStep,claudeLaunchGuidance,claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
 import {displayTimestamp} from '../../shared/time.js';
 import type {Peer} from '../../types.js';
 import type {TakeoverPermissionHold,TakeoverPermissionView} from '../../hosts/takeover-permission.js';
@@ -22,6 +22,7 @@ import type {IncidentStatus} from './runtime-incidents.js';
 import type {TurnHealth} from './turn-health.js';
 import {loginProblem,loginRejection,type LoginAttempt} from './login-rejection.js';
 import {immediateTakeoverStep,takeoverWaitProblem,type TakeoverWait} from './takeover-wait.js';
+import {modProblem,type ModStatus} from './mod-status.js';
 import {applyStatusVisibility,QUIET_MS,statusProblemModelText,StatusQuietClock,visibleStatusProblems,type AutomaticStatusTiming} from '../../shared/status-visibility.js';
 export {detachedTakeoverProblem,type TakeoverWait} from './takeover-wait.js';
 
@@ -55,7 +56,7 @@ type Member=OpenCandidateMember&Parameters<typeof memberRecoveryHostingLines>[0]
   delivery_wait?:DeliveryWait;
   launchFailure?:Partial<NonNullable<Peer['launchFailure']>>;
   claude_context_hold?:Copy;
-  mod_reload_restart?:{state?:string;hold_code?:string;user_step?:string;status_text?:Copy;since?:number};
+  mod_reload_restart?:ModStatus&{hold_code?:string};
   partner_profile?:{status?:string;delivery_held?:boolean;error?:{message?:string};at?:number;failed_at?:number;failure_text?:Copy;warnings?:readonly string[];tier_notice?:{message:string};requested?:object};
   retryBudget?:Record<string,unknown>;
   completion_guard?:{state?:string;reason?:string;user_text?:string;hold?:string;completed_at?:number};
@@ -69,7 +70,7 @@ type Member=OpenCandidateMember&Parameters<typeof memberRecoveryHostingLines>[0]
   claude_auto_mode?:{phase:string;at:number};
   pause_detail?:Parameters<typeof restartPauseStatus>[0];
 };
-interface IntegrationIssue {
+interface IntegrationIssue extends ModStatus {
   peerId?:string;code:string;scope?:string;owner?:string;message?:string;human_message?:string;model_message?:string;
   config_home?:string;trust?:'required'|'trusted'|'unknown';user_windows?:readonly {name:string;peer_id?:string}[];
   state?:string;error_code?:string;waiting_for?:string;refresh_wait?:string;exit_scope?:'pair'|'room';
@@ -276,8 +277,8 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     const rechecking=recovery?.state==='blocked'&&recoveryRecheckScheduled(recovery);
     const automaticRecovery=!recovery?.recycle&&(recovery?.state==='recovering'||Boolean(rechecking&&recoveryAutoWait(recovery?.precondition,recovery)));
     if(refresh?.status_text){
-      const user=refresh.state==='failed'&&Boolean(refresh.user_step)||Boolean(refresh.user_step&&refresh.hold_code);
-      add(user?'user':'auto',user?70:130,refresh.status_text,id,!user?{since:refresh.since}:undefined);
+      const problem=modProblem(id,'claude_mod_restart',refresh,now);
+      ranked.push({priority:problem.owner==='user'?70:130,problem});
     }else if(!recoveryOwnsLaunchStep(recovery)){
       const failure=member.launch_failure?.code??member.launchFailure?.code??(member.launchFailure?'launch_failed':undefined);
       if(failure&&!(takeover&&takeoverConditions.has(failure))){
@@ -298,7 +299,11 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       }
     }
     add('user',70,member.claude_context_hold,id);
-    if(recovery?.state&&!(takeover&&takeoverConditions.has(recovery.precondition??''))&&
+    if(recovery?.precondition==='claude_mode_pending'&&!recovery.recycle&&['blocked','unknown'].includes(recovery.state??'')){
+      const exit=room&&(pair?{kind:'pair' as const,command:'nxbridge unpair --member '+id}:
+        {kind:'room' as const,command:'nxbridge room leave --room '+room.id+' --member '+id});
+      add('auto',110,claudeModeStep(member.name??id,exit??undefined),id,{since:recovery.since});
+    }else if(recovery?.state&&!(takeover&&takeoverConditions.has(recovery.precondition??''))&&
         !(recovery.state==='blocked'&&['delivery_unsettled','claude_inbox_delivery_unsettled'].includes(recovery.precondition??''))){
       const zh=memberRecoveryHostingLines({...member,hosting:undefined}).join(' ');
       const auto=recovery.state==='recovering'||recovery.action==='retry'||recovery.recycle?.action==='recycle'||
@@ -386,6 +391,13 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
         (member.launch_failure||member.launchFailure)))continue;
     const member=members.find(value=>value.member_id===issue.peerId);
     if(issue.peerId&&(!member||!member.enabled))continue;
+    if(member&&['mod_stale','mod_missing','claude_mod_reload_pending'].includes(issue.code)){
+      if(!member.mod_reload_restart?.status_text){
+        const problem=modProblem(member.member_id,issue.code,issue,now);
+        ranked.push({priority:problem.owner==='user'?30:135,problem});
+      }
+      continue;
+    }
     if(issue.code==='hook_identity_delayed'&&(member?.launch_failure??member?.launchFailure)?.claude?.missing==='identity')continue;
     const trusted=issue.code==='hooks_trust_required',restart=issue.code==='hooks_restart_required';
     let copy:Copy|undefined;
@@ -418,6 +430,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     const member=members.find(value=>value.member_id===incident.peerId);
     if(!member?.enabled)continue;
     if(member.takeover_wait&&takeoverConditions.has(incident.code))continue;
+    if(member.recovery?.precondition==='claude_mode_pending'&&incident.code==='claude_mode_pending')continue;
     if(incident.code==='owned_subscription_waiting'&&member.recovery?.precondition?.startsWith('owned_subscription_waiting'))continue;
     const user=incident.state!=='recovering'&&incident.action?.owner==='user';
     const step=user?stripStatusSelfPointer(incident.action?.text):undefined;

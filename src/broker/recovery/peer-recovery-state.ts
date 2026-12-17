@@ -43,7 +43,7 @@ function planPeerRecoveryRepairs(db:DatabaseSync):(()=>void)[]{
   if(db.prepare(                          embeddedSource("sql", `SELECT 1 FROM endpoints WHERE NOT EXISTS(SELECT 1 FROM peers WHERE peers.id=endpoints.peer_id) LIMIT 1`)).get())
     repairs.push(()=>{db.prepare(                          embeddedSource("sql", `DELETE FROM endpoints WHERE NOT EXISTS(SELECT 1 FROM peers WHERE peers.id=endpoints.peer_id)`)).run();});
 
-  const prefixes=[...recoveryPrefixes,'pendingCodex:'];
+  const prefixes=[...recoveryPrefixes,'pendingCodex:','detachedArchive:','detachedResult:'];
   const rows=db.prepare('SELECT key,value FROM settings WHERE key IN ('+memberMapKeys.map(()=>'?').join(',')+') OR '+prefixes.map(()=> 'key GLOB ?').join(' OR ')).all(...memberMapKeys,...prefixes.map(prefix=>prefix+'*'));
   const remove=(key:string)=>repairs.push(()=>{db.prepare(                          embeddedSource("sql", `DELETE FROM settings WHERE key=?`)).run(key);});
   for(const row of rows){
@@ -55,6 +55,8 @@ function planPeerRecoveryRepairs(db:DatabaseSync):(()=>void)[]{
         prefix==='implicitPartner:'&&!peers.has(value.peerId)&&!implicitPartnerMayHaveStarted(value)||
         prefix==='deletedReplacement:'&&typeof value.memberId==='string'&&!peers.has(value.memberId)&&!replacementMayHaveStarted(value)){remove(key);continue;}
       if(prefix==='pairLoss:'&&!peers.has(value.partner_id)&&value.partner_missing!==true)repairs.push(()=>{db.prepare(                          embeddedSource("sql", `UPDATE settings SET value=json_set(value,'$.partner_missing',json('true')) WHERE key=?`)).run(key);});
+    }else if(key.startsWith('detachedArchive:')||key.startsWith('detachedResult:')){
+      if(!peers.has(key.split(':')[1]!))remove(key);
     }else if(key.startsWith('pendingCodex:')){if(!peers.has(value.peerId))remove(key);}
     else{
       let changed=false;

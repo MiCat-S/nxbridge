@@ -1,4 +1,4 @@
-import { call, captureContext } from './mod-control.js';
+import { call, captureContext, isCurrentContext, isOff } from './mod-control.js';
 import { userMessage } from './errors.js';
 
 const queued=new Map();
@@ -37,18 +37,47 @@ const OUTAGE_PREFIX='broker-outage:';
 
 async function releaseOutage($,id,context){try{await ack($,{id},context,'denied','outage_definitive_not_delivered');}catch{}}
 const text=notice=>`[nxbridge system_notice source=${notice.source??'runtime_monitor'} notice_id=${notice.id}]\n${notice.message}`;
-async function ack($,notice,context,state,error){try{await call($,'monitor-ack',{notice_id:notice.id,state,context,...(notice.attemptId?{attempt_id:notice.attemptId}:{}),...(error?{error}:{})});}catch{}}
+
+const pendingReceipts=new Map();
+export const noticeRetryAt=attempts=>Date.now()+(attempts<4?0:Math.min(60_000*2**(attempts-4),600_000));
+async function sendReceipt($,payload,attempts=0){
+  try{if((await call($,'monitor-ack',payload))?.recorded===true)return;}catch{}
+  if(payload.attempt_id&&isCurrentContext(payload.context))
+    pendingReceipts.set(payload.attempt_id,{payload,attempts:attempts+1,nextAt:noticeRetryAt(attempts+1)});
+}
+function ack($,notice,context,state,error){
+  return sendReceipt($,{notice_id:notice.id,state,context,...(context.binding?{binding:{...context.binding}}:{}),
+    ...(notice.attemptId?{attempt_id:notice.attemptId}:{}),...(error?{error}:{})});
+}
+
+export function retryNoticeReceipt($,context){
+  if(isOff())return;
+  for(const [id,{payload,attempts,nextAt}] of pendingReceipts){
+    if(nextAt>Date.now())continue;
+    pendingReceipts.delete(id);
+    if(payload.context!==context||payload.binding?.key!==context.binding?.key||payload.binding?.epoch!==context.binding?.epoch)continue;
+    return sendReceipt($,payload,attempts);
+  }
+}
 
 async function prepare($,id,context,readyBoundary=false,result={}){
-  if(await captureContext($)!==context)return;
+  if(await captureContext($)!==context||!isCurrentContext(context))return;
   const response=await call($,'monitor-prepare',{notice_id:id,context,...(readyBoundary?{ready_boundary:true}:{})});
   if(response?.deferred===true)result.deferred=true;
-  return await captureContext($)===context?response.notices?.find(n=>n.id===id):undefined;
+  const notice=response.notices?.find(n=>n.id===id);
+  if(await captureContext($)===context&&isCurrentContext(context))return notice;
+  if(notice)await ack($,notice,context,'denied','对话已切换，提醒未附上');
 }
 
 
 
 const held=new Map();
+export function resetNotices(context){
+  const claimed=[];
+  for(const lease of held.values())if(lease.notice&&lease.context===context)claimed.push(lease.notice);
+  held.clear();queued.clear();delivered.clear();pendingReceipts.clear();
+  return claimed;
+}
 export const hasHeld=()=>held.size>0;
 function hold(id,context,report,notice){
   held.delete(id);held.set(id,{context,report,...(notice?{notice}:{})});
@@ -64,6 +93,7 @@ function absorb(notice){
 export async function takeHeld($,context){
   const entries=[];
   for(const id of [...held.keys()]){
+    if(!isCurrentContext(context))break;
     const lease=held.get(id);if(!lease)continue;
     held.delete(id);
     if(lease.context!==context){
@@ -80,14 +110,19 @@ export async function takeHeld($,context){
     absorb(notice);
     entries.push({notice,lease,text:text(notice)});
   }
-  return entries;
+  if(isCurrentContext(context))return entries;
+  await settleHeld($,entries,context,'denied','对话已切换，提醒未附上');
+  return [];
 }
 
 export async function settleHeld($,entries,context,state,error){
   for(const {notice,lease} of entries){
+    if(!isCurrentContext(context)){
+      await ack($,notice,context,state==='requeue'||state==='denied'?'denied':'unknown','对话已切换，提醒未附上');continue;
+    }
     if(state==='requeue'){hold(notice.id,context,lease.report,notice);continue;}
     await ack($,notice,context,state,error);lease.report(state,error);
-    if(state==='submitted')remember(notice);
+    if(state==='submitted'&&isCurrentContext(context))remember(notice);
   }
 }
 
@@ -122,13 +157,14 @@ export async function noticePrompt($,e,next,tracker,input){
     let result;
     try{result=await next(attached?{...e,context:[...(e.context??[]),entry]}:{...e,text:entry});}
     catch(error){tracker?.settleWake(context,wake,false);throw error;}
+    if(!isCurrentContext(context)){await ack($,notice,context,'unknown');return result;}
     const missing=attached&&!result?.drop&&!result?.context?.includes(entry),error=result?.drop??(missing?'通知正文未出现在宿主上下文回执中':undefined);
 
     const state=result?.drop?(notice.source==='background_completed'?'not_submitted':'denied'):missing?'unknown':'submitted';
     if(wake)tracker.settleWake(context,wake,state==='submitted'&&await captureContext($)===context);
     await ack($,notice,context,state,error);
     report(state==='not_submitted'?'cancelled':state,error);
-    if(state==='submitted')remember(notice);
+    if(state==='submitted'&&isCurrentContext(context))remember(notice);
     return result;
   }catch(error){
 
@@ -141,16 +177,19 @@ export function noticeFailure($,e,next){
   return !next.called&&pickup(e)?{drop:next.error?.user_text??'nxbridge：运行时通知暂时无法核验，未加入对话'}:next(e);
 }
 export async function deliverNotice($,notice,context,report){
+  if(!isCurrentContext(context))return;
 
   if(notice.wake===true){
     upgradeHeld(notice.id);
 
     for(const[id,registered]of queued)if(registered.context!==context){queued.delete(id);if(id.startsWith(OUTAGE_PREFIX))await releaseOutage($,id,registered.context);}
-    queued.set(notice.id,{context,report});
+    if(!isCurrentContext(context))return;
+    const lease={context,report};
+    queued.set(notice.id,lease);
 
-    let result;try{result=await call($,'monitor-enqueue',{notice_id:notice.id,context});}catch(error){if(retryable(error))queued.delete(notice.id);throw error;}
+    let result;try{result=await call($,'monitor-enqueue',{notice_id:notice.id,context});}catch(error){if(retryable(error)&&queued.get(notice.id)===lease)queued.delete(notice.id);throw error;}
 
-    if(result?.drop||result?.deferred===true)queued.delete(notice.id);
+    if((result?.drop||result?.deferred===true)&&queued.get(notice.id)===lease)queued.delete(notice.id);
     return result;
   }
 

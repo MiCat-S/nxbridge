@@ -46,6 +46,25 @@ test('慢泵期间合并目标，后续定向请求不能缩小已经预约的�
   assert.deepEqual(scopes,[new Set([f.c.id]),new Set([f.x.id,f.c.id]),undefined]);
 });
 
+test('Mod 巡检等待原生探测时同步预约 Codex 重连，巡检完成后再投递',async t=>{
+  const {broker,store,c,x}=fixture(t),members=lifecycle(broker),ops=broker['modOperations'];
+  const message=store.accept(store.pair(c.id,x.id),x,'等待巡检完成','patrol');
+  store.deactivate(x.id);
+  let finish!:()=>void;
+  const gate=new Promise<void>(resolve=>finish=resolve),patrol=ops.patrol.bind(ops);
+  t.mock.method(ops,'patrol',async()=>{await patrol();await gate;});
+  const pumping=broker.pump();
+  try{
+    const recovery=members.recoveryWork(x.id);
+    assert.ok(recovery);
+    assert.equal(members.schedulePairedRecovery(x.id,false),recovery);
+    await recovery;await settle();
+    assert.equal(store.endpoint(x.id)?.active,true);
+    assert.equal(store.message(message.id).attempts,0);
+  }finally{finish();await pumping;}
+  assert.equal(store.message(message.id).state,'runtimeQueued');
+});
+
 test('冷历史不阻塞其他配对，等待期间暂停的配对不投递，定向唤醒不重放未知结果',async t=>{
   const f=fixture(t),broker=f.broker as unknown as ScheduledBroker;
   const c=f.store.register(registration('claude','slow-c',{state:'ready'})),x=f.store.register(registration('codex','slow-x',{state:'ready'}));
@@ -215,7 +234,8 @@ test('等待复查遇到歧义端点时仍保留成员的就绪状态更新',t=>
 });
 
 test('远程唤醒仅在当前预约到期后推进，耗尽的老预约不遮住新收件锚点',async t=>{
-  t.mock.timers.enable({apis:['Date','setTimeout'],now:100000});
+
+  t.mock.timers.enable({apis:['Date'],now:100000});
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);
   f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,address:'ws://remote-test'});
   const first=f.store.accept(pair,f.c,'原来的收件','first');
@@ -224,7 +244,8 @@ test('远程唤醒仅在当前预约到期后推进，耗尽的老预约不遮�
   assert.equal(eligible(),true);
   for(let i=0;i<3;i++){
     await f.broker.pump();assert.equal(eligible(),false);
-    t.mock.timers.tick(CODEX_WAKE_RETRY_MS);assert.equal(eligible(),true);
+    t.mock.timers.tick(CODEX_WAKE_RETRY_MS-1);assert.equal(eligible(),false);
+    t.mock.timers.tick(1);assert.equal(eligible(),true);
   }
   await f.broker.pump();assert.equal(f.codex.woken.length,3);
   assert.equal(eligible(),false);

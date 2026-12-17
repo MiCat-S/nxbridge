@@ -7,6 +7,13 @@ export const CODEX_MEMBER_RULE_HEADER=MEMBER_RULE_HEADER_PREFIX;
 export const codexHookContextBudget=(event:string)=>event==='SessionStart'?200000:2500;
 export const hookTimeoutMessage=(cap:number)=>`nxbridge hook timed out after ${cap}s; result unconfirmed`;
 
+const startupFailures=new Set(['broker_start_failed','broker_start_backoff','broker_start_pending','broker_startup_busy',
+  'broker_busy','broker_legacy_unverified','broker_upgrade_pending']);
+export function brokerStartBlocked(error:unknown):boolean{
+  const detail=error as {code?:string;uncertain?:boolean;phase?:string};
+  return startupFailures.has(detail?.code??'')&&detail.uncertain!==true&&detail.phase!=='enqueue';
+}
+
 export function hookMemberCommand(input:{hook_event_name?:unknown;agent_id?:unknown;agent_transcript_path?:unknown;prompt?:unknown}){
   if(input.hook_event_name!=='UserPromptSubmit'||input.agent_id||input.agent_transcript_path||typeof input.prompt!=='string')return;
   const match=/^\s*nxbridge\s+(on|off|status)(?:\s+(self|codex|claude|agy|gemini))?\s*$/.exec(input.prompt);

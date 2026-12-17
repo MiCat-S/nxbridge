@@ -1,3 +1,4 @@
+import {fileWork} from '../../shared/workload.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { atomicWriteText } from '../../storage/atomic-file.js';
@@ -25,6 +26,7 @@ export const freezesProfile=(config:BridgeConfig,host:Host)=>config.partnerProfi
 const filename=(home:string)=>path.join(home,'frozen-profiles.json');
 function readState(home:string):FrozenProfileState{
   let text:string;
+  fileWork.frozenProfileReads++;
   try{text=readFileSync(filename(home),'utf8');}
   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return{version:1,profiles:{}};throw error;}
   let state:FrozenProfileState;

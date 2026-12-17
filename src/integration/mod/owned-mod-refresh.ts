@@ -1,9 +1,11 @@
 import type {CooperationMembership} from '../../shared/room-model.js';
 import type {Endpoint,LaunchProfileAffinity,ModelProfile,Peer} from '../../types.js';
 import {MOD_REVISION} from '../../mod-revision.js';
+import {VERSION} from '../../version.js';
 import {approvalDuration,claudeObservedPermission,claudePermissionClass} from '../../hosts/claude/claude-inbound.js';
 import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagCopy} from '../../hosts/claude/claude-resume.js';
-import {CLAUDE_OLD_MOD_STEP} from './mod-reload.js';
+import {MOD_RELOAD_SETTLE_MS} from './mod-reload.js';
+import {QUIET_MS} from '../../shared/status-visibility.js';
 import type {LaunchPark} from '../../hosts/launch-park.js';
 import {claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
 
@@ -21,10 +23,15 @@ interface RefreshPermissions {
 }
 export interface OwnedModRefresh {
   targetRevision:string;
+  targetVersion?:string;
   sessionId:string;
   roomId:string;
   membershipId:CooperationMembership['membershipId'];
   scope:string;
+  detached?:true;
+  continuousSince?:number;
+  cacheGeneration?:string;
+  legacy?:true;
   source:SourceGeneration;
   affinity?:LaunchProfileAffinity&{configHome:string;modelProfile?:ModelProfile};
   nativeLaunchId?:string;
@@ -54,14 +61,19 @@ export interface OwnedModRefresh {
 interface SettingStore {setting<T>(key:string):T|undefined;setSetting(key:string,value:unknown):void}
 const key=(id:string)=>'modReloadRestart:'+id;
 
+export function matchesModRefreshMember(value:OwnedModRefresh,peer:Peer,membership:CooperationMembership|undefined):boolean{
+  return !value.detached&&peer.host==='claude'&&peer.owner==='nxbridge'&&!!membership&&
+    (value.targetRevision===MOD_REVISION&&(!value.targetVersion||value.targetVersion===VERSION)||!!value.committed&&value.phase!=='ready')&&
+    value.sessionId===peer.sessionId&&value.roomId===membership.id&&value.membershipId===membership.membershipId;
+}
 export function ownedModRefresh(store:SettingStore,peer:Peer,membership:CooperationMembership|undefined):OwnedModRefresh|undefined{
   if(peer.host!=='claude'||peer.owner!=='nxbridge'||!membership)return;
   const value=store.setting<OwnedModRefresh>(key(peer.id));
-  if(value&&(value.targetRevision===MOD_REVISION||value.committed&&value.phase!=='ready')&&
-    value.sessionId===peer.sessionId&&value.roomId===membership.id&&value.membershipId===membership.membershipId)return value;
+  if(value&&matchesModRefreshMember(value,peer,membership))return value;
 }
 
 export function writeOwnedModRefresh(store:SettingStore,id:string,value:OwnedModRefresh|null):void{store.setSetting(key(id),value);}
+
 export function pendingOwnedModStop(store:SettingStore,id:string):OwnedModRefresh|undefined{
   const value=store.setting<OwnedModRefresh>(key(id));
   if(value?.committed&&modStopUnsettled(value))return value;
@@ -176,13 +188,15 @@ function failedStopStep(value:OwnedModRefresh):Copy|undefined{
   return terminalStopStep(value.failureSource==='running'?value.stopHandle:undefined)??doctorStep;
 }
 
-
-export function legacyOwnedModReloadStatus(handle?:string):{target_revision:string;status_text:Copy;user_step?:string;state?:never;hold_code?:never;reason?:never}{
-  const step=terminalStopStep(handle);
-  return {target_revision:MOD_REVISION,status_text:{
-    zh:'后台 Claude 的旧版插件不报告重载结果，nxbridge 无法安全地自动重启它；它会继续用旧版插件工作，下次启动时自动加载新版。'+(step?.zh??''),
-    en:"Background Claude's old plugin does not report reload results, so nxbridge cannot safely restart it automatically; it keeps working with the old plugin and loads the new version on its next start."+(step?' '+step.en:''),
-  },...(step?{user_step:step.zh}:{})};
+function cacheStep(restarted:boolean):Copy{
+  const distro=process.env.WSL_DISTRO_NAME;
+  const wsl=process.platform==='linux'&&distro&&/^[\p{L}\p{N}][\p{L}\p{N}_. -]{0,63}$/u.test(distro);
+  const zh=process.platform==='win32'?'Windows 的':wsl?`WSL（${distro}）的`:'';
+  const en=process.platform==='win32'?' on Windows':wsl?` on WSL (${distro})`:'';
+  return{
+    zh:`在${zh}终端运行 nxbridge update 修好安装后，会自动${restarted?'再更新一次':'接着更新'}。`,
+    en:`The user can run nxbridge update in a terminal${en}. nxbridge ${restarted?'retries':'resumes'} after. Do not run it yourself unless the user asks.`,
+  };
 }
 const waitingText=new Map<string,Copy>([
   ['claude_pty_session_unverified',{
@@ -221,10 +235,26 @@ export function modResumeIdentityText(configuredCommand:boolean,executableStampe
   };
 }
 
-export function modRefreshStatusView(value:OwnedModRefresh,memberName?:string,launchHandle?:string):{state:OwnedModRefresh['phase'];target_revision:string;since?:number;hold_code?:string;reason?:string;user_step?:string;status_text?:Copy}{
+export function modRefreshStatusView(value:OwnedModRefresh,memberName?:string,launchHandle?:string):{state:OwnedModRefresh['phase'];target_revision:string;since:number;retrying?:boolean;quiet?:boolean;hold_code?:string;reason?:string;user_step?:string;status_text?:Copy}{
   const {phase,code,targetRevision,failureCause}=value;
-  const progress={state:phase,target_revision:targetRevision,...(value.startedAt!==undefined?{since:value.startedAt}:{})};
+  const since=value.startedAt??value.at,now=Date.now();
+
+  const checking=phase==='failed'&&(modStopUnsettled(value)||code==='claude_mod_relaunch_unconfirmed')||
+    (phase==='stopping'||phase==='launching'||phase==='verifying')&&now-(value.launchPendingSince??value.at)>=MOD_RELOAD_SETTLE_MS;
+  const progress={state:phase,target_revision:targetRevision,since,...(checking?{retrying:true,quiet:now-since<QUIET_MS}:{})};
+  const name=memberName??'Claude';
   if(phase==='ready')return progress;
+  if(phase==='waiting'&&(code==='claude_mod_sync_pending'||code==='claude_mod_sync_locked')){
+    const locked=code==='claude_mod_sync_locked';
+    return{...progress,hold_code:code,retrying:true,status_text:{
+      zh:`${name}（Claude）的插件缓存还没同步到新版${locked?'（文件正被占用）':''}，会自动重试。在这之前它继续用旧版插件，消息照常收发，不用操作。`,
+      en:`Plugin cache resync pending for ${name} (Claude)${locked?': files locked':''}. Auto-retrying. Old Mod keeps serving, delivery continues. No user action.`,
+    }};
+  }
+  if(phase==='waiting'&&value.legacy&&(!code||silentWaiting.has(code)))return{...progress,status_text:{
+    zh:`${name}（Claude）是旧版方式启动的，正在核实能否在它空闲时安全重启来加载新版插件，核实后自动处理。期间继续用旧版插件，消息照常收发，不用操作。`,
+    en:`Legacy-launched ${name} (Claude) is being checked for a safe idle restart to load the new plugin. Old Mod keeps serving, delivery continues. No user action.`,
+  }};
   if(phase==='waiting'&&code&&code===value.launchPark?.code){
     const step=claudeRootDiagnostic(code)??
       {zh:'请检查 Claude 的无人审批设置和原生授权。',en:'Check native consent and settings for unattended Claude.'};
@@ -236,15 +266,21 @@ export function modRefreshStatusView(value:OwnedModRefresh,memberName?:string,la
     const status_text=claudeResumeFlagCopy(value.reason??'',phase==='waiting'&&!value.committed);
     return{...progress,hold_code:code,reason:status_text.zh,status_text};
   }
-  if(code==='claude_mod_update_not_loaded'&&value.servingPriorMod)return{...progress,hold_code:code,
-    reason:'后台 Claude 重启后仍加载了旧版插件',user_step:CLAUDE_OLD_MOD_STEP.zh,status_text:{
-      zh:'后台 Claude 已按原会话重启，但仍加载了旧版插件，可能是 Claude 的插件缓存没有更新；它会继续用旧版插件正常工作。'+CLAUDE_OLD_MOD_STEP.zh,
-      en:'Background Claude restarted in the same session but still loaded the old plugin; the Claude plugin cache may be out of date. It keeps working with the old plugin. '+CLAUDE_OLD_MOD_STEP.en,
-    }};
+  if(code==='claude_mod_sync_unavailable'||code==='claude_mod_update_not_loaded'&&value.servingPriorMod){
+    const restarted=code==='claude_mod_update_not_loaded',step=cacheStep(restarted);
+    return{...progress,hold_code:code,reason:restarted?'后台 Claude 重启后仍加载了旧版插件':'没能核实或修复已安装的 Claude 插件缓存',
+      user_step:step.zh,status_text:restarted?{
+        zh:`${name}（Claude）已经自动重启过，但加载的仍是旧版插件，说明本机的插件安装没对上。它继续用旧版工作，消息照常收发。${step.zh}`,
+        en:`Idle restart of ${name} (Claude) still loaded the old Mod (install mismatch). Old Mod keeps serving, delivery continues. ${step.en}`,
+      }:{
+        zh:`没能核实或修复 ${name}（Claude）安装的插件缓存，所以先不重启它，它继续用旧版插件工作，消息照常收发。${step.zh}`,
+        en:`Cannot verify or repair installed plugin cache for ${name} (Claude). No idle restart. Old Mod keeps serving, delivery continues. ${step.en}`,
+      }};
+  }
   if(modStopUnsettled(value)){
     const step=failedStopStep(value);
     if(step){
-      return{...progress,hold_code:code,reason:'还没确认后台 Claude 已停止',user_step:step.zh,status_text:{
+      return{...progress,quiet:undefined,retrying:undefined,hold_code:code,reason:'还没确认后台 Claude 已停止',user_step:step.zh,status_text:{
         zh:`后台 Claude 两次停止都没能确认结果，为免消息处理到一半被停掉，暂不给它投递；消息保留原状态。${step.zh}`,
         en:`Neither stop attempt for background Claude could be confirmed. Delivery is paused so a late stop cannot interrupt message handling. Messages keep their recorded state. ${step.en}`,
       }};
@@ -264,7 +300,7 @@ export function modRefreshStatusView(value:OwnedModRefresh,memberName?:string,la
       (phase==='waiting'&&code?waitingText.get(code):undefined)??{zh:`${base.zh}${detail.zh}。`,en:`${base.en} ${detail.en}.`};
     const step=phase==='verifying'?terminalStopStep(launchHandle):undefined;
     return{...progress,...(hold_code?{hold_code}:{}),reason:detail.zh,
-      ...(step?{user_step:step.zh,status_text:{zh:status_text.zh+step.zh,en:status_text.en+' '+step.en}}:{status_text})};
+      ...(step?{quiet:undefined,retrying:undefined,user_step:step.zh,status_text:{zh:status_text.zh+step.zh,en:status_text.en+' '+step.en}}:{status_text})};
   }
 
   const source=value.failureSource??(!value.committed?'not_stopped':code==='claude_mod_stop_unconfirmed'?'exit_unverified':

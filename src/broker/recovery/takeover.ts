@@ -11,7 +11,7 @@ import {promisify} from 'node:util';
 import {readLinuxProcess} from '../../process/posix/posix-process.js';
 import {matchesWindowProcess,verifiedWindowProcess} from '../../hosts/window-identity.js';
 import {addWindowNative,sameWindowProcess} from '../../hosts/window-evidence.js';
-import {sameNativeEndpoint} from '../lifecycle/closed-generation.js';
+import {closeVerifiedEndpoint,sameNativeEndpoint} from '../lifecycle/closed-generation.js';
 import {legacyClaudeForeground} from '../lifecycle/claude-handback.js';
 import {currentWindowScope,type WindowScope} from '../../process/window-scope.js';
 import {activeTakeoverMember,claudeWindowEndpoint,custodySnapshot,followDeclaration,followTakeover,originalHolders,originalResumeHolders,takeoverMembershipMatches,takeoverPaused} from './takeover-custody.js';
@@ -35,8 +35,10 @@ import type {PartnerProfiles} from '../profiles/partner-profile.js';
 import {closeAgyForeground,recordClosedAgyGeneration} from '../rooms/agy-closure.js';
 import {QuietTakeovers,resumeAfterAssertion,settlementCause,settlementDirectory} from './takeover-resume.js';
 import {takeoverTranscript} from './takeover-transcript.js';
-import {canResumeAgyAfterAssertion,pendingAgyEffects} from './agy-resume.js';
+import {canResumeAgyAfterAssertion,detachedAgyHolder,pendingAgyEffects} from './agy-resume.js';
 import {foreignRegistration,checkForeignWindows,coveredWindow,resumedSource} from './takeover-foreign.js';
+import {DetachedWindows,invalidateDetached,type DetachedWindow,type DetachedEvidence} from './detached-window.js';
+import {archiveDetached,inspectDetachedArchive} from './detached-archive.js';
 
 export interface Takeover {
   id:string;peerId:string;pairId:string;cooperationKind?:'room'|'pair';membershipId?:string|null;sessionId:string;
@@ -46,6 +48,8 @@ export interface Takeover {
   passive?:true;
   wait?:Omit<TakeoverWait,'domain'|'window'>&{assertAfterMs?:number};
   resumeRevoked?:true;
+  detached?:DetachedWindow;
+  archivedConflict?:true;
   foreign?:(WindowProcess&{address?:string;runtimeId?:string})[];
   foreignSince?:number;
   foreignConfirmed?:true;
@@ -115,7 +119,7 @@ export class Takeovers {
   private quiet=new QuietTakeovers();
   private remoteSamples=new Map<string,Promise<void>>();
   codexIdle?:(peer:Peer,endpoint:Endpoint,observe:(stamp:string)=>void)=>Promise<boolean>;
-  resumeBlocked?:(peer:Peer)=>boolean;
+  resumeBlocked?:(peer:Peer,detached?:boolean)=>boolean;
   resumeClaude?:(lease:Takeover,peer:Peer)=>void;
   reserveOpen(id:string):()=>void{
     if(this.opening.has(id))throw new BridgeError('foreground_active','已有同一成员的窗口正在打开。');
@@ -127,8 +131,15 @@ export class Takeovers {
   permissions?:Pick<TakeoverPermissions,'opened'|'foregroundMayHaveOpened'|'returned'>&Partial<Pick<TakeoverPermissions,'blocksControl'|'resumed'>>;
   confirmationBlocked?:(peer:Peer)=>boolean;
   profiles?:Pick<PartnerProfiles,'foregroundReturned'>;
-  constructor(private store:Store,private probe=probeProcesses,private observe=(value:Takeover,host:Peer['host'])=>observeForeground(store,value,host),private verify=verifiedWindowProcess,private alive=liveProcess,private ancestors=processAncestors,private home=bridgeHome()){}
+  readonly detached:DetachedWindows;
+  constructor(private store:Store,private probe=probeProcesses,private observe=(value:Takeover,host:Peer['host'])=>observeForeground(store,value,host),private verify=verifiedWindowProcess,private alive=liveProcess,private ancestors=processAncestors,private home=bridgeHome()){
+    this.detached=new DetachedWindows(store,lease=>this.detachedEligible(lease),
+      lease=>this.detachedEvidence(lease),lease=>this.archive(lease));
+  }
   get(id:string):Takeover|undefined{return this.store.setting(key(id));}
+  inspectArchive(peerId:string,id:string,outcome?:TakeoverReturn){
+    return inspectDetachedArchive(this.store,this.home,peerId,id,outcome,this.probe,this.verify);
+  }
   allowsCodexSubscription(peer:Peer,endpoint:Endpoint):boolean{
     const lease=this.get(peer.id);if(!lease)return true;
     return matchesRemoteCodexTakeover(this.store,lease,peer,endpoint);
@@ -193,7 +204,8 @@ export class Takeovers {
   private passiveWindow(lease:Takeover,window:TakeoverWindow):void{
     const current=this.get(lease.peerId);
     if(!current||launchSnapshot(current)!==launchSnapshot(lease))return;
-    this.store.setSetting(key(lease.peerId),{...current,passive:true,verifiedNative:undefined,window:{...window,live:true}});
+    this.store.transaction(()=>this.store.setSetting(key(lease.peerId),{...invalidateDetached(this.store,current),
+      passive:true,verifiedNative:undefined,window:{...window,live:true}}));
   }
   async remoteWindow(sessionId:string,address:string,foreground:WindowProcess,runtimeId?:string):Promise<void>{
     await foreignRegistration(this.store,this.verify,this.quiet,'codex',sessionId,foreground,{address,runtimeId});
@@ -248,7 +260,10 @@ export class Takeovers {
         return registered;
       });
     }
-    if(!holder){await conflict(lease.id);return;}
+    if(!holder){
+      if(await conflict(lease.id))throw new BridgeError('foreground_active','原会话仍在等待核实关窗。');
+      return;
+    }
     const authorized=this.canLaunch(lease,peer);
     const gated=lease.window?.protocol==='gated'||!!lease.agy?.gated&&!lease.window;
     const native={pid:window.pid,procStart:window.procStart,generationFormat};
@@ -257,7 +272,7 @@ export class Takeovers {
     const linked=(entry:WindowProcess)=>chain?.some(identity=>identity.pid===entry.pid&&
       (identity.startedAt===entry.procStart||matchesWindowProcess(entry,identity)));
     if(gated?!registered:chain?.[0]?.pid!==window.pid||chain[0].startedAt!==window.procStart||!linked(holder)){
-      await conflict(lease.id);
+      if(await conflict(lease.id))throw new BridgeError('foreground_active','原会话仍在等待核实关窗。');
       if(!takeoverMembershipMatches(this.store,lease))return;
       if(gated)throw new BridgeError('foreground_active','原生窗口不属于本次接管入口，未改写成员。');
       if(lease.agy)throw new BridgeError('foreground_active','该 Gemini 会话已交给另一个窗口。');
@@ -566,19 +581,76 @@ export class Takeovers {
         result.assertAfterMs=undefined;
       }
     }
+
+    if(lease.detached&&result.assertAfterMs===0)result.assertAfterMs=300_000;
     if(foreign?.remaining.length){
       if(foreign.active||result.verdict==='active'||result.verdict==='unknown'&&result.assertAfterMs===undefined)
         result.assertAfterMs=undefined;
-      else result.assertAfterMs=Math.max(foreign.after,lease.assertedAt===undefined?result.assertAfterMs??0:0);
+      else result.assertAfterMs=Math.max(foreign.after,lease.detached||lease.assertedAt===undefined?result.assertAfterMs??0:0);
     }
     return{result,unchanged,nextObservation,foreign};
   }
 
-  private available(lease:Takeover,peer:Peer):boolean{
-    return !lease.passive&&!lease.resumeRevoked&&!this.opening.has(peer.id)&&!lease.agy?.release&&
+  private available(lease:Takeover,peer:Peer,detached=false):boolean{
+    return (detached||!lease.detached&&!lease.passive&&!lease.resumeRevoked)&&!this.opening.has(peer.id)&&!lease.agy?.release&&
       (!lease.claude||lease.claude.ready)&&(!lease.agy||!!lease.agy.ready)&&
-      !permissionWritePending(this.store,peer.id)&&!(peer.owner==='nxbridge'&&this.permissions?.blocksControl?.(peer.id))&&
-      !this.confirmationBlocked?.(peer)&&!this.resumeBlocked?.(peer)&&!this.store.restartUnsettled(peer.id);
+      !permissionWritePending(this.store,peer.id)&&!(!detached&&peer.owner==='nxbridge'&&this.permissions?.blocksControl?.(peer.id))&&
+      !this.confirmationBlocked?.(peer)&&!this.resumeBlocked?.(peer,detached)&&!this.store.restartUnsettled(peer.id);
+  }
+  private detachedEligible(lease:Takeover):boolean{
+    const {peerId,membershipId}=lease,peer=this.store.peer(peerId);
+    if(!lease.detached||lease.archivedConflict||this.store.cooperationFor(peerId)||!this.available(lease,peer,true)||
+      (lease.conflictOnly?!resumedSource(this.store,lease,peer):!originalHolders(this.store,lease,peer)))return false;
+
+    if(membershipId&&this.store.rooms.unsettledSince(membershipId)!==undefined)return false;
+    if(lease.agy){
+      try{detachedAgyHolder(this.store,this.home,lease,peer);}catch{return false;}
+    }
+    return true;
+  }
+  private async detachedEvidence(lease:Takeover,observed?:NonNullable<Awaited<ReturnType<Takeovers['inspect']>>>):Promise<DetachedEvidence>{
+    const check=observed??await this.inspect(lease);
+    if(!check?.unchanged())return 'interrupted';
+    const {result,foreign}=check,after=result.assertAfterMs;
+    if(result.verdict!=='unknown'&&result.verdict!=='active'&&!foreign?.remaining.length)return 'exited';
+    if(!after||result.verdict==='active'||foreign&&foreign.remaining.length!==lease.foreign?.length)return 'active';
+    if(!this.detachedEligible(lease))return 'blocked';
+    const peer=this.store.peer(lease.peerId);
+    const backend=lease.conflictOnly?resumedSource(this.store,lease,peer)?.backend:lease.adopted?lease.adopted.endpoint:lease.endpoint;
+    let turn:string|undefined;
+    if(peer.host==='codex'&&backend?.mode==='app-server'&&!result.backendDead){
+      if(!await this.codexIdle?.(peer,backend,stamp=>{turn=stamp;}))return 'active';
+      if(!check.unchanged())return 'interrupted';
+    }
+    const sample=await takeoverTranscript(this.store,lease,peer);
+    if(!sample||!check.unchanged())return 'interrupted';
+    const window=result.window??recordedWindow(lease);
+    const identity=JSON.stringify([lease.id,lease.sessionId,lease.pairId,lease.membershipId,peer.owner,
+      lease.foreground,lease.controller,{...window,live:undefined},lease.foreign,backend?.runtimeId,lease.handoffId,
+      lease.agy?.endpointEpoch,lease.agy?.bindingEpoch,sample.configHome]);
+    const stamp=JSON.stringify([sample.file,sample.stamp,result.backendDead,turn]);
+    return{proof:{identity,stamp,configHome:sample.configHome,after},modifiedAt:sample.modifiedAt};
+  }
+  private archive(lease:Takeover){
+    const {peerId,sessionId,endpoint}=lease,peer=this.store.peer(peerId);
+    archiveDetached(this.store,lease,lease.detached!.observation!.configHome);
+    if(lease.agy)detachedAgyHolder(this.store,this.home,lease,peer)();
+    else if(lease.handoffId){
+      if(!this.resumeClaude)throw new BridgeError('handoff_changed','无法核实原窗口的交接记录。');
+      this.resumeClaude(lease,peer);
+    }else if(lease.adopted){
+      if(!endpoint||this.store.endpoints(peerId).some(ep=>ep.epoch===endpoint.epoch&&!sameNativeEndpoint(ep,endpoint)))
+        throw new BridgeError('session_changed','原窗口的端点已改变。');
+      closeVerifiedEndpoint(this.store,undefined,endpoint,sessionId);
+      this.store.updatePeer(peerId,{owner:'nxbridge'});
+      this.store.deleteSetting('managedAdopted:'+peerId);
+    }
+    this.permissions?.resumed?.(lease,peer);
+    this.store.deleteSetting('takeoverResumed:'+peerId);
+    this.store.deleteSetting('agyForegroundResume:'+peerId);
+    if(peer.state!=='paused'&&!this.store.activeEndpoints(peerId).length&&!this.store.bindings.current(peerId))
+      this.store.updatePeer(peerId,{state:'offline'});
+    this.store.event('takeover.detached_acquired',{peerId,leaseId:lease.id});
   }
   private eligible(lease:Takeover,peer:Peer){
     if(!this.available(lease,peer))return false;
@@ -587,24 +659,30 @@ export class Takeovers {
   }
   private canConfirm(lease:Takeover,after:number|undefined,since:number):boolean{
     const {peerId,membershipId}=lease,peer=this.store.peer(peerId);
-    if(after===undefined||after>0&&Date.now()-(lease.foreignSince??since)<after||
+    if(after===undefined||!takeoverMembershipMatches(this.store,lease)||after>0&&Date.now()-(lease.foreignSince??since)<after||
       (lease.foreign?.length?lease.foreignConfirmed:lease.assertedAt!==undefined)||!this.eligible(lease,peer))return false;
     return peer.host!=='agy'||!membershipId||!pendingAgyEffects(this.store,{memberId:peerId,roomId:lease.pairId,membershipId});
   }
   wait(id:string,scope?:'member'|'detached'):TakeoverWait|undefined{
     const lease=this.get(id),wait=lease?.wait;
-    if(!lease||!wait||scope&&takeoverMembershipMatches(this.store,lease)!==(scope==='member'))return;
+    if(!lease||!wait)return;
+
+    if(scope){
+      const member=lease.archivedConflict?!!this.store.cooperationFor(id):takeoverMembershipMatches(this.store,lease);
+      if(member!==(scope==='member'))return;
+    }
     const {assertAfterMs,token,...visible}=wait;
     if(lease.assertedAt!==undefined&&!lease.resumeRevoked&&wait.reason!=='foreign'&&wait.readiness!=='window'&&takeoverPaused(this.store,this.store.peer(id)))
       return{since:wait.since,reason:'asserted',readiness:'paused',domain:takeoverCommandDomain(),window:takeoverWindowIdentity(lease)};
     return{...visible,domain:takeoverCommandDomain(),window:takeoverWindowIdentity(lease),
-      ...(lease.foreign?.length?{foreignCount:lease.foreign.length,includeOriginal:lease.assertedAt===undefined}:{}),
+      ...(lease.foreign?.length?{foreignCount:lease.foreign.length,includeOriginal:!lease.conflictOnly&&lease.assertedAt===undefined}:{}),
       ...(token&&this.canConfirm(lease,assertAfterMs,wait.since)?{token}:{})};
   }
 
-  async confirmClosed(peerId:string,token:string,authorize:()=>void):Promise<{confirmed:true}>{
+  async confirmClosed(peerId:string,token:string,authorize:()=>void):Promise<{confirmed:true;detached?:{receipt:string;name:string;notify:boolean}}>{
     const unavailable=()=>new BridgeError('takeover_confirmation_unavailable','现在不能确认这次关窗。请以当前状态里这位成员的提示为准。');
     const lease=this.get(peerId);
+    if(lease?.detached)return this.detached.confirm(lease,token,authorize);
     if(!lease?.wait||lease.wait.token!==token||!this.canConfirm(lease,lease.wait.assertAfterMs,lease.wait.since))throw unavailable();
     const check=await this.inspect(lease);
     if(!check)throw unavailable();
@@ -650,6 +728,7 @@ export class Takeovers {
   }
   private discharge(lease:Takeover,backend:string):void{
     this.quiet.reset(lease.id);
+    if(lease.detached)this.detached.exited(lease);
     if(this.store.setting<{leaseId:string}>('takeoverResumed:'+lease.peerId)?.leaseId===lease.id)
       this.store.deleteSetting('takeoverResumed:'+lease.peerId);
     if(lease.membershipId)this.store.rooms.recordSettlement(lease.membershipId);
@@ -699,9 +778,11 @@ export class Takeovers {
     if(!foreign||!unchanged())return false;
     const {remaining}=foreign,{peerId}=lease;
     if(!remaining.length&&lease.conflictOnly){
+      if(lease.detached)this.detached.exited(lease);
       this.store.setSetting(key(peerId),null);return true;
     }
     const changed=remaining.length!==lease.foreign!.length;
+    if(lease.detached&&(changed||!result.assertAfterMs))lease=invalidateDetached(this.store,lease);
     const since=lease.wait?.since??Date.now();
     const after=result.assertAfterMs;
     const token=!changed&&this.canConfirm(lease,after,since)?lease.wait?.token??randomUUID():undefined;
@@ -797,6 +878,17 @@ export class Takeovers {
     }
     if(!observation?.unchanged()){this.quiet.reset(id);return false;}
     const {result,nextObservation}=observation;
+    if(value.detached&&(result.verdict==='unknown'||result.verdict==='active'||value.foreign?.length)){
+      const state=value.detached,lease=value;
+      if(!result.assertAfterMs||result.verdict==='active'||observation.foreign&&observation.foreign.remaining.length!==value.foreign?.length){
+        if(value.foreign?.length)return this.store.transaction(()=>this.saveForeign(lease,observation!));
+        this.store.transaction(()=>this.store.setSetting(key(peerId),invalidateDetached(this.store,lease)));
+        value=this.get(peerId)!;
+      }else if(state.offer||state.observation){
+        await this.detached.observe(lease,()=>this.detachedEvidence(lease,observation));
+        if(!observation.unchanged())return false;
+      }
+    }
     if(value.foreign?.length){
       if(value.foreignConfirmed&&result.assertAfterMs!==undefined&&observation.foreign?.remaining.length===value.foreign.length)
         return this.observeAssertion(value,observation);

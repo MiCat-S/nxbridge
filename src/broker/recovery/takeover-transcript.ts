@@ -98,14 +98,16 @@ async function fileVersion(store:Store,peer:Peer,file:string,sessionId:string){
 
 async function agyConversation(home:string,sessionId:string){
   const directory=path.join(home,'conversations'),parent=await optionalFile(directory);
-  if(!parent)return '';
+  if(!parent)return {stamp:'',modifiedAt:0};
   if(!parent.isDirectory()||!samePath(await realpath(directory),directory))throw Error('会话库目录身份不明');
   const files=await Promise.all(['.db','.db-wal','.db-shm','.pb'].map(async suffix=>{
     const entry=await optionalFile(path.join(directory,sessionId+suffix));
     if(entry&&!entry.isFile())throw Error('原会话库不是普通文件');
-    return entry?version(entry):'';
+    return entry;
   }));
-  return [identity(parent),...files].join('|');
+
+  return {stamp:[identity(parent),...files.map(entry=>entry&&version(entry))].join('|'),
+    modifiedAt:Math.max(...files.map(entry=>Number(entry?.mtimeMs??0)))};
 }
 
 async function agySource(home:string,sessionId:string,paths:string[]){
@@ -115,11 +117,13 @@ async function agySource(home:string,sessionId:string,paths:string[]){
   if(!file||paths.some(p=>!samePath(p,normal)&&!samePath(p,full)))return;
   const other=await optionalFile(samePath(file,full)?normal:full);
   if(other&&(!other.isFile()||!samePath(file,full)))return;
-  return{file,other:[other&&version(other),await agyConversation(home,sessionId)].join('|')};
+  const conversation=await agyConversation(home,sessionId);
+  return{file,other:[other&&version(other),conversation.stamp].join('|'),
+    modifiedAt:Math.max(Number(other?.mtimeMs??0),conversation.modifiedAt)};
 }
 
 
-export async function takeoverTranscript(store:Store,lease:Takeover,peer:Peer):Promise<{file:string;stamp:string;configHome:string}|undefined>{
+export async function takeoverTranscript(store:Store,lease:Takeover,peer:Peer):Promise<{file:string;stamp:string;configHome:string;modifiedAt:number}|undefined>{
   try{
     const source=origins(store,lease,peer);
     if(!source)return;
@@ -136,11 +140,11 @@ export async function takeoverTranscript(store:Store,lease:Takeover,peer:Peer):P
     if(proof&&!samePath(proof.realHome,home)||lease.agy&&!samePath(lease.agy.configHome,home))return;
     for(const dir of homes.slice(1))if(!samePath(await root(dir),home))return;
     for(const p of paths)if(!(await lstat(p)).isFile())return;
-    let file:string|undefined,other:string|undefined;
+    let file:string|undefined,other:string|undefined,modifiedAt=0;
     if(peer.host==='agy'){
       const agy=await agySource(home,sessionId,paths);
       if(!agy)return;
-      ({file,other}=agy);
+      ({file,other,modifiedAt}=agy);
     }else if(peer.host==='claude'){
       file=await claudeFile(await root(path.join(home,'projects'),'projects'),sessionId,paths[0]);
     }else{
@@ -166,6 +170,6 @@ export async function takeoverTranscript(store:Store,lease:Takeover,peer:Peer):P
     if(!samePath(await realpath(file),file))return;
     const after=await lstat(file,{bigint:true});
     if(!after.isFile()||version(after)!==stamp)return;
-    return{file,configHome:home,stamp:[...roots.values(),stamp,other].join('|')};
+    return{file,configHome:home,stamp:[...roots.values(),stamp,other].join('|'),modifiedAt:Math.max(Number(after.mtimeMs),modifiedAt)};
   }catch{return;}
 }

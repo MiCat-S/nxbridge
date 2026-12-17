@@ -10,6 +10,10 @@ import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {writeConfiguration} from '../config/configuration.js';
 import {childCall,claudeChild,ensureClaudeChild,stopClaudeChild,type ClaudeChildRecord} from '../hosts/claude/claude-child.js';
 import {ClaudeAdapter,type ClaudeReleaseGeneration} from '../hosts/claude/adapter.js';
+import {modelTraces} from './support/model-traces.js';
+import {workerExited} from '../hosts/claude/claude-mode.js';
+import {atomicJson} from '../shared/files.js';
+import {claudeChildFile} from '../hosts/claude/claude-child.js';
 import {saveClaudeBackground} from '../hosts/claude/claude-capability.js';
 import {NATIVE_RESUME_HANDBACK,nativeOwnership,saveNativeOwnership,type NativeOwnership} from '../process/owned-native.js';
 import {ensureHome} from '../ipc/home.js';
@@ -112,6 +116,43 @@ async function managedWorker(t:TestContext,wrapped=false,rewriteHome=false){
     next:(mode:string)=>writeFileSync(path.join(configHome,'native-mode'),mode,'utf8'),
     call:(method:'status'|'interrupt',record:ClaudeChildRecord)=>childCall<WorkerStatus>(home,record,method)};
 }
+
+test('Quint 回放，安装恢复原生能力时复用存活 worker，确认整组退出后才恢复原生',linux,async t=>{
+  const f=await managedWorker(t),{peer,home,config}=f,adapter=new ClaudeAdapter(config,home);
+  t.after(()=>adapter.close());
+  const frames=new Map(modelTraces<{result:string}>('claudeMode')).get('regain')!;
+  const noLaunch=()=>assert.fail('存活 worker 不能被替换');
+  let worker:ClaudeChildRecord|undefined;
+  const ready=Error('已到达原生提交边界');
+  adapter.list=async()=>[];
+  for(const {event,state} of frames){
+    switch(event){
+      case 'child':case 'native':saveClaudeBackground(home,config,{available:event==='native',checkedAt:Date.now()});break;
+      case 'worker':worker=await f.start();break;
+      case 'create':assert.equal(await adapter.create(peer,noLaunch),peer.sessionId);break;
+      case 'closing':
+
+        atomicJson(claudeChildFile(home,peer.id),{...worker,phase:'released'});break;
+      case 'gone':
+        atomicJson(claudeChildFile(home,peer.id),worker);
+        await stopClaudeChild(home,worker!);
+        await until(()=>workerExited(worker!),'原进程组仍未退出');break;
+      case 'wake':
+        if(state.result==='native'){
+          await assert.rejects(adapter.wake(peer,undefined,undefined,()=>{throw ready;}),error=>error===ready);
+          assert.equal(claudeChild(home,peer.id),undefined);
+          const proof=nativeOwnership(home,peer.id)!;
+          assert.equal(proof.sessionId,peer.sessionId);assert.equal(proof.configHome,f.configHome);
+          assert.equal(proof.submission?.stage,'absent');
+        }else if(state.result==='hold')await assert.rejects(adapter.wake(peer,undefined,undefined,noLaunch),{code:'claude_mode_pending'});
+        else await adapter.wake(peer,undefined,undefined,noLaunch);
+        break;
+    }
+    if(state.result==='reuseWorker'){
+      assert.equal(claudeChild(home,peer.id)?.worker?.pid,worker?.worker?.pid);assert.equal(nativeOwnership(home,peer.id),undefined);
+    }
+  }
+});
 
 test('真实 Claude worker 采用原生回读，支持宿主强度并保留实际拒绝',linux,async t=>{
   const f=await managedWorker(t),active=await f.start();

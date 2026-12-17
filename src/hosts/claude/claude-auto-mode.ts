@@ -19,13 +19,16 @@ export function claudeAutoMatches(value:ClaudeAutoFallback|undefined,peer:Peer,p
   return !!value&&peer.owner==='nxbridge'&&pairId===value.pair_id&&(value.old_session_id===peer.sessionId||value.session_id===peer.sessionId);
 }
 export function claudeAutoPhaseHolds(phase:ClaudeAutoFallback['phase']):boolean{return !['ready','resolved','blocked'].includes(phase);}
-export function claudeAutoStatus(store:Store,peer:Peer):Omit<ClaudeAutoFallback,'source'>|undefined{
+type AutoModeReader=Pick<Store,'setting'|'pairFor'>;
+export function claudeAutoStatus(store:AutoModeReader,peer:Peer):Omit<ClaudeAutoFallback,'source'>|undefined{
   const value=store.setting<ClaudeAutoFallback>(claudeAutoKey(peer.id));
   if(!value||!claudeAutoMatches(value,peer,store.pairFor(peer.id)?.id))return;
   const {source,...status}=value;return status;
 }
-export function claudeAutoHolds(store:Store,peer:Peer):boolean{
-  const value=claudeAutoStatus(store,peer);return !!value&&claudeAutoPhaseHolds(value.phase);
+export function claudeAutoHolds(store:AutoModeReader,peer:Peer,settlingMod=false):boolean{
+
+  const value=claudeAutoStatus(store,peer);
+  return !!value&&!(settlingMod&&value.phase==='pending')&&claudeAutoPhaseHolds(value.phase);
 }
 export function observeClaudeAuto(store:Store,peer:Peer,endpoint:Endpoint):void{
   const observation=endpoint.nativeAutoMode,pair=store.pairFor(peer.id),previous=store.setting<ClaudeAutoFallback>(claudeAutoKey(peer.id));

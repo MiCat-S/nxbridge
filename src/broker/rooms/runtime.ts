@@ -27,7 +27,9 @@ import {RoomWakeAdmission,type RoomWakeGrant} from './wake-admission.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 import {memberEnabled} from '../member-control.js';
 import type {RuntimeNotice} from '../health/contracts.js';
+import {inboxWrites} from '../health/mod-inbox.js';
 import {catchUpCodexTurnEvidence,readCodexRoomHookEvidence,type SampledRoomHookFrame} from '../../hosts/codex/codex-turn-evidence.js';
+import type {PatrolReads} from '../../hosts/codex/codex-patrol-reads.js';
 import {codexRoomHookFingerprint,codexRoomHookFrame} from '../../shared/codex-room-hook-frame.js';
 import {codexRoomHookPointer} from './pending-projection.js';
 import type {AgyTranscriptRoot} from '../../hosts/agy/contracts.js';
@@ -64,6 +66,7 @@ export interface RoomReceiveResult {
   notices?:{notice_id:string;message:string;source?:RuntimeNotice['source']}[];
 }
 export interface RoomRuntimePorts {
+  patrolReads?:Pick<PatrolReads,'claim'>;
   wakeAdmission?:RoomWakeAdmission;
   passiveWakePolicy?():PassiveWakePolicy;
   allowed(peer:Peer,endpoint:Endpoint,pickup?:true):boolean;
@@ -152,7 +155,7 @@ export class RoomRuntime {
   private stopped=false;
   private detached=false;
   private draining=false;
-  private readonly receiptReads=new Map<string,Promise<boolean>>();
+  private readonly receiptReads=new Map<string,{work:Promise<boolean>;patrol:boolean}>();
   private readonly claudeCursors=new Map<string,{scope:string;cursor:ClaudeReceiptCursor;proofs:ClaudeReceiptFrame[]}>();
   private readonly agyCursors=new Map<string,AgyReceiptSlot>();
 
@@ -541,6 +544,7 @@ export class RoomRuntime {
     const floor=transcript&&configHome&&!hasOutstanding()?await captureClaudeReceiptFloor(transcript,configHome,sessionId):undefined;
     if(!guard())return;
 
+    let releaseWrite:(()=>void)|undefined;
     wire.beforeSubmit=deadline=>{
       if(!guard()||deadline!==undefined&&performance.now()>=deadline)return false;
       let selfBody:string|undefined;
@@ -587,6 +591,7 @@ export class RoomRuntime {
         wire.roomHeader=noticeHeader(self?{id:self.id}:first!,currentMod?undefined:token);
         wire.body=selfBody??[first!.message,...rest.map(value=>noticeHeader(value)+'\n'+value.message)].join('\n\n');
       }
+      releaseWrite=inboxWrites(this.store).submit(endpoint,deadline);
       return true;
     };
     const noticesValid=()=>prepared.every(n=>this.ports.noticeCurrent?.(roomId,peer.id,n.id,n.attemptId,'submit')!==false);
@@ -636,7 +641,7 @@ export class RoomRuntime {
         return;
       }
       throw error;
-    }
+    }finally{releaseWrite?.();}
   }
 
   private wakeBatch(pending:ReturnType<RoomRuntime['work']>,triggers:ReturnType<RoomRuntime['wakeWork']>,oneSender=false){
@@ -764,14 +769,17 @@ export class RoomRuntime {
   }
 
 
-  reconcile(peer:Peer):Promise<boolean>{
+  reconcile(peer:Peer,mode:'foreground'|'patrol'='patrol'):Promise<boolean>{
     if(this.stopped||!peer.sessionId||!['codex','agy','claude'].includes(peer.host))return Promise.resolve(false);
-    const pending=this.receiptReads.get(peer.id);if(pending)return pending;
-    const read=peer.host==='agy'?()=>this.reconcileAgyMember(peer):
+    const pending=this.receiptReads.get(peer.id);
+
+    if(pending)return pending.patrol&&mode==='foreground'?pending.work.then(()=>this.reconcile(peer,mode)):pending.work;
+    const reads=peer.host==='agy'&&mode==='patrol'?this.ports.patrolReads:undefined;
+    const read=peer.host==='agy'?()=>this.reconcileAgyMember(peer,reads):
       peer.host==='claude'?()=>this.reconcileClaudeMember(peer):()=>this.reconcileCodexMember(peer);
     const work=Promise.resolve().then(()=>this.stopped?false:read()).catch(error=>{if(!this.detached)this.store.faults.failed('room_receipts:'+peer.id,error);return false;})
       .finally(()=>this.receiptReads.delete(peer.id));
-    this.receiptReads.set(peer.id,work);
+    this.receiptReads.set(peer.id,{work,patrol:!!reads});
     return work;
   }
 
@@ -972,7 +980,7 @@ export class RoomRuntime {
     }
   }
 
-  private async reconcileAgyMember(peer:Peer):Promise<boolean>{
+  private async reconcileAgyMember(peer:Peer,reads?:Pick<PatrolReads,'claim'>):Promise<boolean>{
     const sessionId=peer.sessionId;
     const member=this.store.cooperationFor(peer.id);
     const currentPeer=this.store.getPeer(peer.id);
@@ -1100,7 +1108,7 @@ export class RoomRuntime {
     }else{
       cursor.legacyFilter=undefined;
     }
-    await scanAgyTranscriptBatchesAsync(source.file,sessionId,cursor,source.root);
+    await scanAgyTranscriptBatchesAsync(source.file,sessionId,cursor,source.root,reads?bytes=>reads.claim(bytes,'agy:'+peer.id):undefined);
     if(!stillCurrent())return false;
     const freshPeer=this.store.peer(peer.id);
     const freshActivePromptIds=this.ports.agyActivePromptIds
@@ -1412,7 +1420,7 @@ export class RoomRuntime {
 
 
   detachForHandoff():void{this.detached=this.stopped=true;}
-  async stop():Promise<void>{this.stopped=true;await Promise.allSettled([...this.jobs.values(),...this.receiptReads.values()]);}
+  async stop():Promise<void>{this.stopped=true;await Promise.allSettled([...this.jobs.values(),...Array.from(this.receiptReads.values(),read=>read.work)]);}
   handoffReady(waiting?:Set<string>):boolean{
     if(waiting){
       for(const id of this.jobs.keys())waiting.add('room_delivery:'+id);

@@ -3,6 +3,8 @@ import type {DatabaseSync} from 'node:sqlite';
 import test,{type TestContext} from 'node:test';
 import {Store} from '../storage/store.js';
 import {observedRows,statement} from '../storage/sql-statements.js';
+import {repairRoomSchema} from '../storage/schema-rooms.js';
+import {codexUserWindow} from '../types.js';
 import {registration} from './support/registration.js';
 import {DeliveryHealth} from '../broker/health/delivery.js';
 import {IdleNotices} from '../broker/health/idle-notices.js';
@@ -62,6 +64,71 @@ test('巡检保留历史共享端点和用户窗口，不共享可变快照，�
     assert.ok(!store.faults.status().some(row=>row.stage===stage));
     store.updatePeer(x.id,{kind:'root'});
     assert.deepEqual(window().endpoints,[route]);
+  });
+});
+
+test('路由巡检走部分索引和成员主键，旧账本缺索引及修复后保持登记顺序',t=>{
+  const {store,c,x,db}=setup(t),prepare=db.prepare.bind(db),route=store.endpoint(x.id)!;
+  const second=store.register(registration('codex','second'));
+  store.updatePeer(second.id,{owner:'user',enabled:false,kind:'fork'});
+  store.saveEndpoint({...route,epoch:'历史',active:false,daemon:{address:'known'},pendingContext:true});
+  store.saveEndpoint({...route,epoch:'等待',pendingContext:true});
+  store.saveEndpoint({...route,peerId:second.id,epoch:'另一窗口',pendingContext:true});
+  for(let i=0;i<30;i++)store.saveEndpoint({...route,peerId:c.id,epoch:'无关-'+i});
+  const all=store.endpoints(),peers=store.peers().filter(p=>p.sessionId&&codexUserWindow(p));
+  const plans:string[]=[];
+  t.mock.method(db,'prepare',(sql:string)=>{
+    if(/SELECT .* FROM (endpoints|peers) WHERE/.test(sql))
+      plans.push(...prepare('EXPLAIN QUERY PLAN '+sql).all().map(row=>String(row.detail)));
+    return prepare(sql);
+  });
+  const check=()=>{
+    assert.deepEqual(store.codexPatrolRoutes('window'),{peers,endpoints:all.filter(e=>peers.some(p=>p.id===e.peerId))});
+    assert.deepEqual(store.codexPatrolRoutes('daemon').endpoints,all.filter(e=>e.daemon));
+    assert.deepEqual(store.pendingContextEndpoints(),all.filter(e=>e.active&&e.pendingContext));
+  };
+  check();
+  const plan=plans.join('\n');
+  for(const index of ['peer_codex_window','endpoint_uncertain_peer','endpoint_daemon','endpoint_pending_context'])
+    assert.match(plan,new RegExp('USING (?:COVERING )?INDEX '+index));
+  assert.match(plan,/SEARCH endpoints USING .*\(peer_id=\?\)/);
+  db.exec('DROP INDEX peer_codex_window; DROP INDEX endpoint_daemon; DROP INDEX endpoint_pending_context; DROP INDEX endpoint_uncertain_peer');
+  check();
+  repairRoomSchema(db);repairRoomSchema(db);
+  check();
+});
+
+for(const legacy of [true,false])test(`${legacy?'旧':'当前'}账本保留列与记录不符、转义键和旧式真值，回滚后重新核对`,t=>{
+  const {store,c,x,db}=setup(t),route=store.endpoint(x.id)!;
+  const insert=db.prepare('INSERT INTO endpoints(peer_id,epoch,data) VALUES(?,?,?)');
+  const old=JSON.stringify({...route,epoch:'重复键',pendingContext:'旧真值',daemon:{address:'known'}})
+    .replace('{','{"peerId":"other","pendingContext":false,"daemon":null,');
+  insert.run(c.id,'重复键',old);
+  insert.run(c.id,'转义键',JSON.stringify({...route,epoch:'转义键',pendingContext:1,daemon:true})
+    .replace('"daemon"','"da\\u0065mon"').replace('"pendingContext"','"p\\u0065ndingContext"'));
+  const peer=db.prepare('UPDATE peers SET data=? WHERE id=?');
+  peer.run(JSON.stringify({...x,owner:'user',kind:'fork'}).replace('"codex"','"co\\u0064ex"'),x.id);
+  const window=()=>store.codexPatrolRoutes('window');
+  store.withObservation(()=>{
+    const expected=store.endpoints().filter(e=>e.peerId===x.id);
+    assert.deepEqual(window().endpoints,expected);
+    assert.deepEqual(store.codexPatrolRoutes('daemon').endpoints,expected.filter(e=>e.daemon));
+    assert.deepEqual(store.pendingContextEndpoints(),expected.filter(e=>e.pendingContext));
+    assert.throws(()=>store.transaction(()=>{
+      store.updatePeer(x.id,{sessionId:null});
+      assert.deepEqual(window(),{peers:[],endpoints:[]});
+      db.exec("DELETE FROM endpoints WHERE epoch IN ('重复键','转义键')");
+      assert.deepEqual(store.pendingContextEndpoints(),[]);
+      assert.deepEqual(store.codexPatrolRoutes('daemon').endpoints,[]);
+      throw Error('撤销');
+    }),/撤销/);
+    assert.deepEqual(window().endpoints,expected);
+    assert.equal(store.pendingContextEndpoints().length,2);
+    peer.run('{',x.id);assert.deepEqual(window(),{peers:[],endpoints:[]});
+    const fault=()=>store.faults.status().some(row=>row.stage==='record:peer:'+x.id);
+    assert.ok(fault());
+    peer.run(JSON.stringify({...x,owner:'nxbridge'}),x.id);
+    assert.deepEqual(window(),{peers:[],endpoints:[]});assert.ok(!fault());
   });
 });
 

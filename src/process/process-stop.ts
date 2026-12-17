@@ -19,10 +19,10 @@ export function ownedDrainWait(expiresAt:number){
   };
   return {
     current:()=>usable()>=1?deadline:undefined,
-    async next():Promise<number|undefined>{
+    async next(interval=250):Promise<number|undefined>{
       const remaining=usable();
       if(remaining<1)return;
-      await delay(Math.min(remaining,250));
+      await delay(Math.min(remaining,interval));
       if(usable()>=1)return deadline;
     }
   };
@@ -73,13 +73,16 @@ export async function stopOwnedProcess(identity:OwnedIdentity,options:{timeout?:
     if(options.deadline!==undefined&&Date.now()>=options.deadline)throw new BridgeError('process_stop_pending','停止期限已到，保留自有进程和归属记录。');
     try{process.kill(identity.pid,options.force?'SIGKILL':'SIGTERM');}catch(error){if((error as NodeJS.ErrnoException).code!=='ESRCH')throw error;}
   }
-  const end=options.deadline??Date.now()+(options.timeout??5000);
-  for(;;){
-    const current=await ownedProcessState(identity);if(current==='dead')return;
-    if(current==='unknown')throw new BridgeError('process_identity_unknown','停止后无法核验进程状态，保留归属记录。');
-    if(Date.now()>=end)throw new BridgeError('process_stop_pending','自有进程尚未退出，保留归属记录。');
-    await delay(50);
+
+  const drain=ownedDrainWait(options.deadline??Date.now()+(options.timeout??5000));
+  let deadline=drain.current(),current:ProcessState='unknown';
+  while(deadline!==undefined){
+    current=await ownedProcessState(identity,{deadline});
+    if(current==='dead')return;
+    deadline=await drain.next(50);
   }
+  if(current==='unknown')throw new BridgeError('process_identity_unknown','停止后无法核验进程状态，保留归属记录。');
+  throw new BridgeError('process_stop_pending','自有进程尚未退出，保留归属记录。');
 }
 
 async function groupRunning(pid:number,deadline?:number):Promise<boolean>{

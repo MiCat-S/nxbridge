@@ -1,3 +1,4 @@
+import {fileWork} from '../shared/workload.js';
 import path from 'node:path';
 import {z} from 'zod';
 import {Store} from '../storage/store.js';
@@ -139,6 +140,7 @@ async function serveOwnedBroker(home:string,writer:BrokerOwner,origin:ServiceOri
   let custodyResult={...emptyCustodyResult(),held:incoming?.offered??0};
   trace?.mark('listen','begin');
   const checkWriter=()=>{
+    fileWork.writerChecks++;
     writer.assertCurrent();
     if(endpoint&&!sameBrokerEndpoint(brokerEndpointIdentity(endpoint.address),endpoint))
       throw new BridgeError('broker_endpoint_changed','公开协调器入口已改变，暂停业务并保留写入权，等待原入口安全退出。');

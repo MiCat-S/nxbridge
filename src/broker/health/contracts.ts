@@ -11,6 +11,7 @@ export interface RuntimeNotice {wakeWhenIdle?:true;wakeComponentIds?:string[];co
 export interface RuntimeNotice {waitingOnFailure?:boolean}
 export interface RuntimeNotice {roomCompletionTurn?:string}
 export interface RuntimeNotice {
+  detachedJoin?:{target:string;revision:number;needsQuiet?:boolean};
   subjectId?:string;effect?:EffectScope;
   attemptId?:string;attempts?:number;submissionOpen?:true;
 }

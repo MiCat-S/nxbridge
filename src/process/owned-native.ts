@@ -131,12 +131,19 @@ export function assertNativeSnapshot(home:string,peerId:string,expected:NativeOw
   const current=nativeOwnership(home,peerId,{includePreviousBoot:true});
   if(JSON.stringify(current)!==JSON.stringify(expected)||current?.releasedToUser)throw changedLaunch();
 }
-export function nativeLaunchUnsubmitted(value:NativeOwnership):boolean{
+function neverSubmitted(value:NativeOwnership):boolean{
 
   const mark=value.submission;
-  return !!mark&&!value.sessionId&&!value.handle&&!value.native&&!value.releasedToUser&&
+  return !!mark&&!value.handle&&!value.native&&!value.releasedToUser&&
     mark.submittedAt===undefined&&!mark.inbox&&
     (value.phase==='intent'&&mark.stage==='prepared'||value.phase==='failed'&&mark.stage==='absent');
+}
+export function nativeLaunchUnsubmitted(value:NativeOwnership):boolean{
+  return !value.sessionId&&neverSubmitted(value);
+}
+
+export function nativeResumeUnsubmitted(value:NativeOwnership):boolean{
+  return !!value.sessionId&&!value.submission?.reservation&&neverSubmitted(value);
 }
 export function nativeCreationAbsent(value:NativeOwnership):boolean{
 
@@ -284,7 +291,7 @@ export async function captureNativeProcess(binding:NativeOwnership,agent:{id?:st
 }
 export function forgetNativeOwnership(value:NativeOwnership):void{
 
-  if(nativeLaunchUnsubmitted(value))assertNativeSnapshot(value.home,value.peerId,value);
+  if(nativeLaunchUnsubmitted(value)||nativeResumeUnsubmitted(value))assertNativeSnapshot(value.home,value.peerId,value);
   else if(nativeOwnership(value.home,value.peerId,{includePreviousBoot:true})?.id!==value.id)throw new BridgeError('process_record_changed','后台归属记录已经变化，保留新记录。');
   try{unlinkSync(file(value.home,value.peerId));}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
 }

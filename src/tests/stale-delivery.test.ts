@@ -17,6 +17,7 @@ import {atomicJson} from '../shared/files.js';
 import {isPassiveRoomCopy,type RoomIntent} from '../shared/room-model.js';
 import {fixture} from './support/broker-fixture.js';
 import {FakeAdapter} from './support/fake-adapter.js';
+import {harness} from './support/mod-harness.js';
 import {registration} from './support/registration.js';
 import {temporaryDirectory} from './support/temporary.js';
 
@@ -204,6 +205,55 @@ test('最早发件仅保留一条被动提醒，重新打开账本仍沿用已�
   assert.equal(recorded().filter(notice=>notice.retainUntilReconciled).length,1);
   assert.equal(recorded()[0]?.factKey,second.id);
   assert.equal(health.peek(pair.id,c.id).length,0);
+});
+
+for(const room of [false,true])test('Mod 只补报原通知回执，正文只附上一次：'+(room?'房间落库后失联':'配对写入前失联，重试时已暂停'),async t=>{
+  const scratch=temporaryDirectory(),home=scratch.directory,store=new Store(path.join(home,'nxbridge.db'));
+  t.after(async()=>{store.close();await scratch.cleanup();});
+  const input=registration('claude','session'),pid=input.endpoint.pid!,procStart=input.endpoint.procStart!;
+  input.endpoint.configHome=home;
+  const record={sessionId:input.sessionId,cwd:home,pid,procStart};
+  mkdirSync(path.join(home,'sessions'));atomicJson(path.join(home,'sessions',pid+'.json'),record);
+  const c=store.register(input),x=store.register(registration('codex','搭档'));
+  const group=room?store.rooms.create([c.id,x.id]):store.pair(c.id,x.id);
+  const {key,epoch}=store.bindings.current(c.id)!,binding={key,epoch};
+  const snapshot=()=>readMonitorSnapshot(home,'claude',input.sessionId,{pid,procStart},undefined,binding);
+  const scope=snapshot()!.scope,id='notice',health=new DeliveryHealth(store);
+  health.enqueue(group.id,c.id,{id,kind:room?'room:member_facts':'explicit_recovery',tier:3,scope,state:'pending',message:'仅附上一次'});
+  const execution:ModExecution={home,configHome:home,identity:{record,pid,native:{pid,parentPid:process.ppid,name:'claude',startedAt:procStart}},
+    request:async()=>assert.fail('通知回执直接写入本机账本')};
+  const h=await harness();
+  h.response('context-start',{context:{sessionId:input.sessionId,binding},value:{registered:true}});
+  await h.run('session.start',{});
+  h.response('monitor',{notices:[{id,wake:false}]});
+  h.response('monitor-prepare',()=>({notices:[health.prepare(group.id,c.id,id,scope)]}));
+  let reports=0;
+  h.response('monitor-ack',async(payload:unknown)=>{
+    reports++;
+    if(!room&&reports===1)throw Error('辅助进程未启动');
+    const result=await mod(payload,execution);
+    if(reports===1)throw Error('回执已写入，应答丢失');
+    return result;
+  });
+  await h.tick('monitor');
+  const tool=(tool_use_id:string)=>h.run('tool.call',{tool:'Bash',tool_use_id},async()=>({result:{}}));
+  assert.match((await tool('首个工具')).context.join('\n'),/仅附上一次/);
+  const receipts=()=>h.calls.filter(call=>call.operation==='monitor-ack');
+  const first=receipts()[0];
+  assert.ok(first.attempt_id);assert.deepEqual(first.binding,binding);
+  assert.equal(health.noticeState(group.id,c.id,id),room?'submitted':'unknown');
+  if(!room){
+    await mod({...first,binding:{key,epoch:'前一代'}},execution);
+    await mod({...first,attempt_id:'前一次'},execution);
+    assert.equal(health.submissionOpen(group.id,c.id),true);
+    store.setPaused(true,group.id);assert.equal(snapshot(),undefined,'暂停时仍不能领取新通知');
+  }
+  await h.tick('monitor');await h.tick('monitor');
+  assert.deepEqual(receipts().map(call=>[call.attempt_id,call.state,call.binding]),Array(2).fill([first.attempt_id,'submitted',binding]));
+  assert.equal(health.submissionOpen(group.id,c.id),false);
+  assert.equal(health.noticeState(group.id,c.id,id),'submitted');
+  assert.equal((await tool('后续工具')).context,undefined);
+  assert.equal(h.calls.filter(call=>call.operation==='monitor-prepare').length,1);
 });
 
 test('房间 Mod 只通过同一原生窗口和绑定确认已准入的被动提醒',t=>{

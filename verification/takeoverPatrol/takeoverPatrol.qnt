@@ -6,7 +6,8 @@ module takeoverPatrol {
   pure val initial = {scope:"current",enabled:true,paused:false,condition:"preparing",age:-1,asserted:false,attempts:0,reservation:"none"}
   pure val scopes = Set("current","detached","rejoined")
   pure val controls = Set("enabled","disabled","paused","resumed")
-  pure val checks = Set("unknown","incomplete","stopping","healthy","settleFailed","settled")
+  // repeatedFailure 表示同一原因至少连续失败三次。单次失败仍只自动重试。
+  pure val checks = Set("unknown","incomplete","stopping","healthy","settleFailed","repeatedFailure","settled")
   pure val events = scopes.union(controls).union(checks).union(Set("restart","defer","almost","tick","hour","retire","failure","retired","legacyWait","asserted"))
   pure def held(s:Patrol):bool = s.condition!="settled"
   // 暂停保留在成员状态中。离房后的原预约不需要恢复投递，但提交和结清回收都必须复核启用状态。
@@ -14,18 +15,18 @@ module takeoverPatrol {
     s.enabled and s.scope=="detached" and s.reservation=="pending" and s.condition=="settled"
   pure def eligible(s:Patrol):bool = canFinish(s) and s.attempts<3
   // incomplete 代表原组已空且不可能再取得退出证明，其余资格已核实。用户一旦声明即转回自动核对。
-  pure def immediate(s:Patrol):bool = not(s.asserted) and s.condition=="incomplete" and s.scope!="rejoined"
+  pure def immediate(s:Patrol):bool = not(s.asserted) and s.condition=="incomplete" and s.scope=="current"
   pure def reason(s:Patrol):str =
     if (s.asserted) "asserted" else if (s.age<0) "none" else s.condition
   pure def visible(s:Patrol):str =
-    // 已离房的关窗确认只保留内部拦截，尝试再次加入时单独解释。旧库重入者仍需看到原资格的拦截。
-    if (not(held(s)) or (s.asserted and s.scope=="detached") or (not(immediate(s)) and s.age<300000)) "quiet"
-    else if (Set("detached","rejoined").contains(s.scope)) "global"
-    else "member"
-  // 这里只核对提示时钟。独立用户、令牌、后继、活体及未决副作用由 takeoverExit 在提交时重新核验。
+    // 离房后只提示需要处理的持续失败。已核实的外窗冲突另行提示，旧库重入者仍需看到原资格的拦截。
+    if (not(held(s)) or (not(immediate(s)) and s.age<300000)) "quiet"
+    else if (s.scope=="detached" and (s.asserted or s.condition!="repeatedFailure")) "quiet"
+    else if (s.scope=="current") "member" else "global"
+  // 本模型只签发当前成员的令牌。离房后的拒绝和独立确认归 detachedWindow，不能沿用这里的时钟或令牌。
   pure def assertionWindow(s:Patrol):str =
     if (immediate(s)) "now"
-    else if (s.asserted or s.condition!="unknown" or s.scope=="rejoined" or s.age<300000) "none"
+    else if (s.asserted or s.condition!="unknown" or s.scope!="current" or s.age<300000) "none"
     else if (s.age<3600000) "impossibleOnly"
     else "unresolved"
   pure def move(s:Patrol,e:str):Patrol = {
@@ -73,14 +74,16 @@ module takeoverPatrol {
       (held(s) and checks.contains(e)) implies t.condition==e,
       (held(s) and not(s.asserted) and e=="healthy") implies t.age == -1,
       (not(held(s)) or e=="settled") implies (not(held(t) or t.asserted) and reason(t)=="none" and visible(t)=="quiet"),
-      (held(s) and s.age>=0 and e=="tick") implies ((visible(t)=="quiet")== (t.asserted and t.scope=="detached")),
+      (held(s) and s.age>=0 and e=="tick" and t.scope!="detached") implies visible(t)!="quiet",
+      (t.scope=="detached") implies ((visible(t)=="global") ==
+        (t.condition=="repeatedFailure" and not(t.asserted) and t.age>=300000)),
       (held(s) and s.age>=0 and not(Set("healthy","settled").contains(e))) implies t.age>=s.age,
       (visible(t)=="member") implies t.scope=="current",
       (visible(t)=="global") implies Set("detached","rejoined").contains(t.scope),
       (not(immediate(s)) and s.age<300000) implies visible(s)=="quiet",
       (not(s.asserted) and Set("preparing","healthy").contains(s.condition) and checks.contains(e) and e!="healthy" and e!="settled") implies t.age==0,
       (t.condition=="preparing") implies (t.age<0 and visible(t)=="quiet"),
-      (assertionWindow(t)!="none") implies (visible(t)!="quiet" and Set("unknown","incomplete").contains(t.condition) and t.scope!="rejoined"),
+      (assertionWindow(t)!="none") implies (visible(t)=="member" and Set("unknown","incomplete").contains(t.condition) and t.scope=="current"),
       (assertionWindow(t)=="now") == (immediate(t) and visible(t)!="quiet"),
       (assertionWindow(t)=="unresolved") implies t.age>=3600000,
       (s.scope=="rejoined") implies (not(eligible(t)) and t.scope=="rejoined"),
@@ -127,6 +130,10 @@ module takeoverPatrol {
     .expect(visible(state)=="member" and assertionWindow(state)=="now" and state.age==0)
     .then(take("asserted")).expect(held(state) and state.asserted and visible(state)=="quiet")
     .then(take("tick")).expect(visible(state)=="member" and assertionWindow(state)=="none")
+  run incompleteDetachedReplayTest = init.then(take("incomplete")).then(take("detached")).then(take("restart"))
+    .then(take("asserted")).expect(held(state) and not(state.asserted) and visible(state)=="quiet" and assertionWindow(state)=="none")
+    .then(take("almost")).then(take("tick")).then(take("asserted"))
+    .expect(visible(state)=="quiet" and not(state.asserted) and assertionWindow(advance(state,"rejoined"))=="none")
   run detachedReplayTest = init.then(take("detached")).then(take("retire")).then(take("failure")).then(take("failure"))
     .then(take("failure")).then(take("almost")).then(take("restart")).then(take("tick")).then(take("defer"))
     .then(take("settled")).expect(eligible(state) and state.attempts==0)
@@ -147,8 +154,8 @@ module takeoverPatrol {
   run oldWorkerReplayTest = init.then(take("stopping")).then(take("almost")).then(take("restart")).then(take("defer"))
     .then(take("tick")).then(take("stopping")).then(take("hour")).then(take("asserted"))
     .expect(visible(state)=="member" and held(state) and assertionWindow(state)=="none")
-  run assertionReplayTest = init.then(take("detached")).then(take("retire")).then(take("unknown")).then(take("hour"))
-    .then(take("asserted")).then(take("restart")).then(take("failure")).then(take("retired"))
+  run assertionReplayTest = init.then(take("unknown")).then(take("hour")).then(take("asserted"))
+    .then(take("detached")).then(take("retire")).then(take("restart")).then(take("failure")).then(take("retired"))
     .expect(held(state) and state.asserted and visible(state)=="quiet" and state.reservation=="pending" and state.attempts==0)
     .then(take("settled")).expect(eligible(state) and not(state.asserted) and visible(state)=="quiet")
   run acknowledgedReplayTest = init.then(take("unknown")).then(take("tick")).then(take("asserted"))
@@ -158,13 +165,18 @@ module takeoverPatrol {
     .expect(state.age==300000 and reason(state)=="asserted" and visible(state)=="member")
     .then(take("almost")).then(take("tick"))
     .expect(state.condition=="unknown" and reason(state)=="asserted" and assertionWindow(state)=="none")
-  run assertedRejoinedReplayTest = init.then(take("detached")).then(take("retire")).then(take("unknown")).then(take("hour"))
-    .then(take("asserted")).then(take("disabled")).then(take("rejoined")).then(take("restart")).then(take("unknown"))
+  run assertedRejoinedReplayTest = init.then(take("unknown")).then(take("hour")).then(take("asserted"))
+    .then(take("detached")).then(take("retire")).then(take("disabled")).then(take("rejoined")).then(take("restart")).then(take("unknown"))
     .expect(state.asserted and state.reservation=="pending" and visible(state)=="global")
     .then(take("settled")).then(take("enabled"))
     .expect(not(state.asserted) and state.reservation=="cancelled" and state.attempts==0)
   run hourReplayTest = init.then(take("unknown")).then(take("tick")).then(take("restart")).then(take("hour"))
-    .then(take("detached")).expect(assertionWindow(state)=="unresolved" and visible(state)=="global" and held(state))
+    .expect(assertionWindow(state)=="unresolved").then(take("detached")).then(take("asserted")).then(take("restart"))
+    .then(take("unknown")).expect(assertionWindow(state)=="none" and not(state.asserted) and visible(state)=="quiet" and held(state))
+  run detachedFailureReplayTest = init.then(take("unknown")).then(take("tick")).then(take("detached"))
+    .then(take("settleFailed")).expect(visible(state)=="quiet")
+    .then(take("repeatedFailure")).then(take("restart")).expect(visible(state)=="global" and held(state))
+    .then(take("unknown")).expect(visible(state)=="quiet" and assertionWindow(state)=="none")
   run rejoinReplayTest = init.then(take("paused")).then(take("unknown")).then(take("tick")).then(take("detached"))
     .then(take("retire")).then(take("rejoined")).then(take("settleFailed")).expect(visible(state)=="global" and not(eligible(state)))
   run healthyReplayTest = init.then(take("unknown")).then(take("tick")).then(take("healthy")).then(take("tick"))

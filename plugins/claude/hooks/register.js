@@ -6,14 +6,16 @@ import { call, read, OFF_TEXT, captureContext, rootTurnFloor, recoverContextRegi
 import { observeAutoDecision, autoModeText } from './auto-mode.js';
 import { switchStart, switchCall, switchCommand, SWITCH_COMMAND } from './switch.js';
 import { pairingStart, pairingCall, partnerProfileCall, choosePartner, lostReasonText, lostPartnerName, setPairingInteractive, pickInChat, pairingModelResult, noPairOptionsText, selectionModelJson } from './pairing.js';
-import { nativeFormCall, nativeFormFailure, isNativeForm, nativeFormOpen } from './native-form.js';
+import { nativeFormCall, nativeFormFailure, isNativeForm, nativeFormOpen, resetNativeForm } from './native-form.js';
 import { formationSend, formationCommand, formationOpenCall, observeFormation, formationSupport, formationClientOptions } from './formation.js';
-import { recoveryStart, recoveryCall, recoveryCompact, compactions } from './recovery.js';
+import { recoveryStart, recoveryCall } from './recovery.js';
+import { compactSession, compactMarker, observeCompact, syncCompact } from './compaction.js';
 import { MOD_REVISION } from './integration-revision.js';
-import { deliverNotice, noticePrompt, noticeFailure, isMonitorRecipient, preSubmitBusy, retryable, hasHeld, takeHeld, settleHeld, noticePickup, upgradeHeld } from './notices.js';
-import { reloadStart, reloadCall, serviceReload } from './reload.js';
+import { deliverNotice, noticePrompt, noticeFailure, isMonitorRecipient, preSubmitBusy, retryable, hasHeld, takeHeld, settleHeld, noticePickup, upgradeHeld, resetNotices, retryNoticeReceipt, noticeRetryAt } from './notices.js';
+import { reloadStart, reloadCall, serviceReload, deferReload } from './reload.js';
 import { startProgress, progress, streamProgress, observeRateLimits } from './progress.js';
-import {startRootProgress,terminalReceipt,pendingTerminal,restoreTerminal,endRootProgress} from './turn-state.js';
+import {startRootProgress,terminalReceipt,pendingTerminal,restoreTerminal} from './turn-state.js';
+import {currentContext,isCurrentContext,currentLoad,retireLoad,contextPublication} from './mod-control.js';
 import { hostingText, hostingModel, hostingHoldText, permissionChangeText, permissionRecheckText, LAUNCH_REASON } from './hosting.js';
 import { HumanTurns } from './human-turns.js';
 import { providerText, failedText } from './provider.js';
@@ -22,7 +24,7 @@ import { permissionText, pairPermission, admissionText } from './admission.js';
 import { TurnCompletion, isFallbackTool, checkTurnStop, closeTurnStop, turnCompletionFacts, modReloadBoundary, publishStopConfirmation } from './turn-completion.js';
 import { createNativeUser, observeNativeRequests, nativeRequestsText, nextNativeRequest, popNativeRequest } from './native-user.js';
 import { createRoom, observeCapabilities, roomEnabled, roomPending, imagesEnabled, parseAddress, parseMarkers, bridgeAddress, roomSendFields, roomSendText, rosterSize, rosterLines, canonicalRoom, currentRoster, tickRoster, captureImages, uploadImages, holdUploads, dropUploads, awaitUploads, failedUploads, failedUploadText, pendingUploads, pendingUploadText } from './room.js';
-import { prepareFirstMemberRules, prepareInputMemberRules, prepareToolMemberRules, rejectMemberRuleCarrier, settleMemberRuleInput, recordMemberRulesRow, confirmMemberRulesStep, finishMemberRulesTurn, compactMemberRules, pruneMemberRules, observeComposedMemberModel } from './member-rule-adoption.js';
+import { prepareFirstMemberRules, prepareInputMemberRules, prepareToolMemberRules, rejectMemberRuleCarrier, settleMemberRuleInput, recordMemberRulesRow, confirmMemberRulesStep, finishMemberRulesTurn, pruneMemberRules, observeComposedMemberModel } from './member-rule-adoption.js';
 
 const ADDRESS = 'nxbridge:codex';
 
@@ -126,7 +128,8 @@ const statusBar = status => status?.status_bar;
 const projectedBar = bar => !!bar && typeof bar === 'object' && !Array.isArray(bar);
 const roomProjection = status => status?.room?.kind === 'room' && status.problems !== undefined && Array.isArray(status.lines) ? status : undefined;
 const barText = value => typeof value === 'string' && value ? value : undefined;
-const brokerIntegrationText = issue => typeof issue?.human_message==='string'&&issue.human_message.trim()?issue.human_message:undefined;
+const brokerIntegrationText = issue => issue?.quiet===true?undefined:
+  [issue?.status_text?.zh,issue?.human_message].find(text=>typeof text==='string'&&text.trim());
 function ownReloadText(status){
   const self=status?.self?.id;
   if(!self)return;
@@ -136,13 +139,13 @@ function ownReloadText(status){
   if(restart)return restart.state==='failed'?brokerIntegrationText(restart):undefined;
   const stale=own('mod_stale');
   const outcome=status.integrationReloadOutcome;
-  return stale&&['executed','unavailable','unconfirmed_limit'].includes(outcome?.kind)
+  return stale&&stale.quiet!==true&&['executed','unavailable','unconfirmed_limit'].includes(outcome?.kind)
     ?brokerIntegrationText(outcome)??brokerIntegrationText(stale):undefined;
 }
 const integrationText = (status,reload=false) => {
 
   const self = status?.self?.id;
-  const issues = (status?.integrationIssues ?? []).filter(issue => !(issue?.code === 'contract_inactive' && self && issue.peerId === self));
+  const issues = (status?.integrationIssues ?? []).filter(issue => issue?.quiet!==true&&!(issue?.code === 'contract_inactive' && self && issue.peerId === self));
 
   const codeOf = issue => issue?.scope === 'config' && issue?.code === 'hooks_restart_required' && Array.isArray(issue?.user_windows) ? 'stale_user_windows'
     : issue?.code === 'hooks_refresh_unavailable' && /^user_records_(invalid|quarantined|busy)$/.test(issue?.reason ?? '') ? `stale_${issue.reason}` : issue?.code ?? issue;
@@ -302,7 +305,8 @@ function withListing(original,listing){const {ref,...metadata}=original;return{.
 async function permissionObserved($,e,next){try{const context=await captureContext($),before=context.nativePermission?.mode;await observePermission($,e);const after=context.nativePermission?.mode;if(after!==before&&after!=='unknown')await observeDecision($);await publishFacts($,context);}catch{}return next(e);}
 function currentProgress(value,turns){return value&&turns.get('root')?.context===value.context&&turns.get('root')?.turnId===value.turnId&&value.context.nativeHealth?.turnId===value.turnId&&(!value.toolId||value.context.nativeHealth.tools.includes(value.toolId));}
 async function healthFor($,e,turns,agentProgress){
-  const context=await captureContext($);
+  const context=await captureContext($,true);
+  if(!context)return;
   if(!e.agentId)return{context,turnId:e.turnId??turns.get('root')?.turnId};
   const value=agentProgress.get(e.agentId);
   return value?.context===context&&currentProgress(value,turns)?value:undefined;
@@ -312,14 +316,16 @@ async function healthFor($,e,turns,agentProgress){
 const HOST_UPDATE_TEXT='Claude 程序在本窗口运行期间已更新，nxbridge 无法核验本窗口身份，消息和回执都会失败：请关闭并重新打开本窗口（/resume 可回到原会话）；重新加载插件无效';
 function receiptCause(state){return state.code==='host_update_unverified'?'host_update':state.failures>=3?'receipts':undefined;}
 async function receipt($,operation,payload,state){
+  if(state.retired||!isCurrentContext(payload.context))return false;
   const health=operation==='state'&&['ready','paused'].includes(payload.state)&&payload.context?.nativeHealth;
   let ok=false;
-  try{await call($,operation,payload);state.failures=0;state.code=undefined;state.text=undefined;state.told=undefined;state.lastError=undefined;ok=true;return true;}
+  try{await call($,operation,payload);if(state.retired)return false;state.failures=0;state.code=undefined;state.text=undefined;state.told=undefined;state.lastError=undefined;ok=true;return true;}
   catch(error){
+    if(state.retired)return false;
     state.lastError=error;state.failures++;state.code=typeof error?.code==='string'?error.code:undefined;
     const cause=receiptCause(state);
     if(cause){state.text=error?.user_text??(cause==='host_update'?HOST_UPDATE_TEXT:'消息回执连续失败，搭档可能以为你没看到它的消息；消息保留原状态。');$.ui.status(state.text);}
-    noteReceiptFailure(operation,error,state.failures);
+    noteReceiptFailure(operation,error,state.failures,payload.context);
     return false;
   }finally{if(health?.terminal)await terminalReceipt($,payload.context,health,ok);}
 }
@@ -372,7 +378,7 @@ async function observeIds($,room,state,ids,fields){
 const OBSERVE_RETRY_LIMIT=32,OBSERVE_RETRY_MS=10*60_000;
 const transient=error=>!!error&&(error.uncertain===true||['helper_start_failed','helper_generation_changed'].includes(error.code)||typeof error.code!=='string');
 function queueObserveRetry(state,payloads){
-  if(!transient(state.lastError))return;
+  if(state.retired||!transient(state.lastError))return;
   state.observeRetries??=[];
   for(const payload of payloads)state.observeRetries.push({payload,at:Date.now()});
   if(state.observeRetries.length>OBSERVE_RETRY_LIMIT)state.observeRetries.splice(0,state.observeRetries.length-OBSERVE_RETRY_LIMIT);
@@ -382,6 +388,7 @@ async function retryObserves($,state){
   state.observeRetries=[];
   const now=Date.now();
   for(const {payload,at} of queued){
+    if(state.retired)return;
     if(now-at>OBSERVE_RETRY_MS)continue;
     try{await call($,'observe',payload);state.failures=0;state.code=undefined;state.text=undefined;state.told=undefined;state.lastError=undefined;}catch{}
   }
@@ -445,6 +452,7 @@ async function finishRoot($,context,tracker,turn,state){
   if(!turn.pendingCompletion)turn.finishedReceipts=ready;
 }
 function cleanupTurn(context,turnId,agentId,turns,turnContexts,agentProgress){
+  if(!isCurrentContext(context))return;
   if(turns.get(agentId??'root')?.turnId===turnId)turns.delete(agentId??'root');
   if(turnId)turnContexts.delete(turnId);
 
@@ -468,13 +476,24 @@ const silentReminderLanguage = language => language ? `Use user lang as their pr
 
 function startedContext($,room,context,value){
   markContextStarted(context);
+  observeCompact(context,value);
   pruneMemberRules($,context);
   observeCapabilities(room,value,true);
   observeFormation(value,true);
   room.nextRefreshAt=0;
 }
-async function startContext($,room){
-  const context=await captureContext($);
+
+
+const starting=new WeakMap();
+async function startContext($,room,context){
+  if(!isCurrentContext(context)||isOff()||contextPublication(context).started)return;
+  const pending=starting.get(context);
+  if(pending)return pending;
+  const work=registerContext($,room,context);
+  starting.set(context,work);
+  try{await work;}finally{starting.delete(context);}
+}
+async function registerContext($,room,context){
   try{
     const value=await call($,'context-start',{context});
     if(!value||value.disabled||value.registered===false||isOff()||await captureContext($)!==context)return;
@@ -490,7 +509,11 @@ export function register(on) {
 
   const sendInvocations=new Map();
   const turns=new Map();
-  let nativeBoundaries=0;
+
+
+  const nativeBoundaries=new Set();
+  let activity=0,compactSerial=0;
+  const beginNative=()=>{const ticket=++activity;nativeBoundaries.add(ticket);return ticket;};
   const humanTurns=new HumanTurns();
   const completion=new TurnCompletion();
   const turnContexts=new Map();
@@ -500,31 +523,32 @@ export function register(on) {
 
   const snapshots=new Map();
 
-  const nativeUser=createNativeUser();
+  let nativeUser=createNativeUser();
   const agentProgress=new Map(),activeCalls=new Map();
+  const locallyIdle=()=>!nativeBoundaries.size&&!turns.size&&!activeCalls.size&&!nativeFormOpen()&&!nativeUser.open&&!nativeUser.submitting.size;
   const nativeIdleEvidence=context=>{
-    const turn=completion.current(context),boundary=modReloadBoundary(turn);
-    const current=()=>!isOff()&&completion.current(context)===turn&&turn?.cleanupComplete&&!turn.stopPending&&
-      nativeBoundaries===0&&turns.size===0&&activeCalls.size===0&&!nativeFormOpen()&&!nativeUser.submitting.size;
+    const turn=completion.current(context),boundary=modReloadBoundary(turn),observed=activity;
+    const current=()=>!isOff()&&isCurrentContext(context)&&activity===observed&&completion.current(context)===turn&&turn?.cleanupComplete&&!turn.stopPending&&
+      locallyIdle();
     if(boundary&&current())return{...boundary,current};
   };
 
   const permissionWaits=new WeakMap();
-  let interactive=false;
+  let interactive=false,clockLoad;
   let syncContext,syncCheckedAt=0;
   const withTip=(message,response)=>[message,extraFacts(response),response.tip].filter(Boolean).join('\n');
 
-  const receiptState={failures:0,code:undefined,text:undefined,told:undefined};
+  let receiptState={failures:0},resetMonitor,priorityStatus;
   const reloadCause=()=>receiptCause(receiptState);
   function reloadIdleEvidence(context){
-    const turn=completion.current(context),idle=nativeIdleEvidence(context);
+    const turn=completion.current(context),idle=nativeIdleEvidence(context),serial=compactSerial;
     const current=()=>{
       if(!idle?.current())return false;
       const pending=turn.pendingCompletion,confirmation=turn.pendingConfirmation;
 
       return !pending?.inFlight&&!confirmation?.inFlight&&((turn.finishedReceipts&&!confirmation)||pending?.rejected===true);
     };
-    if(current())return{...idle,current};
+    if(current())return{...idle,current,sameTurn:()=>completion.current(context)===turn&&compactSerial===serial};
   }
 
 
@@ -542,6 +566,21 @@ export function register(on) {
   let replyLinks={context:undefined,observed:[],linked:0};
 
   const linksFor=context=>{if(replyLinks.context!==context)replyLinks={context,observed:[],linked:0};return replyLinks;};
+
+
+  let detached;
+  function retireSession(context,switched){
+    detached=switched?{context,root:turns.get('root')?.turnId,children:new Set(agentContexts.keys())}:undefined;
+    activity++;nativeBoundaries.clear();
+    turns.clear();turnContexts.clear();agentContexts.clear();agentProgress.clear();activeCalls.clear();sendInvocations.clear();
+    humanTurns.clear(context);completion.clear(context);permissionWaits.delete(context);restoredNotes.delete(context);
+    profiles.delete(context.sessionId);syncContext=undefined;syncCheckedAt=0;replyLinks={};
+    for(const snapshot of snapshots.values())dropUploads(room,snapshot.images,false);
+    snapshots.clear();
+    receiptState.retired=true;receiptState={failures:0};nativeUser=createNativeUser();
+    questionReset();resetNativeForm();resetMonitor?.();
+    return resetNotices(context);
+  }
   on('classic.SessionStart',permissionObserved);
   on('classic.UserPromptSubmit',permissionObserved);
   on('classic.PreToolUse',permissionObserved);
@@ -632,11 +671,13 @@ export function register(on) {
     return next(e);
   });
   on('prompt.submit', async ($, e, next) => {
-    nativeBoundaries++;
+    const ticket=beginNative();
     try{
 
 
-    const context=e.agentId?undefined:await captureContext($);
+    const context=e.agentId?undefined:await captureContext($,'start');
+    if(!e.agentId&&!context)return next(e);
+    nativeBoundaries.add(ticket);
     const input=context?completion.prompt(context):undefined;
     const humanInput=context?humanTurns.begin(context):undefined;
     const source=await inputSource($,e),human=await humanPrompt($,e,source);
@@ -658,14 +699,19 @@ export function register(on) {
 
 
     let images;
-    if(human&&context&&humanInput&&!isOff()){({e,images}=await captureImages($,room,e));if(images){holdUploads(room,images);keepSnapshot(room,snapshots,humanInput,{context,images});}}
+    if(human&&context&&humanInput&&!isOff()){
+      const captured=await captureImages($,room,e);
+      if(!isCurrentContext(context))return next(e);
+      ({e,images}=captured);
+      if(images){holdUploads(room,images);keepSnapshot(room,snapshots,humanInput,{context,images});}
+    }
 
 
 
     let heldContext,entries=[];
     const attachHeld=async changed=>{
-      if(changed.agentId||!hasHeld())return changed;
-      try{heldContext=await captureContext($);entries=await takeHeld($,heldContext);}catch{return changed;}
+      if(changed.agentId||!hasHeld()||!isCurrentContext(context))return changed;
+      try{heldContext=context;entries=await takeHeld($,context);}catch{return changed;}
       return entries.length?{...changed,context:[...(changed.context??[]),...entries.map(entry=>entry.text)]}:changed;
     };
     const wake=!!noticePickup(e);
@@ -689,7 +735,7 @@ export function register(on) {
           changed={...changed,context:[...(changed.context??[]),RESTORED_NOTE]};
         }
       }
-      return questionSubmit($,changed,next);
+      return context&&!isCurrentContext(context)?next(changed):questionSubmit($,changed,next);
     },completion,input);}
     catch(error){if(restoredNote)restoredNote.carrying=false;if(images){snapshots.delete(humanInput);dropUploads(room,images,false);}if(ruleDelivery)await settleMemberRuleInput($,context,ruleDelivery);if(context)completion.dropped(context,input);if(humanInput&&!human)humanTurns.yieldTo(context,humanInput,e.text);if(entries.length)await settleHeld($,entries,heldContext,'unknown',userMessage(error));throw error;}
     if(restoredNote){
@@ -707,41 +753,52 @@ export function register(on) {
       const entered=!result?.drop&&entries.every(entry=>result?.context?.includes(entry.text));
       await settleHeld($,entries,heldContext,result?.drop?'requeue':entered?'submitted':'unknown',result?.drop||entered?undefined:'通知正文未出现在宿主上下文回执中');
     }
+    if(context&&!isCurrentContext(context))return result;
     const accepted=human&&await captureContext($)===context&&humanTurns.submit(context,e,result,before,humanInput,humanOrigin(e,source));
 
     if(images&&(result?.drop!==undefined||typeof result?.text!=='string'||await captureContext($)!==context)){snapshots.delete(humanInput);dropUploads(room,images,false);}
     try{bindImages($,room,snapshots,humanTurns.takeBound());}catch{}
     if(accepted)await resumePrompt($,context,receiptState,accepted);
     return result;
-    }finally{nativeBoundaries--;}
+    }finally{nativeBoundaries.delete(ticket);}
   }).catch(noticeFailure);
   on('tool.call', {tool:'AskUserQuestion'}, async ($,e,next)=>{
 
     return nativeFormCall($,e,next);
   }).catch(nativeFormFailure);
   on('tool.call',async($,e,next)=>{
+    const ticket=beginNative();
+    try{
     const questionOutcome=beginQuestionInvocation(e);
 
 
     if(e.agentId&&isFallbackTool(e.tool))return{deny:'nxbridge fallback tools: root session only; subagent -> native SendMessage to nxbridge:<name> (subagent policy applies)'};
     const health=await healthFor($,e,turns,agentProgress),turnId=health?.turnId,work=!/receive_messages$/.test(e.tool??'');
+    if(!e.agentId&&!health)return next(e);
+    nativeBoundaries.add(ticket);
 
 
     const own=isNativeForm(e),context=own&&!turnId?undefined:health?.context;
     const value=context&&(e.agentId?health:{context,turnId,toolId:e.tool_use_id});
     const bridgeSend=e.tool==='SendMessage'&&bridgeAddress(room,e.to);
     if(context&&turnId)completion.action(completion.current(context,turnId),e.tool,e.tool_use_id,bridgeSend);
-    if(value&&e.tool_use_id)activeCalls.set(e.tool_use_id,{...value,delegation:['Agent','Task'].includes(e.tool)});
+    const entry=value&&{...value,delegation:['Agent','Task'].includes(e.tool)};
+    if(entry&&e.tool_use_id)activeCalls.set(e.tool_use_id,entry);
     if(context)progress(context,turnId,e.agentId?'progress':'tool_start',e.agentId?undefined:e.tool_use_id,work);
     if(context&&e.tool==='AskUserQuestion')progress(context,turnId,'human',undefined,false);
     if(context&&syncContext!==context){syncContext=context;syncCheckedAt=Date.now();}
     let result;
-    try{result=await questionCall($,e,next,{outcome:questionOutcome,off:isOff,verifiedUserTurn:(context,turnId)=>userOwnedContext(context)&&humanTurns.attested(context,turnId)});}finally{if(e.tool_use_id)activeCalls.delete(e.tool_use_id);if(context&&turnId&&!e.agentId)completion.finished(completion.current(context,turnId),e.tool,bridgeSend);if(context&&(!e.agentId||currentProgress(health,turns)))progress(context,turnId,e.agentId?'progress':'tool_end',e.agentId?undefined:e.tool_use_id,work);}
-    if(own)return result;
+    try{result=await questionCall($,e,next,{outcome:questionOutcome,off:isOff,verifiedUserTurn:(context,turnId)=>userOwnedContext(context)&&humanTurns.attested(context,turnId)});}
+    finally{
+      if(entry&&activeCalls.get(e.tool_use_id)===entry)activeCalls.delete(e.tool_use_id);
+      if(context&&turnId&&!e.agentId)completion.finished(completion.current(context,turnId),e.tool,bridgeSend);
+      if(context&&(!e.agentId||currentProgress(health,turns)))progress(context,turnId,e.agentId?'progress':'tool_end',e.agentId?undefined:e.tool_use_id,work);
+    }
+    if(own||!nativeBoundaries.has(ticket)||context&&!isCurrentContext(context))return result;
     if(!result?.deny){const note=receiptNote(e);if(note)result={...result,context:[...(result?.context??[]),note]};}
 
     if(!e.agentId&&!result?.deny&&hasHeld()){
-      const heldContext=await captureContext($),entries=await takeHeld($,heldContext);
+      const heldContext=context,entries=await takeHeld($,context);
       if(entries.length){result={...result,context:[...(result?.context??[]),...entries.map(entry=>entry.text)]};await settleHeld($,entries,heldContext,'submitted');}
     }
     if(e.agentId||!context||result?.deny)return result;
@@ -750,9 +807,12 @@ export function register(on) {
     if(syncContext===context&&now-syncCheckedAt>=60000){
       syncCheckedAt=now;
 
-      let usage;try{const tokens=(await $.session.usage())?.context?.tokens;if(Number.isFinite(tokens)&&tokens>0)usage={tokens,observedAt:Date.now()};}catch{}
-      const compaction=compactions.get(context);
-      try{const response=await call($,'tip-sync',{context,...(usage?{usage}:{}),...(compaction?{compaction}:{})});if(response.tip)result={...result,context:[...(result?.context??[]),response.tip]};}catch{}
+      const compaction=await compactMarker($,context);
+      let usage;try{const tokens=(await $.session.usage())?.context?.tokens;if(Number.isFinite(tokens)&&tokens>0)usage={tokens,observedAt:Math.max(Date.now(),compaction?.at??0)};}catch{}
+      if(isCurrentContext(context)&&await compactMarker($,context)===compaction)try{
+        const response=await call($,'tip-sync',{context,...(usage?{usage}:{}),...(compaction?{compaction}:{})});
+        if(response.tip&&isCurrentContext(context))result={...result,context:[...(result?.context??[]),response.tip]};
+      }catch{}
     }
 
     if(turnId&&!next.signal?.aborted&&!isOff()){
@@ -773,6 +833,7 @@ export function register(on) {
       }
     }
     return result;
+    }finally{nativeBoundaries.delete(ticket);}
   }).catch(questionFailure);
   on('tool.call', {tool:'mcp__nxbridge__select_partner'}, async ($, e, next) => pairingCall($, e, next));
 
@@ -787,30 +848,23 @@ export function register(on) {
 
   on('session.compact', async ($, e, next) => {
 
-    nativeBoundaries++;
+    const ticket=beginNative();compactSerial++;
     try{
-      const context=e.agentId?undefined:await captureContext($),before=context&&compactions.get(context);
-      const result=await recoveryCompact($,e,next);
-      if(context&&compactions.get(context)!==before)try{
-        const activeTurn=turns.get('root');
-        if(await compactMemberRules($,context,e.trigger==='auto'&&activeTurn?.context===context?activeTurn.turnId:undefined)&&
-          context===await captureContext($)&&!isOff())await call($,'register',{context});
-      }catch{}
-      return result;
-    }finally{nativeBoundaries--;}
+      const root=turns.get('root'),context=e.agentId?undefined:await captureContext($,true);
+      if(context){nativeBoundaries.add(ticket);await deferReload($,context);}
+      return await compactSession($,e,next,context,()=>e.trigger==='auto'&&root&&root.context===context&&root===turns.get('root')?root.turnId:undefined);
+    }finally{nativeBoundaries.delete(ticket);}
   });
   on('session.start', async ($, e, next) => {
+    retireLoad($);
     interactive=e.isInteractive===true;setPairingInteractive(interactive);
 
     try{await observeInteractive($,e.isInteractive===true?true:undefined);}catch{}
-    turns.clear();
-    turnContexts.clear();
-    agentContexts.clear();
-    agentProgress.clear();
-    activeCalls.clear();
 
-    try { setModVersion(JSON.parse(await $.fs.read($.plugin.root + '/.claude-plugin/plugin.json')).version,MOD_REVISION); } catch { setModVersion(undefined,MOD_REVISION); }
-    let priorityStatus;
+    let loadedVersion;
+    try { loadedVersion=JSON.parse(await $.fs.read($.plugin.root + '/.claude-plugin/plugin.json')).version; } catch {}
+    setModVersion(loadedVersion,MOD_REVISION,retireSession);
+    const load=clockLoad=currentLoad();
     try {
       profiles.clear();
       await questionStart($);
@@ -821,10 +875,12 @@ export function register(on) {
       await switchStart($);
       await observeImageReceiver($);
       await $.command.register({ name: 'nxbridge', description: '组房间、查看成员状态或修改配置', argumentHint: '[room|on|off [self|claude|codex|agy]|config list|get|set|unset|confirm]' });
-      await startContext($,room);
+      await startContext($,room,await captureContext($));
 
-      $.clock.after(0,async()=>{try{if(!isOff())await tickRoster($,room);}catch{}});
+      $.clock.after(0,async()=>{try{if(load===currentLoad()&&!isOff())await tickRoster($,room);}catch{}});
     } catch (error) { priorityStatus=error?.user_text;$.ui.status(userMessage(error)); }
+
+      if(resetMonitor)return next(e);
 
       let strikes = 0;
       let monitoring = false;
@@ -838,13 +894,18 @@ export function register(on) {
 
 
       const retries=new Map();let failedNotice;
+      resetMonitor=()=>{
+        provided.clear();outageClaims.clear();awaitingMode.clear();retries.clear();
+        priorityStatus=noticeFailureText=failedNotice=shownStuckSession=undefined;
+        strikes=inboundTicks=0;noticeDenied=false;
+      };
       const showFailure=(id,text)=>{noticeFailureText=text;noticeDenied=false;failedNotice=id;$.ui.status(priorityStatus??text);};
       const reportNotice=(id,state,error)=>{
 
         if(state==='cancelled'){provided.delete(id);retries.delete(id);return;}
         if(state==='retry'){
-          const attempts=(retries.get(id)?.attempts??0)+1,wait=attempts<4?0:Math.min(60_000*2**(attempts-4),600_000);
-          retries.delete(id);retries.set(id,{attempts,nextAt:Date.now()+wait});if(retries.size>32)retries.delete(retries.keys().next().value);
+          const attempts=(retries.get(id)?.attempts??0)+1;
+          retries.delete(id);retries.set(id,{attempts,nextAt:noticeRetryAt(attempts)});if(retries.size>32)retries.delete(retries.keys().next().value);
           provided.delete(id);
 
           if(attempts===4)showFailure(id,`运行时通知暂未送达：${error}（会自动重试）`);
@@ -859,11 +920,14 @@ export function register(on) {
         $.ui.status(priorityStatus??noticeFailureText);
       };
       $.clock.every(15_000, async () => {
-        if(monitoring)return;monitoring=true;
+        if(clockLoad!==currentLoad()||monitoring)return;monitoring=true;
         try{
 
-          const health=await read($,'monitor');
           const noticeContext=await captureContext($);
+          if(!isCurrentContext(noticeContext))return;
+
+          const [health]=await Promise.all([read($,'monitor'),retryNoticeReceipt($,noticeContext)]);
+          if(!isCurrentContext(noticeContext))return;
           const turn=completion.current(noticeContext);
           if(turn?.pendingConfirmation){
             await publishStopConfirmation($,completion,noticeContext,turn);
@@ -872,12 +936,13 @@ export function register(on) {
             await publishTurnCompletion($,noticeContext,completion,turn,receiptState);
           }else{
             const terminal=pendingTerminal(noticeContext);
-            if(terminal&&!isOff()&&!nativeBoundaries&&!turns.has('root')){
+            if(terminal&&!isOff()&&!nativeBoundaries.size&&!turns.has('root')){
               const ok=await receipt($,'state',{state:terminal.completion==='interrupted'?'paused':'ready',context:noticeContext},receiptState);
               if(ok&&turn)turn.finishedReceipts=true;
             }
           }
 
+          if(!isCurrentContext(noticeContext))return;
           const pendingIds=new Set((health.notices??[]).map(notice=>notice.id));
           if(failedNotice&&!pendingIds.has(failedNotice)){failedNotice=undefined;noticeFailureText=undefined;}
           for(const id of retries.keys())if(!pendingIds.has(id))retries.delete(id);
@@ -893,11 +958,13 @@ export function register(on) {
 
             provided.set(notice.id,{state:'queued'});if(provided.size>32)provided.delete(provided.keys().next().value);
             try{
-              const result=await deliverNotice($,notice,noticeContext,(state,error)=>reportNotice(notice.id,state,error));
+              const result=await deliverNotice($,notice,noticeContext,(state,error)=>{if(isCurrentContext(noticeContext))reportNotice(notice.id,state,error);});
+              if(!isCurrentContext(noticeContext))return;
 
               if(result?.drop==='condition resolved before delivery'||result?.deferred===true)provided.delete(notice.id);
               if(result?.drop&&result.drop!=='condition resolved before delivery')reportNotice(notice.id,'denied',String(result.drop));
             }catch(cause){
+              if(!isCurrentContext(noticeContext))return;
 
               if(cause?.code==='permission_unknown'){provided.delete(notice.id);awaitingMode.set(notice.id,noticeContext.nativePermission?.observedAt??0);continue;}
               if(retryable(cause)){reportNotice(notice.id,'retry',preSubmitBusy(cause)?'数据库繁忙':userMessage(cause));continue;}
@@ -907,21 +974,27 @@ export function register(on) {
         }catch(error){debugLog($,'monitor loop',error);}finally{monitoring=false;}
       });
       $.clock.every(15_000, async () => {
-        if(checkingStatus)return;checkingStatus=true;
+        if(clockLoad!==currentLoad()||checkingStatus)return;checkingStatus=true;
         try{
         let status,context,contextFault;
         try {
           context=await captureContext($);
-          if(!nativeBoundaries&&!turns.has('root')&&!isOff())await restoreTerminal($,context);
+          if(!isCurrentContext(context))return;
+          if(context.contextReason&&context.contextStart){
+            await startContext($,room,context);
+            if(!isCurrentContext(context))return;
+          }
+          if(!nativeBoundaries.size&&!turns.has('root')&&!isOff())await restoreTerminal($,context);
           status=await read($, 'status');
-          if(await captureContext($)!==context)return;
+          if(await captureContext($)!==context||!isCurrentContext(context))return;
           completion.status(context,status);
           observeCapabilities(room,status);observeNativeRequests(nativeUser,status);
+          if(status&&!isOff())await syncCompact($,context,status);
           if (!isOff() && Array.isArray(status?.native_feedback)) for (const id of status.native_feedback) {
             if (await captureContext($) !== context) break;
             try {
               const response = await call($, 'native-user-status', { context, feedback_id:id });
-              if (response?.user_text) $.ui.toast(response.user_text.replace(/。$/, ''));
+              if (isCurrentContext(context)&&response?.user_text) $.ui.toast(response.user_text.replace(/。$/, ''));
             } catch (error) { debugLog($, 'native request feedback', error); }
           }
 
@@ -941,8 +1014,6 @@ export function register(on) {
               if(restored?.context){
                 startedContext($,room,restored.context,restored.value);
                 if(restored.refusedCalls)restoredNotes.set(restored.context,{carrying:false});
-
-                Object.assign(receiptState,{failures:0,code:undefined,text:undefined,told:undefined,lastError:undefined,observeRetries:[]});
                 priorityStatus=undefined;$.ui.status(undefined);
                 $.clock.after(0,async()=>{try{
                   if(await captureContext($)!==restored.context)return;
@@ -954,6 +1025,7 @@ export function register(on) {
             }catch{}
           }
         }
+        if(context&&!isCurrentContext(context))return;
         const state = status?.paired ? status.partner?.state : undefined;
         strikes = !status || state === 'offline' ? strikes + 1 : 0;
 
@@ -964,7 +1036,11 @@ export function register(on) {
         }
         const integration=integrationText(status);
         const reload=integrationText(status,true);
-        if(context&&await captureContext($)===context)await serviceReload($,context,reloadIdleEvidence(context),reloadCause,status,'status');
+        if(context&&await captureContext($)===context){
+          const observed=activity;
+          await serviceReload($,context,reloadIdleEvidence(context),reloadCause,status,'status',()=>activity===observed&&locallyIdle());
+        }
+        if(context&&!isCurrentContext(context))return;
         const managedContextHold=status?.partner?.claude_context_hold?.zh??status?.members?.find(member=>member.claude_context_hold?.zh)?.claude_context_hold.zh;
         const permission=status?.permission_guidance??status?.partner?.permission_guidance;
         const permissionAdvisory=permission?.state==='class_mismatch'?permissionText(permission):undefined;
@@ -985,7 +1061,7 @@ export function register(on) {
           : launchIssue&&!recovery ? launchFailedText(launchIssue)
           : state === 'needsHuman' ? 'Codex 等待人工处理（到 Codex 窗口查看）'
           : legacyAdmission??(permissionAdvisory?undefined:permissionText(permission)));
-        const ownFault=contextFault??status?.self?.claude_context_hold?.zh??receiptState.text??ownReloadText(status);
+        const ownFault=contextFault??status?.self?.claude_context_hold?.zh??receiptState.text??(projected?undefined:ownReloadText(status));
         const actionable=managedContextHold??(!status ? (strikes >= 2 ? '获取不到 nxbridge 状态，后台服务可能停了：持续 2 分钟会自动请一个 AI 处理（也可自己运行 nxbridge bootstrap）' : undefined)
 
           : autoModeText(status.self?.claude_auto_mode) ? autoModeText(status.self.claude_auto_mode)
@@ -1020,11 +1096,16 @@ export function register(on) {
         const informational=status?permissionChangeText(status.partner)||(tierNotice?.saved===undefined?tierNotice?.message:undefined):undefined;
 
         priorityStatus=userAction??ownFault;
-        $.ui.status(priorityStatus??(noticeFailureText&&!(noticeDenied&&actionable)?noticeFailureText:actionable??permissionAdvisory??informational??reload));
+        $.ui.status(priorityStatus??(noticeFailureText&&!(noticeDenied&&actionable)?noticeFailureText:actionable??permissionAdvisory??informational??(projected?undefined:reload)));
 
-        if(status&&status.disabled!==true&&interactive&&!turns.has('root')&&nextNativeRequest(nativeUser))$.clock.after(0,async()=>{try{await popNativeRequest($,nativeUser,await captureContext($),()=>!turns.has('root')&&!isOff());}catch{}});
+        if(status&&status.disabled!==true&&interactive&&!turns.has('root')&&nextNativeRequest(nativeUser))$.clock.after(0,async()=>{
+          if(!isCurrentContext(context))return;
+          const ticket=beginNative();
+          try{await popNativeRequest($,nativeUser,context,()=>isCurrentContext(context)&&!turns.has('root')&&!isOff());}catch{}
+          finally{nativeBoundaries.delete(ticket);}
+        });
 
-        if(status&&status.disabled!==true)$.clock.after(0,async()=>{try{await retryObserves($,receiptState);}catch{}try{await publishImageReceiver($,!turns.has('root'));}catch{}try{await tickRoster($,room);}catch{}});
+        if(status&&status.disabled!==true)$.clock.after(0,async()=>{if(!isCurrentContext(context))return;try{await retryObserves($,receiptState);}catch{}try{await publishImageReceiver($,!turns.has('root'));}catch{}try{await tickRoster($,room);}catch{}});
         }finally{checkingStatus=false;}
       });
     return next(e);
@@ -1080,6 +1161,7 @@ export function register(on) {
 
       const context=await captureContext($);
       const [state,rosterState] = await Promise.allSettled([call($, 'status', {context, model_view: true }),roomEnabled(room)?currentRoster($,room):undefined]);
+      if(!isCurrentContext(context))return result;
       const roster=rosterState.status==='fulfilled'?rosterState.value:undefined;
       if(state.status==='rejected'){
 
@@ -1240,6 +1322,8 @@ export function register(on) {
   });
 
   on('session.receive', async ($, e, next) => {
+    const ticket=beginNative();
+    try{
 
     const roomReceipt = messageReceipt(e.text);
     const inRoom = roomEnabled(room) || (roomPending(room) && (!!roomReceipt || isRoomWire(e.text)));
@@ -1248,19 +1332,25 @@ export function register(on) {
     if (ids.length) {
 
       const fromMode = /from-mode="([^"]*)"/.exec(e.text)?.[1];
-      const hold = predictedHold(await captureContext($), fromMode);
+      const context=await captureContext($,true);
+      if(!context)return next(e);
+      const hold = predictedHold(context, fromMode);
 
       if (!inRoom || roomReceipt || hold) {
-        await observeIds($, room, receiptState, ids, { state: 'observed', ...(hold ? { admission: 'approval_required' } : {}), ...(roomReceipt ? { room_receipt: roomReceipt } : {}), ...(inRoom && !roomReceipt && hold ? { room_credential: true } : {}) });
+        await observeIds($, room, receiptState, ids, { state: 'observed', context, ...(hold ? { admission: 'approval_required' } : {}), ...(roomReceipt ? { room_receipt: roomReceipt } : {}), ...(inRoom && !roomReceipt && hold ? { room_credential: true } : {}) });
       }
     }
 
-    return next(e);
+    return await next(e);
+    }finally{nativeBoundaries.delete(ticket);}
   });
 
   on('session.append', async ($, e, next) => {
-    const context=await captureContext($);
+    const ticket=beginNative();
+    try{
+    const context=await captureContext($,true);
     const result = await next(e);
+    if(!isCurrentContext(context))return result;
     const settled=settledToolIds(result);for(const id of settled)sendInvocations.delete(id);retireQuestionInvocations(settled);
     if(!isOff())try{await recordMemberRulesRow($,context,e,result);}catch{}
 
@@ -1270,6 +1360,7 @@ export function register(on) {
     }catch{}
     observeEffortAppend($,e,result,context);
     const evidence=await questionAppend($, e, result,context);
+    if(!isCurrentContext(context))return result;
     if (evidence) {
       const turn=completion.current(context);
       if(turn&&turnSource(undefined,context)?.id===evidence.id)turn.partnerMessageId=evidence.id;
@@ -1288,10 +1379,14 @@ export function register(on) {
       await observeIds($, room, receiptState, ids, { state: 'contextObserved',context,...(roomReceipt ? { room_receipt: roomReceipt } : {}),...rows });
     }
     return result;
+    }finally{nativeBoundaries.delete(ticket);}
   });
 
   on('agent.spawn', async ($, e, next) => {
-    const context=await captureContext($);
+    const ticket=beginNative();
+    try{
+    const context=await captureContext($,true);
+    if(!context)return next(e);
     const expanded=e.prompt.includes('nxref:')?await call($,'ref-expand',{text:e.prompt,context}):undefined;
     const changed=expanded&&expanded.text!==e.prompt;
 
@@ -1299,13 +1394,14 @@ export function register(on) {
     if(changed&&e.resume!==undefined)return{deny:'nxref is not expanded when continuing an existing subagent; resend with the needed text inline'};
     const result=await next(changed?{...e,prompt:expanded.text}:e);
 
-    if(result?.agentId){
+    if(result?.agentId&&isCurrentContext(context)){
       agentContexts.delete(result.agentId);agentContexts.set(result.agentId,context);
       if(agentContexts.size>256)agentContexts.delete(agentContexts.keys().next().value);
       const value=activeCalls.get(e.tool_use_id);
       if(value?.delegation&&currentProgress(value,turns))agentProgress.set(result.agentId,value);else agentProgress.delete(result.agentId);
     }
     return result;
+    }finally{nativeBoundaries.delete(ticket);}
   }).catch(($, e, next) => next.called ? next(e) : { deny: next.error?.code==='stale_context'?modelMessage(next.error):referenceDeny(modelMessage(next.error)) });
 
   on('tool.call', {tool:'Agent'}, async ($,e,next)=>{
@@ -1342,12 +1438,14 @@ export function register(on) {
   on('turn.start', async ($, e, next) => {
     const startedAt=Date.now(),floor=rootTurnFloor();
 
-    nativeBoundaries++;
+    const ticket=beginNative();
     let context;
-    try{context=await captureContext($);}finally{nativeBoundaries--;}
+    try{context=await captureContext($,e.agentId?true:'start');}finally{nativeBoundaries.delete(ticket);}
+    if(!context)return next(e);
     const previous=!e.agentId?completion.current(context):undefined;
     if(previous?.completed!==undefined&&!previous.cleanupComplete&&previous.id!==e.turnId)cleanupTurn(context,previous.id,undefined,turns,turnContexts,agentProgress);
     if(e.turnId){turns.set(e.agentId??'root',{turnId:e.turnId,context});turnContexts.set(e.turnId,context);}
+    if(detached&&e.agentId)detached.children.delete(e.agentId);
     questionTurn(e);
     if (!e.agentId){
       completion.start(context,e,startedAt);
@@ -1364,8 +1462,21 @@ export function register(on) {
   });
   on('turn.complete', async ($, e, next) => {
     const context=e.turnId?turnContexts.get(e.turnId)??(e.agentId?agentContexts.get(e.agentId):undefined):await captureContext($);
+    const late=!context&&detached;
     const result = await next(e);
-    if(!context)return result;
+    if(late&&late===detached){
+      if(e.agentId&&late.children.has(e.agentId)&&!e.isAborted&&e.answer?.trim())try{
+        await call($,'ref-capture',{agent_id:e.agentId,text:e.answer,agents:await $.agent.list(),context:late.context});
+      }catch{}
+      if(!e.agentId&&e.isAborted&&e.turnId&&late.root===e.turnId){
+        late.root=undefined;
+        await questionComplete($,e,late.context);
+        progress(late.context,e.turnId,'paused');
+        try{await call($,'state',{state:'paused',context:late.context});}catch{}
+      }
+      return result;
+    }
+    if(!isCurrentContext(context))return result;
     if(!e.agentId)try{
       if(await finishMemberRulesTurn($,context,e.turnId)&&context===await captureContext($)&&!isOff())await call($,'register',{context});
     }catch{}
@@ -1377,6 +1488,7 @@ export function register(on) {
       const text = e.answer ?? final?.text;
       if (text?.trim() && (e.answer !== undefined || !final.toolUses?.length)) await call($, 'ref-capture', { agent_id: e.agentId, text, agents: await $.agent.list(),context });
     } catch {}
+    if(!isCurrentContext(context))return result;
     if(turn){
       turn.completed=Date.now();turn.aborted=e.isAborted===true;
       await finishRoot($,context,completion,turn,receiptState);
@@ -1396,14 +1508,18 @@ export function register(on) {
     return result;
   });
   on('session.end', async ($, e, next) => {
-    nativeBoundaries++;
-    try{
-      const context=await captureContext($);
-      const ending=(!e.sessionId||e.sessionId===context.sessionId)&&markContextEnd(context,e.reason);
-      if(ending){humanTurns.clear(context);completion.clear(context);questionReset();await endRootProgress($,context);try { await call($, 'context-end',{context,reason:ending}); } catch {}}
-      const result=await next(e);
-      if(ending&&await $.session.id()!==context.sessionId)try{await startContext($,room);}catch{}
-      return result;
-    }finally{nativeBoundaries--;}
+
+    const context=currentContext(),source=e.sessionId??e.session_id,load=currentLoad();
+    const ending=(!source||source===context?.sessionId)&&markContextEnd($,context,e.reason);
+    if(!ending)return next(e);
+    await ending.closing;
+    try{await call($,'context-end',{context,reason:ending.reason==='unknown'?ending.nativeReason:ending.reason,boundary_started_at:ending.at});}catch{}
+    const result=await next(e);
+    if(load===currentLoad())try{
+      const successor=await captureContext($);
+      if(load===currentLoad()&&successor.sessionId!==context.sessionId&&successor.contextStart)
+        await startContext($,room,successor);
+    }catch{}
+    return result;
   });
 }

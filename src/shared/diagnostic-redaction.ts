@@ -43,6 +43,8 @@ function redactUrl(value:string,remember?:Remember):string{
 }
 
 export function redactDiagnosticText(value:string,remember?:Remember):string{
+
+  if(!/[:=]|bearer[ \t]/i.test(value))return value;
   return value.replace(URL_TEXT,match=>redactUrl(match,remember))
     .replace(HEADER,(_whole,key:string,separator:string,secret:string)=>{
       remember?.(secret.replace(/^["']?(?:Bearer|Basic)[ \t]+/i,'').replace(/["']$/,''));
@@ -136,7 +138,11 @@ export function redactDiagnosticView<T>(value:T):T{
       return /(?:error|failure|details?|stderr|stdout|message|reason)$/i.test(key)?redactDiagnosticText(item):item.includes('://')?item.replace(URL_TEXT,match=>redactUrl(match)):item;
     }
     if(Array.isArray(item))return (key==='command'||key==='sessionArgs')&&item.every(row=>typeof row==='string')?redactCommand(item):item.map(row=>visit(row,key));
-    if(item&&typeof item==='object'&&(Object.getPrototypeOf(item)===Object.prototype||Object.getPrototypeOf(item)===null))return Object.fromEntries(Object.entries(item).map(([field,entry])=>[field,visit(entry,field)]));
+    if(item&&typeof item==='object'&&(Object.getPrototypeOf(item)===Object.prototype||Object.getPrototypeOf(item)===null)){
+      const entries=Object.entries(item);
+      for(const entry of entries)entry[1]=visit(entry[1],entry[0]);
+      return Object.fromEntries(entries);
+    }
     return item;
   };
   return visit(value) as T;

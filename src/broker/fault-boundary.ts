@@ -13,6 +13,10 @@ export class FaultBoundary {
     if(value)value.observedAt=now;return (value?.retryAt??0)<=now;
   }
   recovered(stage:string):void{this.failures.delete(stage);}
+  hasPrefix(prefix:string):boolean{
+    for(const stage of this.failures.keys())if(stage.startsWith(prefix))return true;
+    return false;
+  }
   failedOnce(stage:string,error:unknown):void{
     const prior=this.failures.get(stage);if(prior){prior.observedAt=this.now();return;}
     this.failed(stage,error);

@@ -11,6 +11,8 @@ export class PatrolReads {
   private waiting=new Map<string,number>();
   private reserved=new Map<string,number>();
 
+  get nextWindow():number{return this.at+windowMs;}
+
   private renew(now:number):void{
     const idle=now-this.at>=windowMs*2;
     this.at=idle?now:this.at+windowMs;

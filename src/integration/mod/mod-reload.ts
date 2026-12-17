@@ -1,16 +1,17 @@
-import { randomUUID } from 'node:crypto';
-import {BridgeError} from '../../shared/errors.js';
 import {QUIET_MS} from '../../shared/status-visibility.js';
-import {type Peer} from '../../types.js';
+import type {Peer} from '../../types.js';
+import {MOD_RELOAD_SETTLE_MS,occupied,reloadAction,reloadRecord,unconfirmedLimit,
+  type ModReloadEvidence,type ModReloadRecord,type ReloadAction,type ReloadBlocker,type ReloadCommand,type SettingStore} from './mod-reload-ledger.js';
+export {MOD_RELOAD_SETTLE_MS,MOD_RELOAD_STABLE_MS,MOD_RELOAD_UNKNOWN_LIMIT,RELOAD_BLOCKERS,RELOAD_RESULTS,RELOAD_TRIGGERS,
+  clearReloadCommand,expireReload,modReloadNeedsRecovery,reconcileReload,recordReloadAttempt,reloadAction,reloadBlocked,
+  reloadCommand,reloadCommandPending,type ModReloadEvidence,type ReloadAction,type ReloadCommand,type ReloadSource,type ReloadUpdate} from './mod-reload-ledger.js';
 
-
-
-
-export const MOD_RELOAD_STABLE_MS=20_000;
 export const MOD_RELOAD_ATTEMPT_MS=30_000;
 export const MOD_STALE_NOTICE_MS=180_000;
-export const MOD_RELOAD_SETTLE_MS=120_000;
-export const MOD_RELOAD_UNKNOWN_LIMIT=3;
+export const RELOAD_COMMAND_PENDING=(name:string)=>({
+  zh:name+'（Claude）的插件重载指令还没执行完，消息投递和空闲重启先等着，消息都还在。它执行完或原进程退出后会自动继续，不用操作。',
+  en:'Plugin reload command for '+name+' (Claude) still pending. Deliveries + idle restart wait, msgs kept. Resumes on completion or source exit. No user action.',
+});
 
 export const CLAUDE_OLD_MOD_STEP={
   zh:'想用上新版：在独立终端运行 nxbridge update 重新同步 Claude 插件。',
@@ -22,45 +23,18 @@ const RELOAD_STILL_OLD={
   en:'The reload ran and this window still uses the old plugin. The Claude plugin cache may be out of date.',
 };
 
-interface SettingStore {setting<T>(key:string):T|undefined;setSetting(key:string,value:unknown):void}
-export const RELOAD_RESULTS=['deferred','force_required','unavailable','executed','unknown','auto_refused','manual_required'] as const;
-export const RELOAD_TRIGGERS=['turn','status'] as const;
-export const RELOAD_BLOCKERS=['subagent','teammate','workflow','unknown'] as const;
-type ReloadTrigger=typeof RELOAD_TRIGGERS[number];
-type ReloadBlocker=typeof RELOAD_BLOCKERS[number];
-type ReloadResultKind=typeof RELOAD_RESULTS[number];
-export type ReloadUpdate={kind:'waiting'}|{kind:'reserve';completed_at:number}|{kind:'blocked';completed_at:number;blocker:ReloadBlocker}
-  |{kind:ReloadResultKind;completed_at:number;text?:string;trigger?:ReloadTrigger;blocker?:ReloadBlocker};
-type ReloadProgress={kind:'waiting'}|{kind:'reserved'|ReloadResultKind;completedAt:number;at:number;force?:true;text?:string;unknowns?:number;retryTrigger?:ReloadTrigger;policy?:true};
-interface ReloadBlock {kind:ReloadBlocker;completedAt:number;turns:number}
-interface VersionReload {targetRevision:string;attemptId:string;offeredAt:number;scope?:string;attemptedAt?:number;progress?:ReloadProgress;blocked?:ReloadBlock}
-type ModReloadRecord=VersionReload;
-export interface ModReloadEvidence {scope:string;since:number}
-export interface ReloadAction {kind:'reload_plugins';targetRevision:string;attemptId:string;outcomes:true;completedAfter?:number;force?:true;retryTrigger?:ReloadTrigger}
 export type VersionReloadOutcome={kind:'unknown'|'unavailable'|'executed'|'unconfirmed_limit';text?:string;legacy?:true;policy?:true};
-interface ReloadStatus {integrationAction?:ReloadAction;integrationReloadOutcome?:(VersionReloadOutcome|{kind:'pending'})&{human_message?:string;model_message?:string}}
-const key=(peerId:string)=>'modReload:'+peerId;
-const unconfirmedLimit=(progress:ReloadProgress|undefined)=>progress?.kind==='unknown'&&(progress.unknowns??0)>=MOD_RELOAD_UNKNOWN_LIMIT;
-const terminal=(progress:ReloadProgress|undefined)=>progress?.kind==='executed'||progress?.kind==='unavailable'||unconfirmedLimit(progress);
-
-
-export function reloadAction(store:SettingStore,peerId:string,evidence:ModReloadEvidence|undefined,targetRevision:string,now=Date.now()):ReloadAction|undefined{
-  if(!evidence||now-evidence.since<MOD_RELOAD_STABLE_MS)return;
-  let record=store.setting<ModReloadRecord>(key(peerId));
-  if(record?.targetRevision===targetRevision&&(record.attemptedAt!==undefined||record.scope===evidence.scope&&terminal(record.progress)))return;
-  if(!record?.attemptId||record.targetRevision!==targetRevision||record.scope!==evidence.scope){
-    record={targetRevision,attemptId:randomUUID(),offeredAt:now,scope:evidence.scope};
-    store.setSetting(key(peerId),record);
-  }
-  const progress=record.progress;
-  return{kind:'reload_plugins',targetRevision,attemptId:record.attemptId!,outcomes:true,
-    ...(progress&&progress.kind!=='waiting'?{completedAfter:progress.completedAt,...(progress.force?{force:true}:{}),
-      ...(progress.retryTrigger?{retryTrigger:progress.retryTrigger}:{})}:{})};
+interface ReloadStatus {
+  integrationAction?:ReloadAction;
+  integrationReloadCommand?:Pick<ReloadCommand,'attemptId'|'targetRevision'|'completedAt'|'leaseId'|'legacy'>;
+  integrationReloadOutcome?:(VersionReloadOutcome|{kind:'pending'})&{targetRevision:string;human_message?:string;model_message?:string};
 }
 
-export function reloadOutcome(store:SettingStore,peerId:string,targetRevision:string,evidence?:ModReloadEvidence):VersionReloadOutcome|undefined{
-  const record=store.setting<ModReloadRecord>(key(peerId));
-  if(record?.targetRevision!==targetRevision||evidence&&record.scope!==evidence.scope)return;
+export function reloadOutcome(store:SettingStore,peerId:string,targetRevision:string,evidence?:ModReloadEvidence,now=Date.now()):VersionReloadOutcome|undefined{
+  const record=reloadRecord(store,peerId,now);
+  if(record?.targetRevision===targetRevision&&(!evidence||record.scope===evidence.scope))return outcomeFor(record);
+}
+function outcomeFor(record:ModReloadRecord):VersionReloadOutcome|undefined{
   const progress=record.progress;
   const detail=progress&&progress.kind!=='waiting'&&progress.text?{text:progress.text}:{};
   if(progress?.kind==='unknown'&&unconfirmedLimit(progress))return{kind:'unconfirmed_limit',...detail};
@@ -87,11 +61,12 @@ export function reloadOutcomeModelText(outcome:VersionReloadOutcome|undefined,ow
 const blockerText:Record<ReloadBlocker,{zh:string;en:string}>={subagent:{zh:'后台子代理',en:'subagent'},teammate:{zh:'后台队友',en:'teammate'},workflow:{zh:'后台工作流',en:'workflow'},unknown:{zh:'后台任务',en:'task'}};
 export const reloadBlockerLabel=(blocker:ReloadBlocker,language:'zh'|'en'='zh')=>blockerText[blocker][language];
 type ReloadPeer=Pick<Peer,'id'|'owner'|'sessionId'|'state'>;
-function reloadOutcomeHumanText(outcome:VersionReloadOutcome|undefined,peer:ReloadPeer,since:number,record?:ModReloadRecord):string|undefined{
+const verificationDue=(state:Peer['state'],at:number,now:number)=>state!=='busy'&&now-at>=MOD_RELOAD_SETTLE_MS;
+function reloadOutcomeHumanText(outcome:VersionReloadOutcome|undefined,peer:ReloadPeer,since:number,now:number,record?:ModReloadRecord):string|undefined{
   if(!outcome||outcome.kind==='unknown'){
-    if(Date.now()-since<QUIET_MS)return;
+    if(now-since<QUIET_MS)return;
     const blocked=record?.blocked;
-    if(blocked)return '新版插件要等'+reloadBlockerLabel(blocked.kind)+'结束后才能加载。'+
+    if(blocked&&!blocked.cleared)return '新版插件要等'+reloadBlockerLabel(blocked.kind)+'结束后才能加载。'+
       (peer.owner==='user'&&blocked.turns>=3?'也可以在空闲时输入 /reload-plugins 加载。':'');
     const manual=peer.owner==='user'&&peer.state==='ready';
     if(outcome)return '尚未确认新版插件是否已加载。'+(manual?'可在空闲时输入 /reload-plugins。':'');
@@ -111,68 +86,30 @@ function reloadOutcomeHumanText(outcome:VersionReloadOutcome|undefined,peer:Relo
   return (outcome.legacy?'插件是否已重载尚未确认':'连续 3 次没能确认插件已重载，不再自动重试')+'；请重开这个会话'+resume+'，新版插件会随之加载。';
 }
 
-export function reloadStatusView(store:SettingStore,peer:ReloadPeer,evidence:ModReloadEvidence|undefined,targetRevision:string,offer:boolean):ReloadStatus{
-  if(!evidence)return{};
-  const action=offer?reloadAction(store,peer.id,evidence,targetRevision):undefined;
-  const outcome=reloadOutcome(store,peer.id,targetRevision,evidence);
-  const record=store.setting<ModReloadRecord>(key(peer.id)),current=record?.targetRevision===targetRevision&&record.scope===evidence.scope?record:undefined;
-  const humanMessage=reloadOutcomeHumanText(outcome,peer,evidence.since,current),modelMessage=reloadOutcomeModelText(outcome,peer.owner,peer.sessionId);
-  return{...(action?{integrationAction:action}:{}),integrationReloadOutcome:{
-    ...(outcome??{kind:'pending' as const}),...(humanMessage?{human_message:humanMessage}:{}),...(modelMessage?{model_message:modelMessage}:{}),
-  }};
-}
+export function reloadStatusView(store:SettingStore,peer:ReloadPeer,evidence:ModReloadEvidence|undefined,targetRevision:string,offer:boolean,now=Date.now()):ReloadStatus{
+  const view:ReloadStatus={};
+  const action=offer?reloadAction(store,peer.id,evidence,targetRevision,now):undefined;
+  if(action)view.integrationAction=action;
+  const record=reloadRecord(store,peer.id,now),command=record?.command;
 
-function reloadBlock(previous:ReloadBlock|undefined,kind:ReloadBlocker,completedAt:number):ReloadBlock{
-  if(previous&&completedAt<=previous.completedAt)return previous;
-  return{kind,completedAt,turns:(previous?.turns??0)+1};
-}
-
-
-export function recordReloadAttempt(store:SettingStore,peerId:string,attemptId:string,targetRevision:string,evidence:ModReloadEvidence|undefined,now=Date.now(),update?:ReloadUpdate):{recorded:boolean}{
-  const record=store.setting<ModReloadRecord>(key(peerId));
-  const stale=()=>new BridgeError('reload_attempt_stale','自动重新加载的记录已过期。');
-  if(!evidence||!record||record.attemptId!==attemptId||record.targetRevision!==targetRevision||record.scope!==evidence.scope||record.attemptedAt!==undefined)
-    throw stale();
-  const previous=record.progress;
-  if(!update){
-    if(previous)throw stale();
-
-    store.setSetting(key(peerId),{...record,attemptedAt:now});
-  }else if(update.kind==='waiting'){
-    if(!previous)store.setSetting(key(peerId),{...record,progress:{kind:'waiting'}});
-  }else if(update.kind==='blocked'){
-    if(terminal(previous)||previous&&previous.kind!=='waiting'&&update.completed_at<previous.completedAt)throw stale();
-    const blocked=reloadBlock(record.blocked,update.blocker,update.completed_at);
-    if(blocked!==record.blocked)store.setSetting(key(peerId),{...record,progress:previous??{kind:'waiting'},blocked});
-  }else{
-    const completedAt=update.completed_at,phase=previous&&previous.kind!=='waiting'?previous:undefined;
-    if(update.kind==='reserve'){
-      if(terminal(phase)||phase&&completedAt<=phase.completedAt)throw stale();
-      if(phase?.kind==='reserved'&&(phase.unknowns??0)>=MOD_RELOAD_UNKNOWN_LIMIT){
-
-        store.setSetting(key(peerId),{...record,progress:{...phase,kind:'unknown',at:now}});
-        return{recorded:false};
-      }
-
-      store.setSetting(key(peerId),{...record,progress:{kind:'reserved',completedAt,at:now,
-        ...(phase?.force?{force:true}:{}),...(phase?.retryTrigger?{retryTrigger:phase.retryTrigger}:{}),unknowns:(phase?.unknowns??0)+1}});
-    }else{
-      if(!phase||phase.completedAt!==completedAt||update.kind==='auto_refused'&&!update.trigger)throw stale();
-      if(phase.kind===update.kind)return{recorded:true};
-      const policy=update.kind==='manual_required'||update.kind==='auto_refused'&&!!phase?.retryTrigger;
-      const kind=policy?'unavailable':update.kind;
-      if(phase.kind!=='reserved'&&phase.kind!==kind)throw stale();
-      if(phase.kind==='reserved'){
-        const unknowns=kind==='unknown'?phase.unknowns:undefined;
-        const retryTrigger=update.kind==='auto_refused'&&update.trigger&&!policy?(update.trigger==='turn'?'status':'turn'):phase.retryTrigger;
-        const blocked=kind==='deferred'&&update.blocker?reloadBlock(record.blocked,update.blocker,completedAt):undefined;
-        store.setSetting(key(peerId),{...record,blocked,progress:{kind,completedAt,at:now,
-          ...(phase.force||update.kind==='force_required'?{force:true}:{}),...(update.text?{text:update.text}:{}),
-          ...(policy?{policy:true}:{}),...(retryTrigger?{retryTrigger}:{}),...(unknowns?{unknowns}:{})}});
-      }
-    }
+  if(command&&!command.legacy){
+    const {attemptId,targetRevision,completedAt,leaseId}=command;
+    view.integrationReloadCommand={attemptId,targetRevision,completedAt,leaseId};
   }
-  return{recorded:true};
+  if(!evidence)return view;
+  const current=record?.targetRevision===targetRevision&&record.scope===evidence.scope?record:undefined;
+  const outcome=current&&outcomeFor(current);
+  if(occupied(record)){
+    view.integrationReloadOutcome={kind:'unknown',targetRevision};
+    return view;
+  }
+
+  const checking=peer.owner==='user'&&current?.progress?.kind==='executed'&&!verificationDue(peer.state,current.progress.at,now);
+  const humanMessage=checking?RELOAD_STILL_OLD.zh:reloadOutcomeHumanText(outcome,peer,evidence.since,now,current);
+  const modelMessage=checking?RELOAD_STILL_OLD.en:reloadOutcomeModelText(outcome,peer.owner,peer.sessionId);
+  view.integrationReloadOutcome={...(outcome??{kind:'pending' as const}),targetRevision,
+    ...(humanMessage?{human_message:humanMessage}:{}),...(modelMessage?{model_message:modelMessage}:{})};
+  return view;
 }
 
 
@@ -181,12 +118,14 @@ export function recordReloadAttempt(store:SettingStore,peerId:string,attemptId:s
 
 
 
-export function modStaleNotice(store:SettingStore,peer:Pick<Peer,'id'|'state'>,staleSince:number,targetRevision:string|undefined,now=Date.now()):{tier:3|4}|undefined{
-  const record=store.setting<ModReloadRecord>(key(peer.id)),current=record&&record.targetRevision===targetRevision?record:undefined;
+export function modStaleNotice(store:SettingStore,peer:Pick<Peer,'id'|'state'>,staleSince:number,targetRevision:string|undefined,now=Date.now(),scope?:string):{tier:3|4}|undefined{
+  const record=reloadRecord(store,peer.id,now);
+  if(occupied(record))return;
+  const current=record&&record.targetRevision===targetRevision&&(scope===undefined||record.scope===scope)?record:undefined;
   if(current?.offeredAt===undefined)return now-staleSince>=MOD_STALE_NOTICE_MS?{tier:4}:undefined;
   const progress=current.progress;
   if(progress?.kind==='unavailable'||unconfirmedLimit(progress))return{tier:3};
   const settled=progress?.kind==='executed'?progress.at:current.attemptedAt;
-  if(settled!==undefined)return peer.state!=='busy'&&now-settled>=MOD_RELOAD_SETTLE_MS?{tier:3}:undefined;
+  if(settled!==undefined)return verificationDue(peer.state,settled,now)?{tier:3}:undefined;
   if(!progress&&now-current.offeredAt>=MOD_RELOAD_ATTEMPT_MS)return{tier:4};
 }

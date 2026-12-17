@@ -6,12 +6,54 @@ import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {claudeChildFile,findClaudeChild,type ClaudeChildRecord} from '../hosts/claude/claude-child.js';
 import {atomicJson} from '../shared/files.js';
+import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
 import type {Peer} from '../types.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 import {temporary} from './support/temporary.js';
 
 const record=(home:string,peerId:string,sessionId:string):ClaudeChildRecord=>({version:1,peerId,sessionId,cwd:home,address:'isolated-control',phase:'starting',hasSession:true,updatedAt:Date.now()});
+
+test('巡检与状态只复用同代 worker，缺失、换代、坏文件和修复立即可见',async t=>{
+  const {broker,store,c,x}=fixture(t),pair=store.pair(c.id,x.id),file=claudeChildFile(broker.home,c.id);
+  const internals=broker as unknown as {runtimeHealth:BrokerHealthCoordinator;syncClaudeChild(pairs:typeof pair[]):Promise<void>};
+  const health=internals.runtimeHealth,observe=()=>health.observedClaudeChild(c.id);
+  const status=()=>broker.status({host:'codex',sessionId:'x',callId:'status'}) as {partner:{worker?:{phase:string}}};
+  const child={...record(broker.home,c.id,c.sessionId!),phase:'active' as const,human:{kind:'question' as const,tool:'old'}};
+  mkdirSync(path.dirname(file),{recursive:true});
+  const read=fs.readFileSync,observations=t.mock.method(health,'observedClaudeChild');
+  let reads=0,replace=false;
+  t.mock.method(fs,'readFileSync',((name:fs.PathOrFileDescriptor,...args:any[])=>{
+    const result=Reflect.apply(read,fs,[name,...args]);
+    if(name===file){
+      reads++;
+      if(replace){replace=false;atomicJson(file,child);}
+    }
+    return result;
+  }) as typeof read);syncBuiltinESMExports();
+  try{
+    assert.equal(status().partner.worker,undefined);
+    assert.equal(observations.mock.callCount(),1,'同一状态中的健康、前台和接管提示共用缺失观察');
+    const publish=(tool:string)=>{
+      atomicJson(file,{...child,human:{...child.human,tool}});
+      fs.utimesSync(file,1000,1000);
+    };
+    publish('old');
+    const first=observe()!;first.human!.tool='仅本次修改';
+    await internals.syncClaudeChild([pair]);
+    assert.equal(observe()?.human?.tool,'old');
+    if(fs.statSync(file,{bigint:true}).ino)assert.equal(reads,1);
+    publish('new');assert.equal(observe()?.human?.tool,'new','大小和修改时间相同的原子换代');
+    publish('tmp');replace=true;
+    assert.equal(observe()?.human?.tool,'old','读取过程中换代时重新读取当前记录');
+    assert.equal(status().partner.worker?.phase,'active');
+    writeFileSync(file,'{','utf8');
+    assert.throws(observe,{code:'claude_child_unverified'});
+    publish('fix');assert.equal(observe()?.human?.tool,'fix');
+    fs.unlinkSync(file);assert.equal(observe(),undefined);
+    assert.equal(status().partner.worker,undefined);
+  }finally{t.mock.restoreAll();syncBuiltinESMExports();}
+});
 
 test('目录扫描按成员隔离坏 JSON、版本和读取错误，指定自有成员仍保留未知',t=>{
   const home=temporary(t),good=record(home,'good-member','good-session'),bad=record(home,'bad-member','bad-session');mkdirSync(path.join(home,'run'));

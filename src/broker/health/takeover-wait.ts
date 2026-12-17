@@ -29,15 +29,35 @@ export function takeoverWindowIdentity(lease:Pick<Takeover,'startedAt'|'window'|
 }
 
 
-export function takeoverAcquisitionError(peer:Peer,lease:Takeover){
-  const identity=takeoverWindowIdentity(lease),window=identity&&takeoverWindowText(peer.name,identity);
+export function takeoverAcquisitionError(peer:Pick<Peer,'id'|'host'|'name'>,lease:Takeover,offer?:{token?:string;observing?:boolean;notify?:boolean}){
+  const name=peer.name.replace(/[\p{Cc}\p{Cf}]/gu,' ');
+  const identity=takeoverWindowIdentity(lease),window=identity&&takeoverWindowText(name,identity);
   const scope=lease.window?.scope,boot=scope?.bootId&&!lease.window?.previousClaudeBinding&&!lease.foreign?.length&&
     peer.host!=='codex'&&compareWindowScope(scope,currentWindowScope())==='same';
-  const label=hostLabel(peer.host);
-  const user_text=(window?window.zh:peer.name+' 之前的接管窗口')+'还没确认关闭，所以暂时不能重新加入、配对或切换会话，以免两边同时写同一个会话。'+
-    'nxbridge 能确认那个窗口退出后会自动放开'+(boot?'，最晚在电脑重启后':'')+'。需要的话可以先加入一个新的 '+label+' 成员。';
-  const model_message='Rejoin, pairing or session switch refused because '+(window?.en??'the takeover window for '+JSON.stringify(peer.name))+
-    ' is not confirmed closed. Prevents concurrent writes. Auto-clears on proven exit'+(boot?' (at latest after reboot)':'')+'. A new '+label+' member can be added meanwhile.';
+  const label=hostLabel(peer.host),foreign=lease.foreign?.length??0;
+  const later='后来打开的 '+foreign+' 个窗口',original=window?.zh??name+' 之前的接管窗口';
+  const target=foreign?(lease.conflictOnly?name+' '+later:original+'和'+later):original;
+  const originalEn=window?.en??'the takeover window for '+JSON.stringify(name);
+  const en=foreign?(lease.conflictOnly?'the later windows for '+JSON.stringify(name):originalEn+' and all later windows'):originalEn;
+  let user_text=target+'还没确认关闭，所以暂时不能重新加入、配对或切换会话，以免两边同时写同一个会话。';
+  let model_message='Rejoin, pairing or session switch refused to prevent concurrent writes. '+en+' not confirmed closed.';
+  if(offer?.observing){
+    user_text+='已收到关窗确认。nxbridge 正在核对原会话是否连续 2 分钟没有新写入，请勿重复确认。';
+    model_message+=' The user already confirmed closure. Checking for 2 minutes without new writes. Do not ask again.';
+  }else if(offer?.token){
+    const domain=takeoverCommandDomain(),cmd='nxbridge confirm-closed --member '+peer.id+' --lease '+offer.token;
+    user_text+='如果'+(foreign&&(!lease.conflictOnly||foreign>1)?'这些窗口都':'那个窗口')+'已经关了，可以由你本人在 '+domain+
+      ' 的独立终端运行 '+cmd+' 确认。nxbridge 核实原会话连续 2 分钟没有新写入后，可以重试刚才的操作。';
+    model_message+=' Only if '+(foreign?'all those windows are':'that window is')+' closed, the user may run '+cmd+' in an independent terminal on '+domain+
+      '. Relay the command to the user. Never run it yourself. nxbridge checks for 2 minutes without new writes.';
+  }else{
+    user_text+='nxbridge 能确认'+(foreign?'这些窗口都':'那个窗口')+'退出后会自动放开'+(boot?'，最晚在电脑重启后':'')+'。需要的话可以先加入一个新的 '+label+' 成员。';
+    model_message+=' Auto-clears on proven exit'+(boot?' (at latest after reboot)':'')+'. A new '+label+' member can be added meanwhile.';
+  }
+  if(offer?.notify){
+    user_text+='核对通过后会通知发起这次操作的 AI 重试。';
+    model_message+=' If still working on the same request, wait for the result. Retry that operation only if cleared.';
+  }
   return Object.assign(new BridgeError('foreground_active',user_text),{user_text,model_message});
 }
 
@@ -97,7 +117,8 @@ export function takeoverWaitProblem(member:Member,wait:TakeoverWait,now:number,l
   const target=JSON.stringify(member.name)+' ('+host+(rejoined?', rejoined after leaving':leftRoom?', no longer in the room':'')+')';
   let zh:string,en:string;
   const failures=wait.failures??0;
-  const detail=!quiet&&failures>=3&&(reason==='settleFailed'||reason==='asserted'&&wait.readiness==='observing')?settlementFailure(wait):undefined;
+  const readiness=leftRoom&&reason==='asserted'?'revoked':wait.readiness;
+  const detail=!quiet&&failures>=3&&(reason==='settleFailed'||reason==='asserted'&&readiness==='observing')?settlementFailure(wait):undefined;
   if(detail){
     zh=lead+'还没能把'+(lead?'':' '+name+'的')+'原会话交还后台：'+detail.zh+'。已自动重试 '+failures+' 次，消息都还在，不会重发。'+
       (detail.step?detail.step+'，之后会自动接着处理。':'会继续自动重试。');
@@ -109,10 +130,10 @@ export function takeoverWaitProblem(member:Member,wait:TakeoverWait,now:number,l
     if(reason==='foreign'){
       const multiple=(wait.foreignCount??1)>1;
       zh=(lead||name)+'又在原来的窗口里打开了，已停下后台这边，避免两边同时写。'+
-        (multiple?'关掉这些窗口':'关掉那个窗口')+'后会自动接着处理。'+zhWindow;
+        (multiple?'关掉这些窗口':'关掉那个窗口')+(leftRoom?'后会自动重新核对。':'后会自动接着处理。')+zhWindow;
       en='An external window registered again for '+target+'.'+enWindow+' nxbridge paused its own sends to avoid concurrent writes. Session and messages kept without replay. Close '+
         (multiple?'those windows':'that window')+' for automatic rechecking.';
-      if(wait.token){
+      if(wait.token&&!leftRoom){
         const cmd='nxbridge confirm-closed --member '+member.member_id+' --lease '+wait.token;
         const which=wait.includeOriginal?(original?.zh??'原来的窗口')+'和后来又打开的窗口都':multiple?'后来打开的窗口都':'后来打开的那个窗口';
         zh+='如果'+which+'已经关了，可以由你本人在 '+wait.domain+' 的独立终端运行 '+cmd+' 确认，nxbridge 再核对 2 分钟没有新写入后会自动接着处理。';
@@ -120,21 +141,21 @@ export function takeoverWaitProblem(member:Member,wait:TakeoverWait,now:number,l
           ' closed, only the user may run '+cmd+' in an independent terminal on '+wait.domain+'. nxbridge re-observes 2 min, then resumes. Never run it yourself.';
       }
     }else{
-      const check=wait.readiness?readinessReason[wait.readiness]:{zh:'还在核实原会话能否接续',en:'Checking whether the original session can resume.'};
+      const check=readiness?readinessReason[readiness]:{zh:'还在核实原会话能否接续',en:'Checking whether the original session can resume.'};
       zh=lead+'已收到你的关窗确认。'+zhWindow;
       en='The user reported the takeover window closed for '+target+'.'+enWindow+' '+check.en+' Session and messages kept without replay.';
-      if(wait.readiness==='paused'){
+      if(readiness==='paused'){
         zh+=name+'已暂停，恢复后会接着核对。';
         en+=' Rechecks when the member resumes.';
-      }else if(wait.readiness==='window'){
+      }else if(readiness==='window'){
         zh+='原来的窗口还开着。请关掉原来的窗口，之后会自动接着处理。';
         en+=' Close the previous window for automatic rechecking.';
-      }else if(wait.readiness!=='revoked'){
+      }else if(readiness!=='revoked'){
         zh+='还没能核实 '+name+'原来的会话可以安全接续（'+check.zh+'），所以先不启动，会话和消息都还在，不会重发。nxbridge 会自动定期重新核对，核实后自动继续，不用再操作。';
         en+=' Rechecks periodically and continues automatically after verification. No further user action needed.';
       }
     }
-    if(wait.readiness==='revoked'){
+    if(readiness==='revoked'){
       zh+='原来的确认已经失效。需要等到能独立核实原窗口已退出，新的成员不能沿用这次确认。';
       en+=' Prior confirmation revoked. Waiting for independent exit evidence. A successor cannot use that confirmation.';
     }
@@ -152,7 +173,7 @@ export function takeoverWaitProblem(member:Member,wait:TakeoverWait,now:number,l
       '，后台先停着，会话和消息都还在，不会重发。'+(hint?.zh??trigger+'会自动重新核对。');
     en='Takeover exit unverified for '+target+' ('+reason+'). Background paused. Session and messages kept without replay. '+
       (hint?.en??(machine?'Rechecks when the original system is reachable.':'Rechecks on exit or new exit evidence.'));
-    if(!quiet&&wait.token){
+    if(!quiet&&wait.token&&!leftRoom){
       const command='nxbridge confirm-closed --member '+member.member_id+' --lease '+wait.token;
       zh+='只有确认窗口已经关掉时再运行这条命令。请本人在 '+wait.domain+' 的独立终端运行 '+command+'。nxbridge 仍会核对会话能否接续。';
       en+=' After verifying the window is closed, only the user may run '+command+' in an independent terminal on '+wait.domain+'. Never run it yourself. Readiness checks still apply.';

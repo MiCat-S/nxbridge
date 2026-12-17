@@ -29,7 +29,7 @@ function globalMemberTag(peers:readonly Peer[],peerId:string):string{
 function hookNotices(issues:any[]|undefined,name:(peerId:string)=>string|undefined,projected?:ReadonlySet<string>):string[]{
   const seen=new Set<string>(),lines:string[]=[];
   for(const issue of issues??[]){
-    if(issue?.code==='claude_mod_restart'&&issue.human_message){
+    if(issue?.code==='claude_mod_restart'&&issue.human_message&&!issue.quiet&&!projected?.has(issue.peerId)){
       lines.push(issue.human_message);continue;
     }
     if(issue?.scope==='config'&&issue.code==='hooks_trust_required'&&issue.config_home){
@@ -235,7 +235,7 @@ export function formatGlobalStatus(status:any):string{
     const formation=formationStatusProblem(peer.formation_plan,peer.agy_enrollment);
     return formation&&!formation.quiet?[terminalText(`${globalMemberTag(status.peers,peer.id)} · ${formation.zh}`)]:[];
   }));
-  const projected=new Set([...projectedRoomMembers,...pairs.filter((pair:any)=>Array.isArray(pair.problems)).map((pair:any)=>pair.codex)]);
+  const projected=new Set([...projectedRoomMembers,...pairs.filter((pair:any)=>Array.isArray(pair.problems)).flatMap((pair:any)=>[pair.codex,pair.claude])]);
   sections.push(...(status.capabilities?.identityIssues??[]).flatMap((issue:{peerId?:string;message:string;human_message?:string})=>
     issue.peerId&&projected.has(issue.peerId)?[]:[terminalText(issue.human_message??issue.message)]));
 
@@ -251,7 +251,7 @@ export function formatGlobalStatus(status:any):string{
   const issues=status.capabilities?.integrationIssues;
 
   if(Array.isArray(status.problems)){
-    const refreshing=new Set(issues?.filter((issue:any)=>issue.code==='hooks_refresh_pending').map((issue:any)=>issue.peerId));
+    const refreshing=new Set(issues?.filter((issue:any)=>['hooks_refresh_pending','mod_stale','mod_missing','claude_mod_restart','claude_mod_reload_pending'].includes(issue.code)).map((issue:any)=>issue.peerId));
     const others=status.peers.filter((p:Peer&{departed?:boolean})=>refreshing.has(p.id)&&!projected.has(p.id)&&
       !('departed'in p)&&['root','fork'].includes(p.kind)).map((p:Peer)=>({...p,member_id:p.id}));
     const ids=new Set(others.map((p:Peer)=>p.id));

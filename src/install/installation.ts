@@ -1,4 +1,5 @@
 import {embeddedSource} from "../shared/embedded-source.js";
+import {fileWork} from '../shared/workload.js';
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -166,18 +167,31 @@ export function ownsMarketplace(root:string,home:string):boolean{
   try{return inside(home,root)&&matchesManagedMarker(readJson<{owner:string}>(path.join(root,'.nxbridge-owned.json')).owner,home);}catch{return false;}
 }
 
-function cacheDirectory(realRoot:string,directory:string,host:'claude'|'codex'):boolean{
-  return inside(realRoot,realpathSync.native(directory))&&readJson<{name:string}>(path.join(directory,host==='claude'?'.claude-plugin':'.codex-plugin','plugin.json')).name==='nxbridge';
+function cachePlugin(realRoot:string,directory:string,host:'claude'|'codex'){
+  if(!inside(realRoot,realpathSync.native(directory)))return;
+  const plugin=readJson<{name:string;version?:string}>(path.join(directory,host==='claude'?'.claude-plugin':'.codex-plugin','plugin.json'));
+  if(plugin.name==='nxbridge')return plugin;
+}
+
+function installedCachePlugins(hostHome:string,host:'claude'|'codex'){
+  const plugins=new Map<string,NonNullable<ReturnType<typeof cachePlugin>>>();
+  const root=path.join(hostHome,'plugins','cache','nxbridge-local','nxbridge');
+  if(!existsSync(root))return plugins;
+  const realRoot=realpathSync.native(root);
+  if(!inside(realpathSync.native(hostHome),realRoot))return plugins;
+  for(const entry of readdirSync(root,{withFileTypes:true})){
+    if(!entry.isDirectory())continue;
+    const directory=path.join(root,entry.name);
+    try{
+      const plugin=cachePlugin(realRoot,directory,host);
+      if(plugin)plugins.set(directory,plugin);
+    }catch{                     }
+  }
+  return plugins;
 }
 
 export function installedCacheDirectories(hostHome:string,host:'claude'|'codex'):string[]{
-  const root=path.join(hostHome,'plugins','cache','nxbridge-local','nxbridge');
-  if(!existsSync(root))return[];
-  const realRoot=realpathSync.native(root);
-  if(!inside(realpathSync.native(hostHome),realRoot))return[];
-  return readdirSync(root,{withFileTypes:true}).filter(entry=>entry.isDirectory()).map(entry=>path.join(root,entry.name)).filter(directory=>{
-    try{return cacheDirectory(realRoot,directory,host);}catch{return false;}
-  });
+  return [...installedCachePlugins(hostHome,host).keys()];
 }
 
 export function cacheBelongsTo(directory:string,host:'claude'|'codex',home:string):boolean{
@@ -185,7 +199,7 @@ export function cacheBelongsTo(directory:string,host:'claude'|'codex',home:strin
   try{
     if(!sameDirectory(root,path.join(hostHome,'plugins','cache','nxbridge-local','nxbridge')))return false;
     const realRoot=realpathSync.native(root);
-    return inside(realpathSync.native(hostHome),realRoot)&&cacheDirectory(realRoot,directory,host)&&sameDirectory(readJson<{home:string}>(path.join(directory,'runtime.json')).home,home);
+    return inside(realpathSync.native(hostHome),realRoot)&&!!cachePlugin(realRoot,directory,host)&&sameDirectory(readJson<{home:string}>(path.join(directory,'runtime.json')).home,home);
   }catch{return false;}
 }
 
@@ -213,18 +227,20 @@ export function inspectInstallation(home:string):Record<string,unknown>{
 
 
 export function installedCacheStatus(home:string):{host:'claude'|'codex';directory:string;cacheVersion:string|null;nativeVersionAtUpdate:string|null;inventoryObservedAt:string|null;nativeInventoryLag:boolean;notice?:string}[]{
+  fileWork.pluginCacheChecks++;
   try{
     const state=readJson<{cacheDirectories?:{host:'claude'|'codex';directory:string}[];cacheInventory?:{directory:string;nativeVersion:string|null;observedAt:string}[]}>(path.join(home,'setup-state.json'));
 
-    const inventories=new Map<string,string[]>();
-    return(state.cacheDirectories??[]).filter(value=>{
+    const inventories=new Map<string,ReturnType<typeof installedCachePlugins>>();
+    return(state.cacheDirectories??[]).flatMap(value=>{
       try{
         const hostHome=path.resolve(value.directory,'../../../../..'),key=value.host+':'+hostHome;
-        let directories=inventories.get(key);if(!directories){directories=installedCacheDirectories(hostHome,value.host);inventories.set(key,directories);}
-        return directories.some(directory=>sameDirectory(directory,value.directory))&&sameDirectory(readJson<{home:string}>(path.join(value.directory,'runtime.json')).home,home);
-      }catch{return false;}
-    }).map(value=>{
-      const version=readJson<{version:string}>(path.join(value.directory,value.host==='codex'?'.codex-plugin':'.claude-plugin','plugin.json')).version;
+        let plugins=inventories.get(key);if(!plugins){plugins=installedCachePlugins(hostHome,value.host);inventories.set(key,plugins);}
+        const plugin=plugins.get(value.directory)??[...plugins].find(([directory])=>sameDirectory(directory,value.directory))?.[1];
+        if(!plugin||!sameDirectory(readJson<{home:string}>(path.join(value.directory,'runtime.json')).home,home))return[];
+        return[{value,version:plugin.version}];
+      }catch{return[];}
+    }).map(({value,version})=>{
       const inventory=state.cacheInventory?.find(record=>sameDirectory(record.directory,value.directory)),native=inventory?.nativeVersion??null,lag=native!==null&&native!==version;
       const condition=value.host==='codex'?'（需插件已启用，且本次安装已登记的 Codex 进程均已退出）':'';
       return{...value,cacheVersion:version??null,nativeVersionAtUpdate:native,inventoryObservedAt:inventory?.observedAt??null,nativeInventoryLag:lag,...(lag?{notice:`上次更新时原生插件清单显示 nxbridge ${native}，插件文件实际是 ${version}（只同步了文件）；不影响使用，想对齐时再执行一次 nxbridge update${condition}。`}:{})};

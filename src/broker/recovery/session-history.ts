@@ -1,14 +1,24 @@
+import {fileWork,readBytesByFamily} from '../../shared/workload.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Store } from '../../storage/store.js';
 import type { Endpoint, Host, Peer } from '../../types.js';
 import { historyStores, zstdRolloutPath } from '../../hosts/history-layout.js';
-import { observeRolloutHeaderSync, readRolloutBytesSync } from '../../hosts/codex/codex-rollout.js';
+import { observeRolloutHeaderSync, readRolloutBytesSync, ROLLOUT_HEADER_BYTES, RolloutFrames } from '../../hosts/codex/codex-rollout.js';
+import type { PatrolReads } from '../../hosts/codex/codex-patrol-reads.js';
 import {JsonObjectProjection,decodeJsonText,type JsonProjection} from '../../shared/json-object-projection.js';
 import {ProjectedJsonLines,type ProjectedJsonLine} from '../../shared/projected-json-lines.js';
 
 export type SessionHistoryState='present'|'missing'|'unknown';
-export interface SessionHistoryOptions {fresh?:boolean}
+export interface SessionHistoryOptions {fresh?:boolean;patrol?:SessionHistoryPatrol}
+interface HistoryCursor {scope:string;scan:ReturnType<typeof scanHistory>}
+export interface SessionHistoryPatrol {
+  reads:Pick<PatrolReads,'claim'>;
+  resume?:HistoryCursor;
+  paused?:HistoryCursor;
+}
+interface ReadPatrol {claim:(bytes:number)=>void;frames?:RolloutFrames}
+const deferred=Symbol('历史读取额度不足');
 export const sessionHistoryKey=(peerId:string):string=>'sessionHistory:'+peerId;
 
 interface FilesystemIdentity {dev:string;ino:string;birthtime:string}
@@ -25,6 +35,7 @@ interface HistoryResult {state:SessionHistoryState;file?:string;compressedFile?:
 type NativeEndpoint=Endpoint&{nativeSession?:{transcriptPath?:string}};
 type Identity='match'|'other'|'unknown';
 const HEAD_BYTES=64*1024,SEARCH_ENTRIES=1024,SEARCH_BYTES=8*1024*1024,CACHE_HOMES=16,MISSING_TTL=30000;
+const PATROL_BYTES=2*1024*1024;
 const scans=new WeakMap<Store,Map<string,HistoryCache>>();
 const verifications=new WeakMap<Store,Map<string,Promise<SessionHistoryState>>>();
 const registrations=new WeakMap<Store,Map<string,Promise<void>>>();
@@ -42,15 +53,17 @@ function context(peer:Peer,endpoint:Endpoint):{configHome:string;realHome:string
 }
 
 
-function readCodexIdentity(file:string,budget?:{bytes:number}):NativeIdentity{
+function readCodexIdentity(file:string,budget?:{bytes:number},patrol?:ReadPatrol):NativeIdentity{
   const fd=fs.openSync(file,'r');
   try{
     const stat=fs.fstatSync(fd);if(!stat.isFile()||!Number.isSafeInteger(stat.size))return{ids:[],unknown:true};
     const {header}=observeRolloutHeaderSync((start,length)=>{
-      const bytes=readRolloutBytesSync(fd,start,length);
+      patrol?.claim(length);
+      const bytes=readRolloutBytesSync(fd,start,length,'sessionHistory');
       if(budget)budget.bytes-=bytes.length;
       return bytes;
-    },stat.size);
+    },stat.size,undefined,patrol&&(patrol.frames??=new RolloutFrames(0,ROLLOUT_HEADER_BYTES)));
+    if(patrol)patrol.frames=undefined;
     return header?{ids:[header.meta.id],unknown:false}:{ids:[],unknown:true};
   }finally{fs.closeSync(fd);}
 }
@@ -143,7 +156,7 @@ class ClaudeIdentityScan {
     return this.corrupt||!id?{ids:[],unknown:true}:{ids:[id],unknown:false};
   }
 
-  step(budget:number):NativeIdentity|undefined{
+  step(budget:number,patrol?:ReadPatrol):NativeIdentity|undefined{
     const fd=fs.openSync(this.file,'r');
     try{
       const stat=fs.fstatSync(fd,{bigint:true}),stamp=fileStamp(stat),size=Number(stat.size);
@@ -161,7 +174,9 @@ class ClaudeIdentityScan {
       const buffer=Buffer.allocUnsafe(HEAD_BYTES),deadline=performance.now()+12;
       const stop=Math.min(this.size,this.offset+budget);
       while(!this.done&&this.offset<stop){
-        const count=fs.readSync(fd,buffer,0,Math.min(buffer.length,stop-this.offset),this.offset);
+        const length=Math.min(buffer.length,stop-this.offset);patrol?.claim(length);
+        const count=fs.readSync(fd,buffer,0,length,this.offset);
+        readBytesByFamily.sessionHistory+=count;
         if(!count)throw new Error('读取期间历史发生变化');
         this.offset+=count;this.lines.push(buffer.subarray(0,count),this.accept);
         if(performance.now()>=deadline)break;
@@ -172,10 +187,10 @@ class ClaudeIdentityScan {
     }finally{fs.closeSync(fd);}
   }
 
-  async rest():Promise<NativeIdentity>{
+  async rest(patrol?:ReadPatrol):Promise<NativeIdentity>{
     for(;;){
       await yieldScan();
-      const identity=this.step(1024*1024);if(identity)return identity;
+      const identity=this.step(1024*1024,patrol);if(identity)return identity;
     }
   }
 }
@@ -284,39 +299,63 @@ function auxiliaryDirectory(proof:HistoryProof,file:string):boolean{
 }
 
 
-async function scanHistory(store:Store,proof:HistoryProof,stores:AccessibleStores):Promise<HistorySnapshot>{
+async function* scanHistory(store:Store,proof:HistoryProof,stores:AccessibleStores,claim?:(bytes:number)=>number):
+  AsyncGenerator<void,{snapshot:HistorySnapshot;result:HistoryResult}>{
   const snapshot:HistorySnapshot={sessions:new Map(),compressed:new Set(),unknown:false,at:Date.now()};
   const pending=stores.names.map(name=>path.join(proof.realHome,name)),directories=new Map<string,string>(),files=new Map<string,string>();
-  let remaining=SEARCH_ENTRIES,budget={bytes:SEARCH_BYTES},started=performance.now();
+  let remaining=SEARCH_ENTRIES,budget={bytes:SEARCH_BYTES},started=performance.now(),slice=started,left=PATROL_BYTES;
+  const patrol:ReadPatrol|undefined=claim&&{claim(bytes){
+    if(bytes>left||claim(bytes)!==bytes)throw deferred;
+    left-=bytes;
+  }};
   while(pending.length){
     const directory=pending.pop()!,stat=fs.statSync(directory,{bigint:true});
     if(!stat.isDirectory()||!withinStores(proof,fs.realpathSync.native(directory),true))throw new Error('历史目录身份无法确认');
     directories.set(directory,fileStamp(stat));
 
+    fileWork.historyDirectories++;
     const entries=await fs.promises.readdir(directory,{withFileTypes:true});
     for(const entry of entries){
-      if(remaining--<=0||budget.bytes<HEAD_BYTES||performance.now()-started>=20){await yieldScan();remaining=SEARCH_ENTRIES;budget={bytes:SEARCH_BYTES};started=performance.now();}
+      if(remaining--<=0||budget.bytes<HEAD_BYTES||performance.now()-started>=20){
+
+        if(patrol&&performance.now()-slice>=100){
+          yield;slice=performance.now();left=PATROL_BYTES;
+          if(fileStamp(fs.statSync(directory,{bigint:true}))!==directories.get(directory))throw new Error('读取期间历史目录发生变化');
+        }
+        else await yieldScan();
+        remaining=SEARCH_ENTRIES;budget={bytes:SEARCH_BYTES};started=performance.now();
+      }
       const file=path.join(directory,entry.name);
       if(entry.isDirectory()){if(!auxiliaryDirectory(proof,file))pending.push(file);continue;}
       if(!entry.isFile()){snapshot.unknown=true;continue;}
       if(entry.name!==path.basename(proof.file)&&!/\.jsonl(?:\.|$)/i.test(entry.name))continue;
       if(/\.jsonl\.(?:gz|gzip|zst|zstd|xz|bz2|br|zip|lz4|lzma)$/i.test(entry.name)){snapshot.compressed.add(file);continue;}
       const stat=fs.lstatSync(file,{bigint:true}),stamp=fileStamp(stat);
+      if(!stat.isFile())throw new Error('读取期间历史发生变化');
       const scan=proof.host==='claude'?new ClaudeIdentityScan(file,proof,stamp):undefined;
-      const identity=scan?(scan.step(HEAD_BYTES)??await scan.rest()):readCodexIdentity(file,budget);
-      if(scan)budget.bytes-=HEAD_BYTES;
-      if(fileStamp(fs.lstatSync(file,{bigint:true}))!==stamp)throw new Error('读取期间历史发生变化');
-      files.set(file,stamp);
-      snapshot.unknown||=identity.unknown;
-      for(const id of identity.ids){let files=snapshot.sessions.get(id);if(!files){files=new Set();snapshot.sessions.set(id,files);}files.add(file);}
-      if(identity.ids.includes(proof.sessionId)){
-        if(scan)cacheKnownClaude(store,identityKey(file,proof),{stamp,fileIdentity:filesystemIdentity(stat),state:'match'});
-        snapshot.at=Date.now();return snapshot;
+      let identity:NativeIdentity|undefined;
+      for(;;)try{
+
+        if(!identity){
+          identity=scan?(scan.step(HEAD_BYTES,patrol)??await scan.rest(patrol)):readCodexIdentity(file,budget,patrol);
+          if(scan)budget.bytes-=HEAD_BYTES;
+          if(fileStamp(fs.lstatSync(file,{bigint:true}))!==stamp)throw new Error('读取期间历史发生变化');
+          files.set(file,stamp);
+          snapshot.unknown||=identity.unknown;
+          for(const id of identity.ids){let paths=snapshot.sessions.get(id);if(!paths){paths=new Set();snapshot.sessions.set(id,paths);}paths.add(file);}
+          if(!identity.ids.includes(proof.sessionId))break;
+          if(scan)cacheKnownClaude(store,identityKey(file,proof),{stamp,fileIdentity:filesystemIdentity(stat),state:'match'});
+        }
+        snapshot.at=Date.now();return{snapshot,result:snapshotResult(store,proof,snapshot,patrol)};
+      }catch(error){
+        if(error!==deferred)throw error;
+        yield;slice=performance.now();left=PATROL_BYTES;
+        if(fileStamp(fs.lstatSync(file,{bigint:true}))!==stamp)throw new Error('读取期间历史发生变化');
       }
     }
   }
   if(!snapshot.unknown&&!snapshot.compressed.size)snapshot.versions={directories,files};
-  snapshot.at=Date.now();return snapshot;
+  snapshot.at=Date.now();return{snapshot,result:snapshotResult(store,proof,snapshot)};
 }
 
 
@@ -338,10 +377,10 @@ function scopedProof(store:Store,peer:Peer,endpoint:Endpoint):HistoryProof|undef
   return proof;
 }
 
-function plainHistory(store:Store,proof:HistoryProof,file:string):HistoryResult|undefined{
+function plainHistory(store:Store,proof:HistoryProof,file:string,patrol?:ReadPatrol):HistoryResult|undefined{
   try{
     if(!withinStores(proof,fs.realpathSync.native(file)))return{state:'unknown'};
-    const identity=proof.host==='claude'?knownClaudeIdentity(store,file,proof).state:matchedIdentity(readCodexIdentity(file),proof.sessionId);
+    const identity=proof.host==='claude'?knownClaudeIdentity(store,file,proof).state:matchedIdentity(readCodexIdentity(file,undefined,patrol),proof.sessionId);
     return identity==='match'?{state:'present',file}:{state:'unknown'};
   }catch(error){if(!missing(error))throw error;}
 }
@@ -370,8 +409,8 @@ function compressedMatches(proof:HistoryProof,file:string):boolean{
   return plain===path.basename(proof.file)||plain===proof.sessionId+'.jsonl'||plain.endsWith('-'+proof.sessionId+'.jsonl');
 }
 
-function snapshotResult(store:Store,proof:HistoryProof,snapshot:HistorySnapshot):HistoryResult{
-  for(const file of snapshot.sessions.get(proof.sessionId)??[]){const result=plainHistory(store,proof,file);if(result)return result;}
+function snapshotResult(store:Store,proof:HistoryProof,snapshot:HistorySnapshot,patrol?:ReadPatrol):HistoryResult{
+  for(const file of snapshot.sessions.get(proof.sessionId)??[]){const result=plainHistory(store,proof,file,patrol);if(result)return result;}
   for(const file of snapshot.compressed){
     if(compressedMatches(proof,file)){
       try{if(fs.lstatSync(file).isFile())return{state:'present',compressedFile:pathKey(file)};}catch(error){if(!missing(error))throw error;}
@@ -457,12 +496,16 @@ function verificationScope(peer:Peer,endpoint:Endpoint,proof:HistoryProof):strin
   }]);
 }
 
-async function verifyScopedHistory(store:Store,peer:Peer,endpoint:Endpoint,proof:HistoryProof,stores:AccessibleStores,cache:HistoryCache,scope:string):Promise<SessionHistoryState>{
+async function verifyScopedHistory(store:Store,peer:Peer,endpoint:Endpoint,proof:HistoryProof,stores:AccessibleStores,cache:HistoryCache,scope:string,patrol?:SessionHistoryPatrol):Promise<SessionHistoryState>{
   try{
-    const snapshot=await scanHistory(store,proof,stores),current=scopedProof(store,peer,endpoint),after=accessibleStores(proof.realHome,peer.host,proof.stores);
+    const reads=patrol?.reads,key='session-history:'+peer.id;
+    const scan=patrol?.resume?.scope===scope?patrol.resume.scan:scanHistory(store,proof,stores,reads?bytes=>reads.claim(bytes,key,true):undefined);
+    const step=await scan.next();
+    if(!step.done&&patrol){patrol.paused={scope,scan};return'unknown';}
+    const current=scopedProof(store,peer,endpoint),after=accessibleStores(proof.realHome,peer.host,proof.stores);
 
-    if(!current||verificationScope(peer,endpoint,current)!==scope||!after||!sameStores(proof,after)||after.names.length!==stores.names.length)throw new Error('核验期间历史范围发生变化');
-    const result=snapshotResult(store,current,snapshot);
+    if(!step.done||!current||verificationScope(peer,endpoint,current)!==scope||!after||!sameStores(proof,after)||after.names.length!==stores.names.length)throw new Error('核验期间历史范围发生变化');
+    const {snapshot,result}=step.value;
     if(result.state==='missing'&&!currentMissingSnapshot(snapshot))throw new Error('核验期间历史发生变化');
     cache.snapshot=snapshot;
     if(result.state==='unknown'){cache.failures=Math.min(cache.failures+1,6);cache.retryAt=Date.now()+Math.min(15000*2**(cache.failures-1),300000);}
@@ -491,9 +534,10 @@ export function verifySessionHistory(store:Store,peer:Peer,endpoint:Endpoint,opt
     proof=rememberStores(store,peer,proof,stores);
     const scope=verificationScope(peer,endpoint,proof);let pending=verifications.get(store);
     if(!pending){pending=new Map();verifications.set(store,pending);}
-    const active=pending.get(scope);if(active)return active;
+
+    const key=options.patrol?'patrol:'+scope:scope,active=pending.get(key);if(active)return active;
     const cache=cacheFor(store,proof,stores);if(!options.fresh&&Date.now()<cache.retryAt)return Promise.resolve('unknown');
-    const jobs=pending,result=verifyScopedHistory(store,peer,endpoint,proof,stores,cache,scope).finally(()=>jobs.delete(scope));
-    jobs.set(scope,result);return result;
+    const jobs=pending,result=verifyScopedHistory(store,peer,endpoint,proof,stores,cache,scope,options.patrol).finally(()=>jobs.delete(key));
+    jobs.set(key,result);return result;
   }catch{return Promise.resolve('unknown');}
 }

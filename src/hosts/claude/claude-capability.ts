@@ -1,3 +1,4 @@
+import {fileWork} from '../../shared/workload.js';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {atomicJson,readJson} from '../../shared/files.js';
@@ -51,6 +52,7 @@ function readCapability(file:string,config:BridgeConfig):CapabilityReceipt|undef
   }catch{return;}
 }
 export function claudeBackground(home:string,config:BridgeConfig):ClaudeBackgroundCapability|undefined{
+  fileWork.claudeCapabilityChecks++;
   const current=readCapability(filename(home),config),legacy=readCapability(legacyFilename(home),config);
   const expected=binding(config);
   const matchingCurrent=current?.version===2&&current.commandKey===expected.commandKey&&current.launchOptionsKey===expected.launchOptionsKey?current:undefined;

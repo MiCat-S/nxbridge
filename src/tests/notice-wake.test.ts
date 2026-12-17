@@ -9,6 +9,7 @@ import {DeliveryHealth} from '../broker/health/delivery.js';
 import {emptyDeliveryCounts,type RuntimeNotice} from '../broker/health/contracts.js';
 import { noticeCanWake,noticeTier } from '../broker/health/notice-policy.js';
 import { HEALTH_WAKE_NOTICE } from '../types.js';
+import {QUIET_MS} from '../shared/status-visibility.js';
 
 const passiveIssues=['contract_inactive','mod_missing','mod_stale','inbound_hold','inbound_refuse','launch_failed','history_receipt_unverified','continuation_failed','pickup_exhausted','wake_queue_unverified','hooks_blocked','hooks_timeout','hooks_missing','hooks_trust_required','hooks_untrusted','turn_failed','native_denied','delivery_accepted','delivery_sending','delivery_runtimeQueued','delivery_held','delivery_unknown','delivery_refused','delivery_expired','context_stuck','turn_retrying','tool_wait','turn_silent','progress_unverified'];
 const passiveNotices=(subject:string):Partial<RuntimeNotice>[]=>[
@@ -78,8 +79,11 @@ test('重启的事实身份使用消息编号和状态，跨实例及历史裁�
 });
 
 test('真实 Mod 缺失路由的 Codex 副本是被动通知，不借助旧回执故障唤醒',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);
   f.broker.pairAnomalies.integration(f.c,{mcp:true});f.broker.pairAnomalies.observe(pair,f.c);
+  assert.deepEqual(f.broker.deliveryHealth.peek(pair.id,f.x.id),[],'静默期不能提前提醒对端');
+  t.mock.timers.tick(QUIET_MS);f.broker.pairAnomalies.observe(pair,f.c);
   const pending=f.broker.deliveryHealth.peek(pair.id,f.x.id)[0]!;
   assert.match(pending.message,/Mod/);assert.equal(pending.wake,false);
   await (f.broker as any).runtimeHealth.checkDeliveryHealth();

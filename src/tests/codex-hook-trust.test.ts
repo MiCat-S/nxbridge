@@ -7,7 +7,7 @@ import {acquireHostControl} from '../hosts/host-control.js';
 import { configHookTrustMessage } from '../hosts/codex/codex-hook-text.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { codexInitializeResult } from './support/registration.js';
-import { fixture } from './support/broker-fixture.js';
+import { fixture,seedPairIssues } from './support/broker-fixture.js';
 import { temporary, temporaryAlias } from './support/temporary.js';
 import { MOD_REVISION } from '../mod-revision.js';
 import { sameDirectory } from '../shared/files.js';
@@ -312,7 +312,7 @@ test('普通状态及 Mod 只读状态按故障成员的归属提供重启提示
   const codes=['hooks_restart_required','contract_inactive','hooks_missing'];
   for(const owner of ['nxbridge','user'] as const){
     f.store.updatePeer(f.x.id,{owner});f.store.updatePeer(f.c.id,{owner:owner==='user'?'nxbridge':'user'});
-    f.store.setSetting('pairIssues:'+f.x.id,{issues:codes.map(kind=>({kind,message:kind}))});
+    seedPairIssues(f.store,f.x.id,codes.map(kind=>({kind,message:kind})));
     const scoped:any=f.broker.status(actor),all:any=f.broker.status(),fast:any=await(f.broker as any).modRead(actor,'status',receipt,endpoint.epoch);
     for(const issues of [scoped.integrationIssues,all.capabilities.integrationIssues,fast.integrationIssues]){
       const partner=issues.filter((issue:any)=>issue.peerId===f.x.id);assert.equal(partner.length,3);

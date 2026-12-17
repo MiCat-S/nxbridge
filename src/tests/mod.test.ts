@@ -346,8 +346,14 @@ test('Claude Mod 重载允许独立任务，仍等后台子代理或未核验的
       assert.equal(updated.kind,'executed');
       assert.equal(h.calls.some(c=>c.operation==='turn-completed'),false,'有独立任务时只允许 Mod 重载，根轮事实不结算');
     }else{
-      assert.equal(updated.kind,scenario==='实际子代理'?'deferred':'blocked');
+      assert.equal(updated.kind,'blocked');
+      assert.equal(h.calls.some(c=>c.operation==='reload-attempt'&&c.update.kind==='reserve'),false,'未核实空闲时不消耗原生 Stop');
       assert.equal(updated.blocker,scenario==='后台子代理'||scenario==='实际子代理'?'subagent':scenario==='子代理加工作流'?'workflow':'unknown');
+      if(scenario==='实际子代理'){
+        h.$.agent.list=async()=>[];
+        await h.tick();
+        assert.equal(h.commandRuns.length,1,'后台子代理结束后沿用同一原生 Stop');
+      }
       if(scenario==='子代理加工作流'||scenario==='未知任务'){await h.tick();assert.deepEqual(h.commandRuns,[]);}
     }
   }
@@ -860,6 +866,28 @@ test('Mod 对话切换通知不唤醒、绝不直接写入对话：留到根会�
   assert.equal(h.appends.length,0);
 });
 
+test('Mod 未确认的唤醒只补报原结果，旧协议和已切换的会话不补报',async()=>{
+  for(const mode of ['原会话','无尝试编号','换会话']){
+    const h=await harness({deferPrompts:true});await h.run('session.start',{});
+    const notice={id:'wake',wake:true,message:'只提交一次',attemptId:mode==='无尝试编号'?undefined:'首次尝试'};
+    h.response('monitor',{notices:[notice]});
+    h.response('prompt',{context:[]});
+    h.response('monitor-ack',()=>{throw Error('回执结果不明');});
+    await h.tick('monitor');await h.consumePrompt();
+    h.response('monitor',{notices:[]});h.response('monitor-ack',{recorded:true});
+    if(mode==='换会话')h.session('另一会话');
+    await h.tick('monitor');await h.tick('monitor');
+    const receipts=h.calls.filter(call=>call.operation==='monitor-ack');
+    assert.equal(receipts.length,mode==='原会话'?2:1,mode);
+    for(const request of receipts){
+      assert.equal(request.attempt_id,notice.attemptId);assert.equal(request.state,'unknown');
+      assert.equal(request.error,'通知正文未出现在宿主上下文回执中');
+    }
+    assert.equal(h.prompts.length,1);
+    assert.equal(h.calls.filter(call=>call.operation==='monitor-prepare').length,1);
+  }
+});
+
 test('Mod 留在插件里的提醒随下一次输入提交附上；输入被丢弃时放回，已解决的不附',async()=>{
   const h=await harness();await h.run('session.start',{});
   h.response('monitor',{notices:[{id:'info',source:'pair_anomaly',wake:false,message:'info for next prompt'}]});await h.tick();
@@ -929,10 +957,24 @@ test('Mod 原生结束事件的清空和恢复原因跨越即时或延迟的会�
     await h.run('session.start',{});h.session(old);await h.snapshot('register');h.calls.length=0;
     await h.run('session.end',{sessionId:old,reason},async()=>{if(!delayed)h.session(fresh);return{sessionId:old};});
     assert.equal(h.calls.find(c=>c.operation==='context-end').reason,reason==='clear'?'reset':'switch');
-    if(delayed){h.session(fresh);await h.snapshot('register');}
-    const registration=h.calls.find(c=>c.sessionId===fresh&&['register','context-start'].includes(c.operation));
+    if(delayed){h.session(fresh);await Promise.all([h.tick('monitor'),h.tick('status')]);}
+    const registration=h.calls.find(c=>c.sessionId===fresh&&c.operation==='context-start');
     assert.ok(registration);assert.equal(registration.contextReason,reason==='clear'?'reset':'switch');
   }
+});
+
+test('Mod 结束回调前已捕获后继会话仍登记一次，时钟不重开已经结束的会话',async()=>{
+  const h=await harness();await h.run('session.start',{});h.calls.length=0;
+  await h.run('session.end',{sessionId:'session',reason:'resume'},async()=>{
+    await Promise.all([h.tick('monitor'),h.tick('status')]);
+    assert.equal(h.calls.some(c=>c.operation==='context-start'),false);
+    h.session('successor');
+    await h.run('classic.SessionStart',{session_id:'successor',permission_mode:'default'});
+    return{};
+  });
+  const starts=()=>h.calls.filter(c=>c.operation==='context-start');
+  assert.deepEqual(starts().map(c=>[c.sessionId,c.contextReason]),[['successor','switch']]);
+  await h.tick();assert.equal(starts().length,1);
 });
 
 test('Mod 迟到的旧结束事件不关闭新上下文，也不污染其后的未知轮转原因',async()=>{
@@ -1218,14 +1260,19 @@ test('Mod 与后台按宿主实际结果处理自动重载：'+scenario,async t=
   f.broker.pairAnomalies.integration(peer,{mod:true,modRevision:'f'.repeat(16)});
   t.mock.timers.tick(MOD_RELOAD_STABLE_MS);
   const evidence=()=>f.broker.pairAnomalies.modStale(peer)?.evidence;
-  h.response('status',()=>({paired:true,self:{id:peer.id},partner:{state:'ready'},
-    integrationIssues:evidence()?[{code:'mod_stale',peerId:peer.id}]:[],
-    ...reloadStatusView(f.store,peer,evidence(),MOD_REVISION,true)}));
+  let leaseProtocol=false;
+  h.response('status',()=>{
+    const projection=reloadStatusView(f.store,peer,evidence(),MOD_REVISION,true),action=projection.integrationAction;
+    if(action)leaseProtocol='leaseProtocol' in action&&action.leaseProtocol===1;
+    return{paired:true,self:{id:peer.id},partner:{state:'ready'},
+      integrationIssues:evidence()?[{code:'mod_stale',peerId:peer.id}]:[],...projection};
+  });
   const {key,epoch}=f.store.bindings.current(peer.id)!;
   let reports=0;
   h.response('reload-attempt',(input:any)=>f.broker.dispatch('mod.reload.attempt',{actor:{host:'claude',sessionId:peer.sessionId,callId:'reload-'+(++reports),binding:{key,epoch}},
     attempt_id:input.attempt_id,target_revision:input.target_revision,update:input.update}));
   const reloads=()=>h.calls.filter(call=>call.operation==='reload-attempt').map(call=>call.update.kind);
+  const expected=(kind:string)=>['waiting','blocked','reserve',...(leaseProtocol?['invoke']:[]),kind];
   const finish=async(id:string,background_tasks:unknown[]=[])=>{
     t.mock.timers.tick(10);
     await h.run('turn.start',{turnId:id});await h.run('classic.Stop',{...stopEvent(id),session_id:'version-reload-'+scenario,background_tasks});
@@ -1238,7 +1285,7 @@ test('Mod 与后台按宿主实际结果处理自动重载：'+scenario,async t=
   await finish('第一次空闲');assert.equal(h.commandRuns.length,1);
   await h.tick();await h.tick();assert.equal(h.commandRuns.length,1,'同一份空闲证据不重复派发');
   if(scenario==='远程拒绝'){
-    assert.deepEqual(reloads(),['waiting','blocked','reserve','unavailable']);
+    assert.deepEqual(reloads(),expected('unavailable'));
     assert.match(h.statuses.at(-1)!,/这个 Claude 会话不支持插件自动重载.*请重开这个会话/);
     assert.doesNotMatch(h.statuses.at(-1)!,/远程/);
     assert.equal(reloadAction(f.store,peer.id,evidence(),MOD_REVISION),undefined);
@@ -1256,7 +1303,7 @@ test('Mod 与后台按宿主实际结果处理自动重载：'+scenario,async t=
     return;
   }
   if(scenario==='命令被留作模型文本'){
-    assert.deepEqual(reloads(),['waiting','blocked','reserve','manual_required']);
+    assert.deepEqual(reloads(),expected('manual_required'));
     assert.match(h.statuses.at(-1)!,/不允许插件.*空闲时输入 \/reload-plugins/);
     await finish('不重放文本');await h.tick();assert.equal(h.commandRuns.length,1);
     return;

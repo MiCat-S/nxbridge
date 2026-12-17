@@ -80,28 +80,46 @@ for(const host of ['codex','claude'] as const){
 
 test('AGY 优先完整记录，简版和完整版任一继续写入都改变样本',async t=>{
   const f=fixture(t,'agy'),full=path.join(path.dirname(f.file),'transcript_full.jsonl');
+  const earlier=new Date(2026,5,1),later=new Date(earlier.getTime()+60_000);
+  fs.utimesSync(f.file,earlier,earlier);
   const normal=await f.sample();assert.ok(normal);
+  assert.equal(normal.modifiedAt,earlier.getTime());
   fs.copyFileSync(f.file,full);
+  fs.utimesSync(full,earlier,earlier);
   const first=await f.sample();assert.ok(first);assert.equal(first.file,full);assert.notEqual(first.stamp,normal.stamp);
   fs.appendFileSync(f.file,'{}\n','utf8');
+  fs.utimesSync(f.file,later,later);
   const second=await f.sample();assert.ok(second);assert.notEqual(second.stamp,first.stamp);
+  assert.equal(second.modifiedAt,later.getTime());
   fs.appendFileSync(full,'{}\n','utf8');
+  const latest=new Date(later.getTime()+60_000);
+  fs.utimesSync(full,latest,latest);
   const third=await f.sample();assert.ok(third);assert.notEqual(third.stamp,second.stamp);
+  assert.equal(third.modifiedAt,latest.getTime());
   fs.unlinkSync(full);fs.mkdirSync(full);assert.equal(await f.sample(),undefined);
 });
 
 test('Gemini 会话数据库、日志及旧格式只按原会话的文件版本取样',async t=>{
   const f=fixture(t,'agy'),dir=path.join(f.home,'conversations');
   fs.mkdirSync(dir);
+  const earlier=new Date(2026,5,1);
+  fs.utimesSync(f.file,earlier,earlier);
   let last=await f.sample();assert.ok(last);
-  fs.writeFileSync(path.join(dir,'other.db'),'另一会话');
+  const unrelated=path.join(dir,'other.db'),future=new Date(earlier.getTime()+86_400_000);
+  fs.writeFileSync(unrelated,'另一会话');
+  fs.utimesSync(unrelated,future,future);
   assert.deepEqual(await f.sample(),last);
   for(const suffix of ['.db','.db-wal','.db-shm','.pb']){
     const file=path.join(dir,f.lease.sessionId+suffix);
     fs.writeFileSync(file,'记录');
+    fs.utimesSync(file,earlier,earlier);
     const created=await f.sample();assert.ok(created);assert.notEqual(created.stamp,last.stamp);
+    assert.equal(created.modifiedAt,last.modifiedAt);
     fs.appendFileSync(file,'写入');
+    const written=new Date(created.modifiedAt+60_000);
+    fs.utimesSync(file,written,written);
     last=await f.sample();assert.ok(last);assert.notEqual(last.stamp,created.stamp);
+    assert.equal(last.modifiedAt,written.getTime());
     assert.deepEqual(await f.sample(),last);
   }
   fs.renameSync(dir,dir+'.old');fs.symlinkSync(dir+'.old',dir,process.platform==='win32'?'junction':'dir');

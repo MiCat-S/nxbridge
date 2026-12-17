@@ -26,6 +26,14 @@ export function claudeRootDiagnostic(code?:string){
   if(code==='claude_bypass_root_env')return CLAUDE_LAUNCH_DIAGNOSTICS.rootEnvironment;
   if(code==='claude_bypass_root_unsupported')return CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported;
 }
+export function claudeModeStep(name:string,exit?:RecoveryExit){
+  const room=exit?.kind==='room';
+  const zh='还没确认「'+name+'」原来的后台 Claude 是否已经退出。为免两个进程同时续写同一段对话，先不另开，消息都留着。等原会话重新连上，或 nxbridge 确认旧进程已经退出且能安全恢复时，会自动继续。';
+  const en='nxbridge is checking whether the original background Claude for '+name+' has exited. Messages are saved. To avoid two writers on the same history, nxbridge waits for the original session to reconnect or for a confirmed exit and safe resumption.';
+  if(!exit)return{zh,en};
+  return{zh:zh+'不想等的话，可以运行 '+exit.command+(room?' 让这个成员退出房间':' 解除配对')+'（未送达的消息会作废，聊天记录保留）。',
+    en:en+' To stop waiting, the user can run '+exit.command+(room?' to remove this member':' to unpair')+' (unsent messages cancelled, history kept).'};
+}
 export const CLAUDE_UNRESOLVED_LAUNCH_NOTICE=CLAUDE_LAUNCH_DIAGNOSTICS.unresolved.zh;
 export const CLAUDE_POLICY_WAIT='后台 Claude 已经启动，正在自动核对它的权限和收信设置，核对好之前先不给它派活。发给它的消息先存着。';
 export const CLAUDE_CREATION_DIAGNOSTICS={

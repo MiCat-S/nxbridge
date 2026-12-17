@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { BrokerSession } from '../../ipc/ipc.js';
 import {claudeIdentity,claudeRegistration} from '../../hosts/claude/identity.js';
 import type {codexProcessIdentity} from '../../process/process.js';
-import {CodexStartup} from './codex-startup.js';
+import {CodexStartup,type RegistrationState} from './codex-startup.js';
 import {BridgeError} from '../../shared/errors.js';
 import {AGY_MCP_INSTRUCTIONS,CLAUDE_PARTNER_INSTRUCTIONS,CODEX_MCP_INSTRUCTIONS} from '../instructions.js';
 import {type Actor,type Host,type Peer,type RegisterInput} from '../../types.js';
@@ -29,6 +29,7 @@ import { classifyCodexPermission, codexMetadataEvidence } from '../../hosts/code
 import { RECOVER_PARTNER_TOOL, recoverPartnerSchema } from '../../broker/recovery/managed-recovery.js';
 import { PARTNER_PROFILE_TOOL, modelProfileEffortJson, modelProfileSchema, partnerProfileAction } from '../../broker/profiles/partner-profile.js';
 import { CODEX_HOOK_TOOL, McpHook } from '../hooks/mcp-hook.js';
+import {brokerStartBlocked} from '../hooks/hook-output.js';
 import {claudeRootTool} from '../../hosts/claude/mcp-authority.js';
 import {agyMcpLaunch, requireAgyForegroundIdentity, requireAgyMcpIdentity} from './agy-session.js';
 import {agyPluginActive,type AgyProcessReader} from '../../hosts/agy/foreground-process.js';
@@ -181,8 +182,9 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
   let reconnect:NodeJS.Timeout|undefined,maintenance:Promise<void>|undefined,retries=0;
   const schedule=()=>{if(closing||reconnect||maintenance)return;reconnect=setTimeout(()=>{reconnect=undefined;void maintain();},Math.min(30000,1000*2**Math.min(retries++,5)));reconnect.unref();};
   const maintain=()=>maintenance??=(async()=>{
+    let registration:Readonly<RegistrationState>|undefined;
     try{
-      if(startup)locallyDisabled=!!(await startup.ensure(localContext?.sessionId)).disabled;
+      if(startup)locallyDisabled=!!(await startup.ensure(localContext?.sessionId,undefined,state=>{registration=state;})).disabled;
       else{
         if(localContext)locallyDisabled=!!disabledMember(bridgeHome(),localContext);
         if(locallyDisabled)return;
@@ -190,7 +192,8 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
       }
       retries=0;
     }catch(error){
-      if(startup&&!closing)process.stderr.write('nxbridge 启动窗口登记：'+(error instanceof Error?error.message:String(error))+'\n');
+      if(startup&&!closing&&!(registration?.connecting&&brokerStartBlocked(error)))
+        process.stderr.write('nxbridge 启动窗口登记：'+(error instanceof Error?error.message:String(error))+'\n');
     }
   })().finally(()=>{maintenance=undefined;if(!closing&&!locallyDisabled&&(startup?!startup.ready:!connection.connected))schedule();});
   server.oninitialized=()=>{initialized=true;if(closing)return;if(startup)void maintain();else if(host==='claude')void registerClaudeStartup();};

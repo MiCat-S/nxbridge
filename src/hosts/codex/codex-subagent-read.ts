@@ -168,7 +168,7 @@ async function readContinuation(file:string,sessionId:string,pending:readonly Co
   const fd=await open(file,'r').catch(()=>undefined);
   if(!fd)return unavailable();
   try{
-    const descriptor=await fd.stat({bigint:true}),size=Number(descriptor.size),readAt=rolloutReads(fd);
+    const descriptor=await fd.stat({bigint:true}),size=Number(descriptor.size),readAt=rolloutReads(fd,'codexSubagent');
     if(!descriptor.isFile()||!Number.isSafeInteger(size))return unavailable();
     let cached=continuationCache.get(cacheKey);
     const sameVersion=!!cached&&sameRolloutVersion(cached.descriptor,descriptor),large=size>ROLLOUT_SCAN_BYTES;

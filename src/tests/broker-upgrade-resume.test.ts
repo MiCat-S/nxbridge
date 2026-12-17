@@ -54,7 +54,7 @@ for(const legacy of [false,true])test('安装命令退出后，连续暂缓和�
   f.publish();f.record();
   if(process.platform==='win32')await windowsHookIdentityHelper(f.home);
   const old=await processIdentity(process.pid);
-  let seals=0,observed=0;
+  let seals=0;
   const holder=new CustodyHolder(f.home,old,async()=>{
     seals++;
     throw new BridgeError(seals===2?'timeout':'handoff_busy','旧服务仍在工作');
@@ -62,7 +62,6 @@ for(const legacy of [false,true])test('安装命令退出后，连续暂缓和�
   const listener=await listenServiceBroker(f.home,async(method,params)=>{
     if(method==='broker.handoff.prepare')return holder.prepare(params);
     assert.equal(method,'ping');
-    observed=seals;
     return{pid:old.pid,runtime:{generation:old.startedAt,buildId:'old'},handoff:{protocol:CUSTODY_PROTOCOL,...(!legacy&&{busyPreflight:true})}};
   });
   const trigger=new URL('../ipc/broker-upgrade-trigger.js',import.meta.url).href;
@@ -72,7 +71,8 @@ for(const legacy of [false,true])test('安装命令退出后，连续暂缓和�
     const home=process.argv[1];scheduleBrokerUpgradeResume(home,id=>pendingBrokerRuntime(home,id));`;
   try{
     await promisify(execFile)(process.execPath,['--input-type=module','-e',script,f.home],{windowsHide:true,timeout:3000});
-    await untilUpgrade(()=>observed>=3?true:undefined,'短客户端退出后未独立重试三次');
+
+    await untilUpgrade(()=>seals>=3?true:undefined,'短客户端退出后未独立重试三次');
     assert.deepEqual(readBrokerUpgradePending(f.home),f.pending);
 
     await listener.close();holder.close();

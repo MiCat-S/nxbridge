@@ -6,6 +6,7 @@ import {sameNativeEndpoint,closeVerifiedEndpoint} from '../lifecycle/closed-gene
 import type {Takeover} from './takeover.js';
 
 export function takeoverMembershipMatches(store:Store,lease:Takeover):boolean{
+  if(lease.detached)return false;
   const membership=store.cooperationFor(lease.peerId);
   return membership?.id===lease.pairId&&(lease.membershipId===undefined?
     membership.kind==='pair'||membership.legacyMember===true:membership.membershipId===lease.membershipId);

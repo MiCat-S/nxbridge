@@ -4,6 +4,7 @@ import {syncBuiltinESMExports} from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import {readHealthProfile,readPatrolProfile,readSessionProfile} from '../hosts/codex/codex-session-profile.js';
+import {PatrolReads} from '../hosts/codex/codex-patrol-reads.js';
 import {ReverseRolloutFrames,type RolloutFrame} from '../hosts/codex/codex-rollout.js';
 import {fixtureHardLink,temporary} from './support/temporary.js';
 
@@ -18,6 +19,89 @@ const block=message('x'.repeat(256*1024-Buffer.byteLength(message(''))));
 const compact=row('compacted',{replacement_history:[]},2000);
 const terminal=row('event_msg',{type:'task_complete',turn_id:'active'},3000);
 const usage=row('event_msg',{type:'token_count',info:{last_token_usage:{input_tokens:1200}}},3100);
+
+test('完整健康巡检按字节续读跨批首行和追加，只在追到末尾后发布权限、用量与轮次',async t=>{
+  const file=path.join(temporary(t),'bounded.jsonl');
+  const start=row('session_meta',{id,cwd:'目录'.repeat(15000)})+settings+terminal+padding;
+  writeFileSync(file,start);
+  const read=fs.read;let bytes=0;
+  t.mock.method(performance,'now',()=>0);
+  t.mock.method(fs,'read',((...args:any[])=>{bytes+=args[3];return Reflect.apply(read,fs,args);}) as typeof read);
+  syncBuiltinESMExports();
+  try{
+    const check=async()=>{
+      bytes=0;
+      const result=await readHealthProfile(file,id,()=>undefined,reads);
+      assert.ok(bytes<=chunk+512,'每批只能额外核验接缝');
+      if(result?.deferred)assert.deepEqual(result,{deferred:true});
+      return result;
+    };
+    for(let i=0;i<3;i++)assert.ok((await check())?.deferred);
+    appendFileSync(file,row('turn_context',{model:'next',approval_policy:'on-request'})+compact+usage+
+      row('event_msg',{type:'task_started',turn_id:'new'},4000));
+    let result=await check();
+    for(let i=0;i<20&&result?.deferred;i++)result=await check();
+    assert.ok(result?.verifiedCheckpoint);
+    assert.equal(result.verifiedSettings?.approvalPolicy,'on-request');
+    assert.equal(result.verifiedSettings?.approvalsReviewer,'user');
+    assert.deepEqual(result.runtime,{model:'next',effort:'high'});
+    assert.equal(result.turn?.id,'new');assert.equal(result.usage?.inputTokens,1200);
+    bytes=0;await readHealthProfile(file,id,()=>undefined);assert.equal(bytes,0);
+    appendFileSync(file,terminal);
+    assert.equal((await readHealthProfile(file,id,()=>undefined))?.turn?.state,'ready');
+    assert.ok(bytes<1024,'主动取证复用完整快照，只读新增尾部');
+  }finally{t.mock.restoreAll();syncBuiltinESMExports();}
+});
+
+test('续读时旧末尾未变但已读边界被改写，主动核验与巡检并发也不能沿用旧权限',async t=>{
+  const file=path.join(temporary(t),'rewrite.jsonl');
+  const original=row('turn_context',{approval_policy:'on-failure'});
+  const prefix=header+message('x'.repeat(chunk-Buffer.byteLength(header+message('')+original)))+original;
+  assert.equal(Buffer.byteLength(prefix),chunk);
+  writeFileSync(file,prefix+padding);
+  assert.deepEqual(await readHealthProfile(file,id,()=>undefined,reads),{deferred:true});
+  writeFileSync(file,prefix.replace('on-failure','on-request')+padding+terminal);
+  const [partial,active]=await Promise.all([
+    readHealthProfile(file,id,()=>undefined,reads),readHealthProfile(file,id,()=>undefined),
+  ]);
+  assert.deepEqual(partial,{deferred:true});
+  assert.equal(active?.verifiedSettings?.approvalPolicy,'on-request');
+  assert.equal(active?.turn?.state,'ready');assert.ok(active?.verifiedCheckpoint);
+});
+
+test('普通钩子撞上分批巡检时，冷扫描保留限额，已有完整基线的追加立即读完',async t=>{
+  const file=path.join(temporary(t),'overlap.jsonl');
+  writeFileSync(file,header+padding+settings);
+  const overlap=()=>Promise.all([
+    readHealthProfile(file,id,()=>undefined,reads),
+    readHealthProfile(file,id,()=>undefined,{claim:()=>assert.fail('并发钩子不能重复领额度')},'cold'),
+  ]);
+  assert.deepEqual(await overlap(),[{deferred:true},{deferred:true}]);
+  assert.ok((await readHealthProfile(file,id,()=>undefined))?.verifiedSettings);
+  appendFileSync(file,block+terminal);
+  const [patrol,hook]=await overlap();
+  assert.deepEqual(patrol,{deferred:true});
+  assert.equal(hook?.turn?.state,'ready');
+  assert.equal(hook?.verifiedSettings?.approvalPolicy,'never');
+});
+
+test('巡检恢复健康索引也扣额度，短缺时保留索引并在下一轮优先重放',async t=>{
+  const home=temporary(t),file=path.join(home,'source.jsonl'),again=path.join(home,'warm.jsonl');
+  writeFileSync(file,header+padding+settings);
+  fixtureHardLink(file,again);
+  const first=await readHealthProfile(file,id,()=>undefined);
+  assert.ok(first?.verifiedCheckpoint);
+  let now=0;t.mock.method(performance,'now',()=>now);
+  const patrol=new PatrolReads(),window=6*1024*1024;
+  patrol.claim(window-chunk-128);
+  const check=()=>readHealthProfile(again,id,()=>first.verifiedCheckpoint,patrol);
+  assert.deepEqual(await check(),{deferred:true});
+  now+=5000;
+  assert.ok(patrol.claim(window)<window-chunk,'其他读者须留出完整重放所需的额度');
+  const warm=await check();
+  assert.deepEqual(warm?.verifiedSettings,first.verifiedSettings);
+  assert.equal(warm?.verifiedCheckpoint,undefined);
+});
 
 test('启动从已验证来源重建实际设置，微量正文追加不写索引，来源变化立即更新',async t=>{
   const home=temporary(t),file=path.join(home,'original.jsonl'),again=path.join(home,'again.jsonl');

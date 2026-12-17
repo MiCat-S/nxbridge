@@ -4,11 +4,13 @@ import { codexHome } from '../../shared/local-paths.js';
 import { delay } from '../../shared/time.js';
 import { hookClockMs } from '../../shared/time-budget.js';
 import { codexBridgeTool } from '../../shared/codex-tool-name.js';
+import {brokerStartBlocked} from './hook-output.js';
+import type {RegistrationState} from '../mcp/codex-startup.js';
 import { IMAGE_CODEX_MCP_LIMIT, IMAGE_LEGACY_MCP_LIMIT, IMAGE_LIMITS, inlineImageMime } from '../../media/contracts.js';
 
 export const CODEX_HOOK_TOOL='nxbridge_hook';
 const HOOK_BUDGET_MS=9000;
-const temporary=new Set(['timeout','disconnected','broker_timeout','broker_start_pending','ENOENT','ECONNREFUSED','ECONNRESET','EPIPE',
+const temporary=new Set(['timeout','disconnected','broker_timeout','ENOENT','ECONNREFUSED','ECONNRESET','EPIPE',
   'starting','handoff_retry','stopping','rpc_backpressure']);
 const oversized=()=>new BridgeError('input_too_large','Codex hook 输入超过限制，未提交本次请求。');
 
@@ -39,7 +41,7 @@ export class McpHook {
   private recovery?:NodeJS.Timeout;
   private closed=false;
   constructor(private connection:Pick<BrokerSession,'connect'|'request'>,private budget=HOOK_BUDGET_MS,private namespace:'nxbridge'|'claude'='nxbridge',
-    private startup?:(threadId:string,check:()=>void)=>Promise<{disabled:unknown;current:()=>void}>){}
+    private startup?:(threadId:string,check:()=>void,observe?:(state:Readonly<RegistrationState>)=>void)=>Promise<{disabled:unknown;current:()=>void}>){}
   private recover(threadId:string):void{
     if(this.closed||this.recovery)return;
     this.recovery=setTimeout(()=>{
@@ -52,7 +54,7 @@ export class McpHook {
         await this.connection.connect();
         await this.connection.request('ping',{}, {timeout:remaining(),beforeSend:()=>{remaining();registration?.current();}});
       },HOOK_BUDGET_MS,undefined,true).then(()=>{this.unhealthy=false;},error=>{
-        if(temporary.has(error?.code))this.recover(threadId);
+        if(temporary.has(error?.code)||brokerStartBlocked(error))this.recover(threadId);
         else this.unhealthy=false;
       });
     },5000);this.recovery.unref();
@@ -75,10 +77,10 @@ export class McpHook {
     if(typeof threadId!=='string'||!threadId||typeof event?.session_id!=='string'||!event.session_id||event.hook_event_name!=='PostToolUse')throw new BridgeError('unverified_identity','隐藏 hook 只接受原生线程的 PostToolUse。');
     if(this.closed||this.unhealthy)return{};
     const started_at=Date.now(),monotonic_start_ms=hookClockMs(),began=performance.now();
-    let requesting=false,waiting=!!this.startup;
+    let requesting=false,waiting=!!this.startup,registrationState:Readonly<RegistrationState>|undefined;
     try{return await this.bounded(async remaining=>{
       const projected=hookInput(event,threadId);
-      const registration=await this.startup?.(threadId,remaining);
+      const registration=await this.startup?.(threadId,remaining,state=>{registrationState=state;});
       if(registration?.disabled)return{};
       remaining();
       waiting=false;
@@ -112,10 +114,10 @@ export class McpHook {
       }
     },this.budget,signal);}catch(error){
 
-      if(waiting)throw error;
-      if(temporary.has((error as {code?:string}).code??'')){
+      if(waiting&&!registrationState?.connecting)throw error;
+      if(temporary.has((error as {code?:string}).code??'')||!requesting&&brokerStartBlocked(error)){
         this.unhealthy=true;this.recover(threadId);
-        if(!requesting)return{};
+        if(!requesting&&(error as {uncertain?:boolean}).uncertain!==true)return{};
       }
       throw error;
     }

@@ -1,8 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {currentMemberStamp,effectEndpoint,effectReader,functionalDeliveryAt} from '../../storage/effect-scope.js';
 import {memberEnabled} from '../member-control.js';
-import {modStaleNotice} from '../../integration/mod/mod-reload.js';
-import {MOD_REVISION} from '../../mod-revision.js';
 import type {MessageFacts,Store} from '../../storage/store.js';
 import type {Peer} from '../../types.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
@@ -146,7 +144,6 @@ export class GroupHealthNotices {
       issue={...issue,firstSeenAt:Math.max(issue.firstSeenAt??now,since)};
     }else if(!isOwn(issue)&&!waiting&&!work?.owed)return;
     const tier=issue.kind==='provider_pause'?(waiting?4:3):
-      issue.kind==='mod_stale'?modStaleNotice(this.store,subject,issue.firstSeenAt!,MOD_REVISION,now)?.tier:
       issueTier(issue,subject,now,health,{...work,daemon:issue.kind==='contract_inactive'&&!!this.store.endpoint(subject.id)?.daemon});
     if(tier!==3&&tier!==4)return;
     const ids=rows.map(m=>m.id);

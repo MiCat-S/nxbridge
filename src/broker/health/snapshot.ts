@@ -8,6 +8,13 @@ import type {CooperationMembership} from '../../shared/room-model.js';
 import {BridgeError} from '../../shared/errors.js';
 import {partnerOf,type Actor,type Endpoint,type Host,type Pair,type Peer,type SessionBinding} from '../../types.js';
 import {assertClaudeSession,claudeForegroundWindow} from '../../hosts/claude/claude-session.js';
+import {claudeAutoHolds} from '../../hosts/claude/claude-auto-mode.js';
+import {holdsInbox,reloadRecord,type ReloadSource} from '../../integration/mod/mod-reload-ledger.js';
+import {matchesModRefreshMember,matchesModSource,matchModRefreshPermissions,modRefreshPermissions,modLaunchUnsettled,
+  modStopUnsettled,MOD_RESUME_IDENTITY_HOLD,type OwnedModRefresh} from '../../integration/mod/owned-mod-refresh.js';
+import type {ManagedIncident} from '../recovery/managed-recovery.js';
+import type {TransportMigration} from '../recovery/transport-migration.js';
+import {modDeliveryHeld} from './mod-inbox.js';
 import {originalPairWindow,pairLossKey,type PairLoss} from '../pairing/pair-loss.js';
 import {pairChangeKey,type PairChange} from '../pairing/pair-changes.js';
 import {storageError} from '../../storage/storage-errors.js';
@@ -49,7 +56,7 @@ function snapshotRoute(db:DatabaseSync,id:string,foreground:boolean):Endpoint|un
   const endpoints=snapshotEndpoints(db,id),selected=selectActiveEndpoint(endpoints.filter(e=>e.active),foreground);
   return selected===null?undefined:selected??endpoints.at(-1);
 }
-function snapshot(db:DatabaseSync,sender:Peer,sessionId:string,contextKey?:string):HealthSnapshot|undefined{
+function snapshot(db:DatabaseSync,sender:Peer,sessionId:string,contextKey?:string,purpose:'monitor'|'receipt'='monitor'):HealthSnapshot|undefined{
   let pairRow=activePairRow(db,sender.id,ledgerVersion(db)===ROOM_SCHEMA_VERSION),loss:PairLoss|undefined;
   const changeRow=db.prepare(                          embeddedSource("sql", `SELECT value FROM settings WHERE key=?`)).get(pairChangeKey(sender.id)),change=changeRow?JSON.parse(changeRow.value as string) as PairChange|null:undefined;
   if(!pairRow){
@@ -58,9 +65,10 @@ function snapshot(db:DatabaseSync,sender:Peer,sessionId:string,contextKey?:strin
     const previous=loss?.session_id===sender.sessionId?loss:change?.session_id===sender.sessionId?change:undefined;if(!previous)return;
     pairRow=db.prepare(                          embeddedSource("sql", `SELECT * FROM pairs WHERE id=? AND archived=1 AND (claude=? OR codex=?)`)).get(previous.pair_id,sender.id,sender.id);
   }
-  if(!pairRow||pairRow.paused&&!pairRow.archived||!['root','fork'].includes(sender.kind))return;
+
+  if(!pairRow||purpose==='monitor'&&pairRow.paused&&!pairRow.archived||!['root','fork'].includes(sender.kind))return;
   if(contextKey){const key=db.prepare(                          embeddedSource("sql", `SELECT value FROM settings WHERE key=?`)).get('hookContext:'+contextKey);if(!key||JSON.parse(key.value as string)!==sessionId)return;}
-  const pair:Pair={id:pairRow.id as string,claude:pairRow.claude as string,codex:pairRow.codex as string,paused:false,archived:!!pairRow.archived,createdAt:Number(pairRow.created_at)};
+  const pair:Pair={id:pairRow.id as string,claude:pairRow.claude as string,codex:pairRow.codex as string,paused:!!pairRow.paused&&!pairRow.archived,archived:!!pairRow.archived,createdAt:Number(pairRow.created_at)};
   const partnerRow=db.prepare(                          embeddedSource("sql", `SELECT data FROM peers WHERE id=?`)).get(partnerOf(pair,sender.id));if(!partnerRow)return;
   const partner=JSON.parse(partnerRow.data as string) as Peer;
   const binding=snapshotBinding(db,sender.id),partnerBinding=snapshotBinding(db,partner.id);
@@ -134,10 +142,59 @@ export function readMonitorSnapshot(home:string,host:Host,sessionId:string,nativ
   };
   return store?store.readSnapshot(read):readSnapshot(home,read);
 }
-function healthStorage(db:DatabaseSync,value?:HealthDeliverySnapshot):HealthStorage{
+interface SnapshotStorage extends HealthStorage {
+  pairFor(id:string):Pair|undefined;
+  noticesHeld():boolean;
+}
+
+
+
+function snapshotNoticesHeld(db:DatabaseSync,store:SnapshotStorage,{sender:peer,senderEndpoint:ep}:HealthSnapshot):boolean{
+  if(peer.host!=='claude')return false;
+  const id=peer.id;
+  if(modDeliveryHeld(store,id)||claudeAutoHolds(store,peer))return true;
+  const refresh=store.setting<OwnedModRefresh>('modReloadRestart:'+id);
+  if(refresh?.committed&&(modStopUnsettled(refresh)||modLaunchUnsettled(refresh)))return true;
+  if(peer.owner==='nxbridge'){
+    if(refresh?.sessionId===peer.sessionId&&refresh.code===MOD_RESUME_IDENTITY_HOLD)return true;
+    if(refresh?.committed&&refresh.phase!=='ready'&&matchesModRefreshMember(refresh,peer,store.cooperationFor?.(id))){
+      if(refresh.phase!=='failed')return true;
+      if(!matchesModSource(refresh.source,ep)&&!(ep?.active&&ep.modRevision&&refresh.servingPriorMod&&
+        matchesModSource(refresh.servingPriorMod,ep)&&matchModRefreshPermissions(refresh.permissions,modRefreshPermissions(ep))==='same'))return true;
+    }
+    const recovery=store.setting<ManagedIncident>('managedRecovery:'+id);
+    if(recovery?.state==='recovering'&&recovery.sessionId===peer.sessionId)return true;
+    const migration=store.setting<TransportMigration>('transportMigration:'+id);
+    if(migration?.state==='restarting'&&migration.sessionId===peer.sessionId)return true;
+  }
+
+  if(!ep?.pid||!ep.procStart)return false;
+  const same=(source?:Pick<ReloadSource,'pid'|'procStart'>)=>!!source&&source.pid===ep.pid&&source.procStart===ep.procStart;
+  const keys=statement(db,`SELECT key FROM settings WHERE (key>='modCompact:' AND key<'modCompact;')
+    OR (key>='modReload:' AND key<'modReload;' AND CASE WHEN json_valid(value) THEN
+      json_extract(value,'$.progress.kind')='reserved' OR json_extract(value,'$.command') IS NOT NULL END)
+    OR (key>='modReloadRestart:' AND key<'modReloadRestart;' AND CASE WHEN json_valid(value) THEN
+      json_extract(value,'$.committed')=1 AND json_extract(value,'$.phase')<>'ready' END)`).all();
+  for(const row of keys){
+    const key=String(row.key),owner=key.slice(key.indexOf(':')+1);
+    if(owner===id)continue;
+    if(key.startsWith('modCompact:')){
+      if(same(store.setting<{source:ReloadSource}>(key)?.source))return true;
+    }else if(key.startsWith('modReload:')){
+      const prior=reloadRecord(store,owner,Date.now());
+      if(holdsInbox(prior)&&same(prior?.command?.source??(prior?.progress?.kind==='reserved'?prior.progress.source:undefined)))return true;
+    }else{
+      const prior=store.setting<OwnedModRefresh>(key);
+      if(prior&&(modStopUnsettled(prior)&&same(prior.source)||modLaunchUnsettled(prior)&&same(prior.replacement)))return true;
+    }
+  }
+  return false;
+}
+function healthStorage(db:DatabaseSync,value?:HealthDeliverySnapshot):SnapshotStorage{
   const getPeer=(id:string)=>{const row=statement(db,'SELECT data FROM peers WHERE id=?').get(id);return row?JSON.parse(row.data as string) as Peer:undefined;};
   const rooms=ledgerVersion(db)===ROOM_SCHEMA_VERSION;
   return{transaction:fn=>fn(),getPeer,bindings:new SessionBindings(db,rooms),
+    noticesHeld(){return !!value&&snapshotNoticesHeld(db,this,value);},
     activeEndpoints:id=>snapshotEndpoints(db,id).filter(e=>e.active),
     pairFor:id=>value&&!value.pair.archived&&(value.pair.claude===id||value.pair.codex===id)?value.pair:undefined,
     cooperationFor:id=>{
@@ -152,11 +209,11 @@ function healthStorage(db:DatabaseSync,value?:HealthDeliverySnapshot):HealthStor
     setSetting:(key,value)=>writeSetting(db,key,value),event:(type,data)=>{statement(db,'INSERT INTO events(created_at,type,data) VALUES(?,?,?)').run(Date.now(),type,JSON.stringify(data));}};
 }
 
-export function updateHealthSnapshot<T>(home:string,host:Host,sessionId:string,contextKey:string|undefined,work:(health:DeliveryHealth,value:HealthDeliverySnapshot,storage:HealthStorage)=>T,native?:{pid:number;procStart:string}):T|undefined{
+export function updateHealthSnapshot<T>(home:string,host:Host,sessionId:string,contextKey:string|undefined,work:(health:DeliveryHealth,value:HealthDeliverySnapshot,storage:SnapshotStorage)=>T,native?:{pid:number;procStart:string},purpose:'monitor'|'receipt'='monitor'):T|undefined{
   const db=openHealthDatabase(home,false);if(!db)return;
   try{
     beginHealthWrite(db,'health.update');requireSqliteTransaction(db,true);
-    const sender=snapshotSender(db,host,sessionId,native),current=sender&&snapshot(db,sender,sessionId,contextKey);
+    const sender=snapshotSender(db,host,sessionId,native),current=sender&&snapshot(db,sender,sessionId,contextKey,purpose);
     if(!current)return;
     const session=assertSnapshotSession(current),value=deliverySnapshot(db,current),storage=healthStorage(db,value),health=new DeliveryHealth(storage);
 
@@ -176,7 +233,7 @@ export function acknowledgeRoomHealthNotice(home:string,sessionId:string,native:
     if(!snapshot)return false;
     const {value:current,session}=snapshot,storage=healthStorage(db),health=new DeliveryHealth(storage);
     if(session)health.bindForegroundWindow(id=>!!storage.setting('takeover:'+id)||claudeForegroundWindow(current.sender,current.senderEndpoint,session));
-    const rotation=state==='submitted'&&!!statement(db,`UPDATE context_notices SET acknowledged=1
+    const rotation=!attemptId&&state==='submitted'&&!!statement(db,`UPDATE context_notices SET acknowledged=1
       WHERE id=? AND pair_id=? AND recipient_membership_id=? AND acknowledged=2`).run(id,current.roomId,current.membershipId).changes;
     const result=rotation||health.acknowledgePassiveRoomNotice(current.roomId,current.sender.id,current.scope,id,state,error,attemptId);
     assertSqliteTransaction(db);db.exec(                          embeddedSource("sql", `COMMIT`));return result;

@@ -570,6 +570,9 @@ export function buildRepairVerdict(result:any,options:{fromDoctor?:boolean}={}):
   const recordOnly=unverifiedLegacy.length>0&&unverifiedLegacy.every(value=>typeof value.record_file==='string'&&!Number.isSafeInteger(value.pid))&&
     !verifiedLegacy.length&&!ownerRecovery?.pid&&!broker.lock?.owner?.pid&&!tokenBroken;
 
+  if(result?.remounted)return{ok:false,action_needed:true,items,next_command:'nxbridge repair --apply',
+    summary_zh:'磁盘挂载信息已变化，上次留下的连接文件看起来已经没有进程在用。运行 nxbridge repair --apply，nxbridge 会再核实一次，确认无误后清理它并启动后台。',
+    summary_en:'The disk mount changed and the old socket file appears unused. Run nxbridge repair --apply to check again, remove the unused file and start the broker.'};
   if(transientStarting){
     items.push({severity:'warning',zh:'协调器正在启动中（瞬时状态），请稍后再核对',en:VERDICT_TEXT_TABLE.brokerStartingItem});
     return{ok:false,action_needed:false,summary_zh:'协调器正在启动中，请稍后重新运行 nxbridge status 或 nxbridge doctor 核对，暂无需修复。',summary_en:VERDICT_TEXT_TABLE.repairStarting,items};
@@ -962,7 +965,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     const id=peer.id??peer.member_id,code=peer.launchFailure?.code??peer.launch_failure?.code;
     const refresh=peer.mod_reload_restart?.status_text;
     if(refresh?.zh){
-      addIssue({severity:peer.mod_reload_restart.state==='failed'?'warning':'info',area:'成员状态',code:'claude_mod_restart',zh:refresh.zh,en:refresh.en});
+      if(!peer.mod_reload_restart.quiet)addIssue({severity:peer.mod_reload_restart.state==='failed'?'warning':'info',area:'成员状态',code:'claude_mod_restart',zh:refresh.zh,en:refresh.en});
     }else if((code||peer.launchFailure?.message)&&!recoveryOwnsLaunchStep(peer.recovery)&&
       !(code==='claude_policy_unverified'&&Date.now()-(peer.launch_failure??peer.launchFailure).at<QUIET_MS)){
       const paired=options.current?report.status?.room?.kind==='pair'||report.status?.paired:bridge?.pairs?.some((pair:any)=>pair.claude===id||pair.codex===id);

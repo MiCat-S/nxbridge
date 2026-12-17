@@ -148,7 +148,7 @@ async function advance(tail:Tail,sessionId:string,stat:BigIntStats,header:number
 
 export async function readProfileTail(file:string,sessionId:string,key:string,fd:number,stat:BigIntStats,
   reads:Pick<PatrolReads,'claim'>,saved?:()=>ProfilePatrolCheckpoint|undefined):Promise<CodexProfileFacts|undefined>{
-  const size=Number(stat.size),read=rolloutReads(fd);
+  const size=Number(stat.size),read=rolloutReads(fd,'codexPatrolProfile');
   let cache=cursors.get(key);
   cursors.delete(key);
   if(cache&&!sameRolloutVersion(cache.stat,stat)&&(!sameRollout(cache.stat,stat)||stat.size<=cache.stat.size||

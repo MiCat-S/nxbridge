@@ -14,6 +14,7 @@ const load=name=>import(pathToFileURL(path.join(workspace,'dist',name+'.js'))),r
 const {preparePlugins}=await load('install/setup'),{DEFAULT_CONFIG}=await load('config/defaults'),{brokerCall,ensureBroker}=await load('ipc/ipc'),{configClient}=await load('hosts/codex/stdio-codex'),{startTerminal,codexComposerReady}=await load('native-tests/portable-terminal-fixture'),{resolveCli,runCli}=await load('process/host-command'),{delay}=await load('shared/time'),{processIdentity,codexArguments,codexAppServerArguments}=await load('process/process'),{recordOwnedProcess}=await load('process/owned-processes');
 const {readCompleteJsonl}=await load('tests/support/jsonl'),{readJsonAfterWrite}=await load('shared/file-observation');
 const {remainingTime}=await load('shared/time-budget'),{sameDirectory}=await load('shared/files'),{loadedCodexThreads}=await load('hosts/codex/codex-runtime-work');
+const {codexSubagent}=await load('hosts/codex/codex-lineage');
 const home=path.join(root,'bridge'),codexhome=path.join(root,'codex'),claudehome=path.join(root,'claude'),eventsFile=path.join(root,'hooks.jsonl'),hookOutputFile=path.join(root,'hook-output.jsonl'),resultFile=path.join(root,'result.json');
 const mcpStartupFile=path.join(root,'mcp-startup.jsonl'),mcpStartupLimitMs=3000;
 
@@ -150,7 +151,9 @@ try{
       }
       assert.ok((await loadedCodexThreads(observer,deadline)).has(threadId),'原生输入线程未出现在 daemon 已加载列表中');
       const {thread}=await observer.request('thread/read',{threadId,includeTurns:false},{timeout:remaining()});
-      assert.ok(thread.id===threadId&&thread.source==='cli'&&!thread.ephemeral&&thread.status.type!=='notLoaded'&&sameDirectory(thread.cwd,cwd),
+
+      assert.ok(thread.id===threadId&&['cli','vscode'].includes(thread.source)&&!codexSubagent(thread)&&
+        !thread.ephemeral&&thread.status.type!=='notLoaded'&&sameDirectory(thread.cwd,cwd),
         '工具清单必须来自本轮原生 TUI：'+JSON.stringify({id:thread.id,source:thread.source,ephemeral:thread.ephemeral,status:thread.status.type,cwd:thread.cwd}));
       const {data}=await observer.request('mcpServerStatus/list',{threadId,serverName:'nxbridge',detail:'toolsAndAuthOnly'},{timeout:remaining()});
       server=data.find(value=>value.name==='nxbridge');
@@ -166,7 +169,7 @@ try{
     }finally{
       if(observer!==client)observer?.close();
       const timings=mcpTimings();startupOffset+=timings.length;
-      stage({phase:'原生 MCP 首轮工具核对',probe,threadId,status:server?.runtimeStatus,tools:Object.keys(server?.tools??{}),timings});
+      stage({phase:'原生 MCP 首轮工具核对',probe,threadId,status:server?.runtimeStatus,tools:server&&Object.keys(server.tools??{}),timings});
     }
   };
   terminal=await start(false);await probeTurn('MCP_PROBE_1 默认 daemon 模式隔离复现');

@@ -201,9 +201,15 @@ export class CodexHooks {
       const group=groups.get(window.configHome)??[];group.push(window);groups.set(window.configHome,group);
     }
     if(!groups.size)return[];
-    const displayHomes=[...targets.map(target=>target.configHome),this.config.codexHome??codexHome(),...this.store.endpoints().filter(endpoint=>this.store.getPeer(endpoint.peerId)?.host==='codex').flatMap(endpoint=>endpoint.configHome?[endpoint.configHome]:[]),...this.store.bindings.all().filter(binding=>binding.host==='codex').map(binding=>binding.configHome)];
+
+    const displayHomes=[...targets.map(target=>target.configHome),this.config.codexHome??codexHome()];
+    let endpointHomes:string[]|undefined,bindingHomes:string[]|undefined;
     return [...groups].map(([configHome,group])=>{
-      const configKey=trust.configKey(configHome),displayHome=displayHomes.find(home=>trust.configKey(home)===configKey)??configHome;
+      const configKey=trust.configKey(configHome),matches=(home:string)=>trust.configKey(home)===configKey;
+      const displayHome=displayHomes.find(matches)
+        ??(endpointHomes??=this.store.endpoints().flatMap(endpoint=>endpoint.configHome&&this.store.getPeer(endpoint.peerId)?.host==='codex'?[endpoint.configHome]:[])).find(matches)
+        ??(bindingHomes??=this.store.bindings.all().filter(binding=>binding.host==='codex').map(binding=>binding.configHome)).find(matches)
+        ??configHome;
       const states=group.map(window=>trust.current(configHome,window.cwd));
       const state=states.some(state=>state==='required')?'required' as const:states.every(state=>state==='trusted')?'trusted' as const:'unknown' as const;
       const userWindows=group.map(window=>{
@@ -248,9 +254,10 @@ export class CodexHooks {
   private readConfigIssues(trust:HookTrustObservation,ids:readonly string[]|undefined,human:boolean,memberScope:boolean){
     const targets=this.targets(ids),groups=this.userConfigIssues(trust,targets,ids,human,memberScope);
     if(ids&&!ids.some(id=>this.store.getPeer(id)?.host==='codex'&&this.hooks.enabled(id)))return groups;
+    let windowTargets=memberScope||!ids?targets:undefined;
     const issues=this.requiredConfigTargets(targets,trust).map(target=>{
       const key=trust.configKey(target.configHome),group=groups.find(value=>trust.configKey(value.config_home)===key);
-      const users=group?[]:this.targets(memberScope?ids:undefined).filter(value=>value.peer.owner==='user'&&['root','fork'].includes(value.peer.kind)&&trust.configKey(value.configHome)===key);
+      const users=group?[]:(windowTargets??=this.targets()).filter(value=>value.peer.owner==='user'&&['root','fork'].includes(value.peer.kind)&&trust.configKey(value.configHome)===key);
       const userWindows=group?.user_windows??[...new Map(users.map(({peer})=>[peer.id,{name:peer.name,...(peer.sessionId?{session_id:peer.sessionId,resume_command:codexResumeCommand(peer.sessionId,target.configHome)}:{})}])).values()];
       const manual=human&&!group?userWindowReloadText(userWindows):undefined;
       return{scope:'config' as const,code:'hooks_trust_required' as const,config_home:target.configHome,message:configHookTrustMessage(target.configHome,human)+(manual?' '+manual:''),...(userWindows.length?{user_windows:userWindows}:{})};

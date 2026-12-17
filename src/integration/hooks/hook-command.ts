@@ -1,12 +1,17 @@
 import {BridgeError,describeError,referenceDeny} from '../../shared/errors.js';
+import {claudeFallbackTool} from '../../hosts/claude/mcp-authority.js';
 import {isEmbeddedWake,type Host} from '../../types.js';
-import {CLAUDE_END_FAILURE,codexSessionAnchor,hookControlPrompt,hookTimeoutMessage} from './hook-output.js';
+import {brokerStartBlocked,CLAUDE_END_FAILURE,codexSessionAnchor,hookControlPrompt,hookTimeoutMessage} from './hook-output.js';
 import {hookBudget,hookStartedAt} from '../../shared/time-budget.js';
 
 const needsReferenceDeny=(input:any)=>input?.hook_event_name==='PreToolUse'&&typeof input?.tool_input?.message==='string'&&input.tool_input.message.includes('nxref:');
 function hookErrorResult(rawHost:string|undefined,input:any,error:unknown,reason='hook result unconfirmed'):unknown{
   const control=input?.hook_event_name==='UserPromptSubmit'&&!input.agent_id&&!input.agent_transcript_path&&hookControlPrompt(input.prompt);
-  const result=control?{decision:'block',reason:'nxbridge 命令结果尚未确认：'+describeError(error)}:input?.hook_event_name==='UserPromptSubmit'&&isEmbeddedWake(input.prompt)?{continue:false}:needsReferenceDeny(input)?{hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:referenceDeny(reason)}}:{};
+  const authorization=rawHost==='claude'&&input?.hook_event_name==='PreToolUse'&&claudeFallbackTool(input.tool_name);
+  const denied=needsReferenceDeny(input)?referenceDeny(reason):authorization?'nxbridge could not verify authorization. Tool did not run.':undefined;
+  const result=control?{decision:'block',reason:'nxbridge 命令结果尚未确认：'+describeError(error)}:
+    input?.hook_event_name==='UserPromptSubmit'&&isEmbeddedWake(input.prompt)?{continue:false}:
+    denied?{hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:denied}}:{};
   return rawHost==='codex'?codexSessionAnchor(input,result):result;
 }
 
@@ -58,7 +63,7 @@ export async function hookCommand(args:string[],execute:(host:Host,input:any,pro
     if(rawHost==='claude'&&input?.hook_event_name==='SessionEnd'){
       process.stderr.write(CLAUDE_END_FAILURE+'\n');process.exitCode=1;
     }else{
-      process.stderr.write('nxbridge hook：'+describeError(error)+'\n');
+      if(!brokerStartBlocked(error))process.stderr.write('nxbridge hook：'+describeError(error)+'\n');
 
       let reason:string|undefined;
       if(!writing&&needsReferenceDeny(input)){

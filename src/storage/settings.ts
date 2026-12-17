@@ -13,7 +13,7 @@ const peerFamilies=[
   'nativeFeedback','formerMember','partnerProfileEvidence','takeoverResumed','agyForegroundResume',
   ...startupRecoveryFamilies,
   'claudeReplacement','claudeReplacementStage','claudeReplacementRetire','claudeReplacementReceipt',
-  'claudeContextHold','modReloadRestart','roomImageExposure','roomImageRejections','roomImageLog',
+  'claudeContextHold','modCompact','modMarkerUntil','modReloadRestart','roomImageExposure','roomImageRejections','roomImageLog',
   'agyRoomStatus','agyTypedPrompts','checkpoint','claudeAutoFallback','claudeHealth','claudeReceiptFloor','claudeTurnStart','codexDirect','codexFailedRecovery',
   'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence','codexIdentityConsent',
   'codexRecycleAt','codexRecycleCandidate','codexRecycleDeliveredTurn','codexRecycleUserLine','codexTranscript',
@@ -25,7 +25,8 @@ const peerFamilies=[
   'subagentCompletions','transportMigration','turnEndFact','turnEndForeground','turnEndIntervention',
   'turnEndOrigins','turnEndStop','roomDeliveryStatus','roomCodexWake','roomBatchHookBoundary','roomPassiveWake',
 ] as const;
-const cachedPeerFamilies=['receive','ref:agent','subagentCompletionSeen','agyOpeningReceipt','agyRecreation'] as const;
+const cachedPeerFamilies=['receive','ref:agent','subagentCompletionSeen','agyOpeningReceipt','agyRecreation',
+  'detachedArchive','detachedResult'] as const;
 const pairFamilies=['brokerDegraded','daemonWakeConsent','turnHealthIncident','explicitPairChoice','roomCompletionBudget','roomLeftHosts'] as const;
 export const explicitPairChoiceKey=(pairId:string)=>'explicitPairChoice:'+pairId;
 const pairMemberFamilies=['turnHealthDelivery'] as const;
@@ -33,7 +34,7 @@ const messageFamilies=['agyOrigin','claudeApproval','communicationTip:message','
 const legacyMessageAliases=['communicationTip:message','syncTip:message'] as const;
 const agedFamilies=['codexRecovery','roomReplyCall','roomReplyTurn'] as const;
 const hookAttemptsKey='codexHookRestarts',hookArchiveFamily=hookAttemptsKey+'.invalid';
-const processFamilies=['codexForegroundEnd','daemonNativeContext','providerRetries'] as const;
+const processFamilies=['codexForegroundEnd','daemonNativeContext','modInboxUntil','providerRetries'] as const;
 const retiredForwardingFamilies=['codexFinalForward','codexFinalForwardStreak'] as const;
 export const AGY_PROMPT_BATCH_CUTOFF_KEY='agyPromptBatchCutoff';
 const globalKeys=[
@@ -156,8 +157,10 @@ export function pruneSettings(db:DatabaseSync,owners:SettingOwners,rooms=false):
   statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND updated_at<? AND key<>?').run(...familyRange(hookArchiveFamily),owners.cutoff,typeof archive==='string'?archive:'');
 
   statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND updated_at<?').run(...familyRange('recoveryLaunches'),owners.now-3600000);
+  statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND updated_at<?').run(...familyRange('detachedResult'),owners.now-600_000);
   for(const [family,live,since] of [
     ['codexForegroundEnd',owners.foregroundEnds,owners.now],
+    ['modInboxUntil',owners.nativeGenerations,owners.idleCutoff],
     ['providerRetries',owners.endpointAddresses,owners.idleCutoff],
   ] as const)for(const {key} of statement(db,'SELECT key FROM settings WHERE key>=? AND key<? AND updated_at<=?').all(...familyRange(family),since)){
     const name=String(key);if(!live.has(name.slice(family.length+1)))deleteSetting(db,name);

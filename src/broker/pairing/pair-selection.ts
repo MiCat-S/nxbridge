@@ -244,7 +244,7 @@ export class PairSelections {
       if(!pair.archived)continue;
       const target=this.store.getPeer(partnerOf(pair,peer.id));
       if(!target||previous.has(target.id))continue;
-      const state=ownedPartnerRestoreState(this.store,target,undefined,false,waiting);
+      const state=ownedPartnerRestoreState(this.store,target,undefined,false,waiting,undefined,'pair');
       if(state==='resumable'||state==='unverified')previous.set(target.id,{state,at:pair.createdAt});
     }
     return previous;

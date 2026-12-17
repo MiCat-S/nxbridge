@@ -67,6 +67,24 @@ function identityQueries(t:TestContext,pid:number){
   return count;
 }
 
+test('探测临时降级后只从原生管理器接回原 PID，绝不通过配置中的故障入口启动',async t=>{
+  const f=await fixture(t),peer={...f.peer,owner:'nxbridge' as const,sessionId:f.record.sessionId};
+  t.mock.method(f.adapter as any,'childMode',()=>true);
+  f.adapter.list=async()=>assert.fail('不得经过故障入口');
+  let inventory:unknown[]|undefined;
+  t.mock.method(f.adapter as any,'officialResumeInventory',async()=>inventory);
+  const wake=()=>f.adapter.wake(peer,undefined,undefined,()=>assert.fail('不能启动第二个后台'));
+  for(const value of [undefined,[],[{...f.agent,pid:undefined,state:'working'}]]){
+    inventory=value;
+    await assert.rejects(wake(),{code:'claude_mode_pending'});
+    assert.deepEqual(nativeOwnership(f.home,peer.id),f.proof);
+    assert.equal(existsSync(claudeChildFile(f.home,peer.id)),false);
+  }
+  inventory=[f.agent];await wake();
+  assert.equal((await f.adapter.discover(peer.sessionId,peer.id))?.endpoint.pid,f.identity.pid);
+  assert.equal(nativeOwnership(f.home,peer.id)?.id,f.proof.id);
+});
+
 test('Claude 暂未发布 PID 但原控制器仍存活时不重复恢复、不替换启动归属',async t=>{
   const f=await fixture(t),proof={...f.proof,native:{pid:2147483647,startedAt:'已退出的原生子进程'}};
   saveNativeOwnership(proof);saveClaudeBackground(f.home,(f.adapter as any).config,{available:true,checkedAt:Date.now()});

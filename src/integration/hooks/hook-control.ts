@@ -19,7 +19,7 @@ import { unverifiedHookOutput } from '../../broker/health/hook-identity.js';
 import { formatStatus } from '../mcp/presentation.js';
 import { codexHookApproval } from '../../hosts/codex/codex-permission.js';
 import {claudeFallbackRpcName,claudeFallbackTool} from '../../hosts/claude/mcp-authority.js';
-import {codexHookContextBudget,hookMemberCommand} from './hook-output.js';
+import {brokerStartBlocked,codexHookContextBudget,hookControlPrompt,hookMemberCommand} from './hook-output.js';
 
 export interface HookExecution {
   home?:string;configHome?:string;configHomeExplicit?:boolean;startedAt?:number;deadline?:number;
@@ -97,8 +97,8 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   }
   }catch(error){
     const skipped=staleRegistration(error);if(skipped)return skipped;
-    process.stderr.write('nxbridge hook 登记：'+describeError(error)+'\n');
     if(!['ENOENT','ECONNREFUSED','EPIPE','disconnected','broker_timeout','timeout','starting','handoff_retry','stopping','storage_busy','rpc_backpressure','broker_busy','daemon_thread_ended','daemon_unavailable','daemon_identity_changed','unverified_parent'].includes((error as {code?:string}).code??''))throw error;
+    if(!brokerStartBlocked(error))process.stderr.write('nxbridge hook 登记：'+describeError(error)+'\n');
   }
   try{
   if((!runtime.appServer||runtime.managedDaemon)&&!input.actor){
@@ -117,12 +117,12 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   try{result=await brokerCall('hook',{...input,nxbridge_rule_output_started_at:startedAt,nxbridge_monotonic_start_ms:commandStart},
     {timeout:2000,start:input.hook_event_name==='SessionStart'});}
   catch(error){
-    if(!monitor)throw error;
+    if(!monitor||input.hook_event_name==='UserPromptSubmit'&&hookControlPrompt(input.prompt))throw error;
 
     if(input.hook_event_name==='UserPromptSubmit'&&isEmbeddedWake(input.prompt))return{continue:false};
     notices=await collectRuntimeNotices(home,'codex',input.session_id,runtime,input.context_key,undefined,undefined,{deadline});
     if(!notices.length)throw error;
-    process.stderr.write('nxbridge hook：'+describeError(error)+'\n');
+    if(!brokerStartBlocked(error))process.stderr.write('nxbridge hook：'+describeError(error)+'\n');
   }
   if(disabledMember(home,{host,sessionId:input.session_id,...runtime,configHome})){input.nxbridge_disabled=true;return disabledResult;}
   if(result?.continue===false)return result;

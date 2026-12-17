@@ -15,7 +15,7 @@ interface NativeRecord extends Scope {
   active?:{initialClaims?:Claim[];midturnBatches?:{claims?:Claim[];settled?:boolean}[]};committed?:boolean;
   pairId?:string;attempts?:number;state?:string;receivedSid?:boolean;retired?:boolean;
 }
-const families=['takeover','takeoverPermission','roomFormationActivation','transportMigration',
+const families=['takeover','detachedArchive','takeoverPermission','roomFormationActivation','transportMigration',
   'agyOpeningReceipt','agyRecreation','agyRoomStatus','agyCustody','agyPromptCommand','agyNativeRequest'];
 
 
@@ -96,12 +96,12 @@ export function retainNativeMemberships(db:DatabaseSync,cutoff:number):Set<strin
         let scope:unknown;
         try{scope=JSON.parse(id);}catch{continue;}
         if(Array.isArray(scope))retain(scope[1],scope[2],scope[0]);
-      }else retain(id,membership);
+      }else retain(id,family==='detachedArchive'?undefined:membership);
       continue;
     }
     if(!value)continue;
     switch(family){
-      case 'takeover':retain(id,value.membershipId,value.pairId);break;
+      case 'takeover':case 'detachedArchive':retain(id,value.membershipId,value.pairId);break;
       case 'takeoverPermission':retainPermission(id,value);break;
       case 'roomFormationActivation':retainActivation(id,value as Activation);break;
       case 'transportMigration':

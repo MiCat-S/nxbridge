@@ -33,6 +33,27 @@ test('原生 hook 标准输入跨数据块切开中文与 Emoji 时仍逐字保�
   assert.equal(value.result.prompt,prompt);
 });
 
+test('协调器启动退避时命令 hook 不刷屏，保留锚点、命令拦截、唤醒和工具准入',async()=>{
+  const control=pathToFileURL(path.join(PACKAGE_ROOT,'dist/integration/hooks/hook-control.js')).href;
+  const failure=(uncertain=false)=>`throw Object.assign(Error('协调器启动退避'),{code:'broker_start_backoff',uncertain:${uncertain}})`;
+  const invokeHook=(event:string,extra={})=>invoke(
+    `import {hook} from ${JSON.stringify(control)};`+script(`async(host,input,provided)=>hook(host,input,provided,{
+      runtime:{pid:process.pid,procStart:'test'},call:async()=>{${failure()}}
+    })`),{hook_event_name:event,session_id:'test',...extra});
+  const start=await invokeHook('SessionStart');
+  assert.equal(start.err,'');assert.match(start.result.hookSpecificOutput.additionalContext,/standing developer instructions/);
+  const wake=await invokeHook('UserPromptSubmit',{prompt:WAKE_NOTICE});
+  assert.equal(wake.err,'');assert.deepEqual(wake.result,{continue:false});
+  const command=await invokeHook('UserPromptSubmit',{prompt:'nxbridge status'});
+  assert.equal(command.result.decision,'block');assert.match(command.result.reason,/协调器启动退避/);
+  const denied=await invokeHook('PreToolUse',{tool_input:{message:'nxref:msg:pending'}});
+  assert.equal(denied.result.hookSpecificOutput.permissionDecision,'deny');
+  const claude=await invoke(script(`async()=>{${failure()}}`,'claude'),{hook_event_name:'PreToolUse',tool_name:'mcp__bridge__read_messages'});
+  assert.equal(claude.result.hookSpecificOutput.permissionDecision,'deny');
+  const unknown=await invoke(script(`async()=>{${failure(true)}}`),{hook_event_name:'PostToolUse'});
+  assert.match(unknown.err,/协调器启动退避/);
+});
+
 test('短事件总预算覆盖未关闭 stdin、异步模块加载和悬挂写后回执',{timeout:20000},async t=>{
   const stdin=await invoke(script('async()=>({})'),{}, {openStdin:true});assert.match(stdin.result.systemMessage,/timed out after 3s/);assert.ok(stdin.wall<3000,JSON.stringify(stdin));
 

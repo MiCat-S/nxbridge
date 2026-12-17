@@ -318,7 +318,7 @@ export async function durable(thread:CodexThread,deadline?:number):Promise<void>
 async function readDurableProof(file:string,sessionId:string,turnId:string,expires:number):Promise<BridgeError|undefined>{
   const fd=await open(file,'r').catch(()=>undefined);if(!fd)throw missingDurableHistory();
   try{
-    const read=rolloutReads(fd),stat=await fd.stat({bigint:true}),size=Number(stat.size);
+    const read=rolloutReads(fd,'codexRuntimeWork'),stat=await fd.stat({bigint:true}),size=Number(stat.size);
     if(!stat.isFile()||!Number.isSafeInteger(size))throw missingDurableHistory();
     const checkTime=()=>{if(performance.now()>=expires)throw new BridgeError('timeout','读取 Codex 已保存的会话记录超时，这次没有重启。');};
     const observation=await observeRolloutHeader(read,size,sessionId,expires),{header}=observation;

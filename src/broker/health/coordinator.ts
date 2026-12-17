@@ -1,3 +1,4 @@
+import {inboxWrites} from './mod-inbox.js';
 import {daemonDelivery,nativeDeliveryWait} from '../delivery/delivery-guidance.js';
 import {deliverySince} from '../delivery/delivery-onset.js';
 import {codexThreadState} from '../../hosts/codex/codex-thread-state.js';
@@ -73,6 +74,7 @@ interface HealthHooks {
  requireEnabled(peer:Peer):void;
  ownedClaudeLaunchReady(peer:Peer):boolean;
  claudeDeliveryAllowed(peer:Peer,endpoint:Endpoint):boolean;
+ modDeliveryHeld?(peer:Peer):boolean;
  ownedClaudeLaunchFailure(peer:Peer):Peer['launchFailure'];
  signalCodexWake(peer:Peer,endpoint:Endpoint):Promise<void|typeof SKIPPED>;
  signalEmbeddedWake(peer:Peer,endpoint:Endpoint):Promise<void>;
@@ -88,6 +90,8 @@ interface HealthHooks {
 }
 
 interface RuntimeProbeFailure {scope:string;retryAt:number}
+interface ChildFile {file:string;cached?:{stat:BigIntStats;record:ClaudeChildRecord}}
+const sameChildFile=(a:BigIntStats,b:BigIntStats)=>a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs;
 
 
 export class BrokerHealthCoordinator {
@@ -95,7 +99,7 @@ export class BrokerHealthCoordinator {
   private noticeAbort=new AbortController();
   private modelRequests=new CodexModelRequests();
   private nextImageLogCheck=0;
-  private offlineChildren=new Map<string,{stat:BigIntStats;record:ClaudeChildRecord}>();
+  private childFiles=new Map<string,ChildFile>();
   private deliveryHealthCheckedAt=0;
   private unqueuedHealthCheckedAt=0;
   private runtimeProbes=new Map<string,{key:string;at:number;work:Promise<RuntimeAvailability>}>();
@@ -104,6 +108,7 @@ export class BrokerHealthCoordinator {
   private healthCheckedAt=0;
   private turnHealthProbes=new Map<string,{key:string;at:number}>();
   private readonly checkingTurns=new Set<string>();
+  private readonly deferredProfiles=new Map<string,{file:string;scope:string;at:number}>();
   private pendingToolEvidence=new Map<string,CodexPendingTools&{scope:string}>();
   private mcpCleanupChecks=new Map<string,Promise<void>>();
   private readonly groupNotices:GroupHealthNotices;
@@ -115,7 +120,7 @@ export class BrokerHealthCoordinator {
   private runtimeEndpoint(id:string):Endpoint|undefined{return this.environment.store.endpoint(id)??this.environment.store.endpoints(id).at(-1);}
   get pending():boolean{return this.healthRequests.size>0;}
   prune(peers:ReadonlyMap<string,unknown>):void{
-    for(const records of [this.runtimeProbes,this.failedRuntimeProbes,this.turnHealthProbes,this.pendingToolEvidence,this.offlineChildren])
+    for(const records of [this.runtimeProbes,this.failedRuntimeProbes,this.turnHealthProbes,this.pendingToolEvidence,this.childFiles,this.deferredProfiles])
       for(const id of records.keys())if(!peers.has(id))records.delete(id);
   }
   get abortSignal():AbortSignal{return this.noticeAbort.signal;}
@@ -416,7 +421,7 @@ export class BrokerHealthCoordinator {
 
   private noticeBlocked(pair:Pair,recipient:Peer):boolean{
     return this.hooks.stopped()||!!this.hooks.startupPending?.(recipient.id)||assertedTakeover(this.environment.store,recipient.id)||
-      hostingGate(this.environment.store,recipient)||!this.hooks.enabled(pair.claude)||!this.hooks.enabled(pair.codex);
+      !!this.hooks.modDeliveryHeld?.(recipient)||hostingGate(this.environment.store,recipient)||!this.hooks.enabled(pair.claude)||!this.hooks.enabled(pair.codex);
   }
   async prepareNotices(actor:Actor,ids?:string[],admit=true,requireWake=false,readyBoundary=false):Promise<RuntimeNotice[]>{
     const {store}=this.environment;
@@ -480,16 +485,20 @@ export class BrokerHealthCoordinator {
     const {store}=this.environment;
       const route=()=>{
         const recipient=store.peer(peer.id);
-        if(this.hooks.stopped()||!this.hooks.enabled(peer.id)||recipient.sessionId!==peer.sessionId||recipient.state!=='ready'||
+        if(this.hooks.stopped()||this.hooks.modDeliveryHeld?.(recipient)||!this.hooks.enabled(peer.id)||recipient.sessionId!==peer.sessionId||recipient.state!=='ready'||
           !originalPairWindow(store,recipient,loss)||pairLoss(store,recipient)?.id!==loss.id)return;
         return this.runtimeEndpoint(peer.id);
       };
       const endpoint=route();
       if(!endpoint||!peer.sessionId||await sessionPresence(store,store.peer(peer.id),probeProcesses,this.environment.home)!=='absent')return;
-      const beforeSubmit=async()=>{
-        if(route()?.epoch!==endpoint.epoch||await sessionPresence(store,store.peer(peer.id),probeProcesses,this.environment.home)!=='absent'||route()?.epoch!==endpoint.epoch)return false;
+      let finished=false,releaseWrite:(()=>void)|undefined;
+      const beforeSubmit=async(deadline?:number)=>{
+        if(route()?.epoch!==endpoint.epoch||await sessionPresence(store,store.peer(peer.id),probeProcesses,this.environment.home)!=='absent'||
+          finished||deadline!==undefined&&performance.now()>=deadline||route()?.epoch!==endpoint.epoch)return false;
         const fresh=pairLoss(store,store.peer(peer.id));if(!fresh||!fresh.replacement?.terminal)return false;
-        store.setSetting(pairLossKey(peer.id),{...fresh,state:'unknown',admitted:true});return true;
+        store.setSetting(pairLossKey(peer.id),{...fresh,state:'unknown',admitted:true});
+        if(peer.host==='claude')releaseWrite=inboxWrites(store).submit(endpoint,deadline);
+        return true;
       };
       const message=pairLossText(loss),id='deleted-replacement-failure:'+loss.id;
       try{
@@ -497,21 +506,24 @@ export class BrokerHealthCoordinator {
         else await this.environment.adapters.claude.deliver(peer,endpoint,{id,pairId:loss.pair_id,from:peer.id,to:peer.id,body:message,inReplyTo:null,via:null,callId:id,state:'accepted',createdAt:Date.now(),updatedAt:Date.now(),evidence:null,error:null,attempts:1,notice:true,noticeSource:'pair_lost',beforeSubmit},peer);
         store.event('session.replacement.failure_notice',{memberId:peer.id,lossId:loss.id});
       }catch(error){store.event('session.replacement.failure_notice_failed',{memberId:peer.id,lossId:loss.id,error:describeError(error)});}
+      finally{finished=true;releaseWrite?.();}
     }
 
   integrationIssues(peerId:string,includeMessage=false){
       const peer=this.environment.store.peer(peerId),owner=peer.owner;
-      const issues=this.services.pairAnomalies.issues(peerId).filter(issue=>issue.kind!=='mod_stale');
-      const stale=this.services.pairAnomalies.modStale(peer);
-      if(stale)issues.push(stale.issue);
+
+      const issues=this.services.pairAnomalies.issues(peerId).filter(issue=>issue.kind!=='mod_stale'&&issue.kind!=='mod_missing');
+      const mod=this.services.pairAnomalies.modStatus(peer,includeMessage);
+      if(!issues.length)return mod?[mod]:[];
 
       const homes=this.environment.store.activeEndpoints(peerId).map(endpoint=>endpoint.configHome??this.environment.config.codexHome??codexHome());
       const configHome=!homes.length?this.environment.config.codexHome??codexHome():homes.every(home=>sameDirectory(home,homes[0]!))?homes[0]:undefined;
-      return issues.map(issue=>({peerId,host:peer.host,code:issue.kind,...(includeMessage||issue.kind==='launch_failed'?{message:issue.message}:{}),
+      const mapped=issues.map(issue=>({peerId,host:peer.host,code:issue.kind,...(includeMessage||issue.kind==='launch_failed'?{message:issue.message}:{}),
         ...(['hooks_restart_required','contract_inactive','subagent_completion_held'].includes(issue.kind)?{owner,...(owner==='user'&&peer.sessionId?{session_id:peer.sessionId,name:peer.name,...(peer.host==='codex'&&configHome?{resume_command:codexResumeCommand(peer.sessionId,configHome)}:{})}:{})}:{}),
         ...(issue.kind==='hooks_trust_required'&&configHome&&!sameDirectory(configHome,codexHome())?{config_home:configHome}:{}),
         ...(issue.kind==='launch_failed'?{retry_command:'nxbridge open '+peer.host+' --member '+peer.id}:{}),
         ...(issue.kind==='mcp_cleanup_incomplete'?{processes:(readMcpCleanup(this.environment.store,peer)?.survivors??[]).map(({pid,image})=>({pid,...(image?{image}:{})}))}:{})}));
+      return mod?[...mapped,mod]:mapped;
     }
 
   deliveryAdmission(peer:Peer,pair:Pair){
@@ -521,21 +533,28 @@ export class BrokerHealthCoordinator {
     }
 
 
-  private childHealthRecord(peer:Peer):ClaudeChildRecord|undefined{
+  observedClaudeChild(id:string):ClaudeChildRecord|undefined{
     const {home}=this.environment;
-    if(peer.state!=='offline')return claudeChild(home,peer.id);
-    const stat=statSync(claudeChildFile(home,peer.id),{bigint:true,throwIfNoEntry:false});
-    if(!stat){this.offlineChildren.delete(peer.id);return;}
-    const cached=this.offlineChildren.get(peer.id);
-    if(cached&&cached.stat.dev===stat.dev&&cached.stat.ino===stat.ino&&cached.stat.size===stat.size&&
-      cached.stat.mtimeNs===stat.mtimeNs&&cached.stat.ctimeNs===stat.ctimeNs)return cached.record;
-    const record=claudeChild(home,peer.id);
-    if(record&&stat.ino)this.offlineChildren.set(peer.id,{stat,record});
+    let entry=this.childFiles.get(id);
+    if(!entry){entry={file:claudeChildFile(home,id)};this.childFiles.set(id,entry);}
+    const stat=()=>statSync(entry.file,{bigint:true,throwIfNoEntry:false});
+    let before;
+    try{before=stat();}catch{entry.cached=undefined;return claudeChild(home,id);}
+    if(entry.cached&&before&&sameChildFile(entry.cached.stat,before))return structuredClone(entry.cached.record);
+    entry.cached=undefined;
+    if(!before)return;
+    const record=claudeChild(home,id);
+    if(record&&before.ino&&before.isFile()){
+      let after;
+      try{after=stat();}catch{return claudeChild(home,id);}
+      if(!after||!sameChildFile(before,after))return claudeChild(home,id);
+      entry.cached={stat:after,record:structuredClone(record)};
+    }
     return record;
   }
-  peerHealth(peer:Peer,mode:boolean|'compact'|'notice'=false,loginAttempts?:Map<string,LoginAttempt>):TurnHealth|undefined{
+  peerHealth(peer:Peer,mode:boolean|'compact'|'notice'=false,loginAttempts?:Map<string,LoginAttempt>,readChild?:(id:string)=>ClaudeChildRecord|undefined):TurnHealth|undefined{
       if(!this.hooks.enabled(peer.id))return;
-      const child=peer.host==='claude'?this.childHealthRecord(peer):undefined;
+      const child=peer.host==='claude'?(readChild?readChild(peer.id):peer.state==='offline'?this.observedClaudeChild(peer.id):claudeChild(this.environment.home,peer.id)):undefined;
       const worker=child&&this.claudeHealth(peer,child);
       let health=worker;
       if(!health){
@@ -716,19 +735,39 @@ export class BrokerHealthCoordinator {
       return this.modelRequestHealth(peer,endpoint,health);
     }
 
-  async refreshCodexPermission(peer:Peer,file:unknown,mode?:'patrol'):Promise<void>{
+  private profileScope(peer:Peer,endpoint:Endpoint):string{
+    const known=this.environment.store.setting<{sessionId:string;file:string}>('codexTranscript:'+peer.id);
+    return JSON.stringify([this.services.incidents.scope(peer,endpoint),peer.owner,endpoint.mode,endpoint.address,endpoint.pid,endpoint.procStart,
+      endpoint.configHome,endpoint.nativeSession?.transcriptPath,known?.sessionId===peer.sessionId?known.file:undefined]);
+  }
+
+  async refreshCodexPermission(peer:Peer,file:unknown,mode?:'patrol'|'hook'|'continue'):Promise<void>{
     const {store}=this.environment;
       if(!peer.sessionId)return;const endpoint=store.endpoint(peer.id);if(!endpoint)return;
       const key='codexPatrolProfile:'+peer.id,verifiedKey='codexHealthProfile:'+peer.id;
-      const passive=mode&&endpoint.mode==='app-server'&&!endpoint.daemon&&peer.owner==='nxbridge'
+
+      const passive=mode==='patrol'&&endpoint.mode==='app-server'&&!endpoint.daemon&&peer.owner==='nxbridge'
         &&endpoint.processKind!=='foreground'&&!endpoint.nativeSession?.interactive;
+
+      const task=mode&&!passive&&typeof file==='string'&&file?{file,scope:this.profileScope(peer,endpoint),at:Infinity}:undefined;
+      if(task)this.deferredProfiles.set(peer.id,task);
+      else if(file&&(!passive||this.deferredProfiles.get(peer.id)?.file!==file))this.deferredProfiles.delete(peer.id);
       const profile=passive?await readPatrolProfile(file,peer.sessionId,this.patrolReads,
         ()=>this.hooks.stopped()?undefined:store.setting<ProfilePatrolCheckpoint>(key)):
-        await readHealthProfile(file,peer.sessionId,()=>this.hooks.stopped()?undefined:store.setting<HealthCheckpoint>(verifiedKey));
+        await readHealthProfile(file,peer.sessionId,()=>this.hooks.stopped()?undefined:store.setting<HealthCheckpoint>(verifiedKey),
+          mode?this.patrolReads:undefined,mode==='hook'?'cold':'all');
 
-      if(this.hooks.stopped()||!profile)return;
+      if(this.hooks.stopped())return;
+      if(task){
+        if(this.deferredProfiles.get(peer.id)!==task)return;
+        if(profile?.deferred){task.at=this.patrolReads.nextWindow;return;}
+        this.deferredProfiles.delete(peer.id);
+      }
+      if(!profile)return;
       const current=store.endpoint(peer.id),currentPeer=store.peer(peer.id);
-      if(currentPeer.sessionId!==peer.sessionId||current?.epoch!==endpoint.epoch||current.bindingEpoch!==endpoint.bindingEpoch||
+      if(!current)return;
+      if(task?task.scope!==this.profileScope(currentPeer,current):
+        currentPeer.sessionId!==peer.sessionId||current.epoch!==endpoint.epoch||current.bindingEpoch!==endpoint.bindingEpoch||
         current.mode!==endpoint.mode||current.address!==endpoint.address||
         current.pid!==endpoint.pid||current.procStart!==endpoint.procStart||current.runtimeId!==endpoint.runtimeId)return;
       if(profile.checkpoint)store.setSetting(key,profile.checkpoint);
@@ -753,6 +792,7 @@ export class BrokerHealthCoordinator {
       if(!this.hooks.ownedClaudeLaunchReady(target))return'pending';
       const actor:Actor={host:target.host,memberId:target.id,sessionId:target.sessionId,callId:randomUUID(),...(store.bindings.current(target.id)?{binding:{key:store.bindings.current(target.id)!.key,epoch:store.bindings.current(target.id)!.epoch}}:{})};
       let admitted:RuntimeNotice|undefined,finished=false,guardHeld=false;
+      let releaseWrite:(()=>void)|undefined;
       const unsubmitted=(notice:RuntimeNotice)=>store.transaction(()=>this.services.turnEnds.notSubmitted(target,this.services.deliveryHealth.acknowledge(pairId,target.id,notice.id,'pending',undefined,notice.attemptId)));
       const valid=(notice:RuntimeNotice)=>this.hooks.claudeDeliveryAllowed(target,endpoint)&&this.services.deliveryHealth.submissionCurrent(pairId,target.id,notice.id,notice.attemptId);
       const delivery:DeliveryMessage={id,pairId,from:peer.id,to:target.id,body:message,inReplyTo:null,via:null,callId:id,state:'accepted',createdAt:Date.now(),updatedAt:Date.now(),evidence:null,error:null,attempts:1,notice:true,...(source?{noticeSource:source}:{}),beforeSubmit:async deadline=>{
@@ -764,7 +804,9 @@ export class BrokerHealthCoordinator {
         if(finished||deadline!==undefined&&performance.now()>=deadline||completionId&&!this.services.turnEnds.reservedReady(pair,completionId)){
           unsubmitted(fresh);return false;
         }
-        admitted=fresh;delivery.body=fresh.message;return true;
+        admitted=fresh;delivery.body=fresh.message;
+        releaseWrite=inboxWrites(store).submit(endpoint,deadline);
+        return true;
       },senderSnapshot:()=>{
         if(!admitted||!valid(admitted))throw new DeliveryError('notice_changed','通知条件改变，未提交。');
         return store.peer(peer.id);
@@ -793,7 +835,7 @@ export class BrokerHealthCoordinator {
           if(outcome==='pending')this.services.turnEnds.notSubmitted(target,notices);
         });
         return outcome;
-      }finally{finished=true;}
+      }finally{finished=true;releaseWrite?.();}
     }
 
   async checkDeliveryHealth():Promise<void>{
@@ -854,8 +896,24 @@ export class BrokerHealthCoordinator {
     try{await check();}finally{this.checkingTurns.delete(id);}
   }
 
+
+  private async continueProfiles():Promise<void>{
+    if(!this.deferredProfiles.size||this.hooks.stopped())return;
+    const {store}=this.environment,now=performance.now();
+    const due=[...this.deferredProfiles].filter(([,task])=>task.at<=now);
+    await Promise.allSettled(due.map(([id,task])=>this.hooks.pumpStage('turn_health_member:'+id,()=>this.checkTurnOnce(id,async()=>{
+      if(this.hooks.stopped()||this.deferredProfiles.get(id)!==task)return;
+      const peer=store.getPeer(id),endpoint=store.endpoint(id);
+      if(!peer||!endpoint||!this.hooks.enabled(id)||task.scope!==this.profileScope(peer,endpoint)){
+        this.deferredProfiles.delete(id);return;
+      }
+      if(this.hooks.startupPending?.(id)||this.hooks.restoring?.(id)||store.cooperationFor(id)?.paused)return;
+        await this.refreshCodexPermission(peer,task.file,'continue');
+    }))));
+  }
+
   async checkTurnHealth():Promise<void>{
-      if(Date.now()-this.healthCheckedAt<30000)return;this.healthCheckedAt=Date.now();
+      if(Date.now()-this.healthCheckedAt<30000)return this.continueProfiles();this.healthCheckedAt=Date.now();
       const {store}=this.environment;
 
       const probe=(id:string,work:Promise<boolean>)=>{
@@ -866,6 +924,7 @@ export class BrokerHealthCoordinator {
       const members=store.rooms.activeGroups().filter(room=>!room.paused).flatMap(room=>store.rooms.members(room.id))
         .map(member=>store.peer(member.peerId)).filter(peer=>peer.host==='codex');
       await Promise.allSettled([...pairs,...members.map(peer=>probe(peer.id,this.hooks.pumpStage('turn_health_member:'+peer.id,()=>this.checkTurnOnce(peer.id,()=>this.checkRoomTurnHealth(peer)))))]);
+      await this.continueProfiles();
     }
 
   private async refreshForegroundTurnHealth(peer:Peer,endpoint:Endpoint):Promise<void>{

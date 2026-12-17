@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {buildDoctorVerdict} from '../app/commands/doctor-verdict.js';
 import {detachedTakeoverProblem,projectStatus,roomStatusLines,type TakeoverWait} from '../broker/health/status-projection.js';
-import {takeoverWindowIdentity} from '../broker/health/takeover-wait.js';
+import {takeoverAcquisitionError,takeoverCommandDomain,takeoverWindowIdentity} from '../broker/health/takeover-wait.js';
+import type {Takeover} from '../broker/recovery/takeover.js';
 import {modelStatus} from '../integration/mcp/model-output.js';
 import {formatGlobalStatus,formatStatus} from '../integration/mcp/presentation.js';
 import {QUIET_MS} from '../shared/status-visibility.js';
@@ -171,11 +172,38 @@ test('权限恢复失败或正在重试时优先展示这一行，普通信息�
   assert.ok(projection('pending').status_bar.user!.includes(command));
 });
 
-test('离房等待沿用原时钟，只有全局提示会给出离房说明和适用终端',()=>{
+test('旧库已重入时沿用原显示时钟，离房和重入都不能从状态取得旧确认命令',()=>{
   const peer={...member,id:member.member_id,departed:true};
-  const show=(ms:number)=>formatGlobalStatus({peers:[peer],problems:[detachedTakeoverProblem(peer,wait,since+ms)]});
-  assert.doesNotMatch(show(QUIET_MS-1),/已经不在房间里|confirm-closed/);
+  const show=(ms:number)=>formatGlobalStatus({peers:[peer],problems:[detachedTakeoverProblem(peer,wait,since+ms,true)]});
+  assert.doesNotMatch(show(QUIET_MS-1),/之前离开过房间|confirm-closed/);
   const text=show(QUIET_MS);
-  assert.match(text,/小青（Codex）已经不在房间里，没能确认.*WSL Ubuntu/);
-  assert.equal(text.split(command).length,2);assert.equal(text.split(member.name).length,2);
+  assert.match(text,/小青（Codex）之前离开过房间，没能确认.*另一个 WSL 发行版/);
+  assert.equal(text.split(member.name).length,2);
+  const foreign=detachedTakeoverProblem(peer,{...wait,reason:'foreign'},since);
+  assert.match(foreign.zh,/已经不在房间里.*关掉那个窗口.*重新核对/);
+  const confirmed=detachedTakeoverProblem(peer,{...wait,reason:'asserted',readiness:'observing'},since+QUIET_MS,true);
+  assert.match(confirmed.zh,/原来的确认已经失效/);
+  assert.doesNotMatch(text+JSON.stringify([foreign,confirmed]),/confirm-closed|13eb8cc5|自动接着处理|自动继续|continues automatically/);
+});
+
+test('重入被拒绝时只给本人本次确认命令，核对中只说明进度',()=>{
+  const peer={...member,id:member.member_id};
+  const lease:Takeover={id:'原租约',kind:'remote',peerId:peer.id,pairId:'旧配对',sessionId:'原会话',
+    startedAt:new Date(2026,11,16,7,5).getTime(),foreground:{pid:303,procStart:'原进程'}};
+  const offer=takeoverAcquisitionError(peer,lease,{token:wait.token,notify:true});
+  assert.equal(offer.message,offer.user_text);
+  assert.match(offer.user_text,/07:05 打开的 小青 窗口.*不能重新加入、配对或切换会话.*本人.*独立终端.*2 分钟.*可.*重试.*通知/);
+  assert.match(offer.model_message,/opened at 07:05.*independent terminal.*Never run it yourself.*same request/);
+  for(const text of [offer.user_text,offer.model_message]){
+    assert.equal(text.split(command).length,2);
+    assert.ok(text.includes(takeoverCommandDomain()));
+    assert.doesNotMatch(text,/原租约|旧配对|原进程|自动恢复|自动加入/);
+  }
+  const both=takeoverAcquisitionError(peer,{...lease,assertedAt:since,resumeRevoked:true,
+    foreign:[{pid:401,procStart:'后来的进程'}]},{token:wait.token});
+  assert.match(both.user_text,/07:05.*和后来打开的 1 个窗口.*这些窗口都已经关了/);
+  assert.doesNotMatch(both.user_text,/通知/);
+  const observing=takeoverAcquisitionError(peer,lease,{observing:true,token:wait.token});
+  assert.match(observing.message,/已收到关窗确认.*2 分钟.*请勿重复确认/);
+  assert.doesNotMatch(JSON.stringify(observing),/confirm-closed|13eb8cc5|自动恢复|自动加入/);
 });

@@ -31,6 +31,7 @@ import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
 import {setImmediate as yieldToIo} from 'node:timers/promises';
 import {readCodexHistory} from '../hosts/codex/codex-history.js';
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
+import {markerUntil} from '../broker/health/mod-inbox.js';
 import type {BrokerLifecycleCoordinator} from '../broker/lifecycle/coordinator.js';
 import {turnNativeScope} from '../broker/turn-end-evidence.js';
 import {saveManagedRuntime} from '../hosts/managed-runtimes.js';
@@ -369,12 +370,16 @@ for(const submitted of [false,true])test('Claude 配对投递在封存时'+(subm
   try{
     await Promise.race([entered.wait,delivery.then(()=>assert.fail('未进入原生发送'))]);
     assert.equal(f.store.message(original.id).state,'sending');
+    const source=f.store.endpoint(f.c.id)!;
     (await f.broker.sealForHandoff({updateId:'inbox',signal:AbortSignal.timeout(5000),commit:()=>{}})).close();
     const next=new Store(f.file);
     try{
       next.recover();
       const restored=next.message(original.id);
       assert.equal(restored.state,submitted?'unknown':'accepted');assert.equal(restored.attempts,1);
+      const until=markerUntil(next,'换绑后的成员',source);
+      assert.equal(until>0,submitted);
+      assert.ok(until<=Date.now()+3200,'交接不能延长原生写入期限');
       resume.open();await delivery;
       assert.deepEqual(sent,submitted?[original.id]:[]);assert.deepEqual(next.message(original.id),restored);
     }finally{next.close();}

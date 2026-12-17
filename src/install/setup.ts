@@ -350,7 +350,11 @@ export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequ
   const base=serviceNotSwitched
     ?`更新没有全部完成：新版运行文件和插件已经装好，但协调器的切换还没确认。${serviceNotSwitched.reason.replace(/[。.]+$/,'')}。${serving}`
     :'更新完成，运行文件已复制到 nxbridge 私有目录，原工程目录可以移走或删除。';
-  const notice=serviceNotSwitched?base:reloadRequired.claude||reloadRequired.codex?base+'插件内容有变化，已打开的窗口按下面的步骤操作后才会用上新版本。'
+  const notice=serviceNotSwitched?base:reloadRequired.claude||reloadRequired.codex?base+(hookTrustRequired===true
+    ?'插件内容有变化。Codex 里 nxbridge 的 hook 需要你重新信任一次，操作步骤见下方。'+(reloadRequired.claude?'已打开的 Claude 窗口会在空闲时尝试自动加载新版。':'')
+    :reloadRequired.claude&&reloadRequired.codex?'插件内容有变化。已打开的 Claude 窗口会在空闲时尝试自动加载新版，Codex 会在下次启动时加载新版。想马上更新或遇到问题时，可查看下面的提示。'
+    :reloadRequired.claude?'已打开的 Claude 窗口会在空闲时尝试自动加载新版插件，一般不用操作。'
+    :'Codex 会在下次启动时加载新版插件。想马上更新或遇到问题时，可查看下面的提示。')
     :trust?base+'插件内容没有变化，但 Codex 里 nxbridge 的 hook 还没有重新信任，请按下面的步骤确认。'
 
     :base+'插件内容没有变化，这次更新不需要已打开的 Claude 和 Codex 窗口额外操作；以前就有的 Codex hook 报错（如“plugin contents changed”）仍按 nxbridge status 里的清单处理。';
@@ -521,7 +525,8 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
   state.hostHomes={codex:services.codexDirectory,claude:services.claudeDirectory};
   shim=planShim(home,{directories:options.binDirectory?[options.binDirectory]:services.binDirectories,pathValue:services.pathValue,entry:candidate.entry,runtime:pointerDetails(home,candidate)});
   state.pendingSetup={runtimeDirectory:candidate.directory,buildId:candidate.buildId,source:candidate.source,binDirectory:shim.directory,commands:options.commands,hostHomes:state.hostHomes,requestedHomes:options.hostHomes};
-  if(state.agySync)await withSetupRecoveryLock(home,async()=>atomicJson(statePath,state));
+
+  if(state.agySync||state.claudeInstalled)await withSetupRecoveryLock(home,async()=>atomicJson(statePath,state));
   else atomicJson(statePath,state);
   services.checkpoint?.('plan');
   if(options.commands||options.hostHomes)writeConfiguration(home,(['codex','claude'] as const).flatMap(host=>[...(options.commands?.[host]!==undefined?[{key:`hosts.${host}.command`,value:options.commands[host]??undefined}]:[]),...(options.hostHomes?.[host]?[{key:`hosts.${host}.home`,value:path.resolve(options.hostHomes[host]!)}]:[])]),'setup');
@@ -867,7 +872,7 @@ export async function uninstall(home=bridgeHome(),options:{dryRun?:boolean;purge
   const save=()=>atomicJson(filename,state);
   if(recorded||ownedRoot||existsSync(path.join(home,'run','token'))){
     state.disabled=true;delete state.pendingSetup;
-    if(state.agySync)await withSetupRecoveryLock(home,async()=>{delete state.agySync;save();});
+    if(state.agySync||recorded)await withSetupRecoveryLock(home,async()=>{delete state.agySync;save();});
     else save();
   }
   let contacted=false,stopped=true,shutdown:{notes:string[];nativeRetirementNotes?:unknown}|undefined;

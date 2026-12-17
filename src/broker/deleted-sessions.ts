@@ -4,7 +4,8 @@ import { memberEnabled } from './member-control.js';
 import { capturePairWindow, pairLoss, pairLossKey, type PairLoss } from './pairing/pair-loss.js';
 import { pairChangeKey } from './pairing/pair-changes.js';
 import { References } from './delivery/references.js';
-import { sessionHistoryState, recordSessionHistory, verifySessionHistory, sessionHistoryNeedsVerification, sessionHistoryStillMissing } from './recovery/session-history.js';
+import { sessionHistoryState, recordSessionHistory, verifySessionHistory, sessionHistoryNeedsVerification, sessionHistoryStillMissing,
+  type SessionHistoryPatrol, type SessionHistoryState } from './recovery/session-history.js';
 import { hostingRecord } from './recovery/session-hosting.js';
 import {BridgeError,DeliveryError,describeError} from '../shared/errors.js';
 import {pairMemberIds,otherHost,partnerOf,type BridgeConfig,type Endpoint,type Pair,type Peer} from '../types.js';
@@ -24,6 +25,7 @@ export type SessionPresence='present'|'absent'|'unknown';
 interface Replacement {lossId:string;sessionId:string|null;memberId:string;state:'staged'|'ready'|'failed'|'uncertain';nextAt:number;attempts?:number;error?:string;creationPending?:boolean;loss?:PairLoss;bootstrap?:string}
 interface DeletedProof {sessionId:string|null;endpoint:string;pairId:string;at:number}
 interface Dependencies {
+  patrolReads?:()=>SessionHistoryPatrol['reads'];
   holder:(peer:Peer)=>Promise<'alive'|'dead'|'unknown'>;
   busy:(peer:Peer)=>boolean;
   change:<T>(pair:Pair,work:()=>Promise<T>)=>Promise<T>;
@@ -70,6 +72,7 @@ export async function sessionPresence(store:Store,peer:Peer,probe=probeProcesses
 export class DeletedSessions {
   private nextCheck=0;
   private checking?:Promise<void>;
+  private history=new Map<string,SessionHistoryPatrol>();
   constructor(private store:Store,private config:BridgeConfig,private deps:Dependencies){}
   observe(peer:Peer,endpoint:Endpoint,file=endpoint.nativeSession?.transcriptPath):void{
     if(!['root','fork'].includes(peer.kind)||!memberEnabled(this.store,peer))return;
@@ -136,6 +139,16 @@ export class DeletedSessions {
     })]);
   }
   private async check():Promise<void>{
+
+    const previous=this.history;this.history=new Map();
+    const verify=async(peer:Peer,endpoint:Endpoint,fresh=false)=>{
+      const reads=this.deps.patrolReads?.();
+      const patrol:SessionHistoryPatrol|undefined=reads&&{reads,resume:previous.get(peer.id)?.paused};
+      previous.delete(peer.id);
+      const state=await verifySessionHistory(this.store,peer,endpoint,{fresh,patrol});
+      if(!patrol?.paused)return state;
+      this.history.set(peer.id,patrol);return'deferred' as const;
+    };
     for(const source of this.replacementSources())try{
       const key=replacementKey(source.id),claim=this.store.setting<Replacement>(key);if(!claim||claim.state==='ready'||this.ownsReservation(source.id,claim.memberId))continue;
       const selected=this.store.pairFor(source.id);
@@ -168,7 +181,7 @@ export class DeletedSessions {
         if(!explicit&&!sessionHistoryNeedsVerification(this.store,peer,ep))continue;
 
         if(!explicit&&await this.deps.holder(peer)!=='dead')continue;
-        if(!explicit&&await verifySessionHistory(this.store,peer,ep)!=='missing')continue;
+        if(!explicit&&await verify(peer,ep)!=='missing')continue;
         if(this.scope(pair)!==scope)continue;
         await this.deps.change(pair,async()=>{
           if(this.scope(pair)!==scope||!this.allowed(this.store.peer(survivor.id))||!memberEnabled(this.store,this.store.peer(peer.id)))return;
@@ -201,7 +214,7 @@ export class DeletedSessions {
         const loss=this.store.setting<PairLoss|null>(key);
         if(loss?.reason!=='session_deleted'||loss.deleted_member_id===memberId)continue;
         const peer=this.store.getPeer(memberId);
-        if(peer)await this.replace(peer,loss);
+        if(peer)await this.replace(peer,loss,verify);
       }catch(error){this.store.event('session.replacement.check_failed',{memberId,error:describeError(error)});}
     }
   }
@@ -209,7 +222,7 @@ export class DeletedSessions {
     const dead=this.store.getPeer(loss.deleted_member_id??'');
     return this.config.implicit!=='never'&&this.allowed(peer)&&!!dead&&memberEnabled(this.store,dead)&&!loss.replacement_suppressed&&!(loss.replacement?.state==='failed'&&loss.replacement.terminal)&&!this.store.cooperationFor(peer.id)&&pairLoss(this.store,peer)?.id===loss.id&&peer.sessionId===loss.session_id&&!hostingRecord(this.store,peer)?.released&&pairLossView(this.store,peer)?.restore_state!=='resumable'&&!this.deps.admissionHeld?.(peer);
   }
-  private async replace(peer:Peer,loss:PairLoss):Promise<void>{
+  private async replace(peer:Peer,loss:PairLoss,verify:(peer:Peer,endpoint:Endpoint,fresh:boolean)=>Promise<SessionHistoryState|'deferred'>):Promise<void>{
     if(!this.eligible(peer,loss)||!peer.sessionId)return;
     const presence=this.deps.presence??(p=>sessionPresence(this.store,p));
     const sourceScope=()=>{const binding=this.store.bindings.current(peer.id);return JSON.stringify([this.store.peer(peer.id).sessionId,this.store.endpoints(peer.id).map(endpointScope),binding?.key,binding?.epoch,binding?.transitioning]);},scope=sourceScope();
@@ -225,7 +238,7 @@ export class DeletedSessions {
     }
     if(claim?.lossId===loss.id&&claim.nextAt>Date.now()&&!(claim.state==='uncertain'&&this.store.getPeer(claim.memberId)?.sessionId))return;
     const deleted=this.store.getPeer(loss.deleted_member_id??''),endpoint=deleted?endpointFor(this.store,deleted.id):undefined;
-    if(deleted&&endpoint)await verifySessionHistory(this.store,deleted,endpoint,{fresh:true});
+    if(deleted&&endpoint&&await verify(deleted,endpoint,true)==='deferred')return;
     if(sourceScope()!==scope||!this.eligible(this.store.peer(peer.id),loss))return;
     const existing=implicitPartner(this.store,peer.id);
     if(existing&&existing.peerId!==claim?.memberId||formationLaunchPending(this.store,peer.id,otherHost(peer.host)))return;

@@ -34,7 +34,7 @@ import {updateStep} from './broker-upgrade-retry.js';
 import {requireSocketAddressUnbound} from './unix-socket.js';
 import { parseCustodyPrepareReason } from '../shared/custody-rejection.js';
 import { CLI_PATH } from '../shared/package-location.js';
-import {probeBrokerOwner,brokerEndpointIdentity,sameBrokerEndpoint,type BrokerOwner,type BrokerEndpointIdentity} from './broker-owner.js';
+import {probeBrokerOwner,brokerEndpointIdentity,remountedBrokerEndpoint,requireRemountedEndpointUnused,sameBrokerEndpoint,type BrokerOwner,type BrokerEndpointIdentity} from './broker-owner.js';
 
 export type ServiceOrigin=Pick<ProcessIdentity,'pid'|'startedAt'|'name'>[];
 let originQuery:Promise<ServiceOrigin>|undefined;
@@ -207,6 +207,10 @@ async function ensureBrokerNow(home:string,options:BrokerStartOptions):Promise<R
     if(!installationEnabled(home))throw new BridgeError('uninstalled','nxbridge 已卸载；运行 setup 后重新启用。');
     try{return await pingBroker(home,500,options.deadline);}catch(e){last=e;}
   }
+  const failedOwner=probeBrokerOwner(home);
+  if(failedOwner.state==='available'&&failedOwner.owner?.generation!==owner.owner?.generation&&
+    failedOwner.owner?.failure?.code==='broker_legacy_unverified'&&(last as NodeJS.ErrnoException)?.code==='ECONNREFUSED')
+    throw new BridgeError('broker_legacy_unverified','nxbridge 后台没能启动。上次运行留下的连接文件还在，暂时无法确认它已经没人在用，所以先没有删。会话和消息都保留着。运行 nxbridge repair，它会核对情况并告诉你下一步。');
   throw new BridgeError('broker_start_failed',`协调器未能启动：${describeError(last)}。请检查 ${logfile}`);
   }finally{await releaseStartup?.();}
 }
@@ -321,7 +325,7 @@ export function localRpcServer(secret:string,handler:(method:string,params:unkno
 
     if(previous&&sameUnixSocket(lstatSync(previous.address,{bigint:true,throwIfNoEntry:false}),previous.identity))unlinkSync(previous.address);
   };
-  const listen=async(address:string,replace?:UnixSocketIdentity):Promise<void>=>{
+  const listen=async(address:string,replace?:UnixSocketIdentity,beforeReplace?:()=>void):Promise<void>=>{
     if(process.platform==='win32'){await bind(address);return;}
 
     const nonce=randomUUID().replaceAll('-','').slice(0,20),directory=path.dirname(address);
@@ -332,6 +336,7 @@ export function localRpcServer(secret:string,handler:(method:string,params:unkno
       identity=lstatSync(actual,{bigint:true});
       if(replace){
         linkSync(actual,pending);
+        beforeReplace?.();
         if(!sameUnixSocket(lstatSync(address,{bigint:true,throwIfNoEntry:false}),replace))
           throw new BridgeError('socket_changed','发布前 Unix socket 已改变，保留当前入口。');
         renameSync(pending,address);
@@ -376,8 +381,8 @@ export async function listenServiceBroker(home:string,handler:(method:string,par
 
 
 export async function listenBroker(home:string,handler:(method:string,params:unknown,socket:net.Socket)=>Promise<unknown>,address=ipcAddress(home),owner?:BrokerOwner,reclaimVacantWorker=false):Promise<BrokerListener>{
-  const server=localRpcServer(ipcToken(home),handler),listen=(replace?:UnixSocketIdentity)=>server.listen(address,replace);
-  try{await listen();}catch(error){
+  const server=localRpcServer(ipcToken(home),handler);
+  try{await server.listen(address);}catch(error){
     if((error as NodeJS.ErrnoException).code!=='EADDRINUSE')throw error;
 
     const posix=process.platform!=='win32';
@@ -401,18 +406,26 @@ export async function listenBroker(home:string,handler:(method:string,params:unk
       if(!reclaimVacantWorker||process.platform!=='linux')throw error;
       await requireSocketAddressUnbound(address,performance.now()+1500);
     }
+    let beforeReplace=owner?.assertCurrent;
     if(owner){
       owner.assertCurrent();
+      const endpoint=current&&brokerEndpointIdentity(address);
+      if(current&&!sameBrokerEndpoint(endpoint,owner.previous?.endpoint)){
+        if(!refused||remountedBrokerEndpoint(owner.previous,endpoint)!=='previous')
+          throw new BridgeError('broker_legacy_unverified','旧连接文件仍在，暂时无法核实归属。请运行 nxbridge repair 查看状态。');
 
-      if(current&&!sameBrokerEndpoint(brokerEndpointIdentity(address),owner.previous?.endpoint))
-        throw new BridgeError('broker_legacy_unverified','旧协调器入口仍存在且归属无法核验；本次未替换，请使用显式 broker 修复命令。');
+        beforeReplace=()=>{
+          owner.assertCurrent();
+          requireRemountedEndpointUnused(home,address);
+        };
+      }
     }
     if(current){
       if(!refused||!observed)throw error;
       if(!current.isSocket()||current.uid!==observed.uid||current.dev!==observed.dev||current.ino!==observed.ino)
         throw new BridgeError('socket_changed','连接核验期间 Unix socket 已改变，保留当前入口。');
     }
-    await listen(current);
+    await server.listen(address,current,beforeReplace);
   }
   return {close:server.close,identity:server.endpointIdentity()};
 }

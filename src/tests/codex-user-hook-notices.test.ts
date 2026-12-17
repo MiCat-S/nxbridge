@@ -8,7 +8,7 @@ import {hookPairIssues} from '../broker/pairing/pair-anomalies.js';
 import {CodexHookTrust,type HookTrust} from '../hosts/codex/codex-hook-trust.js';
 import type {CodexUserHookWindow} from '../hosts/codex/codex-user-hook-generations.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import {fixture} from './support/broker-fixture.js';
+import {fixture,seedPairIssues} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 import {temporary} from './support/temporary.js';
 
@@ -149,7 +149,7 @@ test('成员通知保留托管刷新记录与预约故障，用户窗口告警�
 test('旧用户窗口分组不能遮住同配置其他成员的原生审批错误',async t=>{
   const f=setup(t);f.store.pair(f.c.id,f.x.id);f.setTrust('unknown');await f.controller.refresh();
   t.mock.method((f.broker as any).codexHooks,'configIssues',()=>f.controller.configIssues([f.x.id]));
-  f.store.setSetting('pairIssues:'+f.x.id,{issues:[{kind:'hooks_trust_required',message:'原生审批仍然失败'}]});
+  seedPairIssues(f.store,f.x.id,[{kind:'hooks_trust_required',message:'原生审批仍然失败'}]);
   const status:any=f.broker.status({host:'codex',sessionId:'x',callId:'user-window-trust'});
   assert.ok(status.integrationIssues.some((issue:any)=>issue.code==='hooks_restart_required'&&issue.owner==='user'));
   assert.ok(status.integrationIssues.some((issue:any)=>issue.code==='hooks_trust_required'&&issue.peerId===f.x.id));
@@ -161,7 +161,7 @@ test('只有准确对应当前原生故障的窗口组才合并用户重启提�
   const group=f.controller.configIssues([f.x.id]).find(issue=>issue.code==='hooks_restart_required')!;
   group.user_windows[0]!.peer_id=f.x.id;
   f.store.updatePeer(f.x.id,{owner:'user'});
-  f.store.setSetting('pairIssues:'+f.x.id,{issues:[{kind:'hooks_restart_required',message:'当前原生代次仍在报错'}]});
+  seedPairIssues(f.store,f.x.id,[{kind:'hooks_restart_required',message:'当前原生代次仍在报错'}]);
   t.mock.method((f.broker as any).codexHooks,'configIssues',()=>[group]);
   const read=()=>(f.broker.status({host:'codex',sessionId:'x',callId:'native-generation-'+window.procStart}) as any).integrationIssues;
   assert.ok(read().some((issue:any)=>issue.code==='hooks_restart_required'&&issue.peerId===f.x.id));
@@ -191,11 +191,20 @@ test('用户窗口组显示登记时的配置目录写法',async t=>{
   const alias=f.store.register(registration('codex','alias-home',{cwd:f.home,endpoint:{mode:'embedded',address:'',epoch:'alias-home',pid:2147483003,procStart:'alias-home',configHome:display}}));
   if(process.platform==='win32')f.rows[0]!.configHome=f.home.toLowerCase();
   await f.controller.refresh();
+  const endpoints=t.mock.method(f.store,'endpoints'),bindings=t.mock.method(f.store.bindings,'all');
   const issues=f.controller.configIssues([alias.id]),group=issues.find(issue=>issue.code==='hooks_restart_required')!;
   assert.equal(group.config_home,display);
   assert.equal(issues.find(issue=>issue.code==='hooks_trust_required')!.config_home,group.config_home);
   assert.ok(group.message.includes(display));
   assert.ok(group.user_windows[0]!.resume_command.includes(display));
+  assert.ok(endpoints.mock.calls.every(call=>call.arguments[0]),'已命中当前路径，不扫描全部历史端点');
+  assert.equal(bindings.mock.callCount(),0);
+
+  const historical=f.rows[1]!,old=historical.configHome+path.sep+'.';
+  const peer=f.store.register(registration('codex',historical.sessionId,{cwd:historical.cwd,
+    endpoint:{mode:'embedded',address:'',epoch:'historical',pid:historical.pid,procStart:historical.procStart,configHome:old}}));
+  f.store.deactivate(peer.id);
+  assert.ok(f.controller.configIssues().some(issue=>issue.code==='hooks_restart_required'&&issue.config_home===old));
 });
 
 test('用户通知账本短暂被占用时保持巡检限频，不误报记录损坏',async t=>{

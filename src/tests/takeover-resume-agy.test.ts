@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {appendFileSync,mkdirSync,realpathSync,symlinkSync,writeFileSync} from 'node:fs';
+import {appendFileSync,mkdirSync,realpathSync,symlinkSync,utimesSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test,{type TestContext} from 'node:test';
+import {Broker} from '../broker/coordinator.js';
 import {authorizeAgyForegroundResume} from '../broker/recovery/agy-resume.js';
 import {settlementDirectory} from '../broker/recovery/takeover-resume.js';
 import type {Takeover,Takeovers} from '../broker/recovery/takeover.js';
@@ -64,9 +65,9 @@ function setup(t:TestContext){
     for(let elapsed=0;elapsed<120_000;elapsed+=15_000)
       assert.equal(await poll(elapsed?15_000:first),false,'连续静默还不到两分钟');
   };
-  const declare=async()=>{
+  const declare=async(after=300_000)=>{
     assert.equal(await poll(0),false);
-    assert.equal(await poll(300_000),false);
+    assert.equal(await poll(after),false);
     const token=takeovers.wait(id)?.token;assert.ok(token);
     await takeovers.confirmClosed(id,token,()=>{});
     assert.equal(takeovers.wait(id)?.reason,'asserted');
@@ -170,6 +171,190 @@ test('成员资格撤销后等待独立证据，换会话后只移除旧拦截',
   assert.equal(store.setting('takeoverResumed:'+id),undefined);
   assert.equal(store.setting('agyForegroundResume:'+id),undefined);
   assert.equal(closed.mock.callCount(),0);assert.equal(follow.mock.callCount(),0);
+});
+
+function leaveAndRetry(t:TestContext,{broker,store,c,id,room}:ReturnType<typeof setup>){
+  store.rooms.leave(room.id,id);
+  broker.enableRooms();
+  t.mock.method(broker,'pump',async()=>{});
+  t.mock.method(broker as unknown as {requireComposer():void},'requireComposer',()=>{});
+  const revision=store.rooms.room(room.id)!.revision,{key,epoch}=store.bindings.current(c.id)!;
+  const join=()=>broker.dispatch('room.join',{room_id:room.id,revision,peer_id:id,
+    actor:{host:c.host,memberId:c.id,sessionId:c.sessionId,callId:randomUUID(),binding:{key,epoch}}});
+  const refused=async()=>{
+    const error=await join().then(()=>assert.fail('尚未确认关窗'),(e:Error&{code:string})=>e);
+    assert.equal(error.code,'foreground_active');
+    assert.match(error.message,/不能重新加入/);
+    return error.message;
+  };
+  const blocked=async()=>assert.doesNotMatch(await refused(),/--lease/);
+  const offer=async()=>{
+    const message=await refused(),token=message.match(/--lease ([a-f0-9-]+)/)?.[1];
+    assert.ok(token,message);
+    return{message,token};
+  };
+  return{join,blocked,offer};
+}
+
+test('离房后只有真实加入被拒才能确认旧窗口，核对静默后重入不带走 Gemini 许可',async t=>{
+  const f=setup(t),{broker,store,c,id,lease,takeovers,closed,follow,poll,observe,declare,records,scope,record,room}=f;
+  await declare();
+  const {join,blocked,offer}=leaveAndRetry(t,f);
+  await poll(299_999);
+  assert.equal(takeovers.wait(id)?.token,undefined);
+  await blocked();
+  await poll(1);
+  const {token}=await offer();
+  assert.equal(store.cooperationFor(id),undefined);
+  assert.equal(takeovers.wait(id)?.token,undefined);
+  await assert.rejects(broker.dispatch('open.confirm-closed',{peer_id:id,lease_token:token}),{code:'user_terminal_required'});
+  const result=await takeovers.confirmClosed(id,token,()=>{});
+  assert.ok(result.detached?.notify);
+  const status=()=>broker.dispatch('open.confirmation-status',{peer_id:id,receipt:result.detached!.receipt});
+  await assert.rejects(takeovers.confirmClosed(id,token,()=>{}),{code:'takeover_confirmation_unavailable'});
+  await observe();
+  await assert.rejects(join(),{code:'foreground_active'});
+  assert.deepEqual(await status(),{status:'observing'});
+  assert.equal(await poll(15_000),false);
+  assert.deepEqual(await status(),{status:'ready'});
+  const notices=()=> (broker as unknown as {roomNotices(peer:typeof c):{kind?:string}[]}).roomNotices(c)
+    .filter(n=>n.kind==='room:detached_join');
+  assert.equal(notices().length,1);
+  assert.equal(store.cooperationFor(id),undefined);
+  assert.throws(()=>store.rooms.join(room.id,id),{code:'foreground_active'});
+  await join();
+  assert.equal(notices().length,0);
+  assert.notEqual(store.cooperationFor(id)?.membershipId,scope.membershipId);
+  assert.equal(takeovers.get(id),undefined);
+  assert.equal(store.setting('agyForegroundResume:'+id),undefined);
+  assert.equal(store.setting('takeoverResumed:'+id),undefined);
+  assert.equal(store.bindings.current(id),undefined);
+  assert.equal(store.endpoint(id),undefined);
+  assert.equal(lifecycle(broker).retirementHeld(id),true);
+  assert.ok(store.setting('detachedArchive:'+id+':'+lease.id));
+  assert.equal(closed.mock.callCount(),0);assert.equal(follow.mock.callCount(),0);
+  assert.deepEqual(records.get(scope),record);
+});
+
+test('Gemini 离房时仍在发送的投递须等原代次回执，不能凭当前席位已空确认关窗',async t=>{
+  const f=setup(t),{store,c,id,room,record,scope,takeovers,closed,poll,declare}=f;
+  await declare();
+  const {message}=store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:c.id,
+    callId:randomUUID(),body:'离房前发送',addressees:[{peerId:id,replyRequired:false}]});
+  const delivery=store.rooms.deliveryFor(message.id,id)!;
+  assert.ok(store.rooms.claim(delivery,record.generation));
+  const expected=store.rooms.delivery(delivery)!;
+  assert.equal(expected.state,'sending');
+  const {blocked,offer}=leaveAndRetry(t,f);
+  const pending=store.rooms.delivery(delivery)!;
+  assert.equal(pending.state,'unknown');
+  await poll(3_600_000);
+  assert.equal(store.restartUnsettled(id),undefined);
+  assert.notEqual(store.rooms.unsettledSince(scope.membershipId),undefined);
+  await blocked();
+  assert.equal(takeovers.get(id)?.detached?.offer,undefined);
+  assert.deepEqual(store.rooms.delivery(delivery),pending);
+  assert.equal(store.setting('roomPastDelivery:'+message.id),undefined);
+  assert.equal(closed.mock.callCount(),0);
+  assert.equal(store.setting('agyForegroundResume:'+id),undefined);
+  assert.ok(store.rooms.transition(delivery,'contextObserved',{expected}));
+  await offer();
+});
+
+for(const slow of ['原窗口','后来窗口'] as const)
+test('Gemini 离房后即使原窗口已声明，仍按'+slow+'的一小时期限确认全部窗口',async t=>{
+  const f=setup(t),{store,id,lease,takeovers,windows,input,poll,declare}=f;
+  if(slow==='原窗口'){
+
+    lease.window={protocol:'gated',mode:'direct',entry:lease.foreground,natives:[lease.foreground!],
+      scope:{domain:'linux',machine:'a'.repeat(64),bootId:randomUUID()}};
+    store.setSetting('takeover:'+id,lease);
+  }
+  await declare(slow==='原窗口'?3_600_000:300_000);
+  const {blocked,offer}=leaveAndRetry(t,f);
+  const other:typeof windows[number]={pid:52309,procStart:'离房后外窗',generationFormat,state:'alive'};
+  windows.push(other);
+  await assert.rejects(takeovers.registration(input(other)),{code:'foreground_active'});
+  other.state='unknown';
+  const current=takeovers.get(id)!;
+  assert.ok(current.assertedAt);
+  assert.equal(current.foreign?.length,1);
+  if(slow==='原窗口'){
+
+    store.setSetting('takeover:'+id,{...current,foreign:current.foreign!.map(p=>({...p,scope:undefined,localBroker:randomUUID()}))});
+  }
+  await poll(300_000);await blocked();
+  await poll(3_299_999);await blocked();
+  await poll(1);
+  const {message}=await offer();
+  assert.match(message,/打开的 .*窗口.*和后来打开的 1 个窗口/);
+  assert.equal(takeovers.wait(id)?.token,undefined);
+});
+
+test('离房后同一版本的文件时间超前，只从首次观测计时，时钟追上和再次拒绝都不换令牌',async t=>{
+  const f=setup(t),{file,poll,declare,id,takeovers}=f;
+  await declare();
+  const {blocked,offer}=leaveAndRetry(t,f);
+  await poll(30_000);
+  const stamp=new Date(Date.now()+180_000);
+  utimesSync(file,stamp,stamp);
+  await blocked();
+  await poll(180_001);await blocked();
+  await poll(119_998);await blocked();
+  await poll(1);
+  const {token}=await offer();
+  assert.equal((await offer()).token,token);
+  assert.ok((await takeovers.confirmClosed(id,token,()=>{})).detached);
+});
+
+test('离房后的重试通知尚未送达就重启，新活动用一条失败通知替换旧提示',async t=>{
+  const f=setup(t),{store,broker,takeovers,id,c,declare,observe,poll}=f;
+  await declare();
+  const {offer}=leaveAndRetry(t,f);
+  await poll(300_000);
+  const {token}=await offer();
+  assert.ok((await takeovers.confirmClosed(id,token,()=>{})).detached?.notify);
+  await observe();await poll(15_000);
+  const notices=(owner:Broker)=>(owner as unknown as {roomNotices(peer:typeof c):{kind?:string;message:string}[]})
+    .roomNotices(c).filter(row=>row.kind==='room:detached_join').map(row=>row.message);
+  assert.match(notices(broker).join(''),/Retry only/);
+  await broker.stop(false,null);
+  const next=new Broker(store,broker.config,broker.adapters,broker.home);
+  try{
+    t.mock.method(next,'pump',async()=>{});
+    next.enableRooms();
+    const fresh=(next as unknown as {takeovers:Takeovers}).takeovers;
+    assert.deepEqual(notices(next),[]);
+    await fresh.detached.observe(fresh.get(id)!,async()=>'active');
+    const failure=notices(next);
+    assert.equal(failure.length,1);
+    assert.match(failure[0]!,/Window activity detected/);
+    assert.doesNotMatch(failure[0]!,/Retry only/);
+  }finally{await next.stop(false,null);}
+});
+
+test('Gemini 离房后的确认期限从原会话 WAL 最近写入计算，声明后再写入撤销观察',async t=>{
+  const f=setup(t),{lease,sessionId,id,takeovers,poll,declare}=f;
+  await declare();
+  const {blocked,offer}=leaveAndRetry(t,f),left=Date.now();
+  await poll(30_000);
+  const wal=path.join(lease.agy!.configHome,'conversations',sessionId+'.db-wal');
+  mkdirSync(path.dirname(wal),{recursive:true});
+  writeFileSync(wal,'写入');
+  const written=new Date(Math.floor(Date.now()/1000)*1000);
+  utimesSync(wal,written,written);
+  await poll(270_000);await blocked();
+  await poll(written.getTime()-left-1);await blocked();
+  await poll(1);
+  const {token}=await offer();
+  const result=await takeovers.confirmClosed(id,token,()=>{});
+  assert.ok(result.detached);
+  await poll(0);
+  appendFileSync(wal,'继续写入');
+  await poll(15_000);
+  assert.equal(takeovers.get(id)?.detached?.observation,undefined);
+  await assert.rejects(takeovers.confirmClosed(id,token,()=>{}),{code:'takeover_confirmation_unavailable'});
+  await blocked();
 });
 
 test('重试错误只显示解析别名后的已知根目录，不泄露文件名或越界链接',t=>{

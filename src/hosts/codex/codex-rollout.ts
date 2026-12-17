@@ -1,4 +1,5 @@
 import {isUtf8} from 'node:buffer';
+import {readBytesByFamily,type ReadFamily} from '../../shared/workload.js';
 import {win32} from 'node:path';
 import {createHash} from 'node:crypto';
 import fs,{closeSync,fstatSync,openSync,read as readAt,statSync,type BigIntStats} from 'node:fs';
@@ -36,21 +37,26 @@ export function currentZstdRollout(file:string,snapshot:BigIntStats):void{
 }
 
 export type RolloutRead=(start:number,length:number,scratch?:Buffer)=>Promise<Buffer>;
-export function rolloutReads(fd:number|FileHandle):RolloutRead{
+export function rolloutReads(fd:number|FileHandle,family:ReadFamily='codexHeader'):RolloutRead{
   return async(start,length,bytes=Buffer.allocUnsafe(length))=>{
     let offset=0;
     while(offset<length){
       const count=typeof fd==='number'?await new Promise<number>((resolve,reject)=>readAt(fd,bytes,offset,length-offset,start+offset,(error,count)=>error?reject(error):resolve(count)))
         :(await fd.read(bytes,offset,length-offset,start+offset)).bytesRead;
-      if(!count)break;offset+=count;
+      if(!count)break;
+      readBytesByFamily[family]+=count;offset+=count;
     }
     return bytes.subarray(0,offset);
   };
 }
 
-export function readRolloutBytesSync(fd:number,start:number,length:number):Buffer{
+export function readRolloutBytesSync(fd:number,start:number,length:number,family:ReadFamily='codexHeader'):Buffer{
   const bytes=Buffer.allocUnsafe(length);let offset=0;
-  while(offset<length){const count=fs.readSync(fd,bytes,offset,length-offset,start+offset);if(!count)break;offset+=count;}
+  while(offset<length){
+    const count=fs.readSync(fd,bytes,offset,length-offset,start+offset);
+    if(!count)break;
+    readBytesByFamily[family]+=count;offset+=count;
+  }
   return bytes.subarray(0,offset);
 }
 
@@ -384,9 +390,10 @@ export async function observeRolloutHeader(read:RolloutRead,size:number,sessionI
 }
 
 
-export function observeRolloutHeaderSync(read:(start:number,length:number)=>Buffer,size:number,sessionId?:string):{header?:RolloutHeader;pending:boolean}{
+export function observeRolloutHeaderSync(read:(start:number,length:number)=>Buffer,size:number,sessionId?:string,
+  frames=new RolloutFrames(0,ROLLOUT_HEADER_BYTES)):{header?:RolloutHeader;pending:boolean}{
   let header:RolloutHeader|undefined;
-  const frames=new RolloutFrames(0,ROLLOUT_HEADER_BYTES),accept=headerAcceptor(sessionId,value=>{header=value;});
+  const accept=headerAcceptor(sessionId,value=>{header=value;});
   const end=Math.min(size,ROLLOUT_HEADER_BYTES+1);
   let stopped=false;
   while(!stopped&&frames.offset<end){

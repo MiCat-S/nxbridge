@@ -105,13 +105,17 @@ test('Windows inbox 接受原生升级后的凭证格式，仍拒绝空凭证和
 });
 
 test('broker 完全离线时 Mod 原生 inbox 仍能唤醒一次，消费时领取正文且不重排',async t=>{
-  const {c,payloads,identity,lease,address,revision,home}=await inboxFixture(t),actor={host:'claude' as const,peerId:c.id,sessionId:c.sessionId!,...identity};
+  const {store,c,payloads,identity,lease,address,revision,home}=await inboxFixture(t),actor={host:'claude' as const,peerId:c.id,sessionId:c.sessionId!,...identity};
   const since=Date.now()-120001;for(const offset of [0,40000,80000])await brokerOutageNotice(home,actor,{now:since+offset,admit:false},async()=>['alive']);
   const signals=await collectRuntimeNotices(home,'claude',c.sessionId!,identity,undefined,undefined,revision,{admit:false,binding:lease});
   const signal=signals.find(notice=>notice.source==='broker_outage')!;assert.equal(signal.wake,true);
   assert.deepEqual(await queueRuntimeNotice(home,c.sessionId!,identity,lease,address,signal.id,revision),{queued:true});
   assert.ok('drop' in await queueRuntimeNotice(home,c.sessionId!,identity,lease,address,signal.id,revision));assert.equal(payloads.length,1);
-  const prepared=await collectRuntimeNotices(home,'claude',c.sessionId!,identity,undefined,undefined,revision,{noticeId:signal.id,binding:lease});
+  const prepare=()=>collectRuntimeNotices(home,'claude',c.sessionId!,identity,undefined,undefined,revision,{noticeId:signal.id,binding:lease});
+  store.setSetting('modReloadRestart:'+c.id,{phase:'stopping',committed:true});
+  assert.deepEqual(await prepare(),[]);
+  store.setSetting('modReloadRestart:'+c.id,null);
+  const prepared=await prepare();
   assert.equal(prepared[0]?.id,signal.id);assert.match(prepared[0]!.message,/No active coordinator lock.*bootstrap once/);assert.equal(brokerOutageState(home)?.claim?.state,'admitted');
   assert.equal((await collectRuntimeNotices(home,'claude',c.sessionId!,identity,undefined,undefined,revision,{noticeId:signal.id,binding:lease})).some(notice=>notice.source==='broker_outage'),false);
 });
@@ -124,6 +128,26 @@ test('领取账本损坏不会丢弃正常协调器已经提供的通知',async 
     const notices=await collectRuntimeNotices(f.home,'claude',f.c.sessionId!,f.identity,undefined,undefined,f.revision,{binding:f.lease});
     assert.ok(notices.some(value=>value.id===f.id&&value.message==='正常通知继续提供'));
   }finally{await server.close();}
+});
+
+test('独立监测的标记写入和压缩共用持久门禁，拒绝时保留未领取提醒',async t=>{
+  const {store,broker,c,pair,payloads,id,identity,lease,address,revision,home}=await inboxFixture(t);
+  const health=new DeliveryHealth(store);
+  health.enqueue(pair.id,c.id,{id,message:'等待收件箱',state:'pending',kind:'explicit_recovery'});
+  const enqueue=()=>queueRuntimeNotice(home,c.sessionId!,identity,lease,address,id,revision,'prompting');
+  const actor={host:'claude',sessionId:c.sessionId,binding:lease,callId:id};
+  const compact=(phase:string)=>broker.dispatch('mod.compact',{actor,native:identity,phase,compact_id:'monitor'});
+  assert.deepEqual(await compact('enter'),{granted:true});
+  assert.deepEqual(await enqueue(),{deferred:true});
+  assert.equal(payloads.length,0);assert.equal(health.get(pair.id,c.id,id)?.state,'pending');
+  await compact('finish');
+  store.setSetting('modReloadRestart:'+c.id,{phase:'stopping',committed:true});
+  assert.deepEqual(await enqueue(),{deferred:true});
+  assert.equal(payloads.length,0);assert.equal(health.get(pair.id,c.id,id)?.state,'pending');
+  store.setSetting('modReloadRestart:'+c.id,null);
+  assert.deepEqual(await enqueue(),{queued:true});
+  assert.equal(payloads.length,1);
+  assert.deepEqual(await compact('enter'),{granted:false});
 });
 
 test('未知发送类别仍提交原生 inbox，连接后刷新证据且换上下文不借用旧类别',async t=>{

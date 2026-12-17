@@ -414,7 +414,7 @@ module takeoverExit {
     // 正在放行的门、未决副作用及后继由库内快照独立阻止。声明不会撤销旧窗口或移交写入权。
     a==user and f.current and not(retired(s.watch) or s.watch.declared) and f.blockers==Set() and
       not(Set("waiting","ack","go").contains(f.gate.stage)) and s.hintAfterMs>=0 and s.watch.age>=s.hintAfterMs and
-      (s.hintAfterMs!=0 or s.visible)
+      (s.hintAfterMs!=0 or s.watch.applied.verdict=="unknown")
   }
   // spawn 和 exec 是对启动器实际状态的观察。即使迟到的启动器创建了等待进程，
   // 声明后的协调器也不得再签发入口、确认放行或发送启动许可。
@@ -660,12 +660,14 @@ module takeoverExit {
     val started=advance(frame(f,idle),"patrol")
     val early=advance(started,"almost")
     val five=advance(early,"tick")
-    val before=advance(advance(five,"restart"),"almostHour")
+    val restart=advance(five,"restart")
+    val before=advance(advance(restart,"patrol"),"almostHour")
     val hour=advance(before,"tick")
     val accepted=advance(advance(hour,"capture"),"assertExit")
     val pending=advance(advance(hour,"settingsPending"),"effectPending")
     all {
       started.hintAfterMs==expectedDelay, canAssert(early,user)==(expectedDelay==0),
+      (expectedDelay==0) implies not(canAssert(restart,user)),
       canAssert(five,user)==(expectedDelay<=300000), canAssert(before,user)==(expectedDelay<=300000), canAssert(hour,user),
       assertions.keys().exclude(Set("assertExit")).forall(e=>advance(hour,e)==hour),
       blockers.union(Set("otherWindow","otherUnknown","otherRegistered","leaseChanged"))
@@ -684,7 +686,8 @@ module takeoverExit {
         }
       }),
       not(canAssert(advance(pending,"effectSettled"),user) or canAssert(advance(pending,"settingsSettled"),user)),
-      canAssert(advance(advance(pending,"settingsSettled"),"effectSettled"),user),
+      canAssert(advance(advance(pending,"settingsSettled"),"effectSettled"),user)==(expectedDelay!=0),
+      canAssert(advance(advance(advance(pending,"settingsSettled"),"effectSettled"),"patrol"),user),
       accepted==frame(hour.facts,hour.watch.with("declared",true)) and passive(accepted),
       advance(accepted,"commit")==accepted and passive(advance(advance(accepted,"restart"),"patrol")),
     }
@@ -1007,6 +1010,11 @@ module takeoverExit {
     .expect(state.visible and state.hintAfterMs==0 and state.watch.age==0 and canAssert(state,user))
     .then(take("effectPending")).then(take("assertExit")).expect(not(state.watch.declared))
     .then(take("effectSettled")).then(take("assertExit")).expect(not(state.visible or state.watch.declared))
+      .expect({
+        val five=advance(advance(state,"almost"),"tick")
+        val stale=advance(advance(five,"effectPending"),"effectSettled")
+        stale.visible and not(canAssert(stale,user)) and canAssert(advance(stale,"patrol"),user)
+      })
     .then(take("patrol")).then(take("assertExit"))
     .expect(state.watch.declared and not(retired(state.watch) or state.visible))
   run incompleteWrapperReplayTest = openWindow("claudeChild","linux","gated","opaque")

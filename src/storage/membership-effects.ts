@@ -145,7 +145,8 @@ function revokePermission(store:Store,id:string,room:CooperationMembership|undef
 
 interface WindowLease {
   pairId:string;membershipId?:string|null;sessionId:string;cooperationKind?:string;
-  adopted?:unknown;endpoint?:Endpoint;
+  adopted?:unknown;endpoint?:Endpoint;detached?:{since:number};foreignSince?:number;
+  assertedAt?:number;resumeRevoked?:true;foreignConfirmed?:true;archivedConflict?:true;
   agy?:{release?:true;releaseVersion?:number};wait?:{token?:string};
 }
 
@@ -235,7 +236,17 @@ export function reconcileMembershipEffects(store:Store,peerId:string):void{
   };
   const matches=(key:string,value:{pairId:string;membershipId?:string|null;at?:number})=>room?.id===value.pairId&&
     (value.membershipId===undefined?room?.kind==='pair'||room?.legacyMember===true||legacyCurrent(key,value.at,value.pairId):value.membershipId===room?.membershipId);
-  const leaseKey='takeover:'+peerId,lease=record<WindowLease>(store,leaseKey);
+  const leaseKey='takeover:'+peerId;
+  let lease=record<WindowLease>(store,leaseKey);
+
+  if(lease&&!room&&!lease.detached&&!lease.archivedConflict&&typeof lease.pairId==='string'){
+    const previous=typeof lease.membershipId==='string'?store.rooms.originalMember(lease.membershipId):undefined;
+    const left=previous?.leftAt??store.rooms.room(lease.pairId)?.archivedAt??Date.now();
+    lease={...lease,detached:{since:Math.max(left,lease.foreignSince??0)},foreignConfirmed:undefined,
+      resumeRevoked:lease.assertedAt!==undefined?true:lease.resumeRevoked,
+      wait:lease.wait&&{...lease.wait,token:undefined}};
+    store.setSetting(leaseKey,lease);
+  }
   if(lease?.agy&&(!matches(leaseKey,lease)||lease.cooperationKind&&lease.cooperationKind!==room?.kind||
       room?.paused||store.getPeer(peerId)?.enabled===false||store.getPeer(peerId)?.state==='paused'))
     revokeWindowTransfer(store,peerId,lease);

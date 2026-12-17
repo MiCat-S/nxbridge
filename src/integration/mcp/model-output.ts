@@ -212,7 +212,7 @@ export function modelStatus(status:any):Record<string,unknown>{
       ...(hosting?{hosting:modelHosting(hosting,!!takeover_wait)}:{}),
       ...(member.launch_failure?.next_at!==undefined?{launch_failure:{...member.launch_failure,next_at:retryClock(member.launch_failure.next_at)}}:{}),
       ...(claude_context_hold?{claude_context_hold:{en:claude_context_hold.en}}:{}),
-      ...(mod_reload_restart?{mod_reload_restart:{...mod_reload_restart,status_text:mod_reload_restart.status_text?{en:mod_reload_restart.status_text.en}:undefined}}:{}),
+      ...(mod_reload_restart?{mod_reload_restart:{...mod_reload_restart,status_text:mod_reload_restart.status_text?{en:statusProblemModelText({...mod_reload_restart.status_text,quiet:mod_reload_restart.quiet})}:undefined}}:{}),
       ...(health?{health:health.turnId?healthClockView(health.nativeIssue?.kind==='tool_failed'?{...health,nativeIssue:undefined}:health):health}:{}),
       ...(native_issue&&native_issue.kind!=='tool_failed'?{native_issue:nativeIssueClockView(native_issue)}:{}),
       ...(recovery?{recovery:recoveryClockView(recovery)}:{}),

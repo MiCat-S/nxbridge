@@ -5,6 +5,7 @@ import { normalizedHome, registrationWindow, windowKey } from '../../integration
 import {BridgeError,describeError,RegistrationRace} from '../../shared/errors.js';
 import {type BridgeConfig,type Endpoint,type Peer,type RegisterInput,type SessionBinding} from '../../types.js';
 import {LINEAGE_DRAFT_HELD,type SendIntent} from '../pairing/pair-selection.js';
+import {ModMergeBusy} from '../health/mod-inbox.js';
 import { pairLoss } from '../pairing/pair-loss.js';
 import { managedRecoveryKey, type ManagedIncident } from './managed-recovery.js';
 import { codexRecycleFenced } from './codex-recycle.js';
@@ -18,7 +19,7 @@ import {codexRolloutForkParent} from '../../hosts/codex/codex-lineage.js';
 import {explicitPairChoiceKey} from '../../storage/settings.js';
 
 interface PendingWindow {
-  peerId:string;input:RegisterInput;state:'unverified'|'choice'|'coexisting';deadline:number;nextAt:number;continuation?:true;
+  peerId:string;input:RegisterInput;state:'unverified'|'choice'|'coexisting';deadline:number;nextAt:number;continuation?:true;modWait?:true;
   heldBy?:{peerId:string;membership:NonNullable<ReturnType<Store['cooperationFor']>>;bindingEpoch?:string};
 }
 interface WindowSource {peer:Peer;membership?:ReturnType<Store['cooperationFor']>;endpoints:Endpoint[];binding?:string;hostingHome?:string}
@@ -65,6 +66,7 @@ const endpointIdentity=(endpoints:Endpoint[])=>JSON.stringify(endpoints.map(e=>J
 
 
 export class WindowRecovery {
+  acquireSwitch?:(id:string,register:()=>Peer)=>Promise<Peer>;
   constructor(private store:Store,private probe=probeProcesses,private managedConflict?:(peer:Peer,guard:()=>void)=>Promise<void>,private sessionState?:(peer:Peer)=>Promise<'alive'|'dead'|'unknown'>,private managedRejoin?:(input:RegisterInput,guard?:()=>void)=>Peer|undefined|Promise<Peer|undefined>,private claudeLineage=new ClaudeLineage()){}
   private source(peer:Peer):WindowSource{
     const endpoints=this.store.endpoints(peer.id);
@@ -134,6 +136,21 @@ export class WindowRecovery {
       {peerId:source.peer.id,membership:source.membership,bindingEpoch:this.store.bindings.current(peer.id)?.epoch}:undefined;
     all[peer.id]={peerId:peer.id,input,state:heldBy?'unverified':state,heldBy,deadline:same?prior.deadline:now+(continuation?continuationProofMs:proofWindowMs),nextAt:now+proofRetryMs,...(continuation?{continuation:true}:{})};
     this.store.setSetting(stateKey,all);
+  }
+
+  private adoptOrWait(input:RegisterInput,work:()=>Peer,continuation=false):Peer{
+    try{return this.store.transaction(work);}
+    catch(error){
+      if(!(error instanceof ModMergeBusy))throw error;
+      return this.store.transaction(()=>{
+        const peer=this.store.register(input),all=this.pending(),prior=all[peer.id],now=Date.now();
+        const same=prior?.modWait&&prior.input.sessionId===input.sessionId&&!!prior.continuation===continuation;
+        all[peer.id]={peerId:peer.id,input,state:'unverified',modWait:true,deadline:same?prior.deadline:now+continuationProofMs,
+          nextAt:now+proofRetryMs,...(continuation?{continuation:true}:{})};
+        this.store.setSetting(stateKey,all);
+        return peer;
+      });
+    }
   }
   private continuation(peer:Peer,home:string):NativeContinuation|undefined{
     const link=this.store.setting<NativeContinuation>(continuationKey(peer.id));
@@ -375,7 +392,7 @@ export class WindowRecovery {
       }
       return defer('choice');
     }
-    return store.transaction(()=>{
+    return this.adoptOrWait(provisional,()=>{
       store.deactivate(original.id);store.updatePeer(original.id,{state:'offline'});
       const peer=store.adopt(original.id,provisional,existing,{continuation:true});
       store.rotateContext(peer.id,oldBinding,'fork',{continuation:true});
@@ -384,13 +401,13 @@ export class WindowRecovery {
       if(existing)this.forget(existing);
       store.event('context.rejoined',{peerId:peer.id,sessionId:input.sessionId,previousSessionId:original.sessionId,mode:input.endpoint.mode});
       return peer;
-    });
+    },true);
   }
   private managedSources(host:Peer['host'],sessionId:string,home:string,excluded?:string):Peer[]{
     return this.store.peersForSession(host,sessionId).filter(peer=>peer.id!==excluded&&peer.owner==='nxbridge'&&['root','fork'].includes(peer.kind)&&this.store.cooperationFor(peer.id)&&this.store.endpoints(peer.id).some(ep=>ep.configHome&&normalizedHome(ep.configHome)===home));
   }
   private adoptManaged(old:WindowSource,input:RegisterInput,existing?:string,markDaemonParent=(peer:Peer)=>peer):Peer{
-    return this.store.transaction(()=>{
+    return this.adoptOrWait(input,()=>{
       this.store.deactivate(old.peer.id);this.store.updatePeer(old.peer.id,{owner:'user',state:'offline'});
       const binding=this.store.bindings.current(old.peer.id);if(binding)this.store.bindings.save({...binding,active:false});
       const peer=markDaemonParent(this.store.adopt(old.peer.id,input,existing));recordManagedAdoption(this.store,peer,input,old.endpoints.filter(ep=>ep.mode==='app-server').sort((a,b)=>b.seenAt-a.seenAt)[0]);
@@ -561,7 +578,16 @@ export class WindowRecovery {
     }
     if(existing&&this.store.cooperationFor(existing))return registerCurrent();
 
-    if(existing&&this.store.hasPairHistory(existing)){this.forget(existing);return registerCurrent();}
+    if(existing&&this.store.hasPairHistory(existing)){
+      if(known?.active&&known.sessionId!==input.sessionId&&input.contextStart&&input.contextReason==='switch'&&
+        this.acquireSwitch&&this.store.setting('takeover:'+existing)){
+        return this.acquireSwitch(existing,()=>{
+          const joined=checkDestination([]);if(joined)return joined;
+          this.forget(existing);return registerCurrent();
+        });
+      }
+      this.forget(existing);return registerCurrent();
+    }
     if(input.host==='codex'){
 
       let prior=this.userSources(input.sessionId,window.configHome,existing);
@@ -635,7 +661,7 @@ export class WindowRecovery {
     const joined=checkDestination(sources);if(joined)return joined;
     if(related.length===1&&states[0]==='alive'&&states.length>1&&states.slice(1).every(state=>state==='dead')&&!holders?.unknown){
       const old=related[0]!;
-      return this.store.transaction(()=>{
+      return this.adoptOrWait(input,()=>{
         const current=this.checkSource(sources[0]!);
         if(this.store.claudeRetirement(current.id)||windowRecoveryBlocked(this.store,current.id)){
           const peer=this.store.register(input);this.remember(peer,input,'unverified',false,sources[0]);return peer;
@@ -717,12 +743,17 @@ export class WindowRecovery {
       const window=registrationWindow(value.input),binding=window&&this.store.bindings.get(windowKey(window));
       if(window&&(!binding?.active||binding.peerId!==value.peerId||binding.sessionId!==value.input.sessionId)){this.forget(value.peerId);return;}
 
-      if(!verifying(value)&&(!value.continuation||value.state==='choice')||value.nextAt>Date.now())return;
+      if(!verifying(value)&&(value.modWait||!value.continuation||value.state==='choice')||value.nextAt>Date.now())return;
         if(value.heldBy){
           value.nextAt=Date.now()+proofRetryMs;
           this.store.setSetting(stateKey,{...this.pending(),[id]:value});
         }
         const peer=value.heldBy?await this.retryHeld(value,current,binding):await this.register({...value.input,...(binding?{expectedBinding:{key:binding.key,epoch:binding.epoch}}:{})});
+
+        if(value.modWait&&peer?.id===id){
+          const pending=this.pending()[id];
+          if(pending?.modWait&&pending.nextAt===value.nextAt&&pending.deadline===value.deadline)this.forget(id);
+        }
         if(peer&&peer.id!==value.peerId){this.forget(value.peerId);this.store.selections.resumeHeld(peer.id,send);}
       });
     }

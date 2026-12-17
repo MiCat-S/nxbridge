@@ -1,3 +1,4 @@
+import {fileWork,readBytesByFamily} from '../../shared/workload.js';
 import path from 'node:path';
 import {statSync} from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
@@ -134,6 +135,7 @@ function closeLog(db:DatabaseSync):void{
 
 
 function readLogWindow(db:DatabaseSync,sessionId:string,turnId:string,pid:number,previous='[]'){
+  fileWork.codexLogQueries++;
   const rows=db.prepare(`SELECT e.id,e.ts,e.ts_nanos,b.target,b.process_uuid,
     CASE WHEN b.target IN ('codex_http_client::client','codex_core::session::turn') AND instr(b.process_uuid,?)=1
       THEN b.feedback_log_body END AS feedback_log_body
@@ -144,6 +146,7 @@ function readLogWindow(db:DatabaseSync,sessionId:string,turnId:string,pid:number
   const keys:number[][]=[];
   for(const row of rows){
     if(row.feedback_log_body!=null){
+      if(typeof row.feedback_log_body==='string')readBytesByFamily.codexLogsDb+=Buffer.byteLength(row.feedback_log_body);
       value=modelRequestLog(row as unknown as LogRow,turnId,pid);if(value)break;
     }
     if(typeof row.id==='number'&&typeof row.ts==='number'&&typeof row.ts_nanos==='number')keys.push([row.id,row.ts,row.ts_nanos]);

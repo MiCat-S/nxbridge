@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pairIssues, type PairObservation } from '../broker/pairing/pair-anomalies.js';
 import { MOD_STALE_NOTICE_MS } from '../integration/mod/mod-reload.js';
+import {QUIET_MS} from '../shared/status-visibility.js';
 import { SILENCE_MS } from '../broker/health/turn-health.js';
 import { fixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
@@ -74,12 +75,14 @@ test('原生 hooks 证据按成员和上下文计数，恢复清除问题；旧 
   f.broker.pairAnomalies.integration(f.c,{mod:true,modVersion:'0.1.0'});f.broker.pairAnomalies.observe(pair,f.store.peer(f.c.id));assert.ok(f.broker.pairAnomalies.issues(f.c.id).some(issue=>issue.kind==='mod_stale'));
   assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false,'短暂版本变化先等待稳定，避免重载期间误报');
   t.mock.timers.tick(MOD_STALE_NOTICE_MS);f.broker.pairAnomalies.integration(f.c,{mod:true});f.broker.pairAnomalies.observe(pair,f.store.peer(f.c.id));
+  assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false,'旧插件候选也遵守静默时间');
+  t.mock.timers.tick(QUIET_MS-MOD_STALE_NOTICE_MS);f.broker.pairAnomalies.integration(f.c,{mod:true});f.broker.pairAnomalies.observe(pair,f.store.peer(f.c.id));
   assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),true,'旧 Mod 的原窗口也能通过 monitor 收到自身异常');
   assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.x.id),false,'原窗口的 Mod 可用时只在该窗口处理，避免对端重复转述');
   f.broker.pairAnomalies.observe(pair,f.store.peer(f.c.id));assert.equal(f.store.events(0,1000).filter(event=>event.type==='health.pair.alert'&&(event.data as any).kind==='mod_stale').length,1,'受影响窗口只通知一次');
   const monitored:any=await f.broker.dispatch('health.monitor',{actor:{host:'claude',sessionId:'c',callId:'old-mod-monitor'}});
-
-  const ownNotice=monitored.notices.find((notice:any)=>/Claude Mod is outdated \(loaded 0\.1\.0[\s\S]*Call reload_plugins once now/.test(notice.message));assert.ok(ownNotice,'旧 Mod 已有的 monitor 入口实际返回自身异常');
+  const ownNotice=monitored.notices.find((notice:any)=>/plugin/.test(notice.message));assert.ok(ownNotice,'旧 Mod 已有的 monitor 入口实际返回自身异常');
+  assert.doesNotMatch(ownNotice.message,/reload[_-]plugins/,'后台不要求在用户窗口操作');
   f.broker.deliveryHealth.outcome(pair.id,f.c.id,ownNotice.id,'submitted');
   f.broker.pairAnomalies.integration(f.c,{mod:true,modVersion:VERSION,modRevision:MOD_REVISION});f.broker.pairAnomalies.observe(pair,f.c);assert.deepEqual(f.broker.pairAnomalies.issues(f.c.id),[]);
   assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false);assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.x.id),false);
@@ -165,6 +168,9 @@ test('Claude Mod 无响应时本窗口的提醒包含可用的手动重载步骤
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.peer(f.c.id);
   f.broker.pairAnomalies.integration(peer,{mcp:true});
   f.broker.pairAnomalies.observe(pair,peer);
+  assert.equal(f.broker.deliveryHealth.hasPending(pair.id,peer.id),false,'短暂的纯 MCP 交互不要求用户处理');
+  t.mock.timers.tick(QUIET_MS);
+  f.broker.pairAnomalies.integration(peer,{mcp:true});f.broker.pairAnomalies.observe(pair,peer);
   const notice=f.broker.deliveryHealth.peek(pair.id,peer.id).find(item=>/Mod registration/.test(item.message));
   assert.match(notice?.message??'',/Tell the user: type \/reload-plugins in this Claude window/);
 });

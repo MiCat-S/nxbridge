@@ -27,7 +27,7 @@ import {deliveryHealthKey,roomNoticeScope,type RuntimeNotice} from '../broker/he
 import {DeliveryHealth,STALE_DELIVERY_AGE_MS} from '../broker/health/delivery.js';
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
 import {SILENCE_MS} from '../broker/health/turn-health.js';
-import {AgyRoomRuntime,type AgyRoomPorts} from '../broker/rooms/agy-runtime.js';
+import {AgyRoomRuntime,type AgyRoomPorts,type Live} from '../broker/rooms/agy-runtime.js';
 import {RoomRuntime,claimRoomBatch,saveRoomBatch,type BatchReceipt} from '../broker/rooms/runtime.js';
 import {RoomWakeAdmission} from '../broker/rooms/wake-admission.js';
 import {roomWakeWork} from '../broker/rooms/wake-policy.js';
@@ -1479,13 +1479,19 @@ test('AGY 主提示和轮中两个取件回执共用一次完成唤醒，迟到�
   services.agy.poll();await until(()=>f.count('session/prompt')===1);
   const peer=store.peer(target.id),sessionId=peer.sessionId!;
   const pickup=(step:number)=>services.runtime.received({host:'agy',memberId:peer.id,sessionId,callId:'trajectory:'+step},peer);
-  const second=send('轮中'),early=pickup(4),third=send('迟到'),late=pickup(6);
-  assert.ok('room_receipt'in early&&early.room_receipt&&'room_receipt'in late&&late.room_receipt);
   const logs=path.join(f.input.cwd,'.gemini','antigravity-cli','brain',sessionId,'.system_generated','logs');
   mkdirSync(logs,{recursive:true});
-  const evidence=(step_index:number,packet:typeof early)=>appendFileSync(path.join(logs,'transcript.jsonl'),
+  const transcript=path.join(logs,'transcript.jsonl');
+  appendFileSync(transcript,JSON.stringify({step_index:2,content:'此前的记录'})+'\n');
+  const start=statSync(transcript).size,second=send('轮中'),early=pickup(4);
+  const cursor=(services.agy as unknown as {live:Map<string,Live>}).live.get(room.id)!.transcriptCursor;
+  assert.equal(cursor.offset,start,'首次工具取件不回扫历史');
+  const evidence=(step_index:number,packet:typeof early)=>appendFileSync(transcript,
     JSON.stringify({step_index,type:'GENERIC',source:'MODEL',status:'DONE',content:JSON.stringify(packet)})+'\n');
   evidence(4,early);
+  const third=send('迟到'),late=pickup(6);
+  assert.ok('room_receipt'in early&&early.room_receipt&&'room_receipt'in late&&late.room_receipt);
+  assert.equal(cursor.offset,start,'连续工具取件不可跳过尚未结算的首个回执');
   await f.wires[0]!.request('_fixture/progress',{phase:'complete'}).response;
   await until(()=>services.agy.handoffReady());
   assert.deepEqual([first,second,third].map(m=>store.rooms.deliveryFor(m.id,target.id)?.state),['contextObserved','contextObserved','unknown']);

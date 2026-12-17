@@ -697,7 +697,7 @@ async function resumeWakeScan(saved:WakeScanCheckpoint|undefined,file:string,ses
 
 async function read(file:string,sessionId:string,key:string,fd:FileHandle,stat:BigIntStats,maxBytes:number,requested?:readonly [string,string][],targets?:readonly string[],wake?:WakeScanOptions):Promise<CodexTurnEvidence>{
   try{
-    const size=Number(stat.size),read=rolloutReads(fd);let cursor=cursors.get(key);
+    const size=Number(stat.size),read=rolloutReads(fd,'codexTurnEvidence');let cursor=cursors.get(key);
     if(!stat.isFile()||!Number.isSafeInteger(size))return empty('unavailable');
     if(cursor&&!sameRolloutVersion(cursor.stat,stat)&&(!sameRollout(cursor.stat,stat)||stat.size<=cursor.stat.size||!cursor.seam||!await matchesRolloutSeam(read,cursor.seam))){
       cursors.delete(key);cursor=undefined;

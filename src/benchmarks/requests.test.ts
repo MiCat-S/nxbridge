@@ -12,6 +12,7 @@ import {modWindow,runLiveShape} from './workload.js';
 
 
 
+
 test('live-shape 空闲巡检与两台持续工作的 Codex',async t=>{
   assert.ok(process.env.NXBRIDGE_PROCESS_REGISTRY,'请通过 tools/run-tests.mjs 运行');
   const home=temporary(t),instrumented=process.env.NXBRIDGE_BENCH==='profile';

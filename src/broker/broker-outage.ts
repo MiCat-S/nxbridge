@@ -163,14 +163,15 @@ export function releaseBrokerOutageClaim(home:string,actor:OutageClaimant,id:str
     release(value,now??Date.now());return{value,result:undefined};
   });
 }
-export async function brokerOutageNotice(home:string,actor:OutageClaimant,options:{reachable?:boolean;healthy?:boolean;suppressed?:boolean;eligible?:boolean;admit?:boolean;noticeId?:string;now?:number}={},probe=probeProcesses):Promise<RuntimeNotice|undefined>{
+export async function brokerOutageNotice(home:string,actor:OutageClaimant,options:{reachable?:boolean;healthy?:boolean;suppressed?:boolean;eligible?:boolean;admit?:boolean;noticeId?:string;now?:number}={},probe=probeProcesses,
+  authorize?:(commit:()=>RuntimeNotice|undefined)=>RuntimeNotice|undefined):Promise<RuntimeNotice|undefined>{
   if(options.reachable)return brokerRecoveryNotice(home,actor,options);
   const observed=brokerOutageState(home);
   let dead=false;
   if(!options.suppressed&&observed?.claim&&observed.claim.state!=='admitted'&&!same(observed.claim,actor)){
     try{dead=(await probe([observed.claim]))[0]==='dead';}catch{                }
   }
-  return transaction(home,current=>{
+  const commit=()=>transaction<RuntimeNotice|undefined>(home,current=>{
 
     const now=options.now??Date.now();
     if(current)normalizeClock(current,now);
@@ -199,6 +200,8 @@ export async function brokerOutageNotice(home:string,actor:OutageClaimant,option
     if(options.admit!==false){if(wake){value.claim!.state='admitted';value.lastWakeAt=now;}else (value.passive??={})[scope(actor)]=true;}
     return{value,result:notice};
   });
+
+  return authorize?authorize(commit):commit();
 }
 
 export function brokerRecoveryNotice(home:string,actor:OutageClaimant,options:{admit?:boolean;noticeId?:string;now?:number;healthy?:boolean}={}):RuntimeNotice|undefined{

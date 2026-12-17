@@ -9,11 +9,13 @@ type Runtime=Awaited<ReturnType<typeof codexProcessIdentity>>;
 const identityVerified=channel('nxbridge.mcp.codex.identity');
 const TOOL_STARTUP_MS=15000;
 
+export type RegistrationState={connecting:boolean};
+
 
 export class CodexStartup {
   private runtime?:Promise<Runtime>;
   private verified=false;
-  private registering?:Promise<void>;
+  private registering?:{state:RegistrationState;ready:Promise<void>};
   private registered?:'daemon'|'window'|'capabilities';
   private generation=0;
   private closed=false;
@@ -45,23 +47,26 @@ export class CodexStartup {
       if(this.closed||this.generation!==generation)throw new BridgeError('disconnected','MCP 启动连接已关闭。');
     };
   }
-  private async register(native:Runtime){
+  private async register(native:Runtime,state:RegistrationState){
     const {connection,namespace,bridge,form}=this.options,current=this.connectionCheck();
     await connection.connect();
+    state.connecting=false;
     current();
     if(native.appServer){this.registered='daemon';return;}
     const source=await bridge();
     current();
     const mcpForm=form();
+
+    state.connecting=true;
     await connection.request('window.pending',{mcpNamespace:namespace,
       window:{host:'codex',configHome:codexHome(),configHomeExplicit:!!process.env.CODEX_HOME,pid:native.pid,procStart:native.procStart},
       cwd:process.cwd(),...(native.resumeSessionId?{sessionId:native.resumeSessionId}:{}),bridge:source,
-      ...(mcpForm===undefined?{}:{roomCapability:1,mcpForm})},{mutation:true,beforeSend:current});
+      ...(mcpForm===undefined?{}:{roomCapability:1,mcpForm})},{mutation:true,beforeSend:()=>{state.connecting=false;current();}});
     current();
 
     this.registered=mcpForm===undefined?'window':'capabilities';
   }
-  async ensure(threadId?:string,check?:()=>void){
+  async ensure(threadId?:string,check?:()=>void,observe?:(state:Readonly<RegistrationState>)=>void){
     const native=await this.identity();
     for(;;){
       check?.();
@@ -69,7 +74,13 @@ export class CodexStartup {
 
       const disabled=disabledMember(bridgeHome(),{host:'codex',...native,sessionId:threadId??native.resumeSessionId,configHome:codexHome()});
       if(disabled||this.ready)return{native,disabled,current:this.connectionCheck()};
-      await(this.registering??=this.register(native).finally(()=>{this.registering=undefined;}));
+      if(!this.registering){
+        const state={connecting:true};
+        this.registering={state,ready:this.register(native,state).finally(()=>{this.registering=undefined;})};
+      }
+
+      observe?.(this.registering.state);
+      await this.registering.ready;
     }
   }
 

@@ -18,6 +18,7 @@ import { pruneHistory } from './retention.js';
 import {waitingQuestion,waitingQuestionSql} from './question-state.js';
 import { checkPermissionRegistration, membershipRepairCandidates, permissionWritePending, reconcileMembershipEffects, renewAdoptedWindow, revokeWindowTransfer, windowHoldsAcquisition } from './membership-effects.js';
 import {claudeLaunchObservations} from './claude-launch-facts.js';
+import {changeModOwner,ModPulses,registerMod,type ModObservation} from './mod-observation.js';
 import {sameDirectory} from '../shared/files.js';
 import {registeredNeutralRules} from '../shared/member-rule-capability.js';
 import {aboveClaudeTurnFloor,acceptNativeHealth,nextClaudeTurnFloor} from '../shared/claude-turn.js';
@@ -26,7 +27,7 @@ import type { PartnerQuestion } from '../integration/mcp/questions.js';
 import { runtimeProfile } from '../broker/profiles/runtime-profile.js';
 import {emptyDeliveryCounts,type DeliveryCounts} from '../broker/health/contracts.js';
 import { initializeSchema, RECONCILABLE_MESSAGE_STATES } from './schema.js';
-import {activePairRow,activePairRows,endpointMayBeActive,initializeRoomSchema,ledgerVersion,pairRoomDispatchSource,pairRoomMessageColumns,patrolCandidate,patrolState,repairRoomSchema} from './schema-rooms.js';
+import {activePairRow,activePairRows,codexWindowCandidate,daemonCandidate,endpointMayBeActive,initializeRoomSchema,ledgerVersion,pairRoomDispatchSource,pairRoomMessageColumns,patrolCandidate,patrolState,pendingContextCandidate,repairRoomSchema,uncertainEndpointPeer} from './schema-rooms.js';
 import {ROOM_SCHEMA_VERSION} from '../shared/room-schema-version.js';
 import {canTransitionDelivery,RoomLedger,type OutstandingDeliveryFact} from './rooms.js';
 import {pastDeliveryJoin,visibleDelivery} from './room-past-delivery.js';
@@ -78,6 +79,7 @@ function openDatabase(filename:string):DatabaseSync{
 }
 
 export class Store {
+  readonly modPulses=new ModPulses(this);
   readonly faults=new FaultBoundary((type,data)=>this.event(type,data));
   private db: DatabaseSync;
   private readonly roomLedger?:RoomLedger;
@@ -90,6 +92,7 @@ export class Store {
   readonly selections: PairSelections;
   readonly roomFormationPlans:RoomFormationPlans;
   applyRotation?: (rotation: ContextRotation) => void;
+  applyPeerMerge?:(from:Peer,to:Peer)=>void;
   applyContextEnd?: (peerId:string) => void;
   onRotation?: (rotation: ContextRotation) => void;
   onContextEnd?: (peerId:string) => void;
@@ -98,6 +101,9 @@ export class Store {
   onRoomDelivery?:RoomLedger['onDelivery'];
   onDeliveryChange?:(peerId:string)=>void;
   windowAcquisitionError?:(peerId:string)=>BridgeError|undefined;
+  acquireWindow?:(peerId:string,operation:'join'|'switch')=>boolean;
+  windowIdentityChanged?:(peerId:string)=>void;
+  archivedWindowConflict?:(peerId:string,sessionId:string,configHome?:string)=>boolean;
   onPeerReady?: (peer:Peer) => void;
   onDeliveryObserved?: (message:Message,effect:EffectScope) => void;
 
@@ -330,9 +336,11 @@ export class Store {
   questions(active=false):PartnerQuestion[]{return this.readQuestions(active?
     observedRows(this.db,'activeQuestions',()=>statement(this.db,"SELECT id,data FROM questions WHERE status IN ('pending','awaiting_user') ORDER BY rowid").all()):
     statement(this.db,'SELECT id,data FROM questions ORDER BY rowid DESC LIMIT 100').all());}
-  waitingQuestions():PartnerQuestion[]{
-    return this.readQuestions(statement(this.db,`SELECT id,data FROM questions q WHERE ${waitingQuestionSql} ORDER BY rowid`).all());
+  private waitingQuestionRows(){
+    return observedRows(this.db,'waitingQuestions',()=>statement(this.db,`SELECT id,data FROM questions q WHERE ${waitingQuestionSql} ORDER BY rowid`).all());
   }
+  hasWaitingQuestions():boolean{return this.waitingQuestionRows().length>0;}
+  waitingQuestions():PartnerQuestion[]{return this.readQuestions(this.waitingQuestionRows());}
   userQuestions():PartnerQuestion[]{return this.readQuestions(statement(this.db,`SELECT id,data FROM questions
     WHERE status IN ('pending','awaiting_user','needs_user') AND CASE WHEN json_valid(data)
     THEN json_extract(data,'$.userRouting') IS NOT NULL END ORDER BY rowid`).all());}
@@ -482,7 +490,7 @@ export class Store {
   ownedModRefreshMembers():string[]{
     return statement(this.db,`SELECT substr(key,length('modReloadRestart:')+1) AS id FROM settings
       WHERE key>='modReloadRestart:' AND key<'modReloadRestart;' AND CASE WHEN json_valid(value)
-      THEN json_extract(value,'$.committed')=1 AND json_extract(value,'$.phase') NOT IN ('ready','waiting','stopped','stopping') END`)
+      THEN json_extract(value,'$.committed')=1 AND json_extract(value,'$.phase') NOT IN ('ready','waiting','stopped') END`)
       .all().map(row=>String(row.id));
   }
   retireFinalForwarding():void { retireForwardingSettings(this.db); }
@@ -548,10 +556,24 @@ export class Store {
   }
   savePeer(peer: Peer): Peer {
     const previous=this.getPeer(peer.id);
+    if(previous&&(previous.owner!==peer.owner||previous.sessionId!==peer.sessionId)){
+      if(!this.db.isTransaction)return this.transaction(()=>this.savePeer(peer));
+      this.windowIdentityChanged?.(peer.id);
+    }
     if(previous?.sessionId&&previous.sessionId!==peer.sessionId){
       if(!this.db.isTransaction)return this.transaction(()=>this.savePeer(peer));
       this.deleteSetting('takeoverResumed:'+peer.id);
       if(peer.host==='agy')this.deleteSetting('agyForegroundResume:'+peer.id);
+
+      if(peer.host==='claude'&&previous.owner===peer.owner)changeModOwner(this,peer.id);
+    }
+    if(peer.host==='claude'&&previous&&(previous.owner!==peer.owner||
+      peer.owner==='nxbridge'&&previous.state==='offline'&&peer.state!=='offline')){
+      if(!this.db.isTransaction)return this.transaction(()=>this.savePeer(peer));
+      if(previous.owner!==peer.owner)changeModOwner(this,peer.id);
+
+      const key='integration:'+peer.id,value=this.setting<ModObservation>(key);
+      if(value?.modSeenAt!==undefined)this.setSetting(key,{...value,modContinuousSince:Date.now()});
     }
     if(peer.host==='agy'&&previous&&(peer.state==='paused'&&previous.state!=='paused'||peer.enabled===false&&previous.enabled!==false)){
       if(!this.db.isTransaction)return this.transaction(()=>this.savePeer(peer));
@@ -579,7 +601,7 @@ export class Store {
   register(input: RegisterInput, reopen?: {peerId:string;previousKey:string}): Peer {
     return this.transaction(()=>this.registerContext(input,reopen));
   }
-  private registerContext(input:RegisterInput,reopen?:{peerId:string;previousKey:string},adoptId?:string):Peer {
+  private registerContext(input:RegisterInput,reopen?:{peerId:string;previousKey:string},adoption?:{id:string;modLease?:string}):Peer {
     const window=registrationWindow(input),binding=window?this.bindings.get(windowKey(window)):undefined;
     if(input.expectedBinding){
       const expected=this.bindings.get(input.expectedBinding.key),native=window??registrationWindow({...input,kind:'root'});
@@ -595,7 +617,7 @@ export class Store {
         throw new BridgeError('stale_context','原操作所属上下文已经改变。');
     }
     if(binding?.active&&input.boundaryStartedAt!==undefined&&!this.bindings.acceptsBoundary(binding,input.sessionId,input.boundaryStartedAt,input.contextStart))throw new RegistrationRace('stale_context','原生回调开始后对话已经切换，未更新新上下文。');
-    let previous=adoptId?this.peer(adoptId):binding?.active?this.peer(binding.peerId):undefined;
+    let previous=adoption?this.peer(adoption.id):binding?.active?this.peer(binding.peerId):undefined;
 
     const codexRegistrationAt=window&&input.host==='codex'&&!input.endpoint.daemon&&input.boundaryStartedAt!==undefined?
       Math.min(Date.now(),input.boundaryStartedAt):undefined;
@@ -634,9 +656,14 @@ export class Store {
       else if(matches.length===1&&!this.bindings.current(matches[0]!.id)&&this.endpoints(matches[0]!.id).some(e=>e.mode!=='app-server'&&e.pid===window.pid&&e.procStart===window.procStart))previous=matches[0];
     }
     if(binding?.active&&binding.sessionId!==input.sessionId&&this.bindings.known(binding.peerId,input.sessionId)&&!input.contextStart)throw new BridgeError('stale_context','旧对话调用已经失效，请从当前原生对话重试。');
-    if(previous&&!adoptId){
-      if(previous.sessionId!==input.sessionId&&windowHoldsAcquisition(this,previous.id,true))
-        throw this.windowAcquisitionError?.(previous.id)??new BridgeError('foreground_active','原接管窗口仍待核验，未切换成员会话。');
+    if(previous&&previous.sessionId!==input.sessionId&&this.archivedWindowConflict?.(previous.id,input.sessionId,input.endpoint.configHome))
+      throw new BridgeError('foreground_active','原会话还有其他窗口在使用，暂时不能切回。');
+    if(previous&&!adoption){
+      if(previous.sessionId!==input.sessionId&&windowHoldsAcquisition(this,previous.id,true)){
+        if(!this.explicitSwitch(previous.id,input))
+          throw this.windowAcquisitionError?.(previous.id)??new BridgeError('foreground_active','原接管窗口仍待核验，未切换成员会话。');
+        previous=this.peer(previous.id);
+      }
       checkPermissionRegistration(this,previous,input,binding);
     }
     const retirement=previous&&window?this.claudeRetirement(previous.id):undefined;
@@ -691,7 +718,6 @@ export class Store {
       this.setting('claudeContextHold:'+peer.id))this.setSetting('claudeContextHold:'+peer.id,null);
     for(const old of this.endpoints(peer.id))if(old.active&&old.pid&&(!liveProcess(old.pid)||(old.pid===input.endpoint.pid&&old.mode===input.endpoint.mode&&old.epoch!==input.endpoint.epoch)))this.deactivate(peer.id,old.epoch);
     const oldEndpoint=this.endpoints(peer.id).find(e=>e.epoch===input.endpoint.epoch);
-    const questionSupport=oldEndpoint?.questionSupport===true?true:input.endpoint.questionSupport??oldEndpoint?.questionSupport;
 
     const sameNative=!!input.endpoint.pid&&!!input.endpoint.procStart&&oldEndpoint?.pid===input.endpoint.pid&&oldEndpoint.procStart===input.endpoint.procStart;
 
@@ -703,7 +729,14 @@ export class Store {
         (input.endpoint.mode==='embedded'||active.epoch===oldEndpoint?.bindingEpoch)&&
         active.pid===input.endpoint.pid&&active.procStart===input.endpoint.procStart)current=active;
     }
-    const sameModContext=sameNative&&previous?.sessionId===input.sessionId&&oldEndpoint?.bindingEpoch===current?.epoch;
+    const sameSession=previous?.sessionId===input.sessionId;
+    const sameLease=sameNative&&oldEndpoint?.bindingEpoch===current?.epoch;
+    const sameModContext=sameLease&&sameSession;
+
+    const capabilitySession=sameSession||adoption?.modLease!==undefined&&adoption.modLease===current?.epoch;
+    const sameCapabilities=sameLease&&capabilitySession;
+    const priorSupport=sameCapabilities||input.host!=='claude'?oldEndpoint?.questionSupport:undefined;
+    const questionSupport=priorSupport===true?true:input.endpoint.questionSupport??priorSupport;
 
     const observed=verifying?claudeLaunchObservations(sameModContext?oldEndpoint:undefined,input.endpoint):undefined;
     const nativePermission=observed?observed.nativePermission:input.endpoint.nativePermission??(sameNative?oldEndpoint?.nativePermission:undefined);
@@ -716,19 +749,26 @@ export class Store {
     const nativeDecision=observed?observed.nativeDecision:input.endpoint.nativeDecision??(sameNative&&previous?.sessionId===input.sessionId?oldEndpoint?.nativeDecision:undefined);
     const nativeAutoMode=input.endpoint.nativeAutoMode??(sameModContext?oldEndpoint?.nativeAutoMode:undefined);
     const nativeProfile=input.endpoint.nativeProfile??(sameModContext?oldEndpoint?.nativeProfile:undefined);
-    const modVersion=input.endpoint.modVersion??(sameModContext&&(input.endpoint.modRevision===undefined||input.endpoint.modRevision===oldEndpoint?.modRevision)?oldEndpoint?.modVersion:undefined);
-    const modRevision=input.endpoint.modRevision??(sameModContext&&(input.endpoint.modVersion===undefined||input.endpoint.modVersion===oldEndpoint?.modVersion)?oldEndpoint?.modRevision:undefined);
-    const endpoint: Endpoint={...input.endpoint,...(current?{bindingEpoch:current.epoch}:{}),...(oldEndpoint?.native?{native:oldEndpoint.native}:{}),...(oldEndpoint?.bridge?{bridge:oldEndpoint.bridge}:{}),...(input.endpoint.native?{native:input.endpoint.native}:{}),...(input.endpoint.bridge?{bridge:input.endpoint.bridge}:{}),...(modVersion?{modVersion}:{}),...(modRevision?{modRevision}:{}),...(questionSupport!==undefined?{questionSupport}:{}),...(nativePermission?{nativePermission}:{}),...(inbound?{nativeInbound:{...inbound,...(inboundPermission?{permission:inboundPermission}:{})}}:{}),peerId:peer.id,seenAt:Date.now(),active:true};
+    const endpoint: Endpoint={...input.endpoint,...(current?{bindingEpoch:current.epoch}:{}),...(oldEndpoint?.native?{native:oldEndpoint.native}:{}),...(oldEndpoint?.bridge?{bridge:oldEndpoint.bridge}:{}),...(input.endpoint.native?{native:input.endpoint.native}:{}),...(input.endpoint.bridge?{bridge:input.endpoint.bridge}:{}),...(questionSupport!==undefined?{questionSupport}:{}),...(nativePermission?{nativePermission}:{}),...(inbound?{nativeInbound:{...inbound,...(inboundPermission?{permission:inboundPermission}:{})}}:{}),peerId:peer.id,seenAt:Date.now(),active:true};
+    if(peer.host==='claude'){
+      if(input.endpoint.questionSupport||input.endpoint.modVersion||input.endpoint.modRevision)
+        registerMod(this,peer,endpoint,sameCapabilities?oldEndpoint:undefined);
+      else if(sameCapabilities){
+        endpoint.modVersion=oldEndpoint?.modVersion;
+        endpoint.modRevision=oldEndpoint?.modRevision;
+      }
+    }
     if(window&&current?.configHomeExplicit!==undefined&&endpoint.configHomeExplicit===undefined){
       endpoint.configHome=current.configHome;
       endpoint.configHomeExplicit=current.configHomeExplicit;
     }
     if(nativeSession&&Object.keys(nativeSession).length)endpoint.nativeSession=nativeSession;
-    const sameRuntimeContext=!!(endpoint.runtimeId||endpoint.pid&&endpoint.procStart)
-      &&previous?.sessionId===input.sessionId&&oldEndpoint?.bindingEpoch===current?.epoch
+    const sameRuntime=!!(endpoint.runtimeId||endpoint.pid&&endpoint.procStart)
+      &&oldEndpoint?.bindingEpoch===current?.epoch
       &&oldEndpoint?.mode===endpoint.mode&&oldEndpoint.address===endpoint.address&&oldEndpoint.pid===endpoint.pid
       &&oldEndpoint.procStart===endpoint.procStart&&oldEndpoint.runtimeId===endpoint.runtimeId;
-    Object.assign(endpoint,registeredNeutralRules(input.endpoint,sameRuntimeContext?oldEndpoint:undefined,
+    const sameRuntimeContext=sameRuntime&&sameSession;
+    Object.assign(endpoint,registeredNeutralRules(input.endpoint,sameRuntime&&capabilitySession?oldEndpoint:undefined,
       input.memberRulesProducer===true||input.host==='claude'&&input.endpoint.questionSupport===true));
     const observedModel=input.model===undefined?input.endpoint.imageReceiver?.model??input.endpoint.nativeProfile?.model:input.model;
     const observedAt=input.boundaryStartedAt??Date.now();
@@ -736,7 +776,7 @@ export class Store {
       endpoint.modelObservation={sessionId:input.sessionId,model:observedModel||null,observedAt};
     else if(sameRuntimeContext)endpoint.modelObservation=oldEndpoint.modelObservation;
     if(sameRuntimeContext&&!endpoint.managedSessionId)endpoint.managedSessionId=oldEndpoint.managedSessionId;
-    if(sameModContext){
+    if(sameCapabilities){
       endpoint.mcpNamespace??=oldEndpoint?.mcpNamespace;
       endpoint.mcpForm=input.endpoint.mcpForm??oldEndpoint?.mcpForm;
       endpoint.processKind=input.endpoint.processKind??oldEndpoint?.processKind;
@@ -841,10 +881,30 @@ export class Store {
   endpoints(peerId?: string): Endpoint[] {return this.readEndpoints(this.endpointRows(peerId));}
 
   codexPatrolRoutes(kind:'daemon'|'window'){
-    const peers=kind==='window'?this.selectPeers(peer=>!!peer?.sessionId&&codexUserWindow(peer)):[];
+
+    const recheck=this.faults.hasPrefix('record:endpoint:');
+    if(kind==='daemon'){
+      const rows=recheck?this.endpointRows():observedRows(this.db,'daemonEndpoints',()=>
+        statement(this.db,`SELECT * FROM endpoints WHERE ${daemonCandidate} ORDER BY +rowid`).all());
+      return{peers:[],endpoints:this.readEndpoints(rows,endpoint=>!!endpoint?.daemon)};
+    }
+    const window=(peer:Readonly<Peer>)=>!!peer?.sessionId&&codexUserWindow(peer);
+    const peers=this.faults.hasPrefix('record:peer:')?this.selectPeers(window):
+      observedRows(this.db,'windowPeers',()=>statement(this.db,`SELECT id,data FROM peers WHERE ${codexWindowCandidate} ORDER BY +rowid`).all())
+        .flatMap(row=>{const peer=this.readPeer(row,window);return peer?[peer]:[];});
     const ids=new Set(peers.map(peer=>peer.id));
-    const endpoints=this.readEndpoints(this.endpointRows(),endpoint=>kind==='daemon'?!!endpoint?.daemon:ids.has(endpoint?.peerId));
-    return{peers,endpoints};
+
+    const rows=recheck?this.endpointRows():observedRows(this.db,'windowEndpoints',()=>statement(this.db,`
+      SELECT * FROM endpoints WHERE rowid IN (
+        SELECT rowid FROM endpoints WHERE peer_id IN (SELECT value FROM json_each(?))
+        UNION ALL SELECT rowid FROM endpoints WHERE ${uncertainEndpointPeer}
+      ) ORDER BY rowid`).all(JSON.stringify([...ids])));
+    return{peers,endpoints:this.readEndpoints(rows,endpoint=>ids.has(endpoint?.peerId))};
+  }
+  pendingContextEndpoints():Endpoint[]{
+    if(this.faults.hasPrefix('record:endpoint:'))return this.activeEndpoints().filter(endpoint=>endpoint.pendingContext);
+    const rows=statement(this.db,`SELECT * FROM endpoints WHERE ${pendingContextCandidate} ORDER BY +rowid`).all();
+    return this.readEndpoints(rows,endpoint=>!!endpoint?.active&&!!endpoint.pendingContext);
   }
   activeEndpoints(peerId?:string):Endpoint[]{
     const sql='SELECT * FROM endpoints WHERE '+endpointMayBeActive;
@@ -877,8 +937,9 @@ export class Store {
         }
       }
       const existing=provisionalId?this.peer(provisionalId):binding?.active?this.peer(binding.peerId):this.peersForSession(input.host,input.sessionId).find(p=>p.id!==id&&!this.bindings.current(p.id)&&this.endpoints(p.id).some(e=>e.epoch===input.endpoint.epoch&&e.address===input.endpoint.address));
+      let mergedModLease:string|undefined;
       if(existing && existing.id!==id){
-        this.assertAcquirable(existing.id);
+        this.assertAcquirable(existing.id,'merge');
         if(permissionWritePending(this,existing.id))throw new BridgeError('restore_unconfirmed','临时窗口仍有未核实的权限写入，未合并成员。');
         const sameNative=window?this.endpoints(existing.id).some(e=>e.pid===window.pid&&e.procStart===window.procStart&&e.configHome&&windowKey({...window,configHome:e.configHome})===windowKey(window)):input.endpoint.mode==='app-server'&&input.endpoint.pid&&input.endpoint.procStart&&input.endpoint.configHome&&!this.bindings.current(existing.id)&&existing.sessionId===input.sessionId&&this.endpoints(existing.id).some(e=>e.mode==='app-server'&&e.address===input.endpoint.address&&e.epoch===input.endpoint.epoch&&e.pid===input.endpoint.pid&&e.procStart===input.endpoint.procStart&&e.configHome&&sameDirectory(e.configHome,input.endpoint.configHome!));
         if(provisionalId&&(existing.host!==input.host||!sameNative))throw new BridgeError('context_changed','临时成员不属于本次核验的原生窗口。');
@@ -887,10 +948,15 @@ export class Store {
         for(const old of this.bindings.all())if(old.peerId===id&&old.active&&old.key!==binding?.key)this.bindings.save({...old,active:false});
         this.selections.rebind(existing.id,id,options.continuation?{sessionId:input.sessionId,epoch:binding?.epoch,cooperation:this.cooperationFor(id)}:undefined);
         if(binding?.sessionId===input.sessionId)this.mediaLedger?.rebindOrigin(existing.id,id,input.sessionId,binding.epoch);
+        if(input.host==='claude'&&binding?.active&&binding.peerId===existing.id&&binding.sessionId===input.sessionId&&existing.sessionId===input.sessionId){
+          mergedModLease=binding.epoch;
+          this.modPulses.adopt(existing,id,mergedModLease,input.endpoint);
+        }
         for(const endpoint of this.endpoints(existing.id))this.saveEndpoint({...endpoint,peerId:id});
         for(const current of this.bindings.all())if(current.peerId===existing.id)this.bindings.save({...current,peerId:id});
         statement(this.db,'UPDATE session_lineage SET peer_id=? WHERE peer_id=?').run(id,existing.id);
         for(const child of this.peers())if(child.rootPeerId===existing.id)this.updatePeer(child.id,{rootPeerId:id});
+        this.applyPeerMerge?.(existing,target);
         forgetPeerRecovery(this.db,existing.id,id);
         statement(this.db,'DELETE FROM endpoints WHERE peer_id=?').run(existing.id);
 
@@ -901,10 +967,21 @@ export class Store {
       }
 
       if(target.state==='starting'||target.state==='offline')this.updatePeer(id,{state:'ready'});
-      return this.registerContext(input,undefined,id);
+      return this.registerContext(input,undefined,{id,modLease:mergedModLease});
     });
   }
   pairs():Pair[]{return activePairRows(this.db,!!this.roomLedger).map(pairFrom);}
+
+  pairedUserSessions():Readonly<Partial<Record<Host,string>>>{
+    return observedRows(this.db,'pairedUserSessions',()=>{
+      const pairs=activePairRows(this.db,!!this.roomLedger),sessions:Record<string,string>={};
+      if(pairs.length===1)for(const host of ['codex','claude'] as const){
+        const peer=this.getPeer(pairs[0]![host] as string);
+        if(peer?.owner==='user'&&peer.sessionId)sessions[host]=peer.sessionId;
+      }
+      return Object.freeze(sessions);
+    });
+  }
   pairHistory(peerId:string):Pair[]{return statement(this.db,'SELECT * FROM pairs WHERE claude=? OR codex=? ORDER BY created_at DESC,rowid DESC').all(peerId,peerId).map(pairFrom);}
   pairById(id:string):Pair|undefined{const r=statement(this.db,'SELECT * FROM pairs WHERE id=?').get(id);return r?pairFrom(r):undefined;}
   pairFor(peerId:string):Pair|undefined{const r=activePairRow(this.db,peerId,!!this.roomLedger);return r?pairFrom(r):undefined;}
@@ -967,11 +1044,15 @@ export class Store {
   claudeRetirement(id:string){
     return this.setting<Record<string,RetirementRecord>>(processRetirementsKey)?.[id]?.claudeNative;
   }
-  private assertAcquirable(id:string,operation:'join'|'register'|'switch'='join'):void{
+  private explicitSwitch(id:string,input:RegisterInput){
+    return input.contextStart&&input.contextReason==='switch'&&input.kind!=='subagent'&&this.acquireWindow?.(id,'switch');
+  }
+  private assertAcquirable(id:string,operation:'join'|'register'|'switch'|'merge'='join'):void{
 
-    if(operation!=='register'&&windowHoldsAcquisition(this,id,operation==='switch'))
+    if(operation!=='register'&&windowHoldsAcquisition(this,id,operation==='switch')&&
+      !(operation==='join'&&this.acquireWindow?.(id,'join')))
       throw this.windowAcquisitionError?.(id)??new BridgeError('foreground_active','原接管窗口仍待确认关闭，暂时不能加入其他房间、恢复配对或切换会话。');
-    if((operation==='join'&&this.setting('claudeReplacementStage:'+id))||this.setting('claudeReplacementRetire:'+id))
+    if(((operation==='join'||operation==='merge')&&this.setting('claudeReplacementStage:'+id))||this.setting('claudeReplacementRetire:'+id))
       throw new BridgeError('peer_releasing','后台 Claude 正在更换，暂时不能加入房间或接续其他成员。');
     if(this.claudeRetirement(id))throw new BridgeError('peer_releasing','Claude 原生后台仍在退役，等待核验原会话后再接续。');
   }

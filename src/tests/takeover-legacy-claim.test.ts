@@ -58,7 +58,11 @@ for(const early of [true,false])test('旧启动器失去资格后只保留入口
   await assert.rejects(f.claim(),{code:'session_changed'});
   if(!early)await assert.rejects(takeovers.registration(input),{code:'session_changed'});
   const held=f.held();
-  assert.equal(held.passive,true);assert.deepEqual(held.wait,wait);
+  assert.equal(held.passive,true);
+  const {token,...timing}=wait;
+  assert.deepEqual(held.wait,timing);
+  await assert.rejects(takeovers.confirmClosed(id,token,()=>assert.fail('离房前的令牌不能复用')),
+    {code:'takeover_confirmation_unavailable'});
   assert.deepEqual(held.window?.entry,wrapper);
   assert.ok(held.window?.natives.some(row=>row.pid===native.pid&&row.procStart===native.procStart));
   assert.equal(held.window?.mode,'opaque');assert.equal(held.foreground,undefined);assert.equal(held.verifiedNative,undefined);

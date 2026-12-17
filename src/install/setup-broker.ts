@@ -5,7 +5,7 @@ import path from 'node:path';
 import {custodyCall} from '../broker/custody-client.js';
 import {verifiedUpgrade} from '../broker/upgrade-fence.js';
 import {recoverLegacyBrokers} from '../broker/broker-legacy-control.js';
-import {brokerEndpointIdentity,probeBrokerOwner,sameBrokerEndpoint} from '../broker/broker-owner.js';
+import {brokerEndpointIdentity,probeBrokerOwner,remountedBrokerEndpoint,sameBrokerEndpoint} from '../broker/broker-owner.js';
 import {shutdownResponsiveBroker} from '../broker/broker-shutdown.js';
 import {custodyUpdaterUnconfirmed} from '../shared/custody-rejection.js';
 import {CUSTODY_MANIFEST_ENTRY,CUSTODY_PROTOCOL,custodyDeadlines,emptyCustodyResult,parseCustodyDescriptor,sameGeneration,type CustodyDescriptor,type CustodyGeneration,type CustodyResult} from '../broker/custody-protocol.js';
@@ -87,16 +87,21 @@ export async function updateBroker(home:string,{buildId,files}:RuntimeManifest,b
     const owner=probeBrokerOwner(home);
     if(owner.state==='held'&&(!old||!owner.owner||!sameGeneration(old,owner.owner)))
       throw brokerUpdateError(old?'broker_owner_unverified':'broker_owner_busy');
+    const refused=(oldError as NodeJS.ErrnoException|undefined)?.code==='ECONNREFUSED';
+    let endpointCleaned=false;
     const legacy=await trace.measure(phase,'legacy_records',()=>recoverLegacyBrokers(home,{
       startup:reservation!,updater,serving:old,apply:options.repairLegacy!==false,
+      refused,onEndpointCleaned:()=>{endpointCleaned=true;},
       onStopped:({pid,startedAt,buildId})=>(result.legacyStopped??=[]).push({pid,generation:startedAt,buildId})
     }));
     if(legacy.length)checkpoint('legacy_repaired',{stopped:legacy.map(({pid,startedAt})=>({pid,generation:startedAt}))});
 
-    if(!before&&oldError&&!legacy.length){
+    if(!before&&oldError&&!legacy.length&&!endpointCleaned){
       const endpoint=brokerEndpointIdentity(ipcAddress(home));
-      if(((oldError as NodeJS.ErrnoException).code!=='ENOENT'||endpoint)&&
-        !(owner.state==='available'&&sameBrokerEndpoint(owner.owner?.endpoint,endpoint)))throw oldError;
+      const absent=!endpoint&&(oldError as NodeJS.ErrnoException).code==='ENOENT';
+      const inherited=owner.state==='available'&&(sameBrokerEndpoint(owner.owner?.endpoint,endpoint)||
+        refused&&remountedBrokerEndpoint(owner.owner,endpoint)==='previous');
+      if(!absent&&!inherited)throw oldError;
     }
     let launch:CustodyDescriptor|undefined,deadline:number|undefined;
     if(before&&old){
@@ -173,6 +178,8 @@ export async function updateBroker(home:string,{buildId,files}:RuntimeManifest,b
       }
     }
     await reservation.assertCurrent();
+    if(endpointCleaned&&(brokerEndpointIdentity(ipcAddress(home))||probeBrokerOwner(home).state!=='available'))
+      throw brokerUpdateError('broker_changed');
     await options.onLegacyCleared?.();
     started=true;
     checkpoint('wait_ready',{old:result.servingGeneration,offered:result.handoff.held,withCustody:!!launch});

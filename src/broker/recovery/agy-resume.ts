@@ -45,16 +45,16 @@ export function pendingAgyEffects(store:Store,scope:AgyMemberScope):boolean{
   return false;
 }
 
-function original(store:Store,home:string,lease:Takeover,peer:Peer){
+function original(store:Store,home:string,lease:Takeover,peer:Peer,detached=false){
   const {peerId,sessionId,membershipId,agy,foreground}=lease;
   const current=store.setting<Takeover>('takeover:'+peerId),seat=store.cooperationFor(peerId);
-  if(!agy?.ready||agy.release||agy.stopping||agy.displaced||lease.assertedAt===undefined||
+  if(!agy?.ready||agy.release||agy.stopping||agy.displaced||!detached&&lease.assertedAt===undefined||
     current?.id!==lease.id||current.kind!=='child'||current.adopted||current.assertedAt!==lease.assertedAt||
     current.sessionId!==sessionId||current.pairId!==lease.pairId||current.membershipId!==membershipId||
     !isDeepStrictEqual(current.agy,agy)||!isDeepStrictEqual(current.foreground,foreground)||
     peer.id!==peerId||peer.host!=='agy'||peer.owner!=='nxbridge'||peer.sessionId!==sessionId||
-    !membershipId||seat?.kind!=='room'||seat.id!==lease.pairId||seat.membershipId!==membershipId)throw changed();
-  const scope={memberId:peerId,roomId:seat.id,membershipId};
+    !membershipId||(detached?!!seat||!current.detached:seat?.kind!=='room'||seat.id!==lease.pairId||seat.membershipId!==membershipId))throw changed();
+  const scope={memberId:peerId,roomId:lease.pairId,membershipId};
   const record=new AgyRuntimeRecords(home).get(scope),root=record?.transcriptRoot;
   if(!record?.process||record.sessionId!==sessionId||!sameDirectory(record.cwd,peer.cwd)||!root||
     !sameDirectory(root.realRoot,agy.configHome)||pendingAgyEffects(store,scope))throw changed();
@@ -86,6 +86,16 @@ function original(store:Store,home:string,lease:Takeover,peer:Peer){
       binding.pid!==foreground.pid||binding.procStart!==foreground.procStart||!sameDirectory(binding.configHome,agy.configHome)))throw changed();
   const permit:Resume={leaseId:lease.id,configHome:agy.configHome,bindingEpoch,holder:identity(record)};
   return{endpoint,binding,permit};
+}
+
+
+export function detachedAgyHolder(store:Store,home:string,lease:Takeover,peer:Peer){
+  const target=original(store,home,lease,peer,true);
+  return()=>{
+    if(target?.binding)store.bindings.save({...target.binding,active:false});
+    if(target?.endpoint.active)store.deactivate(peer.id,target.endpoint.epoch);
+    store.deleteSetting(key(peer.id));
+  };
 }
 
 export function canResumeAgyAfterAssertion(store:Store,home:string,lease:Takeover,peer:Peer):boolean{

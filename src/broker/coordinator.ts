@@ -2,10 +2,13 @@ import {BrokerLifecycleCoordinator,codexRequester,isCodexIdentityError,type Stor
 import {closeClaudeProcess,sameNativeEndpoint} from './lifecycle/closed-generation.js';
 import {BrokerHealthCoordinator} from './health/coordinator.js';
 import {projectStatus,roomStatusLines,detachedPermissionProblem,detachedTakeoverProblem} from './health/status-projection.js';
+import {modIntegrationIssue,modProblem} from './health/mod-status.js';
+import {inboxWrites} from './health/mod-inbox.js';
 import {takeoverWindowText} from '../shared/takeover-window-text.js';
-import {takeoverAcquisitionError} from './health/takeover-wait.js';
+import {currentJoinRequest} from './recovery/detached-window.js';
+import {detachedArchive,hasDetachedConflict} from './recovery/detached-archive.js';
 import type {LoginAttempt} from './health/login-rejection.js';
-import {StatusQuietClock} from '../shared/status-visibility.js';
+import {StatusQuietClock,statusProblemModelText} from '../shared/status-visibility.js';
 import {SelectionResolver} from './pairing/selection-resolver.js';
 import {text,host,actorSchema,targetSchema,restartSchema,refreshConsentSchema,runtimeRouteSchema,profileSchema,processSchema,windowProcessSchema,windowReportSchema,registerSchema,mcpRegisterSchema,hookClientSchema,mcpHookClientSchema,claudeHookClientSchema,modDiagnosticsSchema,modReadDiagnosticsSchema,questionDiagnosticsSchema} from './requests/contracts.js';
 import {formatMemberCandidates,memberControlFields,memberControlTargetSchema,nativeControlCaller,roomControlMember,terminalControlMember} from './member-control-target.js';
@@ -83,6 +86,7 @@ import {prepareWindowScope} from '../hosts/takeover-window.js';
 import { generationFormat, probeProcesses, processProbeStatus, processAncestryStatus, codexProcessIdentity, processIdentity } from '../process/process.js';
 import { controlCommandStarts } from '../process/contained-command.js';
 import {BrokerTraffic} from './health/broker-traffic.js';
+import {BrokerPerf,ipcOperation} from './health/broker-perf.js';
 import { ownedProcessState } from '../process/process-stop.js';
 import { WindowsIdentitySession } from '../process/windows/windows-identity-session.js';
 import { windowsIdentitySession } from '../process/windows/windows-hook-identity.js';
@@ -103,7 +107,9 @@ import { SKIPPED } from './fault-boundary.js';
 import { CommunicationTips } from './delivery/communication-tips.js';
 import { IdleNotices } from './health/idle-notices.js';
 import { PairAnomalies,hookPairIssues } from './pairing/pair-anomalies.js';
-import { reloadStatusView, reloadBlockerLabel, recordReloadAttempt, RELOAD_BLOCKERS, RELOAD_RESULTS, RELOAD_TRIGGERS } from '../integration/mod/mod-reload.js';
+import { ModOperations } from './mod-operations.js';
+import { syncClaudeModCache } from '../install/claude-mod-sync.js';
+import { reloadBlockerLabel, RELOAD_BLOCKERS } from '../integration/mod/mod-reload.js';
 import { MOD_REVISION } from '../mod-revision.js';
 import {ownedProcesses,ownedRecordMatchesGeneration} from '../process/owned-processes.js';
 import { nativeOwnership, nativeOwnershipRecords, saveNativeOwnership } from '../process/owned-native.js';
@@ -115,7 +121,7 @@ import { claudeRecoveryBoundary, claudeRecoveryWorkChanged, hookContextMatches, 
 import { preSubmitError } from '../storage/storage-errors.js';
 import { contextNotice } from './health/context-notices.js';
 import type { TargetSelector } from './pairing/admin-target.js';
-import {runtimeFor,localCodexEndpoint,saveManagedRuntime,reconcileManagedRuntimeConflicts,managedRuntimes,withRuntimeObservation} from '../hosts/managed-runtimes.js';
+import {runtimeFor,localCodexEndpoint,saveManagedRuntime,reconcileManagedRuntimeConflicts,managedRuntimes,observedRuntimeDuplicates,withRuntimeObservation} from '../hosts/managed-runtimes.js';
 import {assertBrokerOwner} from './broker-owner.js';
 import {boundCodexRuntime,planDuplicateCodexRetirement,referencesCodexDuplicate} from './recovery/duplicate-codex-runtime.js';
 import {supportsDuplicateCodexKeeper,supportsDuplicateCodexStop} from '../hosts/codex/codex-duplicate-retirement.js';
@@ -269,6 +275,7 @@ function claudeSessionRecordAbsent(configHome:string,pid:number):boolean{
 
 export class Broker {
   private readonly traffic=new BrokerTraffic();
+  private readonly perf=new BrokerPerf();
   private readonly statusQuietClock=new StatusQuietClock();
   private readonly agyPluginSync?:AgyPluginSync;
   private roomServices?:RoomServices;
@@ -365,6 +372,7 @@ export class Broker {
   readonly claudeInbound:ClaudeInbound;
   readonly idleNotices:IdleNotices;
   readonly pairAnomalies:PairAnomalies;
+  private readonly modOperations:ModOperations;
   private hookTrust:CodexHookTrust;
   private codexHooks:CodexHooks;
   private hookChecks=new Map<string,Promise<void>>();
@@ -379,7 +387,7 @@ export class Broker {
   private providerRetries=new Map<string,Record<string,unknown>>();
   private providerRecovery:ProviderRecovery;
   private captureLaunch=captureUserLaunch;
-  private launchPreferenceKey?:string;
+  private launchPreferences?:Readonly<Partial<Record<Host,string>>>;
   private noticeStartupReservation?:boolean;
   private readonly observeStartupReservationNotice:()=>boolean;
   constructor(readonly store:Store,readonly config:BridgeConfig,readonly adapters:Adapters,readonly home:string,readonly origin?:ServiceOrigin,readonly runtime?:{entry:string;generation:string;buildId?:string;windowsIndependent?:boolean},readonly resources?:ResourceHealth,configurationReload=new ConfigurationReload(home),private readonly handoffInProgress=()=>false){
@@ -456,10 +464,32 @@ export class Broker {
     this.takeovers=new Takeovers(store,probeProcesses,undefined,undefined,undefined,undefined,home);
     store.windowAcquisitionError=id=>{
       const lease=this.takeovers.get(id);
-      if(lease&&!store.cooperationFor(id))return takeoverAcquisitionError(store.peer(id),lease);
+      if(lease&&!store.cooperationFor(id))return this.takeovers.detached.refusal(lease);
     };
+    store.acquireWindow=(id,operation)=>this.takeovers.detached.consume(id,operation);
+    store.windowIdentityChanged=id=>this.takeovers.detached.identityChanged(id);
+    this.windowRecovery.acquireSwitch=(id,register)=>this.takeovers.detached.acquire([id],register,undefined,'switch');
+    store.archivedWindowConflict=(id,sessionId,home)=>hasDetachedConflict(store,id,sessionId,home);
+    this.takeovers.detached.onResult((request,noticeId,outcome,needsQuiet,previous)=>{
+      if(!currentJoinRequest(store,request))return;
+
+      if(previous){
+        let pending=false;
+        this.deliveryHealth.cancelWhere(request.roomId,request.peerId,notice=>{
+          if(notice.id!==previous)return false;
+          pending=true;return true;
+        });
+        if(!pending)return;
+      }
+      const action=outcome==='ready'?'Retry only the same explicit join if it is still requested.':
+        outcome==='active'?'Window activity detected. Do not retry until the user closes it.':'The previous confirmation is no longer valid.';
+      this.enqueueRoomNotice(request.peerId,noticeId,
+        'Previous join of '+request.target+' to this room was refused. '+action,'detached_join',true,
+        {detachedJoin:{target:request.target,revision:request.revision,needsQuiet}});
+    });
     this.takeovers.profiles=this.profiles;
     this.deletedSessions=new DeletedSessions(store,config,{
+      patrolReads:()=>this.runtimeHealth.patrolReads,
       presence:peer=>sessionPresence(store,peer,probeProcesses,home),
       holder:async peer=>{const state=await this.memberLifecycle.nativeSessionState(peer);if(state!=='dead')return state;try{await this.memberLifecycle.assertNoLiveSessionHolder(peer);return'dead';}catch{return'unknown';}},
       busy:peer=>this.producersPaused||this.startupBlocked(peer.id)||this.memberLifecycle.isPreparing(peer.id)||this.memberLifecycle.isRestarting(peer.id)||this.memberLifecycle.isRetiring(peer.id)||!!this.takeovers.get(peer.id)||!!this.store.setting('managedSessionConflict:'+peer.id)||this.managedRecovery.get(peer.id)?.state==='recovering',
@@ -525,9 +555,10 @@ export class Broker {
     this.takeovers.permissions=this.takeoverPermissions;
     this.takeovers.resumeClaude=(lease,peer)=>this.memberLifecycle.resumeClaudeChild(lease,peer);
     this.takeovers.codexIdle=(peer,endpoint,observe)=>adapters.codex.takeoverIdle(peer,endpoint,observe);
-    this.takeovers.resumeBlocked=peer=>{
+    this.takeovers.resumeBlocked=(peer,detached)=>{
       const {id}=peer;
-      if(this.memberLifecycle.retirements()[id]||this.roomServices?.runtime.delivering(id))return true;
+
+      if(!detached&&this.memberLifecycle.retirements()[id]||this.roomServices?.runtime.delivering(id))return true;
       if(peer.host!=='codex')return false;
       const direct=this.codexDirect.status(id);
       return !!(this.codexDirect.inFlight(id)||direct?.attempts.length||direct?.continuation?.uncertain||
@@ -600,7 +631,16 @@ export class Broker {
       if(!endpoint)return;
       const wake=this.restartWakeCandidate(peer,endpoint);
       return wake&&this.codexHooks.waitingForWake(endpoint,wakeReservationKey(wake))?wake:undefined;
-    }),this.providerPauses);
+    }),this.providerPauses,peer=>peer.owner==='nxbridge'&&!!this.memberLifecycle.modRefreshStatus(peer)?.status_text);
+    this.modOperations=new ModOperations(store,this.pairAnomalies,this.deliveryHealth,{
+      live:()=>!this.producersPaused&&!this.handoff&&!this.startupActive,
+      enabled:id=>this.enabled(id),actor:actor=>this.actor(actor),
+      restarting:peer=>this.memberLifecycle.isRestarting(peer.id)||this.memberLifecycle.isRetiring(peer.id)||
+        this.memberLifecycle.isPreparing(peer.id)||this.startupBlocked(peer.id)||claudeAutoHolds(store,peer),
+      refreshing:peer=>!!this.memberLifecycle.modRefreshWork(peer.id)||this.memberLifecycle.isRestartChecking(peer.id),
+      compacted:(peer,id,at)=>this.communicationTips.cooperation.compacted(peer,id,at),
+      wake:id=>this.wakeScheduledDelivery(id),
+    });
     this.hookTrust=new CodexHookTrust(hookTrustReader(this.config,this.home,()=>this.maintenanceAbort.signal));
     this.references=new References(store);
     this.communicationTips=new CommunicationTips(store,{
@@ -631,6 +671,7 @@ export class Broker {
     store.onContextEnd=contextEnded;
     this.runtimeHealth=new BrokerHealthCoordinator({store,config,adapters,home,resources},{incidents:this.incidents,deliveryHealth:this.deliveryHealth,communicationTips:this.communicationTips,pairAnomalies:this.pairAnomalies,idleNotices:this.idleNotices,foregroundHealth:this.foregroundHealth,managedRecovery:this.managedRecovery,health:this.health,codexDirect:this.codexDirect,daemons:this.daemons,questions:this.questions,turnEnds:this.turnEnds},{hostingStatus:(peer,incoming)=>this.hostingStatus(peer,incoming),stopped:()=>this.producersPaused,startupPending:id=>this.startupBlocked(id),restoring:id=>this.restoringCodex(id),actor:(...args)=>this.actor(...args),enabled:(...args)=>this.enabled(...args),requireEnabled:(...args)=>this.requireEnabled(...args),ownedClaudeLaunchReady:(...args)=>this.memberLifecycle.ownedClaudeLaunchReady(...args),ownedClaudeLaunchFailure:(...args)=>this.memberLifecycle.ownedClaudeLaunchFailure(...args),signalCodexWake:(...args)=>this.signalCodexWake(...args),signalEmbeddedWake:(...args)=>this.signalEmbeddedWake(...args),refreshHookTrust:(...args)=>this.refreshHookTrust(...args),runtimeProbeFailed:id=>this.wakeMemberRecovery(id),
       claudeDeliveryAllowed:(peer,endpoint)=>this.claudeDeliveryAllowed(peer,endpoint),
+      modDeliveryHeld:peer=>this.claudeSubmissionHeld(peer),
       publicRecoveryIncident:(peer,incident)=>this.memberLifecycle.publicRecoveryIncident(peer,incident),
       providerPauses:this.providerPauses,agyHealth:peer=>this.agyProviderHealth(peer),
       codexImages:()=>this.roomServices?.images,
@@ -669,6 +710,10 @@ export class Broker {
       wakeDelivery:id=>this.wakeScheduledDelivery(id,true),
       observeRuntimeDuplicates:snapshot=>this.scheduleDuplicateRetirement(snapshot),
       modReloadEvidence:peer=>this.pairAnomalies.modStale(peer)?.evidence,
+      modEvidence:peer=>this.pairAnomalies.modEvidence(peer),
+      modOperationBlocked:(peer,physicalOnly?:boolean)=>this.modOperations.busy(peer,physicalOnly),
+      modOperationRevision:peer=>this.modOperations.revision(peer.id),
+      modCacheSync:(configHome,check)=>syncClaudeModCache(home,this.runtime?.buildId,configHome,check),
       claudeIdentityFailure:(peer,endpoint)=>!!endpoint.configHome&&!!peer.sessionId&&
         this.hookIdentityChecks.recent({host:peer.host,sessionId:peer.sessionId,configHome:endpoint.configHome}),
     });
@@ -697,7 +742,8 @@ export class Broker {
       wait:(peer,member,endpoint)=>this.runtimeHealth.deliveryRoute(peer,member,endpoint,1).delivery_wait,
       hold:peer=>this.codexDelivery.hold(peer),
     });
-    store.onDeliveryChange=id=>this.deliveryOnsets.changed(id);
+    store.applyPeerMerge=(from,to)=>this.modOperations.merge(from,to);
+    store.onDeliveryChange=id=>{this.deliveryOnsets.changed(id);this.modOperations.changed(id);};
     this.codexHooks=new CodexHooks(store,config,home,this.hookTrust,{
       epoch:()=>this.nativeControls.epoch,
       observeTarget:id=>this.nativeControls.observe(id),
@@ -1143,13 +1189,10 @@ export class Broker {
     this.hookChecks.set(peer.id,work);
     this.background('hook_trust:'+peer.id,()=>work.finally(()=>{if(this.hookChecks.get(peer.id)===work)this.hookChecks.delete(peer.id);}));
   }
-  private syncLaunchPreferences():void{
-    const preferred:Partial<Record<Host,string>>={},pairs=this.store.pairs();
-
-    if(pairs.length===1)for(const host of ['codex','claude'] as const){const peer=this.store.getPeer(pairs[0]![host]);if(peer?.owner==='user'&&peer.sessionId)preferred[host]=peer.sessionId;}
-    const key=JSON.stringify(preferred);if(key===this.launchPreferenceKey)return;
-    setPreferredProfiles(this.home,preferred);
-    this.launchPreferenceKey=key;
+  private syncLaunchPreferences(preferred=this.store.pairedUserSessions()):void{
+    const previous=this.launchPreferences;
+    if(!previous||preferred.codex!==previous.codex||preferred.claude!==previous.claude)setPreferredProfiles(this.home,preferred);
+    this.launchPreferences=preferred;
   }
   async start(custody?:CustodyAcquisition,trace?:import('./startup-diagnostics.js').BrokerStartupDiagnostics,onServing?:()=>void):Promise<void>{
     await prepareWindowScope();
@@ -1270,7 +1313,7 @@ export class Broker {
     this.lastReconcile=Date.now();
     const replayAgy=agyClosurePatrol(this.store,this.home);
     let patrolAt=performance.now();
-    const tick=()=>{
+    const tick=()=>this.perf.measure('patrol','scheduler',()=>{
       if(this.producersPaused)return;
 
       if(!this.handoff)this.upgradeFence?.beforePoll();
@@ -1308,7 +1351,7 @@ export class Broker {
       const patrolIn=Math.max(1,Math.ceil(patrolAt-performance.now()));
       const fast=ready.size||due.size||nextCheck-Date.now()<patrolIn;
       if(!this.producersPaused)this.timer=setTimeout(tick,fast?Math.min(1000,patrolIn):patrolIn);
-    };
+    });
     tick();
     this.background('reconcile',()=>this.reconcile(undefined,caughtUp));
   }
@@ -1343,10 +1386,15 @@ export class Broker {
     return batch;
   }
 
+  private claudeSubmissionHeld(peer:Peer):boolean{
+    return peer.host==='claude'&&(this.modOperations.blocksDelivery(peer)||
+      this.memberLifecycle.blocksDeliveryActivation(peer.id)||claudeAutoHolds(this.store,peer));
+  }
+
   private claudeDeliveryAllowed(peer:Peer,endpoint:Endpoint):boolean{
     const current=this.store.getPeer(peer.id),active=current&&this.store.endpoint(peer.id);
-    return !!current&&!this.producersPaused&&this.enabled(current.id)&&!this.providerPauses.waiting(current)&&current.owner===peer.owner&&current.sessionId===peer.sessionId
-      &&this.memberLifecycle.ownedClaudeLaunchReady(current)&&!this.memberLifecycle.blocksDeliveryActivation(current.id)&&!this.store.bindings.current(current.id)?.transitioning
+    return !!current&&!this.producersPaused&&this.enabled(current.id)&&!this.claudeSubmissionHeld(current)&&!this.providerPauses.waiting(current)&&current.owner===peer.owner&&current.sessionId===peer.sessionId
+      &&this.memberLifecycle.ownedClaudeLaunchReady(current)&&!this.store.bindings.current(current.id)?.transitioning
       &&!!active&&active.epoch===endpoint.epoch&&active.address===endpoint.address&&active.mode===endpoint.mode
       &&active.pid===endpoint.pid&&active.procStart===endpoint.procStart&&active.bindingEpoch===endpoint.bindingEpoch;
   }
@@ -1375,7 +1423,7 @@ export class Broker {
         }else if(queuedAnchor===null||!this.codexWake.pairPickup(id,scope,queuedAnchor,recheck))return;
       }
     }else{
-      if(this.producersPaused||!this.enabled(pair.claude)||!this.enabled(pair.codex)||['offline','paused','needsHuman'].includes(peer.state))return;
+      if(this.producersPaused||this.modOperations.blocksDelivery(peer)||!this.enabled(pair.claude)||!this.enabled(pair.codex)||['offline','paused','needsHuman'].includes(peer.state))return;
       const hold=this.memberLifecycle.deliveryActivationHold(id);
       if(hold){if(hold==='restart_in_progress')recheck?.(0);return;}
       if(endpoint.pendingContext||this.store.bindings.current(id)?.transitioning){recheck?.(0);return;}
@@ -1482,6 +1530,7 @@ export class Broker {
     if(this.roomServices)this.background('room_image_retention',()=>this.roomServices?.images.collectExpired(this.lastMaintenance));
     if(!this.recordMaintenance){
       const referencedPeers=new Set<string>(Object.keys(this.memberLifecycle.retirements()));
+      for(const id of this.store.ownedModRefreshMembers())referencedPeers.add(id);
       for(const key of this.store.settingKeys('claudeReplacementStage'))referencedPeers.add(key.split(':')[1]!);
       for(const peer of this.store.peers()){
         const recovery=this.managedRecovery.get(peer.id),intent=implicitPartner(this.store,peer.id);
@@ -1578,6 +1627,15 @@ export class Broker {
       changeRoster:(change,members,work,actor)=>this.changePair(async()=>{
         const operation=await this.rosterAttachment(change,actor);
         options.admitRoster?.(change,operation);
+        if(change.action==='create')return this.takeovers.detached.acquire(change.peerIds,work);
+        if(change.action==='join'){
+
+          const peer=actor&&this.actor(actor),seat=peer&&this.store.cooperationFor(peer.id);
+          const request=peer?.sessionId&&seat?.membershipId&&seat.id===change.roomId?
+            {peerId:peer.id,sessionId:peer.sessionId,membershipId:seat.membershipId,roomId:seat.id,
+              revision:change.revision,target:change.peerId}:undefined;
+          return this.takeovers.detached.acquire([change.peerId],work,request);
+        }
         if(change.action!=='resume')return work();
         return this.store.transaction(()=>{
           const room=work();
@@ -1615,12 +1673,14 @@ export class Broker {
     });
     const services:RoomServices=this.roomServices=new RoomServices(this.store,this.config,this.adapters,this.home,{
       ownedBroker,
+      patrolReads:this.runtimeHealth.patrolReads,
       wakeAdmission:this.roomWakeAdmission,
       syncTip:peer=>this.communicationTips.syncTip(peer,this.config.syncTipMinutes),
       usage:(peer,tokens)=>this.communicationTips.cooperation.usage(peer,{tokens,at:Date.now()}),
       compacted:(peer,id)=>this.communicationTips.cooperation.compacted(peer,id),
       exposeImages:(peer,endpoint,turnId,scopes)=>{if(scopes.length)this.observeCodexImageFailure(peer,endpoint,turnId);},
       allowed:(peer,endpoint,pickup)=>!this.producersPaused&&this.enabled(peer.id)&&!this.startupBlocked(peer.id)
+        &&!this.modOperations.blocksDelivery(peer)
         &&(peer.host!=='codex'||!identityHold(this.store,peer,endpoint))
         &&!['paused','needsHuman','offline'].includes(peer.state)&&!hostingGate(this.store,peer)
         &&!this.memberLifecycle.isPreparing(peer.id)&&!this.memberLifecycle.blocksDeliveryActivation(peer.id)
@@ -1878,7 +1938,7 @@ export class Broker {
     return sender?.id===message.roomId&&sender.membershipId===message.senderMembershipId&&
       recipient?.id===message.roomId&&recipient.membershipId===delivery.membershipId;
   }
-  private enqueueRoomNotice(peerId:string,id:string,message:string,kind:string,wake=true,fields:Pick<RuntimeNotice,'retainUntilReconciled'|'scope'|'roomCompletionTurn'|'subjectId'>={}):void{
+  private enqueueRoomNotice(peerId:string,id:string,message:string,kind:string,wake=true,fields:Pick<RuntimeNotice,'retainUntilReconciled'|'scope'|'roomCompletionTurn'|'subjectId'|'detachedJoin'>={}):void{
     const peer=this.store.peer(peerId),room=this.store.cooperationFor(peerId);if(!room)return;
     const pair=room.kind==='pair'?this.store.pairFor(peerId):undefined;
     this.deliveryHealth.enqueue(room.id,peerId,{id,message,kind:'room:'+kind,state:'pending',tier:wake?4:3,wake,
@@ -1913,6 +1973,12 @@ export class Broker {
       !(replyNotices??=this.roomServices?.replyDuties.currentNoticeIds(peer.id)??new Set<string>()).has(notice.id);
     const left=(notice:RuntimeNotice)=>notice.kind==='room:member_facts'&&
       !(members??=new Set(this.store.rooms.members(room.id).map(member=>member.id))).has(notice.id.split(':')[1]!);
+    const joinResult=(notice:RuntimeNotice)=>{
+      const join=notice.detachedJoin;
+      if(!join)return;
+      if(join.revision!==this.store.rooms.room(room.id)?.revision||this.store.cooperationFor(join.target))return 'obsolete';
+      return join.needsQuiet?this.takeovers.detached.notice(join.target,notice.id):'ready';
+    };
     const obsoleteRelay=(notice:RuntimeNotice)=>notice.kind==='room:question_relay'&&!native.visible(notice);
 
     const endedRequest=(notice:RuntimeNotice)=>notice.kind==='room:native_user'&&!requests.has(notice.id)&&!nativeUser?.hasRequest(notice.id);
@@ -1923,12 +1989,13 @@ export class Broker {
       this.deliveryHealth.cancelWhere(room.id,peer.id,notice=>{
         if(isGroupHealthWake(notice.kind))subjects.add(notice.kind!.split(':')[2]!);
         return isRoomHealthNotice(notice)&&
-          (notice.scope!==scope||endedRequest(notice)||left(notice)||obsoleteRelay(notice));
+          (notice.scope!==scope||endedRequest(notice)||left(notice)||obsoleteRelay(notice)||joinResult(notice)==='obsolete');
       });
       if(subjects.size)this.withNoticeObservation(()=>this.runtimeHealth.recheckRoomHealthNotices(room.id,peer,subjects));
     }
     return{room,scope,visible:(notice:RuntimeNotice)=>{
       if(!isRoomHealthNotice(notice)||notice.scope!==scope||left(notice)||resolvedReply(notice)||obsoleteRelay(notice))return false;
+      if(notice.detachedJoin)return joinResult(notice)==='ready';
       if(notice.kind==='room:reply_owed'&&this.providerPauses.waiting(peer))return false;
       if(notice.kind!=='room:native_user')return true;
       return native.visible(notice);
@@ -2128,11 +2195,17 @@ export class Broker {
   private statusObservation(compact=false){
     const rows=new Map<string,ReturnType<Broker['memberFacts']>>();
 
+    const children=new Map<string,ReturnType<typeof claudeChild>>();
+    const child=(id:string)=>{
+      if(!children.has(id))children.set(id,this.runtimeHealth.observedClaudeChild(id));
+      return children.get(id);
+    };
+
     const loginAttempts=new Map<string,LoginAttempt>();
     const project=(input:Parameters<typeof projectStatus>[0])=>projectStatus({...input,quietClock:this.statusQuietClock,loginAttempts});
     const facts=(peer:Peer)=>{
       let row=rows.get(peer.id);
-      if(!row){row=this.memberFacts(peer,loginAttempts,compact);rows.set(peer.id,row);}
+      if(!row){row=this.memberFacts(peer,loginAttempts,compact,child);rows.set(peer.id,row);}
       return row;
     };
     const roster=(peer:Peer)=>{
@@ -2150,13 +2223,13 @@ export class Broker {
       }
       return ids.flatMap(id=>{const row=incidents.get(id);return row?[row]:[];});
     };
-    return{facts,roster,views,project};
+    return{facts,roster,views,project,child};
   }
   private roomStatus(actor:Actor,diagnostics?:Pick<Parameters<typeof projectStatus>[0],'incidents'|'integrationIssues'>,compact=false,formationView?:ReturnType<Broker['formationStatus']>,observation=this.statusObservation(),checkNotices=true){
     const status=this.requireRooms().status(actor,observation.roster),peer=this.actor(actor);
     const members=status.members?.map(({health:_oldHealth,...member})=>{
       const current=this.store.peer(member.member_id),facts=observation.facts(current);
-      const child=current.host==='claude'&&!('diagnosticUnavailable'in facts)?claudeChild(this.home,current.id):undefined;
+      const child=current.host==='claude'&&!('diagnosticUnavailable'in facts)?observation.child(current.id):undefined;
       const inForeground=Boolean(this.takeovers.get(current.id)||child?.phase==='user'||child?.phase==='handoff');
       const hold=current.host==='codex'?this.pairAnomalies.evidence(current,false).subagentHold:undefined;
       return{...member,label:member.name,owner:current.owner,effort:current.effort,stateSince:current.stateSince,
@@ -2200,7 +2273,7 @@ export class Broker {
           (member.health?.state==='failed'?'; turn_health=failed':'')+
           (member.member_id===services?.agy?.memberId&&services.agy.status_text?'; '+services.agy.status_text.en:'')+
           (member.claude_context_hold?'; '+member.claude_context_hold.en:'')+
-          (member.mod_reload_restart?.status_text?'; '+member.mod_reload_restart.status_text.en:
+          (member.mod_reload_restart?.status_text?'; '+statusProblemModelText({...member.mod_reload_restart.status_text,quiet:member.mod_reload_restart.quiet}):
             member.launch_failure?'; '+launchFailureText(member.launch_failure.code)!.en:''))??[],
       }), ...(problems?.length?{problems}:{}),
       ...(!projection&&continuation?{status_bar:{user:continuation.zh}}:{}),
@@ -2220,7 +2293,7 @@ export class Broker {
     if(!endpoint)return 'route_unverified';
     if(this.producersPaused||this.startupBlocked(peer.id)||assertedTakeover(this.store,peer.id)||hostingGate(this.store,peer)||
       this.memberLifecycle.isPreparing(peer.id)||this.memberLifecycle.isRestarting(peer.id)||this.memberLifecycle.isRetiring(peer.id)||
-      this.takeoverPermissions.holdsDelivery(peer.id))return 'delivery_held';
+      this.takeoverPermissions.holdsDelivery(peer.id)||this.modOperations.blocksDelivery(peer))return 'delivery_held';
     if(peer.host==='codex'){
       if(endpoint.daemon){
         if(daemonContextChanged(this.store,peer,endpoint))return 'context_changing';
@@ -2384,6 +2457,7 @@ export class Broker {
       }
       if(!draining){this.roomServices?.drain(true);draining='direct';}
       fence?.suspend();
+      this.store.modPulses.flush();
       advance('drain');
       this.questions.pauseWaiters();
       this.handoff='draining';clearTimeout(this.timer);
@@ -2420,6 +2494,7 @@ export class Broker {
       }
       advance('commit');
       const current=this.handoffRoutes();
+      inboxWrites(this.store).handoff();
       verify();commit();
       this.handoff='sealed';
       let parked:ParkedCustody|undefined;
@@ -2431,7 +2506,10 @@ export class Broker {
         for(const detach of this.detachObservers.splice(0))detach();
         this.store.onRoomAccepted=this.store.onRoomDelivery=undefined;
         this.store.windowAcquisitionError=undefined;
-        this.store.applyRotation=this.store.applyContextEnd=this.store.onRotation=this.store.onContextEnd=this.store.onDeliveryObserved=this.store.onCooperationChange=this.store.onDeliveryChange=this.store.onPeerReady=undefined;
+        this.store.acquireWindow=undefined;
+        this.store.windowIdentityChanged=undefined;
+        this.store.archivedWindowConflict=undefined;
+        this.store.applyPeerMerge=this.store.applyRotation=this.store.applyContextEnd=this.store.onRotation=this.store.onContextEnd=this.store.onDeliveryObserved=this.store.onCooperationChange=this.store.onDeliveryChange=this.store.onPeerReady=undefined;
         this.questions.markHandoff(this.runtime?.generation??String(process.pid),updateId);
         this.questions.stopWaiters();
         for(const [id,claim] of this.claudePreflights)this.store.settlePairAttempt(id,claim,'accepted');
@@ -2529,9 +2607,9 @@ export class Broker {
     return peer;
   }
   private enabled(id:string):boolean{const peer=this.store.getPeer(id);return !!peer&&hostEnabled(this.config,peer.host)&&memberEnabled(this.store,peer);}
-  private isForegroundOpen(peer:Peer):boolean{
+  private isForegroundOpen(peer:Peer,childForeground?:boolean):boolean{
     return Boolean(this.takeovers.get(peer.id)
-      ||peer.host==='claude'&&claudeChild(this.home,peer.id)?.phase==='user'
+      ||peer.host==='claude'&&(childForeground??claudeChild(this.home,peer.id)?.phase==='user')
       ||observedMemberFacts(this.store,peer).user_window==='here');
   }
   private isOperableBackgroundOpen(peer:Peer):boolean{
@@ -2799,9 +2877,11 @@ export class Broker {
     const [sourceState,targetState]=await probeProcesses([requester.binding,binding],10000);
     if(sourceState!=='alive')throw new BridgeError('requester_changed','发起配对的窗口已关闭或无法核验，配对没有改变。');
     if(targetState!=='alive')throw new BridgeError('unverified_identity','当前原生窗口身份无法核验，配对没有改变。');
-    const peers=[this.actor(actor),this.store.peer(requester.peer.id)];
-    this.requireLegacyAdmission(peers,undefined,undefined,operation);
-    const previous=this.store.pairFor(requester.peer.id),result=this.store.selections.commitCode(actor,code,intent=>this.selectionSend(intent),requester.selectionId);
+    const previous=this.store.pairFor(requester.peer.id);
+    const result=await this.takeovers.detached.acquire([target.id,requester.peer.id],()=>{
+      this.requireLegacyAdmission([this.actor(actor),this.store.peer(requester.peer.id)],undefined,undefined,operation);
+      return this.store.selections.commitCode(actor,code,intent=>this.selectionSend(intent),requester.selectionId);
+    });
     await this.finalizeSelection(requester.peer,previous);
     const pair=this.store.pairFor(target.id),permission=pair?permissionGuidance(this.store.peer(pair.codex),this.store.peer(pair.claude),this.store.endpoint(pair.claude)):undefined;
     return{...(await this.selectionDelivery(result,target) as object),requester_name:requester.peer.name,requester_host:requester.peer.host,...(permission?{permission_guidance:permission}:{})};
@@ -2927,8 +3007,11 @@ export class Broker {
           if(peer.owner==='nxbridge')await this.memberLifecycle.assertNoLiveSessionHolder(peer);
           const loss=pairLoss(this.store,root),home=partnerConfigHome(this.store,peer,loss?.partner_id===peer.id?loss.partner_config_home:undefined);
           await verifyOwnedPartnerHistories(this.store,[peer],home?new Map([[peer.id,home]]):undefined);
-          admit({kind:'restore'},peer);
-          const sender=this.actor(p.actor),previous=this.store.pairFor(sender.id),result=this.store.selections.commit(p.actor,p,this.config,intent=>this.selectionSend(intent,false,this.store.pairFor(sender.id)!));
+          const sender=this.actor(p.actor),previous=this.store.pairFor(sender.id);
+          const result=await this.takeovers.detached.acquire([sender.id,peer.id],()=>{
+            admit({kind:'restore'},peer);
+            return this.store.selections.commit(p.actor,p,this.config,intent=>this.selectionSend(intent,false,this.store.pairFor(sender.id)!));
+          });
           return this.afterSelectionCommit(result,async()=>{
             await this.resumeRestoredPair(this.store.pairFor(peer.id)!,home?new Map([[peer.id,home]]):undefined);
             await this.finalizeSelection(sender,previous);
@@ -2940,22 +3023,26 @@ export class Broker {
         throw new BridgeError('selection_expired','候选窗口已关闭或当前无法核验，请刷新候选。');
       }
     }
-    let recoveryOperation:RelationshipOperation|undefined;
+    let recoveryOperation:RelationshipOperation|undefined,selectionOperation:RelationshipOperation|undefined;
     if(recoveryChoice&&(p.action==='create'||target)){
       recoveryOperation=await this.windowRecovery.confirmRecoveryChoice(this.actor(p.actor),recoveryChoice,target?[target]:[]);
     }else if(!continuation&&(p.action==='create'||p.action==='choose'||!p.action)){
       const manual=target&&this.store.selections.manualAttachment(p.actor,p.selection_id);
-      const operation=manual?await this.windowRecovery.attachment([this.actor(p.actor)],[target!]):{kind:'establish' as const};
-      admit(operation,target);
+      selectionOperation=manual?await this.windowRecovery.attachment([this.actor(p.actor)],[target!]):{kind:'establish' as const};
     }
-    const sender=this.actor(p.actor),previous=this.store.pairFor(sender.id),result=this.store.selections.commit(p.actor,p,this.config,
-      intent=>recoveryOperation?this.acceptRecoveredDraft(intent):this.selectionSend(intent,false),
-      members=>this.requireLegacyAdmission(members,undefined,undefined,{kind:'inspect'}),
-      recoveryOperation&&(members=>{
-        for(const member of members)this.requireEnabled(member);
-        if(p.action==='create')requireHostEnabled(this.config,otherHost(sender.host));
-        this.requireLegacyAdmission(members,undefined,undefined,recoveryOperation);
-      }));
+    const sender=this.actor(p.actor),previous=this.store.pairFor(sender.id);
+    const commit=()=>{
+      if(selectionOperation)admit(selectionOperation,target);
+      return this.store.selections.commit(p.actor,p,this.config,
+        intent=>recoveryOperation?this.acceptRecoveredDraft(intent):this.selectionSend(intent,false),
+        members=>this.requireLegacyAdmission(members,undefined,undefined,{kind:'inspect'}),
+        recoveryOperation&&(members=>{
+          for(const member of members)this.requireEnabled(member);
+          if(p.action==='create')requireHostEnabled(this.config,otherHost(sender.host));
+          this.requireLegacyAdmission(members,undefined,undefined,recoveryOperation);
+        }));
+    };
+    const result=target&&!continuation?await this.takeovers.detached.acquire([sender.id,target.id],commit):commit();
     return this.afterSelectionCommit(result,async()=>{
       const selectedPair=this.store.pairFor(sender.id);
       if(p.action==='create'&&hasProfile(p)&&selectedPair)this.profiles.set(this.store.peer(partnerOf(selectedPair,sender.id)),codexProfileSchema.parse(p));
@@ -3014,11 +3101,19 @@ export class Broker {
     }
     return this.changePair(async()=>{
       for(const peer of members)if(peer.owner==='nxbridge')await this.memberLifecycle.assertNoLiveSessionHolder(peer);
-      for(const peer of members)if(peer.owner==='nxbridge'&&!restorableOwnedPartner(this.store,this.store.peer(peer.id),partnerConfigHome(this.store,this.store.peer(peer.id),homes.get(peer.id)),true))throw new BridgeError('pair_restore_unavailable','原会话历史或配对状态已改变，未恢复配对。');
-      const current=members.map(member=>this.store.peer(member.id));
-      for(const peer of current)this.windowRecovery.assertCurrentRelationship(peer);
-      this.requireLegacyAdmission(current,undefined,undefined,{kind:'restore'});
-      const restored=this.store.restorePair(id);authorizeDaemonWake(this.store,restored,'terminal');await this.resumeRestoredPair(restored,homes);
+      const restored=await this.takeovers.detached.acquire(pairMemberIds(pair),()=>{
+        const current=members.map(member=>this.store.peer(member.id));
+        for(const [index,peer] of current.entries()){
+          const before=members[index]!;
+          if(before.sessionId!==peer.sessionId||before.owner!==peer.owner||this.memberLifecycle.isRetiring(peer.id)||
+            peer.owner==='nxbridge'&&!restorableOwnedPartner(this.store,peer,partnerConfigHome(this.store,peer,homes.get(peer.id)),true))
+            throw new BridgeError('pair_restore_unavailable','原会话历史或配对状态已改变，未恢复配对。');
+          this.windowRecovery.assertCurrentRelationship(peer);
+        }
+        this.requireLegacyAdmission(current,undefined,undefined,{kind:'restore'});
+        return this.store.restorePair(id);
+      });
+      authorizeDaemonWake(this.store,restored,'terminal');await this.resumeRestoredPair(restored,homes);
       let result:unknown={restored:true,pair_id:id,claude:pair.claude,codex:pair.codex,sessions:members.map(peer=>({member_id:peer.id,session_id:peer.sessionId}))};
       for(const peer of members)if(peer.owner==='nxbridge')result=await this.selectionDelivery(result,peer);return result;
     },id,pairMemberIds(pair));
@@ -3639,7 +3734,7 @@ export class Broker {
         this.store.deactivate(peer.id,endpoint.epoch);this.store.updatePeer(peer.id,{state:'offline'});
       }
     })));
-    const endpoints=this.store.activeEndpoints().filter(e=>e.pendingContext&&e.pid&&e.procStart&&(!peerIds||peerIds.has(e.peerId))&&this.enabled(e.peerId));
+    const endpoints=this.store.pendingContextEndpoints().filter(e=>e.pid&&e.procStart&&(!peerIds||peerIds.has(e.peerId))&&this.enabled(e.peerId));
     if(!endpoints.length)return;
     const states=await probeProcesses(endpoints.map(e=>({pid:e.pid!,procStart:e.procStart!})));
     for(let i=0;i<states.length;i++)if(states[i]==='dead')await this.pumpStage('pending_window:'+endpoints[i]!.peerId,()=>{
@@ -3659,18 +3754,21 @@ export class Broker {
   }
   private groupNoticesHeld(peer:Peer):boolean{
     return !this.enabled(peer.id)||['paused','needsHuman','offline'].includes(peer.state)||
-      !!this.memberLifecycle.deliveryActivationHold(peer.id)||!!hostingGate(this.store,peer);
+      !!this.memberLifecycle.deliveryActivationHold(peer.id)||!!hostingGate(this.store,peer)||this.modOperations.blocksDelivery(peer);
   }
   private async monitorSession(raw:unknown):Promise<unknown>{
     const p=z.object({actor:actorSchema,context_key:text.optional(),mod_version:z.string().max(100).optional(),mod_revision:z.string().min(1).max(128).optional(),admit:z.boolean().optional(),notice_id:text.optional(),ready_boundary:z.boolean().optional()}).parse(raw),sender=this.actor(p.actor),pair=this.store.pairFor(sender.id);
     this.traffic.record(sender.id,'monitor');
-    if(assertedTakeover(this.store,sender.id))return{notices:[]};
-    if(p.admit!==false)this.runtimeHealth.assertClaudeNoticeSession(sender);
+    const held=(peer:Peer)=>peer.host==='claude'?this.claudeSubmissionHeld(peer):assertedTakeover(this.store,peer.id);
+    const deferred=()=>({notices:[],...(p.notice_id&&sender.host==='claude'?{deferred:true}:{})});
     const membership=this.store.cooperationFor(sender.id);
+    if(membership?.kind==='room'?this.groupNoticesHeld(sender):held(sender))return deferred();
+    if(p.admit!==false)this.runtimeHealth.assertClaudeNoticeSession(sender);
     if(membership?.kind==='room'){
-      if(!this.roomCoordinator||membership.paused||this.groupNoticesHeld(sender)||sender.sessionId!==p.actor.sessionId||p.actor.via||
+      if(!this.roomCoordinator||membership.paused||sender.sessionId!==p.actor.sessionId||p.actor.via||
         sender.host==='codex'&&(!p.context_key||this.store.setting('hookContext:'+p.context_key)!==sender.sessionId))return{notices:[]};
       this.roomCoordinator.context(p.actor);
+      if(sender.host==='claude')this.pairAnomalies.integration(sender,{mod:true,modVersion:p.mod_version,modRevision:p.mod_revision});
       return this.store.transaction(()=>{
         const notices=[...this.rotationNotices(sender,{group:true,admit:p.admit!==false,noticeId:p.notice_id}),
           ...this.passiveRoomNotices(sender,p.admit!==false,p.notice_id,p.ready_boundary)];
@@ -3693,7 +3791,8 @@ export class Broker {
     if(p.admit!==false&&p.ready_boundary&&sender.host==='claude')await this.turnEnds.scan(this.store.peer(pair.codex));
     return this.store.transaction(()=>{
     const current=this.actor(p.actor),currentPair=this.store.pairFor(current.id);
-    if(!currentPair||currentPair.id!==pair.id||currentPair.paused||assertedTakeover(this.store,current.id)||this.runtimeHealth.noticeScope(currentPair,current)!==scope)return{notices:[]};
+    if(!currentPair||currentPair.id!==pair.id||currentPair.paused||this.runtimeHealth.noticeScope(currentPair,current)!==scope)return{notices:[]};
+    if(held(current))return deferred();
     if(p.admit!==false)this.runtimeHealth.assertClaudeNoticeSession(current);
     if(p.admit!==false&&p.ready_boundary)this.turnEnds.refresh(currentPair);
     if(p.admit!==false&&requestedNotice?.readyOnly&&!this.turnEnds.ready(currentPair,true))return{notices:[],deferred:true};
@@ -3769,7 +3868,9 @@ export class Broker {
     const lease=this.takeovers.get(peer.id);if(lease?.adopted)await this.memberLifecycle.returnTakeover(peer.id,lease.id);
     this.store.selections.resumeHeld(peer.id,(intent,id)=>this.acceptRecoveredDraft(intent,id));
     const endpoint=this.store.endpoint(peer.id),evidence=endpoint?.codexPermission??endpoint?.daemon;if(evidence)this.store.updatePeer(peer.id,{permission:daemonPermission(evidence)});
-    this.pairAnomalies.integration(peer,input.host==='claude'&&input.endpoint.questionSupport?{mod:true,modVersion:input.endpoint.modVersion,modRevision:input.endpoint.modRevision}:{});
+
+    if(input.host!=='claude'||!input.endpoint.questionSupport&&!input.endpoint.modVersion&&!input.endpoint.modRevision)
+      this.pairAnomalies.integration(peer,{});
     const result=()=>({...this.store.peer(peer.id),...(binding?{binding:{key:binding.key,epoch:binding.epoch}}:{}),
       ...(peer.host==='claude'&&binding&&endpoint?.bindingEpoch===binding.epoch&&endpoint.claudeTurnFloor!==undefined?
         {turnFloor:endpoint.claudeTurnFloor}:{})});
@@ -3910,7 +4011,7 @@ export class Broker {
   private requireComposer(actor:Actor,credential:unknown,disabledPeer?:Peer):void{
     const peer=disabledPeer??this.actor(actor),endpoint=this.store.endpoint(peer.id);
 
-    if(!actor.via&&endpoint?.modRevision!==undefined&&endpoint.modRevision!==MOD_REVISION)return;
+    if(!actor.via&&endpoint?.modRevision!==undefined&&endpoint.modRevision!==MOD_REVISION&&!this.pairAnomalies.requiresComposer(peer))return;
     if(!this.composerVerified(actor,credential,disabledPeer))throw new BridgeError('composer_unverified','这个窗口没能确认这条命令是你本人输入的，没有执行。请在这个窗口输入 /reload-plugins 重新加载插件，或关闭后重新打开窗口（/resume 可回到原会话），再输入一次命令。');
     if(peer.enabled!==false)this.questionUserReturned(peer);
   }
@@ -3938,6 +4039,9 @@ export class Broker {
     }});
   }
   private async modRead(actor:Actor,operation:ModReadOperation,receipt:ModReadReceipt,endpointEpoch:string,nativeHealth?:TurnHealth):Promise<unknown>{
+    return this.perf.measure('ipc','modRead:'+operation,()=>this.readModState(actor,operation,receipt,endpointEpoch,nativeHealth));
+  }
+  private readModState(actor:Actor,operation:ModReadOperation,receipt:ModReadReceipt,endpointEpoch:string,nativeHealth?:TurnHealth){
     const prepare=(write:boolean)=>{
       const {peer:before,endpoint}=this.modReadPeer(actor,receipt,endpointEpoch);
       let peer=before,turnFloor=endpoint.claudeTurnFloor;
@@ -3995,6 +4099,7 @@ export class Broker {
 
           ...(write?this.passiveRoomNotices(peer).map(noticeSignal):[])]};
       }
+      if(this.claudeSubmissionHeld(peer))return{notices:[]};
       const changed=changeNotices(this.store,peer,{admit:false});if(changed.length)return{notices:changed};
       const loss=pairLoss(this.store,peer);if(loss)return{notices:lossNotices(this.store,peer,loss,{admit:false})};
       if(!pair||pair.paused||['paused','needsHuman','offline'].includes(peer.state))return{notices:[]};
@@ -4016,14 +4121,14 @@ export class Broker {
     const continuation=group?.kind==='room'?undefined:this.continuationStatus(peer,windowRecovery);
     const roomIds=group?.kind==='room'&&this.roomCoordinator
       ?this.store.readSnapshot(()=>this.store.cooperationMembers(group.id).filter(id=>this.enabled(id))):undefined;
-    const issues=this.integrationIssues(roomIds??ids,false,false,group?.kind==='room');
+    const issues=this.integrationIssues(roomIds??ids,false,false,group?.kind==='room',true);
     const status={
       self:member(peer,selfFacts),incidents:observation.views(ids),
       ...(windowRecovery?{window_recovery:windowRecovery}:{}),
       ...formation,
 
       integrationIssues:roomIds?issues.filter(issue=>'peerId'in issue&&issue.peerId===peer.id):issues,
-      ...reloadStatusView(this.store,peer,this.pairAnomalies.modStale(peer)?.evidence,MOD_REVISION,true),
+      ...this.modOperations.status(peer,write),
     };
     if(roomIds&&group){
       const old=this.store.legacyPairFor(peer.id);
@@ -4057,11 +4162,13 @@ export class Broker {
     }
     return this.noticeStartupReservation;
   }
-  private integrationIssues(ids:readonly string[],includeMessage=false,global=false,strictScope=false){
+  private integrationIssues(ids:readonly string[],includeMessage=false,global=false,strictScope=false,modHeartbeat=false){
     const configs=this.codexHooks.configIssues(global?undefined:ids,false,strictScope);
     const runtimes=this.codexHooks.runtimeIssues(ids,false,strictScope?()=>this.upgradeBlocker(ids):undefined);
     const issues=this.store.faults.map('status_integration',[...ids],id=>id,peerId=>this.runtimeHealth.integrationIssues(peerId,includeMessage)).flat().filter(issue=>{
       if(issue.code==='hooks_refresh_pending')return false;
+
+      if(modHeartbeat&&issue.code==='mod_missing'&&'quiet'in issue&&issue.quiet)return false;
       if(issue.code==='hooks_restart_required'&&'owner'in issue&&issue.owner==='user'&&configs.some(config=>config.code==='hooks_restart_required'&&config.user_windows.some(window=>window.peer_id===issue.peerId&&window.certainty==='confirmed')))return false;
       if(issue.code!=='hooks_trust_required')return true;
       const peer=this.store.peer(issue.peerId),configHome=this.runtimeEndpoint(peer.id)?.configHome??this.config.codexHome;
@@ -4071,9 +4178,7 @@ export class Broker {
     const restarts=roomMembers.flatMap(peerId=>{
       const peer=this.store.peer(peerId),state=this.memberLifecycle.modRefreshStatus(peer);
       if(!state?.status_text)return[];
-      const {status_text,...progress}=state;
-      return[{peerId,host:peer.host,code:'claude_mod_restart',...progress,human_message:status_text.zh,model_message:status_text.en,
-        ...(includeMessage?{message:status_text.zh}:{})}];
+      return[modIntegrationIssue(peer,'claude_mod_restart',state,includeMessage)];
     });
     const delayed=this.hookIdentityChecks.hasFailures?ids.flatMap(peerId=>{
       const peer=this.store.peer(peerId),configHome=currentMemberEndpoint(this.store,peer)?.configHome;
@@ -4081,7 +4186,8 @@ export class Broker {
       return issue?[{...issue,...(includeMessage?{message:issue.human_message}:{})}]:[];
     }):[];
     const identity=ids.flatMap(id=>{const issue=this.identities.issue(id);return issue?[issue]:[];});
-    return[...issues.filter(issue=>issue.code!=='mod_stale'||!restarts.some(state=>state.peerId===issue.peerId)),...restarts,...configs,...runtimes,...delayed,...identity];
+    return[...issues.filter(issue=>!['mod_stale','mod_missing','claude_mod_reload_pending'].includes(issue.code)||
+      !restarts.some(state=>state.peerId===issue.peerId)),...restarts,...configs,...runtimes,...delayed,...identity];
   }
   codexHookAutoRefresh():boolean{return process.platform!=='win32'||this.runtime?.windowsIndependent===true;}
   private upgradeBlocker(ids:readonly string[]):string|undefined{
@@ -4115,12 +4221,13 @@ export class Broker {
   private statusMember(peer:Peer,facts:ReturnType<Broker['memberFacts']>){
     return {...peer,...facts,member_id:peer.id,address:peer.id};
   }
-  private memberFacts(peer:Peer,loginAttempts:Map<string,LoginAttempt>,compact:boolean){
+  private memberFacts(peer:Peer,loginAttempts:Map<string,LoginAttempt>,compact:boolean,readChild:(id:string)=>ReturnType<typeof claudeChild>){
     let provider:ReturnType<Broker['providerFacts']>|undefined;
     const readFacts=()=>{
-      const health=this.runtimeHealth.peerHealth(peer,compact?'compact':true,loginAttempts);
+      const health=this.runtimeHealth.peerHealth(peer,compact?'compact':true,loginAttempts,readChild);
       provider=this.providerFacts(peer,{health});
-      const recovery=this.memberLifecycle.recoveryStatus(peer),change=this.takeoverPermissions.view(peer),refresh=this.memberLifecycle.modRefreshStatus(peer);
+      const recovery=this.memberLifecycle.recoveryStatus(peer),change=this.takeoverPermissions.view(peer),progress=this.memberLifecycle.modRefreshStatus(peer);
+      const refresh=progress?.status_text&&modProblem(peer.id,'claude_mod_restart',progress).quiet?{...progress,quiet:true}:progress;
       const rulesGap=currentMemberEndpoint(this.store,peer)?.neutralRulesGap,contextHold=this.claudeContextHold(peer);
       const rulesReady=this.roomServices?.instructions.revision?this.roomServices.instructions.adopted(peer):undefined;
       const status_text=change&&takeoverPermissionStatus(change,{host:peer.host,member_id:peer.id,name:peer.name});
@@ -4140,36 +4247,41 @@ export class Broker {
     const stuck=this.store.setting<{pairId:string;incidentId:string;line:string}>('codexRecycleUserLine:'+peer.id);
     return stuck?.pairId===pair.id?{stuck_session_result:{id:stuck.incidentId,line:stuck.line}}:{};
   }
+  private readStatus<T>(project:()=>T):T{
+    return redactDiagnosticView(this.withNoticeObservation(project));
+  }
   status(actor?:Actor,options?:{heartbeat?:boolean;modelView?:boolean}):unknown{
-    return redactDiagnosticView(withRuntimeObservation(this.home,()=>this.store.withObservation(()=>
-      this.runtimeHealth.withModelLogs(()=>this.codexHooks.withConfigObservation(()=>this.statusSnapshot(actor,options))))));
+    return this.readStatus(()=>this.statusSnapshot(actor,options));
   }
   private duplicateRuntimeStatus(ids:string[]){
-    const records=managedRuntimes(this.home),endpoints=this.store.endpoints();
-    return ids.flatMap(id=>{
-      const pending=records.filter(({value})=>value.peerId===id&&!value.nativeExited);
-      if(pending.length<2)return[];
-      const peer=this.store.peer(id),bound=boundCodexRuntime(peer,endpoints,records);
-      return[{member_id:id,retained_runtime_id:bound?.keeper.id??null,others:pending.filter(({value})=>value.id!==bound?.keeper.id).map(({value})=>({runtime_id:value.id,state:value.state,
-        ...(!supportsDuplicateCodexStop(value)||bound&&!supportsDuplicateCodexKeeper(bound.keeper)?{retirement_hold:'runtime_duplicate_endpoint_unverified'}:{})}))}];
+    const snapshot=observedRuntimeDuplicates(this.home,ids);
+    if(!snapshot)return[];
+    return snapshot.duplicates.map(({id,pending})=>{
+      const bound=boundCodexRuntime(this.store.peer(id),this.store.endpoints(id),snapshot.records);
+      return{member_id:id,retained_runtime_id:bound?.keeper.id??null,others:pending.filter(value=>value.id!==bound?.keeper.id).map(value=>({runtime_id:value.id,state:value.state,
+        ...(!supportsDuplicateCodexStop(value)||bound&&!supportsDuplicateCodexKeeper(bound.keeper)?{retirement_hold:'runtime_duplicate_endpoint_unverified'}:{})}))};
     });
   }
-  private statusSnapshot(actor?:Actor,options?:{heartbeat?:boolean;modelView?:boolean}):unknown {
+  private statusSnapshot(actor?:Actor,options?:{heartbeat?:boolean;modelView?:boolean},output:'full'|'model'='full'):unknown {
     const retirements=Object.entries(this.memberLifecycle.retirements()).map(([peerId,value])=>retirementStatus(peerId,value));
-    const background=claudeBackground(this.home,this.config),observer=actor?this.actor(actor):undefined,pairScope=observer?this.store.pairFor(observer.id):undefined;
+    const observer=actor?this.actor(actor):undefined,pairScope=observer?this.store.pairFor(observer.id):undefined;
     const pairs=observer?(pairScope?[pairScope]:[]):this.store.pairs();
     for(const pair of pairs)this.store.faults.sync('subagent_hold:'+pair.codex,()=>this.refreshSubagentHold(this.store.peer(pair.codex)));
     if(observer)this.traffic.record(observer.id,options?.heartbeat?'heartbeat':options?.modelView?'model_status':'status');
     const outgoing=observer&&this.runtimeHealth.staleDeliveryNote(observer),observerRoom=observer&&this.store.cooperationFor(observer.id);
     const ids=(observer?observerRoom?.kind==='room'?this.store.cooperationMembers(observerRoom.id):pairScope?pairMemberIds(pairScope):[observer.id]:this.store.peers().map(peer=>peer.id)).filter(id=>this.enabled(id));
-    const capability={identityIssues:this.store.faults.map('status_identity',ids,id=>id,peerId=>{const issue=this.identities.issue(peerId);return issue?[issue]:[];}).flat(),...(background?{claudeBackground:background}:{}),pluginCaches:installedCacheStatus(this.home),processProbes:processProbeStatus(),processAncestry:processAncestryStatus(),...(this.resources?{resources:this.resources.snapshot()}:{}),integrationIssues:this.integrationIssues(ids,true,!observer,observerRoom?.kind==='room'),
-      ...(observer?.host==='claude'&&this.enabled(observer.id)?reloadStatusView(this.store,observer,this.pairAnomalies.modStale(observer)?.evidence,MOD_REVISION,options?.heartbeat===true):{})};
+
+    const full=output==='full',background=full||!this.roomCoordinator||observerRoom?.kind!=='room'?claudeBackground(this.home,this.config):undefined;
+    const capability={identityIssues:this.store.faults.map('status_identity',ids,id=>id,peerId=>{const issue=this.identities.issue(peerId);return issue?[issue]:[];}).flat(),...(background?{claudeBackground:background}:{}),
+      ...(full?{pluginCaches:installedCacheStatus(this.home),processProbes:processProbeStatus(),processAncestry:processAncestryStatus(),...(this.resources?{resources:this.resources.snapshot()}:{})}:{}),
+      integrationIssues:this.integrationIssues(ids,true,!observer,observerRoom?.kind==='room',observer?.host==='claude'&&options?.heartbeat===true),
+      ...(observer?.host==='claude'&&this.enabled(observer.id)?this.modOperations.status(observer,options?.heartbeat===true):{})};
     this.store.faults.sync('status_runtime_duplicates',()=>{const rows=this.duplicateRuntimeStatus(ids);if(rows.length)Object.assign(capability,{runtime_duplicates:rows});});
     if(this.roomCoordinator)Object.assign(capability,actor?{capabilities:this.roomCoordinator.capabilities}:this.roomCoordinator.capabilities);
     const observation=this.statusObservation(),incidents=this.runtimeHealth.incidentViews(ids);
     const notes=this.runtimeHealth.incidentNotes(ids,observer?.id,incidents);
 
-    const retiredScopeIds=observer?new Set<string>(ids):undefined;
+    const retiredScopeIds=observer&&retirements.length?new Set<string>(ids):undefined;
     if(observer&&retiredScopeIds){
       const coop=this.store.cooperationFor(observer.id);
       const former=coop?[...this.store.rooms.members(coop.id,true).filter(m=>m.leftAt!==null),...this.store.rooms.previousMembers(observer.id)]:this.store.rooms.previousMembers(observer.id);
@@ -4179,21 +4291,26 @@ export class Broker {
       }
     }
 
+    if(full){
 
-    const reads=ids.flatMap(id=>{const value=this.store.setting<{sessionId?:string}>('modReadDiagnostic:'+id);return value?.sessionId===this.store.peer(id).sessionId?[value]:[];});
-    if(reads.length)Object.assign(capability,{mod_read_diagnostics:reads});
-    Object.assign(capability,{retirements:retiredScopeIds?retirements.filter(value=>retiredScopeIds.has(value.peerId)):retirements,incidents,notes:outgoing?[outgoing,...notes]:notes,rpc:this.adapters.codex.rpcMetrics?.(),degraded:this.store.faults.status().filter(value=>value.degraded).map(value=>actor?{stage:value.stage.split(':')[0],count:value.count,retryAt:value.retryAt}:value),outageLedger:brokerOutageDiagnostic(this.home)});
-    Object.assign(capability,{codexHookAutoRefresh:this.codexHookAutoRefresh(),startupRoutes:[...this.startupRoutes.status(ids),...(this.roomServices?.agy?.recoveryStatus?.(observer?ids:undefined)??[]),...this.turnEnds.startupStatus(ids)],hookTimings:ids.flatMap(id=>{const timing=this.pairAnomalies.hookTimings(this.store.peer(id));return timing?[timing]:[];})});
-    if(!observer)Object.assign(capability,{brokerTraffic:this.traffic.snapshot(),controlCommandStarts:controlCommandStarts(),managedRecovery:this.store.faults.map('status_recovery',ids,id=>id,id=>{
+      const reads=ids.flatMap(id=>{const value=this.store.setting<{sessionId?:string}>('modReadDiagnostic:'+id);return value&&value.sessionId===this.store.peer(id).sessionId?[value]:[];});
+      if(reads.length)Object.assign(capability,{mod_read_diagnostics:reads});
+    }
+    Object.assign(capability,{retirements:retiredScopeIds?retirements.filter(value=>retiredScopeIds.has(value.peerId)):retirements,incidents,notes:outgoing?[outgoing,...notes]:notes,...(full?{rpc:this.adapters.codex.rpcMetrics?.()}:{}),degraded:this.store.faults.status().filter(value=>value.degraded).map(value=>actor?{stage:value.stage.split(':')[0],count:value.count,retryAt:value.retryAt}:value),outageLedger:brokerOutageDiagnostic(this.home)});
+    if(full)Object.assign(capability,{codexHookAutoRefresh:this.codexHookAutoRefresh(),startupRoutes:[...this.startupRoutes.status(ids),...(this.roomServices?.agy?.recoveryStatus?.(observer?ids:undefined)??[]),...this.turnEnds.startupStatus(ids)],hookTimings:ids.flatMap(id=>{const timing=this.pairAnomalies.hookTimings(this.store.peer(id));return timing?[timing]:[];})});
+    if(!observer)Object.assign(capability,{brokerTraffic:{...this.traffic.snapshot(),perf:this.perf.snapshot(true)},controlCommandStarts:controlCommandStarts(),managedRecovery:this.store.faults.map('status_recovery',ids,id=>id,id=>{
       const peer=this.store.peer(id),incident=this.managedRecovery.get(id);
       const value=incident&&this.memberLifecycle.publicRecoveryIncident(peer,incident);
       return value&&value.sessionId===peer.sessionId&&value.state!=='closed'?[{peer_id:id,state:value.state,precondition:value.preconditionCode,attempts:value.attempts.length,since:value.openedAt}]:[];
     }).flat()});
-    const frozen=frozenProfileStatus(this.home,this.config),profileWarnings=[...this.config.profileWarnings??[],...frozen.warnings,...this.profiles.warnings()];Object.assign(capability,{configurationReload:this.configurationReload.status,frozen_profiles:frozen.profiles,...(profileWarnings.length?{profile_warnings:profileWarnings}:{})});
+    if(full){
+      const frozen=frozenProfileStatus(this.home,this.config),profileWarnings=[...this.config.profileWarnings??[],...frozen.warnings,...this.profiles.warnings()];
+      Object.assign(capability,{configurationReload:this.configurationReload.status,frozen_profiles:frozen.profiles,...(profileWarnings.length?{profile_warnings:profileWarnings}:{})});
+    }
     const describePeer=(p:Peer,formation?:ReturnType<Broker['formationStatus']>)=>{
       const facts=observation.facts(p);if('diagnosticUnavailable'in facts)return{...p,...facts};
-      const binding=this.store.bindings.current(p.id),endpoint=this.store.endpoint(p.id),child=p.host==='claude'?claudeChild(this.home,p.id):undefined,budget=endpoint?this.providerRetries.get(endpoint.address):undefined;
-      const inForeground=this.isForegroundOpen(p);
+      const binding=this.store.bindings.current(p.id),endpoint=this.store.endpoint(p.id),child=p.host==='claude'?observation.child(p.id):undefined,budget=endpoint?this.providerRetries.get(endpoint.address):undefined;
+      const inForeground=this.isForegroundOpen(p,child?.phase==='user');
       return{...p,permission_facts:permissionFacts(p,endpoint),...facts,...(formation??this.formationStatus(p)),...(inForeground?{in_foreground:true}:{}),...(p.host==='codex'?{nativeHistory:this.store.setting('codexHistoryCompatibility:'+p.id),directDelivery:this.codexDirect.status(p.id)}:{}),...(binding?{context:{sessionId:binding.sessionId,epoch:binding.epoch,transitioning:binding.transitioning,lineage:this.store.bindings.lineage(p.id)}}:{}),...(budget?{retryBudget:budget}:{}),...(child?{backgroundMode:'child',worker:{phase:child.phase,pid:child.worker?.pid,nativePid:child.native?.pid,configHome:child.configHome,...(child.human?{human:child.human}:{}),...(child.error?{error:child.error}:{})},takeoverCommand:`nxbridge open claude --member ${p.id}`+(p.state==='busy'?' --interrupt':'')}:{})};
     };
     const withHealth=(peer:Peer,formation?:ReturnType<Broker['formationStatus']>)=>{
@@ -4261,7 +4378,8 @@ export class Broker {
         const permission=hold?.detached||hold&&!this.store.cooperationFor(peer.id)?detachedPermissionProblem(peer,hold):undefined;
         if(permission&&!permission.quiet&&wait?.reason!=='foreign')return[permission];
 
-        return wait&&(joined||wait.reason!=='asserted')?[detachedTakeoverProblem(peer,wait,Date.now(),joined)]:permission?[permission]:[];
+        const actionable=wait?.reason==='foreign'||wait?.reason==='settleFailed'&&(wait.failures??0)>=3&&Date.now()-wait.since>=300_000;
+        return wait&&(joined||actionable)?[detachedTakeoverProblem(peer,wait,Date.now(),joined)]:permission?[permission]:[];
       });
       const otherMembers=peers.filter(peer=>!('departed' in peer)&&!roomIds.has(peer.id)&&['root','fork'].includes(peer.kind)).map(peer=>({
         ...peer,member_id:peer.id,address:peer.id,enabled:peer.enabled!==false&&peer.host_enabled,
@@ -4745,7 +4863,7 @@ export class Broker {
       try{
         do{
           this.pumpRequested=undefined;
-          await this.store.withObservation(()=>this.pumpOnce(targets));
+          await this.perf.measure('patrol',targets?'targeted':'pump',()=>this.store.withObservation(()=>this.pumpOnce(targets)));
           targets=this.pumpRequested??undefined;
         }while(this.pumpRequested!==undefined&&!this.producersPaused);
         this.store.faults.recovered('pump');
@@ -4765,7 +4883,7 @@ export class Broker {
   private async pumpStage(stage:string,work:()=>unknown|Promise<unknown>):Promise<boolean>{
     if(this.handoff==='sealed')return false;
 
-    const result=await this.store.faults.run(stage,()=>this.store.withObservation(work));
+    const result=await this.perf.measure('patrol',stage,()=>this.store.faults.run(stage,()=>this.store.withObservation(work)));
 
     if(this.startupActive||this.handoffInProgress())await yieldToIo();
     return result;
@@ -4817,8 +4935,9 @@ export class Broker {
       }
     }finally{await histories;}
   }
-  private withNoticeObservation(work:()=>void):void{
-    withRuntimeObservation(this.home,()=>this.store.withObservation(()=>
+
+  private withNoticeObservation<T>(work:()=>T):T{
+    return withRuntimeObservation(this.home,()=>this.store.withObservation(()=>
       this.runtimeHealth.withModelLogs(()=>this.codexHooks.withConfigObservation(work))));
   }
   private async pumpOnce(targets?:ReadonlySet<string>):Promise<void>{
@@ -4836,12 +4955,17 @@ export class Broker {
       for(const id of members)if(targets.has(id)&&this.queuedDelivery(id))recoveries.set(id,this.memberLifecycle.schedulePairedRecovery(id,true));
       if(!recoveries.size)return;
     }else{
-      this.providerPauses.tick();
-      this.background('codex_hooks',()=>this.codexHooks.refresh());
-      this.turnEnds.retryStartupChecks();
-      for(const route of this.startupRoutes.status())if(this.store.faults.ready('handoff_catchup:'+route.memberId))
-        void this.catchUpOwnedRoutes([route.memberId]);
-      recoveries=this.schedulePairedRecoveries();
+
+      const modPatrol=this.pumpStage('mod_operations',()=>this.modOperations.patrol());
+      try{
+        this.providerPauses.tick();
+        this.background('codex_hooks',()=>this.codexHooks.refresh());
+        this.turnEnds.retryStartupChecks();
+        for(const route of this.startupRoutes.status())if(this.store.faults.ready('handoff_catchup:'+route.memberId))
+          void this.catchUpOwnedRoutes([route.memberId]);
+        recoveries=this.schedulePairedRecoveries();
+      }finally{await modPatrol;}
+      if(this.producersPaused)return;
       await this.pumpStage('launch_preferences',()=>this.syncLaunchPreferences());
     }
     if(this.producersPaused)return;
@@ -4977,6 +5101,7 @@ export class Broker {
           const claim=this.store.claimPair(message.id,message.attempts,endpoint);if(!claim)continue;
 
           this.claudePreflights.set(message.id,claim);
+          let releaseWrite:(()=>void)|undefined;
           const sameRoute=()=>this.store.pairFor(id)?.id===message.pairId&&this.enabled(sender.id)&&this.claudeDeliveryAllowed(target,endpoint);
           try{
             const control=this.pairControlDelivery(message);
@@ -4987,12 +5112,15 @@ export class Broker {
               ...(control?{roomHeader:roomHeader(this.store,control.original,control.delivery)}:{}),
               ...(!control&&replyFacts&&replyExpected?{replyHint:roomReplyHint('claude',roomAlias(this.store,message.pairId,sender.id),
                 shortRoomMessageId(this.store,message.pairId,message.id))}:{}),
-              ...fileHintFields(body,target.cwd),senderSnapshot:()=>this.store.peer(sender.id),beforeSubmit:()=>{
+              ...fileHintFields(body,target.cwd),senderSnapshot:()=>this.store.peer(sender.id),beforeSubmit:(deadline?:number)=>{
               if(this.claudePreflights.get(message.id)!==claim||this.producersPaused)return false;
               const currentTarget=this.store.peer(id),currentSender=this.store.peer(sender.id),pair=this.store.pairFor(id);
               const allowed=this.claudeDeliveryAllowed(target,endpoint)&&memberEnabled(this.store,currentSender)&&pair?.id===message.pairId&&!pair.paused&&!['paused','needsHuman'].includes(currentTarget.state)&&currentSender.sessionId===sender.sessionId&&this.store.bindings.current(sender.id)?.epoch===senderBinding&&this.store.bindings.current(id)?.epoch===targetBinding&&this.store.pairAttempt(message.id,claim)?.state==='sending';
               if(allowed&&control)delivery.roomHeader=roomHeader(this.store,control.original,control.delivery,undefined,{shortIds:false,omitReplyHint:this.roomServices?.instructions.adopted(this.store.peer(id))===true});
-              if(allowed)this.claudePreflights.delete(message.id);
+              if(allowed){
+                this.claudePreflights.delete(message.id);
+                releaseWrite=inboxWrites(this.store).submit(endpoint,deadline);
+              }
               return allowed;
             }};
             const result=await this.adapters.claude.deliver(target,endpoint,delivery,sender);
@@ -5006,7 +5134,10 @@ export class Broker {
             const uncertain=!(error instanceof DeliveryError)||error.uncertain;
             if(!this.store.settlePairAttempt(message.id,claim,uncertain?'unknown':'accepted',undefined,describeError(error))||!sameRoute())continue;
             throw error;
-          }finally{if(this.claudePreflights.get(message.id)===claim)this.claudePreflights.delete(message.id);}
+          }finally{
+            releaseWrite?.();
+            if(this.claudePreflights.get(message.id)===claim)this.claudePreflights.delete(message.id);
+          }
         }
       }catch(error){
         if(currentRoute&&!currentRoute())return SKIPPED;
@@ -5028,7 +5159,7 @@ export class Broker {
   }
   private async syncClaudePair(pair:Pair):Promise<void>{
     if(!this.enabled(pair.claude))return;
-    const peer=this.store.peer(pair.claude),child=claudeChild(this.home,peer.id);if(!child)return;
+    const peer=this.store.peer(pair.claude),child=this.runtimeHealth.observedClaudeChild(peer.id);if(!child)return;
     if(child.phase==='user'&&child.foreground&&child.handoffId){
       const lease=this.takeovers.get(peer.id);if(lease){await this.memberLifecycle.returnTakeover(peer.id,lease.id);return;}
       const {foreground,handoffId}=child,membership=this.store.cooperationFor(peer.id);
@@ -6155,13 +6286,17 @@ export class Broker {
 
     const receipt=this.handoff==='draining'&&method==='hook.client.ack'&&(raw as {receipt?:string}|null)?.receipt;
     if(this.producersPaused&&!startup&&!(receipt&&this.hookReceipts.has(receipt)))throw new BridgeError(this.stopped?'stopping':'handoff_retry','协调器暂不接受新请求，请重连后重试。');
+
+    if(method==='perf.snapshot')return this.perf.snapshot();
     return this.dispatchAdmitted(method,raw,false,context);
   }
   private dispatchAdmitted(method:string,raw:unknown,deferRoomPickup=false,context?:DispatchContext):Promise<unknown>{
-    return this.track(async()=>{
-      try{const result=await this.dispatchRequest(method,raw,deferRoomPickup,context);if(this.handoff!=='sealed')this.recordModCall(method,raw);return result;}
+    return this.perf.measure('ipc',ipcOperation(method,raw),()=>this.track(async()=>{
+      try{const result=await this.store.withObservation(()=>this.dispatchRequest(method,raw,deferRoomPickup,context));if(this.handoff!=='sealed')this.recordModCall(method,raw);return result;}
       catch(error){
         if(this.handoff==='sealed')throw error;
+        if(error instanceof BridgeError&&error.code==='foreground_active')
+          error=await this.takeovers.detached.explain(error);
         if(error instanceof BridgeError){
           const detail=modelRoomError(error,()=>{
 
@@ -6180,7 +6315,7 @@ export class Broker {
           this.recordHookFailure(raw,error,false);
         throw error;
       }
-    },method==='question.wait');
+    },method==='question.wait'));
   }
   private hookFailureEvent(type:string,fact:Record<string,unknown>,nativeEntries?:unknown):void{
     const key=JSON.stringify([type,fact.peerId,fact.sessionId,fact.code,fact.cause,fact.runtimeId,fact.epoch]),now=Date.now();
@@ -6226,9 +6361,12 @@ export class Broker {
 
   private recordModCall(method:string,raw:unknown,error?:unknown):void{
     if(!raw||typeof raw!=='object')return;
-    const input=raw as Record<string,unknown>,reported=modDiagnosticsSchema.safeParse(input.mod_diagnostics),read=modReadDiagnosticsSchema.safeParse(input.mod_read_diagnostics),questions=method==='register'?questionDiagnosticsSchema.safeParse(input.question_diagnostics):undefined;
+    const input=raw as Record<string,unknown>;
+    const reported=input.mod_diagnostics===undefined?undefined:modDiagnosticsSchema.safeParse(input.mod_diagnostics);
+    const read=input.mod_read_diagnostics===undefined?undefined:modReadDiagnosticsSchema.safeParse(input.mod_read_diagnostics);
+    const questions=method==='register'&&input.question_diagnostics!==undefined?questionDiagnosticsSchema.safeParse(input.question_diagnostics):undefined;
     let operation=method==='observe'?'observe':method==='peer.state'?'state':method==='register'&&['observe','state'].includes(String(input.mod_operation))?String(input.mod_operation):undefined;
-    if(!operation&&!reported.success&&!read.success&&!questions?.success)return;
+    if(!(error&&operation)&&!reported?.success&&!read?.success&&!questions?.success)return;
     let sessionId:string|undefined,peerId:string|undefined,binding:Actor['binding'],reportedBinding:Actor['binding'];
     if(method==='register'){
       const parsed=registerSchema.safeParse(raw);if(!parsed.success)return;
@@ -6242,13 +6380,13 @@ export class Broker {
       if(current)binding={key:current.key,epoch:current.epoch};
     }
     const context={peerId,sessionId,binding,reportedBinding};
-    if(read.success){
+    if(read?.success){
       const key=peerId?'modReadDiagnostic:'+peerId:undefined,previous=key?this.store.setting<{diagnostic:z.infer<typeof modReadDiagnosticsSchema>}>(key):undefined,last=previous?.diagnostic.last_error;
       if(!last||last.at!==read.data.last_error.at||last.op!==read.data.last_error.op||last.code!==read.data.last_error.code)this.store.event('mod.read.failure',{...context,diagnostic:read.data});
       if(key)this.store.setSetting(key,{...context,diagnostic:read.data,reportedAt:Date.now()});
     }
     if(questions?.success&&questions.data.length)this.store.event('mod.question_source',{...context,trace:questions.data});
-    if(reported.success){
+    if(reported?.success){
       const key=peerId?'modReceiptDiagnostic:'+peerId:undefined,old=key?this.store.setting<{diagnostic:z.infer<typeof modDiagnosticsSchema>}>(key):undefined,last=old?.diagnostic.last_error;
       if(!last||last.at!==reported.data.last_error.at||last.op!==reported.data.last_error.op||last.code!==reported.data.last_error.code){
         this.store.event('mod.receipt.failure',{...context,diagnostic:reported.data});
@@ -6262,6 +6400,9 @@ export class Broker {
     if(method===CLAUDE_MOD_END_METHOD)return this.claudeSessionEnd(raw,CLAUDE_MOD_END_REQUEST_MS);
 
     if(method==='hook.client.claude'&&(raw as {input?:{hook_event_name?:unknown}}|undefined)?.input?.hook_event_name==='SessionEnd')return this.clientHook(raw,'claude');
+
+    if(method==='mod.reload.attempt')return this.modOperations.reload(raw);
+    if(method==='mod.compact')return this.modOperations.compaction(raw);
     const actor=(raw as {actor?:Actor}|undefined)?.actor;
     if(actor&&!['status','member.switch','config.model','config.human','config.human.refused'].includes(method)){
       const peer=this.store.resolve(actor);if(peer&&!this.enabled(peer.id)){
@@ -6271,8 +6412,10 @@ export class Broker {
         return{...this.offResult(peer),...(method==='receive'?{messages:[]}:{})};
       }
     }
-    this.questions.sweep();
-    this.syncLaunchPreferences();
+
+    if(this.store.hasWaitingQuestions())this.questions.sweep();
+    const preferred=this.store.pairedUserSessions();
+    if(preferred!==this.launchPreferences)this.syncLaunchPreferences(preferred);
     if(method.startsWith('room.formation.')){
       if(!this.roomFormation)throw new BridgeError('formation_unavailable','当前协调器未启用统一组队。');
       return this.roomFormation.dispatch(method,raw);
@@ -6342,7 +6485,7 @@ export class Broker {
       }
       case'room.status':{
         const p=z.object({actor:actorSchema}).parse(raw);
-        return redactDiagnosticView(this.roomStatus(p.actor));
+        return this.readStatus(()=>this.roomStatus(p.actor));
       }
       case'room.send':{
         const input=roomSendSchema.parse(raw),sender=this.partnerActor(input.actor);
@@ -6519,6 +6662,8 @@ export class Broker {
         try{
           const peer=await this.register(input);
           this.registeredLaunch(peer,input);
+          if(peer.host==='claude'&&typeof (raw as {mod_operation?:unknown}).mod_operation==='string')
+            return {...peer,compactProtocol:1};
           if(input.mcpInteraction&&peer.host==='claude'&&this.enabled(peer.id)){this.pairAnomalies.integration(peer,{mcp:true});const pair=this.store.pairFor(peer.id);if(pair)this.pairAnomalies.observe(pair,peer,this.runtimeHealth.peerHealth(peer),this.communicationTips.syncReminder(peer,this.config.syncTipMinutes),'mcp_register');}return peer;
         }catch(error){
           if(error instanceof BridgeError&&error.code==='stale_context'&&input.host==='claude'&&input.contextStart&&typeof (raw as {mod_operation?:unknown}).mod_operation==='string')
@@ -6669,17 +6814,6 @@ export class Broker {
         if(p.compaction)this.communicationTips.cooperation.compacted(peer,p.compaction.id,p.compaction.at);
         if(p.usage)this.communicationTips.cooperation.usage(peer,{tokens:p.usage.tokens,at:p.usage.observedAt});
         return{tip:!providerBlocked(this.runtimeHealth.peerHealth(peer))?this.communicationTips.syncTip(peer,this.config.syncTipMinutes):undefined};
-      }
-      case'mod.reload.attempt':{
-        const completed_at=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-        const blocker=z.enum(RELOAD_BLOCKERS);
-        const update=z.union([z.object({kind:z.literal('waiting')}),z.object({kind:z.literal('reserve'),completed_at}),
-          z.object({kind:z.literal('blocked'),completed_at,blocker}),
-          z.object({kind:z.enum(RELOAD_RESULTS),completed_at,text:z.string().max(160).optional(),trigger:z.enum(RELOAD_TRIGGERS).optional(),blocker:blocker.optional()})]);
-        const p=z.object({actor:actorSchema,attempt_id:z.string().uuid(),target_revision:z.string().regex(/^[a-f0-9]{16}$/),update:update.optional()}).parse(raw),peer=this.actor(p.actor);
-        if(peer.host!=='claude'||peer.sessionId!==p.actor.sessionId||p.actor.via)throw new BridgeError('subagent_denied','自动重新加载只接受 Claude 根会话。');
-        const evidence=p.actor.binding&&p.target_revision===MOD_REVISION&&this.enabled(peer.id)?this.pairAnomalies.modStale(peer)?.evidence:undefined;
-        return recordReloadAttempt(this.store,peer.id,p.attempt_id,p.target_revision,evidence,Date.now(),p.update);
       }
       case'mod.context-recovery.check':return this.modContextRecovery(raw);
       case'ref.capture':{const p=z.object({actor:actorSchema,agent_id:text,text}).parse(raw),peer=this.actor(p.actor);if(peer.sessionId!==p.actor.sessionId)throw new BridgeError('subagent_denied','最终答案必须由根会话登记。');this.references.capture(peer,p.agent_id,p.text);return{recorded:true};}
@@ -6863,14 +6997,17 @@ export class Broker {
         const rulePeer=()=>p.model_view&&actor?.host==='codex'&&!actor.via?this.store.resolve(actor):undefined;
         const before=rulePeer();
         if(before)await this.store.faults.run('codex_rule_pull:'+before.id,()=>this.reconcileCodexRulePull(before));
-        const status=this.status(actor,{heartbeat:p.heartbeat&&actor?.host==='claude'&&!p.model_view,modelView:p.model_view}) as Record<string,unknown>;
+        if(p.model_view&&actor){
+          const status=this.readStatus(()=>this.statusSnapshot(actor,{modelView:true},'model'));
+          const peer=rulePeer(),view=modelStatus(status);
+          return peer&&this.enabled(peer.id)&&this.roomServices?this.roomServices.instructions.codexStatus(peer,view):view;
+        }
+        const status=this.status(actor,{heartbeat:p.heartbeat&&actor?.host==='claude'}) as Record<string,unknown>;
         if(!actor&&!this.startupActive&&!this.startupRoutes.status().length){
           const [retirements,launches,processes]=await Promise.all([retirementViews(this.home,this.memberLifecycle.retirements()),verifiedLaunchStatus(this.home,this.config),processOwnershipSummary(this.home)]);
           (status.capabilities as Record<string,unknown>).retirements=retirements;return{...status,launches,processes};
         }
-        if(!p.model_view||!actor)return status;
-        const peer=rulePeer(),view=modelStatus(status);
-        return peer&&this.enabled(peer.id)&&this.roomServices?this.roomServices.instructions.codexStatus(peer,view):view;
+        return status;
       }
       case'receive':{
         const {result_format,...actor}=actorSchema.extend({result_format:z.enum(['mcp','claude-mod']).optional()}).parse(raw),result=this.receive(actor) as Record<string,unknown>;
@@ -6945,7 +7082,8 @@ export class Broker {
             if(operation.kind!=='explicit-pair'||peer.owner!=='nxbridge')continue;
             if(!peer.sessionId||this.memberLifecycle.isPreparing(peer.id)||this.memberLifecycle.isRestarting(peer.id)||this.deletedSessions.pendingCreation(peer.id))
               throw new BridgeError('formation_launch_pending','所选成员仍在等待原生启动确认，配对没有改变。');
-            if(this.takeovers.get(peer.id)||hostingGate(this.store,peer)||this.store.bindings.current(peer.id)?.transitioning||this.store.setting('managedSessionConflict:'+peer.id))
+            const lease=this.takeovers.get(peer.id);
+            if(lease&&!lease.detached||hostingGate(this.store,peer)||this.store.bindings.current(peer.id)?.transitioning||this.store.setting('managedSessionConflict:'+peer.id))
               throw this.store.windowAcquisitionError?.(peer.id)??new BridgeError('foreground_active','所选后台的会话归属仍在核验，配对没有改变。');
           }
           if(operation.kind==='explicit-pair'&&!sameDirectory(members[0]!.cwd,members[1]!.cwd))
@@ -6954,7 +7092,7 @@ export class Broker {
         validateSelection(selected);
         await verifyOwnedPartnerHistories(this.store,restoring,undefined,replacing);
         for(const peer of restoring)await this.memberLifecycle.assertNoLiveSessionHolder(peer);
-        const result=this.store.transaction(()=>{
+        const result=await this.takeovers.detached.acquire([p.claude,p.codex],()=>this.store.transaction(()=>{
           if(selected.some(peer=>this.memberLifecycle.isRetiring(peer.id)))
             throw new BridgeError('peer_releasing','所选旧成员仍在回收，配对没有改变。');
           const currentRepair=repairForRequest();
@@ -6979,7 +7117,7 @@ export class Broker {
           const retained=pairMemberIds(pair);
           const release=this.memberLifecycle.queueRetirements([...new Set(old.flatMap(pairMemberIds))].filter(id=>!retained.includes(id)));
           return{pair,release,cancelled_message_ids:changes.flatMap(value=>value.cancelled_message_ids),uncertain_message_ids:changes.flatMap(value=>value.uncertain_message_ids)};
-        });
+        }));
         this.background('retirements',()=>this.memberLifecycle.releaseOwned(result.release));
         if(restoring.length)await this.resumeRestoredPair(result.pair);
         let delivery:unknown={...result.pair,...(restoring.length?{restored_members:restoring.map(peer=>({member_id:peer.id,host:peer.host,name:peer.name,session_id:peer.sessionId}))}:{}),cancelled_message_ids:result.cancelled_message_ids,uncertain_message_ids:result.uncertain_message_ids,...(result.release.length?{releasePending:result.release}:{})};
@@ -7525,11 +7663,16 @@ export class Broker {
         const result=await this.takeovers.confirmClosed(p.peer_id,p.lease_token,()=>this.nativeControls.check(epoch));
         return window?{...result,window}:result;
       }
+      case'open.confirmation-status':{
+        const p=z.object({peer_id:text,receipt:z.string().uuid()}).strict().parse(raw);
+        return this.takeovers.detached.status(p.peer_id,p.receipt);
+      }
       case'open.return':{
         const p=z.object({peer_id:text,session_id:text,handoff_id:text.optional(),lease_id:text,foreground_ended:z.boolean().optional(),
           window_report:windowReportSchema.optional(),foreground_outcome:z.enum(['ended','not_started']).optional()}).parse(raw);
         const lease=this.takeovers.get(p.peer_id);
-        if(lease&&lease.sessionId!==p.session_id)return{returned:false};
+        const session=lease?.id===p.lease_id?lease.sessionId:detachedArchive(this.store,p.peer_id,p.lease_id)?.sessionId;
+        if(session&&session!==p.session_id)return{returned:false};
         const hint={};
         const returned=await this.memberLifecycle.returnTakeover(p.peer_id,p.lease_id,
           p.window_report??p.foreground_outcome??(p.foreground_ended?'ended':undefined),hint);
@@ -8256,6 +8399,7 @@ export class Broker {
       const release=this.subagentCompletions.holdWakeHook(peer,completionContext,deadline);
       if(!release)return{continue:false};
       try{
+
         await this.runtimeHealth.refreshCodexPermission(peer,p.transcript_path);
         if(!release.current()||!current()||!currentTurn()||assertedTakeover(this.store,peer.id))return{continue:false};
         if(childWakeId&&!child())return reject();
@@ -8360,7 +8504,7 @@ export class Broker {
           this.communicationTips.partnerReceived(peer,message);
       });
     }
-    if(!synthetic)await this.runtimeHealth.refreshCodexPermission(peer,p.transcript_path);
+    if(!synthetic)await this.runtimeHealth.refreshCodexPermission(peer,p.transcript_path,'hook');
     if(assertedTakeover(this.store,peer.id))return synthetic?{continue:false}:{};
     const contexts:string[]=[...wakeContexts];
     if(event==='UserPromptSubmit'){

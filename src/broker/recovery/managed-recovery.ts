@@ -8,7 +8,7 @@ import { normalizedHome } from '../../integration/hooks/session-bindings.js';
 import { deterministicLaunchFailure, type LaunchPark } from '../../hosts/launch-park.js';
 import { isHistoryUnavailable,retryableRestartConfigFailure,LAUNCH_VERSION_PROBE_TEXT } from '../../hosts/launch-failure.js';
 import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagStep} from '../../hosts/claude/claude-resume.js';
-import {claudeLaunchGuidance,claudeReplacementStep,claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
+import {claudeModeStep,claudeLaunchGuidance,claudeReplacementStep,claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
 import { codexRecycleCompleted, codexRecycleFenced, partnerRecycleRevision, type CodexRecycleOperation, type CodexRecycleDecision } from './codex-recycle.js';
 import { memberEnabled } from '../member-control.js';
 import { codexResumeCommand } from '../../hosts/codex/codex-hook-text.js';
@@ -35,6 +35,7 @@ export interface ManagedIncident {
   openedAt:number;updatedAt:number;state:'pending'|'recovering'|'ready'|'blocked'|'exhausted'|'unknown'|'closed';preconditionCode?:string;
   proof:RecoveryProof;attempts:Attempt[];nextAt:number;precondition?:string;error?:string;
   launchPark?:LaunchPark;changedFields?:string[];entry?:LaunchEntryIssue;
+  modeWaitSince?:number;
   noticeId:string;wakeAdmitted?:boolean;noticeAdmitted?:boolean;notice?:RecoveryNotice;
 
   ownedModRefreshProjection?:true;
@@ -114,11 +115,13 @@ export function unknownRecoveryUserStep(sessionId:string,exit?:RecoveryExit,huma
 }
 
 
-export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'cwd'|'launchFailure'>,incident:ManagedIncident,human=true,memberRetry=memberRetryAvailable(store,incident)):string|undefined{
+export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'cwd'|'launchFailure'>&{name?:string},incident:ManagedIncident,human=true,memberRetry=memberRetryAvailable(store,incident)):string|undefined{
   if(incident.state==='exhausted')return memberRetry?undefined:`稍后会自动重试；想马上看它在做什么，可以在独立终端运行 nxbridge open ${peer.host} --member ${incident.peerId}（切到前台）。`;
   if(incident.state!=='blocked'&&incident.state!=='unknown')return;
   const sid=incident.sessionId,home=incident.configHome?'配置目录 '+incident.configHome:'原来的配置目录',
     entry=incident.proof.executable?`原来的 ${peer.host} 入口（${incident.proof.executable}）`:`原来的 ${peer.host} 启动方式`;
+  if(incident.preconditionCode==='claude_mode_pending')
+    return claudeModeStep(peer.name??incident.peerId,recoveryExitFor(store,incident.peerId,incident))[human?'zh':'en'];
 
   if(incident.state==='unknown'&&incident.preconditionCode!=='claude_release_unresolved'){
     return unknownRecoveryUserStep(sid,recoveryExitFor(store,incident.peerId,incident),human);
@@ -349,6 +352,7 @@ export class ManagedRecovery {
             delete previous.claudeStop;
             delete previous.notice;delete previous.noticeAdmitted;delete previous.wakeAdmitted;delete previous.userAuthorization;
           }
+          if(previous.preconditionCode==='claude_mode_pending')previous.modeWaitSince=this.now();
           previous.pairId=pair.id;previous.membershipId=pair.membershipId;
         }
         if(!this.reconcile(previous)&&changed)this.save(previous);
@@ -377,11 +381,14 @@ export class ManagedRecovery {
     const current=this.currentAttempt(value);if(!current)return;
     const last=current.attempts.at(-1);
     if(last?.state==='claimed')last.state=error instanceof DeliveryError&&error.uncertain?'unknown':'failed';
+    const modeWait=(error as {code?:string})?.code==='claude_mode_pending';
+    if(modeWait&&current.preconditionCode!=='claude_mode_pending')current.modeWaitSince=this.now();
     if(current.state==='unknown'||last?.state==='unknown'){
 
       const manual=(error as {code?:string})?.code==='claude_release_unresolved'||current.preconditionCode==='claude_release_unresolved';
       this.failAttempt(current,error,true);
       if(manual)current.preconditionCode='claude_release_unresolved';
+      else if(modeWait)current.preconditionCode='claude_mode_pending';
       this.save(current,value);return;
     }
     const detail=error as {code?:string;recycleEvidence?:string}|null,code=String(detail?.code??'precondition_failed');

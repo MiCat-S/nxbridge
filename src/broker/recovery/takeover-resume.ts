@@ -9,6 +9,7 @@ import {memberEnabled} from '../member-control.js';
 import {BridgeError} from '../../shared/errors.js';
 import {closeVerifiedEndpoint,sameNativeEndpoint} from '../lifecycle/closed-generation.js';
 import {resumeAgyAfterAssertion} from './agy-resume.js';
+import {archivedClaude} from './detached-archive.js';
 import {custodySnapshot} from './takeover-custody.js';
 import type {Takeover} from './takeover.js';
 import type {takeoverTranscript} from './takeover-transcript.js';
@@ -25,10 +26,10 @@ export function resumedClaudeRegistration(store:Store,input:RegisterInput){
   const native=input.endpoint.native;
   if(native&&(native.pid!==window.pid||native.procStart!==window.procStart))return;
   const candidate=()=>{
-    let found:ResumedSession|undefined;
+    let found:Pick<ResumedSession,'peerId'|'sessionId'|'leaseId'|'configHome'>|undefined;
     for(const peer of store.peersForSession('claude',input.sessionId)){
       if(store.setting('takeover:'+peer.id))return;
-      const marker=store.setting<ResumedSession>('takeoverResumed:'+peer.id);
+      const marker=store.setting<ResumedSession>('takeoverResumed:'+peer.id)??archivedClaude(store,peer,window.configHome);
       if(!marker||marker.sessionId!==input.sessionId||peer.owner!=='nxbridge'||!sameDirectory(marker.configHome,window.configHome))continue;
       if(found||marker.peerId!==peer.id||!memberEnabled(store,peer)||store.setting('managedSessionConflict:'+peer.id)||
         store.setting('managedAdopted:'+peer.id)||permissionWritePending(store,peer.id))return;

@@ -226,7 +226,16 @@ export async function cleanupTestProcesses(directory?:string):Promise<{pids:numb
   }
   const remaining=externalHomes(directory,controls,ownershipNotes).filter(home=>allowed(home)).flatMap(home=>ownedProcesses(home).records.filter(record=>record.scope===process.env.NXBRIDGE_TEST_SCOPE));
   for(const record of remaining)if(await ownedRecordState(record)!=='dead')notes.push(`隔离进程 ${record.identity.pid}/${record.identity.startedAt} 尚未核验退出；归属证据保留于 ${processRegistryRoot()}`);
-  const processes:{pid:number;procStart:string;after:string}[]=await Promise.all([...identities.values()].map(async identity=>({pid:identity.pid,procStart:identity.startedAt,after:await ownedProcessState(identity)})));
+
+  const exitDeadline=performance.now()+1500;
+  const processes:{pid:number;procStart:string;after:string}[]=await Promise.all([...identities.values()].map(async identity=>{
+    let after=await ownedProcessState(identity);
+    while(after==='alive'&&performance.now()<exitDeadline){
+      await delay(50);
+      after=await ownedProcessState(identity);
+    }
+    return{pid:identity.pid,procStart:identity.startedAt,after};
+  }));
   for(const value of processes)if(value.after!=='dead')notes.push(`测试进程 ${value.pid}/${value.procStart} 的最终状态为 ${value.after}，未清除证据。`);
 
   const linked=roots().filter(root=>root.processRegistry&&inside(root.directory,root.processRegistry)&&(!directory||inside(directory,root.directory)));

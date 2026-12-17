@@ -9,6 +9,9 @@ import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {type RegisterInput} from '../types.js';
 import {ensureHome} from '../ipc/home.js';
 import { claudeAutoKey, claudeAutoStatus, claudeAutoHolds, observeClaudeAuto, type ClaudeAutoFallback } from '../hosts/claude/claude-auto-mode.js';
+import { holdMarkerWrite } from '../broker/health/mod-inbox.js';
+import { MOD_REVISION } from '../mod-revision.js';
+import { MOD_RELOAD_STABLE_MS, reloadAction, recordReloadAttempt } from '../integration/mod/mod-reload.js';
 import {BridgeError} from '../shared/errors.js';
 import { nativeOwnership, saveNativeOwnership, type NativeOwnership } from '../process/owned-native.js';
 import { FakeAdapter } from './support/fake-adapter.js';
@@ -26,12 +29,63 @@ async function setup(t:TestContext){
   const proof:NativeOwnership={version:1,id:randomUUID(),home,peerId:c.id,configHome:source.endpoint.configHome!,phase:'bound',createdAt:1,handle:'11111111',sessionId:c.sessionId!,native:{pid:process.pid,startedAt:'test'}};saveNativeOwnership(proof);
   let launches=0,stops=0;
   const target: RegisterInput={...registration('claude',randomUUID(),{state:'ready'}),contextReason:'fork',endpoint:{...source.endpoint,epoch:'new-generation',pid:process.pid+1,procStart:'new-generation',nativePermission:{mode:'default',permission:'prompting',observedAt:4},nativeAutoMode:{observedAt:4}}};
-  (claude as any).release=async(_peer:unknown,guard:Function)=>{const commit=await guard({status:'idle'});commit?.();stops++;};
+  const agent={status:'idle',pid:proof.native!.pid,id:proof.handle};
+  (claude as any).release=async(_peer:unknown,guard:Function)=>{const commit=await guard(agent);commit?.();stops++;};
   (claude as any).createManualCopy=async(_peer:unknown,_source:unknown,guard:Function)=>{await guard();launches++;saveNativeOwnership({...proof,id:randomUUID(),sessionId:target.sessionId,handle:'22222222',native:{pid:target.endpoint.pid!,startedAt:target.endpoint.procStart!}});store.register(target);return target.sessionId;};
   (claude as any).manualCopyRegistration=async()=>target;
   const sweep=()=> lifecycle(broker).sweepClaudeAuto() as Promise<void>;
-  return{home,store,broker,claude,c:store.peer(c.id),x,pair,source,proof,target,sweep,counts:()=>({launches,stops})};
+  return{home,store,broker,claude,c:store.peer(c.id),x,pair,source,proof,target,sweep,agent,counts:()=>({launches,stops})};
 }
+
+test('既有压缩、重载命令和独立写入先结算，权限恢复等待期间不再接受新操作',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  for(const operation of ['compact','reload','marker'] as const){
+    const f=await setup(t),{store,c,broker}=f,ep=store.endpoint(c.id)!,lease=store.bindings.current(c.id)!;
+    const native={pid:ep.pid!,procStart:ep.procStart!},actor={host:'claude',memberId:c.id,sessionId:c.sessionId!,callId:randomUUID(),binding:{key:lease.key,epoch:lease.epoch}};
+    const compact=(phase:'enter'|'finish',compact_id:string)=>broker.dispatch('mod.compact',{actor,native,phase,compact_id});
+    const evidence={scope:'原会话',since:Date.now()-MOD_RELOAD_STABLE_MS};
+    const action=reloadAction(store,c.id,evidence,MOD_REVISION)!,completed_at=Date.now();
+    const record=(kind:'reserve'|'executed')=>recordReloadAttempt(store,c.id,action.attemptId,MOD_REVISION,evidence,
+      Date.now(),{kind,completed_at},{...native,sessionId:c.sessionId!,epoch:ep.epoch,bindingEpoch:ep.bindingEpoch});
+    if(operation==='compact')assert.deepEqual(await compact('enter','原压缩'),{granted:true});
+    if(operation==='reload')record('reserve');
+    if(operation==='marker')holdMarkerWrite(store,c.id,performance.now()+1000,native);
+    await f.sweep();
+    assert.equal(claudeAutoStatus(store,c)?.phase,'pending');assert.deepEqual(f.counts(),{stops:0,launches:0});
+    if(operation==='compact')assert.deepEqual(await compact('finish','原压缩'),{recorded:true});
+    if(operation==='reload')record('executed');
+    t.mock.timers.tick(120001);
+    assert.deepEqual(await compact('enter','新压缩'),{granted:false});
+    assert.deepEqual(await broker.dispatch('mod.reload.attempt',{actor,attempt_id:action.attemptId,target_revision:MOD_REVISION,
+      update:{kind:'reserve',completed_at:Date.now()}}),{recorded:false});
+    await f.sweep();await f.sweep();
+    assert.equal(claudeAutoStatus(store,store.peer(c.id))?.phase,'ready');
+    assert.deepEqual(f.counts(),{stops:1,launches:1});
+  }
+});
+
+test('权限切换在原生停止提交点重读工作、收件箱和原生代次，待工作结束后只提交一次',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  for(const change of ['marker','expired','tool','generation','handoff'] as const){
+    const f=await setup(t),{store,c,agent}=f,ep=store.endpoint(c.id)!,adapter=f.claude as any,release=adapter.release;
+    const port=f.broker as unknown as {handoff?:'draining'};
+    let submitted=false;
+    adapter.release=async(_peer:unknown,guard:Function)=>{
+      const commit=await guard(agent);
+      if(change==='marker'||change==='expired')holdMarkerWrite(store,c.id,performance.now()+1000,{pid:ep.pid,procStart:ep.procStart});
+      if(change==='expired')t.mock.timers.tick(1300);
+      if(change==='tool')store.saveEndpoint({...ep,nativeHealth:{...ep.nativeHealth!,state:'running'}});
+      if(change==='generation')store.saveEndpoint({...ep,procStart:'另一个进程代次'});
+      if(change==='handoff')port.handoff='draining';
+      commit();submitted=true;
+    };
+    try{await f.sweep();}finally{port.handoff=undefined;adapter.release=release;}
+    assert.equal(submitted,false,change);assert.deepEqual(f.counts(),{stops:0,launches:0});
+    assert.equal(claudeAutoStatus(store,c)?.phase,change==='handoff'?'stopping':'pending');
+    store.saveEndpoint(ep);t.mock.timers.tick(1300);
+    await f.sweep();assert.deepEqual(f.counts(),{stops:1,launches:1},change);
+  }
+});
 
 test('自动模式故障只处理自有会话；空闲、后台任务和未结算投递都必须满足',async t=>{
   const f=await setup(t),{store,c,sweep}=f;
@@ -108,7 +162,7 @@ test('空闲副本可凭原生启动证明接续；实际模式矛盾时保留�
 test('等待期间关闭成员以及停止后关闭配对都不会创建替代后台',async t=>{
   const f=await setup(t);f.store.updatePeer(f.c.id,{enabled:false});await f.sweep();assert.deepEqual(f.counts(),{launches:0,stops:0});
   f.store.updatePeer(f.c.id,{enabled:true});
-  (f.claude as any).release=async(_peer:unknown,guard:Function)=>{const commit=await guard({status:'idle'});commit?.();f.store.setPaused(true,f.pair.id);};
+  (f.claude as any).release=async(_peer:unknown,guard:Function)=>{const commit=await guard(f.agent);commit?.();f.store.setPaused(true,f.pair.id);};
   await f.sweep();assert.equal(claudeAutoStatus(f.store,f.c)?.phase,'unknown');assert.deepEqual(f.counts(),{launches:0,stops:0});
 });
 

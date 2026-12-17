@@ -1,6 +1,7 @@
 import {embeddedSource} from "../shared/embedded-source.js";
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { BridgeError } from '../shared/errors.js';
+import {storeWork} from '../shared/workload.js';
 
 type Rows=ReturnType<StatementSync['get']>|ReturnType<StatementSync['all']>;
 interface Observation {
@@ -37,7 +38,10 @@ export function trackObservedWrites(db:DatabaseSync,rooms:boolean):void{
   if(state.tracked)return;
   db.function('invalidate_observation',{varargs:true},(...keys)=>{
     const rows=(state.observation??state.retained)?.rows;
-    if(rows?.size)for(const key of keys)if(typeof key==='string')rows.delete(key);
+    if(rows?.size)for(const key of keys)if(typeof key==='string'){
+      if(rows.delete(key))storeWork.obsInvalidations++;
+      if((key==='pairs'||key==='peers')&&rows.delete('pairedUserSessions'))storeWork.obsInvalidations++;
+    }
     return null;
   });
 
@@ -52,10 +56,11 @@ export function trackObservedWrites(db:DatabaseSync,rooms:boolean):void{
     const watch=(table:string,body:string,when='1')=>db.exec(`CREATE TEMP TRIGGER observe_${table}_${op}
       AFTER ${op} ON main.${table} WHEN ${when} BEGIN ${body} END`);
     watch('settings',invalidate(r=>`'setting:'||${r}.key`,'key'));
-    watch('questions',`SELECT invalidate_observation('activeQuestions');`);
-    watch('endpoints',invalidate(r=>`'endpoints','activeEndpoints','endpoints:'||${r}.peer_id,'activeEndpoints:'||${r}.peer_id`,'peer_id'));
+    watch('questions',`SELECT invalidate_observation('activeQuestions','waitingQuestions');`);
+    watch('endpoints',invalidate(r=>`'endpoints','activeEndpoints','daemonEndpoints','windowEndpoints','endpoints:'||${r}.peer_id,'activeEndpoints:'||${r}.peer_id`,'peer_id'));
     watch('window_bindings',invalidate(r=>`'bindings','window:'||${r}.key,'binding:'||${r}.peer_id`,'key','peer_id'));
-    const peer=invalidate(r=>`'peers','peer:'||${r}.id`,'id');
+
+    const peer=invalidate(r=>`'peers','windowPeers','windowEndpoints','peer:'||${r}.id`,'id');
     if(!rooms){
       watch('peers',peer);
       watch('pairs',invalidate(r=>`'pairs','pairFor:'||${r}.claude,'pairFor:'||${r}.codex`,'claude','codex'));
@@ -105,7 +110,7 @@ export function withSqliteObservation<T>(db:DatabaseSync,work:()=>T):T{
 
 export function observedRows<T extends Rows>(db:DatabaseSync,key:string,read:()=>T):T{
   const {observation:scope,transaction}=connectionState(db);
-  if(!scope)return read();
+  if(!scope){storeWork.obsUncached++;recordScan(key);return read();}
   if(transaction)assertSqliteTransaction(db);
 
   if(key.includes('\0'))return read();
@@ -114,10 +119,23 @@ export function observedRows<T extends Rows>(db:DatabaseSync,key:string,read:()=
     if(version!==scope.version)scope.rows.clear();
     scope.version=version;scope.verifyVersion=false;
   }
-  if(scope.rows.has(key))return scope.rows.get(key) as T;
+  if(scope.rows.has(key)){storeWork.obsHit++;return scope.rows.get(key) as T;}
+  storeWork.obsMiss++;
+  recordScan(key);
   const rows=read();
   scope.rows.set(key,rows);
   return rows;
+}
+
+
+function recordScan(key:string){
+  switch(key){
+    case'peers':storeWork.peersScans++;break;
+    case'endpoints':storeWork.endpointsScans++;break;
+    case'activeEndpoints':storeWork.activeEndpointsScans++;break;
+    case'pairs':storeWork.pairsScans++;break;
+    case'waitingQuestions':storeWork.waitingQuestionsScans++;break;
+  }
 }
 
 
@@ -135,12 +153,14 @@ export function observedJson<T>(db:DatabaseSync,row:object,raw:string,include?:(
   const cache=connectionState(db).observation?.decoded;
 
   if(!cache||raw.length>4096){
+    storeWork.jsonParse++;
     const value=JSON.parse(raw) as T;
     return include&&!include(value)?undefined:value;
   }
   let value=cache.get(row);
-  if(value===undefined){value=JSON.parse(raw);cache.set(row,value);}
+  if(value===undefined){storeWork.jsonParse++;value=JSON.parse(raw);cache.set(row,value);}
   if(include&&!include(value as T))return;
+  storeWork.copyJson++;
   return copyJson(value) as T;
 }
 

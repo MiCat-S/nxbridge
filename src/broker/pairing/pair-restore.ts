@@ -30,10 +30,10 @@ export function refreshRestoreObservations(store:Store,unavailableOnly=false):vo
 }
 
 export function restorableOwnedPartner(store:Store,peer:Peer,home=partnerConfigHome(store,peer),fresh=false,waiting?:Set<Promise<void>>,replacement?:CooperationMembership):boolean{
-  return ownedPartnerRestoreState(store,peer,home,fresh,waiting,replacement)==='resumable';
+  return ownedPartnerRestoreState(store,peer,home,fresh,waiting,replacement,'pair')==='resumable';
 }
 
-export function ownedPartnerRestoreState(store:Store,peer:Peer,home=partnerConfigHome(store,peer),fresh=false,waiting?:Set<Promise<void>>,replacement?:CooperationMembership):OwnedRestoreState{
+export function ownedPartnerRestoreState(store:Store,peer:Peer,home=partnerConfigHome(store,peer),fresh=false,waiting?:Set<Promise<void>>,replacement?:CooperationMembership,purpose?:'pair'):OwnedRestoreState{
   const current=store.cooperationFor(peer.id);
   if(peer.owner!=='nxbridge'||peer.enabled===false||!['root','fork'].includes(peer.kind)||
     current&&!(replacement?.kind==='pair'&&store.membershipMatches(peer.id,replacement)))return'ineligible';
@@ -42,7 +42,9 @@ export function ownedPartnerRestoreState(store:Store,peer:Peer,home=partnerConfi
   const hosting=store.setting<HostingRecord>(hostingKey(peer.id)),auto=store.setting<ClaudeAutoFallback>(claudeAutoKey(peer.id));
 
   if(hosting?.memberId===peer.id&&hosting.sessionId===peer.sessionId&&hosting.released)return'ineligible';
-  const lease=store.setting<Takeover>('takeover:'+peer.id);
+
+  const held=store.setting<Takeover>('takeover:'+peer.id);
+  const lease=purpose==='pair'&&held?.detached&&held.peerId===peer.id&&held.sessionId===peer.sessionId?undefined:held;
   if(lease?.peerId===peer.id&&lease.sessionId===peer.sessionId)return'ineligible';
   const conflict=store.setting<{memberId?:string;sessionId?:string}>('managedSessionConflict:'+peer.id);
   const claimant=conflict?.memberId&&store.getPeer(conflict.memberId);

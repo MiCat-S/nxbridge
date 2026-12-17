@@ -37,8 +37,9 @@ test('离线健康通知入口没有新鲜问题核验时不能领取文字转�
   assert.ok(live.prepare(pair.id,f.x.id,id,'question-scope'));
 });
 
-for(const change of ['hold','route','transition'] as const)test('主动通知在最终异步准备后沿用正文围栏，未发送的提醒保留：'+change,async t=>{
+for(const change of ['hold','route','transition','mode'] as const)test('主动通知在最终异步准备后沿用正文围栏，未发送的提醒保留：'+change,async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),runtime=(f.broker as any).runtimeHealth,health=f.broker.deliveryHealth;
+  if(change==='mode')f.store.updatePeer(f.c.id,{owner:'nxbridge'});
   const id='late-notice-'+change,endpoint=f.store.endpoint(f.c.id)!;
   health.enqueue(pair.id,f.c.id,{id,kind:'explicit_recovery',factKey:'one',tier:4,wake:true,state:'pending',message:'处理故障主体'});
   const prepare=runtime.prepareNotices.bind(runtime);
@@ -48,6 +49,7 @@ for(const change of ['hold','route','transition'] as const)test('主动通知在
       const binding=f.store.bindings.current(f.c.id)!;
       assert.equal(f.store.endBoundContext(binding,'switch',Math.max(Date.now(),binding.activatedAt??0,binding.lifecycleBoundaryAt??0)+1),true);
     }else if(change==='hold')f.store.setSetting('managedSessionConflict:'+f.c.id,{sessionId:f.c.sessionId});
+    else if(change==='mode')f.store.setSetting('claudeAutoFallback:'+f.c.id,{phase:'pending',pair_id:pair.id,old_session_id:f.c.sessionId});
     else f.store.saveEndpoint({...endpoint,address:'改变后的通知收件地址'});
     return fresh;
   });
@@ -216,6 +218,27 @@ test('最终消费重查 hooks 证据，不提交已领取的陈旧正文',async
   f.broker.pairAnomalies.integration(f.x,{hook:true});
   const result=await (f.broker as any).runtimeHealth.healthNotice(pair.id,f.x,claimed.id,claimed.message,claimed.source);
   assert.equal(result,'denied');assert.equal(f.claude.delivered.length,0);assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false);
+});
+
+test('配对监测在异步探测后复核托管停止、启动和权限切换，未领取的通知在结算后仍可读',async t=>{
+  const f=fixture(t),{store,c,x,broker}=f,pair=store.pair(c.id,x.id);
+  store.updatePeer(c.id,{owner:'nxbridge'});
+  const actor={host:'claude',sessionId:c.sessionId!,callId:'monitor'},id='restart-held';
+  broker.deliveryHealth.enqueue(pair.id,c.id,{id,kind:'explicit_recovery',message:'需要保留的通知',state:'pending'});
+  const read=()=>broker.dispatch('health.monitor',{actor,notice_id:id}) as Promise<{notices:{id:string}[];deferred?:boolean}>;
+  let probes=0;
+  for(const phase of ['stopping','launching','pending'] as const){
+    const key=(phase==='pending'?'claudeAutoFallback:':'modReloadRestart:')+c.id;
+    const operation=phase==='pending'?{phase,pair_id:pair.id,old_session_id:c.sessionId}:{phase,committed:true};
+    f.codex.probe=async()=>{probes++;store.setSetting(key,operation);return availability(false);};
+    const before=probes;
+    assert.deepEqual(await read(),{notices:[],deferred:true});
+    assert.deepEqual(await read(),{notices:[],deferred:true});
+    assert.equal(probes,before+1);assert.equal(broker.deliveryHealth.get(pair.id,c.id,id)?.state,'pending');
+    store.setSetting(key,null);
+  }
+  f.codex.probe=async()=>availability(false);
+  assert.ok((await read()).notices.some(notice=>notice.id===id));assert.equal(broker.deliveryHealth.get(pair.id,c.id,id),undefined);
 });
 
 test('异步探测中条件恢复，最后一次校验仍拒绝旧通知',async t=>{

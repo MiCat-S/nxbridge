@@ -613,11 +613,12 @@ export class AgyRoomRuntime {
 
   private submittedPrompt(peerId:string,allowPaused=false){
     const room=this.store.cooperationFor(peerId),entry=room&&this.live.get(room.id);
-    const route=entry?.opened.route,active=entry?.active,submittedAt=active?.submittedAt;
-    if(!room||!route||!active||submittedAt===undefined||route.memberId!==peerId||route.membershipId!==room.membershipId||!this.current(route,allowPaused))return;
+    if(!room||!entry)return;
+    const {route}=entry.opened,{active}=entry,submittedAt=active?.submittedAt;
+    if(!active||submittedAt===undefined||route.memberId!==peerId||route.membershipId!==room.membershipId||!this.current(route,allowPaused))return;
     const endpoint=this.store.endpoint(peerId);
     if(endpoint&&endpoint.runtimeId!==route.generation||this.adapter.promptInProgress&&!this.adapter.promptInProgress(route,active.originMessageId))return;
-    return{route,active,submittedAt};
+    return{entry,route,active,submittedAt};
   }
 
   activeTaskProvenance(peerId:string):{messageIds:readonly string[];user:OriginResolution}|undefined{
@@ -636,18 +637,23 @@ export class AgyRoomRuntime {
       const topicId=this.store.rooms.message(id)?.topicId;
       return{messageId:id,attempts:claim.attempts,epoch:route.generation,...(topicId?{topicId}:{})};
     });
-    this.addMidturn(route,active,{kind:'pickup',token,messageIds:copies.map(item=>item.messageId),
+    this.addMidturn(prompt.entry,active,{kind:'pickup',token,messageIds:copies.map(item=>item.messageId),
       notices,claims:copies,expectedStepIndex:step,settled:false,observed:false});
   }
 
-  private addMidturn(route:AgyRoute,active:NonNullable<Live['active']>,batch:MidturnBatch):void{
+  private addMidturn(live:Live,active:NonNullable<Live['active']>,batch:MidturnBatch):void{
+    const {route,transcriptRoot}=live.opened;
     const midturnBatches=new Map(active.midturnBatches).set(batch.token.id,batch);
     const pendingMidturnMessageIds=[...active.pendingMidturnMessageIds,...batch.messageIds];
     this.custody?.update(route,{...active,midturnBatches,pendingMidturnMessageIds});
     this.store.afterCommit('agy_pickup',()=>{
+      const unsettled=[...active.midturnBatches.values()].some(item=>!item.settled);
       active.midturnBatches.set(batch.token.id,batch);
       active.pendingMidturnMessageIds.push(...batch.messageIds);
       this.userRequests.sweep();
+
+      const candidate=!unsettled&&this.transcriptCandidate(active,route,transcriptRoot);
+      if(candidate)initTranscriptCursorAtEnd(candidate,route.sessionId,live.transcriptCursor,transcriptRoot,{force:true});
     });
   }
 
@@ -1105,10 +1111,6 @@ export class AgyRoomRuntime {
 
     if(live.active!==initialActive||connected?.()===false||performance.now()>=claimDeadline)return{};
     if(this.adapter.promptInProgress&&!this.adapter.promptInProgress(route,initialActive.originMessageId))return{};
-
-    const hasUnsettled=[...initialActive.midturnBatches.values()].some(b=>!b.settled);
-    const candidate=this.transcriptCandidate(initialActive,route,live.opened.transcriptRoot);
-    if(candidate&&!hasUnsettled)initTranscriptCursorAtEnd(candidate,route.sessionId,live.transcriptCursor,live.opened.transcriptRoot,{force:true});
     const token:RoomReceiptToken={id:batchId,anchor:selected[0]!.message.id};
     try{
       this.store.transaction(()=>{
@@ -1118,7 +1120,7 @@ export class AgyRoomRuntime {
           const topicId=selected[index]!.message.topicId;
           return{messageId:id,...(topicId?{topicId}:{}),attempts:claim.attempts,epoch:route.generation};
         });
-        this.addMidturn(route,initialActive,{token,messageIds:copies.map(copy=>copy.messageId),claims:copies,
+        this.addMidturn(live,initialActive,{token,messageIds:copies.map(copy=>copy.messageId),claims:copies,
           expectedStepIndex:Math.max(initialActive.minStepIndex,input.initial_num_steps??0),settled:false,observed:false});
       });
     }catch(error){

@@ -1,3 +1,4 @@
+import {readBytesByFamily} from '../../shared/workload.js';
 import {randomUUID} from 'node:crypto';
 import {closeSync,constants,existsSync,fstatSync,lstatSync,mkdirSync,openSync,readdirSync,readFileSync,readSync,realpathSync,rmdirSync,statSync,unlinkSync,writeFileSync,type BigIntStats} from 'node:fs';
 import path from 'node:path';
@@ -310,6 +311,7 @@ export interface AgyTranscriptCursor {
   file?:string;
   dev?:bigint;
   ino?:bigint;
+  size?:number;
   offset:number;
   remainder:string;
   decoder?:StringDecoder;
@@ -337,12 +339,13 @@ export function createTranscriptCursor(options:{trackTurnSteps?:boolean}={}):Agy
 
 
 export function isAgyTranscriptCursorUnchanged(
-  cursor:Pick<AgyTranscriptCursor,'file'|'dev'|'ino'|'offset'|'remainder'>,
+  cursor:Pick<AgyTranscriptCursor,'file'|'dev'|'ino'|'size'|'offset'|'remainder'>,
   missingPaths?:readonly string[],
 ):boolean{
   if(cursor.file){
-    if(cursor.remainder||cursor.dev===undefined||cursor.ino===undefined)return false;
+    if(cursor.remainder||cursor.dev===undefined||cursor.ino===undefined||cursor.size!==undefined&&cursor.size!==cursor.offset)return false;
     try{
+      if(path.basename(cursor.file)==='transcript.jsonl'&&lstatSync(path.join(path.dirname(cursor.file),'transcript_full.jsonl'),{throwIfNoEntry:false})?.isFile())return false;
       const stat=lstatSync(cursor.file,{bigint:true});
       return stat.isFile()&&!stat.isSymbolicLink()&&stat.dev===cursor.dev&&stat.ino===cursor.ino&&Number(stat.size)===cursor.offset;
     }catch{
@@ -696,7 +699,7 @@ export function initTranscriptCursorAtEnd(
     cursor.file=file;
     cursor.dev=opened.stat.dev;
     cursor.ino=opened.stat.ino;
-    cursor.offset=Number(opened.stat.size);
+    cursor.size=cursor.offset=Number(opened.stat.size);
     cursor.remainder='';
     cursor.decoder=undefined;
     if(cursor.rule)delete cursor.rule.observed;
@@ -711,7 +714,8 @@ export function initTranscriptCursorAtEnd(
 
 function syncCursorIdentity(cursor:AgyTranscriptCursor,file:string,stat:BigIntStats):number{
   const size=Number(stat.size);
-  if(cursor.file!==file||cursor.dev!==stat.dev||cursor.ino!==stat.ino||size<cursor.offset){
+
+  if(cursor.file!==file||cursor.dev!==stat.dev||cursor.ino!==stat.ino||size<(cursor.size??cursor.offset)){
     cursor.batches.clear();
     cursor.rejections?.clear();
     cursor.turnSteps=undefined;
@@ -724,6 +728,7 @@ function syncCursorIdentity(cursor:AgyTranscriptCursor,file:string,stat:BigIntSt
     cursor.decoder=undefined;
     if(cursor.rule)delete cursor.rule.observed;
   }
+  cursor.size=size;
   return size;
 }
 
@@ -731,6 +736,7 @@ function consumeTranscriptChunk(fd:number,cursor:AgyTranscriptCursor,toRead:numb
   const buffer=Buffer.allocUnsafe(toRead);
   const bytesRead=readSync(fd,buffer,0,toRead,cursor.offset);
   if(bytesRead<=0)return 0;
+  readBytesByFamily.agyTranscript+=bytesRead;
   cursor.offset+=bytesRead;
 
   const text=cursor.remainder+(cursor.decoder??=new StringDecoder('utf8')).write(buffer.subarray(0,bytesRead));
@@ -789,6 +795,7 @@ export async function scanAgyTranscriptBatchesAsync(
   conversationId:string|undefined,
   cursor:AgyTranscriptCursor=createTranscriptCursor(),
   allowedRoot?:string|AgyTranscriptRoot,
+  claim?:(bytes:number)=>number,
 ):Promise<Map<string,VerifiedAgyMidturnBatch>>{
   const file=resolveSafeAgyTranscriptPath(transcriptPath,conversationId,allowedRoot);
   if(!file)return cursor.batches;
@@ -798,13 +805,13 @@ export async function scanAgyTranscriptBatchesAsync(
   try{
     const size=syncCursorIdentity(cursor,file,stat);
     if(cursor.offset===size&&!cursor.remainder)return cursor.batches;
-    let totalRead=0;
-    while(cursor.offset<size&&totalRead<MAX_TURN_END_SCAN_BYTES){
-      const toRead=Math.min(size-cursor.offset,TURN_END_CHUNK_BYTES,MAX_TURN_END_SCAN_BYTES-totalRead);
+    const bytes=Math.min(size-cursor.offset,claim?TURN_END_CHUNK_BYTES:MAX_TURN_END_SCAN_BYTES);
+    const end=cursor.offset+(claim?.(bytes)??bytes);
+    while(cursor.offset<end){
+      const toRead=Math.min(end-cursor.offset,TURN_END_CHUNK_BYTES);
       const bytesRead=consumeTranscriptChunk(fd,cursor,toRead);
       if(bytesRead<=0)break;
-      totalRead+=bytesRead;
-      if(cursor.offset<size&&totalRead<MAX_TURN_END_SCAN_BYTES){
+      if(cursor.offset<end){
         await new Promise<void>(resolve=>setImmediate(resolve));
       }
     }
@@ -843,7 +850,10 @@ export function readExplicitAgyInput(transcript:string,sessionId:string,root:Agy
   const {fd,stat}=opened;
   try{
     const size=Number(stat.size),length=Math.min(size,TURN_END_CHUNK_BYTES),tail=Buffer.allocUnsafe(length);
-    if(!length||readSync(fd,tail,0,length,size-length)!==length)return;
+    if(!length)return;
+    const bytes=readSync(fd,tail,0,length,size-length);
+    readBytesByFamily.agyTranscript+=bytes;
+    if(bytes!==length)return;
     const lines=tail.toString('utf8').trimEnd().split('\n');
 
     const start=length<size?1:0,step=initialNumSteps-1;

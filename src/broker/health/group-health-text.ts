@@ -49,7 +49,8 @@ export function roomHealthText(subject:Peer,issue:PairIssue,health:TurnHealth|un
     return prefix+`Your messages (${fact}): ${ids.slice(-5).join(', ')}. Do not resend. Continue independent work.`;
   }
   switch(issue.kind){
-    case 'mod_missing':return prefix+`Claude Mod has no verified heartbeat. Ask the user to type /reload-plugins in ${subject.name}'s Claude window.`;
+    case 'mod_missing':return prefix+(subject.owner==='nxbridge'?issue.message:
+      `Claude Mod has no verified heartbeat. Ask the user to type /reload-plugins in ${subject.name}'s Claude window.`);
     case 'hooks_idle_hint':return idleHintText(issue);
     case 'provider_retry':
       return prefix+(health?.modelRequest?providerCause(health.modelRequest).en+'. ':'')+
@@ -73,8 +74,7 @@ export function roomHealthText(subject:Peer,issue:PairIssue,health:TurnHealth|un
       return prefix+(issue.terminal?'Automatic hook refresh stopped without confirming a restart. Reassign urgent work without replaying messages.':
         'Updated hooks have not loaded yet. Continue independent work without interrupting the current session.');
     case 'mod_stale':
-      return prefix+(tier===4?'Claude Mod is outdated. Call reload_plugins once now. This schedules a reload attempt after a clean turn ends and the window is idle.':
-        'Claude Mod remains outdated after automatic reload. Ask the user to type /reload-plugins in this window.');
+      return prefix+(tier===4?'Claude Mod is outdated. Call reload_plugins once now. This schedules a reload attempt after a clean turn ends and the window is idle.':issue.message);
     default:return guidance[issue.kind]?prefix+guidance[issue.kind]:undefined;
   }
 }

@@ -7,10 +7,11 @@ import {isCurrentLinuxBoot} from '../../process/owned-processes.js';
 import {generationFormat} from '../../process/process.js';
 import type {OwnedIdentity} from '../../process/process-stop.js';
 import {windowDomain,type WindowProcess} from '../../hosts/takeover-window.js';
-import {claudeChild,claudeChildGeneration,claudeForegroundHistory,claudeHandoffTarget,matchesClaudeHandoff,reconcileClaudeHandoff,
+import {claudeChild,claudeChildGeneration,claudeForegroundHistory,claudeHandoffTarget,detachedClaudeChild,matchesClaudeHandoff,reconcileClaudeHandoff,
   type ClaudeChildRecord,type ClaudeHandoffResult,type ClaudeHandoffTarget} from '../../hosts/claude/claude-child.js';
 import {handoffChanged,type ClaudeHandoffProbe} from '../../hosts/claude/claude-handoff.js';
 import type {Takeover} from '../recovery/takeover.js';
+import {deferDetachedClaude} from '../recovery/detached-archive.js';
 import {claudeWindowEndpoint,endedOriginalWindow,legacyClaudeEndpoints,takeoverMembershipMatches} from '../recovery/takeover-custody.js';
 import {closeVerifiedEndpoint,sameNativeEndpoint} from './closed-generation.js';
 
@@ -112,7 +113,8 @@ export function settleClaudeHandback({store,home}:Environment,lease:Takeover,pee
   if(!handoffId||peer.id!==peerId||peer.host!=='claude'||(claude?.ready===false)!==!!stop)throw handoffChanged();
   if(declared&&stop)throw handoffChanged();
   if(stop==='cancelled')return false;
-  const record=claudeChild(home,peerId),target=claude&&stopTarget(lease,record);
+  const pending=declared&&lease.detached?detachedClaudeChild(home,peerId):undefined;
+  const record=pending?.record??claudeChild(home,peerId),target=claude&&stopTarget(lease,record);
   const original=record&&record.sessionId===sessionId&&(!record.handoffId||record.handoffId===handoffId)&&
     (target?matchesClaudeHandoff({...record,handoffId},target):record.handoffId===handoffId)?record:undefined;
   const handed=original&&original.handoffId===handoffId&&['handoff','user','stopped'].includes(original.phase)?original:undefined;
@@ -166,7 +168,8 @@ export function settleClaudeHandback({store,home}:Environment,lease:Takeover,pee
   const sameKind=lease.cooperationKind?lease.cooperationKind===membership?.kind:!(membership?.kind==='room'&&membership.legacyMember);
   const follow=current&&enabled&&sameKind&&!stop&&!declared&&!lease.passive;
 
-  if(handed)write(handed,follow);
+  if(pending)deferDetachedClaude(store,home,lease,pending.proof);
+  else if(handed)write(handed,follow);
   for(const ep of closed.values()){
     const stored=endpoints.find(candidate=>candidate.epoch===ep.epoch);
 

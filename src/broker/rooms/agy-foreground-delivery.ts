@@ -65,7 +65,7 @@ export class AgyForegroundDelivery {
     const {input,endpoint,claimDeadline}=context;
     if(connected?.()===false)return{};
     const available=()=>connected?.()!==false&&performance.now()<claimDeadline&&!this.runtime.deliveryPaused;
-    if(input.event!=='SessionStart')await this.runtime.reconcile(context.peer);
+    if(input.event!=='SessionStart')await this.runtime.reconcile(context.peer,'foreground');
     const current=this.store.getPeer(context.peer.id);
     if(!current||!memberEnabled(this.store,current)||current.sessionId!==input.conversation_id||endpoint.mode!=='agy-foreground'||
       currentMemberEndpoint(this.store,current)?.epoch!==endpoint.epoch)return{};

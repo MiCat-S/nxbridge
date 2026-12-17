@@ -8,6 +8,48 @@ import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
 import { ForegroundHealth } from '../broker/health/foreground-health.js';
 import {RECENT_PROGRESS_MS,SILENCE_MS} from '../broker/health/turn-health.js';
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
+import {readBytesByFamily} from '../shared/workload.js';
+
+test('普通钩子的大档案冷读与巡检共享进度，已核验的追加不因额度耗尽而阻塞，换代重新限速',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:2000000});
+  t.mock.method(performance,'now',()=>Date.now()-2000000);
+  const {store,broker,c,x}=fixture(t),runtime=(broker as unknown as {runtimeHealth:BrokerHealthCoordinator}).runtimeHealth;
+  const file=path.join(temporary(t),'hook.jsonl'),mib=1024*1024;
+  const peer=store.updatePeer(x.id,{owner:'nxbridge'});
+  store.pair(c.id,x.id);
+  const line=(type:string,payload:object)=>JSON.stringify({timestamp:new Date().toISOString(),type,payload})+'\n';
+  const context=(model:string)=>line('turn_context',{model,reasoning_effort:'high',approval_policy:'never',approvals_reviewer:'user',permission_profile:{type:'disabled'}});
+  const history=(model:string,size:number)=>line('session_meta',{id:x.sessionId})+context('old')+
+    line('response_item',{type:'message',text:'x'.repeat(size)})+context(model);
+  const hook=()=>runtime.refreshCodexPermission(peer,file,'hook');
+  writeFileSync(file,history('current',1500000));
+  const before=readBytesByFamily.codexHealthProfile;
+  await hook();
+  assert.ok(readBytesByFamily.codexHealthProfile-before<=mib+512);
+  assert.equal(store.endpoint(x.id)?.codexPermissionObservation,undefined);
+  await runtime.refreshCodexPermission(peer,file,'patrol');
+  assert.equal(store.peer(x.id).model,'current','大文件冷读期间继续从尾部取得最新模型');
+  assert.equal(store.peer(x.id).effort,'high');
+  assert.equal(store.endpoint(x.id)?.codexPermissionObservation,undefined,'尾部遥测不能作为授权证明');
+  runtime.patrolReads.claim(6*mib);
+  await hook();
+  assert.equal(store.setting('codexHealthProfile:'+x.id),undefined);
+  t.mock.timers.tick(5000);
+  await runtime.checkTurnHealth();
+  assert.equal(store.peer(x.id).model,'current');
+  assert.equal(store.peer(x.id).permission,'bypass');
+  assert.ok(readBytesByFamily.codexHealthProfile-before<1600000,'续读不能重新扫描首段');
+  runtime.patrolReads.claim(6*mib);
+  appendFileSync(file,context('tail'));
+  await hook();
+  assert.equal(store.peer(x.id).model,'tail');
+  writeFileSync(file,history('new',1100000));
+  await hook();
+  assert.equal(store.peer(x.id).model,'tail');
+  t.mock.timers.tick(5000);await runtime.checkTurnHealth();
+  t.mock.timers.tick(5000);await runtime.checkTurnHealth();
+  assert.equal(store.peer(x.id).model,'new');
+});
 
 test('嵌入窗口的原生开始、工具、审批和结束实际生成健康记录，普通状态查询不刷新进展',async t=>{
   t.mock.timers.enable({apis:['Date'],now:2000000});
@@ -92,6 +134,41 @@ test('同一原生窗口只接受单调轮次边界，迟到开始和无编号�
   await hook('Stop',undefined,null);
   assert.equal(health()?.state,'ready');
   assert.equal(health()?.deliveryTurn,undefined,'无编号的兼容结束只撤下活动证据');
+});
+
+test('前台健康巡检耗尽额度后随消息泵续读，完整核验才结算，进程切换会取消旧路径',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:2000000});
+  t.mock.method(performance,'now',()=>Date.now()-2000000);
+  const {store,broker,c,x}=fixture(t),runtime=(broker as unknown as {runtimeHealth:BrokerHealthCoordinator}).runtimeHealth;
+  const home=temporary(t),file=path.join(home,'session.jsonl'),window=6*1024*1024;
+  store.saveEndpoint({...store.endpoint(x.id)!,mode:'embedded',configHome:home,nativeSession:{transcriptPath:file}});
+  store.pair(c.id,x.id);
+  broker.foregroundHealth.observe(x,'start','first');
+  const line=(type:string,payload:object)=>JSON.stringify({timestamp:new Date().toISOString(),type,payload})+'\n';
+  const context=(model:string)=>line('turn_context',{model,approval_policy:'never',approvals_reviewer:'user',permission_profile:{type:'disabled'}});
+  writeFileSync(file,line('session_meta',{id:x.sessionId})+context('old')+line('event_msg',{type:'turn_aborted',turn_id:'first'})+
+    line('response_item',{type:'message',text:'x'.repeat(1200000)})+context('current')+line('event_msg',{type:'task_complete',turn_id:'first'}));
+  await runtime.checkTurnHealth();
+  assert.equal(runtime.patrolReads.claim(window),5*1024*1024,'一次巡检为其他读者留出额度');
+  assert.equal(broker.foregroundHealth.get(x)?.state,'running');
+  assert.equal(store.endpoint(x.id)?.codexPermissionObservation,undefined);
+  assert.equal(store.setting('codexHealthProfile:'+x.id),undefined);
+  t.mock.timers.tick(5000);
+  await runtime.checkTurnHealth();
+  assert.equal(broker.foregroundHealth.get(x)?.completion,'native-rollout');
+  assert.equal(store.peer(x.id).permission,'bypass');assert.equal(store.peer(x.id).model,'current');
+  assert.ok(store.setting('codexHealthProfile:'+x.id));
+
+  t.mock.timers.tick(25000);
+  broker.foregroundHealth.observe(x,'start','second');
+  appendFileSync(file,context('discard')+line('event_msg',{type:'turn_aborted',turn_id:'second'}));
+  runtime.patrolReads.claim(window);
+  await runtime.checkTurnHealth();
+  store.saveEndpoint({...store.endpoint(x.id)!,procStart:'new-generation'});
+  t.mock.timers.tick(5000);
+  await runtime.checkTurnHealth();
+  assert.equal(store.peer(x.id).model,'current');
+  assert.equal(broker.foregroundHealth.get(x)?.state,'running');
 });
 
 test('结束 hook 丢失后从同一原生历史结束事件校正，跨协调器重建和十一小时空闲不再误报',async t=>{

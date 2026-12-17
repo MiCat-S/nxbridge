@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {appendFileSync,mkdirSync,writeFileSync} from 'node:fs';
+import {appendFileSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import {closeClaudeProcess} from '../broker/lifecycle/closed-generation.js';
+import {detachedArchive} from '../broker/recovery/detached-archive.js';
 import {recordManagedAdoption,type Takeovers} from '../broker/recovery/takeover.js';
-import {childHandoff,claudeChild,claudeChildFile,claudeChildGeneration,claudeHandoffTarget,claudeWorkerPublication,
+import {childHandoff,claudeChild,claudeChildFile,claudeChildGeneration,claudeChildLaunchCause,claudeHandoffTarget,claudeWorkerPublication,
   recordClaudeForeground,type ClaudeChildRecord} from '../hosts/claude/claude-child.js';
 import {acceptClaudeHandoff,armClaudeHandoff} from '../hosts/claude/claude-handoff.js';
 import {generationFormat,type probeProcesses,type processAncestors} from '../process/process.js';
@@ -153,6 +154,81 @@ async function setup(t:TestContext,mode:'child'|'adopted'|'legacy',ended=false){
   }
   return{store,id,broker,claude,sessionId,file,lease,endpoint,readChild,takeovers,resumed,queue,sample,almost,resume,noEffects};
 }
+
+async function detached(t:TestContext,mode:'child'|'legacy'='child'){
+  const f=await setup(t,mode),{store,id,broker,takeovers,lease}=f;
+  const file=claudeChildFile(broker.home,id),raw=()=>readFileSync(file,'utf8'),before=raw();
+  store.unpair(lease.pairId);
+  await f.sample(3_600_000);
+  const service=takeovers.detached,restore=()=>store.restorePair(lease.pairId),acquire=()=>service.acquire([id],restore);
+  const refusal=await acquire().then(()=>assert.fail('未确认就恢复配对'),error=>service.explain(error));
+  const token=refusal.message.match(/--lease ([a-f0-9-]+)/)?.[1];assert.ok(token,refusal.message);
+  await takeovers.confirmClosed(id,token,()=>{});
+  for(let i=0;i<=4;i++)await f.sample(i?30_000:0);
+  assert.ok(service.ready(takeovers.get(id)!));
+  assert.equal(raw(),before);
+  const archive=()=>detachedArchive(store,id,lease.id);
+  return{...f,service,life:lifecycle(broker),raw,before,childFile:file,archive,acquire,restore};
+}
+
+test('Claude 离房后未实际重入或外层回滚都不动交接文件，成功提交只撤下旧前台',async t=>{
+  const f=await detached(t),{store,id,service,raw,before,archive,lease,takeovers,life}=f;
+  const binding=store.bindings.current(id),held=takeovers.get(id);
+  await service.acquire([id],()=>undefined);
+  assert.equal(raw(),before);
+  await assert.rejects(service.acquire([id],()=>{
+    f.restore();
+    assert.ok(archive()?.childCleanup);
+    assert.equal(raw(),before);
+    throw Error('模拟配对完成前事务失败');
+  }),/模拟配对完成前事务失败/);
+  assert.equal(raw(),before);
+  assert.equal(archive(),undefined);
+  assert.deepEqual(takeovers.get(id),held);
+  assert.deepEqual(store.bindings.current(id),binding);
+  assert.equal(store.endpoint(id)?.epoch,f.endpoint.epoch);
+  assert.equal(store.cooperationFor(id),undefined);
+  await f.acquire();
+  const saved=f.readChild()!;
+  assert.equal(saved.phase,'stopped');
+  assert.equal(saved.foreground,undefined);
+  assert.equal(saved.handoffId,undefined);
+  assert.equal(claudeChildLaunchCause(saved),undefined);
+  assert.deepEqual(saved.modelProfile,{model:'后台选择'});
+  assert.equal(store.bindings.current(id),undefined);
+  assert.equal(store.endpoint(id),undefined);
+  assert.equal(takeovers.get(id),undefined);
+  assert.equal(archive()?.childCleanup,undefined);
+  assert.ok(archive()&&!JSON.stringify(archive()).includes(lease.handoffId!));
+  assert.equal(life.retirementHeld(id),true);
+  assert.equal(f.resumed(),undefined);
+  f.noEffects();
+});
+
+for(const changed of [false,true])test('Claude 重入已提交但文件尚未写回，重启时'+(changed?'保留同交接号的后继':'只补写原代次'),async t=>{
+  const f=await detached(t,changed?'child':'legacy'),{store,id,lease,life,raw,before,archive}=f;
+  const commit=store.afterCommit.bind(store);
+  const crash=t.mock.method(store,'afterCommit',(stage:string,run:()=>void)=>{
+    if(stage!=='detached_claude:'+lease.id)commit(stage,run);
+  });
+  await f.acquire();crash.mock.restore();
+  assert.equal(raw(),before);
+  assert.ok(archive()?.childCleanup&&!JSON.stringify(archive()).includes(lease.handoffId!));
+  assert.throws(()=>life.assertWindowAvailable(store.peer(id)),{code:'foreground_active'});
+  await assert.rejects(life.prepare(store.peer(id)),{code:'foreground_active'});
+  assert.equal(life.assertedSession(id,lease.handoffId),lease.sessionId);
+  if(changed)atomicJson(f.childFile,{...f.readChild(),launchId:randomUUID()});
+  const onRestart=raw();
+  await life.reconcileMembersAtStartup(()=>undefined);
+  if(changed)assert.equal(raw(),onRestart);
+  else{
+    assert.equal(f.readChild()?.phase,'stopped');
+    assert.equal(f.readChild()?.handoffId,undefined);
+  }
+  assert.equal(archive()?.childCleanup,undefined);
+  assert.equal(life.retirementHeld(id),true);
+  f.noEffects();
+});
 
 for(const mode of ['child','adopted'] as const){
   test('原绑定收到普通结束通知后，用户声明及静默只撤销原路由 '+mode,async t=>{

@@ -9,8 +9,6 @@ const READ_SPEC={name:'read_messages',isDeferred:false,description:"re-read msgs
 const GUIDANCE='nxbridge: keep member tasks/decisions as faithfully as user prompts: goal, done/pending, next step, approvals/revocations, msg ids, CURRENT file path. a relayed user approval holds only in its stated scope; a member\'s own judgment adds no user approval';
 const RECOVER_SPEC={name:'recover_partner',isDeferred:true,description:'inspect or act on a background member\'s recovery (target_member_id when several). preview/result: read-only. retry: resume the same session using remaining automatic attempts after backoff; no incident_id needed when none is open. After automatic attempts exhaust, one extra managed launch needs the current incident_id. preview may offer a one-time idle restart: action=retry w/ its incident_id + evidence_revision; same session, context kept; only while still idle. recycle: only for a stuck-session notice — ends the stuck process + restores the same session (may cut whatever it is running); needs that notice\'s incident_id + evidence_revision; stale revision -> returns current facts, nothing done. confirm_stop: only when recovery.confirmed_stop offers evidence_revision for stuck background Claude; pass incident_id and evidence_revision to ask once in the original native user window. Only the user can approve. Declined or expired -> don\'t ask again for this incident. retry/recycle need a recorded reason; never touch user-opened windows, config or approvals; repeating an extra attempt or recycle returns its existing result. (Gemini: retry once only when the preview offers an incident_id; pass that id and a reason. No recycle; never re-enable a Gemini the user turned off.)',inputSchema:{type:'object',properties:{target_member_id:{type:'string'},action:{type:'string',enum:['preview','retry','result','recycle','confirm_stop']},incident_id:{type:'string'},evidence_revision:{type:'string'},reason:{type:'string'}},additionalProperties:false}};
 let tool,readTool,recoverTool;
-
-export const compactions=new WeakMap();
 export async function recoveryStart($){tool=(await $.tool.register(SPEC)).tool;readTool=(await $.tool.register(READ_SPEC)).tool;recoverTool=(await $.tool.register(RECOVER_SPEC)).tool;}
 export async function recoveryCall($,e,next){
   if(recoverTool&&e.tool===recoverTool){
@@ -40,17 +38,14 @@ const RECOVERY_LEAD='〔nxbridge 压缩后自动附上的恢复信息，供 AI �
 
 const RECOVERY_LEADS=[RECOVERY_LEAD,'〔nxbridge 压缩后自动附上的恢复信息，供 AI 接续工作，你无需处理〕'];
 function isRecoveryFacts(text){return typeof text==='string'&&(text.startsWith(RECOVERY_HEAD)||RECOVERY_LEADS.some(lead=>text.startsWith(lead+'\n'+RECOVERY_HEAD)));}
-export async function recoveryCompact($,e,next){
-  if(e.agentId)return next(e);
-  const context=await captureContext($),lease=JSON.stringify(context.binding);
-  const result=await next({...e,instructions:[e.instructions,GUIDANCE].filter(Boolean).join('\n\n')});
 
-  if(e.trigger==='precompute'||next.signal?.aborted||result?.skip||!Array.isArray(result?.messages))return result;
-  if(await captureContext($)!==context||JSON.stringify(context.binding)!==lease)return result;
-  compactions.set(context,{id:globalThis.crypto?.randomUUID?.()??`${Date.now()}-${Math.random().toString(16).slice(2)}`,at:Date.now()});
+export function recoveryInput(e){
+  return {...e,instructions:[e.instructions,GUIDANCE].filter(Boolean).join('\n\n')};
+}
+export async function recoveryMessages($,context,result){
   try{
     const facts=await call($,'recovery',{context});
-    if(!facts?.text||await captureContext($)!==context)return result;
+    if(!facts?.text||facts.sessionId&&facts.sessionId!==context.sessionId)return result;
     return{...result,messages:[...result.messages.filter(message=>!isRecoveryFacts(message.text)),{role:'user',text:RECOVERY_LEAD+'\n'+facts.text,toolUses:[]}]};
   }catch{return result;}
 }

@@ -104,7 +104,7 @@ for(const [name,frames] of modelTraces<Patrol>('takeoverPatrol')){
 
         assert.equal(wait?.reason,'asserted',where);
         assert.equal(wait?.token,undefined,where);
-        assert.equal(patrol.wait(id,'member'),undefined,where);
+        assert.deepEqual(patrol.wait(id,'member'),state.scope==='current'?wait:undefined,where);
         const text=formatGlobalStatus(broker.status());
         assert.equal(text.split('已收到你的关窗确认').length,active?2:1,where);
         if(!active)assert.throws(()=>store.pair(c.id,id),{code:'foreground_active',message:/还没确认关闭.*不能重新加入.*自动放开.*新的 Codex 成员/},where);

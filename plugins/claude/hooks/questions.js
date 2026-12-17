@@ -438,4 +438,4 @@ export async function questionComplete($, e,context) {
   if (e.isAborted) try { await control($, 'cancel_turn', { turn_id: e.turnId,context }); } catch {}
   if(sourceSession===context&&(!sources.current||sources.current.turnId===e.turnId)){sources.current=undefined;if(sources.candidate===candidate)sources.candidate=undefined;}
 }
-export function questionReset(){sources.clear();sourceSession=undefined;}
+export function questionReset(){sources.clear();sourceSession=undefined;questionInvocations.clear();trace.length=0;}

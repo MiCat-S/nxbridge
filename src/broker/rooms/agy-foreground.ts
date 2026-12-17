@@ -16,6 +16,7 @@ import {assertAgyPluginEnabled} from '../../hosts/agy/plugin.js';
 import {sameDirectory} from '../../shared/files.js';
 import {neutralRuleCapability} from '../../shared/member-rule-capability.js';
 import {takeoverMembershipMatches,type Takeovers} from '../recovery/takeover.js';
+import {detachedArchives} from '../recovery/detached-archive.js';
 import {requireMemberEnabled} from '../member-control.js';
 import {processStartWallClock} from '../../process/process-wall-time.js';
 import {BridgeError} from '../../shared/errors.js';
@@ -88,14 +89,17 @@ export class AgyForegroundBindings {
       if(peer.owner==='nxbridge'&&peer.sessionId!==input.sessionId)
         throw new BridgeError('session_changed','临时接管只适用于原 Gemini 会话。');
     }
-    if(!current)return this.store.register(input);
     const held=()=>new BridgeError('foreground_active','Gemini 原会话仍由另一进程持有，或尚未确认该进程退出。');
-    if(this.takeovers.get(current.id)||this.store.setting('takeoverResumed:'+current.id)){
-      if(bound?.active&&bound.peerId!==current.id)throw held();
+
+    if(current&&(this.takeovers.get(current.id)||this.store.setting('takeoverResumed:'+current.id))||
+      detachedArchives(this.store).some(row=>!row.relinquished&&row.host==='agy'&&row.sessionId===input.sessionId&&
+        sameDirectory(row.configHome,window.configHome))){
+      if(bound?.active&&bound.peerId!==current?.id)throw held();
       const transferred=await this.takeovers.registration(input);
       if(!transferred)throw held();
       return transferred;
     }
+    if(!current)return this.store.register(input);
     if(current.owner!=='user')throw held();
     const holder=()=>this.store.bindings.current(current.id)??this.store.bindings.all()
       .filter(row=>row.peerId===current.id&&row.sessionId===input.sessionId).sort((a,b)=>b.observedAt-a.observedAt)[0];

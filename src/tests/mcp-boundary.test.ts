@@ -31,6 +31,7 @@ interface StartupControl {
   identity?:Promise<void>;
   beforeInitialize?:Promise<void>;
   connect?:()=>Promise<void>;
+  beforeSend?:(method:string)=>void;
   request?:(method:string,beforeSend?:()=>void)=>Promise<void>|void;
 }
 async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'codex';disabled?:boolean|'thread';enabled?:boolean;hookReceipt?:boolean;room?:boolean;pingTimeout?:boolean;toolError?:BridgeError;sendResult?:unknown;selectionError?:BridgeError;foreground?:boolean;form?:boolean;questionReceipt?:unknown;startup?:StartupControl}={}){
@@ -45,6 +46,7 @@ async function mcp(t:TestContext,kind:Peer['kind'],options:{host?:'claude'|'code
   const initialized=options.foreground?new Promise<void>(resolve=>{observed=resolve;}):undefined;
   const connect=t.mock.method(connection,'connect',async()=>{if(options.startup?.connect)await options.startup.connect();return rpc;});
   t.mock.method(connection,'request',async(method:string,params:any,rpcOptions?:{beforeSend?:()=>void})=>{
+    options.startup?.beforeSend?.(method);
     rpcOptions?.beforeSend?.();
     calls.push({method,params});
     if(options.startup?.request)await options.startup.request(method,rpcOptions?.beforeSend);
@@ -97,6 +99,72 @@ const roomSendMeta={threadId:'root',sessionId:'root','x-codex-turn-metadata':{tu
 const statusCall={name:'status',arguments:{},_meta:roomSendMeta};
 const hiddenHook={name:'nxbridge_hook',arguments:{session_id:'root',hook_event_name:'PostToolUse'},_meta:roomSendMeta};
 const sendCall={name:'send_message',arguments:{message:'首轮消息'},_meta:roomSendMeta};
+
+test('协调器启动退避时隐藏 hook 安静跳过，普通工具保留原因，恢复后只提交新事件',async t=>{
+  let failure='broker_start_backoff';
+  const f=await mcp(t,'root',{foreground:true,hookReceipt:true,startup:{connect:async()=>{
+    if(failure)throw new BridgeError(failure,'协调器尚未启动');
+  }}});
+  t.mock.timers.enable({apis:['setTimeout']});
+  const quiet=async()=>{
+    const reply=await f.client.callTool(hiddenHook);
+    assert.notEqual(reply.isError,true);
+    assert.deepEqual(reply.content,[{type:'text',text:'{}'}]);
+  };
+  await quiet();
+  const calls=f.connect.mock.callCount();
+  await quiet();
+  assert.equal(f.connect.mock.callCount(),calls,'退避期间不逐个工具尝试重连');
+  const status=await f.client.callTool(statusCall);
+  assert.equal(status.isError,true);assert.match(JSON.stringify(status),/broker_start_backoff/);
+  failure='broker_legacy_unverified';
+  t.mock.timers.tick(5000);await flush();
+  await quiet();
+  const send=await f.client.callTool(sendCall);
+  assert.equal(send.isError,true);assert.match(JSON.stringify(send),/broker_legacy_unverified/);
+  assert.equal(f.calls.length,0);
+  failure='';
+  t.mock.timers.tick(5000);await f.initialized;await flush();
+  assert.deepEqual(f.calls.map(call=>call.method),['window.pending','ping']);
+  const reply=await f.client.callTool({...hiddenHook,arguments:{...hiddenHook.arguments,tool_use_id:'new'}});
+  assert.notEqual(reply.isError,true);await flush();
+  assert.deepEqual(f.calls.slice(2).map(call=>call.method),['hook.client.mcp','hook.client.ack']);
+  assert.equal(f.calls[2]?.params.input.tool_use_id,'new');
+  assert.equal(f.calls[3]?.params.receipt,'receipt-after-send');
+});
+
+for(const phase of ['beforeSend','request','token'] as const)test('窗口登记只静默未提交的启动失败：'+phase,async t=>{
+  const fail=(method:string)=>{if(method==='window.pending')throw new BridgeError('broker_start_failed','协调器启动失败');};
+  const startup=phase==='token'?{connect:async()=>{throw new BridgeError('ipc_token_invalid','IPC 凭据无效');}}:{[phase]:fail};
+  const f=await mcp(t,'root',{foreground:true,startup});
+  const reply=await f.client.callTool(hiddenHook);
+  if(phase==='beforeSend'){
+    assert.notEqual(reply.isError,true);
+    assert.deepEqual(reply.content,[{type:'text',text:'{}'}]);
+  }else{
+    assert.equal(reply.isError,true);
+    assert.match(JSON.stringify(reply),phase==='token'?/ipc_token_invalid/:/broker_start_failed/);
+  }
+  assert.equal(f.calls.some(call=>call.method==='hook.client.mcp'||call.method==='hook.client.ack'),false);
+});
+
+for(const phase of ['connect','window.pending'])test('隐藏 hook 只静默建连截止，保留已发登记的未知结果：'+phase,async t=>{
+  const gate=pause();
+  const f=await mcp(t,'root',{foreground:true,startup:{beforeInitialize:gate.entered,
+    connect:phase==='connect'?gate.wait:undefined,request:method=>{if(method===phase)return gate.wait();}}});
+  t.mock.timers.enable({apis:['setTimeout']});
+  const call=f.client.callTool(hiddenHook);
+  await flush();t.mock.timers.tick(9000);await flush();
+  const reply=await call;
+  if(phase==='connect'){
+    assert.notEqual(reply.isError,true);
+    assert.deepEqual(reply.content,[{type:'text',text:'{}'}]);
+  }else{
+    assert.equal(reply.isError,true);assert.match(JSON.stringify(reply),/timeout/);
+  }
+  gate.resume();await f.initialized;await flush();
+  assert.equal(f.calls.some(call=>call.method==='hook.client.mcp'||call.method==='hook.client.ack'),false);
+});
 
 test('Codex 立即发现完整清单，普通工具和隐藏 hook 共等身份及前台登记，断线重登保留能力',async t=>{
   const identity=pause(),pending=pause(),events:unknown[]=[],verified=channel('nxbridge.mcp.codex.identity');

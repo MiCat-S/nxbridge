@@ -77,7 +77,7 @@ async function findImages(key: string, source: CodexPromptImageSource, selected?
     const snapshot = await file.stat({bigint: true});
     const size = Number(snapshot.size);
     if (!snapshot.isFile() || !Number.isSafeInteger(size)) throw unavailable();
-    const read = rolloutReads(file);
+    const read = rolloutReads(file,'codexPromptImages');
     const {header} = await observeRolloutHeader(read, size, source.sessionId);
     if (!header) throw unavailable();
     const seam = await readRolloutSeam(read, size);

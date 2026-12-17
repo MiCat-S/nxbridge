@@ -1,5 +1,5 @@
 {
-  "specHash": "8524e3ae4b23c6059275a3d96835c593799a736ad6dc632db08189644e866936",
+  "specHash": "33846ede08c6af3b096b9aed29e001349bf8a4a98860d4f8a49ab18c3b6bfbb6",
   "runs": {
     "acknowledged": [
       {
@@ -161,32 +161,6 @@
         }
       },
       {
-        "event": "detached",
-        "state": {
-          "age": -1,
-          "asserted": false,
-          "attempts": 0,
-          "condition": "preparing",
-          "enabled": true,
-          "paused": false,
-          "reservation": "none",
-          "scope": "detached"
-        }
-      },
-      {
-        "event": "retire",
-        "state": {
-          "age": -1,
-          "asserted": false,
-          "attempts": 0,
-          "condition": "preparing",
-          "enabled": true,
-          "paused": false,
-          "reservation": "pending",
-          "scope": "detached"
-        }
-      },
-      {
         "event": "unknown",
         "state": {
           "age": 0,
@@ -195,8 +169,8 @@
           "condition": "unknown",
           "enabled": true,
           "paused": false,
-          "reservation": "pending",
-          "scope": "detached"
+          "reservation": "none",
+          "scope": "current"
         }
       },
       {
@@ -208,12 +182,38 @@
           "condition": "unknown",
           "enabled": true,
           "paused": false,
-          "reservation": "pending",
-          "scope": "detached"
+          "reservation": "none",
+          "scope": "current"
         }
       },
       {
         "event": "asserted",
+        "state": {
+          "age": 3600000,
+          "asserted": true,
+          "attempts": 0,
+          "condition": "unknown",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "current"
+        }
+      },
+      {
+        "event": "detached",
+        "state": {
+          "age": 3600000,
+          "asserted": true,
+          "attempts": 0,
+          "condition": "unknown",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "retire",
         "state": {
           "age": 3600000,
           "asserted": true,
@@ -319,32 +319,6 @@
         }
       },
       {
-        "event": "detached",
-        "state": {
-          "age": -1,
-          "asserted": false,
-          "attempts": 0,
-          "condition": "preparing",
-          "enabled": true,
-          "paused": false,
-          "reservation": "none",
-          "scope": "detached"
-        }
-      },
-      {
-        "event": "retire",
-        "state": {
-          "age": -1,
-          "asserted": false,
-          "attempts": 0,
-          "condition": "preparing",
-          "enabled": true,
-          "paused": false,
-          "reservation": "pending",
-          "scope": "detached"
-        }
-      },
-      {
         "event": "unknown",
         "state": {
           "age": 0,
@@ -353,8 +327,8 @@
           "condition": "unknown",
           "enabled": true,
           "paused": false,
-          "reservation": "pending",
-          "scope": "detached"
+          "reservation": "none",
+          "scope": "current"
         }
       },
       {
@@ -366,12 +340,38 @@
           "condition": "unknown",
           "enabled": true,
           "paused": false,
-          "reservation": "pending",
-          "scope": "detached"
+          "reservation": "none",
+          "scope": "current"
         }
       },
       {
         "event": "asserted",
+        "state": {
+          "age": 3600000,
+          "asserted": true,
+          "attempts": 0,
+          "condition": "unknown",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "current"
+        }
+      },
+      {
+        "event": "detached",
+        "state": {
+          "age": 3600000,
+          "asserted": true,
+          "attempts": 0,
+          "condition": "unknown",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "retire",
         "state": {
           "age": 3600000,
           "asserted": true,
@@ -432,6 +432,112 @@
           "enabled": true,
           "paused": false,
           "reservation": "pending",
+          "scope": "detached"
+        }
+      }
+    ],
+    "detachedFailure": [
+      {
+        "event": "init",
+        "state": {
+          "age": -1,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "preparing",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "current"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "age": 0,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "unknown",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "current"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 300000,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "unknown",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "current"
+        }
+      },
+      {
+        "event": "detached",
+        "state": {
+          "age": 300000,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "unknown",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "settleFailed",
+        "state": {
+          "age": 300000,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "settleFailed",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "repeatedFailure",
+        "state": {
+          "age": 300000,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "repeatedFailure",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 300000,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "repeatedFailure",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "age": 300000,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "unknown",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
           "scope": "detached"
         }
       }
@@ -1065,6 +1171,151 @@
           "asserted": false,
           "attempts": 0,
           "condition": "unknown",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "asserted",
+        "state": {
+          "age": 3600000,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "unknown",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 3600000,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "unknown",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "age": 3600000,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "unknown",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      }
+    ],
+    "incompleteDetached": [
+      {
+        "event": "init",
+        "state": {
+          "age": -1,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "preparing",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "current"
+        }
+      },
+      {
+        "event": "incomplete",
+        "state": {
+          "age": 0,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "incomplete",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "current"
+        }
+      },
+      {
+        "event": "detached",
+        "state": {
+          "age": 0,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "incomplete",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 0,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "incomplete",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "asserted",
+        "state": {
+          "age": 0,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "incomplete",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "almost",
+        "state": {
+          "age": 299999,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "incomplete",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 300000,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "incomplete",
+          "enabled": true,
+          "paused": false,
+          "reservation": "none",
+          "scope": "detached"
+        }
+      },
+      {
+        "event": "asserted",
+        "state": {
+          "age": 300000,
+          "asserted": false,
+          "attempts": 0,
+          "condition": "incomplete",
           "enabled": true,
           "paused": false,
           "reservation": "none",

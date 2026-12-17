@@ -1,4 +1,5 @@
 import type { Store } from '../../storage/store.js';
+import {relinquishDetached} from './detached-archive.js';
 import {revokePendingAgyTransfers,revokeWindowTransfer,windowTransferGuard} from '../../storage/membership-effects.js';
 import {hostEnabled} from '../../config/host-enabled.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
@@ -149,6 +150,7 @@ export class SessionTransfers {
     const execute=pending?pending.work.catch(()=>{}).then(run):run(),next=execute.finally(()=>{if(this.pending.get(peer.id)?.work===next)this.pending.delete(peer.id);});this.pending.set(peer.id,{kind,guard,work:next,cancel:()=>{cancelled=true;}});return next;
   }
   private relinquish(peer:Peer):Peer{
+    relinquishDetached(this.store,peer,hostingRecord(this.store,peer)?.configHome);
     this.ops.retirePermissions?.(peer.id);
 
     this.store.deleteSetting('takeoverResumed:'+peer.id);

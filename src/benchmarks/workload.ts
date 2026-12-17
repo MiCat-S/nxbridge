@@ -4,6 +4,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {BrokerTraffic} from '../broker/health/broker-traffic.js';
+import type {BrokerPerf} from '../broker/health/broker-perf.js';
 import {CodexModelRequests} from '../hosts/codex/codex-model-request.js';
 import {recordManagedSessionLaunch} from '../hosts/launch-profiles.js';
 import {MOD_REVISION} from '../mod-revision.js';
@@ -172,7 +173,22 @@ interface ModStatus {
   members?:{member_id:string;health?:{state:string}}[];
 }
 
+type PerfSample=Extract<ReturnType<BrokerPerf['snapshot']>,{totals:unknown}>;
+
+function perfDelta(before:PerfSample,after:PerfSample,cycles:number){
+  const stages=(['ipc','patrol'] as const).flatMap(kind=>Object.entries(after.totals[kind]).map(([name,row])=>{
+    const old=before.totals[kind][name];
+    return{name,kind,calls:row.count-(old?.count??0),cpuUs:row.syncCpuUs-(old?.syncCpuUs??0),
+      syncMs:row.syncWallMs-(old?.syncWallMs??0)};
+  })).filter(row=>row.calls);
+  for(const operation of ['modRead:status','modRead:monitor'])
+    assert.equal(stages.find(row=>row.name===operation)?.calls,6*cycles);
+  return{snapshotBytes:Buffer.byteLength(JSON.stringify(after)),syncCpuSource:after.syncCpuSource,
+    syncCpuUs:stages.reduce((n,row)=>n+row.cpuUs,0),topSync:stages.sort((a,b)=>b.syncMs-a.syncMs).slice(0,8)};
+}
+
 export async function runLiveShape(home:string,measure:(work:()=>Promise<void>)=>Promise<object>){
+  const cycles=process.env.NXBRIDGE_BENCH==='steady'?4:1,slots=30*cycles;
   const store=Store.openBroker(path.join(home,'nxbridge.db')),logsFile=path.join(home,'logs_2.sqlite');
   let fixture:Fixture|undefined,logs:DatabaseSync|undefined;
   try{
@@ -209,20 +225,27 @@ export async function runLiveShape(home:string,measure:(work:()=>Promise<void>)=
           deltas++;
         }
       };
-      const utc=new Date().toISOString();
+      const sample=()=>broker.dispatch('perf.snapshot',{}) as Promise<PerfSample>;
+      const baseline=await sample(),utc=new Date().toISOString();
       const metrics=await measure(async()=>{
         const start=performance.now();
         if(active)progress(true);
         await scheduled(f,async()=>{
 
-          for(let slot=1;slot<=30;slot++){
+          for(let slot=1;slot<=slots;slot++){
             const poll=slot%5===1;
-            if(!poll&&slot!==30&&(!active||slot%2))continue;
+            if(!poll&&slot!==slots&&(!active||slot%2))continue;
             const wait=start+slot*500-performance.now();
             if(wait>0)await delay(wait);
-            if(active&&slot<30&&slot%2===0)progress();
+            if(active&&slot<slots&&slot%2===0)progress();
             if(!poll)continue;
-            const {id,read}=windows[Math.floor(slot/5)]!;
+
+            if(active&&cycles>1&&slot%15===1){
+              const member=busy[Math.floor(slot/15)%busy.length]!;
+              await broker.dispatch('hook',{session_id:member.threadId,hook_event_name:'PostToolUse',
+                turn_id:member.turnId,tool_use_id:'bench-'+slot,tool_name:'functions.exec',tool_response:'完成'});
+            }
+            const {id,read}=windows[Math.floor(slot/5)%windows.length]!;
             const status=await read('status') as ModStatus;
             assert.equal(status.self.id,id);
             assert.ok(status.self.enabled);
@@ -235,15 +258,17 @@ export async function runLiveShape(home:string,measure:(work:()=>Promise<void>)=
           }
         });
       });
+      const perf=perfDelta(baseline,await sample(),cycles);
       checkQueue();
       const after=traffic.snapshot(),patrols=after.patrols-before.patrols;
-      const calls=(key:'mod_status'|'mod_monitor')=>(after.totals[key]??0)-(before.totals[key]??0);
-      assert.ok(patrols>=2,'未执行定时巡检');
-      assert.deepEqual([rooms.size,pairPolls,calls('mod_status'),calls('mod_monitor')],[4,2,6,6]);
+      const calls=(key:'mod_status'|'mod_monitor'|'hook')=>(after.totals[key]??0)-(before.totals[key]??0);
+      assert.ok(patrols>=3*cycles-1,'未执行定时巡检');
+      assert.equal(calls('hook'),active&&cycles>1?2*cycles:0);
+      assert.deepEqual([rooms.size,pairPolls,calls('mod_status'),calls('mod_monitor')],[4,2*cycles,6*cycles,6*cycles]);
       assert.deepEqual(running,new Set(active?busy.map(member=>member.id):[]));
       const finalWal=active?walBytes():0;
       if(active){
-        assert.equal(deltas,30);
+        assert.equal(deltas,slots);
         assert.ok(initialWal>=40_000_000&&finalWal>initialWal,'日志 WAL 未达到规模或未持续写入');
 
         for(const {id,threadId,turnId,runtime} of busy){
@@ -254,7 +279,7 @@ export async function runLiveShape(home:string,measure:(work:()=>Promise<void>)=
           assert.equal(new CodexModelRequests().read(runtime.configHome!,threadId,turnId,runtime.pid!)?.statusCode,200);
         }
       }
-      phases.push({phase,utc,metrics,patrols,roomPolls:rooms.size,pairPolls,busyCodex:running.size,deltas,
+      phases.push({phase,utc,metrics,perf,patrols,roomPolls:rooms.size*cycles,hooks:calls('hook'),pairPolls,busyCodex:running.size,deltas,
         modelLogs:active?{index:'none',initialWalBytes:initialWal,finalWalBytes:finalWal}:null});
     }
     return{shape,phases};

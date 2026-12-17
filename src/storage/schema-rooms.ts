@@ -19,6 +19,19 @@ const roomReplyDutyIndex=`CREATE INDEX IF NOT EXISTS room_reply_duty
 export const endpointMayBeActive="CASE WHEN json_valid(data) THEN json_extract(data,'$.active')<>0 ELSE 1 END";
 const endpointActiveIndex=`CREATE INDEX IF NOT EXISTS endpoint_active ON endpoints(peer_id,epoch) WHERE ${endpointMayBeActive}`;
 
+export const daemonCandidate="CASE WHEN json_valid(data) THEN json_type(data,'$.daemon') IS NOT NULL ELSE 1 END";
+export const pendingContextCandidate="CASE WHEN json_valid(data) THEN json_type(data,'$.pendingContext') IS NOT NULL ELSE 1 END";
+export const codexWindowCandidate=`NOT json_valid(data) OR instr(data,'\\u') OR
+  (instr(data,'"codex"') AND instr(data,'"user"') AND (instr(data,'"root"') OR instr(data,'"fork"')))`;
+
+export const uncertainEndpointPeer=`CASE WHEN json_valid(data) THEN
+  json_extract(data,'$.peerId') IS NOT peer_id OR instr(data,'\\u') OR data GLOB '*"peerId"*"peerId"*' ELSE 1 END`;
+const routeIndexes=`
+  CREATE INDEX IF NOT EXISTS endpoint_daemon ON endpoints(peer_id) WHERE ${daemonCandidate};
+  CREATE INDEX IF NOT EXISTS endpoint_pending_context ON endpoints(peer_id) WHERE ${pendingContextCandidate};
+  CREATE INDEX IF NOT EXISTS endpoint_uncertain_peer ON endpoints(peer_id) WHERE ${uncertainEndpointPeer};
+  CREATE INDEX IF NOT EXISTS peer_codex_window ON peers(id) WHERE ${codexWindowCandidate};`;
+
 export const patrolState="CASE WHEN json_valid(data) THEN json_extract(data,'$.state') ELSE 'invalid' END";
 export const patrolCandidate=`${patrolState} IN ('busy','paused','invalid')`;
 const patrolIndex=`CREATE INDEX IF NOT EXISTS peer_patrol ON peers(${patrolState}) WHERE ${patrolCandidate}`;
@@ -56,6 +69,7 @@ export function repairRoomSchema(db:DatabaseSync):void{
   db.exec(roomReceiptPendingIndex);
   db.exec(roomReplyDutyIndex);
   db.exec(endpointActiveIndex);
+  db.exec(routeIndexes);
   db.exec(patrolIndex);
   db.exec(                          embeddedSource("sql", `
     CREATE INDEX IF NOT EXISTS active_rooms ON rooms(archived,kind,created_at);
@@ -148,6 +162,7 @@ function createRooms(db:DatabaseSync):void{
     ${roomReceiptPendingIndex};
     ${roomReplyDutyIndex};
     ${endpointActiveIndex};
+    ${routeIndexes}
     ${patrolIndex};
     CREATE TABLE topic_participants(topic_id TEXT NOT NULL,room_id TEXT NOT NULL,membership_id TEXT NOT NULL,
       joined_at INTEGER NOT NULL,PRIMARY KEY(topic_id,membership_id),

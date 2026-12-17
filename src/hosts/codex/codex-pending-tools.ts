@@ -35,7 +35,7 @@ export async function readCodexPendingTools(file:unknown,sessionId:string,turnId
 async function readTools(file:string,sessionId:string,turnId:string,key:string,patrol?:ToolPatrol):Promise<CodexPendingTools|undefined>{
   const fd=await open(file,'r').catch(()=>undefined);if(!fd)return;
   try{
-    const stat=await fd.stat({bigint:true}),size=Number(stat.size),read=rolloutReads(fd);
+    const stat=await fd.stat({bigint:true}),size=Number(stat.size),read=rolloutReads(fd,'codexPendingTools');
     if(!stat.isFile()||!Number.isSafeInteger(size))return;
     let cursor=scans.get(key);
     if(cursor?.turnId!==turnId)cursor=undefined;
